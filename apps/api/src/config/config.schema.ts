@@ -1,0 +1,47 @@
+import { z } from 'zod'
+
+// `z.url()` is the zod 4 spelling of the URL format check. It parses with the
+// WHATWG URL parser, so it accepts any scheme — `mongodb://`, `mongodb+srv://`
+// and `redis://` included — and rejects strings that are not URLs at all.
+const schema = z.object({
+  PORT: z.coerce.number().int().positive().default(3000),
+  MONGO_URI: z.url(),
+  REDIS_URL: z.url(),
+  SESSION_SECRET: z.string().min(32, 'must be at least 32 characters'),
+  BASE_URL: z.url(),
+  LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+})
+
+export type AppConfig = {
+  port: number
+  mongoUri: string
+  redisUrl: string
+  sessionSecret: string
+  baseUrl: string
+  logLevel: 'debug' | 'info' | 'warn' | 'error'
+}
+
+export class ConfigError extends Error {}
+
+/**
+ * Validates the process environment and returns the typed application config.
+ * Throws a `ConfigError` naming *every* invalid variable, so a misconfigured
+ * deployment is fixed in one pass instead of one restart per mistake.
+ */
+export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
+  // `safeParse` collects all issues; `parse` would throw on the first one.
+  const result = schema.safeParse(env)
+  if (!result.success) {
+    const lines = result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`)
+    throw new ConfigError(`Invalid configuration:\n${lines.join('\n')}`)
+  }
+  const v = result.data
+  return {
+    port: v.PORT,
+    mongoUri: v.MONGO_URI,
+    redisUrl: v.REDIS_URL,
+    sessionSecret: v.SESSION_SECRET,
+    baseUrl: v.BASE_URL,
+    logLevel: v.LOG_LEVEL,
+  }
+}

@@ -24,7 +24,9 @@ services:
 
   redis:
     image: redis:7-alpine
-    ports: ['6379:6379']
+    # Host port 6381: 6379 and 6380 are already claimed by unrelated local
+    # containers on this machine.
+    ports: ['6381:6379']
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
       interval: 5s
