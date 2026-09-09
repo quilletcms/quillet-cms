@@ -80,6 +80,7 @@ Three repositories, each independently versioned and released. A fourth follows 
 | Backend | NestJS + Mongoose | MongoDB-native; TypeScript across the whole developer surface (SDK, CLI, dashboard); module structure suits a multi-tenant API |
 | Cache | Redis | Resolved-response cache with explicit invalidation on publish |
 | Dashboard | Vite + React + TanStack Router | Login-gated, no SSR need; editors are client-only; static build served by the API container — one runtime, one Helm chart; typed search params for `?env=`, `?locale=`, `?at=` |
+| Dashboard UI | Tailwind + shadcn/ui (Radix) | Components are owned in-repo, not inherited from a vendor's design; its `Form` primitive (react-hook-form + zod) makes the §9.2 label → description → control → error contract structural rather than a convention, and wires `aria-describedby`/`aria-invalid` so §9.5's placement tests have something real to assert on |
 | Website | Separate Next.js repo | Public and SEO-sensitive; unrelated deployment lifecycle |
 | Shared types | OpenAPI codegen | `apps/api` emits `openapi.json` via `@nestjs/swagger`; SDK and CLI regenerate wire types from it. Avoids publishing a types package on day one and avoids hand-written drift across three repos |
 
