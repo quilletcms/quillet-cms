@@ -1,10 +1,10 @@
 import type { INestApplication } from '@nestjs/common'
 import type Redis from 'ioredis'
 import request from 'supertest'
-import { withTestApp, type TestApp } from './setup'
+import { testRedisUrl, withTestApp, type TestApp } from './setup'
 
 describe('health', () => {
-  let harness: TestApp
+  let harness: TestApp | undefined
   let app: INestApplication
   let redis: Redis
 
@@ -27,12 +27,28 @@ describe('health', () => {
   })
 
   afterAll(async () => {
-    await harness.close()
+    // Optional: if `beforeAll` failed there is no harness, and a TypeError here
+    // would bury the real boot error under a second failure.
+    await harness?.close()
   })
 
   it('reports the process is alive', async () => {
     const res = await request(app.getHttpServer()).get('/healthz').expect(200)
     expect(res.body).toEqual({ status: 'ok' })
+  })
+
+  it('gives each jest worker its own redis database, so parallel suites cannot flush each other', () => {
+    const thisWorker = process.env.JEST_WORKER_ID
+    expect(redis.options.db).toBe(Number(thisWorker))
+
+    // Asserting on the live client alone would pass vacuously whenever this
+    // suite happens to land on worker 1, so pin the mapping for another worker.
+    try {
+      process.env.JEST_WORKER_ID = '4'
+      expect(new URL(testRedisUrl()).pathname).toBe('/4')
+    } finally {
+      process.env.JEST_WORKER_ID = thisWorker
+    }
   })
 
   it('reports ready when mongo and redis are both reachable', async () => {

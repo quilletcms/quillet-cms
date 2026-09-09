@@ -12,33 +12,62 @@ export type TestApp = {
 }
 
 /**
+ * The Redis database this worker owns. Jest runs test files in parallel, so a
+ * shared database would mean one suite's `flushdb()` wiping another's data
+ * mid-test. `JEST_WORKER_ID` is 1-based and Redis ships with 16 databases
+ * (0-15), so worker N gets database N — which is why `jest.config.js` caps
+ * `maxWorkers` at 15. Outside Jest (no worker id) we fall back to database 1.
+ */
+export function testRedisUrl(): string {
+  const url = new URL(process.env.TEST_REDIS_URL ?? 'redis://localhost:6381')
+  url.pathname = `/${process.env.JEST_WORKER_ID ?? '1'}`
+  return url.toString()
+}
+
+/**
  * Boots the whole application against an in-memory Mongo replica set (a replica
  * set rather than a standalone because later tasks need transactions) and a
  * real Redis. Every later task's e2e tests build on this.
  */
 export async function withTestApp(): Promise<TestApp> {
   const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } })
+  let app: INestApplication | undefined
 
-  process.env.MONGO_URI = mongo.getUri('quillet-test')
-  process.env.REDIS_URL = process.env.TEST_REDIS_URL ?? 'redis://localhost:6381/1'
-  process.env.SESSION_SECRET = 'x'.repeat(32)
-  process.env.BASE_URL = 'http://localhost:3000'
+  try {
+    process.env.MONGO_URI = mongo.getUri('quillet-test')
+    process.env.REDIS_URL = testRedisUrl()
+    process.env.SESSION_SECRET = 'x'.repeat(32)
+    process.env.BASE_URL = 'http://localhost:3000'
 
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile()
-  const app = moduleRef.createNestApplication()
-  await app.init()
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile()
+    app = moduleRef.createNestApplication()
+    await app.init()
 
-  // Database 1 keeps tests off a developer's local data; flushing gives every
-  // suite a clean cache.
-  const redis = app.get<Redis>(REDIS)
-  await redis.flushdb()
+    // Narrowed alias: `app` stays a `let` only so the catch below can close it.
+    const booted = app
+    const redis = booted.get<Redis>(REDIS)
+    // Flushing this worker's own database gives every suite a clean cache.
+    await redis.flushdb()
 
-  return {
-    app,
-    redis,
-    async close() {
-      await app.close()
-      await mongo.stop()
-    },
+    return {
+      app: booted,
+      redis,
+      async close() {
+        // `finally`, so a failing `app.close()` still reaps the mongod process.
+        try {
+          await booted.close()
+        } finally {
+          await mongo.stop()
+        }
+      },
+    }
+  } catch (err) {
+    // Boot failed, so no `close()` reaches the caller. Release everything we
+    // started rather than orphaning it: without the `app.close()` the Redis
+    // client keeps retrying forever and Jest never exits. (The usual cause of
+    // getting here is Redis not running.)
+    await app?.close().catch(() => undefined)
+    await mongo.stop()
+    throw err
   }
 }

@@ -22,9 +22,11 @@ export class RedisModule implements OnModuleDestroy {
   constructor(@Inject(REDIS) private readonly redis: Redis) {}
 
   async onModuleDestroy() {
-    // `quit()` rejects if the socket is already closed; `disconnect()` then
-    // guarantees the handle is released so the process can exit.
-    await this.redis.quit().catch(() => undefined)
+    // `quit()` is a command, so it only lands on a live connection — on a
+    // client that is still retrying it would queue and never settle. Waiting
+    // for it when we can, and always following with `disconnect()`, releases
+    // the socket in both cases so the process can exit.
+    if (this.redis.status === 'ready') await this.redis.quit().catch(() => undefined)
     this.redis.disconnect()
   }
 }
