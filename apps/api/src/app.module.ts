@@ -1,5 +1,6 @@
 import { Module, RequestMethod, type MiddlewareConsumer, type NestModule } from '@nestjs/common'
 import { APP_FILTER } from '@nestjs/core'
+import { AuthModule } from './auth/auth.module'
 import { FieldErrorFilter } from './common/errors/field-error.filter'
 import { RequestIdMiddleware } from './common/logging/request-id.middleware'
 import { ConfigModule } from './config/config.module'
@@ -8,7 +9,7 @@ import { RedisModule } from './db/redis.module'
 import { HealthController } from './health/health.controller'
 
 @Module({
-  imports: [ConfigModule, MongoModule, RedisModule],
+  imports: [ConfigModule, MongoModule, RedisModule, AuthModule],
   controllers: [HealthController],
   // Registered here rather than in `main.ts` so the tests get the same error
   // contract the process does, without either copy drifting from the other.

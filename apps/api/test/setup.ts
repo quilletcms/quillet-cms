@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing'
 import type Redis from 'ioredis'
 import { MongoMemoryReplSet } from 'mongodb-memory-server'
 import { AppModule } from '../src/app.module'
+import { configureApp } from '../src/app.setup'
 import { REDIS } from '../src/db/redis.module'
 
 export type TestApp = {
@@ -58,6 +59,10 @@ export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp
       controllers: options.controllers ?? [],
     }).compile()
     app = moduleRef.createNestApplication({ logger: options.logger ?? false })
+    // The one function `main.ts` also calls: cookie parsing and anything
+    // else the process applies, so the suite cannot pass on a setup the
+    // deployed API does not have.
+    configureApp(app)
     await app.init()
 
     // Narrowed alias: `app` stays a `let` only so the catch below can close it.
