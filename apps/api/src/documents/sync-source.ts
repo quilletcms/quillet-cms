@@ -1,5 +1,6 @@
 import { ForbiddenException } from '@nestjs/common'
 import type { Actor } from '../auth/actor'
+import type { FieldErrors } from '../common/errors/field-error'
 import type { Role } from '../projects/roles'
 import type { ContentContext } from './context'
 import {
@@ -68,16 +69,32 @@ export function assertSyncSource(
   subject: SyncSourceSubject,
   folder: string,
 ): void {
+  const refusal = syncSourceRefusal(settings, subject, folder)
+  if (refusal) throw new ForbiddenException(refusal)
+}
+
+/**
+ * The same decision as a value: the reason this actor may not change `folder`,
+ * or `null` when they may.
+ *
+ * Split out from `assertSyncSource` for the batch endpoints, which have to hear
+ * about *every* key they may not touch before they refuse — a caller told about
+ * one folder at a time would need one round trip per mistake to learn what its
+ * push is actually blocked on.
+ */
+export function syncSourceRefusal(
+  settings: EffectiveFolderSettings,
+  subject: SyncSourceSubject,
+  folder: string,
+): string | null {
   const required = settings.syncSource
-  if (required === 'any') return
-  if (administersFolders(subject)) return
+  if (required === 'any') return null
+  if (administersFolders(subject)) return null
 
   const refused = required === 'dashboard' ? 'key' : 'user'
-  if (subject.actor.kind !== refused) return
+  if (subject.actor.kind !== refused) return null
 
-  throw new ForbiddenException(
-    `${nameOf(folder)} accepts changes only from ${ACTOR_NAMES[required]}.`,
-  )
+  return `${nameOf(folder)} accepts changes only from ${ACTOR_NAMES[required]}.`
 }
 
 /**
@@ -111,21 +128,62 @@ export async function assertMayWrite(
  * the actor may not touch has to be refused before the first pointer moves —
  * and a caller told about the tenth folder only after nine were published would
  * have no way to undo the difference.
+ *
+ * Answers with the settings it read, so a caller that also needs them — every
+ * write does — does not read the same folders twice.
  */
 export async function assertMayWriteAll(
   folders: FoldersService,
   ctx: ContentContext,
   keys: ParsedKey[],
-): Promise<void> {
+): Promise<Map<string, EffectiveFolderSettings>> {
+  const { settings, refused } = await checkMayWriteAll(folders, ctx, keys)
+  const first = Object.values(refused)[0]
+  if (first !== undefined) throw new ForbiddenException(first)
+  return settings
+}
+
+/** The settings of every key of a batch, and the reason each refusal was one. */
+export type BatchWriteCheck = {
+  /** Every key's effective settings, refused or not — one read for all of them. */
+  settings: Map<string, EffectiveFolderSettings>
+  /**
+   * The keys this actor may not write, keyed by key, in the order they were
+   * given. Empty when the whole batch is allowed.
+   */
+  refused: FieldErrors
+}
+
+/**
+ * The policy of a whole batch as data, in the same two queries.
+ *
+ * The settings come back because the caller needs them anyway: a write reports
+ * the `searchable` a document inherited, and re-reading a folder per document
+ * inside the transaction would turn a 500-document push into a thousand extra
+ * round trips while holding its locks.
+ */
+export async function checkMayWriteAll(
+  folders: FoldersService,
+  ctx: ContentContext,
+  keys: ParsedKey[],
+): Promise<BatchWriteCheck> {
   const settings = await folders.effectiveSettingsFor(
     ctx.project._id,
     ctx.environment._id,
     keys.map((key) => key.key),
     ctx.project.defaultLocale,
   )
+  const refused: FieldErrors = {}
   for (const key of keys) {
-    assertSyncSource(settings.get(key.key) ?? FOLDER_DEFAULTS, subjectOf(ctx, key), key.folder)
+    const reason = syncSourceRefusal(
+      settings.get(key.key) ?? FOLDER_DEFAULTS,
+      subjectOf(ctx, key),
+      key.folder,
+    )
+    // The first reason per key: one key named twice in a batch is one refusal.
+    if (reason && !(key.key in refused)) refused[key.key] = reason
   }
+  return { settings, refused }
 }
 
 /** Who the context says is asking, about the kind of document `key` names. */

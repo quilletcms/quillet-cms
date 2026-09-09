@@ -4,7 +4,7 @@ import type { Model, QueryFilter } from 'mongoose'
 import type { ContentContext } from './context'
 import { FoldersService } from './folders.service'
 import { decodeCursor, encodeCursor, parsePrefix, parseRequestKey, resolveLocale } from './inputs'
-import { INDEX_SEGMENT } from './key.util'
+import { ABOVE_EVERY_KEY, INDEX_SEGMENT } from './key.util'
 import { NO_SUCH_DOCUMENT } from './documents.service'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
@@ -35,13 +35,6 @@ export type DocumentPage = {
 
 const COULD_NOT_LIST = 'Could not list the documents.'
 const COULD_NOT_READ = 'Could not read the document.'
-
-/**
- * Every key sorts before this, and no key sorts after it: keys are restricted
- * to lowercase ASCII by `parseKey`, so one character above the whole range
- * closes a prefix scan without a regular expression.
- */
-const ABOVE_EVERY_KEY = '\uffff'
 
 /**
  * A folder's settings document, at any depth. `parseKey` allows `_index` only

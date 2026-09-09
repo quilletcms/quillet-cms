@@ -22,39 +22,11 @@ import { DocumentsQueryService, type DocumentPage } from './documents-query.serv
 import { DocumentsService } from './documents.service'
 import { EnvironmentParamGuard } from './environment-param'
 import { DOCUMENT_TYPES } from './folder-settings'
-import { BAD_TAG, COULD_NOT_SAVE, MAX_TAG_LENGTH, TAG_PATTERN, joinKey } from './inputs'
+import { COULD_NOT_SAVE, documentBodySchema, joinKey } from './inputs'
 import type { DocumentVersionView, DocumentView } from './views'
 
 const MAX_LIMIT = 500
 const DEFAULT_LIMIT = 100
-
-const putDocumentSchema = z.object({
-  type: z.enum(DOCUMENT_TYPES, `Choose one of: ${DOCUMENT_TYPES.join(', ')}.`),
-  // Checked against `type` in the service, where the document's existing type
-  // is also known: an object body is right for one type and wrong for another,
-  // which is a relationship between two fields rather than a shape.
-  content: z.unknown(),
-  title: z.string().trim().max(200, 'Use at most 200 characters.').nullable().optional(),
-  order: z.number('Enter a whole number.').int('Enter a whole number.').optional(),
-  tags: z
-    .array(
-      z
-        .string('Use lowercase letters, numbers and hyphens.')
-        .trim()
-        .toLowerCase()
-        .regex(TAG_PATTERN, BAD_TAG)
-        .max(MAX_TAG_LENGTH, `Use at most ${MAX_TAG_LENGTH} characters.`),
-    )
-    .max(32, 'Use at most 32 tags.')
-    // Deduplicated rather than refused: the same tag twice is a slip with an
-    // obvious intent, and it changes nothing about what the document means.
-    .transform((tags) => [...new Set(tags)])
-    .optional(),
-  // `null` is a value here, not an absence: it means "go back to inheriting
-  // from the folder", which is a different instruction from saying nothing.
-  searchable: z.boolean('Choose yes or no.').nullable().optional(),
-  message: z.string().trim().max(500, 'Use at most 500 characters.').optional(),
-})
 
 const listQuerySchema = z.object({
   prefix: z.string().optional(),
@@ -122,7 +94,7 @@ export class DocumentsController {
     @Body() body: unknown,
     @Query('locale') locale?: string,
   ): Promise<DocumentView> {
-    const parsed = putDocumentSchema.safeParse(body)
+    const parsed = documentBodySchema.safeParse(body)
     if (!parsed.success) {
       throw new FieldValidationException(zodToFields(parsed.error), COULD_NOT_SAVE)
     }

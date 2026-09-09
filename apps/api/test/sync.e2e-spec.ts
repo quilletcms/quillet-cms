@@ -1,0 +1,559 @@
+import type { INestApplication } from '@nestjs/common'
+import { EnvironmentsService } from '../src/environments/environments.service'
+import {
+  basicAuth,
+  createKey,
+  createProject,
+  docs,
+  registerAndLogin,
+  sync,
+  type DocumentsClient,
+  type SyncClient,
+  type TestAuth,
+} from './helpers/factory'
+import { withTestApp, type TestApp } from './setup'
+
+/** One entry of a diff response. */
+type DiffResult = {
+  key: string
+  locale: string
+  status: string
+  remoteVersion: number | null
+  remoteHash: string | null
+}
+
+/** One entry of a bulk response. */
+type BulkResult = { key: string; locale: string; status: string; version: number | null }
+
+/** What the server holds for a document, as the client would record it. */
+type Remote = { version: number; hash: string }
+
+/** Everything one test's project needs, so no suite can see another's content. */
+type Fixture = {
+  cookie: string[]
+  slug: string
+  projectId: string
+  envId: string
+  /** The owner's document client, which seeds every fixture. */
+  api: DocumentsClient
+  /** The owner's CLI client, which most tests speak through. */
+  cli: SyncClient
+  /** The same routes as some other actor. */
+  as: (auth: TestAuth) => SyncClient
+  /** A CLI key with the scopes given, ready to hand to `as`. */
+  key: (...scopes: string[]) => Promise<string>
+  /** Saves a document and answers with the version and hash it now has. */
+  write: (key: string, content: unknown, locale?: string) => Promise<Remote>
+  /** How many versions a document has, which is what a rollback is measured in. */
+  countVersions: (key: string, locale?: string) => Promise<number>
+}
+
+/** The result for one key, so a table-shaped assertion reads as one. */
+function byKey(results: DiffResult[], key: string): DiffResult | undefined {
+  return results.find((result) => result.key === key)
+}
+
+describe('cli synchronisation', () => {
+  let harness: TestApp
+  let app: INestApplication
+
+  beforeAll(async () => {
+    harness = await withTestApp()
+    app = harness.app
+  })
+  afterAll(async () => {
+    await harness?.close()
+  })
+
+  /** A fresh owner, project and `main` environment. */
+  async function fixture(locales: string[] = ['en', 'de']): Promise<Fixture> {
+    const { cookie } = await registerAndLogin(app)
+    const project = await createProject(app, cookie, { defaultLocale: locales[0], locales })
+    const envId = (await app.get(EnvironmentsService).byKey(project.id, 'main'))._id.toString()
+    const api = docs(app, cookie, project.slug, 'main')
+
+    return {
+      cookie,
+      slug: project.slug,
+      projectId: project.id,
+      envId,
+      api,
+      cli: sync(app, cookie, project.slug, 'main'),
+      as: (auth) => sync(app, auth, project.slug, 'main'),
+      key: async (...scopes) => {
+        const minted = await createKey(app, cookie, project.slug, { name: 'CLI', scopes })
+        return basicAuth(minted.keyId, minted.secret)
+      },
+      write: async (key, content, locale = locales[0]) => {
+        const type = typeof content === 'string' ? 'md' : 'json'
+        const res = await api.put(key, locale, { type, content }).expect(200)
+        return { version: res.body.version as number, hash: res.body.contentHash as string }
+      },
+      countVersions: async (key, locale = locales[0]) => {
+        const res = await api.versions(key, locale).expect(200)
+        return (res.body as unknown[]).length
+      },
+    }
+  }
+
+  describe('diff', () => {
+    let fx: Fixture
+    let hero: Remote
+    let cta: Remote
+    let faq: Remote
+    let both: Remote
+
+    beforeAll(async () => {
+      fx = await fixture()
+      // Three versions of the hero and two of everything else, so a lock entry
+      // can name a version the server has genuinely moved past.
+      await fx.write('landing/hero', { v: 1 })
+      await fx.write('landing/hero', { v: 2 })
+      hero = await fx.write('landing/hero', { v: 3 })
+      await fx.write('landing/cta', { v: 1 })
+      cta = await fx.write('landing/cta', { v: 2 })
+      await fx.write('landing/faq', { v: 1 })
+      faq = await fx.write('landing/faq', { v: 2 })
+      await fx.write('landing/both', { v: 1 })
+      both = await fx.write('landing/both', { v: 2 })
+      await fx.write('blog/announcement', { v: 1 })
+    })
+
+    it('classifies each document against the version the client last synced', async () => {
+      const res = await fx.cli
+        .diff({
+          prefixes: ['landing/'],
+          documents: [
+            // Untouched on both sides.
+            {
+              key: 'landing/hero',
+              locale: 'en',
+              hash: hero.hash,
+              lockHash: hero.hash,
+              lockVersion: hero.version,
+            },
+            {
+              key: 'landing/cta',
+              locale: 'en',
+              hash: 'localchange',
+              lockHash: cta.hash,
+              lockVersion: cta.version,
+            },
+            // The server moved on while the file stayed put.
+            {
+              key: 'landing/faq',
+              locale: 'en',
+              hash: faq.hash,
+              lockHash: faq.hash,
+              lockVersion: 1,
+            },
+            {
+              key: 'landing/both',
+              locale: 'en',
+              hash: 'localchange',
+              lockHash: both.hash,
+              lockVersion: 1,
+            },
+            { key: 'landing/brand-new', locale: 'en', hash: 'newlocal' },
+          ],
+        })
+        .expect(200)
+
+      const results = res.body.results as DiffResult[]
+      expect(byKey(results, 'landing/hero')).toMatchObject({ status: 'unchanged' })
+      expect(byKey(results, 'landing/cta')).toMatchObject({ status: 'local-change' })
+      expect(byKey(results, 'landing/faq')).toMatchObject({ status: 'remote-change' })
+      expect(byKey(results, 'landing/both')).toMatchObject({ status: 'conflict' })
+      expect(byKey(results, 'landing/brand-new')).toMatchObject({ status: 'new-local' })
+    })
+
+    it('reports what the server holds, and nothing at all for a new file', async () => {
+      const res = await fx.cli
+        .diff({
+          prefixes: ['landing/'],
+          documents: [
+            { key: 'landing/hero', locale: 'en', hash: 'x' },
+            { key: 'landing/brand-new', locale: 'en', hash: 'newlocal' },
+          ],
+        })
+        .expect(200)
+
+      const results = res.body.results as DiffResult[]
+      expect(byKey(results, 'landing/hero')).toMatchObject({
+        remoteVersion: hero.version,
+        remoteHash: hero.hash,
+      })
+      expect(byKey(results, 'landing/brand-new')).toMatchObject({
+        remoteVersion: null,
+        remoteHash: null,
+      })
+    })
+
+    it('treats an unsynced document that already exists on the server as a conflict', async () => {
+      const res = await fx.cli
+        .diff({
+          prefixes: ['landing/'],
+          documents: [{ key: 'landing/faq', locale: 'en', hash: 'localonly' }],
+        })
+        .expect(200)
+      expect(byKey(res.body.results as DiffResult[], 'landing/faq')).toMatchObject({
+        status: 'conflict',
+      })
+    })
+
+    it('reports server documents the client did not send, so pull can restore them', async () => {
+      const res = await fx.cli.diff({ prefixes: ['landing/'], documents: [] }).expect(200)
+      const results = res.body.results as DiffResult[]
+      expect(results.length).toBeGreaterThan(0)
+      expect(results.every((result) => result.status === 'missing-local')).toBe(true)
+      expect(results.map((result) => result.key)).toContain('landing/hero')
+    })
+
+    it('only reports within the prefixes the client asked about', async () => {
+      const res = await fx.cli.diff({ prefixes: ['landing/'], documents: [] }).expect(200)
+      const results = res.body.results as DiffResult[]
+      expect(results.some((result) => result.key.startsWith('blog/'))).toBe(false)
+
+      // The empty prefix is the whole tree, which is what a checkout of the
+      // entire project asks for.
+      const everything = await fx.cli.diff({ prefixes: [''], documents: [] }).expect(200)
+      expect((everything.body.results as DiffResult[]).map((result) => result.key)).toContain(
+        'blog/announcement',
+      )
+    })
+
+    it('refuses a document outside every prefix the client claimed', async () => {
+      const res = await fx.cli
+        .diff({
+          prefixes: ['landing/'],
+          documents: [
+            { key: 'landing/hero', locale: 'en', hash: 'x' },
+            { key: 'blog/announcement', locale: 'en', hash: 'y' },
+          ],
+        })
+        .expect(422)
+      expect(Object.keys(res.body.fields)).toEqual(['documents.1.key'])
+    })
+
+    it('refuses a prefix that is not a folder path', async () => {
+      const res = await fx.cli.diff({ prefixes: ['landing'], documents: [] }).expect(422)
+      expect(res.body.fields['prefixes.0']).toBeDefined()
+    })
+
+    it('refuses a locale the project does not have', async () => {
+      const res = await fx.cli
+        .diff({
+          prefixes: ['landing/'],
+          documents: [{ key: 'landing/hero', locale: 'fr', hash: 'x' }],
+        })
+        .expect(422)
+      expect(res.body.fields['documents.0.locale']).toBeDefined()
+    })
+
+    it('writes nothing at all', async () => {
+      const before = await fx.countVersions('landing/hero')
+      await fx.cli
+        .diff({
+          prefixes: [''],
+          documents: [
+            { key: 'landing/hero', locale: 'en', hash: 'localchange' },
+            { key: 'landing/never-seen', locale: 'en', hash: 'newlocal' },
+          ],
+        })
+        .expect(200)
+      expect(await fx.countVersions('landing/hero')).toBe(before)
+      await fx.api.get('landing/never-seen', 'en').expect(404)
+    })
+  })
+
+  describe('bulk', () => {
+    let fx: Fixture
+    beforeAll(async () => {
+      fx = await fixture()
+    })
+
+    it('creates every document of a batch in one call', async () => {
+      const res = await fx.cli
+        .bulk({
+          documents: [
+            { key: 'guide/intro', locale: 'en', type: 'md', content: '# Intro' },
+            { key: 'guide/next', locale: 'en', type: 'json', content: { step: 2 }, title: 'Next' },
+          ],
+        })
+        .expect(200)
+
+      expect(res.body.results as BulkResult[]).toEqual([
+        { key: 'guide/intro', locale: 'en', status: 'created', version: 1 },
+        { key: 'guide/next', locale: 'en', status: 'created', version: 1 },
+      ])
+    })
+
+    it('tells an edit apart from a re-push of the same bytes', async () => {
+      const res = await fx.cli
+        .bulk({
+          documents: [
+            { key: 'guide/intro', locale: 'en', type: 'md', content: '# Intro' },
+            { key: 'guide/next', locale: 'en', type: 'json', content: { step: 3 } },
+          ],
+        })
+        .expect(200)
+
+      expect(res.body.results as BulkResult[]).toEqual([
+        { key: 'guide/intro', locale: 'en', status: 'unchanged', version: 1 },
+        { key: 'guide/next', locale: 'en', status: 'updated', version: 2 },
+      ])
+    })
+
+    it('carries the metadata a document was pushed with', async () => {
+      const res = await fx.api.get('guide/next', 'en').expect(200)
+      expect(res.body).toMatchObject({ title: 'Next', version: 2, content: { step: 3 } })
+    })
+
+    it('publishes nothing: a push is a draft until someone says otherwise', async () => {
+      const res = await fx.api.get('guide/next', 'en').expect(200)
+      expect(res.body.publishedVersion).toBeNull()
+    })
+
+    it('deletes what the batch names, and says so about a key that was not there', async () => {
+      const res = await fx.cli
+        .bulk({
+          deletions: [
+            { key: 'guide/intro', locale: 'en' },
+            { key: 'guide/never-existed', locale: 'en' },
+          ],
+        })
+        .expect(200)
+
+      expect(res.body.results as BulkResult[]).toEqual([
+        { key: 'guide/intro', locale: 'en', status: 'deleted', version: null },
+        { key: 'guide/never-existed', locale: 'en', status: 'not-found', version: null },
+      ])
+      await fx.api.get('guide/intro', 'en').expect(404)
+    })
+
+    it('applies a batch atomically, rejecting the whole batch on one bad document', async () => {
+      const before = await fx.countVersions('guide/next')
+      const res = await fx.cli
+        .bulk({
+          documents: [
+            { key: 'guide/next', locale: 'en', type: 'json', content: { step: 99 } },
+            { key: 'Landing/BAD', locale: 'en', type: 'json', content: {} },
+          ],
+        })
+        .expect(422)
+
+      expect(res.body.fields['documents.1.key']).toBeDefined()
+      expect(await fx.countVersions('guide/next')).toBe(before)
+    })
+
+    it('rolls back what it had already written when a later document fails', async () => {
+      const before = await fx.countVersions('guide/next')
+      // The type conflict can only be found by reading the document, so this
+      // one is refused *inside* the transaction — after the first entry has
+      // already been written.
+      const res = await fx.cli
+        .bulk({
+          documents: [
+            { key: 'guide/fresh', locale: 'en', type: 'json', content: { a: 1 } },
+            { key: 'guide/next', locale: 'en', type: 'md', content: '# no' },
+          ],
+        })
+        .expect(422)
+
+      expect(res.body.fields['documents.1.type']).toBeDefined()
+      expect(await fx.countVersions('guide/next')).toBe(before)
+      await fx.api.get('guide/fresh', 'en').expect(404)
+    })
+
+    it('reports every validation error at once rather than one per round trip', async () => {
+      const res = await fx.cli
+        .bulk({
+          documents: [
+            { key: 'Landing/BAD', locale: 'en', type: 'json', content: {} },
+            { key: 'guide/one', locale: 'fr', type: 'json', content: {} },
+            { key: 'guide/two', locale: 'en', type: 'json', content: 'not an object' },
+          ],
+          deletions: [{ key: 'guide/../escape', locale: 'en' }],
+        })
+        .expect(422)
+
+      expect(Object.keys(res.body.fields).sort()).toEqual([
+        'deletions.0.key',
+        'documents.0.key',
+        'documents.1.locale',
+        'documents.2.content',
+      ])
+    })
+
+    it('holds a folder index to the rules a folder index has', async () => {
+      const refused = await fx.cli
+        .bulk({
+          documents: [{ key: 'settings/_index', locale: 'en', type: 'md', content: '# no' }],
+        })
+        .expect(422)
+      expect(refused.body.fields['documents.0.type']).toBeDefined()
+
+      await fx.cli
+        .bulk({
+          documents: [
+            {
+              key: 'settings/_index',
+              locale: 'en',
+              type: 'json',
+              content: { searchable: false, title: 'Settings' },
+            },
+            { key: 'settings/page', locale: 'en', type: 'md', content: '# p' },
+          ],
+        })
+        .expect(200)
+
+      // The `_index` is a document like any other, and it configures its folder
+      // from the moment it is committed.
+      const page = await fx.api.get('settings/page', 'en').expect(200)
+      expect(page.body).toMatchObject({ searchable: false, searchableSource: 'folder' })
+    })
+
+    it('accepts a batch at the limit and refuses one past it', async () => {
+      const entry = (n: number) => ({
+        key: `bulk/page-${n}`,
+        locale: 'en',
+        type: 'json',
+        content: { n },
+      })
+      const documents = Array.from({ length: 500 }, (_, n) => entry(n))
+
+      const res = await fx.cli.bulk({ documents }).expect(200)
+      expect((res.body.results as BulkResult[]).length).toBe(500)
+
+      const refused = await fx.cli.bulk({ documents: [...documents, entry(500)] }).expect(422)
+      expect(refused.body.fields.documents).toBeDefined()
+    }, 120000)
+
+    it('counts deletions towards the same limit', async () => {
+      const res = await fx.cli
+        .bulk({
+          documents: Array.from({ length: 400 }, (_, n) => ({
+            key: `bulk/page-${n}`,
+            locale: 'en',
+            type: 'json',
+            content: { n },
+          })),
+          deletions: Array.from({ length: 101 }, (_, n) => ({
+            key: `bulk/gone-${n}`,
+            locale: 'en',
+          })),
+        })
+        .expect(422)
+      expect(res.body.fields.documents).toBeDefined()
+    })
+  })
+
+  describe('sync source', () => {
+    let fx: Fixture
+    let cli: string
+
+    beforeAll(async () => {
+      fx = await fixture()
+      cli = await fx.key('content:read', 'content:write')
+      await fx.api
+        .put('dashboard/_index', 'en', { type: 'json', content: { syncSource: 'dashboard' } })
+        .expect(200)
+    })
+
+    it('reports every disallowed document in a batch, not just the first', async () => {
+      const res = await fx
+        .as(cli)
+        .bulk({
+          documents: [
+            { key: 'dashboard/one', locale: 'en', type: 'md', content: '# a' },
+            { key: 'dashboard/two', locale: 'en', type: 'md', content: '# b' },
+          ],
+        })
+        .expect(403)
+
+      expect(Object.keys(res.body.fields)).toEqual(['dashboard/one', 'dashboard/two'])
+      // Each entry carries the reason its own folder gave, not just a heading.
+      expect(res.body.fields['dashboard/one']).toMatch(/only from the dashboard/i)
+      // Refused before the transaction opened, so nothing was written at all.
+      await fx.api.get('dashboard/one', 'en').expect(404)
+    })
+
+    it('names a deletion the folder will not accept alongside the writes', async () => {
+      await fx.api.put('dashboard/kept', 'en', { type: 'md', content: '# keep' }).expect(200)
+      const res = await fx
+        .as(cli)
+        .bulk({
+          documents: [{ key: 'open/page', locale: 'en', type: 'md', content: '# fine' }],
+          deletions: [{ key: 'dashboard/kept', locale: 'en' }],
+        })
+        .expect(403)
+
+      expect(Object.keys(res.body.fields)).toEqual(['dashboard/kept'])
+      await fx.api.get('dashboard/kept', 'en').expect(200)
+      await fx.api.get('open/page', 'en').expect(404)
+    })
+
+    it('lets the actor the policy admits write the same batch', async () => {
+      await fx.cli
+        .bulk({ documents: [{ key: 'dashboard/one', locale: 'en', type: 'md', content: '# a' }] })
+        .expect(200)
+    })
+
+    it('refuses a signed-in person a batch in a cli-only folder', async () => {
+      await fx.api
+        .put('repo/_index', 'en', { type: 'json', content: { syncSource: 'cli' } })
+        .expect(200)
+
+      const res = await fx.cli
+        .bulk({ documents: [{ key: 'repo/page', locale: 'en', type: 'md', content: '# hi' }] })
+        .expect(403)
+      expect(Object.keys(res.body.fields)).toEqual(['repo/page'])
+
+      await fx
+        .as(cli)
+        .bulk({ documents: [{ key: 'repo/page', locale: 'en', type: 'md', content: '# hi' }] })
+        .expect(200)
+    })
+  })
+
+  describe('authorisation', () => {
+    let fx: Fixture
+    beforeAll(async () => {
+      fx = await fixture()
+      await fx.write('landing/hero', { v: 1 })
+    })
+
+    it('requires content:write for bulk and only content:read for diff', async () => {
+      const readOnly = await fx.key('content:read')
+      await fx
+        .as(readOnly)
+        .diff({ prefixes: [''], documents: [] })
+        .expect(200)
+
+      const refused = await fx
+        .as(readOnly)
+        .bulk({ documents: [{ key: 'landing/hero', locale: 'en', type: 'json', content: {} }] })
+        .expect(403)
+      expect(refused.body.message).toMatch(/content:write/)
+
+      const writer = await fx.key('content:read', 'content:write')
+      await fx
+        .as(writer)
+        .bulk({ documents: [{ key: 'landing/hero', locale: 'en', type: 'json', content: {} }] })
+        .expect(200)
+    })
+
+    it('answers a stranger the same way every other content route does', async () => {
+      const stranger = await registerAndLogin(app)
+      await sync(app, stranger.cookie, fx.slug, 'main')
+        .diff({ prefixes: [''], documents: [] })
+        .expect(404)
+    })
+
+    it('refuses an environment the project does not have', async () => {
+      await sync(app, fx.cookie, fx.slug, 'nope')
+        .diff({ prefixes: [''], documents: [] })
+        .expect(404)
+    })
+  })
+})

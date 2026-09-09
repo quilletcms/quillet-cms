@@ -6,7 +6,7 @@ import { FieldValidationException } from '../common/errors/field-error'
 import { isDuplicateKeyOn } from '../db/duplicate-key'
 import { contentHash } from './content-hash'
 import type { ContentContext } from './context'
-import { FoldersService } from './folders.service'
+import { FoldersService, type EffectiveFolderSettings } from './folders.service'
 import { COULD_NOT_SAVE, parseRequestKey, resolveLocale } from './inputs'
 import type { ParsedKey } from './key.util'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
@@ -30,10 +30,45 @@ export type UpsertInput = {
   message?: string
 }
 
+/**
+ * A write whose input has been settled: the key parsed, the locale resolved and
+ * the body checked against the type it claims.
+ *
+ * Separate from `UpsertInput` because a batch has to do all of this for every
+ * entry *before* it writes any of them — the point at which a caller can still
+ * be told about all their typos at once, rather than one transaction at a time.
+ */
+export type PreparedWrite = { parsed: ParsedKey; locale: string; input: UpsertInput }
+
+/** What one write did, in the terms a batch reports and a single `PUT` ignores. */
+export type WriteOutcome = {
+  view: DocumentView
+  /** Whether this write is what brought the document into existence. */
+  created: boolean
+  /** Whether it appended a version, which is to say whether the body changed. */
+  appended: boolean
+}
+
 /** The message on a document that is not there, or not there any more. */
 export const NO_SUCH_DOCUMENT = 'No such document.'
 
 const COULD_NOT_DELETE = 'Could not delete the document.'
+
+/**
+ * The half of a write a caller can fix without the database being asked
+ * anything: the key grammar, the project's locales, and a body that matches
+ * the type it claims.
+ *
+ * Exported because the batch endpoint runs it over every entry up front. It
+ * raises a `FieldValidationException` on the bare field name — `key`, `locale`,
+ * `type`, `content` — and the batch re-keys that under the entry's index.
+ */
+export function prepareWrite(ctx: ContentContext, input: UpsertInput): PreparedWrite {
+  const parsed = parseRequestKey(input.key)
+  const locale = resolveLocale(ctx.project, input.locale)
+  assertContentMatchesType(parsed, input.type, input.content)
+  return { parsed, locale, input }
+}
 
 /**
  * How many times a write may lose a race before giving up.
@@ -66,13 +101,11 @@ export class DocumentsService {
    * are never separately visible.
    */
   async upsert(ctx: ContentContext, input: UpsertInput): Promise<DocumentView> {
-    const parsed = parseRequestKey(input.key)
-    const locale = resolveLocale(ctx.project, input.locale)
-    assertContentMatchesType(parsed, input.type, input.content)
+    const prepared = prepareWrite(ctx, input)
 
     for (let attempt = 1; ; attempt++) {
       try {
-        return await this.writeOnce(ctx, parsed, locale, input)
+        return (await this.writeOnce(ctx, prepared)).view
       } catch (err) {
         // A lost race, not a bad request: re-read and append after whoever won.
         if (attempt < MAX_ATTEMPTS && isLostRace(err)) continue
@@ -92,22 +125,47 @@ export class DocumentsService {
   async remove(ctx: ContentContext, key: string, locale: string | undefined): Promise<void> {
     const parsed = parseRequestKey(key, COULD_NOT_DELETE)
     const wanted = resolveLocale(ctx.project, locale, COULD_NOT_DELETE)
+    const deleted = await this.removeInSession(null, ctx, parsed, wanted)
+    if (!deleted) throw new NotFoundException(NO_SUCH_DOCUMENT)
+  }
 
+  /**
+   * The delete itself, in whatever session the caller is holding.
+   *
+   * Answers `false` for a key that names nothing rather than throwing, because
+   * the two callers disagree about what that means: a `DELETE` of a missing
+   * document is a 404, and a batch removing files that are already gone is a
+   * `not-found` line in an otherwise successful push.
+   *
+   * `checked` is the folder policy the caller has *already* enforced for this
+   * key — a batch checks its whole set up front so it can report every refusal
+   * at once. Leave it out and the check happens here, which is what a single
+   * `DELETE` wants.
+   */
+  async removeInSession(
+    session: ClientSession | null,
+    ctx: ContentContext,
+    parsed: ParsedKey,
+    locale: string,
+    checked?: EffectiveFolderSettings,
+  ): Promise<boolean> {
     const document = await this.documents
       .findOne({
         projectId: ctx.project._id,
         envId: ctx.environment._id,
         key: parsed.key,
-        locale: wanted,
+        locale,
         deletedAt: null,
       })
+      .session(session)
       .exec()
-    if (!document) throw new NotFoundException(NO_SUCH_DOCUMENT)
+    if (!document) return false
 
-    await assertMayWrite(this.folders, ctx, parsed)
+    if (!checked) await assertMayWrite(this.folders, ctx, parsed)
 
     document.deletedAt = new Date()
-    await document.save()
+    await document.save({ session: session ?? undefined })
+    return true
   }
 
   /**
@@ -129,101 +187,126 @@ export class DocumentsService {
     return this.versions.findById(published).select({ number: 1 }).session(session).exec()
   }
 
-  /** One attempt at the transactional part: steps 4 to 7 of the write. */
-  private async writeOnce(
+  /**
+   * The write itself, in the caller's session: steps 4 to 7, in this order.
+   *
+   * Exported as a primitive so the batch endpoint applies exactly this
+   * sequence rather than a second copy of it — the ordering here (type before
+   * policy, policy before hash, version before pointer) is the contract, and
+   * two implementations of it would drift apart on the first change to either.
+   *
+   * `checked` is the folder policy the caller has already enforced, along with
+   * the settings it read doing so. A batch passes it, having checked its whole
+   * set up front; a single `PUT` leaves it out and the check happens here, at
+   * the point in the order it has always happened.
+   */
+  async writeInSession(
+    session: ClientSession,
     ctx: ContentContext,
-    parsed: ParsedKey,
-    locale: string,
-    input: UpsertInput,
-  ): Promise<DocumentView> {
+    { parsed, locale, input }: PreparedWrite,
+    checked?: EffectiveFolderSettings,
+  ): Promise<WriteOutcome> {
     const projectId = ctx.project._id
     const envId = ctx.environment._id
+    const filter = { projectId, envId, key: parsed.key, locale }
+    let document = await this.documents.findOne(filter).session(session).exec()
+
+    // Before the folder read and before the hash: changing a document's
+    // type is not something we do, so there is nothing else to check.
+    if (document && document.type !== input.type) {
+      throw new FieldValidationException(
+        {
+          type: `This document is ${document.type}. Delete it and create a new one to change its type.`,
+        },
+        COULD_NOT_SAVE,
+      )
+    }
+
+    const effective = checked ?? (await assertMayWrite(this.folders, ctx, parsed))
+
+    const hash = contentHash(input.content)
+    // The latest version *is* the current one: versions are only appended,
+    // and every append below moves `currentVersionId` with it.
+    const latest = document
+      ? await this.versions
+          .findOne({ documentId: document._id })
+          .sort({ number: -1 })
+          .session(session)
+          .exec()
+      : null
+
+    const created = !document
+    document ??= (
+      await this.documents.create(
+        [{ ...filter, type: input.type, createdBy: actorRef(ctx.actor) }],
+        {
+          session,
+        },
+      )
+    )[0]
+
+    let current = latest
+    const appended = !latest || latest.contentHash !== hash
+    if (appended) {
+      const [version] = await this.versions.create(
+        [
+          {
+            documentId: document._id,
+            projectId,
+            envId,
+            number: (latest?.number ?? 0) + 1,
+            content: input.content,
+            contentHash: hash,
+            message: input.message ?? null,
+            createdBy: actorRef(ctx.actor),
+          },
+        ],
+        { session },
+      )
+      document.currentVersionId = version._id
+      current = version
+    }
+
+    applyMetadata(document, input)
+    // A write to a deleted key revives it: the caller asked for this
+    // content to exist at this key, which is exactly what undelete means.
+    document.deletedAt = null
+    await document.save({ session })
+
+    return {
+      view: withContent(
+        toDocumentView(document, {
+          current,
+          // A save never publishes, so what is live is whatever was live
+          // before it — but the response still has to say so, because it is
+          // what tells the editor their change is a draft.
+          published: await this.publishedVersion(document, latest, session),
+          folderSearchable: effective.searchable,
+        }),
+        current?.content,
+      ),
+      created,
+      appended,
+    }
+  }
+
+  /** One attempt at the transactional part of a single write. */
+  private async writeOnce(ctx: ContentContext, prepared: PreparedWrite): Promise<WriteOutcome> {
     const session = await this.connection.startSession()
 
     try {
-      let view: DocumentView | undefined
+      let outcome: WriteOutcome | undefined
       // `withTransaction` rather than a manual start/commit/abort: it also
       // retries the whole callback on the transient errors a replica set can
       // raise mid-election, which a hand-rolled version silently would not.
       await session.withTransaction(async () => {
-        const filter = { projectId, envId, key: parsed.key, locale }
-        let document = await this.documents.findOne(filter).session(session).exec()
-
-        // Before the folder read and before the hash: changing a document's
-        // type is not something we do, so there is nothing else to check.
-        if (document && document.type !== input.type) {
-          throw new FieldValidationException(
-            {
-              type: `This document is ${document.type}. Delete it and create a new one to change its type.`,
-            },
-            COULD_NOT_SAVE,
-          )
-        }
-
-        const effective = await assertMayWrite(this.folders, ctx, parsed)
-
-        const hash = contentHash(input.content)
-        // The latest version *is* the current one: versions are only appended,
-        // and every append below moves `currentVersionId` with it.
-        const latest = document
-          ? await this.versions
-              .findOne({ documentId: document._id })
-              .sort({ number: -1 })
-              .session(session)
-              .exec()
-          : null
-
-        document ??= (
-          await this.documents.create(
-            [{ ...filter, type: input.type, createdBy: actorRef(ctx.actor) }],
-            { session },
-          )
-        )[0]
-
-        let current = latest
-        if (!latest || latest.contentHash !== hash) {
-          const [version] = await this.versions.create(
-            [
-              {
-                documentId: document._id,
-                projectId,
-                envId,
-                number: (latest?.number ?? 0) + 1,
-                content: input.content,
-                contentHash: hash,
-                message: input.message ?? null,
-                createdBy: actorRef(ctx.actor),
-              },
-            ],
-            { session },
-          )
-          document.currentVersionId = version._id
-          current = version
-        }
-
-        applyMetadata(document, input)
-        // A write to a deleted key revives it: the caller asked for this
-        // content to exist at this key, which is exactly what undelete means.
-        document.deletedAt = null
-        await document.save({ session })
-
-        view = withContent(
-          toDocumentView(document, {
-            current,
-            // A save never publishes, so what is live is whatever was live
-            // before it — but the response still has to say so, because it is
-            // what tells the editor their change is a draft.
-            published: await this.publishedVersion(document, latest, session),
-            folderSearchable: effective.searchable,
-          }),
-          current?.content,
-        )
+        outcome = await this.writeInSession(session, ctx, prepared)
       })
 
       // Unreachable: `withTransaction` propagates whatever the callback threw.
       // Present so the return type is honest without a non-null assertion.
-      if (!view) throw new Error('The document transaction committed nothing.')
-      return view
+      if (!outcome) throw new Error('The document transaction committed nothing.')
+      return outcome
     } finally {
       await session.endSession()
     }

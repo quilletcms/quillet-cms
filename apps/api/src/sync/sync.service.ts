@@ -1,0 +1,341 @@
+import { HttpException, HttpStatus, Injectable } from '@nestjs/common'
+import { InjectConnection } from '@nestjs/mongoose'
+import type { ClientSession, Connection } from 'mongoose'
+import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
+import type { ContentContext } from '../documents/context'
+import { DocumentsService, prepareWrite, type PreparedWrite } from '../documents/documents.service'
+import {
+  FoldersService,
+  FOLDER_DEFAULTS,
+  type EffectiveFolderSettings,
+} from '../documents/folders.service'
+import { parseRequestKey, resolveLocale } from '../documents/inputs'
+import type { ParsedKey } from '../documents/key.util'
+import { checkMayWriteAll } from '../documents/sync-source'
+import { classify, type DiffStatus, type LocalEntry, type RemoteEntry } from './classify'
+import {
+  assertBatchSize,
+  collectFields,
+  COULD_NOT_DIFF,
+  COULD_NOT_PUSH,
+  isUnderAny,
+  parsePrefixes,
+  reindexed,
+  type BulkInput,
+  type DiffInput,
+} from './inputs'
+import { SyncQueryService } from './sync-query.service'
+
+/** What a compare says about one document. */
+export type DiffResult = {
+  key: string
+  locale: string
+  status: DiffStatus
+  /** The version the server holds, or `null` when it holds nothing. */
+  remoteVersion: number | null
+  /** The hash of that version, or `null` when there is none. */
+  remoteHash: string | null
+}
+
+/**
+ * What a push did to one document.
+ *
+ * `unchanged` is a real answer rather than a no-op worth hiding: a CLI pushing
+ * a whole checkout has to be able to tell "this file is already what you have"
+ * apart from "this file was saved", or every `quillet push` would look like it
+ * rewrote the entire project.
+ */
+export type BulkStatus = 'created' | 'updated' | 'unchanged' | 'deleted' | 'not-found'
+
+export type BulkResult = {
+  key: string
+  locale: string
+  status: BulkStatus
+  /** The version the document holds now, or `null` for a key serving nothing. */
+  version: number | null
+}
+
+/** One deletion, with its key parsed and its locale settled. */
+type PreparedDeletion = { parsed: ParsedKey; locale: string }
+
+/** The folder settings of a whole batch, read once before it is applied. */
+type FolderSettingsByKey = Map<string, EffectiveFolderSettings>
+
+/**
+ * A 403 that names every entry it refused.
+ *
+ * `ForbiddenException` carries one message, which is the right shape for one
+ * document and the wrong shape for a batch: a CLI told about the first of six
+ * folders it may not write would need six pushes to learn what its checkout is
+ * actually blocked on. The body is the `fields` map the dashboard already
+ * renders, keyed by document key rather than by form field.
+ */
+class BatchForbiddenException extends HttpException {
+  constructor(fields: FieldErrors, message: string) {
+    super({ error: 'forbidden', message, fields }, HttpStatus.FORBIDDEN)
+  }
+}
+
+/** The heading a 403 from a push carries, above the per-key reasons. */
+const REFUSED = 'Some of these documents are in folders this actor may not change.'
+
+/** `key@locale`, which is what makes a document unique inside an environment. */
+function identityOf(key: string, locale: string): string {
+  return `${key}@${locale}`
+}
+
+/**
+ * The two things the CLI needs that the dashboard does not: a comparison, and a
+ * batch.
+ *
+ * Both exist because a working copy is a *set* of files. Asking about them one
+ * at a time would be a round trip per document, and pushing them one at a time
+ * would leave a half-applied commit behind the moment one of them was refused —
+ * so the compare is answered in a fixed number of queries and the push is one
+ * transaction.
+ */
+@Injectable()
+export class SyncService {
+  constructor(
+    @InjectConnection() private readonly connection: Connection,
+    private readonly documents: DocumentsService,
+    private readonly folders: FoldersService,
+    private readonly queries: SyncQueryService,
+  ) {}
+
+  /**
+   * Which way each document has moved since the client last synced.
+   *
+   * Reads and nothing else. It is the call a CLI makes before it decides what
+   * to do, and a compare with a side effect would mean `quillet status`
+   * changing the thing it is reporting on.
+   *
+   * The client's list and the server's are both needed in full: a document only
+   * the server has is a `missing-local` the client can restore, and a document
+   * only the client has is a `new-local` it can push. That is why the prefixes
+   * are part of the request — they are the client's statement of which part of
+   * the tree it is responsible for, and without them "absent locally" would be
+   * indistinguishable from "not my folder".
+   */
+  async diff(ctx: ContentContext, input: DiffInput): Promise<DiffResult[]> {
+    const prefixes = parsePrefixes(input.prefixes)
+    const locals = this.prepareLocals(ctx, prefixes, input.documents)
+
+    const remote = await this.queries.remoteUnder(ctx, prefixes)
+    const byIdentity = new Map(
+      remote.map((entry) => [identityOf(entry.key, entry.locale), entry] as const),
+    )
+
+    const results: DiffResult[] = locals.map((local) => {
+      const found = byIdentity.get(identityOf(local.key, local.locale)) ?? null
+      return {
+        key: local.key,
+        locale: local.locale,
+        status: classify(local, found),
+        remoteVersion: found?.version ?? null,
+        remoteHash: found?.hash ?? null,
+      }
+    })
+
+    // Everything the server has that the client did not mention. Reported only
+    // within the prefixes, because that is the only part of the tree the client
+    // has claimed to be a complete picture of.
+    const sent = new Set(locals.map((local) => identityOf(local.key, local.locale)))
+    for (const entry of remote) {
+      if (sent.has(identityOf(entry.key, entry.locale))) continue
+      results.push(this.missing(entry))
+    }
+    return results
+  }
+
+  /**
+   * Applies a whole batch, or none of it.
+   *
+   * Four stages, in this order, because each one exists to stop the next from
+   * being half-done:
+   *
+   * 1. Every entry is validated — key grammar, locale, body against type — and
+   *    *all* the failures are reported together. These are the mistakes a
+   *    caller fixes in a file, and hearing about them one push at a time is the
+   *    slowest possible way to fix a checkout.
+   * 2. Folder policy is checked for the whole set, writes and deletions alike,
+   *    and every refusal is reported together. Before the transaction opens, so
+   *    a batch the actor may not apply changes nothing at all.
+   * 3. The writes and then the deletions, in one transaction. Deletions last
+   *    because a batch that both writes and deletes the same key is saying the
+   *    file is gone.
+   * 4. Nothing is published. A push produces drafts, and what a site serves
+   *    stays a separate decision somebody makes on purpose.
+   */
+  async bulk(ctx: ContentContext, input: BulkInput): Promise<BulkResult[]> {
+    assertBatchSize(input)
+    const { writes, deletions } = this.prepareBatch(ctx, input)
+
+    // One folder read for the whole batch, and the settings it produces are
+    // handed to each write — a folder shared by two hundred documents is read
+    // once, outside the transaction, rather than twice per document inside it.
+    const keys = [...writes.map((write) => write.parsed), ...deletions.map((del) => del.parsed)]
+    const { settings, refused } = await checkMayWriteAll(this.folders, ctx, keys)
+    if (Object.keys(refused).length > 0) throw new BatchForbiddenException(refused, REFUSED)
+
+    const session = await this.connection.startSession()
+    let results: BulkResult[] = []
+    try {
+      await session.withTransaction(async () => {
+        // Reset rather than appended to: `withTransaction` runs the callback
+        // again on a transient error — a write conflict inside a transaction is
+        // one — and a second run must not report the first one's results twice.
+        results = []
+        for (const [index, write] of writes.entries()) {
+          results.push(await this.applyWrite(session, ctx, write, settings, index))
+        }
+        for (const deletion of deletions) {
+          results.push(await this.applyDeletion(session, ctx, deletion, settings))
+        }
+      })
+    } finally {
+      await session.endSession()
+    }
+    return results
+  }
+
+  /** One document of a push, with the entry it came from named in any 422. */
+  private async applyWrite(
+    session: ClientSession,
+    ctx: ContentContext,
+    write: PreparedWrite,
+    settings: FolderSettingsByKey,
+    index: number,
+  ): Promise<BulkResult> {
+    try {
+      const outcome = await this.documents.writeInSession(
+        session,
+        ctx,
+        write,
+        settings.get(write.parsed.key) ?? FOLDER_DEFAULTS,
+      )
+      return {
+        key: write.parsed.key,
+        locale: write.locale,
+        // A document whose body has not changed still has a version, and that
+        // number is what the client writes back into `quillet.lock`.
+        status: outcome.created ? 'created' : outcome.appended ? 'updated' : 'unchanged',
+        version: outcome.view.version,
+      }
+    } catch (err) {
+      // A type conflict is only knowable once the document has been read, so it
+      // surfaces here rather than in the validation pass. It still has to name
+      // the entry that caused it.
+      throw reindexed(err, `documents.${index}`, COULD_NOT_PUSH)
+    }
+  }
+
+  /** One deletion of a push. A key that names nothing is an answer, not an error. */
+  private async applyDeletion(
+    session: ClientSession,
+    ctx: ContentContext,
+    deletion: PreparedDeletion,
+    settings: FolderSettingsByKey,
+  ): Promise<BulkResult> {
+    const deleted = await this.documents.removeInSession(
+      session,
+      ctx,
+      deletion.parsed,
+      deletion.locale,
+      settings.get(deletion.parsed.key) ?? FOLDER_DEFAULTS,
+    )
+    return {
+      key: deletion.parsed.key,
+      locale: deletion.locale,
+      // A push deletes files that are already gone on every run after the
+      // first, so `not-found` is the ordinary case rather than a problem.
+      status: deleted ? 'deleted' : 'not-found',
+      // The key serves nothing now, in either case.
+      version: null,
+    }
+  }
+
+  /**
+   * Every entry of a push, validated, with all the failures in one 422.
+   *
+   * The same validators the single-document routes use, re-keyed under the
+   * entry they belong to — a batch and a `PUT` must not be able to disagree
+   * about what a valid key or a valid body is.
+   */
+  private prepareBatch(
+    ctx: ContentContext,
+    input: BulkInput,
+  ): { writes: PreparedWrite[]; deletions: PreparedDeletion[] } {
+    const fields: FieldErrors = {}
+    const writes: PreparedWrite[] = []
+    const deletions: PreparedDeletion[] = []
+
+    input.documents.forEach((document, index) => {
+      const prepared = collectFields(fields, `documents.${index}`, () =>
+        prepareWrite(ctx, document),
+      )
+      if (prepared) writes.push(prepared)
+    })
+    input.deletions.forEach((deletion, index) => {
+      const prepared = collectFields(fields, `deletions.${index}`, () => ({
+        parsed: parseRequestKey(deletion.key),
+        locale: resolveLocale(ctx.project, deletion.locale),
+      }))
+      if (prepared) deletions.push(prepared)
+    })
+
+    if (Object.keys(fields).length > 0) throw new FieldValidationException(fields, COULD_NOT_PUSH)
+    return { writes, deletions }
+  }
+
+  /**
+   * The client's list, validated against the folders it claimed.
+   *
+   * A key outside every prefix is refused rather than compared: the prefixes are
+   * what "the client did not send this" is measured against, so a document from
+   * outside them would be classified against a picture nobody said was
+   * complete.
+   */
+  private prepareLocals(
+    ctx: ContentContext,
+    prefixes: string[],
+    documents: DiffInput['documents'],
+  ): LocalEntry[] {
+    const fields: FieldErrors = {}
+    const locals: LocalEntry[] = []
+
+    documents.forEach((document, index) => {
+      const at = `documents.${index}`
+      const prepared = collectFields(fields, at, () => ({
+        parsed: parseRequestKey(document.key, COULD_NOT_DIFF),
+        locale: resolveLocale(ctx.project, document.locale, COULD_NOT_DIFF),
+      }))
+      if (!prepared) return
+      if (!isUnderAny(prefixes, prepared.parsed.key)) {
+        fields[`${at}.key`] = 'This document is outside the folders you named.'
+        return
+      }
+      locals.push({
+        key: prepared.parsed.key,
+        locale: prepared.locale,
+        hash: document.hash,
+        lockHash: document.lockHash,
+        lockVersion: document.lockVersion,
+      })
+    })
+
+    if (Object.keys(fields).length > 0) throw new FieldValidationException(fields, COULD_NOT_DIFF)
+    return locals
+  }
+
+  /** A document the server has and the client did not mention. */
+  private missing(entry: RemoteEntry): DiffResult {
+    return {
+      key: entry.key,
+      locale: entry.locale,
+      status: classify(null, entry),
+      remoteVersion: entry.version,
+      remoteHash: entry.hash,
+    }
+  }
+}

@@ -22,6 +22,15 @@ const SEGMENT = /^[a-z0-9][a-z0-9._-]*$/
 export const INDEX_SEGMENT = '_index'
 
 /**
+ * Every key sorts before this, and no key sorts after it: `SEGMENT` restricts
+ * keys to lowercase ASCII, so one character above the whole range closes a
+ * prefix scan without a regular expression. Here rather than beside either
+ * caller because it is a fact about the grammar above, and a second copy would
+ * outlive the day somebody widened it.
+ */
+export const ABOVE_EVERY_KEY = '\uffff'
+
+/**
  * The longest key we will store. Keys become file paths in the CLI's working
  * copy, and most filesystems stop somewhere near 1024 bytes for a full path —
  * half of that leaves room for the checkout root and a locale suffix.

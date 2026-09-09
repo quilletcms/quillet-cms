@@ -404,3 +404,42 @@ export function delivery(
     list: (params = {}) => get(`${base}/list${query({ ...params })}`),
   }
 }
+
+/**
+ * What a `sync/diff` body may carry. Deliberately loose, like `PutDocumentBody`
+ * above: half of what this endpoint has to be tested with is input it refuses,
+ * and a helper that only accepted valid bodies could not send any of it.
+ */
+export type SyncDiffBody = { prefixes?: unknown; documents?: unknown }
+
+/** The same for `sync/bulk`, for the same reason. */
+export type SyncBulkBody = { documents?: unknown; deletions?: unknown }
+
+/** The two CLI routes of one environment, bound to one set of credentials. */
+export type SyncClient = {
+  diff: (body: SyncDiffBody) => request.Test
+  bulk: (body: SyncBulkBody) => request.Test
+}
+
+/**
+ * A client for one environment's CLI support routes, as one actor.
+ *
+ * Separate from `docs()` rather than two more methods on it: these are the
+ * endpoints only `quillet` calls, and a suite proving that a CLI key may bulk
+ * while a read-only one may not wants to build the client per actor.
+ */
+export function sync(
+  app: INestApplication,
+  auth: TestAuth,
+  projectSlug: string,
+  envKey: string,
+): SyncClient {
+  const base = `/api/v1/projects/${projectSlug}/envs/${envKey}/sync`
+  const post = (path: string, body: unknown) =>
+    authorize(request(app.getHttpServer()).post(path), auth).send(body)
+
+  return {
+    diff: (body) => post(`${base}/diff`, body),
+    bulk: (body) => post(`${base}/bulk`, body),
+  }
+}

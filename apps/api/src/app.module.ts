@@ -12,6 +12,7 @@ import { DocumentsModule } from './documents/documents.module'
 import { HealthController } from './health/health.controller'
 import { KeysModule } from './keys/keys.module'
 import { ProjectsModule } from './projects/projects.module'
+import { SyncModule } from './sync/sync.module'
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { ProjectsModule } from './projects/projects.module'
     ProjectsModule,
     DocumentsModule,
     DeliveryModule,
+    SyncModule,
   ],
   controllers: [HealthController],
   // Registered here rather than in `main.ts` so the tests get the same error

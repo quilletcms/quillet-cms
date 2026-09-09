@@ -1,0 +1,72 @@
+import { Body, Controller, HttpCode, Post, Req, UseGuards } from '@nestjs/common'
+import type { Request } from 'express'
+import type { ZodType } from 'zod'
+import { ActorGuard } from '../auth/guards/actor.guard'
+import { FieldValidationException, zodToFields } from '../common/errors/field-error'
+import { contextOf } from '../documents/context'
+import { EnvironmentParamGuard } from '../documents/environment-param'
+import { ProjectRoleGuard } from '../projects/guards/project-role.guard'
+import { RequireRole } from '../projects/guards/require-role.decorator'
+import { RequireScope } from '../projects/guards/require-scope.decorator'
+import { bulkSchema, COULD_NOT_DIFF, COULD_NOT_PUSH, diffSchema } from './inputs'
+import { SyncService, type BulkResult, type DiffResult } from './sync.service'
+
+/** What a compare answers: one entry per document, either side has. */
+export type DiffResponse = { results: DiffResult[] }
+
+/** What a push answers: one entry per document and per deletion asked for. */
+export type BulkResponse = { results: BulkResult[] }
+
+/**
+ * The two routes only the CLI calls.
+ *
+ * Under `sync/` rather than as `documents:diff` and `documents:bulk`: Express 5
+ * reads a `:` in a path as the start of a parameter name, so the verb-suffixed
+ * form the original design used cannot be registered at all. A folder of its
+ * own also keeps the surface honest — neither of these is an operation on the
+ * `documents` resource, one is a comparison and the other is a batch.
+ *
+ * `diff` needs only `content:read`, because it reads: a CI job checking whether
+ * a branch is in sync should not need permission to change anything. `bulk`
+ * needs `content:write`, and nothing more — a push produces drafts, and
+ * publishing stays a separate call with a separate scope.
+ *
+ * Note the body size: Nest's JSON parser accepts 100kB by default, so a push of
+ * five hundred real documents will need that limit raised before it fits. The
+ * batch limit here is about transaction size, not about what the transport can
+ * carry.
+ */
+@Controller('api/v1/projects/:project/envs/:env/sync')
+@UseGuards(ActorGuard, ProjectRoleGuard, EnvironmentParamGuard)
+export class SyncController {
+  constructor(private readonly sync: SyncService) {}
+
+  @Post('diff')
+  // 200 rather than Nest's default 201: nothing was created, and nothing could
+  // have been — this route only reads.
+  @HttpCode(200)
+  @RequireRole('viewer')
+  @RequireScope('content:read')
+  async diff(@Req() req: Request, @Body() body: unknown): Promise<DiffResponse> {
+    const input = parse(diffSchema, body, COULD_NOT_DIFF)
+    return { results: await this.sync.diff(contextOf(req), input) }
+  }
+
+  @Post('bulk')
+  // 200 as well: some of the batch may have been created and some updated, and
+  // the body says which — a single status code cannot.
+  @HttpCode(200)
+  @RequireRole('editor')
+  @RequireScope('content:write')
+  async bulk(@Req() req: Request, @Body() body: unknown): Promise<BulkResponse> {
+    const input = parse(bulkSchema, body, COULD_NOT_PUSH)
+    return { results: await this.sync.bulk(contextOf(req), input) }
+  }
+}
+
+/** The body as the schema says it is, or a 422 under the route's heading. */
+function parse<T>(schema: ZodType<T>, body: unknown, message: string): T {
+  const parsed = schema.safeParse(body)
+  if (!parsed.success) throw new FieldValidationException(zodToFields(parsed.error), message)
+  return parsed.data
+}

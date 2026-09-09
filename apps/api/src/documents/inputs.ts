@@ -1,5 +1,7 @@
+import { z } from 'zod'
 import { FieldValidationException } from '../common/errors/field-error'
 import type { ProjectDocument } from '../projects/schemas/project.schema'
+import { DOCUMENT_TYPES } from './folder-settings'
 import { InvalidKeyError, isValidKey, parseKey, type ParsedKey } from './key.util'
 
 /** The heading on every 422 the content routes raise. */
@@ -76,21 +78,25 @@ export function resolveLocale(
   return locale
 }
 
+/** What a prefix that names no folder is told, wherever it is rejected. */
+export const BAD_PREFIX = 'Use a folder path ending in a slash, such as docs/guides/.'
+
 /**
- * A listing prefix: a slash-terminated folder path, or `''` for everything.
+ * Whether `raw` is a folder path: slash-terminated, or `''` for everything.
  *
  * Validated through the key grammar rather than pattern-matched here, so a
  * prefix can only ever name a folder a key could actually live in — and the
  * `$gte`/`$lt` range built from it cannot be steered outside the environment.
  */
+export function isFolderPrefix(raw: string): boolean {
+  return raw === '' || (raw.endsWith('/') && isValidKey(raw.slice(0, -1)))
+}
+
+/** A listing prefix, or a 422 on the `prefix` field. */
 export function parsePrefix(raw: string | undefined, message: string): string {
   const prefix = raw ?? ''
-  if (prefix === '') return ''
-  if (prefix.endsWith('/') && isValidKey(prefix.slice(0, -1))) return prefix
-  throw new FieldValidationException(
-    { prefix: 'Use a folder path ending in a slash, such as docs/guides/.' },
-    message,
-  )
+  if (isFolderPrefix(prefix)) return prefix
+  throw new FieldValidationException({ prefix: BAD_PREFIX }, message)
 }
 
 /** Where a page of a listing left off. Ordered by key, then by locale. */
@@ -129,3 +135,40 @@ export function decodeCursor(raw: string | undefined, message: string): ListCurs
     message,
   )
 }
+
+/**
+ * Everything a request may say about a document's body and its metadata.
+ *
+ * One schema for both surfaces: `PUT /documents/*key` takes it as the whole
+ * body, and the CLI's `sync/bulk` takes it once per entry with a `key` and a
+ * `locale` alongside. Two copies would drift on the first field either of them
+ * gained, and the CLI would quietly stop being able to push something the
+ * dashboard could save.
+ */
+export const documentBodySchema = z.object({
+  type: z.enum(DOCUMENT_TYPES, `Choose one of: ${DOCUMENT_TYPES.join(', ')}.`),
+  // Checked against `type` in the service, where the document's existing type
+  // is also known: an object body is right for one type and wrong for another,
+  // which is a relationship between two fields rather than a shape.
+  content: z.unknown(),
+  title: z.string().trim().max(200, 'Use at most 200 characters.').nullable().optional(),
+  order: z.number('Enter a whole number.').int('Enter a whole number.').optional(),
+  tags: z
+    .array(
+      z
+        .string('Use lowercase letters, numbers and hyphens.')
+        .trim()
+        .toLowerCase()
+        .regex(TAG_PATTERN, BAD_TAG)
+        .max(MAX_TAG_LENGTH, `Use at most ${MAX_TAG_LENGTH} characters.`),
+    )
+    .max(32, 'Use at most 32 tags.')
+    // Deduplicated rather than refused: the same tag twice is a slip with an
+    // obvious intent, and it changes nothing about what the document means.
+    .transform((tags) => [...new Set(tags)])
+    .optional(),
+  // `null` is a value here, not an absence: it means "go back to inheriting
+  // from the folder", which is a different instruction from saying nothing.
+  searchable: z.boolean('Choose yes or no.').nullable().optional(),
+  message: z.string().trim().max(500, 'Use at most 500 characters.').optional(),
+})
