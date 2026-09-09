@@ -1,0 +1,119 @@
+import type { DocumentVersion } from './schemas/document-version.schema'
+
+/** Whether `searchable` was decided by the document or inherited from a folder. */
+export type SearchableSource = 'document' | 'folder'
+
+/**
+ * Everything a client may see of a document, and nothing else.
+ *
+ * `content` is present on a single read and absent from a listing — a page of
+ * a hundred documents would otherwise carry a hundred bodies to render a
+ * navigation tree. `version` and `contentHash` describe the *current* version:
+ * the draft head, which is what the dashboard edits. `publishedVersion` is what
+ * delivery serves, and stays null until Task 9 gives anyone a way to publish.
+ */
+export type DocumentView = {
+  key: string
+  locale: string
+  type: string
+  title: string | null
+  order: number
+  tags: string[]
+  /** Already resolved: never `null`, whatever the document itself stored. */
+  searchable: boolean
+  searchableSource: SearchableSource
+  version: number | null
+  contentHash: string | null
+  publishedVersion: number | null
+  createdBy: string
+  createdAt: Date
+  updatedAt: Date
+  content?: unknown
+}
+
+/**
+ * The fields of a document row a view needs, structurally.
+ *
+ * Structural rather than the Mongoose document type so a lean listing row and
+ * a hydrated document both satisfy it — the alternative is `.toObject()` on
+ * every row of a page purely to please the compiler.
+ */
+export type DocumentRow = {
+  key: string
+  locale: string
+  type: string
+  title: string | null
+  order: number
+  tags: string[]
+  searchable: boolean | null
+  createdBy: string
+  createdAt: Date
+  updatedAt: Date
+}
+
+/** The parts of a document that do not live on its row. */
+export type DocumentViewParts = {
+  /** The draft head, or `null` for a document that has no version yet. */
+  current: Pick<DocumentVersion, 'number' | 'contentHash'> | null
+  /** What delivery serves. Task 9 starts filling this in. */
+  published: Pick<DocumentVersion, 'number'> | null
+  /** The folder's `searchable`, used only when the document inherits. */
+  folderSearchable: boolean
+}
+
+/**
+ * Built field by field rather than by spreading the row: a spread would carry
+ * `_id`, `projectId`, `envId` and anything a later migration adds straight out
+ * to the client, and the leak would be silent.
+ */
+export function toDocumentView(row: DocumentRow, parts: DocumentViewParts): DocumentView {
+  return {
+    key: row.key,
+    locale: row.locale,
+    type: row.type,
+    title: row.title,
+    order: row.order,
+    tags: row.tags,
+    // `??` and not `||`: an explicit `false` on the document is a decision
+    // about this document, and a folder saying `true` must not overturn it.
+    searchable: row.searchable ?? parts.folderSearchable,
+    searchableSource: row.searchable === null ? 'folder' : 'document',
+    version: parts.current?.number ?? null,
+    contentHash: parts.current?.contentHash ?? null,
+    publishedVersion: parts.published?.number ?? null,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }
+}
+
+/** The same view with the body attached, for a single read or a write. */
+export function withContent(view: DocumentView, content: unknown): DocumentView {
+  return { ...view, content }
+}
+
+/** One entry of a document's history. Immutable, so there is nothing to hide. */
+export type DocumentVersionView = {
+  number: number
+  contentHash: string
+  message: string | null
+  createdBy: string
+  createdAt: Date
+  publishedAt: Date | null
+  unpublishedAt: Date | null
+  content: unknown
+}
+
+/** As above: field by field, so no internal id can reach a response. */
+export function toVersionView(version: DocumentVersion): DocumentVersionView {
+  return {
+    number: version.number,
+    contentHash: version.contentHash,
+    message: version.message,
+    createdBy: version.createdBy,
+    createdAt: version.createdAt,
+    publishedAt: version.publishedAt,
+    unpublishedAt: version.unpublishedAt,
+    content: version.content,
+  }
+}

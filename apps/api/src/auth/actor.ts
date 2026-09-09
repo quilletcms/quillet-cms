@@ -20,3 +20,17 @@ declare global {
     }
   }
 }
+
+/**
+ * An actor as it is stored on the content it wrote: `user:<userId>` or
+ * `key:<keyId>`.
+ *
+ * A string with the kind in front rather than a bare `ObjectId`, because the
+ * two ids live in different collections and a reference that did not say which
+ * one would have to be guessed at read time. It also keeps a CLI key nameable
+ * in a history view — "who changed this" has an honest answer when the answer
+ * is a machine.
+ */
+export function actorRef(actor: Actor): string {
+  return actor.kind === 'user' ? `user:${actor.userId}` : `key:${actor.keyId}`
+}

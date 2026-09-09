@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
 import { parseFolderSettings, type FolderSettings } from './folder-settings'
-import { INDEX_SEGMENT, ancestorFolders } from './key.util'
+import { INDEX_SEGMENT, ancestorFolders, parseKey } from './key.util'
 import { Document, type DocumentDocument } from './schemas/document.schema'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 
@@ -56,13 +56,55 @@ export class FoldersService {
     key: string,
     defaultLocale: string,
   ): Promise<EffectiveFolderSettings> {
-    const folders = ancestorFolders(key)
+    // Parsed here rather than left to the batch below, which is deliberately
+    // forgiving: one caller asking about one key got it from a request, and a
+    // key the grammar rejects has to throw rather than quietly come back with
+    // the defaults — a document nobody could ever have written must not be
+    // told what it would inherit.
+    parseKey(key)
+    const resolved = await this.effectiveSettingsFor(projectId, envId, [key], defaultLocale)
+    return resolved.get(key) ?? { ...DEFAULTS }
+  }
+
+  /**
+   * The same answer for many keys at once, as a map from key to its settings.
+   *
+   * Still two queries, whatever the number of keys: a listing resolves the
+   * settings of a whole page of documents, and doing it a key at a time would
+   * be the N+1 that turns a 100-row page into 200 round trips. The ancestors of
+   * every key are unioned first, so a folder shared by fifty documents is read
+   * once.
+   *
+   * A key the grammar rejects is skipped rather than thrown on — the callers
+   * pass keys straight out of the database, and one unusable row must not make
+   * the whole page unreadable.
+   */
+  async effectiveSettingsFor(
+    projectId: IdLike,
+    envId: IdLike,
+    keys: string[],
+    defaultLocale: string,
+  ): Promise<Map<string, EffectiveFolderSettings>> {
+    const foldersByKey = new Map<string, string[]>()
+    for (const key of keys) {
+      if (foldersByKey.has(key)) continue
+      try {
+        foldersByKey.set(key, ancestorFolders(key))
+      } catch {
+        continue
+      }
+    }
+    const indexKeys = new Set<string>()
+    for (const folders of foldersByKey.values()) {
+      for (const folder of folders) indexKeys.add(folder + INDEX_SEGMENT)
+    }
+    if (indexKeys.size === 0) return new Map()
 
     const indexes = await this.documents
       .find({
         projectId: new Types.ObjectId(projectId),
         envId: new Types.ObjectId(envId),
-        key: { $in: folders.map((folder) => folder + INDEX_SEGMENT) },
+        key: { $in: [...indexKeys] },
         locale: defaultLocale,
         deletedAt: null,
       })
@@ -97,13 +139,17 @@ export class FoldersService {
       settingsByKey.set(doc.key, parseFolderSettings(content))
     }
 
-    // Outermost first, so each folder overwrites only the fields it names and
-    // the deepest one to name a field is the one that wins it.
-    const resolved: EffectiveFolderSettings = { ...DEFAULTS }
-    for (const folder of folders) {
-      const settings = settingsByKey.get(folder + INDEX_SEGMENT)
-      if (settings) Object.assign(resolved, settings)
+    const byKey = new Map<string, EffectiveFolderSettings>()
+    for (const [key, folders] of foldersByKey) {
+      // Outermost first, so each folder overwrites only the fields it names and
+      // the deepest one to name a field is the one that wins it.
+      const resolved: EffectiveFolderSettings = { ...DEFAULTS }
+      for (const folder of folders) {
+        const settings = settingsByKey.get(folder + INDEX_SEGMENT)
+        if (settings) Object.assign(resolved, settings)
+      }
+      byKey.set(key, resolved)
     }
-    return resolved
+    return byKey
   }
 }

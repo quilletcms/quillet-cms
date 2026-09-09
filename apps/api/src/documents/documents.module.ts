@@ -1,6 +1,13 @@
 import { Module, type OnApplicationBootstrap } from '@nestjs/common'
 import { InjectModel, MongooseModule } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
+import { AuthModule } from '../auth/auth.module'
+import { KeysModule } from '../keys/keys.module'
+import { ProjectsModule } from '../projects/projects.module'
+import { DocumentsController } from './documents.controller'
+import { DocumentsQueryService } from './documents-query.service'
+import { DocumentsService } from './documents.service'
+import { EnvironmentParamGuard } from './environment-param'
 import { FoldersService } from './folders.service'
 import {
   DocumentVersion,
@@ -13,19 +20,27 @@ import { Document, DocumentSchema, type DocumentDocument } from './schemas/docum
  * The content core: documents, their immutable versions, and the folder rules
  * that decide what a document inherits.
  *
- * A leaf for now — folder settings are pure reads over the two models — so that
- * anything needing `FoldersService` can import it without pulling in the write
- * path. Task 8 adds the service and controller that write documents here.
+ * It imports `ProjectsModule` for the guard that resolves `:project` and the
+ * service that resolves `:env`, and `AuthModule` and `KeysModule` for the guard
+ * that decides who is asking. Nothing imports it back — `ProjectsModule` knows
+ * nothing about content — so the dependency stays one-way.
  */
 @Module({
   imports: [
+    // `ActorGuard` is built from `SessionGuard` and `ApiKeyGuard`, and Nest
+    // resolves a guard's dependencies in the module that declares the
+    // controller — so both halves have to be reachable from here.
+    AuthModule,
+    KeysModule,
+    ProjectsModule,
     MongooseModule.forFeature([
       { name: Document.name, schema: DocumentSchema },
       { name: DocumentVersion.name, schema: DocumentVersionSchema },
     ]),
   ],
-  providers: [FoldersService],
-  exports: [FoldersService, MongooseModule],
+  controllers: [DocumentsController],
+  providers: [FoldersService, DocumentsService, DocumentsQueryService, EnvironmentParamGuard],
+  exports: [FoldersService, DocumentsService, DocumentsQueryService, MongooseModule],
 })
 export class DocumentsModule implements OnApplicationBootstrap {
   constructor(

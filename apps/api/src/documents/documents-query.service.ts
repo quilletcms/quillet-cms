@@ -1,0 +1,232 @@
+import { Injectable, NotFoundException } from '@nestjs/common'
+import { InjectModel } from '@nestjs/mongoose'
+import type { Model, QueryFilter } from 'mongoose'
+import type { ContentContext } from './context'
+import { FoldersService } from './folders.service'
+import { decodeCursor, encodeCursor, parsePrefix, parseRequestKey, resolveLocale } from './inputs'
+import { INDEX_SEGMENT } from './key.util'
+import { NO_SUCH_DOCUMENT } from './documents.service'
+import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
+import { Document, type DocumentDocument } from './schemas/document.schema'
+import {
+  toDocumentView,
+  toVersionView,
+  withContent,
+  type DocumentView,
+  type DocumentVersionView,
+} from './views'
+
+/** What `GET /documents` was asked for, before any of it has been checked. */
+export type ListQuery = {
+  prefix?: string
+  locale?: string
+  type?: string
+  /** Already bounded by the controller: 1 to `MAX_LIMIT`. */
+  limit: number
+  cursor?: string
+}
+
+/** One page of a listing, and where the next one starts. */
+export type DocumentPage = {
+  items: DocumentView[]
+  /** `null` when this page was the last one. */
+  nextCursor: string | null
+}
+
+const COULD_NOT_LIST = 'Could not list the documents.'
+const COULD_NOT_READ = 'Could not read the document.'
+
+/**
+ * Every key sorts before this, and no key sorts after it: keys are restricted
+ * to lowercase ASCII by `parseKey`, so one character above the whole range
+ * closes a prefix scan without a regular expression.
+ */
+const ABOVE_EVERY_KEY = '\uffff'
+
+/**
+ * A folder's settings document, at any depth. `parseKey` allows `_index` only
+ * as a final segment, so this matches exactly the folder metadata rows.
+ */
+const INDEX_KEY = new RegExp(`(^|/)${INDEX_SEGMENT}$`)
+
+/**
+ * The read side of the content API: one document, one history, one page.
+ *
+ * Separate from `DocumentsService` because the two have opposite shapes — the
+ * write path is one transaction with a strict order of checks, and this is
+ * three queries with a strict budget. Keeping them in one file made it too
+ * easy for a read to quietly grow a write.
+ */
+@Injectable()
+export class DocumentsQueryService {
+  constructor(
+    @InjectModel(Document.name) private readonly documents: Model<DocumentDocument>,
+    @InjectModel(DocumentVersion.name)
+    private readonly versions: Model<DocumentVersionDocument>,
+    private readonly folders: FoldersService,
+  ) {}
+
+  /** One document with its current body, or 404. */
+  async get(ctx: ContentContext, key: string, locale: string | undefined): Promise<DocumentView> {
+    const parsed = parseRequestKey(key, COULD_NOT_READ)
+    const wanted = resolveLocale(ctx.project, locale, COULD_NOT_READ)
+
+    const document = await this.documents
+      .findOne({
+        projectId: ctx.project._id,
+        envId: ctx.environment._id,
+        key: parsed.key,
+        locale: wanted,
+        deletedAt: null,
+      })
+      .exec()
+    if (!document) throw new NotFoundException(NO_SUCH_DOCUMENT)
+
+    const [current, effective] = await Promise.all([
+      document.currentVersionId
+        ? this.versions.findById(document.currentVersionId).exec()
+        : Promise.resolve(null),
+      this.folders.effectiveSettings(
+        ctx.project._id,
+        ctx.environment._id,
+        parsed.key,
+        ctx.project.defaultLocale,
+      ),
+    ])
+
+    return withContent(
+      toDocumentView(document, {
+        current,
+        published: null,
+        folderSearchable: effective.searchable,
+      }),
+      current?.content,
+    )
+  }
+
+  /**
+   * The document's history, newest first, bodies included.
+   *
+   * A deleted document still has one: deleting is a statement about what the
+   * key serves now, not a claim that the content never existed, and the
+   * versions are what a restore would be made of.
+   */
+  async history(
+    ctx: ContentContext,
+    key: string,
+    locale: string | undefined,
+  ): Promise<DocumentVersionView[]> {
+    const parsed = parseRequestKey(key, COULD_NOT_READ)
+    const wanted = resolveLocale(ctx.project, locale, COULD_NOT_READ)
+
+    const document = await this.documents
+      .findOne({
+        projectId: ctx.project._id,
+        envId: ctx.environment._id,
+        key: parsed.key,
+        locale: wanted,
+      })
+      .select({ _id: 1 })
+      .exec()
+    if (!document) throw new NotFoundException(NO_SUCH_DOCUMENT)
+
+    const versions = await this.versions
+      .find({ documentId: document._id })
+      .sort({ number: -1 })
+      .exec()
+    return versions.map(toVersionView)
+  }
+
+  /**
+   * A page of the environment's documents, without their bodies.
+   *
+   * Three queries whatever the page holds: the rows, their current versions in
+   * one `$in`, and the folder settings of every key at once. A listing is what
+   * a dashboard tree and a CLI status both open with, so an N+1 here would be
+   * felt on every single one.
+   */
+  async list(ctx: ContentContext, query: ListQuery): Promise<DocumentPage> {
+    const prefix = parsePrefix(query.prefix, COULD_NOT_LIST)
+    const cursor = decodeCursor(query.cursor, COULD_NOT_LIST)
+    // A filter rather than a default: a listing without `locale` spans them
+    // all. It is still checked, so a typo answers rather than returning
+    // nothing at all.
+    if (query.locale !== undefined && query.locale !== '') {
+      resolveLocale(ctx.project, query.locale, COULD_NOT_LIST)
+    }
+
+    const conditions: QueryFilter<DocumentDocument>[] = [
+      {
+        projectId: ctx.project._id,
+        envId: ctx.environment._id,
+        deletedAt: null,
+        // Folder metadata is not content: the dashboard tree and the CLI
+        // checkout both read `_index` through the folder settings rather than
+        // as a row of their own. Task 11's delivery `list` uses them for the
+        // folder titles it draws.
+        key: { $not: INDEX_KEY },
+      },
+    ]
+    if (prefix !== '') {
+      conditions.push({ key: { $gte: prefix, $lt: prefix + ABOVE_EVERY_KEY } })
+    }
+    if (query.locale) conditions.push({ locale: query.locale })
+    if (query.type) conditions.push({ type: query.type })
+    if (cursor) {
+      // Keyset rather than `skip`: a page is found by the sort index instead of
+      // counted through, and a document written between two pages cannot shift
+      // the rest of the listing by one.
+      conditions.push({
+        $or: [{ key: { $gt: cursor.key } }, { key: cursor.key, locale: { $gt: cursor.locale } }],
+      })
+    }
+
+    // One more than asked for, purely to learn whether there is a next page.
+    const rows = await this.documents
+      .find({ $and: conditions })
+      .sort({ key: 1, locale: 1 })
+      .limit(query.limit + 1)
+      .lean()
+      .exec()
+
+    const page = rows.slice(0, query.limit)
+    const versionIds = page
+      .map((row) => row.currentVersionId)
+      .filter((id): id is NonNullable<typeof id> => id !== null && id !== undefined)
+
+    const [versions, settings] = await Promise.all([
+      versionIds.length
+        ? this.versions
+            .find({ _id: { $in: versionIds } })
+            .select({ number: 1, contentHash: 1 })
+            .lean()
+            .exec()
+        : Promise.resolve([]),
+      this.folders.effectiveSettingsFor(
+        ctx.project._id,
+        ctx.environment._id,
+        page.map((row) => row.key),
+        ctx.project.defaultLocale,
+      ),
+    ])
+    const versionById = new Map(versions.map((version) => [String(version._id), version]))
+
+    const items = page.map((row) =>
+      toDocumentView(row, {
+        current: row.currentVersionId
+          ? (versionById.get(String(row.currentVersionId)) ?? null)
+          : null,
+        published: null,
+        folderSearchable: settings.get(row.key)?.searchable ?? true,
+      }),
+    )
+    const last = page[page.length - 1]
+    return {
+      items,
+      nextCursor:
+        rows.length > query.limit && last
+          ? encodeCursor({ key: last.key, locale: last.locale })
+          : null,
+    }
+  }
+}

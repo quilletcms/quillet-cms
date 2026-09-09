@@ -48,6 +48,13 @@ export class InvalidKeyError extends Error {
 
 /** A key broken into the parts every caller needs. */
 export type ParsedKey = {
+  /**
+   * The key itself, having been accepted. Carried on the result so a caller
+   * that parsed cannot then store the raw string it was handed — the two are
+   * equal today, and a normalising rule added here would silently make them
+   * differ everywhere else.
+   */
+  key: string
   /** The `/`-separated segments, in order. Never empty. */
   segments: string[]
   /** The containing folder, slash-terminated — `''` for a top-level key. */
@@ -99,6 +106,7 @@ export function parseKey(raw: string): ParsedKey {
 
   const name = segments[segments.length - 1]
   return {
+    key: segments.join('/'),
     segments,
     folder: segments
       .slice(0, -1)

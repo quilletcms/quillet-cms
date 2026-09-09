@@ -179,7 +179,9 @@ export async function createKey(
     .set('Cookie', cookie)
     .send(body)
   if (created.status !== 201) {
-    throw new Error(`createKey: expected 201, got ${created.status} ${JSON.stringify(created.body)}`)
+    throw new Error(
+      `createKey: expected 201, got ${created.status} ${JSON.stringify(created.body)}`,
+    )
   }
   return created.body as TestKey
 }
@@ -247,4 +249,105 @@ export async function seedIndex(
   await created.save()
 
   return { documentId: created._id.toString(), versionId: version._id.toString() }
+}
+
+/**
+ * How a request authenticates: a session cookie jar, or the `Authorization`
+ * header value a key uses.
+ *
+ * One union rather than two helpers per route because every content endpoint
+ * serves both, and a suite proving that wants to run the *same* call twice with
+ * only this argument changed.
+ */
+export type TestAuth = string[] | string
+
+/** Applies whichever credential `auth` is to a request in flight. */
+function authorize(req: request.Test, auth: TestAuth): request.Test {
+  return Array.isArray(auth) ? req.set('Cookie', auth) : req.set('Authorization', auth)
+}
+
+/** `?a=b&c=d` for the parameters that were actually given, or `''`. */
+function query(params: Record<string, string | number | undefined>): string {
+  const search = new URLSearchParams()
+  for (const [name, value] of Object.entries(params)) {
+    if (value !== undefined) search.set(name, String(value))
+  }
+  const rendered = search.toString()
+  return rendered ? `?${rendered}` : ''
+}
+
+/** The body `PUT /documents/*key` accepts. `content` is deliberately loose. */
+export type PutDocumentBody = {
+  type?: string
+  content?: unknown
+  title?: string | null
+  order?: number
+  tags?: string[]
+  searchable?: boolean | null
+  message?: string
+}
+
+/**
+ * Saves a document, returning the in-flight request so the caller states the
+ * status it expects — a fixture and an assertion are the same call here, and a
+ * helper that swallowed the response would force every suite to re-issue it.
+ *
+ * `locale` may be omitted to exercise the project default.
+ */
+export function putDocument(
+  app: INestApplication,
+  auth: TestAuth,
+  projectSlug: string,
+  envKey: string,
+  key: string,
+  locale: string | undefined,
+  body: PutDocumentBody,
+): request.Test {
+  const path = `/api/v1/projects/${projectSlug}/envs/${envKey}/documents/${key}${query({ locale })}`
+  return authorize(request(app.getHttpServer()).put(path), auth).send(body)
+}
+
+/** The parameters `GET /documents` understands. */
+export type ListDocumentsQuery = {
+  prefix?: string
+  locale?: string
+  type?: string
+  limit?: number
+  cursor?: string
+}
+
+/** Every content route of one environment, bound to one set of credentials. */
+export type DocumentsClient = {
+  get: (key: string, locale?: string) => request.Test
+  put: (key: string, locale: string | undefined, body: PutDocumentBody) => request.Test
+  del: (key: string, locale?: string) => request.Test
+  list: (params?: ListDocumentsQuery) => request.Test
+  versions: (key: string, locale?: string) => request.Test
+}
+
+/**
+ * A client for one project's environment, as one actor.
+ *
+ * Every content suite from here on speaks through this rather than assembling
+ * paths by hand: the routes carry a wildcard key and two query parameters, and
+ * a typo in one suite's template string would look exactly like a bug in the
+ * API.
+ */
+export function docs(
+  app: INestApplication,
+  auth: TestAuth,
+  projectSlug: string,
+  envKey: string,
+): DocumentsClient {
+  const base = `/api/v1/projects/${projectSlug}/envs/${envKey}`
+  const send = (method: 'get' | 'delete', path: string) =>
+    authorize(request(app.getHttpServer())[method](path), auth)
+
+  return {
+    get: (key, locale) => send('get', `${base}/documents/${key}${query({ locale })}`),
+    put: (key, locale, body) => putDocument(app, auth, projectSlug, envKey, key, locale, body),
+    del: (key, locale) => send('delete', `${base}/documents/${key}${query({ locale })}`),
+    list: (params = {}) => send('get', `${base}/documents${query({ ...params })}`),
+    versions: (key, locale) => send('get', `${base}/versions/${key}${query({ locale })}`),
+  }
 }
