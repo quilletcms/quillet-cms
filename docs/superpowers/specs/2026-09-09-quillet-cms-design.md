@@ -38,9 +38,10 @@ first slice — the walking skeleton — and sequences the rest as follow-up wor
 - `@quillet/cli` — init, login, pull, push, diff, publish
 - Selective folder sync: repository-managed folders alongside dashboard-only folders
 - `@quillet/sdk` — isomorphic delivery client
-- A minimal dashboard: browse, edit, switch locale, publish
+- A dashboard — narrow in scope, held to a full quality bar for layout, copy, and errors
+- Deployment: a single-image Dockerfile and a Helm chart for Kubernetes
 
-**Out of scope (v1), sequenced in §12:**
+**Out of scope (v1), sequenced in §13:**
 
 Components and schemas · file storage · image processing · internal and external search ·
 MCP server · outbound webhooks · GitHub OAuth · registration toggle · environment
@@ -60,6 +61,9 @@ Three repositories, each independently versioned and released. A fourth follows 
     apps/dashboard      Vite + React + TanStack Router
     packages/eslint-config
     packages/typescript-config
+    charts/quillet      Helm chart
+    Dockerfile          multi-stage, single runtime image
+    docker-compose.yml  Mongo + Redis for local development
     docs/superpowers/specs/
     openapi.json        generated from apps/api, committed
   quillet-sdk/          npm @quillet/sdk — isomorphic delivery client
@@ -511,7 +515,12 @@ await q.get('landing/hero', { at: '2026-03-15' })
 
 ## 9. Dashboard
 
-Minimal but complete for the content loop.
+Minimal in *scope*, not in *quality*. The dashboard is the product's face: it must be
+clean, modern, and genuinely pleasant to use, and every piece of text, every form control,
+and every error must sit exactly where a user expects to find it. That is a requirement of
+this slice, not a polish pass scheduled after it.
+
+### 9.1 Screens
 
 - **Login** — email and password.
 - **Projects** — list, create, settings (name, locales, default locale).
@@ -525,6 +534,63 @@ Minimal but complete for the content loop.
   default document" feature from the ticket.
 - **Versions** — history list, view any version, publish, unpublish.
 - **Keys** — create and revoke CLI and delivery keys; secret shown once.
+
+### 9.2 Layout and text placement
+
+One layout contract, applied everywhere, so nothing is placed by improvisation:
+
+- **App shell** — fixed left sidebar (project, environment switcher, document tree), top
+  bar (breadcrumb of the current key, locale switcher, save/publish actions), content area.
+  Actions that affect the open document live in the top bar and nowhere else.
+- **Forms** — label above the control; help text directly under the label; the control;
+  the inline error directly under the control it belongs to. Never a floating label, never
+  a help text that pushes the error somewhere else, never a field-level problem reported in
+  a page-level banner.
+- **Page-level banners** are reserved for things that are genuinely page-level: a failed
+  save, a lost connection, a permission denial.
+- **Destructive actions** (delete document, revoke key) require confirmation naming the
+  exact thing being destroyed.
+- **Every screen defines four states** — loading, empty, error, and populated. Empty states
+  say what the thing is and offer the action that creates one. No screen is finished with
+  only its populated state built.
+- **Copy** is specific and free of jargon: "This document has no German translation yet"
+  rather than "No data". Buttons name the action, not the outcome.
+
+### 9.3 Field-scoped errors are an API contract
+
+Placing an error next to the field that caused it requires the server to say which field
+that was, so validation failures are structured rather than a message string:
+
+```json
+{
+  "error": "validation_failed",
+  "message": "Could not save the document.",
+  "fields": { "key": "A document with this key already exists in this environment." }
+}
+```
+
+The dashboard maps `fields` onto its inputs and renders `message` as a banner only when
+there is no field to attach the problem to. This is why it appears in the design and not
+only in the UI work: getting it wrong in the API makes correct error placement impossible
+in the client.
+
+### 9.4 Accessibility and responsiveness baseline
+
+Keyboard reachable throughout, visible focus rings, labels tied to controls, errors
+announced via `aria-live`, and colour never the sole carrier of meaning — which matters
+directly for the locale-fallback marking, so inherited fields get an icon and text, not
+just a tint. Usable from 1280px down to a narrow laptop; phone layouts are not a target.
+
+### 9.5 Verification
+
+Layout correctness is verified, not asserted:
+
+- Component tests (Vitest + Testing Library) assert that an error message renders as the
+  accessible description of the specific input that failed, which is the machine-checkable
+  form of "the error is in the right place".
+- Each screen is reviewed against §9.2 in all four states before it is considered done,
+  with screenshots captured at wide and narrow widths.
+- The four states are exercised deliberately in tests, not just the happy path.
 
 ## 10. Security
 
@@ -553,7 +619,77 @@ Test-driven throughout — a failing test precedes each behaviour.
 `docker-compose.yml` in `quillet-cms` provides Mongo and Redis. `turbo dev` runs the API
 and dashboard together.
 
-## 12. Follow-up slices
+## 12. Deployment
+
+Deployment is part of v1, not a later slice. Standing the system up must be easy: one
+image, one chart, a handful of values.
+
+### 12.1 One image
+
+A multi-stage `Dockerfile` at the root of `quillet-cms` produces a **single image running a
+single process**:
+
+```
+stage build-dashboard   vite build            → static assets
+stage build-api         nest build            → dist
+stage runtime           node:22-alpine, non-root
+                        NestJS serves /api/v1, /d/v1, and the dashboard assets
+```
+
+The dashboard is static output served by the API, which is precisely why §3.1 chose Vite
+over a second Node runtime: one container, one port, one thing to deploy, one thing to
+scale. There is no separate frontend service to keep in sync.
+
+The image is configured entirely by environment variables — Mongo URI, Redis URL, session
+secret, base URL, log level — with no build-time baking, so the same artifact promotes
+from staging to production unchanged.
+
+### 12.2 Helm chart
+
+`charts/quillet` in `quillet-cms`, with sensible defaults so a minimal `values.yaml`
+works:
+
+| Template | Purpose |
+|---|---|
+| `deployment.yaml` | The app; liveness on `/healthz`, readiness on `/readyz`, configurable resources |
+| `service.yaml` | ClusterIP |
+| `ingress.yaml` | Optional, with TLS via cert-manager annotations |
+| `hpa.yaml` | Optional horizontal autoscaling on CPU |
+| `configmap.yaml` | Non-secret configuration |
+| `secret.yaml` | Optional; existing-secret reference supported for external secret management |
+| `job-migrate.yaml` | Pre-upgrade hook that ensures indexes before new pods take traffic |
+
+MongoDB and Redis are **external by default** — a managed database and a managed cache,
+pointed at by URI — because that is how it will run on DOKS. Optional Bitnami subcharts
+are available for a self-contained evaluation install.
+
+```yaml
+# minimal values.yaml
+image: { repository: registry.example.com/quillet, tag: "1.0.0" }
+ingress: { enabled: true, host: cms.quillet.dev }
+config:
+  baseUrl: https://cms.quillet.dev
+existingSecret: quillet-secrets   # MONGO_URI, REDIS_URL, SESSION_SECRET
+```
+
+### 12.3 Operational requirements on the app
+
+The chart is only easy if the application cooperates, so v1 must provide:
+
+- `/healthz` (process alive) and `/readyz` (Mongo and Redis reachable) as distinct probes.
+- Graceful shutdown on `SIGTERM`, draining in-flight requests.
+- Structured JSON logs to stdout, with a request id on every line.
+- Index creation as an idempotent migration step, never implicit on first write.
+- Startup that fails loudly and immediately on missing or invalid configuration.
+- Statelessness: sessions live in Redis, so any pod can serve any request and replicas
+  scale freely.
+
+### 12.4 CI
+
+Woodpecker, matching your existing setup: lint, test, build the image, push to DOCR, and
+publish `@quillet/sdk` and `@quillet/cli` from their own repositories on tag.
+
+## 13. Follow-up slices
 
 Each becomes its own ticket with its own spec and plan. Ordered by dependency.
 
@@ -569,7 +705,6 @@ Each becomes its own ticket with its own spec and plan. Ordered by dependency.
 | 9 | Interpolation toolkit | v1 | Variable rendering in content text; requires a templating syntax design pass of its own; ships in `@quillet/sdk` |
 | 10 | Python library | 9 | Read client plus interpolation, parity with the Node SDK |
 | 11 | `quillet-www` | v1, 2, 4 | Next.js landing and documentation site, built on Quillet |
-| 12 | Deployment | v1 | Dockerfiles, Helm charts, Woodpecker CI, DOKS |
 
 Deferred items needing their own design conversation before they can be planned: the
 templating syntax for slice 9, the MCP scope model for slice 8, and the conflict semantics
@@ -577,7 +712,7 @@ for slice 6.
 
 Also open, and deliberately not decided here: the SVG logo and visual identity.
 
-## 13. Success criteria for v1
+## 14. Success criteria for v1
 
 1. A user registers, creates a project with locales, and creates an environment.
 2. `quillet init` and `quillet push` upload a `content/` tree containing JSON, Markdown,
@@ -599,3 +734,9 @@ Also open, and deliberately not decided here: the SVG logo and visual identity.
    `@quillet/sdk`, at build time and at request time.
 10. The dashboard can browse the folder tree, edit all three document types, switch locale
     with fallback fields marked, and publish.
+11. Every dashboard screen renders correctly in all four states (loading, empty, error,
+    populated), validation errors appear attached to the field that caused them, and the
+    layout holds from 1280px down to a narrow laptop.
+12. `helm install quillet ./charts/quillet` with a minimal `values.yaml` and an external
+    Mongo and Redis produces a working instance: probes pass, the dashboard loads, the
+    delivery API serves content.
