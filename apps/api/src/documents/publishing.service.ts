@@ -194,11 +194,12 @@ export class PublishingService {
    * document serves nothing however much of it was once published — so the
    * lookup that resolves the one carries the check for the other.
    *
-   * Deletion is a fact about *now*, so the check only applies to now. A
-   * document deleted on Wednesday was genuinely live on Tuesday, and a read of
-   * Tuesday that hid it would be answering a question nobody asked: time travel
-   * exists to say what was served, and "it has since been deleted" does not
-   * change what was served then.
+   * Deletion is an event on the same timeline as a publish, and it is read the
+   * same way. A document deleted on Wednesday was genuinely live on Tuesday,
+   * and a read of Tuesday that hid it would answer a question nobody asked —
+   * so `at` before the deletion still serves it. A read at or after the
+   * deletion does not: `?at=<now>` must not be a way around a delete, which is
+   * exactly what ignoring `deletedAt` whenever `at` was given would make it.
    */
   async versionAtByKey(
     projectId: IdLike,
@@ -213,15 +214,21 @@ export class PublishingService {
         envId: new Types.ObjectId(envId),
         key,
         locale,
+        // "Now" is the pointer on the row, so a deleted document is excluded by
+        // the query itself. A historical read loads the row either way and
+        // compares the two instants below.
         ...(at ? {} : { deletedAt: null }),
       })
-      .select({ publishedVersionId: 1 })
+      .select({ publishedVersionId: 1, deletedAt: 1 })
       .exec()
     if (!document) return null
     // Not `versionAt(document._id, at)` for the "now" case: the pointer this
     // lookup already read is the whole answer, and re-reading the row on every
     // delivery request would double the cost of the most common read there is.
     if (!at) return this.publishedVersion(document.publishedVersionId)
+    // Inclusive, like every other bound on this timeline: the instant of the
+    // deletion is the first instant at which the key serves nothing.
+    if (document.deletedAt && at.getTime() >= document.deletedAt.getTime()) return null
     return this.versionAt(document._id, at)
   }
 

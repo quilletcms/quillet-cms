@@ -114,6 +114,28 @@ describe('deepMergeWithFallbacks', () => {
     expect((merged as { hero: unknown }).hero).not.toBe(base.hero)
   })
 
+  it('carries a literal __proto__ field through as data, and pollutes nothing', () => {
+    // `JSON.parse` is the only way to spell this: an object literal's
+    // `__proto__` sets the prototype, while the parser stores an ordinary
+    // field. A document body arrives from `JSON.parse`, so a field with this
+    // name is content somebody wrote and has to survive the merge.
+    const override = JSON.parse('{"__proto__":{"x":1},"b":2}') as Record<string, unknown>
+    const { merged } = deepMergeWithFallbacks({ b: 1, c: 3 }, override)
+
+    // Still a plain object, so the resolver keeps merging into it.
+    expect(isPlainObject(merged)).toBe(true)
+    const result = merged as Record<string, unknown>
+    expect(Object.hasOwn(result, '__proto__')).toBe(true)
+    expect(result['__proto__']).toEqual({ x: 1 })
+    expect(result.b).toBe(2)
+    expect(result.c).toBe(3)
+
+    // The field went nowhere near the prototype chain, in either direction.
+    expect(Object.getPrototypeOf(result)).toBe(Object.prototype)
+    expect((Object.prototype as unknown as { x?: unknown }).x).toBeUndefined()
+    expect(({} as { x?: unknown }).x).toBeUndefined()
+  })
+
   it('prefixes every path with the one it was called under', () => {
     const { fallbacks } = deepMergeWithFallbacks({ a: 1 }, {}, 'hero.inner')
     expect(fallbacks).toEqual(['hero.inner.a'])

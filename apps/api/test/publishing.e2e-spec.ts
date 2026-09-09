@@ -157,7 +157,7 @@ describe('publishing', () => {
       expect(await fx.liveAt('landing/hero', new Date(0))).toBeNull()
     })
 
-    it('still finds what a since-deleted document was serving at a past instant', async () => {
+    it('finds what a since-deleted document served before the delete, and nothing after', async () => {
       await fx.api.put('landing/retired', 'en', { type: 'json', content: { v: 1 } }).expect(200)
       await fx.api.publish([{ key: 'landing/retired', locale: 'en' }]).expect(200)
       const published = new Date(
@@ -168,6 +168,10 @@ describe('publishing', () => {
       // Deleting is a statement about now, not a claim the content was never
       // served: a page that was live on Tuesday was live on Tuesday.
       expect(await fx.liveAt('landing/retired', published)).toMatchObject({ content: { v: 1 } })
+
+      // But an instant at or after the delete serves nothing, or `?at=<now>`
+      // would be a way to read a document somebody deleted.
+      expect(await fx.liveAt('landing/retired', new Date())).toBeNull()
       expect(await fx.liveAt('landing/retired', null)).toBeNull()
     })
 

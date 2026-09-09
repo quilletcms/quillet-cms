@@ -289,10 +289,17 @@ describe('locale fallback resolution', () => {
       expect(await fx.resolve('landing/hero', 'de', new Date(0))).toBeNull()
     })
 
-    it('still resolves a document that has since been deleted', async () => {
+    it('resolves a since-deleted document before its deletion and nothing after', async () => {
       await fx.api.del('landing/hero', 'de').expect(204)
       await fx.api.del('landing/hero', 'en').expect(204)
+      await tick()
+
+      // Before it was deleted, it was live, and time travel says what was
+      // served rather than what still exists.
       expect(await fx.resolve('landing/hero', 'de', between)).not.toBeNull()
+      // At or after the deletion it serves nothing — otherwise `?at=<now>`
+      // would be a way to read a deleted document.
+      expect(await fx.resolve('landing/hero', 'de', new Date())).toBeNull()
       expect(await fx.resolve('landing/hero', 'de')).toBeNull()
     })
   })
