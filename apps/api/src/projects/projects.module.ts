@@ -9,6 +9,8 @@ import {
   EnvironmentSchema,
   type EnvironmentDocument,
 } from '../environments/schemas/environment.schema'
+import { KeysController } from '../keys/keys.controller'
+import { KeysModule } from '../keys/keys.module'
 import { ProjectRoleGuard } from './guards/project-role.guard'
 import { MembersController } from './members.controller'
 import { MembershipsService } from './memberships.service'
@@ -18,25 +20,30 @@ import { Membership, MembershipSchema, type MembershipDocument } from './schemas
 import { Project, ProjectSchema, type ProjectDocument } from './schemas/project.schema'
 
 /**
- * Projects, their members and their environments.
+ * Projects, their members, their environments and their API keys.
  *
- * One module rather than three because they are one unit: creating a project
- * writes all three collections in a single transaction, and every environment
- * and member route is authorised by the same `ProjectRoleGuard`. Splitting
- * them would buy a pair of circular imports and nothing else.
+ * One module rather than four because they are one unit: creating a project
+ * writes three of those collections in a single transaction, and every
+ * environment, member and key route is authorised by the same
+ * `ProjectRoleGuard`. Splitting them would buy a set of circular imports and
+ * nothing else. `KeysController` lives here for that reason, while the key
+ * *model* and the guard that authenticates one stay in `KeysModule`, which
+ * `AuthModule` needs and so cannot import this one.
  */
 @Module({
   imports: [
-    // For `SessionGuard`, which must run in front of `ProjectRoleGuard`, and
-    // for the `User` model the member list joins against.
+    // For `ActorGuard`, which must run in front of `ProjectRoleGuard`, and for
+    // the `User` model the member list joins against.
     AuthModule,
+    // For `KeysService`, which `KeysController` below is the front of.
+    KeysModule,
     MongooseModule.forFeature([
       { name: Project.name, schema: ProjectSchema },
       { name: Membership.name, schema: MembershipSchema },
       { name: Environment.name, schema: EnvironmentSchema },
     ]),
   ],
-  controllers: [ProjectsController, MembersController, EnvironmentsController],
+  controllers: [ProjectsController, MembersController, EnvironmentsController, KeysController],
   providers: [ProjectsService, MembershipsService, EnvironmentsService, ProjectRoleGuard],
   // Every content route resolves its project through the guard and its
   // environment through `EnvironmentsService`.

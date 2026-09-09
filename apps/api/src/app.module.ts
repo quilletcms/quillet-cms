@@ -7,10 +7,11 @@ import { ConfigModule } from './config/config.module'
 import { MongoModule } from './db/mongo.module'
 import { RedisModule } from './db/redis.module'
 import { HealthController } from './health/health.controller'
+import { KeysModule } from './keys/keys.module'
 import { ProjectsModule } from './projects/projects.module'
 
 @Module({
-  imports: [ConfigModule, MongoModule, RedisModule, AuthModule, ProjectsModule],
+  imports: [ConfigModule, MongoModule, RedisModule, KeysModule, AuthModule, ProjectsModule],
   controllers: [HealthController],
   // Registered here rather than in `main.ts` so the tests get the same error
   // contract the process does, without either copy drifting from the other.

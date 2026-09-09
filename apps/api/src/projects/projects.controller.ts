@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common'
 import type { Request } from 'express'
 import { z } from 'zod'
+import { ActorGuard } from '../auth/guards/actor.guard'
 import { NOT_SIGNED_IN, SessionGuard } from '../auth/guards/session.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
 import { ProjectRoleGuard, projectOf } from './guards/project-role.guard'
@@ -76,6 +77,13 @@ const updateProjectSchema = z.object({
 export class ProjectsController {
   constructor(private readonly projects: ProjectsService) {}
 
+  /**
+   * `SessionGuard` rather than `ActorGuard`, here and on `list` below: these
+   * two routes are about a *person's* projects, not about one project. A key
+   * is issued for a single project and can neither create another nor have an
+   * opinion about which ones somebody belongs to, so it is turned away at the
+   * door rather than let in to be refused by the handler.
+   */
   @Post()
   @UseGuards(SessionGuard)
   async create(@Req() req: Request, @Body() body: unknown): Promise<ProjectView> {
@@ -96,7 +104,7 @@ export class ProjectsController {
   }
 
   @Get(':project')
-  @UseGuards(SessionGuard, ProjectRoleGuard)
+  @UseGuards(ActorGuard, ProjectRoleGuard)
   @RequireRole('viewer')
   read(@Req() req: Request): ProjectView {
     // Already loaded by the guard, which had to fetch it to authorise at all.
@@ -104,7 +112,7 @@ export class ProjectsController {
   }
 
   @Patch(':project')
-  @UseGuards(SessionGuard, ProjectRoleGuard)
+  @UseGuards(ActorGuard, ProjectRoleGuard)
   @RequireRole('owner')
   async update(@Req() req: Request, @Body() body: unknown): Promise<ProjectView> {
     const parsed = updateProjectSchema.safeParse(body)

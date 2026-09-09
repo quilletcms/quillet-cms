@@ -117,3 +117,62 @@ export async function createProject(
   }
   return created.body as TestProject
 }
+
+export type TestKey = {
+  id: string
+  keyId: string
+  /** Present only on the creation response, which is the point of the test. */
+  secret: string
+  name: string
+  kind: 'cli' | 'delivery'
+  scopes: string[]
+  env: string | null
+  expiresAt: string | null
+  lastUsedAt: string | null
+  createdAt: string
+  revokedAt: string | null
+}
+
+export type KeyOverrides = {
+  name?: string
+  kind?: 'cli' | 'delivery'
+  scopes?: string[]
+  env?: string
+  expiresAt?: string
+}
+
+/**
+ * Mints a key in `projectSlug` as whoever `cookie` belongs to — an owner, since
+ * nobody else may — and returns the creation response, secret included. Through
+ * HTTP for the same reason the fixtures above are: the secret exists exactly
+ * once, in that response, and a fixture that wrote the row directly could not
+ * produce one at all.
+ */
+export async function createKey(
+  app: INestApplication,
+  cookie: string[],
+  projectSlug: string,
+  overrides: KeyOverrides = {},
+): Promise<TestKey> {
+  const body = {
+    name: overrides.name ?? 'Test Key',
+    kind: overrides.kind ?? 'cli',
+    scopes: overrides.scopes ?? ['content:read'],
+    ...(overrides.env ? { env: overrides.env } : {}),
+    ...(overrides.expiresAt ? { expiresAt: overrides.expiresAt } : {}),
+  }
+
+  const created = await request(app.getHttpServer())
+    .post(`/api/v1/projects/${projectSlug}/keys`)
+    .set('Cookie', cookie)
+    .send(body)
+  if (created.status !== 201) {
+    throw new Error(`createKey: expected 201, got ${created.status} ${JSON.stringify(created.body)}`)
+  }
+  return created.body as TestKey
+}
+
+/** The `Authorization` header value a key authenticates with. */
+export function basicAuth(keyId: string, secret: string): string {
+  return 'Basic ' + Buffer.from(`${keyId}:${secret}`).toString('base64')
+}

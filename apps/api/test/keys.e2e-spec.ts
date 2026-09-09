@@ -1,0 +1,570 @@
+import { Controller, Get, Req, UseGuards } from '@nestjs/common'
+import { getModelToken } from '@nestjs/mongoose'
+import type { Request } from 'express'
+import type { Model } from 'mongoose'
+import request from 'supertest'
+import { AuthModule } from '../src/auth/auth.module'
+import { ActorGuard } from '../src/auth/guards/actor.guard'
+import { KeysModule } from '../src/keys/keys.module'
+import { ApiKey, type ApiKeyDocument } from '../src/keys/schemas/api-key.schema'
+import { ProjectRoleGuard } from '../src/projects/guards/project-role.guard'
+import { RequireRole } from '../src/projects/guards/require-role.decorator'
+import { RequireScope } from '../src/projects/guards/require-scope.decorator'
+import { ProjectsModule } from '../src/projects/projects.module'
+import { basicAuth, createKey, createProject, registerAndLogin } from './helpers/factory'
+import { withTestApp } from './setup'
+
+/**
+ * No shipped route needs a scope yet — content arrives in a later task — so the
+ * decorator is exercised through a controller the harness mounts alongside the
+ * real ones, behind the same two guards a real route would use.
+ */
+@Controller('api/v1/projects/:project/scope-probe')
+@UseGuards(ActorGuard, ProjectRoleGuard)
+class ScopeProbeController {
+  /** Role only: what every project-scoped read looks like today. */
+  @Get('open')
+  @RequireRole('viewer')
+  open(@Req() req: Request) {
+    return whoami(req)
+  }
+
+  @Get('publish')
+  @RequireRole('viewer')
+  @RequireScope('content:publish')
+  publish(@Req() req: Request) {
+    return whoami(req)
+  }
+
+  /** Stacked on purpose: repeating the decorator must add, not replace. */
+  @Get('read-and-write')
+  @RequireRole('viewer')
+  @RequireScope('content:read')
+  @RequireScope('content:write')
+  readAndWrite(@Req() req: Request) {
+    return whoami(req)
+  }
+}
+
+function whoami(req: Request) {
+  return { actor: req.actor?.kind ?? null, membership: req.membership ? 'present' : null }
+}
+
+describe('api keys', () => {
+  let ctx: Awaited<ReturnType<typeof withTestApp>>
+  const http = () => request(ctx.app.getHttpServer())
+
+  /** The owner of `quillet`, and an editor in the same project. */
+  let cookie: string[]
+  let editorCookie: string[]
+
+  /** Carried between the tests below: the secret exists only in this variable. */
+  let keyId: string
+  let secret: string
+
+  beforeAll(async () => {
+    ctx = await withTestApp()
+    const owner = await registerAndLogin(ctx.app)
+    cookie = owner.cookie
+    await createProject(ctx.app, cookie, { slug: 'quillet', name: 'Quillet' })
+
+    const editor = await registerAndLogin(ctx.app)
+    editorCookie = editor.cookie
+    await request(ctx.app.getHttpServer())
+      .post('/api/v1/projects/quillet/members')
+      .set('Cookie', cookie)
+      .send({ email: editor.user.email, role: 'editor' })
+      .expect(201)
+  })
+  afterAll(async () => {
+    await ctx?.close()
+  })
+
+  it('returns the secret exactly once, at creation', async () => {
+    const created = await http()
+      .post('/api/v1/projects/quillet/keys')
+      .set('Cookie', cookie)
+      .send({ name: 'CI', kind: 'cli', scopes: ['content:read', 'content:write'] })
+      .expect(201)
+    expect(created.body.secret).toMatch(/^qs_/)
+    secret = created.body.secret
+    keyId = created.body.keyId
+
+    const list = await http().get('/api/v1/projects/quillet/keys').set('Cookie', cookie).expect(200)
+    expect(list.body[0].secret).toBeUndefined()
+    expect(list.body[0]).toMatchObject({ keyId, name: 'CI' })
+  })
+
+  it('authenticates a request with the key and rejects a wrong secret', async () => {
+    await http()
+      .get('/api/v1/projects/quillet/environments')
+      .set('Authorization', basicAuth(keyId, secret))
+      .expect(200)
+    await http()
+      .get('/api/v1/projects/quillet/environments')
+      .set('Authorization', basicAuth(keyId, 'qs_wrong'))
+      .expect(401)
+  })
+
+  it('requires a delivery key to be bound to an environment', async () => {
+    const res = await http()
+      .post('/api/v1/projects/quillet/keys')
+      .set('Cookie', cookie)
+      .send({ name: 'Web', kind: 'delivery', scopes: ['content:read'] })
+      .expect(422)
+    expect(res.body.fields.env).toMatch(/environment/i)
+  })
+
+  it('refuses to grant a delivery key a write scope', async () => {
+    const res = await http()
+      .post('/api/v1/projects/quillet/keys')
+      .set('Cookie', cookie)
+      .send({ name: 'Web', kind: 'delivery', env: 'main', scopes: ['content:write'] })
+      .expect(422)
+    expect(res.body.fields.scopes).toMatch(/read/i)
+  })
+
+  it('stops accepting a revoked key immediately', async () => {
+    await http()
+      .delete(`/api/v1/projects/quillet/keys/${keyId}`)
+      .set('Cookie', cookie)
+      .expect(204)
+    await http()
+      .get('/api/v1/projects/quillet/environments')
+      .set('Authorization', basicAuth(keyId, secret))
+      .expect(401)
+  })
+
+  it('only project owners may mint keys', async () => {
+    await http()
+      .post('/api/v1/projects/quillet/keys')
+      .set('Cookie', editorCookie)
+      .send({ name: 'Nope', kind: 'cli', scopes: ['content:read'] })
+      .expect(403)
+  })
+})
+
+describe('api key authorisation', () => {
+  let ctx: Awaited<ReturnType<typeof withTestApp>>
+  const http = () => request(ctx.app.getHttpServer())
+
+  /** The owner of both projects, plus an editor and a viewer in `quillet`. */
+  let cookie: string[]
+  let editorCookie: string[]
+  let viewerCookie: string[]
+
+  /** One key per interesting shape, all for `quillet` unless said otherwise. */
+  let read: { keyId: string; secret: string }
+  let write: { keyId: string; secret: string }
+  let publish: { keyId: string; secret: string }
+  let delivery: { keyId: string; secret: string }
+  let elsewhere: { keyId: string; secret: string }
+
+  const asKey = (key: { keyId: string; secret: string }) => basicAuth(key.keyId, key.secret)
+
+  beforeAll(async () => {
+    ctx = await withTestApp({
+      controllers: [ScopeProbeController],
+      // Nest builds a controller's guards in the module that declares it, so
+      // the root test module needs whatever those guards are made of. Importing
+      // a module the app already has shares its one instance.
+      imports: [AuthModule, KeysModule, ProjectsModule],
+    })
+    const owner = await registerAndLogin(ctx.app)
+    cookie = owner.cookie
+    await createProject(ctx.app, cookie, { slug: 'quillet', name: 'Quillet' })
+    await createProject(ctx.app, cookie, { slug: 'elsewhere', name: 'Elsewhere' })
+
+    for (const [role, assign] of [
+      ['editor', (c: string[]) => (editorCookie = c)],
+      ['viewer', (c: string[]) => (viewerCookie = c)],
+    ] as const) {
+      const member = await registerAndLogin(ctx.app)
+      assign(member.cookie)
+      await http()
+        .post('/api/v1/projects/quillet/members')
+        .set('Cookie', cookie)
+        .send({ email: member.user.email, role })
+        .expect(201)
+    }
+
+    read = await createKey(ctx.app, cookie, 'quillet', { name: 'Read', scopes: ['content:read'] })
+    write = await createKey(ctx.app, cookie, 'quillet', {
+      name: 'Write',
+      scopes: ['content:read', 'content:write'],
+    })
+    publish = await createKey(ctx.app, cookie, 'quillet', {
+      name: 'Publish',
+      scopes: ['content:publish'],
+    })
+    delivery = await createKey(ctx.app, cookie, 'quillet', {
+      name: 'Website',
+      kind: 'delivery',
+      env: 'main',
+      scopes: ['content:read'],
+    })
+    elsewhere = await createKey(ctx.app, cookie, 'elsewhere', { name: 'Other project' })
+  })
+  afterAll(async () => {
+    await ctx?.close()
+  })
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
+  describe('ActorGuard', () => {
+    it('accepts a session or a key, and refuses a request with neither', async () => {
+      await http().get('/api/v1/projects/quillet/environments').set('Cookie', cookie).expect(200)
+      await http()
+        .get('/api/v1/projects/quillet/environments')
+        .set('Authorization', asKey(read))
+        .expect(200)
+      await http().get('/api/v1/projects/quillet/environments').expect(401)
+    })
+
+    it('accepts a key even when a stale session cookie rides along with it', async () => {
+      await http()
+        .get('/api/v1/projects/quillet/environments')
+        .set('Cookie', ['quillet_session=no-longer-a-session'])
+        .set('Authorization', asKey(read))
+        .expect(200)
+    })
+
+    it('leaves no actor behind for a request it refuses', async () => {
+      await http()
+        .get('/api/v1/projects/quillet/environments')
+        .set('Cookie', ['quillet_session=no-longer-a-session'])
+        .expect(401)
+    })
+  })
+
+  describe('key actors', () => {
+    it('lets any CLI key through a viewer route, whatever its scopes', async () => {
+      // `publish` holds no `content:read` at all: reading the project's shape
+      // is what membership-equivalent access means, not a scope.
+      const res = await http()
+        .get('/api/v1/projects/quillet/scope-probe/open')
+        .set('Authorization', asKey(publish))
+        .expect(200)
+      expect(res.body).toEqual({ actor: 'key', membership: null })
+    })
+
+    it('needs content:write for an editor route', async () => {
+      const refused = await http()
+        .get('/api/v1/projects/quillet/members')
+        .set('Authorization', asKey(read))
+        .expect(403)
+      expect(refused.body.message).toMatch(/content:write/)
+
+      await http()
+        .get('/api/v1/projects/quillet/members')
+        .set('Authorization', asKey(write))
+        .expect(200)
+    })
+
+    it('never satisfies an owner route, however scoped', async () => {
+      const environment = await http()
+        .post('/api/v1/projects/quillet/environments')
+        .set('Authorization', asKey(write))
+        .send({ key: 'staging', name: 'Staging' })
+        .expect(403)
+      expect(environment.body.message).toMatch(/owner/i)
+
+      // Including the key routes themselves: a key cannot mint or list keys.
+      await http().get('/api/v1/projects/quillet/keys').set('Authorization', asKey(write)).expect(403)
+      await http()
+        .post('/api/v1/projects/quillet/keys')
+        .set('Authorization', asKey(write))
+        .send({ name: 'Self-issued', kind: 'cli', scopes: ['content:read'] })
+        .expect(403)
+    })
+
+    it('refuses a delivery key on the management API', async () => {
+      const res = await http()
+        .get('/api/v1/projects/quillet/environments')
+        .set('Authorization', asKey(delivery))
+        .expect(403)
+      expect(res.body.message).toMatch(/delivery/i)
+    })
+
+    it('hears "no such project" when pointed at another project', async () => {
+      const other = await http()
+        .get('/api/v1/projects/quillet/environments')
+        .set('Authorization', asKey(elsewhere))
+      const missing = await http()
+        .get('/api/v1/projects/no-such-thing/environments')
+        .set('Authorization', asKey(elsewhere))
+      expect(other.status).toBe(404)
+      expect(other.body).toEqual(missing.body)
+    })
+  })
+
+  describe('@RequireScope', () => {
+    it('lets a key through only with the exact scope', async () => {
+      const allowed = await http()
+        .get('/api/v1/projects/quillet/scope-probe/publish')
+        .set('Authorization', asKey(publish))
+        .expect(200)
+      expect(allowed.body).toEqual({ actor: 'key', membership: null })
+
+      const refused = await http()
+        .get('/api/v1/projects/quillet/scope-probe/publish')
+        .set('Authorization', asKey(write))
+        .expect(403)
+      expect(refused.body.message).toMatch(/content:publish/)
+    })
+
+    it('accumulates when the decorator is repeated', async () => {
+      const refused = await http()
+        .get('/api/v1/projects/quillet/scope-probe/read-and-write')
+        .set('Authorization', asKey(read))
+        .expect(403)
+      expect(refused.body.message).toMatch(/content:write/)
+
+      await http()
+        .get('/api/v1/projects/quillet/scope-probe/read-and-write')
+        .set('Authorization', asKey(write))
+        .expect(200)
+    })
+
+    it('satisfies a person by their role instead', async () => {
+      const editor = await http()
+        .get('/api/v1/projects/quillet/scope-probe/publish')
+        .set('Cookie', editorCookie)
+        .expect(200)
+      expect(editor.body).toEqual({ actor: 'user', membership: 'present' })
+
+      const viewer = await http()
+        .get('/api/v1/projects/quillet/scope-probe/publish')
+        .set('Cookie', viewerCookie)
+        .expect(403)
+      expect(viewer.body.message).toMatch(/content:publish/)
+
+      // A viewer still reaches a route that asks for nothing more.
+      await http()
+        .get('/api/v1/projects/quillet/scope-probe/open')
+        .set('Cookie', viewerCookie)
+        .expect(200)
+    })
+  })
+
+  describe('401s', () => {
+    it('answers every failed key identically', async () => {
+      const expired = await createKey(ctx.app, cookie, 'quillet', { name: 'Expired' })
+      const revoked = await createKey(ctx.app, cookie, 'quillet', { name: 'Revoked' })
+      const keys = ctx.app.get<Model<ApiKeyDocument>>(getModelToken(ApiKey.name))
+      await keys.updateOne(
+        { keyId: expired.keyId },
+        { $set: { expiresAt: new Date(Date.now() - 1000) } },
+      )
+      await http()
+        .delete(`/api/v1/projects/quillet/keys/${revoked.keyId}`)
+        .set('Cookie', cookie)
+        .expect(204)
+
+      const attempts = await Promise.all(
+        [
+          basicAuth('qk_no-such-key', read.secret),
+          basicAuth(read.keyId, 'qs_wrong'),
+          basicAuth(expired.keyId, expired.secret),
+          basicAuth(revoked.keyId, revoked.secret),
+          'Basic not-even-base64',
+        ].map((header) =>
+          http().get('/api/v1/projects/quillet/environments').set('Authorization', header),
+        ),
+      )
+
+      for (const attempt of attempts) {
+        expect(attempt.status).toBe(401)
+        expect(attempt.body).toEqual(attempts[0].body)
+      }
+      // And no answer hints at which half of the credential was wrong.
+      expect(JSON.stringify(attempts[0].body)).not.toMatch(/revoke|expire|secret|unknown/i)
+    })
+
+    it('treats a scheme it does not speak as no credentials at all', async () => {
+      // Not the key message: nothing was presented that this API accepts, so
+      // the answer is the one a browser arriving without a session gets.
+      const res = await http()
+        .get('/api/v1/projects/quillet/environments')
+        .set('Authorization', `Bearer ${read.secret}`)
+        .expect(401)
+      const anonymous = await http().get('/api/v1/projects/quillet/environments').expect(401)
+      expect(res.body).toEqual(anonymous.body)
+    })
+  })
+
+  describe('lastUsedAt', () => {
+    const lastUsedAtOf = async (keyId: string) => {
+      const list = await http().get('/api/v1/projects/quillet/keys').set('Cookie', cookie).expect(200)
+      return (list.body as { keyId: string; lastUsedAt: string | null }[]).find(
+        (key) => key.keyId === keyId,
+      )?.lastUsedAt
+    }
+
+    it('records when a key was last used', async () => {
+      const key = await createKey(ctx.app, cookie, 'quillet', { name: 'Telemetry' })
+      expect(await lastUsedAtOf(key.keyId)).toBeNull()
+
+      await http()
+        .get('/api/v1/projects/quillet/environments')
+        .set('Authorization', asKey(key))
+        .expect(200)
+
+      // Written without awaiting, so it may land just after the response.
+      await expect(
+        (async () => {
+          for (let attempt = 0; attempt < 20; attempt++) {
+            const seen = await lastUsedAtOf(key.keyId)
+            if (seen) return seen
+          }
+          return null
+        })(),
+      ).resolves.toEqual(expect.any(String))
+    })
+
+    it('never delays or fails a request when the write hangs or rejects', async () => {
+      const keys = ctx.app.get<Model<ApiKeyDocument>>(getModelToken(ApiKey.name))
+
+      // Rejecting: an awaited write would turn an authenticated request into a
+      // 500, and an uncaught rejection would take the process with it.
+      jest
+        .spyOn(keys, 'updateOne')
+        .mockReturnValue({ exec: () => Promise.reject(new Error('telemetry down')) } as never)
+      await http()
+        .get('/api/v1/projects/quillet/environments')
+        .set('Authorization', asKey(read))
+        .expect(200)
+
+      // Hanging: an awaited write would hang the request with it, and this
+      // assertion would time out rather than pass.
+      jest
+        .spyOn(keys, 'updateOne')
+        .mockReturnValue({ exec: () => new Promise<never>(() => {}) } as never)
+      await http()
+        .get('/api/v1/projects/quillet/environments')
+        .set('Authorization', asKey(read))
+        .expect(200)
+    })
+  })
+
+  describe('minting and revoking', () => {
+    it('shows the whole key view, and nothing secret, in the list', async () => {
+      const minted = await createKey(ctx.app, cookie, 'quillet', {
+        name: 'Full view',
+        kind: 'delivery',
+        env: 'main',
+        scopes: ['content:read'],
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      })
+      expect(minted).toMatchObject({ env: 'main', kind: 'delivery', revokedAt: null })
+
+      const list = await http()
+        .get('/api/v1/projects/quillet/keys')
+        .set('Cookie', cookie)
+        .expect(200)
+      const row = (list.body as { keyId: string }[]).find((key) => key.keyId === minted.keyId)
+      expect(Object.keys(row ?? {}).sort()).toEqual([
+        'createdAt',
+        'env',
+        'expiresAt',
+        'id',
+        'keyId',
+        'kind',
+        'lastUsedAt',
+        'name',
+        'revokedAt',
+        'scopes',
+      ])
+      const body = JSON.stringify(list.body)
+      expect(body).not.toContain('secretHash')
+      expect(body).not.toContain('$argon2')
+      expect(body).not.toContain(minted.secret)
+    })
+
+    it('revokes idempotently, and answers 404 for a key that is not this project’s', async () => {
+      const key = await createKey(ctx.app, cookie, 'quillet', { name: 'Twice' })
+      const path = `/api/v1/projects/quillet/keys/${key.keyId}`
+      await http().delete(path).set('Cookie', cookie).expect(204)
+      const first = await http().get('/api/v1/projects/quillet/keys').set('Cookie', cookie)
+      const revokedAt = (first.body as { keyId: string; revokedAt: string }[]).find(
+        (row) => row.keyId === key.keyId,
+      )?.revokedAt
+
+      await http().delete(path).set('Cookie', cookie).expect(204)
+      const second = await http().get('/api/v1/projects/quillet/keys').set('Cookie', cookie)
+      expect(
+        (second.body as { keyId: string; revokedAt: string }[]).find(
+          (row) => row.keyId === key.keyId,
+        )?.revokedAt,
+      ).toEqual(revokedAt)
+
+      await http().delete('/api/v1/projects/quillet/keys/qk_nothing').set('Cookie', cookie).expect(404)
+      // A key of another project is not this project's to revoke.
+      await http()
+        .delete(`/api/v1/projects/quillet/keys/${elsewhere.keyId}`)
+        .set('Cookie', cookie)
+        .expect(404)
+    })
+
+    it('refuses input it cannot honour, field by field', async () => {
+      const post = (body: unknown) =>
+        http().post('/api/v1/projects/quillet/keys').set('Cookie', cookie).send(body)
+
+      const cases: [unknown, string, RegExp][] = [
+        [{ name: '', kind: 'cli', scopes: ['content:read'] }, 'name', /name/i],
+        [{ name: 'x'.repeat(65), kind: 'cli', scopes: ['content:read'] }, 'name', /64/],
+        [{ name: 'K', kind: 'wat', scopes: ['content:read'] }, 'kind', /cli/],
+        [{ name: 'K', kind: 'cli', scopes: [] }, 'scopes', /at least one/i],
+        [{ name: 'K', kind: 'cli', scopes: ['content:everything'] }, 'scopes.0', /content:read/],
+        [
+          { name: 'K', kind: 'cli', scopes: ['content:read', 'content:read'] },
+          'scopes',
+          /once/i,
+        ],
+        [{ name: 'K', kind: 'cli', scopes: ['content:read'], env: 'main' }, 'env', /environment/i],
+        [
+          { name: 'K', kind: 'delivery', env: 'no-such-env', scopes: ['content:read'] },
+          'env',
+          /environment/i,
+        ],
+        [
+          { name: 'K', kind: 'cli', scopes: ['content:read'], expiresAt: 'tomorrow' },
+          'expiresAt',
+          /ISO/,
+        ],
+        [
+          {
+            name: 'K',
+            kind: 'cli',
+            scopes: ['content:read'],
+            expiresAt: '2020-01-01T00:00:00.000Z',
+          },
+          'expiresAt',
+          /future/i,
+        ],
+      ]
+
+      for (const [body, field, message] of cases) {
+        const res = await post(body).expect(422)
+        expect(res.body.fields[field]).toMatch(message)
+      }
+    })
+
+    it('stops accepting a key the moment it expires', async () => {
+      const key = await createKey(ctx.app, cookie, 'quillet', { name: 'Short-lived' })
+      await http()
+        .get('/api/v1/projects/quillet/environments')
+        .set('Authorization', asKey(key))
+        .expect(200)
+
+      const keys = ctx.app.get<Model<ApiKeyDocument>>(getModelToken(ApiKey.name))
+      await keys.updateOne({ keyId: key.keyId }, { $set: { expiresAt: new Date(Date.now() - 1) } })
+
+      await http()
+        .get('/api/v1/projects/quillet/environments')
+        .set('Authorization', asKey(key))
+        .expect(401)
+    })
+  })
+})

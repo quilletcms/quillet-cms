@@ -1,4 +1,4 @@
-import type { INestApplication, LoggerService, Type } from '@nestjs/common'
+import type { INestApplication, LoggerService, ModuleMetadata, Type } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import type Redis from 'ioredis'
 import { MongoMemoryReplSet } from 'mongodb-memory-server'
@@ -19,6 +19,14 @@ export type TestAppOptions = {
    * shipped route exercises yet.
    */
   controllers?: Type<unknown>[]
+  /**
+   * Extra modules for the root test module, so a `controllers` entry can sit
+   * behind the real guards. Nest keeps one instance per module class, so
+   * importing a module the app already uses shares that instance rather than
+   * building a second one — it only makes what the module exports resolvable
+   * for the test's own controllers.
+   */
+  imports?: ModuleMetadata['imports']
   /**
    * Silent by default: Nest's boot lines would otherwise spray through Jest's
    * output. Pass a logger to assert on what the app writes.
@@ -84,7 +92,7 @@ export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp
     )
 
     const moduleRef = await Test.createTestingModule({
-      imports: [AppModule],
+      imports: [AppModule, ...(options.imports ?? [])],
       controllers: options.controllers ?? [],
     }).compile()
     app = moduleRef.createNestApplication({ logger: options.logger ?? false })

@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common'
 import type { Request } from 'express'
 import { z } from 'zod'
-import { SessionGuard } from '../auth/guards/session.guard'
+import { ActorGuard } from '../auth/guards/actor.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
 import { ProjectRoleGuard, projectOf } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
@@ -31,7 +31,7 @@ const createEnvironmentSchema = z.object({
 })
 
 @Controller('api/v1/projects/:project/environments')
-@UseGuards(SessionGuard, ProjectRoleGuard)
+@UseGuards(ActorGuard, ProjectRoleGuard)
 export class EnvironmentsController {
   constructor(private readonly environments: EnvironmentsService) {}
 

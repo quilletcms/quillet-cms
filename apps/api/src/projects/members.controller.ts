@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common'
 import type { Request } from 'express'
 import { z } from 'zod'
-import { SessionGuard } from '../auth/guards/session.guard'
+import { ActorGuard } from '../auth/guards/actor.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
 import { ProjectRoleGuard, projectOf } from './guards/project-role.guard'
 import { RequireRole } from './guards/require-role.decorator'
@@ -27,7 +27,7 @@ const addMemberSchema = z.object({
 })
 
 @Controller('api/v1/projects/:project/members')
-@UseGuards(SessionGuard, ProjectRoleGuard)
+@UseGuards(ActorGuard, ProjectRoleGuard)
 export class MembersController {
   constructor(private readonly memberships: MembershipsService) {}
 
