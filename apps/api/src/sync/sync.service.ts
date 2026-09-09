@@ -2,8 +2,15 @@ import { HttpException, HttpStatus, Injectable } from '@nestjs/common'
 import { InjectConnection } from '@nestjs/mongoose'
 import type { ClientSession, Connection } from 'mongoose'
 import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
+import { WriteConflictException } from '../common/errors/write-conflict'
 import type { ContentContext } from '../documents/context'
-import { DocumentsService, prepareWrite, type PreparedWrite } from '../documents/documents.service'
+import {
+  DocumentsService,
+  isLostRace,
+  MAX_ATTEMPTS,
+  prepareWrite,
+  type PreparedWrite,
+} from '../documents/documents.service'
 import {
   FoldersService,
   FOLDER_DEFAULTS,
@@ -78,6 +85,9 @@ class BatchForbiddenException extends HttpException {
 
 /** The heading a 403 from a push carries, above the per-key reasons. */
 const REFUSED = 'Some of these documents are in folders this actor may not change.'
+
+/** What a caller is told when a push lost the race every time it tried. */
+const PUSH_RACE_LOST = 'Another writer changed these documents; retry the push.'
 
 /** `key@locale`, which is what makes a document unique inside an environment. */
 function identityOf(key: string, locale: string): string {
@@ -178,6 +188,38 @@ export class SyncService {
     const { settings, refused } = await checkMayWriteAll(this.folders, ctx, keys)
     if (Object.keys(refused).length > 0) throw new BatchForbiddenException(refused, REFUSED)
 
+    // The same bounded loop a single write has, and for the same reason. The
+    // driver's `withTransaction` retries a `WriteConflict` on its own, but two
+    // writers appending to one document collide on the unique
+    // `(documentId, number)` index instead — a duplicate key, which carries no
+    // `TransientTransactionError` label and comes straight back out. A push is
+    // the most collision-prone call in the API (a long transaction over up to
+    // five hundred keys, and CI and a person pushing the same tree), so losing
+    // one of five hundred documents must not turn the whole batch into a 500.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.applyBatch(ctx, writes, deletions, settings)
+      } catch (err) {
+        if (!isLostRace(err)) throw err
+        if (attempt < MAX_ATTEMPTS) continue
+        throw new WriteConflictException(PUSH_RACE_LOST)
+      }
+    }
+  }
+
+  /**
+   * One attempt at the batch: a fresh session, one transaction, all of it.
+   *
+   * A new session per attempt rather than a reused one, exactly as a single
+   * write does — a session that has already ended a transaction is not the
+   * thing to start the next one with.
+   */
+  private async applyBatch(
+    ctx: ContentContext,
+    writes: PreparedWrite[],
+    deletions: PreparedDeletion[],
+    settings: FolderSettingsByKey,
+  ): Promise<BulkResult[]> {
     const session = await this.connection.startSession()
     let results: BulkResult[] = []
     try {

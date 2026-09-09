@@ -1,6 +1,9 @@
 import type { INestApplication } from '@nestjs/common'
+import { getConnectionToken } from '@nestjs/mongoose'
+import type { ClientSession, Connection } from 'mongoose'
 import { request as httpRequest, type Server } from 'node:http'
 import request from 'supertest'
+import { MAX_ATTEMPTS, SAVE_RACE_LOST } from '../src/documents/documents.service'
 import { EnvironmentsService } from '../src/environments/environments.service'
 import {
   basicAuth,
@@ -717,6 +720,39 @@ describe('documents', () => {
 
       const versions = await fx.api.versions('race/same', 'en').expect(200)
       expect(versions.body.map((v: { number: number }) => v.number)).toEqual([1])
+    })
+
+    it('answers 409 when a save has lost the race as often as it may', async () => {
+      const connection = app.get<Connection>(getConnectionToken())
+      // A duplicate key on the unique `(documentId, number)` index — the error
+      // two writers appending to one document actually collide on, and the one
+      // the driver's `withTransaction` does *not* retry, because a duplicate
+      // key carries no `TransientTransactionError` label.
+      const losing = {
+        withTransaction: () =>
+          Promise.reject(
+            Object.assign(new Error('E11000 duplicate key error collection: document_versions'), {
+              code: 11000,
+              keyPattern: { documentId: 1, number: -1 },
+            }),
+          ),
+        endSession: () => Promise.resolve(),
+      } as unknown as ClientSession
+      const sessions = jest
+        .spyOn(connection, 'startSession')
+        .mockImplementation(() => Promise.resolve(losing))
+
+      try {
+        const res = await fx.api
+          .put('race/hopeless', 'en', { type: 'json', content: {} })
+          .expect(409)
+        // Nothing is wrong with the request, so it is not a 500 and there is
+        // nothing to put under a `fields` map: just the instruction that helps.
+        expect(res.body).toEqual({ error: 'conflict', message: SAVE_RACE_LOST })
+        expect(sessions).toHaveBeenCalledTimes(MAX_ATTEMPTS)
+      } finally {
+        sessions.mockRestore()
+      }
     })
   })
 })

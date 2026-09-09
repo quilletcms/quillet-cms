@@ -3,6 +3,7 @@ import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import type { ClientSession, Connection, Model } from 'mongoose'
 import { actorRef } from '../auth/actor'
 import { FieldValidationException } from '../common/errors/field-error'
+import { WriteConflictException } from '../common/errors/write-conflict'
 import { isDuplicateKeyOn } from '../db/duplicate-key'
 import { contentHash } from './content-hash'
 import type { ContentContext } from './context'
@@ -78,8 +79,17 @@ export function prepareWrite(ctx: ContentContext, input: UpsertInput): PreparedW
  * version 4s and a forked history. The loser has to re-read and try again, and
  * three attempts is far past what a real collision needs while still being a
  * bound rather than a spin.
+ *
+ * Exported with `isLostRace` because every transactional write path needs the
+ * same loop: the driver's `withTransaction` retries a `WriteConflict` on its
+ * own, but a duplicate key carries no `TransientTransactionError` label and so
+ * comes straight back out. A caller that reused only one half of the pair would
+ * be exactly as broken as one that reused neither.
  */
-const MAX_ATTEMPTS = 3
+export const MAX_ATTEMPTS = 3
+
+/** What a caller is told when a save lost the race every time it tried. */
+export const SAVE_RACE_LOST = 'Another writer changed this document; try again.'
 
 @Injectable()
 export class DocumentsService {
@@ -107,9 +117,13 @@ export class DocumentsService {
       try {
         return (await this.writeOnce(ctx, prepared)).view
       } catch (err) {
+        if (!isLostRace(err)) throw err
         // A lost race, not a bad request: re-read and append after whoever won.
-        if (attempt < MAX_ATTEMPTS && isLostRace(err)) continue
-        throw err
+        if (attempt < MAX_ATTEMPTS) continue
+        // Out of attempts, and still nothing wrong with the request: the
+        // caller is told to retry rather than handed a 500 about a database
+        // that did exactly what its unique index is for.
+        throw new WriteConflictException(SAVE_RACE_LOST)
       }
     }
   }
@@ -371,8 +385,12 @@ const WRITE_CONFLICT = 112
  * version number if both did. Both mean "somebody else got there first", and
  * both are correct answers from the database rather than bugs — the retry
  * re-reads and appends after the winner.
+ *
+ * `WriteConflict` is in here too even though `withTransaction` retries it
+ * itself, because it can also reach a caller that has run out of the driver's
+ * own patience — and the answer to it is the same answer.
  */
-function isLostRace(err: unknown): boolean {
+export function isLostRace(err: unknown): boolean {
   if (typeof err === 'object' && err !== null && 'code' in err && err.code === WRITE_CONFLICT) {
     return true
   }

@@ -1,4 +1,7 @@
 import type { INestApplication } from '@nestjs/common'
+import { getConnectionToken } from '@nestjs/mongoose'
+import type { ClientSession, Connection } from 'mongoose'
+import { MAX_ATTEMPTS } from '../src/documents/documents.service'
 import { EnvironmentsService } from '../src/environments/environments.service'
 import {
   basicAuth,
@@ -46,6 +49,30 @@ type Fixture = {
   write: (key: string, content: unknown, locale?: string) => Promise<Remote>
   /** How many versions a document has, which is what a rollback is measured in. */
   countVersions: (key: string, locale?: string) => Promise<number>
+}
+
+/**
+ * The error two writers appending to one document actually collide on.
+ *
+ * A duplicate key on the unique `(documentId, number)` index — *not* a
+ * `WriteConflict`. The difference is the whole point of the retry loop: Mongo
+ * labels a write conflict `TransientTransactionError` and the driver's
+ * `withTransaction` retries it by itself, while a duplicate key carries no
+ * label at all and comes straight back out to the caller.
+ */
+function duplicateVersionNumber(): Error {
+  return Object.assign(new Error('E11000 duplicate key error collection: document_versions'), {
+    code: 11000,
+    keyPattern: { documentId: 1, number: -1 },
+  })
+}
+
+/** A session whose transaction always loses that race, however often it is tried. */
+function losingSession(): ClientSession {
+  return {
+    withTransaction: () => Promise.reject(duplicateVersionNumber()),
+    endSession: () => Promise.resolve(),
+  } as unknown as ClientSession
 }
 
 /** The result for one key, so a table-shaped assertion reads as one. */
@@ -513,6 +540,86 @@ describe('cli synchronisation', () => {
         .as(cli)
         .bulk({ documents: [{ key: 'repo/page', locale: 'en', type: 'md', content: '# hi' }] })
         .expect(200)
+    })
+  })
+
+  describe('losing a race', () => {
+    let fx: Fixture
+    beforeAll(async () => {
+      fx = await fixture()
+    })
+
+    it('lets two overlapping pushes both land rather than failing one of them', async () => {
+      const keys = ['race/one', 'race/two', 'race/three']
+      const push = (n: number) => ({
+        documents: keys.map((key) => ({ key, locale: 'en', type: 'json', content: { n } })),
+      })
+
+      // Both create the same three documents at once. Whichever way the two
+      // transactions interleave — one waiting on the other's uncommitted write,
+      // or colliding with it once committed — both pushes have to land.
+      const [first, second] = await Promise.all([fx.cli.bulk(push(1)), fx.cli.bulk(push(2))])
+      expect([first.status, second.status]).toEqual([200, 200])
+
+      for (const key of keys) {
+        const versions = await fx.api.versions(key, 'en').expect(200)
+        // Two versions, numbered without a gap and without a fork: the loser
+        // re-read and appended after the winner instead of failing the push.
+        expect(
+          (versions.body as { number: number }[])
+            .map((version) => version.number)
+            .sort((a, b) => a - b),
+        ).toEqual([1, 2])
+      }
+    })
+
+    it('re-runs a whole batch that lost the race, rather than failing the push', async () => {
+      const connection = app.get<Connection>(getConnectionToken())
+      const real = connection.startSession.bind(connection)
+      let opened = 0
+      // The first attempt loses on a duplicate key — the error the driver's own
+      // `withTransaction` will not retry, because it carries no
+      // `TransientTransactionError` label. The second gets a real session.
+      const sessions = jest.spyOn(connection, 'startSession').mockImplementation((() => {
+        opened += 1
+        return opened === 1 ? Promise.resolve(losingSession()) : real()
+      }) as typeof connection.startSession)
+
+      try {
+        const res = await fx.cli
+          .bulk({ documents: [{ key: 'race/retried', locale: 'en', type: 'json', content: {} }] })
+          .expect(200)
+        expect(res.body.results).toEqual([
+          { key: 'race/retried', locale: 'en', status: 'created', version: 1 },
+        ])
+        expect(sessions).toHaveBeenCalledTimes(2)
+      } finally {
+        sessions.mockRestore()
+      }
+      // Retried, not merely reported as retried: the batch really was applied.
+      await fx.api.get('race/retried', 'en').expect(200)
+    })
+
+    it('answers 409 when a push has lost the race as often as it may', async () => {
+      const connection = app.get<Connection>(getConnectionToken())
+      const sessions = jest
+        .spyOn(connection, 'startSession')
+        .mockImplementation(() => Promise.resolve(losingSession()))
+
+      try {
+        const res = await fx.cli
+          .bulk({ documents: [{ key: 'race/four', locale: 'en', type: 'json', content: {} }] })
+          .expect(409)
+        // A 409 and not a 500: nothing is broken, and the one useful
+        // instruction is the one the body carries.
+        expect(res.body).toEqual({
+          error: 'conflict',
+          message: 'Another writer changed these documents; retry the push.',
+        })
+        expect(sessions).toHaveBeenCalledTimes(MAX_ATTEMPTS)
+      } finally {
+        sessions.mockRestore()
+      }
     })
   })
 
