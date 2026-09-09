@@ -4,6 +4,7 @@ import type { Actor } from '../auth/actor'
 import { NOT_SIGNED_IN } from '../auth/guards/session.guard'
 import type { EnvironmentDocument } from '../environments/schemas/environment.schema'
 import { projectOf } from '../projects/guards/project-role.guard'
+import type { Role } from '../projects/roles'
 import type { ProjectDocument } from '../projects/schemas/project.schema'
 import { environmentOf } from './environment-param'
 
@@ -19,6 +20,16 @@ export type ContentContext = {
   project: ProjectDocument
   environment: EnvironmentDocument
   actor: Actor
+  /**
+   * The role the actor holds in this project, or `null` for an API key — a key
+   * holds scopes and no role at all.
+   *
+   * Carried because folder policy asks a question the scopes cannot answer:
+   * only an owner may change a folder's own `syncSource`, and by the time a
+   * service is looking at the folder the membership the guard loaded is the
+   * only place that fact still exists.
+   */
+  role: Role | null
 }
 
 /** The context the guards left behind, or the error that says one is missing. */
@@ -27,5 +38,13 @@ export function contextOf(req: Request): ContentContext {
   // Unreachable behind `ActorGuard`; a 401 rather than a crash if a route ever
   // loses it in a refactor.
   if (!actor) throw new UnauthorizedException(NOT_SIGNED_IN)
-  return { project: projectOf(req), environment: environmentOf(req), actor }
+  return {
+    project: projectOf(req),
+    environment: environmentOf(req),
+    actor,
+    // `undefined` is a route without `ProjectRoleGuard` and `null` is a key;
+    // neither holds a role, so both answer the same to every question asked of
+    // it, and collapsing them keeps that from having to be said twice.
+    role: req.membership?.role ?? null,
+  }
 }

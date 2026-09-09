@@ -1,5 +1,6 @@
 import { ForbiddenException } from '@nestjs/common'
 import type { Actor } from '../auth/actor'
+import type { Role } from '../projects/roles'
 import type { EffectiveFolderSettings } from './folders.service'
 
 /** How a folder's `syncSource` reads in a sentence written for a person. */
@@ -8,6 +9,34 @@ const ACTOR_NAMES = { cli: 'the CLI', dashboard: 'the dashboard' } as const
 /** `Folder blog/` — or the root, which has no name to give. */
 function nameOf(folder: string): string {
   return folder === '' ? 'The project root' : `Folder ${folder}`
+}
+
+/** Who is making the change, and what kind of document it is. */
+export type SyncSourceSubject = {
+  actor: Actor
+  /** The membership role of a signed-in person; `null` for an API key. */
+  role: Role | null
+  /** Whether the document being changed is a folder's own `_index`. */
+  isIndex: boolean
+}
+
+/**
+ * Whether this change is a project owner administering folder policy.
+ *
+ * `syncSource` lives in an `_index`, so a folder marked `cli` would otherwise
+ * make its own policy unchangeable from the dashboard: the only actor allowed
+ * to write the document that holds the setting is the one the setting locks the
+ * project into. Owners are the people accountable for a project's
+ * configuration, and this is the door that stops a mistyped policy from being
+ * permanent.
+ *
+ * Deliberately narrow. It is only owners, only signed in — a CLI key never
+ * holds the owner role — and only the `_index` itself: an owner writing ordinary
+ * content into a `cli` folder is still writing content the next `quillet push`
+ * would overwrite, which is exactly what the policy exists to prevent.
+ */
+function administersFolders({ actor, role, isIndex }: SyncSourceSubject): boolean {
+  return isIndex && actor.kind === 'user' && role === 'owner'
 }
 
 /**
@@ -19,9 +48,9 @@ function nameOf(folder: string): string {
  * `dashboard` is the opposite promise — content people edit in the UI, which a
  * CI job pushing a stale checkout must not be able to revert.
  *
- * One function for both `PUT` and `DELETE`, because a delete is a change like
- * any other: a policy that stopped at writes would let the CLI empty a folder
- * it may not edit.
+ * One function for `PUT`, `DELETE` and publishing, because all three change
+ * what the folder serves: a policy that stopped at writes would let the CLI
+ * empty a folder it may not edit, or publish a draft into one.
  *
  * The folder named in the message is the document's own, not necessarily the
  * one whose `_index` set the policy — settings are inherited field by field, so
@@ -30,14 +59,15 @@ function nameOf(folder: string): string {
  */
 export function assertSyncSource(
   settings: EffectiveFolderSettings,
-  actor: Actor,
+  subject: SyncSourceSubject,
   folder: string,
 ): void {
   const required = settings.syncSource
   if (required === 'any') return
+  if (administersFolders(subject)) return
 
   const refused = required === 'dashboard' ? 'key' : 'user'
-  if (actor.kind !== refused) return
+  if (subject.actor.kind !== refused) return
 
   throw new ForbiddenException(
     `${nameOf(folder)} accepts changes only from ${ACTOR_NAMES[required]}.`,

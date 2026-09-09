@@ -579,6 +579,38 @@ describe('documents', () => {
       await fx.as(cli).del('repo/page', 'en').expect(204)
     })
 
+    it('lets an owner change a cli folder policy from the dashboard', async () => {
+      await fx.api
+        .put('locked/_index', 'en', { type: 'json', content: { syncSource: 'cli' } })
+        .expect(200)
+
+      // The policy binds the owner's ordinary content like anyone else's...
+      await fx.api.put('locked/page', 'en', { type: 'md', content: '# hi' }).expect(403)
+
+      // ...and not the document that holds the policy itself, or a folder
+      // marked `cli` would lock the dashboard out of ever changing it back.
+      await fx.api
+        .put('locked/_index', 'en', {
+          type: 'json',
+          content: { syncSource: 'cli', searchable: false },
+        })
+        .expect(200)
+    })
+
+    it('refuses an editor the same change', async () => {
+      const editor = await registerAndLogin(app)
+      await request(app.getHttpServer())
+        .post(`/api/v1/projects/${fx.slug}/members`)
+        .set('Cookie', fx.cookie)
+        .send({ email: editor.user.email, role: 'editor' })
+        .expect(201)
+
+      const res = await docs(app, editor.cookie, fx.slug, 'main')
+        .put('locked/_index', 'en', { type: 'json', content: { syncSource: 'any' } })
+        .expect(403)
+      expect(res.body.message).toMatch(/cli/i)
+    })
+
     it('takes effect on save rather than on publish', async () => {
       // Nothing has been published in this suite at all, and the policy is
       // still binding — `effectiveSettings` reads the current version.

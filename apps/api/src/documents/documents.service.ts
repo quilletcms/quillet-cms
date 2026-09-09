@@ -224,7 +224,11 @@ export class DocumentsService {
       parsed.key,
       ctx.project.defaultLocale,
     )
-    assertSyncSource(effective, ctx.actor, parsed.folder)
+    assertSyncSource(
+      effective,
+      { actor: ctx.actor, role: ctx.role, isIndex: parsed.isIndex },
+      parsed.folder,
+    )
     return effective
   }
 }
