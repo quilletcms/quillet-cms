@@ -1,0 +1,337 @@
+import { getModelToken } from '@nestjs/mongoose'
+import type { Model } from 'mongoose'
+import request from 'supertest'
+import { Membership } from '../src/projects/schemas/membership.schema'
+import { Project } from '../src/projects/schemas/project.schema'
+import { createProject, registerAndLogin } from './helpers/factory'
+import { withTestApp } from './setup'
+
+describe('projects', () => {
+  let ctx: Awaited<ReturnType<typeof withTestApp>>
+  const http = () => request(ctx.app.getHttpServer())
+
+  /** The owner of `quillet`, and a signed-in stranger who is in no project. */
+  let cookie: string[]
+  let otherCookie: string[]
+
+  beforeAll(async () => {
+    ctx = await withTestApp()
+    cookie = (await registerAndLogin(ctx.app)).cookie
+    otherCookie = (await registerAndLogin(ctx.app)).cookie
+  })
+  afterAll(async () => {
+    await ctx?.close()
+  })
+
+  it('creates a project with an owner membership and a default main environment', async () => {
+    const res = await http()
+      .post('/api/v1/projects')
+      .set('Cookie', cookie)
+      .send({ slug: 'quillet', name: 'Quillet', defaultLocale: 'en', locales: ['en', 'de'] })
+      .expect(201)
+    expect(res.body).toMatchObject({ slug: 'quillet', defaultLocale: 'en' })
+
+    const envs = await http()
+      .get('/api/v1/projects/quillet/environments')
+      .set('Cookie', cookie)
+      .expect(200)
+    expect(envs.body).toEqual([expect.objectContaining({ key: 'main', isDefault: true })])
+  })
+
+  it('returns only the public shape of a project', async () => {
+    const res = await http().get('/api/v1/projects/quillet').set('Cookie', cookie).expect(200)
+    expect(Object.keys(res.body).sort()).toEqual([
+      'createdAt',
+      'defaultLocale',
+      'id',
+      'locales',
+      'name',
+      'settings',
+      'slug',
+    ])
+    expect(JSON.stringify(res.body)).not.toContain('_id')
+    expect(JSON.stringify(res.body)).not.toContain('__v')
+  })
+
+  it('lists the projects the caller belongs to', async () => {
+    const res = await http().get('/api/v1/projects').set('Cookie', cookie).expect(200)
+    expect(res.body).toEqual([expect.objectContaining({ slug: 'quillet' })])
+  })
+
+  it('rejects a duplicate slug on the slug field', async () => {
+    const res = await http()
+      .post('/api/v1/projects')
+      .set('Cookie', cookie)
+      .send({ slug: 'quillet', name: 'Again', defaultLocale: 'en', locales: ['en'] })
+      .expect(422)
+    expect(res.body.fields.slug).toMatch(/already/i)
+  })
+
+  it('rejects a slug that is not lowercase-and-hyphens', async () => {
+    const res = await http()
+      .post('/api/v1/projects')
+      .set('Cookie', cookie)
+      .send({ slug: '-Nope Slug', name: 'Nope', defaultLocale: 'en', locales: ['en'] })
+      .expect(422)
+    expect(res.body.fields.slug).toEqual(expect.any(String))
+  })
+
+  it('rejects a default locale that is not in the locale list', async () => {
+    const res = await http()
+      .post('/api/v1/projects')
+      .set('Cookie', cookie)
+      .send({ slug: 'other', name: 'Other', defaultLocale: 'fr', locales: ['en', 'de'] })
+      .expect(422)
+    expect(res.body.fields.defaultLocale).toMatch(/locales/i)
+  })
+
+  it('rejects a locale that is not a language tag', async () => {
+    const res = await http()
+      .post('/api/v1/projects')
+      .set('Cookie', cookie)
+      .send({ slug: 'tags', name: 'Tags', defaultLocale: 'en', locales: ['en', 'English'] })
+      .expect(422)
+    expect(res.body.fields['locales.1']).toEqual(expect.any(String))
+  })
+
+  it('requires a session to create or read a project', async () => {
+    await http()
+      .post('/api/v1/projects')
+      .send({ slug: 'anon', name: 'Anon', defaultLocale: 'en', locales: ['en'] })
+      .expect(401)
+    await http().get('/api/v1/projects/quillet').expect(401)
+  })
+
+  it('hides projects the user is not a member of', async () => {
+    const list = await http().get('/api/v1/projects').set('Cookie', otherCookie).expect(200)
+    expect(list.body).toEqual([])
+    await http().get('/api/v1/projects/quillet').set('Cookie', otherCookie).expect(404)
+  })
+
+  it('answers 404 identically for a project that exists and one that does not', async () => {
+    const hidden = await http().get('/api/v1/projects/quillet').set('Cookie', otherCookie)
+    const missing = await http().get('/api/v1/projects/no-such-thing').set('Cookie', otherCookie)
+    expect(hidden.status).toBe(404)
+    expect(missing.body).toEqual(hidden.body)
+  })
+
+  it('refuses to remove the last locale in use as the default', async () => {
+    const res = await http()
+      .patch('/api/v1/projects/quillet')
+      .set('Cookie', cookie)
+      .send({ locales: ['de'] })
+      .expect(422)
+    expect(res.body.fields.locales).toMatch(/default locale/i)
+  })
+
+  it('updates the name and locales together', async () => {
+    const res = await http()
+      .patch('/api/v1/projects/quillet')
+      .set('Cookie', cookie)
+      .send({ name: 'Quillet CMS', locales: ['en', 'de', 'fr'] })
+      .expect(200)
+    expect(res.body).toMatchObject({ name: 'Quillet CMS', locales: ['en', 'de', 'fr'] })
+  })
+
+  it('creates an additional environment', async () => {
+    await http()
+      .post('/api/v1/projects/quillet/environments')
+      .set('Cookie', cookie)
+      .send({ key: 'staging', name: 'Staging' })
+      .expect(201)
+  })
+
+  it('rejects a duplicate environment key on the key field', async () => {
+    const res = await http()
+      .post('/api/v1/projects/quillet/environments')
+      .set('Cookie', cookie)
+      .send({ key: 'staging', name: 'Staging Again' })
+      .expect(422)
+    expect(res.body.fields.key).toMatch(/already/i)
+  })
+
+  it('rejects an environment key that is not a slug', async () => {
+    const res = await http()
+      .post('/api/v1/projects/quillet/environments')
+      .set('Cookie', cookie)
+      .send({ key: 'Not A Key', name: 'Nope' })
+      .expect(422)
+    expect(res.body.fields.key).toBeDefined()
+  })
+
+  it('hides a project’s environments from a non-member', async () => {
+    await http().get('/api/v1/projects/quillet/environments').set('Cookie', otherCookie).expect(404)
+  })
+})
+
+describe('project members and roles', () => {
+  let ctx: Awaited<ReturnType<typeof withTestApp>>
+  const http = () => request(ctx.app.getHttpServer())
+
+  let owner: Awaited<ReturnType<typeof registerAndLogin>>
+  let editor: Awaited<ReturnType<typeof registerAndLogin>>
+  let viewer: Awaited<ReturnType<typeof registerAndLogin>>
+  let stranger: Awaited<ReturnType<typeof registerAndLogin>>
+
+  beforeAll(async () => {
+    ctx = await withTestApp()
+    owner = await registerAndLogin(ctx.app, { name: 'Owner' })
+    editor = await registerAndLogin(ctx.app, { name: 'Editor' })
+    viewer = await registerAndLogin(ctx.app, { name: 'Viewer' })
+    stranger = await registerAndLogin(ctx.app, { name: 'Stranger' })
+    await createProject(ctx.app, owner.cookie, { slug: 'acme', name: 'Acme' })
+  })
+  afterAll(async () => {
+    await ctx?.close()
+  })
+
+  it('adds a member by email and lists them with their role', async () => {
+    await http()
+      .post('/api/v1/projects/acme/members')
+      .set('Cookie', owner.cookie)
+      .send({ email: editor.user.email, role: 'editor' })
+      .expect(201)
+
+    const res = await http()
+      .get('/api/v1/projects/acme/members')
+      .set('Cookie', owner.cookie)
+      .expect(200)
+    expect(res.body).toEqual(
+      expect.arrayContaining([
+        { userId: owner.user.id, email: owner.user.email, name: 'Owner', role: 'owner' },
+        { userId: editor.user.id, email: editor.user.email, name: 'Editor', role: 'editor' },
+      ]),
+    )
+    expect(res.body).toHaveLength(2)
+  })
+
+  it('rejects an email with no account on the email field', async () => {
+    const res = await http()
+      .post('/api/v1/projects/acme/members')
+      .set('Cookie', owner.cookie)
+      .send({ email: 'nobody@example.test', role: 'viewer' })
+      .expect(422)
+    expect(res.body.fields.email).toEqual(expect.any(String))
+  })
+
+  it('rejects adding someone who is already a member', async () => {
+    const res = await http()
+      .post('/api/v1/projects/acme/members')
+      .set('Cookie', owner.cookie)
+      .send({ email: editor.user.email, role: 'viewer' })
+      .expect(422)
+    expect(res.body.fields.email).toMatch(/already/i)
+  })
+
+  it('rejects a role that is not one of the three', async () => {
+    const res = await http()
+      .post('/api/v1/projects/acme/members')
+      .set('Cookie', owner.cookie)
+      .send({ email: viewer.user.email, role: 'admin' })
+      .expect(422)
+    expect(res.body.fields.role).toEqual(expect.any(String))
+  })
+
+  it('lets an editor list members but not add one', async () => {
+    await http().get('/api/v1/projects/acme/members').set('Cookie', editor.cookie).expect(200)
+    await http()
+      .post('/api/v1/projects/acme/members')
+      .set('Cookie', editor.cookie)
+      .send({ email: viewer.user.email, role: 'viewer' })
+      .expect(403)
+  })
+
+  it('gives a viewer read access and refuses them the member list', async () => {
+    await http()
+      .post('/api/v1/projects/acme/members')
+      .set('Cookie', owner.cookie)
+      .send({ email: viewer.user.email, role: 'viewer' })
+      .expect(201)
+
+    await http().get('/api/v1/projects/acme').set('Cookie', viewer.cookie).expect(200)
+    // 403 rather than 404: a viewer already knows the project exists, so there
+    // is nothing left to hide — only the answer that they may not do this.
+    await http().get('/api/v1/projects/acme/members').set('Cookie', viewer.cookie).expect(403)
+  })
+
+  it('refuses an editor the right to change the project', async () => {
+    await http()
+      .patch('/api/v1/projects/acme')
+      .set('Cookie', editor.cookie)
+      .send({ name: 'Not Yours' })
+      .expect(403)
+  })
+
+  it('hides the project entirely from a stranger, on every route', async () => {
+    await http().get('/api/v1/projects/acme/members').set('Cookie', stranger.cookie).expect(404)
+    await http()
+      .delete(`/api/v1/projects/acme/members/${editor.user.id}`)
+      .set('Cookie', stranger.cookie)
+      .expect(404)
+  })
+
+  it('removes a member', async () => {
+    await http()
+      .delete(`/api/v1/projects/acme/members/${viewer.user.id}`)
+      .set('Cookie', owner.cookie)
+      .expect(204)
+    await http().get('/api/v1/projects/acme').set('Cookie', viewer.cookie).expect(404)
+  })
+
+  it('answers 404 when removing someone who is not a member', async () => {
+    await http()
+      .delete(`/api/v1/projects/acme/members/${stranger.user.id}`)
+      .set('Cookie', owner.cookie)
+      .expect(404)
+  })
+
+  it('refuses to remove the last owner', async () => {
+    const res = await http()
+      .delete(`/api/v1/projects/acme/members/${owner.user.id}`)
+      .set('Cookie', owner.cookie)
+      .expect(422)
+    expect(res.body.fields.userId).toMatch(/owner/i)
+  })
+})
+
+describe('project creation transaction', () => {
+  let ctx: Awaited<ReturnType<typeof withTestApp>>
+  const http = () => request(ctx.app.getHttpServer())
+
+  beforeAll(async () => {
+    ctx = await withTestApp()
+  })
+  afterAll(async () => {
+    await ctx?.close()
+  })
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
+  it('leaves no project behind when the owner membership cannot be written', async () => {
+    const { cookie } = await registerAndLogin(ctx.app)
+    const memberships = ctx.app.get<Model<unknown>>(getModelToken(Membership.name))
+    const projects = ctx.app.get<Model<unknown>>(getModelToken(Project.name))
+
+    // The membership is what makes a project reachable at all. If it can fail
+    // independently, a project nobody can open is left in the database — which
+    // is exactly what the transaction is for, so force the failure and look.
+    jest.spyOn(memberships, 'create').mockRejectedValue(new Error('membership write failed'))
+
+    await http()
+      .post('/api/v1/projects')
+      .set('Cookie', cookie)
+      .send({ slug: 'rollback', name: 'Rollback', defaultLocale: 'en', locales: ['en'] })
+      .expect(500)
+
+    expect(await projects.countDocuments({ slug: 'rollback' })).toBe(0)
+
+    // And the slug is still free afterwards, rather than held by a ghost.
+    jest.restoreAllMocks()
+    await http()
+      .post('/api/v1/projects')
+      .set('Cookie', cookie)
+      .send({ slug: 'rollback', name: 'Rollback', defaultLocale: 'en', locales: ['en'] })
+      .expect(201)
+  })
+})

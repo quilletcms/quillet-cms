@@ -64,3 +64,56 @@ export async function registerAndLogin(
 
   return { cookie, user: registered.body as TestUser }
 }
+
+export type TestProject = {
+  id: string
+  slug: string
+  name: string
+  defaultLocale: string
+  locales: string[]
+  settings: Record<string, unknown>
+  createdAt: string
+}
+
+export type ProjectOverrides = {
+  slug?: string
+  name?: string
+  defaultLocale?: string
+  locales?: string[]
+  settings?: Record<string, unknown>
+}
+
+/**
+ * Creates a project owned by whoever `cookie` belongs to, and returns it
+ * exactly as the API answered — so a suite building a fixture and a suite
+ * asserting on the response are looking at the same shape.
+ *
+ * Through HTTP rather than the models, for the same reason `registerAndLogin`
+ * is: the owner membership and the default `main` environment are created by
+ * the endpoint, and a fixture that wrote the row directly would quietly stop
+ * matching what a real project looks like.
+ */
+export async function createProject(
+  app: INestApplication,
+  cookie: string[],
+  overrides: ProjectOverrides = {},
+): Promise<TestProject> {
+  const body = {
+    slug: overrides.slug ?? `project-${process.env.JEST_WORKER_ID ?? '1'}-${++sequence}`,
+    name: overrides.name ?? 'Test Project',
+    defaultLocale: overrides.defaultLocale ?? 'en',
+    locales: overrides.locales ?? ['en'],
+    ...(overrides.settings ? { settings: overrides.settings } : {}),
+  }
+
+  const created = await request(app.getHttpServer())
+    .post('/api/v1/projects')
+    .set('Cookie', cookie)
+    .send(body)
+  if (created.status !== 201) {
+    throw new Error(
+      `createProject: expected 201, got ${created.status} ${JSON.stringify(created.body)}`,
+    )
+  }
+  return created.body as TestProject
+}

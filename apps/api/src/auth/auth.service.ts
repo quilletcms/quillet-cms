@@ -4,13 +4,11 @@ import * as argon2 from 'argon2'
 import type { Model } from 'mongoose'
 import { randomBytes } from 'node:crypto'
 import { FieldValidationException } from '../common/errors/field-error'
+import { isDuplicateKeyOn } from '../db/duplicate-key'
 import { ConfigService } from '../config/config.module'
 import { User, type UserDocument } from './schemas/user.schema'
 import { secureFor } from './session.cookie'
 import { SessionStore } from './session.store'
-
-/** Mongo's "a unique index rejected this write" code. */
-const DUPLICATE_KEY = 11000
 
 const HASH_OPTIONS: argon2.HashOptions = { type: argon2.argon2id }
 
@@ -49,7 +47,7 @@ export class AuthService {
       // Checking the index rather than reading first: two simultaneous
       // registrations of the same address both pass a read, and only the index
       // can settle it.
-      if (isDuplicateKey(err)) {
+      if (isDuplicateKeyOn(err, 'email')) {
         throw new FieldValidationException(
           { email: 'This email is already registered.' },
           'Could not create the account.',
@@ -92,8 +90,4 @@ export class AuthService {
     this.decoy ??= argon2.hash(randomBytes(32).toString('hex'), HASH_OPTIONS)
     return this.decoy
   }
-}
-
-function isDuplicateKey(err: unknown): boolean {
-  return typeof err === 'object' && err !== null && 'code' in err && err.code === DUPLICATE_KEY
 }

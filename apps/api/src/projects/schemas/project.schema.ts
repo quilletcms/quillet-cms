@@ -1,0 +1,38 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose'
+import type { HydratedDocument } from 'mongoose'
+
+// The `!` on each field is the definite-assignment marker: Mongoose assigns
+// these when it hydrates a document, which the compiler cannot see.
+@Schema({ collection: 'projects', timestamps: true })
+export class Project {
+  // `lowercase` and `trim` are applied before the unique index is consulted, so
+  // a slug cannot be claimed twice under different casing. The slug is the
+  // project's public name in every URL, which is why it is unique globally
+  // rather than per owner.
+  @Prop({ required: true, unique: true, lowercase: true, trim: true })
+  slug!: string
+
+  @Prop({ required: true })
+  name!: string
+
+  /** Must always be one of `locales`; enforced in the service, not the schema. */
+  @Prop({ required: true })
+  defaultLocale!: string
+
+  @Prop({ type: [String], required: true })
+  locales!: string[]
+
+  /**
+   * A free-form bag for per-project preferences the API itself does not read.
+   * Deliberately unmodelled: pinning a shape here would mean a migration every
+   * time the dashboard wants to remember one more thing.
+   */
+  @Prop({ type: Object, default: {} })
+  settings!: Record<string, unknown>
+
+  /** Added by `timestamps: true`; declared so callers can see it exists. */
+  createdAt!: Date
+}
+
+export type ProjectDocument = HydratedDocument<Project>
+export const ProjectSchema = SchemaFactory.createForClass(Project)
