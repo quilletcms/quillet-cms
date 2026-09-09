@@ -193,6 +193,12 @@ export class PublishingService {
    * The delivery API has a key and a locale, never an id, and a deleted
    * document serves nothing however much of it was once published — so the
    * lookup that resolves the one carries the check for the other.
+   *
+   * Deletion is a fact about *now*, so the check only applies to now. A
+   * document deleted on Wednesday was genuinely live on Tuesday, and a read of
+   * Tuesday that hid it would be answering a question nobody asked: time travel
+   * exists to say what was served, and "it has since been deleted" does not
+   * change what was served then.
    */
   async versionAtByKey(
     projectId: IdLike,
@@ -207,7 +213,7 @@ export class PublishingService {
         envId: new Types.ObjectId(envId),
         key,
         locale,
-        deletedAt: null,
+        ...(at ? {} : { deletedAt: null }),
       })
       .select({ publishedVersionId: 1 })
       .exec()

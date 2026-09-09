@@ -64,7 +64,13 @@ export class PublishingController {
   // 200 rather than Nest's default 201 for a `POST`: nothing was created, and
   // the body describes documents that already existed.
   @HttpCode(200)
-  @RequireRole('editor')
+  // `viewer` rather than `editor`, with `content:publish` carrying the weight:
+  // a CI key minted to do nothing but promote a release holds that scope and
+  // nothing else, and `editor` is a key's word for `content:write` — a role
+  // check would make "may publish" imply "may rewrite the content first".
+  // Nobody is admitted by the change: a person still needs `editor`, because
+  // `SCOPE_MIN_ROLE['content:publish']` says so.
+  @RequireRole('viewer')
   @RequireScope('content:publish')
   async publish(@Req() req: Request, @Body() body: unknown): Promise<PublishResponse> {
     const documents = parse(body, COULD_NOT_PUBLISH)
@@ -73,7 +79,8 @@ export class PublishingController {
 
   @Post('unpublish')
   @HttpCode(200)
-  @RequireRole('editor')
+  // As above: the scope is the requirement, and the role is only the floor.
+  @RequireRole('viewer')
   @RequireScope('content:publish')
   async unpublish(@Req() req: Request, @Body() body: unknown): Promise<PublishResponse> {
     const documents = parse(body, COULD_NOT_UNPUBLISH)

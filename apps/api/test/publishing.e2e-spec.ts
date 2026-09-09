@@ -157,6 +157,20 @@ describe('publishing', () => {
       expect(await fx.liveAt('landing/hero', new Date(0))).toBeNull()
     })
 
+    it('still finds what a since-deleted document was serving at a past instant', async () => {
+      await fx.api.put('landing/retired', 'en', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.api.publish([{ key: 'landing/retired', locale: 'en' }]).expect(200)
+      const published = new Date(
+        (await fx.api.versions('landing/retired', 'en').expect(200)).body[0].publishedAt,
+      )
+      await fx.api.del('landing/retired', 'en').expect(204)
+
+      // Deleting is a statement about now, not a claim the content was never
+      // served: a page that was live on Tuesday was live on Tuesday.
+      expect(await fx.liveAt('landing/retired', published)).toMatchObject({ content: { v: 1 } })
+      expect(await fx.liveAt('landing/retired', null)).toBeNull()
+    })
+
     it('publishing an unchanged document is a no-op, not a new interval', async () => {
       await fx.api.put('landing/steady', 'en', { type: 'json', content: { v: 1 } }).expect(200)
       await fx.api.publish([{ key: 'landing/steady', locale: 'en' }]).expect(200)
@@ -411,6 +425,24 @@ describe('publishing', () => {
         .as(publisher)
         .unpublish([{ key: 'landing/hero' }])
         .expect(200)
+    })
+
+    it('lets a key that may only publish do exactly that', async () => {
+      // The narrowest key a release pipeline can be given: it may promote what
+      // is already there and cannot change a byte of it.
+      const publishOnly = await fx.key('content:publish')
+      await fx
+        .as(publishOnly)
+        .publish([{ key: 'landing/hero' }])
+        .expect(200)
+      await fx
+        .as(publishOnly)
+        .unpublish([{ key: 'landing/hero' }])
+        .expect(200)
+      await fx
+        .as(publishOnly)
+        .put('landing/hero', 'en', { type: 'json', content: { v: 2 } })
+        .expect(403)
     })
 
     it('refuses a viewer and admits an editor', async () => {
