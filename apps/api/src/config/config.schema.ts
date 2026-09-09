@@ -21,7 +21,14 @@ export type AppConfig = {
   logLevel: 'debug' | 'info' | 'warn' | 'error'
 }
 
-export class ConfigError extends Error {}
+export class ConfigError extends Error {
+  constructor(message: string) {
+    super(message)
+    // Without this the instance inherits `name: 'Error'`, so the structured
+    // logger and any `err.name` check misreport a configuration failure.
+    this.name = 'ConfigError'
+  }
+}
 
 /**
  * Validates the process environment and returns the typed application config.

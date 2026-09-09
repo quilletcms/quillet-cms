@@ -1,4 +1,4 @@
-import type { INestApplication } from '@nestjs/common'
+import type { INestApplication, LoggerService, Type } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import type Redis from 'ioredis'
 import { MongoMemoryReplSet } from 'mongodb-memory-server'
@@ -9,6 +9,20 @@ export type TestApp = {
   app: INestApplication
   redis: Redis
   close: () => Promise<void>
+}
+
+export type TestAppOptions = {
+  /**
+   * Mounted alongside the real controllers, and subject to the same global
+   * middleware and filters. Lets a suite probe cross-cutting behaviour that no
+   * shipped route exercises yet.
+   */
+  controllers?: Type<unknown>[]
+  /**
+   * Silent by default: Nest's boot lines would otherwise spray through Jest's
+   * output. Pass a logger to assert on what the app writes.
+   */
+  logger?: LoggerService | false
 }
 
 /**
@@ -29,7 +43,7 @@ export function testRedisUrl(): string {
  * set rather than a standalone because later tasks need transactions) and a
  * real Redis. Every later task's e2e tests build on this.
  */
-export async function withTestApp(): Promise<TestApp> {
+export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp> {
   const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } })
   let app: INestApplication | undefined
 
@@ -39,8 +53,11 @@ export async function withTestApp(): Promise<TestApp> {
     process.env.SESSION_SECRET = 'x'.repeat(32)
     process.env.BASE_URL = 'http://localhost:3000'
 
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile()
-    app = moduleRef.createNestApplication()
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+      controllers: options.controllers ?? [],
+    }).compile()
+    app = moduleRef.createNestApplication({ logger: options.logger ?? false })
     await app.init()
 
     // Narrowed alias: `app` stays a `let` only so the catch below can close it.

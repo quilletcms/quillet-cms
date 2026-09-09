@@ -1,0 +1,81 @@
+import type { LoggerService } from '@nestjs/common'
+import { requestContext } from './request-id.middleware'
+
+export type JsonLogLevel = 'debug' | 'info' | 'warn' | 'error'
+
+/** Ascending severity: a line is written only at or above the configured level. */
+const SEVERITY: Record<JsonLogLevel, number> = { debug: 10, info: 20, warn: 30, error: 40 }
+
+/** Just enough of a writable stream to take a line; `process.stdout` satisfies it. */
+export type LogSink = { write(chunk: string): unknown }
+
+export type JsonLoggerOptions = {
+  /** Anything below this is dropped. Comes from `LOG_LEVEL`. */
+  level?: JsonLogLevel
+  /** Overridable so tests can capture lines instead of printing them. */
+  stream?: LogSink
+}
+
+/**
+ * Nest's default logger prints colourised prose, which is unsearchable once it
+ * reaches a log aggregator. This writes one JSON object per line to stdout
+ * instead, each stamped with the id of the request that produced it (spec
+ * §12.3), and lets the container runtime do the shipping.
+ */
+export class JsonLogger implements LoggerService {
+  private readonly threshold: number
+  private readonly stream: LogSink
+
+  constructor({ level = 'info', stream = process.stdout }: JsonLoggerOptions = {}) {
+    this.threshold = SEVERITY[level]
+    this.stream = stream
+  }
+
+  log(message: unknown, ...params: unknown[]) {
+    this.write('info', message, params)
+  }
+
+  warn(message: unknown, ...params: unknown[]) {
+    this.write('warn', message, params)
+  }
+
+  error(message: unknown, ...params: unknown[]) {
+    this.write('error', message, params)
+  }
+
+  debug(message: unknown, ...params: unknown[]) {
+    this.write('debug', message, params)
+  }
+
+  verbose(message: unknown, ...params: unknown[]) {
+    this.write('debug', message, params)
+  }
+
+  fatal(message: unknown, ...params: unknown[]) {
+    this.write('error', message, params)
+  }
+
+  private write(level: JsonLogLevel, message: unknown, params: unknown[]) {
+    if (SEVERITY[level] < this.threshold) return
+
+    // Nest calls `error(message, stack, context)` and everything else
+    // `log(message, context)`, so the context is the last string either way and
+    // a stack is only present when there is more than one trailing argument.
+    const strings = params.filter((p): p is string => typeof p === 'string')
+    const context = strings.length > 0 ? strings[strings.length - 1] : null
+    const stack = strings.length > 1 ? strings[0] : undefined
+
+    this.stream.write(
+      JSON.stringify({
+        level,
+        time: new Date().toISOString(),
+        requestId: requestContext.getStore()?.requestId ?? null,
+        context,
+        message: typeof message === 'string' ? message : JSON.stringify(message),
+        // Multi-line, but `JSON.stringify` escapes the newlines, so the record
+        // still occupies exactly one line.
+        ...(stack === undefined ? {} : { stack }),
+      }) + '\n',
+    )
+  }
+}
