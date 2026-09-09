@@ -56,7 +56,7 @@ Three repositories, each independently versioned and released. A fourth follows 
 
 ```
 ~/projects/Quillet/
-  quillet-cms/          Turborepo, npm workspaces, Node >= 22.12
+  quillet-cms/          Turborepo, npm workspaces, Node 26
     apps/api            NestJS + Mongoose + Redis
     apps/dashboard      Vite + React + TanStack Router
     packages/eslint-config
@@ -83,6 +83,15 @@ Three repositories, each independently versioned and released. A fourth follows 
 | Dashboard UI | Tailwind + shadcn/ui (Radix) | Components are owned in-repo, not inherited from a vendor's design; its `Form` primitive (react-hook-form + zod) makes the §9.2 label → description → control → error contract structural rather than a convention, and wires `aria-describedby`/`aria-invalid` so §9.5's placement tests have something real to assert on |
 | Website | Separate Next.js repo | Public and SEO-sensitive; unrelated deployment lifecycle |
 | Shared types | OpenAPI codegen | `apps/api` emits `openapi.json` via `@nestjs/swagger`; SDK and CLI regenerate wire types from it. Avoids publishing a types package on day one and avoids hand-written drift across three repos |
+
+### 3.2 Versions
+
+Every dependency is taken at its current stable release, checked against the registry
+rather than recalled. As verified on 2026-09-09: Node 26 (24.21.0 "Krypton" is the standing
+LTS; 26 enters LTS in October 2026), TypeScript 7, NestJS 12, Mongoose 9, ioredis 6, zod 4,
+Express 5, Jest 30, ESLint 10, Turborepo 2. The exact pins and the one live risk —
+TypeScript 7's native compiler against NestJS's `emitDecoratorMetadata`-based dependency
+injection, proven or disproven in the first task — are recorded in the implementation plan.
 
 ## 4. Domain model
 
@@ -633,7 +642,7 @@ single process**:
 ```
 stage build-dashboard   vite build            → static assets
 stage build-api         nest build            → dist
-stage runtime           node:22-alpine, non-root
+stage runtime           node:26-alpine, non-root
                         NestJS serves /api/v1, /d/v1, and the dashboard assets
 ```
 
