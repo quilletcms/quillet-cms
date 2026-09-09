@@ -6,6 +6,23 @@ import { InvalidKeyError, isValidKey, parseKey, type ParsedKey } from './key.uti
 export const COULD_NOT_SAVE = 'Could not save the document.'
 
 /**
+ * A tag is a URL-safe label, not a sentence.
+ *
+ * Here rather than beside either caller because both APIs have to agree about
+ * it: the management API accepts tags and the delivery API filters by them, and
+ * a grammar that drifted between the two would let an editor save a tag no
+ * reader could ever filter on.
+ */
+export const TAG_PATTERN = /^[a-z0-9][a-z0-9-]*$/
+
+/** The longest a single tag may be. */
+export const MAX_TAG_LENGTH = 64
+
+/** The message a tag the grammar rejects carries, wherever it is rejected. */
+export const BAD_TAG =
+  'Use lowercase letters, numbers and hyphens, starting with a letter or number.'
+
+/**
  * The wildcard key out of the path.
  *
  * Express 5 (path-to-regexp v8) hands a wildcard back as an array of segments

@@ -22,11 +22,8 @@ import { DocumentsQueryService, type DocumentPage } from './documents-query.serv
 import { DocumentsService } from './documents.service'
 import { EnvironmentParamGuard } from './environment-param'
 import { DOCUMENT_TYPES } from './folder-settings'
-import { COULD_NOT_SAVE, joinKey } from './inputs'
+import { BAD_TAG, COULD_NOT_SAVE, MAX_TAG_LENGTH, TAG_PATTERN, joinKey } from './inputs'
 import type { DocumentVersionView, DocumentView } from './views'
-
-/** A tag is a URL-safe label, not a sentence: it ends up in a filter. */
-const TAG = /^[a-z0-9][a-z0-9-]*$/
 
 const MAX_LIMIT = 500
 const DEFAULT_LIMIT = 100
@@ -45,8 +42,8 @@ const putDocumentSchema = z.object({
         .string('Use lowercase letters, numbers and hyphens.')
         .trim()
         .toLowerCase()
-        .regex(TAG, 'Use lowercase letters, numbers and hyphens, starting with a letter or number.')
-        .max(64, 'Use at most 64 characters.'),
+        .regex(TAG_PATTERN, BAD_TAG)
+        .max(MAX_TAG_LENGTH, `Use at most ${MAX_TAG_LENGTH} characters.`),
     )
     .max(32, 'Use at most 32 tags.')
     // Deduplicated rather than refused: the same tag twice is a slip with an

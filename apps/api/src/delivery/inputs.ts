@@ -1,7 +1,7 @@
 import { NotFoundException } from '@nestjs/common'
 import { z } from 'zod'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
-import { resolveLocale } from '../documents/inputs'
+import { BAD_TAG, MAX_TAG_LENGTH, TAG_PATTERN, resolveLocale } from '../documents/inputs'
 import { InvalidKeyError, isValidKey, parseKey } from '../documents/key.util'
 import type { ProjectDocument } from '../projects/schemas/project.schema'
 
@@ -24,7 +24,13 @@ export const NOT_FOUND = 'Not found.'
 /** The deepest a listing may reach below its prefix. */
 export const MAX_DEPTH = 10
 
-/** How many tags one filter may name. */
+/**
+ * How many tags one filter may name.
+ *
+ * Below the 32 a document may *carry*, because a filter naming more tags than
+ * any single document holds can only ever match nothing — and because every
+ * distinct filter is a cache entry of its own.
+ */
 const MAX_TAGS = 16
 
 /**
@@ -93,7 +99,7 @@ export function parseListQuery(project: ProjectDocument, raw: unknown): ListQuer
     prefix: parsePrefix(parsed.data.prefix),
     depth: parsed.data.depth,
     locale: resolveLocale(project, parsed.data.locale, COULD_NOT_LIST),
-    tags: parseTags(parsed.data.tags),
+    tags: parseTags(parsed.data.tags, COULD_NOT_LIST),
     at: parseAt(parsed.data.at, COULD_NOT_LIST),
   }
 }
@@ -157,14 +163,39 @@ function parseAt(raw: string | undefined, message: string): Date | null {
  *
  * Sorted and deduplicated because the list is a set, and because it goes into
  * a cache key — `tags=a,b` and `tags=b,a` are one question and must not be
- * cached as two. An empty entry is dropped rather than refused: `tags=a,`
- * is a trailing comma, not a request for a tag with no name.
+ * cached as two. An empty entry is dropped rather than refused: `tags=a,` is a
+ * trailing comma, not a request for a tag with no name.
+ *
+ * Everything else is refused rather than dropped, and that is the whole point.
+ * The filter is `$all`, so a tag this function quietly discarded would *widen*
+ * the result: a caller asking for twenty tags would get a 200 listing items
+ * that match only sixteen of them, with nothing in the response to say the
+ * question had been changed. A filter that cannot be answered as asked has to
+ * say so — the same answer, on the same field, as writing a bad tag gets.
  */
-function parseTags(raw: string | undefined): string[] {
+function parseTags(raw: string | undefined, message: string): string[] {
   if (raw === undefined || raw === '') return []
+
   const tags = raw
     .split(',')
     .map((tag) => tag.trim().toLowerCase())
     .filter((tag) => tag !== '')
-  return [...new Set(tags)].sort().slice(0, MAX_TAGS)
+
+  for (const tag of tags) {
+    if (tag.length > MAX_TAG_LENGTH) {
+      throw new FieldValidationException(
+        { tags: `Use at most ${MAX_TAG_LENGTH} characters per tag.` },
+        message,
+      )
+    }
+    if (!TAG_PATTERN.test(tag)) throw new FieldValidationException({ tags: BAD_TAG }, message)
+  }
+
+  // Counted after deduplication: `tags=a,a` is one tag named twice, which is a
+  // slip with an obvious intent and does not change what was asked for.
+  const distinct = [...new Set(tags)].sort()
+  if (distinct.length > MAX_TAGS) {
+    throw new FieldValidationException({ tags: `Filter by at most ${MAX_TAGS} tags.` }, message)
+  }
+  return distinct
 }

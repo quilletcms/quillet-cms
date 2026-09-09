@@ -537,6 +537,36 @@ describe('the delivery api', () => {
       expect(both.body.items.map((item: { key: string }) => item.key)).toEqual(['docs/first'])
     })
 
+    it('refuses a filter naming more distinct tags than it will answer', async () => {
+      // `$all` means a dropped tag *widens* the answer: silently truncating to
+      // sixteen would return items matching only sixteen of the twenty asked
+      // for, under a 200, with nothing saying the question had been changed.
+      const many = Array.from({ length: 17 }, (_, i) => `tag-${i}`).join(',')
+      const res = await fx.d.list({ prefix: 'docs/', tags: many }).expect(422)
+      expect(res.body.fields.tags).toBeDefined()
+
+      // Sixteen distinct is the most it will answer, and repeats do not count
+      // against it: the same tag twice is one tag.
+      const most = Array.from({ length: 16 }, (_, i) => `tag-${i}`).join(',')
+      await fx.d.list({ prefix: 'docs/', tags: most }).expect(200)
+      await fx.d.list({ prefix: 'docs/', tags: `${most},tag-0,tag-1` }).expect(200)
+    })
+
+    it('refuses a tag the grammar rejects rather than dropping it', async () => {
+      const res = await fx.d.list({ prefix: 'docs/', tags: 'guide,not a tag' }).expect(422)
+      expect(res.body.fields.tags).toBeDefined()
+      await fx.d.list({ prefix: 'docs/', tags: '-leading-hyphen' }).expect(422)
+      await fx.d.list({ prefix: 'docs/', tags: `guide,${'x'.repeat(65)}` }).expect(422)
+    })
+
+    it('still treats a trailing comma as a trailing comma', async () => {
+      const res = await fx.d.list({ prefix: 'docs/', tags: 'guide,' }).expect(200)
+      expect(res.body.items.map((item: { key: string }) => item.key)).toEqual([
+        'docs/first',
+        'docs/second',
+      ])
+    })
+
     it('collapses the locales of a key and says which one each item came from', async () => {
       const res = await fx.d.list({ prefix: 'docs/', locale: 'de' }).expect(200)
       const byKey = new Map(
