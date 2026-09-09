@@ -18,7 +18,8 @@ import { KeysService } from '../keys.service'
  */
 export const INVALID_KEY = 'Invalid API key.'
 
-type Credentials = { keyId: string; secret: string }
+/** The two halves of a Basic header, once they have been split apart. */
+export type Credentials = { keyId: string; secret: string }
 
 /** Whether the caller presented Basic credentials at all, however malformed. */
 export function hasBasicCredentials(req: Request): boolean {
@@ -31,8 +32,13 @@ export function hasBasicCredentials(req: Request): boolean {
  *
  * Split at the *first* colon: a key id can never contain one, and a secret
  * theoretically could, so anything after the first colon is the secret.
+ *
+ * Exported because the delivery API authenticates the same credential against
+ * a different set of rules, and two parsers for one header would eventually
+ * disagree about what a header even is — which is the kind of disagreement an
+ * attacker gets to choose between.
  */
-function basicCredentials(header: string | undefined): Credentials | null {
+export function basicCredentials(header: string | undefined): Credentials | null {
   if (typeof header !== 'string' || !header.toLowerCase().startsWith('basic ')) return null
   const decoded = Buffer.from(header.slice('basic '.length).trim(), 'base64').toString('utf8')
   const separator = decoded.indexOf(':')

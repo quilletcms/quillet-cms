@@ -1,17 +1,57 @@
-import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common'
+import { HttpException, HttpStatus, Inject, Injectable, Logger, type Type } from '@nestjs/common'
 import type { CanActivate, ExecutionContext } from '@nestjs/common'
 import type { Request } from 'express'
 import type Redis from 'ioredis'
 import { REDIS } from '../../db/redis.module'
 import { ConfigService } from '../../config/config.module'
+import type { AppConfig } from '../../config/config.schema'
 
 /**
- * A fixed-window counter, per address and per handler, held in Redis.
+ * What one budget is: what it is counted against, how big it is, and how long
+ * a window lasts.
+ *
+ * The limits are read out of the configuration on each request rather than
+ * captured when the guard is built, so an operator changing one and a test
+ * suite booting with another both get what they asked for.
+ */
+export type RateLimitOptions = {
+  /**
+   * The whole identity of one budget, appended to `q:ratelimit:`.
+   *
+   * It has to namespace itself: two budgets that produced the same string would
+   * share one counter, and spending one would lock the other out. The auth
+   * budget names its handler and its caller's address; delivery names the key.
+   */
+  keyOf: (req: Request, context: ExecutionContext) => string
+  limit: (config: AppConfig) => number
+  windowMs: (config: AppConfig) => number
+}
+
+/**
+ * The default budget: one address, one auth handler.
+ *
+ * Per handler, so exhausting the login budget does not also lock the person out
+ * of registering. **Per-address accounting depends on `TRUST_PROXY`.** Express
+ * derives `req.ip` from that setting; left at 0 behind a load balancer, every
+ * caller arrives as the proxy's address and the limit becomes one shared global
+ * budget.
+ */
+const AUTH_BUDGET: RateLimitOptions = {
+  keyOf: (req, context) =>
+    `${context.getClass().name}.${context.getHandler().name}:${req.ip ?? 'unknown'}`,
+  limit: (config) => config.authRateLimit,
+  windowMs: (config) => config.authRateLimitWindowMs,
+}
+
+/** What a caller over the line is told. One message for every budget. */
+const TOO_MANY = 'Too many attempts. Try again in a minute.'
+
+/**
+ * A fixed-window counter, held in Redis, against whatever `options` names.
  *
  * Redis rather than process memory because sessions already live there and the
  * API is meant to scale to several replicas: an in-process counter would give
- * an attacker one full allowance per pod. Per handler, so exhausting the login
- * budget does not also lock the person out of registering.
+ * an attacker one full allowance per pod.
  *
  * Applied with `@UseGuards` on the handlers that need it — never globally — so
  * no other route can be slowed down by a mistake here.
@@ -19,33 +59,52 @@ import { ConfigService } from '../../config/config.module'
  * **It fails closed.** If the counter cannot be read — Redis unreachable, the
  * key holding the wrong type, an aborted `MULTI` — the request is refused with
  * 503 and the reason is logged, rather than waved through. Failing open would
- * turn any pressure on Redis into an open door on exactly the two endpoints
- * worth attacking, and neither of them can do its job without Redis anyway:
- * a login that got past this guard could not mint a session.
+ * turn any pressure on Redis into an open door on exactly the endpoints worth
+ * attacking, and none of them can do its job without Redis anyway: a login that
+ * got past this guard could not mint a session, and a delivery read that got
+ * past it would find no cache to read.
  *
- * **Per-address accounting depends on `TRUST_PROXY`.** Express derives `req.ip`
- * from that setting; left at 0 behind a load balancer, every caller arrives as
- * the proxy's address and the limit becomes one shared global budget.
+ * Used bare, it is the auth budget. `RateLimitGuard.with(...)` builds a guard
+ * over the same counter with a different budget — which is what keeps the
+ * fail-closed behaviour above from being reimplemented, slightly differently,
+ * for every surface that needs a limit.
  */
 @Injectable()
 export class RateLimitGuard implements CanActivate {
   private readonly logger = new Logger(RateLimitGuard.name)
+
+  /** Overridden by the subclass `with` builds. */
+  protected readonly options: RateLimitOptions = AUTH_BUDGET
 
   constructor(
     @Inject(REDIS) private readonly redis: Redis,
     private readonly config: ConfigService,
   ) {}
 
-  async canActivate(context: ExecutionContext): Promise<boolean> {
-    const { authRateLimit, authRateLimitWindowMs } = this.config.get()
-    const req = context.switchToHttp().getRequest<Request>()
-    const route = `${context.getClass().name}.${context.getHandler().name}`
-    const key = `q:ratelimit:${route}:${req.ip ?? 'unknown'}`
+  /**
+   * A guard counting against `options`, ready for `@UseGuards` — and for the
+   * `providers` of the module whose controller uses it, since Nest builds it
+   * like any other injectable.
+   */
+  static with(options: RateLimitOptions): Type<CanActivate> {
+    // No constructor of its own, on purpose: `Reflect.getMetadata` walks the
+    // prototype chain, so Nest resolves the parent's dependencies for it.
+    @Injectable()
+    class ConfiguredRateLimitGuard extends RateLimitGuard {
+      protected readonly options = options
+    }
+    return ConfiguredRateLimitGuard
+  }
 
-    const hits = await this.count(key, authRateLimitWindowMs)
-    if (hits > authRateLimit) {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const config = this.config.get()
+    const req = context.switchToHttp().getRequest<Request>()
+    const key = `q:ratelimit:${this.options.keyOf(req, context)}`
+
+    const hits = await this.count(key, this.options.windowMs(config))
+    if (hits > this.options.limit(config)) {
       throw new HttpException(
-        { error: 'rate_limited', message: 'Too many attempts. Try again in a minute.' },
+        { error: 'rate_limited', message: TOO_MANY },
         HttpStatus.TOO_MANY_REQUESTS,
       )
     }

@@ -19,7 +19,10 @@ describe('deepMergeWithFallbacks', () => {
   })
 
   it('replaces arrays wholesale rather than merging element by element', () => {
-    const { merged, fallbacks } = deepMergeWithFallbacks({ items: ['a', 'b', 'c'] }, { items: ['x'] })
+    const { merged, fallbacks } = deepMergeWithFallbacks(
+      { items: ['a', 'b', 'c'] },
+      { items: ['x'] },
+    )
     expect(merged).toEqual({ items: ['x'] })
     expect(fallbacks).toEqual([])
   })
@@ -50,10 +53,7 @@ describe('deepMergeWithFallbacks', () => {
   it('falls back for a key the override left explicitly undefined', () => {
     // `in` would say the key is present; only the value can decide, because a
     // JSON body cannot carry `undefined` and an object built in code can.
-    const { merged, fallbacks } = deepMergeWithFallbacks(
-      { cta: 'Get started' },
-      { cta: undefined },
-    )
+    const { merged, fallbacks } = deepMergeWithFallbacks({ cta: 'Get started' }, { cta: undefined })
     expect(merged).toEqual({ cta: 'Get started' })
     expect(fallbacks).toEqual(['cta'])
   })
@@ -91,7 +91,10 @@ describe('deepMergeWithFallbacks', () => {
     expect(deepMergeWithFallbacks({}, {})).toEqual({ merged: {}, fallbacks: [] })
     expect(deepMergeWithFallbacks({ a: 1 }, {})).toEqual({ merged: { a: 1 }, fallbacks: ['a'] })
     expect(deepMergeWithFallbacks({}, { a: 1 })).toEqual({ merged: { a: 1 }, fallbacks: [] })
-    expect(deepMergeWithFallbacks({ a: {} }, { a: {} })).toEqual({ merged: { a: {} }, fallbacks: [] })
+    expect(deepMergeWithFallbacks({ a: {} }, { a: {} })).toEqual({
+      merged: { a: {} },
+      fallbacks: [],
+    })
   })
 
   it('merges non-objects by taking the override unless it is absent', () => {

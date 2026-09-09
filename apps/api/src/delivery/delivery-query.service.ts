@@ -1,0 +1,262 @@
+import { Injectable } from '@nestjs/common'
+import { InjectModel } from '@nestjs/mongoose'
+import { Types, type Model, type QueryFilter } from 'mongoose'
+import { parseFolderSettings, type FolderSettings } from '../documents/folder-settings'
+import { INDEX_SEGMENT } from '../documents/key.util'
+import type { ResolveContext } from '../documents/resolver.service'
+import {
+  DocumentVersion,
+  type DocumentVersionDocument,
+} from '../documents/schemas/document-version.schema'
+import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
+import type { ListQuery } from './inputs'
+import {
+  byOrderThen,
+  toFolderView,
+  toItemView,
+  type DeliveryFolderView,
+  type DeliveryItemView,
+  type DeliveryListView,
+} from './views'
+
+/**
+ * Every key sorts before this, and no key sorts after it: keys are restricted
+ * to lowercase ASCII by `parseKey`, so one character above the whole range
+ * closes a prefix scan without a regular expression.
+ */
+const ABOVE_EVERY_KEY = '\uffff'
+
+/**
+ * A folder's settings document, at any depth. `parseKey` allows `_index` only
+ * as a final segment, so this matches exactly the folder metadata rows.
+ */
+const INDEX_KEY = new RegExp(`(^|/)${INDEX_SEGMENT}$`)
+
+/** One candidate row, with only the fields a listing can possibly need. */
+type CandidateRow = {
+  _id: Types.ObjectId
+  key: string
+  locale: string
+  type: string
+  title: string | null
+  order: number
+  tags: string[]
+  publishedVersionId: Types.ObjectId | null
+}
+
+/** A candidate that turned out to have something published at the instant. */
+type LiveRow = { row: CandidateRow; version: DocumentVersionDocument }
+
+/**
+ * The delivery API's navigation query: what is published under a folder.
+ *
+ * Separate from `DocumentsQueryService` because it answers a different
+ * question. That one pages through an environment's *documents* — every locale
+ * a row at a time, drafts included, with a cursor. This one describes what a
+ * reader can actually see: published versions only, both locales collapsed into
+ * one entry per key, and the folder tree drawn around them. Sharing the two
+ * would mean one query that had to be told which of those it was doing, and the
+ * failure mode of getting that wrong is a draft on the public web.
+ *
+ * Three queries whatever the folder holds: the candidate rows (both locales,
+ * and the `_index` rows of the same subtree), their published versions in one
+ * `$in`, and nothing else.
+ */
+@Injectable()
+export class DeliveryQueryService {
+  constructor(
+    @InjectModel(Document.name) private readonly documents: Model<DocumentDocument>,
+    @InjectModel(DocumentVersion.name)
+    private readonly versions: Model<DocumentVersionDocument>,
+  ) {}
+
+  async list(ctx: ResolveContext, query: ListQuery): Promise<DeliveryListView> {
+    const rows = await this.candidates(ctx, query)
+    const live = await this.published(rows, query.at)
+
+    const content = live.filter((entry) => !INDEX_KEY.test(entry.row.key))
+    const items = this.collapseLocales(content, ctx.defaultLocale, query)
+    const folders = this.foldersOf(content, live, ctx.defaultLocale, query)
+
+    return { prefix: query.prefix, locale: query.locale, folders, items }
+  }
+
+  /**
+   * Every row a listing could be built from, in one query.
+   *
+   * Both locales, because a key with nothing published in the locale that was
+   * asked for still appears through the default — and the `_index` rows of the
+   * same subtree, because they are what gives each folder its title and they
+   * live in the very key range already being scanned. Fetching them separately
+   * would be a second query for rows this one is stepping over anyway.
+   *
+   * The tag filter applies only to content: a folder's metadata is not tagged,
+   * and filtering it away would leave the folders of a filtered listing
+   * unnamed.
+   */
+  private async candidates(ctx: ResolveContext, query: ListQuery): Promise<CandidateRow[]> {
+    const locales =
+      query.locale === ctx.defaultLocale ? [query.locale] : [query.locale, ctx.defaultLocale]
+
+    const conditions: QueryFilter<DocumentDocument>[] = [
+      { projectId: new Types.ObjectId(ctx.projectId), envId: new Types.ObjectId(ctx.envId) },
+      // A document deleted after the instant being read was still there then.
+      query.at
+        ? { $or: [{ deletedAt: null }, { deletedAt: { $gt: query.at } }] }
+        : { deletedAt: null },
+      {
+        $or: [
+          {
+            key: { $not: INDEX_KEY },
+            locale: { $in: locales },
+            ...(query.tags.length > 0 ? { tags: { $all: query.tags } } : {}),
+          },
+          // Folder metadata is the project's default locale's, always: a folder
+          // is one thing whatever language it is being read in.
+          { key: INDEX_KEY, locale: ctx.defaultLocale },
+        ],
+      },
+    ]
+    if (query.prefix !== '') {
+      conditions.push({ key: { $gte: query.prefix, $lt: query.prefix + ABOVE_EVERY_KEY } })
+    }
+
+    return this.documents
+      .find({ $and: conditions })
+      .select({ key: 1, locale: 1, type: 1, title: 1, order: 1, tags: 1, publishedVersionId: 1 })
+      .lean<CandidateRow[]>()
+      .exec()
+  }
+
+  /**
+   * The rows that had something published at the instant, with that version.
+   *
+   * One query for the lot. "Now" is the pointer each row already carries, so it
+   * is an `$in` over version ids; an instant is the publish timeline, so it is
+   * an `$in` over document ids with the interval predicate — and the intervals
+   * of one document never overlap, so at most one version comes back per row.
+   */
+  private async published(rows: CandidateRow[], at: Date | null): Promise<LiveRow[]> {
+    if (rows.length === 0) return []
+
+    if (!at) {
+      const ids = rows
+        .map((row) => row.publishedVersionId)
+        .filter((id): id is Types.ObjectId => id !== null && id !== undefined)
+      if (ids.length === 0) return []
+      const versions = await this.versions.find({ _id: { $in: ids } }).exec()
+      const byId = new Map(versions.map((version) => [String(version._id), version]))
+      return rows.flatMap((row) => {
+        const version = row.publishedVersionId
+          ? byId.get(String(row.publishedVersionId))
+          : undefined
+        return version ? [{ row, version }] : []
+      })
+    }
+
+    const versions = await this.versions
+      .find({
+        documentId: { $in: rows.map((row) => row._id) },
+        publishedAt: { $ne: null, $lte: at },
+        $or: [{ unpublishedAt: null }, { unpublishedAt: { $gt: at } }],
+      })
+      .exec()
+    const byDocument = new Map(versions.map((version) => [String(version.documentId), version]))
+    return rows.flatMap((row) => {
+      const version = byDocument.get(String(row._id))
+      return version ? [{ row, version }] : []
+    })
+  }
+
+  /**
+   * One entry per key, at the requested depth.
+   *
+   * A key with a published version in the locale that was asked for is that
+   * locale's; one without falls back to the default, exactly as a content read
+   * does — otherwise a menu would list only the pages that happen to be
+   * translated, and a half-translated site would have half a navigation.
+   */
+  private collapseLocales(
+    live: LiveRow[],
+    defaultLocale: string,
+    query: ListQuery,
+  ): DeliveryItemView[] {
+    const byKey = new Map<string, LiveRow>()
+    for (const entry of live) {
+      if (relativeDepth(entry.row.key, query.prefix) > query.depth) continue
+      const chosen = byKey.get(entry.row.key)
+      // The requested locale wins outright; the default only fills a gap.
+      if (!chosen || (entry.row.locale === query.locale && chosen.row.locale === defaultLocale)) {
+        byKey.set(entry.row.key, entry)
+      }
+    }
+    return [...byKey.values()]
+      .map((entry) => toItemView(entry.row, entry.version))
+      .sort(
+        byOrderThen(
+          (item) => item.order,
+          (item) => item.key,
+        ),
+      )
+  }
+
+  /**
+   * The folders between the prefix and the content, named by their `_index`.
+   *
+   * A folder appears because something published lives under it — at any depth,
+   * not only within the one being listed: a folder whose only page is three
+   * levels down is still a folder a reader has to be able to walk into. A
+   * folder holding nothing but drafts does not appear at all, which is the
+   * whole point of building this from the published set.
+   */
+  private foldersOf(
+    content: LiveRow[],
+    live: LiveRow[],
+    defaultLocale: string,
+    query: ListQuery,
+  ): DeliveryFolderView[] {
+    const paths = new Set<string>()
+    for (const entry of content) {
+      for (const path of ancestorsUnder(entry.row.key, query.prefix, query.depth)) {
+        paths.add(path)
+      }
+    }
+
+    const settingsByFolder = new Map<string, FolderSettings>()
+    for (const entry of live) {
+      if (!INDEX_KEY.test(entry.row.key) || entry.row.locale !== defaultLocale) continue
+      settingsByFolder.set(
+        entry.row.key.slice(0, entry.row.key.length - INDEX_SEGMENT.length),
+        parseFolderSettings(entry.version.content),
+      )
+    }
+
+    return [...paths]
+      .map((path) => toFolderView(path, settingsByFolder.get(path) ?? null))
+      .sort(
+        byOrderThen(
+          (folder) => folder.order,
+          (folder) => folder.path,
+        ),
+      )
+  }
+}
+
+/** How many segments of `key` lie below `prefix`. `1` is a direct child. */
+function relativeDepth(key: string, prefix: string): number {
+  return key.slice(prefix.length).split('/').length
+}
+
+/**
+ * The folders `key` sits in that are below `prefix`, no deeper than `depth`,
+ * each slash-terminated. `('docs/a/b/c', 'docs/', 2)` gives
+ * `['docs/a/', 'docs/a/b/']`.
+ */
+function ancestorsUnder(key: string, prefix: string, depth: number): string[] {
+  const segments = key.slice(prefix.length).split('/')
+  const folders: string[] = []
+  for (let i = 1; i < segments.length && i <= depth; i++) {
+    folders.push(prefix + segments.slice(0, i).join('/') + '/')
+  }
+  return folders
+}

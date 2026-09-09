@@ -29,7 +29,11 @@ describe('locale fallback resolution', () => {
     api: DocumentsClient
     ctx: ResolveContext
     /** `resolve` bound to this project, defaulting to "what is live now". */
-    resolve: (key: string, locale: string, at?: Date | null) => ReturnType<ResolverService['resolve']>
+    resolve: (
+      key: string,
+      locale: string,
+      at?: Date | null,
+    ) => ReturnType<ResolverService['resolve']>
     /** When a version of a document went live, from its history. */
     publishedAt: (key: string, locale: string, version: number) => Promise<Date>
   }
@@ -122,7 +126,11 @@ describe('locale fallback resolution', () => {
     it('does not look the default locale up when it is the one asked for', async () => {
       const res = await fx.resolve('landing/hero', 'en')
       expect(res?.content).toMatchObject({ cta: 'Get started' })
-      expect(res?._meta).toMatchObject({ resolvedLocale: 'en', fallbackLocale: null, fallbacks: [] })
+      expect(res?._meta).toMatchObject({
+        resolvedLocale: 'en',
+        fallbackLocale: null,
+        fallbacks: [],
+      })
     })
 
     it('falls back to the default wholesale when only it is published', async () => {

@@ -1,0 +1,132 @@
+import { Inject, Injectable } from '@nestjs/common'
+import type Redis from 'ioredis'
+import { REDIS } from '../db/redis.module'
+
+/**
+ * How long an entry lives if nothing invalidates it.
+ *
+ * An hour rather than a day because the TTL is the backstop, not the plan:
+ * every real change arrives as a `publish.changed` event and is invalidated at
+ * once. What the TTL covers is the event that never arrived — a listener that
+ * threw, a process that crashed between the commit and the emit — and an hour
+ * is how long a site would show yesterday's copy in that case.
+ */
+const TTL_SECONDS = 60 * 60
+
+/** How many keys one `SCAN` step asks for. */
+const SCAN_COUNT = 100
+
+/**
+ * The delivery API's Redis cache: what is cached, and how it is retired.
+ *
+ * Two shapes of entry, invalidated two different ways. A *content* entry is one
+ * resolved document, addressed by the key it belongs to, so a publish can
+ * delete exactly the entries that changed — a `SCAN` bounded to one key's
+ * locales, which is a handful of entries however large the environment is.
+ *
+ * A *listing* cannot be addressed that way: publishing one document changes the
+ * listing of every folder above it, in every locale, at every depth and under
+ * every tag filter. So listings carry the environment's *generation* in their
+ * key, and retiring all of them is one `INCR` — the old entries are addressed
+ * by nothing and expire on their own. Scanning for them instead would be a scan
+ * over the whole environment on every single publish.
+ */
+@Injectable()
+export class DeliveryCacheService {
+  constructor(@Inject(REDIS) private readonly redis: Redis) {}
+
+  /**
+   * Where one resolved document lives.
+   *
+   * The *requested* locale, not the resolved one: fallback has already happened
+   * by the time there is anything to cache, and two requests that differ only
+   * in the locale they asked for get different answers — `de` falling back to
+   * `en` carries `_meta.fallbacks`, which the `en` answer does not.
+   */
+  contentKey(projectId: string, envId: string, key: string, locale: string): string {
+    return `q:c:${projectId}:${envId}:${key}:${locale}`
+  }
+
+  /**
+   * The environment's generation. `0` until something is published.
+   *
+   * Deliberately the one key here with no expiry. If it ever went missing the
+   * count would start again at zero, and every listing cached under generation
+   * zero that had not yet reached its own TTL would become addressable again —
+   * an invalidation undone by a key quietly expiring.
+   */
+  async generation(envId: string): Promise<number> {
+    return Number((await this.redis.get(`q:gen:${envId}`)) ?? 0)
+  }
+
+  /**
+   * Where one listing lives. Every parameter that changes the answer is in it —
+   * including the tag filter, or two different filters would share one entry.
+   */
+  async listKey(
+    projectId: string,
+    envId: string,
+    prefix: string,
+    depth: number,
+    locale: string,
+    tags: string[] = [],
+  ): Promise<string> {
+    const generation = await this.generation(envId)
+    return `q:l:${projectId}:${envId}:${generation}:${prefix}:${depth}:${locale}:${tags.join(',')}`
+  }
+
+  /** Retires every listing of the environment at once. */
+  async bumpGeneration(envId: string): Promise<void> {
+    await this.redis.incr(`q:gen:${envId}`)
+  }
+
+  /**
+   * Forgets one key in every locale, and every listing of the environment.
+   *
+   * Every locale, because a locale that has nothing of its own is served the
+   * default's content — so publishing the English page changes the German
+   * answer too, and an invalidation that only took `en` would leave the German
+   * reader on the old copy until the TTL expired.
+   */
+  async invalidate(projectId: string, envId: string, key: string): Promise<void> {
+    const pattern = `q:c:${projectId}:${envId}:${key}:*`
+    const keys: string[] = []
+    let cursor = '0'
+    do {
+      const [next, batch] = await this.redis.scan(cursor, 'MATCH', pattern, 'COUNT', SCAN_COUNT)
+      cursor = next
+      keys.push(...batch)
+    } while (cursor !== '0')
+    if (keys.length > 0) await this.redis.del(...keys)
+    await this.bumpGeneration(envId)
+  }
+
+  /**
+   * The cached value at `cacheKey`, or what `produce` answers, stored.
+   *
+   * A `null` is deliberately not cached. `null` is "no such document", and the
+   * document that does not exist yet is precisely the one somebody is about to
+   * publish — caching the miss would hold a 404 over a page that had just gone
+   * live, for as long as the TTL. Publishing invalidates, but there is nothing
+   * to invalidate for a key that was never in the cache under any locale.
+   *
+   * The generation is read on either side of `produce`, and a value is only
+   * stored if it has not moved. Without that check, cache-aside loses a race it
+   * loses badly: a read that misses, reads Mongo, and is overtaken by a publish
+   * would have its invalidation arrive *before* its write, and would then store
+   * the content it had already read — stale, addressable, and there for the
+   * whole hour of the TTL. The counter is already incremented by every
+   * invalidation, so noticing costs one `GET`, on a miss only.
+   */
+  async remember<T>(envId: string, cacheKey: string, produce: () => Promise<T>): Promise<T> {
+    const hit = await this.redis.get(cacheKey)
+    if (hit !== null) return JSON.parse(hit) as T
+
+    const before = await this.generation(envId)
+    const value = await produce()
+    if (value !== null && (await this.generation(envId)) === before) {
+      await this.redis.set(cacheKey, JSON.stringify(value), 'EX', TTL_SECONDS)
+    }
+    return value
+  }
+}

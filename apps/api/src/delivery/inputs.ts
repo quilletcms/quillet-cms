@@ -1,0 +1,170 @@
+import { NotFoundException } from '@nestjs/common'
+import { z } from 'zod'
+import { FieldValidationException, zodToFields } from '../common/errors/field-error'
+import { resolveLocale } from '../documents/inputs'
+import { InvalidKeyError, isValidKey, parseKey } from '../documents/key.util'
+import type { ProjectDocument } from '../projects/schemas/project.schema'
+
+/** The heading on a 422 from the delivery API. */
+export const COULD_NOT_READ = 'Could not read the content.'
+export const COULD_NOT_LIST = 'Could not list the content.'
+
+/**
+ * The one 404 this API gives.
+ *
+ * A key the grammar rejects, a folder's `_index`, a document that was never
+ * published and a document that does not exist all answer with this. On the
+ * management API a malformed key is a 422 that says exactly what is wrong with
+ * it, because the caller is an editor who has to fix it; here the caller is the
+ * public, and describing the grammar of a key would describe how to go looking
+ * for the ones nobody linked to.
+ */
+export const NOT_FOUND = 'Not found.'
+
+/** The deepest a listing may reach below its prefix. */
+export const MAX_DEPTH = 10
+
+/** How many tags one filter may name. */
+const MAX_TAGS = 16
+
+/**
+ * An ISO 8601 instant: a date, optionally a time, optionally an offset.
+ *
+ * A regular expression in front of `new Date` because `new Date` accepts far
+ * more than ISO 8601 — `"12/25/2020"`, `"Dec 2020"`, and a pile of
+ * implementation-defined spellings — and a query parameter that means "what was
+ * live at this instant" has to mean one thing in every client's timezone.
+ */
+const ISO_8601 = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})?)?$/
+
+/** What the content endpoint accepts. */
+export type ContentQuery = { locale: string; at: Date | null }
+
+/** What the list endpoint accepts, once every parameter is settled. */
+export type ListQuery = {
+  /** Slash-terminated, or `''` for the whole environment. */
+  prefix: string
+  depth: number
+  locale: string
+  /** Lowercased, deduplicated and sorted, so two spellings share a cache entry. */
+  tags: string[]
+  at: Date | null
+}
+
+const contentQuerySchema = z.object({
+  locale: z.string().optional(),
+  at: z.string().optional(),
+})
+
+const listQuerySchema = z.object({
+  prefix: z.string().optional(),
+  locale: z.string().optional(),
+  at: z.string().optional(),
+  tags: z.string().optional(),
+  depth: z
+    .string()
+    .optional()
+    .transform((value) => (value === undefined || value === '' ? 1 : Number(value)))
+    .refine(
+      (value) => Number.isInteger(value) && value >= 1 && value <= MAX_DEPTH,
+      `Ask for between 1 and ${MAX_DEPTH} levels.`,
+    ),
+})
+
+/** `?locale=&at=`, checked against the project. */
+export function parseContentQuery(project: ProjectDocument, raw: unknown): ContentQuery {
+  const parsed = contentQuerySchema.safeParse(raw)
+  if (!parsed.success) {
+    throw new FieldValidationException(zodToFields(parsed.error), COULD_NOT_READ)
+  }
+  return {
+    locale: resolveLocale(project, parsed.data.locale, COULD_NOT_READ),
+    at: parseAt(parsed.data.at, COULD_NOT_READ),
+  }
+}
+
+/** `?prefix=&depth=&locale=&tags=&at=`, checked against the project. */
+export function parseListQuery(project: ProjectDocument, raw: unknown): ListQuery {
+  const parsed = listQuerySchema.safeParse(raw)
+  if (!parsed.success) {
+    throw new FieldValidationException(zodToFields(parsed.error), COULD_NOT_LIST)
+  }
+  return {
+    prefix: parsePrefix(parsed.data.prefix),
+    depth: parsed.data.depth,
+    locale: resolveLocale(project, parsed.data.locale, COULD_NOT_LIST),
+    tags: parseTags(parsed.data.tags),
+    at: parseAt(parsed.data.at, COULD_NOT_LIST),
+  }
+}
+
+/**
+ * The key out of the path, or a 404.
+ *
+ * `_index` is a folder's settings, not content. It is reachable through the
+ * management API and through the `folders` of a listing, and serving it here
+ * would put a project's `syncSource` and `searchable` rules on the public web.
+ */
+export function parseDeliveryKey(raw: string): string {
+  try {
+    const parsed = parseKey(raw)
+    if (parsed.isIndex) throw new NotFoundException(NOT_FOUND)
+    return parsed.key
+  } catch (err) {
+    if (err instanceof InvalidKeyError) throw new NotFoundException(NOT_FOUND)
+    throw err
+  }
+}
+
+/**
+ * A listing prefix: a slash-terminated folder path, or `''` for everything.
+ *
+ * Validated through the key grammar, so a prefix can only ever name a folder a
+ * key could actually live in and the range scan built from it cannot be steered
+ * outside the environment. A 404 rather than the management API's 422, for the
+ * reason `NOT_FOUND` gives.
+ */
+function parsePrefix(raw: string | undefined): string {
+  const prefix = raw ?? ''
+  if (prefix === '') return ''
+  if (prefix.endsWith('/') && isValidKey(prefix.slice(0, -1))) return prefix
+  throw new NotFoundException(NOT_FOUND)
+}
+
+/**
+ * `?at=` as an instant, or `null` for "now".
+ *
+ * A time with no offset is read as UTC rather than as the server's local time:
+ * the same request must answer the same thing whichever machine serves it.
+ */
+function parseAt(raw: string | undefined, message: string): Date | null {
+  if (raw === undefined || raw === '') return null
+  const invalid = new FieldValidationException(
+    { at: 'Use an ISO 8601 instant, such as 2026-01-31T12:00:00Z.' },
+    message,
+  )
+  if (!ISO_8601.test(raw)) throw invalid
+
+  const hasTime = raw.includes('T')
+  const hasZone = /(Z|[+-]\d{2}:\d{2})$/.test(raw)
+  const at = new Date(hasTime && !hasZone ? `${raw}Z` : raw)
+  if (Number.isNaN(at.getTime())) throw invalid
+  return at
+}
+
+/**
+ * `?tags=a,b` as a filter every item must match.
+ *
+ * Sorted and deduplicated because the list is a set, and because it goes into
+ * a cache key — `tags=a,b` and `tags=b,a` are one question and must not be
+ * cached as two. An empty entry is dropped rather than refused: `tags=a,`
+ * is a trailing comma, not a request for a tag with no name.
+ */
+function parseTags(raw: string | undefined): string[] {
+  if (raw === undefined || raw === '') return []
+  const tags = raw
+    .split(',')
+    .map((tag) => tag.trim().toLowerCase())
+    .filter((tag) => tag !== '')
+  return [...new Set(tags)].sort().slice(0, MAX_TAGS)
+}

@@ -62,6 +62,8 @@ const HARNESS_ENV = [
   'TRUST_PROXY',
   'AUTH_RATE_LIMIT',
   'AUTH_RATE_LIMIT_WINDOW_MS',
+  'DELIVERY_RATE_LIMIT',
+  'DELIVERY_RATE_LIMIT_WINDOW_MS',
 ]
 
 /**
@@ -87,6 +89,10 @@ export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp
         // Effectively unlimited: a suite creating fixtures must not trip the
         // auth rate limit. The suite that tests the limit asks for a real one.
         AUTH_RATE_LIMIT: '1000',
+        // Effectively unlimited too: a delivery suite makes hundreds of reads
+        // against one key, and only the suite testing the limit asks for a
+        // real one.
+        DELIVERY_RATE_LIMIT: '100000',
       },
       options.env ?? {},
     )

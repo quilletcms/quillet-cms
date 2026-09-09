@@ -1,5 +1,10 @@
 import { z } from 'zod'
-import { AUTH_RATE_LIMIT_DEFAULT, AUTH_RATE_LIMIT_WINDOW_MS_DEFAULT } from '../auth/rate-limit'
+import {
+  AUTH_RATE_LIMIT_DEFAULT,
+  AUTH_RATE_LIMIT_WINDOW_MS_DEFAULT,
+  DELIVERY_RATE_LIMIT_DEFAULT,
+  DELIVERY_RATE_LIMIT_WINDOW_MS_DEFAULT,
+} from '../auth/rate-limit'
 
 // `z.url()` is the zod 4 spelling of the URL format check. It parses with the
 // WHATWG URL parser, so it accepts any scheme — `mongodb://`, `mongodb+srv://`
@@ -23,6 +28,13 @@ const schema = z.object({
     .int()
     .positive()
     .default(AUTH_RATE_LIMIT_WINDOW_MS_DEFAULT),
+  // Counted per delivery key rather than per address — see `rate-limit.ts`.
+  DELIVERY_RATE_LIMIT: z.coerce.number().int().positive().default(DELIVERY_RATE_LIMIT_DEFAULT),
+  DELIVERY_RATE_LIMIT_WINDOW_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(DELIVERY_RATE_LIMIT_WINDOW_MS_DEFAULT),
 })
 
 export type AppConfig = {
@@ -35,6 +47,8 @@ export type AppConfig = {
   trustProxy: number
   authRateLimit: number
   authRateLimitWindowMs: number
+  deliveryRateLimit: number
+  deliveryRateLimitWindowMs: number
 }
 
 export class ConfigError extends Error {
@@ -69,5 +83,7 @@ export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
     trustProxy: v.TRUST_PROXY,
     authRateLimit: v.AUTH_RATE_LIMIT,
     authRateLimitWindowMs: v.AUTH_RATE_LIMIT_WINDOW_MS,
+    deliveryRateLimit: v.DELIVERY_RATE_LIMIT,
+    deliveryRateLimitWindowMs: v.DELIVERY_RATE_LIMIT_WINDOW_MS,
   }
 }

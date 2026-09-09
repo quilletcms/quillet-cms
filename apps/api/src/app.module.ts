@@ -5,6 +5,7 @@ import { AuthModule } from './auth/auth.module'
 import { FieldErrorFilter } from './common/errors/field-error.filter'
 import { RequestIdMiddleware } from './common/logging/request-id.middleware'
 import { ConfigModule } from './config/config.module'
+import { DeliveryModule } from './delivery/delivery.module'
 import { MongoModule } from './db/mongo.module'
 import { RedisModule } from './db/redis.module'
 import { DocumentsModule } from './documents/documents.module'
@@ -27,6 +28,7 @@ import { ProjectsModule } from './projects/projects.module'
     AuthModule,
     ProjectsModule,
     DocumentsModule,
+    DeliveryModule,
   ],
   controllers: [HealthController],
   // Registered here rather than in `main.ts` so the tests get the same error

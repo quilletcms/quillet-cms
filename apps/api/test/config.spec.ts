@@ -39,6 +39,8 @@ describe('parseConfig', () => {
     expect(config.trustProxy).toBe(0)
     expect(config.authRateLimit).toBe(10)
     expect(config.authRateLimitWindowMs).toBe(60_000)
+    expect(config.deliveryRateLimit).toBe(600)
+    expect(config.deliveryRateLimitWindowMs).toBe(60_000)
   })
 
   it('reads the proxy hop count and the rate limit from the environment', () => {
@@ -47,10 +49,14 @@ describe('parseConfig', () => {
       TRUST_PROXY: '2',
       AUTH_RATE_LIMIT: '25',
       AUTH_RATE_LIMIT_WINDOW_MS: '15000',
+      DELIVERY_RATE_LIMIT: '5000',
+      DELIVERY_RATE_LIMIT_WINDOW_MS: '1000',
     })
     expect(config.trustProxy).toBe(2)
     expect(config.authRateLimit).toBe(25)
     expect(config.authRateLimitWindowMs).toBe(15_000)
+    expect(config.deliveryRateLimit).toBe(5000)
+    expect(config.deliveryRateLimitWindowMs).toBe(1000)
   })
 
   it('rejects a proxy hop count that is not a whole number of hops', () => {

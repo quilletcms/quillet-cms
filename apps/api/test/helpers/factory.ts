@@ -362,3 +362,45 @@ export function docs(
     unpublish: (entries) => post(`${base}/unpublish`, { documents: entries }),
   }
 }
+
+/** The parameters the delivery `content` route understands. */
+export type DeliveryContentQuery = { locale?: string; at?: string }
+
+/** The parameters the delivery `list` route understands. */
+export type DeliveryListQuery = {
+  prefix?: string
+  depth?: number
+  locale?: string
+  tags?: string
+  at?: string
+}
+
+/** Both delivery routes of one environment, bound to one key. */
+export type DeliveryClient = {
+  content: (key: string, params?: DeliveryContentQuery) => request.Test
+  list: (params?: DeliveryListQuery) => request.Test
+}
+
+/**
+ * A client for one environment's *public* API, as one delivery key.
+ *
+ * Takes the `Authorization` header value rather than the `TestAuth` union the
+ * management client takes: a session cookie is not a credential on this
+ * surface, and a helper that accepted one would let a suite assert something
+ * the API does not do.
+ */
+export function delivery(
+  app: INestApplication,
+  projectSlug: string,
+  envKey: string,
+  authorization: string,
+): DeliveryClient {
+  const base = `/d/v1/${projectSlug}/${envKey}`
+  const get = (path: string) =>
+    request(app.getHttpServer()).get(path).set('Authorization', authorization)
+
+  return {
+    content: (key, params = {}) => get(`${base}/content/${key}${query({ ...params })}`),
+    list: (params = {}) => get(`${base}/list${query({ ...params })}`),
+  }
+}
