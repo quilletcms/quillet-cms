@@ -30,14 +30,21 @@ export class Project {
   @Prop({ type: Object, default: {} })
   settings!: Record<string, unknown>
 
+  /**
+   * A counter bumped on every owner removal, and nothing else.
+   *
+   * It exists only to be written: `MembershipsService.remove` increments it so
+   * that two concurrent owner removals collide on this one document — see the
+   * comment there. Never exposed in a view; it is not a fact about the project
+   * anyone outside that transaction has any use for.
+   */
+  @Prop({ type: Number, default: 0 })
+  membersVersion!: number
+
   /** Added by `timestamps: true`; declared so callers can see it exists. */
   createdAt!: Date
 
-  /**
-   * Also from `timestamps: true`. Declared because `MembershipsService.remove`
-   * writes it deliberately, as the row two concurrent owner removals collide
-   * on — see the comment there.
-   */
+  /** Also from `timestamps: true`; declared so callers can see it exists. */
   updatedAt!: Date
 }
 

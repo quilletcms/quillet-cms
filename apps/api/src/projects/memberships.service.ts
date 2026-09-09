@@ -164,14 +164,14 @@ export class MembershipsService {
           // `withTransaction` retries the callback against a fresh snapshot,
           // where the first removal has committed and the count is now 1.
           //
-          // `timestamps: false` because the update sets `updatedAt` itself;
-          // letting Mongoose add its own would be two operators on one path.
+          // `$inc` on a counter nobody reads, rather than touching a timestamp:
+          // a `$currentDate` write can land on the same millisecond the
+          // document already holds, and MongoDB may then treat the update as a
+          // no-op that takes no lock and conflicts with nothing — so three
+          // simultaneous removals could all still pass. An increment always
+          // changes the document, so the conflict is guaranteed.
           await this.projects
-            .updateOne(
-              { _id: project },
-              { $currentDate: { updatedAt: true } },
-              { session, timestamps: false },
-            )
+            .updateOne({ _id: project }, { $inc: { membersVersion: 1 } }, { session })
             .exec()
 
           const owners = await this.memberships
