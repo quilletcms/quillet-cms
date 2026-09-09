@@ -1,4 +1,5 @@
 import type { LoggerService } from '@nestjs/common'
+import { inspect } from 'node:util'
 import { requestContext } from './request-id.middleware'
 
 export type JsonLogLevel = 'debug' | 'info' | 'warn' | 'error'
@@ -63,7 +64,10 @@ export class JsonLogger implements LoggerService {
     // a stack is only present when there is more than one trailing argument.
     const strings = params.filter((p): p is string => typeof p === 'string')
     const context = strings.length > 0 ? strings[strings.length - 1] : null
-    const stack = strings.length > 1 ? strings[0] : undefined
+    const described = describe(message)
+    // An Error carries its own stack, which points at where it was thrown
+    // rather than where it was logged, so it wins over a passed-in one.
+    const stack = described.stack ?? (strings.length > 1 ? strings[0] : undefined)
 
     this.stream.write(
       JSON.stringify({
@@ -71,11 +75,43 @@ export class JsonLogger implements LoggerService {
         time: new Date().toISOString(),
         requestId: requestContext.getStore()?.requestId ?? null,
         context,
-        message: typeof message === 'string' ? message : JSON.stringify(message),
+        ...(described.name === undefined ? {} : { name: described.name }),
+        message: described.message,
         // Multi-line, but `JSON.stringify` escapes the newlines, so the record
         // still occupies exactly one line.
         ...(stack === undefined ? {} : { stack }),
       }) + '\n',
     )
+  }
+}
+
+type Described = { message: string; name?: string; stack?: string }
+
+/**
+ * Renders whatever was handed to the logger as a line's worth of fields.
+ *
+ * This is deliberately total: a logger that can throw turns a diagnostic into a
+ * second, worse failure — and via the exception filter, into a 500 for whoever
+ * was already having a bad request.
+ */
+function describe(message: unknown): Described {
+  // `JSON.stringify(new Error('boom'))` is `{}`, because `message`, `name` and
+  // `stack` are all non-enumerable. Logging a caught error is the most common
+  // thing anyone does with a logger, so it gets unpacked by hand.
+  if (message instanceof Error) {
+    return {
+      message: message.message || message.name,
+      name: message.name,
+      stack: message.stack,
+    }
+  }
+  if (typeof message === 'string') return { message }
+  try {
+    // `JSON.stringify` throws on a cycle, and answers `undefined` for
+    // `undefined`, functions and symbols. `inspect` handles all four and is
+    // itself total — it renders a cycle as `[Circular *1]` rather than failing.
+    return { message: JSON.stringify(message) ?? inspect(message) }
+  } catch {
+    return { message: inspect(message, { breakLength: Infinity }) }
   }
 }

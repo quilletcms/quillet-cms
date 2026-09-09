@@ -1,3 +1,4 @@
+import { ConfigError } from '../src/config/config.schema'
 import { JsonLogger } from '../src/common/logging/logger'
 import { requestContext } from '../src/common/logging/request-id.middleware'
 
@@ -77,6 +78,59 @@ describe('JsonLogger', () => {
     })
     // The stack lives in its own field rather than breaking the line in two.
     expect(sink.lines[0].split('\n').filter(Boolean)).toHaveLength(1)
+  })
+
+  it('unpacks an Error rather than flattening it to {}', () => {
+    const sink = capture()
+    const logger = new JsonLogger({ stream: sink.stream })
+
+    // The shortest way to log a failure, and the one later tasks will reach for.
+    logger.error(new Error('mongo refused the write'))
+
+    const line = sink.parsed()[0]
+    expect(line).toMatchObject({
+      level: 'error',
+      name: 'Error',
+      message: 'mongo refused the write',
+    })
+    expect(String(line.stack)).toContain('at ')
+    // The stack's newlines are escaped, so the record is still one line.
+    expect(sink.lines[0].split('\n').filter(Boolean)).toHaveLength(1)
+  })
+
+  it('names a custom error class, so a ConfigError does not read as a plain Error', () => {
+    const sink = capture()
+    const logger = new JsonLogger({ stream: sink.stream })
+
+    logger.error(new ConfigError('Invalid configuration:\nMONGO_URI: required'))
+
+    expect(sink.parsed()[0]).toMatchObject({
+      name: 'ConfigError',
+      message: 'Invalid configuration:\nMONGO_URI: required',
+    })
+  })
+
+  it('survives a cyclic message instead of failing the code that logged it', () => {
+    const sink = capture()
+    const logger = new JsonLogger({ stream: sink.stream })
+    const cyclic: Record<string, unknown> = { mongo: 'up' }
+    cyclic.self = cyclic
+
+    expect(() => logger.log(cyclic)).not.toThrow()
+
+    expect(sink.lines).toHaveLength(1)
+    expect(String(sink.parsed()[0].message)).toContain('mongo')
+  })
+
+  it('emits a readable message for undefined and null', () => {
+    const sink = capture()
+    const logger = new JsonLogger({ stream: sink.stream })
+
+    logger.log(undefined)
+    logger.log(null)
+
+    // Not a record with the `message` key missing altogether.
+    expect(sink.parsed().map((l) => l.message)).toEqual(['undefined', 'null'])
   })
 
   it('serialises a non-string message rather than printing [object Object]', () => {
