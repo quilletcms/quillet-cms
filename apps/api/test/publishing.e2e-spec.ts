@@ -1,5 +1,5 @@
-import type { INestApplication } from '@nestjs/common'
-import { EventEmitter2 } from '@nestjs/event-emitter'
+import { Injectable, Module, type INestApplication } from '@nestjs/common'
+import { EventEmitter2, OnEvent } from '@nestjs/event-emitter'
 import { getModelToken } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
 import request from 'supertest'
@@ -20,6 +20,28 @@ import {
   type TestAuth,
 } from './helpers/factory'
 import { withTestApp, type TestApp } from './setup'
+
+/**
+ * A subscriber that fails on demand, wired up the way a real one is.
+ *
+ * `@OnEvent` rather than a raw `EventEmitter2.on` handler, because the try/catch
+ * that keeps a broken listener from failing an already-committed publish is the
+ * one `@nestjs/event-emitter` wraps *decorated* listeners in. A test that
+ * registered a bare handler would be proving something about the test.
+ */
+@Injectable()
+class FailingListener {
+  /** Off unless a test turns it on: the whole suite shares one application. */
+  failing = false
+
+  @OnEvent(PUBLISH_CHANGED)
+  onPublishChanged(): void {
+    if (this.failing) throw new Error('this subscriber is broken')
+  }
+}
+
+@Module({ providers: [FailingListener] })
+class FailingListenerModule {}
 
 /** Everything one test's project needs, so no suite can see another's content. */
 type Fixture = {
@@ -68,7 +90,7 @@ describe('publishing', () => {
   }
 
   beforeAll(async () => {
-    harness = await withTestApp()
+    harness = await withTestApp({ imports: [FailingListenerModule] })
     app = harness.app
   })
   afterAll(async () => {
@@ -389,6 +411,39 @@ describe('publishing', () => {
       await fx.api.publish([{ key: 'landing/other' }, { key: 'landing/empty' }]).expect(422)
       expect(seen).toEqual([])
       expect(await fx.liveAt('landing/other', null)).toBeNull()
+    })
+
+    it('is awaited, so what the response promises has already reached every subscriber', async () => {
+      seen.length = 0
+      const arrived: string[] = []
+      const slow = async (event: PublishChangedEvent) => {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        arrived.push(event.key)
+      }
+      app.get(EventEmitter2).on(PUBLISH_CHANGED, slow)
+      try {
+        await fx.api.put('landing/slow', 'en', { type: 'json', content: { v: 1 } }).expect(200)
+        await fx.api.publish([{ key: 'landing/slow', locale: 'en' }]).expect(200)
+        // No polling: the publish does not answer until the subscribers have.
+        expect(arrived).toEqual(['landing/slow'])
+      } finally {
+        app.get(EventEmitter2).off(PUBLISH_CHANGED, slow)
+      }
+    })
+
+    it('still publishes when a subscriber throws', async () => {
+      const failing = app.get(FailingListener)
+      failing.failing = true
+      try {
+        await fx.api.put('landing/fragile', 'en', { type: 'json', content: { v: 1 } }).expect(200)
+        // The transaction is already committed by the time the event goes out,
+        // so a broken subscriber must not be able to turn a publish that
+        // happened into a 500 that says it did not.
+        await fx.api.publish([{ key: 'landing/fragile', locale: 'en' }]).expect(200)
+        expect(await fx.liveAt('landing/fragile', null)).toMatchObject({ content: { v: 1 } })
+      } finally {
+        failing.failing = false
+      }
     })
   })
 

@@ -303,7 +303,14 @@ export class PublishingService {
       await session.endSession()
     }
 
-    for (const event of changed) this.events.emit(PUBLISH_CHANGED, event)
+    // Awaited, one document at a time: the response is the caller's evidence
+    // that the change is live, and `emit` would let it beat the cache
+    // invalidation to the wire — a window in which a reader who saw the 200
+    // could still be served the old copy. `emitAsync` closes it. Nothing here
+    // can fail the publish: `@nestjs/event-emitter` wraps every `@OnEvent`
+    // listener in a try/catch, so a broken subscriber logs and is skipped
+    // rather than rejecting a transaction that has already committed.
+    for (const event of changed) await this.events.emitAsync(PUBLISH_CHANGED, event)
     return results
   }
 

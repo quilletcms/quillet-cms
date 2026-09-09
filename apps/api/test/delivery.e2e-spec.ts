@@ -37,23 +37,6 @@ function tick(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 5))
 }
 
-/**
- * Waits for something the publish listener does.
- *
- * `publish.changed` is emitted after the transaction commits and is *not*
- * awaited by the request that raised it — the publish response says the pointer
- * moved, not that every subscriber has finished reacting. So a test that looks
- * straight into Redis has to allow the listener a moment, rather than pretend
- * the two are one operation.
- */
-async function eventually(check: () => Promise<boolean>, what: string): Promise<void> {
-  for (let attempt = 0; attempt < 200; attempt++) {
-    if (await check()) return
-    await tick()
-  }
-  throw new Error(`timed out waiting for ${what}`)
-}
-
 /** Everything one project's delivery tests speak through. */
 type Fixture = {
   projectId: string
@@ -372,10 +355,10 @@ describe('the delivery api', () => {
         .put('landing/hero', 'en', { type: 'json', content: { title: 'Hello', cta: 'New CTA' } })
         .expect(200)
       await fx.api.publish([{ key: 'landing/hero', locale: 'en' }]).expect(200)
-      await eventually(
-        async () => (await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/hero:de`)) === 0,
-        'the German entry to be invalidated by an English publish',
-      )
+      // Straight after the response, with nothing waited on: the publish awaits
+      // its subscribers, so a 200 is already a promise that the cache has
+      // forgotten every locale of the key.
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/hero:de`)).toBe(0)
 
       const res = await fx.d.content('landing/hero', { locale: 'de' }).expect(200)
       expect(res.body.content.cta).toBe('New CTA')
@@ -389,10 +372,7 @@ describe('the delivery api', () => {
       await fx.api.unpublish([{ key: 'landing/temp', locale: 'en' }]).expect(200)
       // Taking a page down has to reach the cache exactly as putting one up
       // does, or a withdrawn page would stay readable until the TTL expired.
-      await eventually(
-        async () => (await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/temp:en`)) === 0,
-        'the unpublished page to leave the cache',
-      )
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/temp:en`)).toBe(0)
       await fx.d.content('landing/temp').expect(404)
     })
 
@@ -401,10 +381,7 @@ describe('the delivery api', () => {
       expect(await redis.keys('q:l:*')).toHaveLength(1)
 
       await live('landing/newcomer', 'en', { body: 'new' }, { order: 9 })
-      await eventually(
-        async () => (await fx.cache.generation(fx.envId)) > 0,
-        'the environment generation to move on',
-      )
+      expect(await fx.cache.generation(fx.envId)).toBeGreaterThan(0)
 
       const after = await fx.d.list({ prefix: 'landing/' }).expect(200)
       expect(after.body.items.map((item: { key: string }) => item.key)).toContain(
