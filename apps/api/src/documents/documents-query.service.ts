@@ -82,10 +82,13 @@ export class DocumentsQueryService {
       .exec()
     if (!document) throw new NotFoundException(NO_SUCH_DOCUMENT)
 
-    const [current, effective] = await Promise.all([
-      document.currentVersionId
-        ? this.versions.findById(document.currentVersionId).exec()
-        : Promise.resolve(null),
+    // Both pointers in one query: they are usually the same version, and even
+    // when they are not, a read is not the place to spend a second round trip.
+    const pointers = [document.currentVersionId, document.publishedVersionId].filter(
+      (id): id is NonNullable<typeof id> => id !== null && id !== undefined,
+    )
+    const [versions, effective] = await Promise.all([
+      pointers.length ? this.versions.find({ _id: { $in: pointers } }).exec() : Promise.resolve([]),
       this.folders.effectiveSettings(
         ctx.project._id,
         ctx.environment._id,
@@ -93,11 +96,17 @@ export class DocumentsQueryService {
         ctx.project.defaultLocale,
       ),
     ])
+    const byId = new Map(versions.map((version) => [String(version._id), version]))
+    const current = document.currentVersionId
+      ? (byId.get(String(document.currentVersionId)) ?? null)
+      : null
 
     return withContent(
       toDocumentView(document, {
         current,
-        published: null,
+        published: document.publishedVersionId
+          ? (byId.get(String(document.publishedVersionId)) ?? null)
+          : null,
         folderSearchable: effective.searchable,
       }),
       current?.content,
@@ -190,8 +199,11 @@ export class DocumentsQueryService {
       .exec()
 
     const page = rows.slice(0, query.limit)
+    // Both pointers of every row in one `$in`: a listing that fetched the
+    // published versions separately would double the query count of the page
+    // the dashboard tree opens with.
     const versionIds = page
-      .map((row) => row.currentVersionId)
+      .flatMap((row) => [row.currentVersionId, row.publishedVersionId])
       .filter((id): id is NonNullable<typeof id> => id !== null && id !== undefined)
 
     const [versions, settings] = await Promise.all([
@@ -216,7 +228,9 @@ export class DocumentsQueryService {
         current: row.currentVersionId
           ? (versionById.get(String(row.currentVersionId)) ?? null)
           : null,
-        published: null,
+        published: row.publishedVersionId
+          ? (versionById.get(String(row.publishedVersionId)) ?? null)
+          : null,
         folderSearchable: settings.get(row.key)?.searchable ?? true,
       }),
     )

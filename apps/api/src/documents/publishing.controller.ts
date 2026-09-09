@@ -1,0 +1,89 @@
+import { Body, Controller, HttpCode, Post, Req, UseGuards } from '@nestjs/common'
+import type { Request } from 'express'
+import { z } from 'zod'
+import { ActorGuard } from '../auth/guards/actor.guard'
+import { FieldValidationException, zodToFields } from '../common/errors/field-error'
+import { ProjectRoleGuard } from '../projects/guards/project-role.guard'
+import { RequireRole } from '../projects/guards/require-role.decorator'
+import { RequireScope } from '../projects/guards/require-scope.decorator'
+import { contextOf } from './context'
+import { EnvironmentParamGuard } from './environment-param'
+import {
+  COULD_NOT_PUBLISH,
+  COULD_NOT_UNPUBLISH,
+  PublishingService,
+  type PublishResult,
+} from './publishing.service'
+
+/**
+ * How many documents one call may move.
+ *
+ * The batch is a single transaction, so its size is also how long that
+ * transaction holds its locks — and a release of more than two hundred pages is
+ * a migration rather than an edit, which belongs in several calls the caller can
+ * watch fail one at a time.
+ */
+const MAX_DOCUMENTS = 200
+
+const publishSchema = z.object({
+  documents: z
+    .array(
+      z.object({
+        // Checked against the key grammar in the service, which is also where
+        // a key arriving from any other route is checked.
+        key: z.string('Name the document to publish.'),
+        locale: z.string().optional(),
+      }),
+      'Name the documents to publish.',
+    )
+    .min(1, 'Name at least one document.')
+    .max(MAX_DOCUMENTS, `Publish at most ${MAX_DOCUMENTS} documents at a time.`),
+})
+
+/** What a publish or an unpublish answers: one entry per document asked for. */
+export type PublishResponse = { results: PublishResult[] }
+
+/**
+ * The two routes that decide what delivery serves.
+ *
+ * `POST` to a verb rather than a change to the document resource, because
+ * publishing is neither a write to a document nor idempotent in the way `PUT`
+ * promises: it takes a list, it moves pointers, and the same call twice is
+ * deliberately a no-op the second time rather than the same write again.
+ *
+ * A separate controller from the document routes for the same reason the
+ * service is separate: these need `content:publish`, which a key can hold
+ * without ever being allowed to change a single byte of content.
+ */
+@Controller('api/v1/projects/:project/envs/:env')
+@UseGuards(ActorGuard, ProjectRoleGuard, EnvironmentParamGuard)
+export class PublishingController {
+  constructor(private readonly publishing: PublishingService) {}
+
+  @Post('publish')
+  // 200 rather than Nest's default 201 for a `POST`: nothing was created, and
+  // the body describes documents that already existed.
+  @HttpCode(200)
+  @RequireRole('editor')
+  @RequireScope('content:publish')
+  async publish(@Req() req: Request, @Body() body: unknown): Promise<PublishResponse> {
+    const documents = parse(body, COULD_NOT_PUBLISH)
+    return { results: await this.publishing.publish(contextOf(req), documents) }
+  }
+
+  @Post('unpublish')
+  @HttpCode(200)
+  @RequireRole('editor')
+  @RequireScope('content:publish')
+  async unpublish(@Req() req: Request, @Body() body: unknown): Promise<PublishResponse> {
+    const documents = parse(body, COULD_NOT_UNPUBLISH)
+    return { results: await this.publishing.unpublish(contextOf(req), documents) }
+  }
+}
+
+/** The batch out of the body, or a 422 under the heading the route carries. */
+function parse(body: unknown, message: string) {
+  const parsed = publishSchema.safeParse(body)
+  if (!parsed.success) throw new FieldValidationException(zodToFields(parsed.error), message)
+  return parsed.data.documents
+}

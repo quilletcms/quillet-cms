@@ -316,6 +316,9 @@ export type ListDocumentsQuery = {
   cursor?: string
 }
 
+/** One entry of a publish batch. `locale` omitted means the project default. */
+export type PublishEntry = { key: string; locale?: string }
+
 /** Every content route of one environment, bound to one set of credentials. */
 export type DocumentsClient = {
   get: (key: string, locale?: string) => request.Test
@@ -323,6 +326,8 @@ export type DocumentsClient = {
   del: (key: string, locale?: string) => request.Test
   list: (params?: ListDocumentsQuery) => request.Test
   versions: (key: string, locale?: string) => request.Test
+  publish: (entries: PublishEntry[]) => request.Test
+  unpublish: (entries: PublishEntry[]) => request.Test
 }
 
 /**
@@ -342,6 +347,10 @@ export function docs(
   const base = `/api/v1/projects/${projectSlug}/envs/${envKey}`
   const send = (method: 'get' | 'delete', path: string) =>
     authorize(request(app.getHttpServer())[method](path), auth)
+  // The publish routes take their targets in the body rather than the path, so
+  // they are the one pair that sends something.
+  const post = (path: string, body: unknown) =>
+    authorize(request(app.getHttpServer()).post(path), auth).send(body)
 
   return {
     get: (key, locale) => send('get', `${base}/documents/${key}${query({ locale })}`),
@@ -349,5 +358,7 @@ export function docs(
     del: (key, locale) => send('delete', `${base}/documents/${key}${query({ locale })}`),
     list: (params = {}) => send('get', `${base}/documents${query({ ...params })}`),
     versions: (key, locale) => send('get', `${base}/versions/${key}${query({ locale })}`),
+    publish: (entries) => post(`${base}/publish`, { documents: entries }),
+    unpublish: (entries) => post(`${base}/unpublish`, { documents: entries }),
   }
 }

@@ -1,7 +1,13 @@
 import { ForbiddenException } from '@nestjs/common'
 import type { Actor } from '../auth/actor'
 import type { Role } from '../projects/roles'
-import type { EffectiveFolderSettings } from './folders.service'
+import type { ContentContext } from './context'
+import {
+  FOLDER_DEFAULTS,
+  type EffectiveFolderSettings,
+  type FoldersService,
+} from './folders.service'
+import type { ParsedKey } from './key.util'
 
 /** How a folder's `syncSource` reads in a sentence written for a person. */
 const ACTOR_NAMES = { cli: 'the CLI', dashboard: 'the dashboard' } as const
@@ -72,4 +78,57 @@ export function assertSyncSource(
   throw new ForbiddenException(
     `${nameOf(folder)} accepts changes only from ${ACTOR_NAMES[required]}.`,
   )
+}
+
+/**
+ * The settings a key inherits, having checked they let this actor change it.
+ *
+ * Read outside any transaction's session on purpose: `syncSource` is a policy
+ * about the folder, and the question is what it says *now*, as committed — the
+ * folder's `_index` is not part of the change being made, and a snapshot read
+ * would only serve to make a just-saved policy take effect a moment later than
+ * the editor who saved it expects.
+ */
+export async function assertMayWrite(
+  folders: FoldersService,
+  ctx: ContentContext,
+  key: ParsedKey,
+): Promise<EffectiveFolderSettings> {
+  const effective = await folders.effectiveSettings(
+    ctx.project._id,
+    ctx.environment._id,
+    key.key,
+    ctx.project.defaultLocale,
+  )
+  assertSyncSource(effective, subjectOf(ctx, key), key.folder)
+  return effective
+}
+
+/**
+ * The same check for a whole batch, in two queries rather than two per key.
+ *
+ * All of them before any of them: publishing is atomic, so a batch with one key
+ * the actor may not touch has to be refused before the first pointer moves —
+ * and a caller told about the tenth folder only after nine were published would
+ * have no way to undo the difference.
+ */
+export async function assertMayWriteAll(
+  folders: FoldersService,
+  ctx: ContentContext,
+  keys: ParsedKey[],
+): Promise<void> {
+  const settings = await folders.effectiveSettingsFor(
+    ctx.project._id,
+    ctx.environment._id,
+    keys.map((key) => key.key),
+    ctx.project.defaultLocale,
+  )
+  for (const key of keys) {
+    assertSyncSource(settings.get(key.key) ?? FOLDER_DEFAULTS, subjectOf(ctx, key), key.folder)
+  }
+}
+
+/** Who the context says is asking, about the kind of document `key` names. */
+function subjectOf(ctx: ContentContext, key: ParsedKey): SyncSourceSubject {
+  return { actor: ctx.actor, role: ctx.role, isIndex: key.isIndex }
 }

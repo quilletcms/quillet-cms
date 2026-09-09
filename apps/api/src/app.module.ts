@@ -1,5 +1,6 @@
 import { Module, RequestMethod, type MiddlewareConsumer, type NestModule } from '@nestjs/common'
 import { APP_FILTER } from '@nestjs/core'
+import { EventEmitterModule } from '@nestjs/event-emitter'
 import { AuthModule } from './auth/auth.module'
 import { FieldErrorFilter } from './common/errors/field-error.filter'
 import { RequestIdMiddleware } from './common/logging/request-id.middleware'
@@ -14,6 +15,12 @@ import { ProjectsModule } from './projects/projects.module'
 @Module({
   imports: [
     ConfigModule,
+    // In-process, and global, so a module that publishes and a module that
+    // caches never have to import each other: delivery's cache learns that
+    // something went live by subscribing rather than by being called. Nothing
+    // here crosses a process boundary — an event lost to a crash is a cache
+    // entry that expires on its own.
+    EventEmitterModule.forRoot(),
     MongoModule,
     RedisModule,
     KeysModule,

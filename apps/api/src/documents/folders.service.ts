@@ -20,7 +20,7 @@ export type EffectiveFolderSettings = Required<Pick<FolderSettings, 'searchable'
   FolderSettings
 
 /** What a folder gets when no `_index` above it says otherwise. */
-const DEFAULTS: EffectiveFolderSettings = { searchable: true, syncSource: 'any' }
+export const FOLDER_DEFAULTS: EffectiveFolderSettings = { searchable: true, syncSource: 'any' }
 
 @Injectable()
 export class FoldersService {
@@ -63,7 +63,7 @@ export class FoldersService {
     // told what it would inherit.
     parseKey(key)
     const resolved = await this.effectiveSettingsFor(projectId, envId, [key], defaultLocale)
-    return resolved.get(key) ?? { ...DEFAULTS }
+    return resolved.get(key) ?? { ...FOLDER_DEFAULTS }
   }
 
   /**
@@ -143,7 +143,7 @@ export class FoldersService {
     for (const [key, folders] of foldersByKey) {
       // Outermost first, so each folder overwrites only the fields it names and
       // the deepest one to name a field is the one that wins it.
-      const resolved: EffectiveFolderSettings = { ...DEFAULTS }
+      const resolved: EffectiveFolderSettings = { ...FOLDER_DEFAULTS }
       for (const folder of folders) {
         const settings = settingsByKey.get(folder + INDEX_SEGMENT)
         if (settings) Object.assign(resolved, settings)

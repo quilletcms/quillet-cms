@@ -1,0 +1,398 @@
+import { Injectable } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
+import { InjectConnection, InjectModel } from '@nestjs/mongoose'
+import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
+import { FieldValidationException } from '../common/errors/field-error'
+import type { ContentContext } from './context'
+import { FoldersService, type IdLike } from './folders.service'
+import { parseRequestKey, resolveLocale } from './inputs'
+import type { ParsedKey } from './key.util'
+import { PUBLISH_CHANGED, type PublishChangedEvent } from './publishing.events'
+import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
+import { Document, type DocumentDocument } from './schemas/document.schema'
+import { assertMayWriteAll } from './sync-source'
+
+/** One document a caller asked to publish. `locale` defaults to the project's. */
+export type PublishTarget = { key: string; locale?: string }
+
+/**
+ * What a publish did to one document.
+ *
+ * `unchanged` is a real answer rather than an error: republishing what is
+ * already live is what a "publish everything" button does, and a CI job running
+ * twice must be able to tell "nothing to do" apart from "it worked".
+ */
+export type PublishStatus = 'published' | 'unchanged' | 'unpublished'
+
+/** The state of one document after the call, and how it got there. */
+export type PublishResult = {
+  key: string
+  locale: string
+  /** The version that is live now, or `null` when nothing is. */
+  version: number | null
+  /** When it went live, or `null` when nothing is live. */
+  publishedAt: Date | null
+  status: PublishStatus
+}
+
+export const COULD_NOT_PUBLISH = 'Could not publish.'
+export const COULD_NOT_UNPUBLISH = 'Could not unpublish.'
+
+/** What a batch says about a key that names nothing it could publish. */
+const NOT_FOUND = 'Document not found.'
+const NOTHING_TO_PUBLISH = 'This document has no content to publish.'
+
+/** One target, with its key parsed and its locale settled. */
+type ResolvedTarget = { parsed: ParsedKey; locale: string }
+
+/**
+ * Moving the pointer that decides what delivery serves.
+ *
+ * Separate from `DocumentsService` because the two write different things: the
+ * write path appends content and never publishes it, and this one publishes
+ * content and never changes a byte of it. Keeping them apart is what makes the
+ * second half of that sentence checkable — nothing here writes to a version's
+ * `content`, and nothing there writes to `publishedVersionId`.
+ */
+@Injectable()
+export class PublishingService {
+  constructor(
+    @InjectConnection() private readonly connection: Connection,
+    @InjectModel(Document.name) private readonly documents: Model<DocumentDocument>,
+    @InjectModel(DocumentVersion.name)
+    private readonly versions: Model<DocumentVersionDocument>,
+    private readonly folders: FoldersService,
+    private readonly events: EventEmitter2,
+  ) {}
+
+  /**
+   * Makes each document's current version the one delivery serves.
+   *
+   * One `now` for the whole batch, so a release publishing ten documents
+   * produces one instant rather than ten a reader could fall between: the
+   * previous version's interval closes at exactly the moment the new one's
+   * opens, and "what was live at T" has one answer for the whole set.
+   */
+  async publish(ctx: ContentContext, targets: PublishTarget[]): Promise<PublishResult[]> {
+    return this.apply(ctx, targets, COULD_NOT_PUBLISH, (state) => {
+      const { document, now, session } = state
+      const current = document.currentVersionId
+      // A document exists before its first version only if a write failed
+      // halfway; publishing nothing would clear what is live, so it answers.
+      if (!current) {
+        throw new FieldValidationException({ [document.key]: NOTHING_TO_PUBLISH }, state.message)
+      }
+
+      const version = state.versionOf(current)
+      if (document.publishedVersionId?.equals(current)) {
+        return {
+          result: this.stateOf(
+            document,
+            version?.number ?? null,
+            version?.publishedAt ?? null,
+            'unchanged',
+          ),
+          changed: false,
+        }
+      }
+
+      return {
+        result: this.stateOf(document, version?.number ?? null, now, 'published'),
+        changed: true,
+        write: async () => {
+          if (document.publishedVersionId) {
+            await this.versions
+              .updateOne({ _id: document.publishedVersionId }, { unpublishedAt: now }, { session })
+              .exec()
+          }
+          // A version published, unpublished and published again reopens here:
+          // the marks describe the interval that is current, not every interval
+          // there has ever been.
+          await this.versions
+            .updateOne({ _id: current }, { publishedAt: now, unpublishedAt: null }, { session })
+            .exec()
+          await this.documents
+            .updateOne({ _id: document._id }, { publishedVersionId: current }, { session })
+            .exec()
+        },
+      }
+    })
+  }
+
+  /**
+   * Takes each document out of delivery, leaving its history intact.
+   *
+   * The version keeps its `publishedAt` and gains an `unpublishedAt`, so a read
+   * at a past instant still finds what was live then — unpublishing is a
+   * statement about now, not a claim that the content was never served.
+   */
+  async unpublish(ctx: ContentContext, targets: PublishTarget[]): Promise<PublishResult[]> {
+    return this.apply(ctx, targets, COULD_NOT_UNPUBLISH, (state) => {
+      const { document, now, session } = state
+      const published = document.publishedVersionId
+      if (!published) {
+        return { result: this.stateOf(document, null, null, 'unchanged'), changed: false }
+      }
+
+      return {
+        result: this.stateOf(document, null, null, 'unpublished'),
+        changed: true,
+        write: async () => {
+          await this.versions
+            .updateOne({ _id: published }, { unpublishedAt: now }, { session })
+            .exec()
+          await this.documents
+            .updateOne({ _id: document._id }, { publishedVersionId: null }, { session })
+            .exec()
+        },
+      }
+    })
+  }
+
+  /**
+   * The version that was live at `at`, or the one live now when `at` is null.
+   *
+   * `publishedAt <= at` is inclusive and `unpublishedAt > at` is exclusive, and
+   * the pair has to be exactly that way round: a publish closes one interval and
+   * opens another at the same instant, so two inclusive bounds would return both
+   * versions at that instant and two exclusive ones would return neither.
+   *
+   * `null` — "now" — reads the document's pointer rather than comparing against
+   * the clock, because "now" is a fact the row already records and asking the
+   * timeline would make a delivery read depend on how far the reader's clock
+   * has drifted from the publisher's.
+   */
+  async versionAt(
+    documentId: Types.ObjectId,
+    at: Date | null,
+  ): Promise<DocumentVersionDocument | null> {
+    if (!at) {
+      const document = await this.documents
+        .findById(documentId)
+        .select({ publishedVersionId: 1 })
+        .exec()
+      return this.publishedVersion(document?.publishedVersionId ?? null)
+    }
+    return (
+      this.versions
+        .findOne({
+          documentId,
+          publishedAt: { $ne: null, $lte: at },
+          $or: [{ unpublishedAt: null }, { unpublishedAt: { $gt: at } }],
+        })
+        // Newest first: a version republished after an earlier one still holds
+        // the interval, and the tie-break must never be insertion order.
+        .sort({ publishedAt: -1 })
+        .exec()
+    )
+  }
+
+  /**
+   * The same answer for a document named the way a request names it.
+   *
+   * The delivery API has a key and a locale, never an id, and a deleted
+   * document serves nothing however much of it was once published — so the
+   * lookup that resolves the one carries the check for the other.
+   */
+  async versionAtByKey(
+    projectId: IdLike,
+    envId: IdLike,
+    key: string,
+    locale: string,
+    at: Date | null,
+  ): Promise<DocumentVersionDocument | null> {
+    const document = await this.documents
+      .findOne({
+        projectId: new Types.ObjectId(projectId),
+        envId: new Types.ObjectId(envId),
+        key,
+        locale,
+        deletedAt: null,
+      })
+      .select({ publishedVersionId: 1 })
+      .exec()
+    if (!document) return null
+    // Not `versionAt(document._id, at)` for the "now" case: the pointer this
+    // lookup already read is the whole answer, and re-reading the row on every
+    // delivery request would double the cost of the most common read there is.
+    if (!at) return this.publishedVersion(document.publishedVersionId)
+    return this.versionAt(document._id, at)
+  }
+
+  /** The version a pointer names, or null for a document serving nothing. */
+  private publishedVersion(id: Types.ObjectId | null): Promise<DocumentVersionDocument | null> {
+    return id ? this.versions.findById(id).exec() : Promise.resolve(null)
+  }
+
+  /** One `PublishResult`, so both directions describe a document the same way. */
+  private stateOf(
+    document: DocumentDocument,
+    version: number | null,
+    publishedAt: Date | null,
+    status: PublishStatus,
+  ): PublishResult {
+    return { key: document.key, locale: document.locale, version, publishedAt, status }
+  }
+
+  /**
+   * The shape both directions share: settle the input, check the policy, load
+   * everything, decide document by document, commit, then announce.
+   *
+   * The batch is one transaction because a release is one decision — a promotion
+   * that published four pages of five and reported an error would leave a site
+   * half-updated with no way to say which half. The events go out only after the
+   * commit: a listener invalidating a cache on an aborted transaction would
+   * cause a re-read of content that never changed, and a listener that *wrote*
+   * would be acting on a fact the database rejected.
+   */
+  private async apply(
+    ctx: ContentContext,
+    targets: PublishTarget[],
+    message: string,
+    decide: (state: TransitionState) => Transition,
+  ): Promise<PublishResult[]> {
+    const resolved = resolveTargets(ctx, targets, message)
+    await assertMayWriteAll(
+      this.folders,
+      ctx,
+      resolved.map((target) => target.parsed),
+    )
+
+    const now = new Date()
+    const session = await this.connection.startSession()
+    let results: PublishResult[] = []
+    let changed: PublishChangedEvent[] = []
+
+    try {
+      await session.withTransaction(async () => {
+        // Reset rather than appended to: `withTransaction` runs the callback
+        // again on a transient error, and a second run must not report the
+        // first one's results twice.
+        results = []
+        changed = []
+
+        const { documents, versionOf } = await this.load(ctx, resolved, message, session)
+        for (const document of documents) {
+          const transition = decide({ document, now, session, versionOf, message })
+          await transition.write?.()
+          results.push(transition.result)
+          if (transition.changed) {
+            changed.push({
+              projectId: ctx.project._id.toString(),
+              envId: ctx.environment._id.toString(),
+              key: document.key,
+              locale: document.locale,
+            })
+          }
+        }
+      })
+    } finally {
+      await session.endSession()
+    }
+
+    for (const event of changed) this.events.emit(PUBLISH_CHANGED, event)
+    return results
+  }
+
+  /**
+   * Every document of the batch and every version it might need, in two
+   * queries, in the order the caller asked for them.
+   *
+   * Every missing key is reported at once rather than one per attempt: a
+   * release is a list somebody assembled, and being told about its typos one
+   * round trip at a time is the slowest possible way to fix them.
+   */
+  private async load(
+    ctx: ContentContext,
+    targets: ResolvedTarget[],
+    message: string,
+    session: ClientSession,
+  ): Promise<{ documents: DocumentDocument[]; versionOf: VersionLookup }> {
+    const rows = await this.documents
+      .find({
+        projectId: ctx.project._id,
+        envId: ctx.environment._id,
+        deletedAt: null,
+        $or: targets.map((target) => ({ key: target.parsed.key, locale: target.locale })),
+      })
+      .session(session)
+      .exec()
+
+    const byIdentity = new Map(rows.map((row) => [identityOf(row.key, row.locale), row]))
+    const documents: DocumentDocument[] = []
+    const missing: Record<string, string> = {}
+    for (const target of targets) {
+      const found = byIdentity.get(identityOf(target.parsed.key, target.locale))
+      if (found) documents.push(found)
+      else missing[target.parsed.key] = NOT_FOUND
+    }
+    if (Object.keys(missing).length > 0) throw new FieldValidationException(missing, message)
+
+    // The current version of each: publishing reports the number it made live,
+    // and an already-live document reports when it went live.
+    const ids = documents
+      .map((document) => document.currentVersionId)
+      .filter((id): id is Types.ObjectId => id !== null && id !== undefined)
+    const versions = ids.length
+      ? await this.versions
+          .find({ _id: { $in: ids } })
+          .select({ number: 1, publishedAt: 1 })
+          .session(session)
+          .exec()
+      : []
+    const byId = new Map(versions.map((version) => [String(version._id), version]))
+
+    return { documents, versionOf: (id) => byId.get(String(id)) ?? null }
+  }
+}
+
+/** The current version of a document in the batch, looked up by id. */
+type VersionLookup = (id: Types.ObjectId) => Pick<DocumentVersion, 'number' | 'publishedAt'> | null
+
+/** What one document's decision is made from. */
+type TransitionState = {
+  document: DocumentDocument
+  now: Date
+  session: ClientSession
+  versionOf: VersionLookup
+  /** The heading a 422 raised mid-batch carries. */
+  message: string
+}
+
+/** What to report for a document, and the writes — if any — that earn it. */
+type Transition = {
+  result: PublishResult
+  /** Whether this document's `publish.changed` event should go out. */
+  changed: boolean
+  write?: () => Promise<void>
+}
+
+/** `key@locale`, which is what makes a document unique inside an environment. */
+function identityOf(key: string, locale: string): string {
+  return `${key}@${locale}`
+}
+
+/**
+ * The batch as keys and locales this project actually has, deduplicated.
+ *
+ * Named twice in one batch is a slip with an obvious intent rather than an
+ * error — but it must not be published twice, because the second pass would
+ * see its own work and close the interval it had just opened.
+ */
+function resolveTargets(
+  ctx: ContentContext,
+  targets: PublishTarget[],
+  message: string,
+): ResolvedTarget[] {
+  const seen = new Set<string>()
+  const resolved: ResolvedTarget[] = []
+  for (const target of targets) {
+    const parsed = parseRequestKey(target.key, message)
+    const locale = resolveLocale(ctx.project, target.locale, message)
+    const identity = identityOf(parsed.key, locale)
+    if (seen.has(identity)) continue
+    seen.add(identity)
+    resolved.push({ parsed, locale })
+  }
+  return resolved
+}

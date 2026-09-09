@@ -9,6 +9,8 @@ import { DocumentsQueryService } from './documents-query.service'
 import { DocumentsService } from './documents.service'
 import { EnvironmentParamGuard } from './environment-param'
 import { FoldersService } from './folders.service'
+import { PublishingController } from './publishing.controller'
+import { PublishingService } from './publishing.service'
 import {
   DocumentVersion,
   DocumentVersionSchema,
@@ -38,9 +40,21 @@ import { Document, DocumentSchema, type DocumentDocument } from './schemas/docum
       { name: DocumentVersion.name, schema: DocumentVersionSchema },
     ]),
   ],
-  controllers: [DocumentsController],
-  providers: [FoldersService, DocumentsService, DocumentsQueryService, EnvironmentParamGuard],
-  exports: [FoldersService, DocumentsService, DocumentsQueryService, MongooseModule],
+  controllers: [DocumentsController, PublishingController],
+  providers: [
+    FoldersService,
+    DocumentsService,
+    DocumentsQueryService,
+    PublishingService,
+    EnvironmentParamGuard,
+  ],
+  exports: [
+    FoldersService,
+    DocumentsService,
+    DocumentsQueryService,
+    PublishingService,
+    MongooseModule,
+  ],
 })
 export class DocumentsModule implements OnApplicationBootstrap {
   constructor(

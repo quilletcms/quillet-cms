@@ -9,8 +9,10 @@ export type SearchableSource = 'document' | 'folder'
  * `content` is present on a single read and absent from a listing — a page of
  * a hundred documents would otherwise carry a hundred bodies to render a
  * navigation tree. `version` and `contentHash` describe the *current* version:
- * the draft head, which is what the dashboard edits. `publishedVersion` is what
- * delivery serves, and stays null until Task 9 gives anyone a way to publish.
+ * the draft head, which is what the dashboard edits. `publishedVersion` is the
+ * version number delivery serves, and is null while nothing is published — the
+ * gap between the two is exactly what an editor's "unpublished changes" badge
+ * is made of.
  */
 export type DocumentView = {
   key: string
@@ -55,7 +57,7 @@ export type DocumentRow = {
 export type DocumentViewParts = {
   /** The draft head, or `null` for a document that has no version yet. */
   current: Pick<DocumentVersion, 'number' | 'contentHash'> | null
-  /** What delivery serves. Task 9 starts filling this in. */
+  /** The version delivery serves, or `null` while nothing is published. */
   published: Pick<DocumentVersion, 'number'> | null
   /** The folder's `searchable`, used only when the document inherits. */
   folderSearchable: boolean

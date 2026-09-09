@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
-import type { Connection, Model } from 'mongoose'
+import type { ClientSession, Connection, Model } from 'mongoose'
 import { actorRef } from '../auth/actor'
 import { FieldValidationException } from '../common/errors/field-error'
 import { isDuplicateKeyOn } from '../db/duplicate-key'
@@ -11,7 +11,7 @@ import { COULD_NOT_SAVE, parseRequestKey, resolveLocale } from './inputs'
 import type { ParsedKey } from './key.util'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
-import { assertSyncSource } from './sync-source'
+import { assertMayWrite } from './sync-source'
 import { toDocumentView, withContent, type DocumentView } from './views'
 
 /** What a `PUT` asks for, once the controller has parsed the body. */
@@ -104,10 +104,29 @@ export class DocumentsService {
       .exec()
     if (!document) throw new NotFoundException(NO_SUCH_DOCUMENT)
 
-    await this.assertMayWrite(ctx, parsed)
+    await assertMayWrite(this.folders, ctx, parsed)
 
     document.deletedAt = new Date()
     await document.save()
+  }
+
+  /**
+   * The version a document is publishing, for the view a write answers with.
+   *
+   * `latest` is passed in because it is usually the answer: publishing is what
+   * moves this pointer, and a document whose published version is also its
+   * newest one has been saved and published with nothing since. Only a document
+   * with unpublished changes costs the extra read.
+   */
+  private async publishedVersion(
+    document: DocumentDocument,
+    latest: DocumentVersionDocument | null,
+    session: ClientSession,
+  ): Promise<Pick<DocumentVersion, 'number'> | null> {
+    const published = document.publishedVersionId
+    if (!published) return null
+    if (latest && published.equals(latest._id)) return latest
+    return this.versions.findById(published).select({ number: 1 }).session(session).exec()
   }
 
   /** One attempt at the transactional part: steps 4 to 7 of the write. */
@@ -141,7 +160,7 @@ export class DocumentsService {
           )
         }
 
-        const effective = await this.assertMayWrite(ctx, parsed)
+        const effective = await assertMayWrite(this.folders, ctx, parsed)
 
         const hash = contentHash(input.content)
         // The latest version *is* the current one: versions are only appended,
@@ -191,8 +210,10 @@ export class DocumentsService {
         view = withContent(
           toDocumentView(document, {
             current,
-            // Nothing publishes yet; Task 9 resolves this pointer.
-            published: null,
+            // A save never publishes, so what is live is whatever was live
+            // before it — but the response still has to say so, because it is
+            // what tells the editor their change is a draft.
+            published: await this.publishedVersion(document, latest, session),
             folderSearchable: effective.searchable,
           }),
           current?.content,
@@ -206,30 +227,6 @@ export class DocumentsService {
     } finally {
       await session.endSession()
     }
-  }
-
-  /**
-   * The folder's settings, having checked they let this actor change it.
-   *
-   * Read outside the transaction's session on purpose: `syncSource` is a policy
-   * about the folder, and the question is what it says *now*, as committed —
-   * the folder's `_index` is not part of the write being made, and a snapshot
-   * read would only serve to make a just-saved policy take effect a moment
-   * later than the editor who saved it expects.
-   */
-  private async assertMayWrite(ctx: ContentContext, parsed: ParsedKey) {
-    const effective = await this.folders.effectiveSettings(
-      ctx.project._id,
-      ctx.environment._id,
-      parsed.key,
-      ctx.project.defaultLocale,
-    )
-    assertSyncSource(
-      effective,
-      { actor: ctx.actor, role: ctx.role, isIndex: parsed.isIndex },
-      parsed.folder,
-    )
-    return effective
   }
 }
 
