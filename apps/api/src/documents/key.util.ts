@@ -1,0 +1,141 @@
+/**
+ * The one place a content key is decided to be legal.
+ *
+ * A key is not just a database field: it becomes a path in the CLI's working
+ * copy, a segment of a delivery URL, and part of a cache key. Anything that
+ * escapes its folder in *any* of those — `..`, an empty segment, a backslash,
+ * a percent-escape — is a security problem rather than a cosmetic one, so the
+ * grammar here is an allow-list and every route parses through it.
+ */
+
+/**
+ * A single path segment: lowercase alphanumerics, dots, dashes and
+ * underscores, and it must *start* with an alphanumeric.
+ *
+ * The leading-character rule is what rejects `.`, `..`, `.hidden` and
+ * `_private` without a special case for any of them — traversal cannot be
+ * spelled at all, rather than being filtered out after the fact.
+ */
+const SEGMENT = /^[a-z0-9][a-z0-9._-]*$/
+
+/** The reserved final segment that holds a folder's own settings. */
+export const INDEX_SEGMENT = '_index'
+
+/**
+ * The longest key we will store. Keys become file paths in the CLI's working
+ * copy, and most filesystems stop somewhere near 1024 bytes for a full path —
+ * half of that leaves room for the checkout root and a locale suffix.
+ */
+export const MAX_KEY_LENGTH = 512
+
+/**
+ * The deepest a key may nest. `effectiveSettings` reads one `_index` per
+ * ancestor, so depth is also the size of that query; 16 is far past any real
+ * content tree and keeps the fan-out bounded.
+ */
+export const MAX_KEY_DEPTH = 16
+
+/**
+ * A key the grammar rejects. Carries a message written for a person, because
+ * every caller turns it into a 422 with this text under the `key` field.
+ */
+export class InvalidKeyError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'InvalidKeyError'
+  }
+}
+
+/** A key broken into the parts every caller needs. */
+export type ParsedKey = {
+  /** The `/`-separated segments, in order. Never empty. */
+  segments: string[]
+  /** The containing folder, slash-terminated — `''` for a top-level key. */
+  folder: string
+  /** The final segment. */
+  name: string
+  /** Whether this key is a folder's settings document. */
+  isIndex: boolean
+}
+
+/**
+ * Validates `raw` and splits it up, or throws `InvalidKeyError`.
+ *
+ * Throwing rather than returning a result type because there is exactly one
+ * thing every caller does with an invalid key — reject the request with the
+ * message on the `key` field — and an ignored return value would be a way to
+ * let a traversal through.
+ */
+export function parseKey(raw: string): ParsedKey {
+  if (typeof raw !== 'string' || raw.length === 0) {
+    throw new InvalidKeyError('A key is required.')
+  }
+  if (raw.startsWith('/') || raw.endsWith('/')) {
+    throw new InvalidKeyError('A key must not start or end with a slash.')
+  }
+  if (raw.length > MAX_KEY_LENGTH) {
+    throw new InvalidKeyError(`A key must be at most ${MAX_KEY_LENGTH} characters.`)
+  }
+
+  const segments = raw.split('/')
+  if (segments.length > MAX_KEY_DEPTH) {
+    throw new InvalidKeyError(`A key must be at most ${MAX_KEY_DEPTH} folders deep.`)
+  }
+
+  segments.forEach((seg, i) => {
+    const last = i === segments.length - 1
+    if (seg === INDEX_SEGMENT) {
+      if (!last) {
+        throw new InvalidKeyError('"_index" is reserved for folder metadata.')
+      }
+      return
+    }
+    if (!SEGMENT.test(seg)) {
+      throw new InvalidKeyError(
+        `"${seg}" is not a valid path segment. Use lowercase letters, numbers, dots, dashes and underscores, starting with a letter or number.`,
+      )
+    }
+  })
+
+  const name = segments[segments.length - 1]
+  return {
+    segments,
+    folder: segments
+      .slice(0, -1)
+      .map((s) => s + '/')
+      .join(''),
+    name,
+    isIndex: name === INDEX_SEGMENT,
+  }
+}
+
+/**
+ * Whether `raw` is a key `parseKey` would accept. For the places that only need
+ * the answer — a filter that skips unusable rows, a CLI pre-check — and must
+ * not be written as a try/catch at every call site.
+ */
+export function isValidKey(raw: string): boolean {
+  try {
+    parseKey(raw)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Every folder `key` inherits settings from, outermost first, each
+ * slash-terminated. `'docs/guides/intro'` gives `['', 'docs/', 'docs/guides/']`.
+ *
+ * The root is always first and always present: a root `_index` configures the
+ * whole project. Ordering is load-bearing — `FoldersService` walks this list
+ * and lets the last one that defines a field win.
+ */
+export function ancestorFolders(key: string): string[] {
+  const { segments } = parseKey(key)
+  const folders = ['']
+  for (let i = 0; i < segments.length - 1; i++) {
+    folders.push(segments.slice(0, i + 1).join('/') + '/')
+  }
+  return folders
+}

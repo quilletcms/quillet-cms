@@ -1,5 +1,17 @@
 import type { INestApplication } from '@nestjs/common'
+import { getModelToken } from '@nestjs/mongoose'
+import { createHash } from 'node:crypto'
+import { Types, type Model } from 'mongoose'
 import request from 'supertest'
+import { INDEX_SEGMENT } from '../../src/documents/key.util'
+import {
+  DocumentVersion as DocumentVersionSchemaClass,
+  type DocumentVersionDocument,
+} from '../../src/documents/schemas/document-version.schema'
+import {
+  Document as DocumentSchemaClass,
+  type DocumentDocument,
+} from '../../src/documents/schemas/document.schema'
 
 export type TestUser = { id: string; email: string; name: string }
 
@@ -175,4 +187,64 @@ export async function createKey(
 /** The `Authorization` header value a key authenticates with. */
 export function basicAuth(keyId: string, secret: string): string {
   return 'Basic ' + Buffer.from(`${keyId}:${secret}`).toString('base64')
+}
+
+export type SeedIndexOptions = {
+  projectId: string
+  envId: string
+  /** Slash-terminated, or `''` for the project root. */
+  folder: string
+  /**
+   * Whatever the `_index` body should hold — deliberately `unknown` rather than
+   * `FolderSettings`, so a suite can also seed the malformed metadata the
+   * service has to survive.
+   */
+  settings: unknown
+  /** Defaults to `en`, which is what `createProject` gives a project. */
+  locale?: string
+}
+
+/**
+ * Writes a folder's `_index` document and its first version straight through
+ * the models.
+ *
+ * Through the models rather than HTTP because Task 7 has no content endpoints
+ * yet, and because a settings fixture should not depend on the write path it is
+ * a precondition of — a suite proving inheritance would otherwise fail for
+ * reasons that have nothing to do with inheritance.
+ */
+export async function seedIndex(
+  app: INestApplication,
+  { projectId, envId, folder, settings, locale = 'en' }: SeedIndexOptions,
+): Promise<{ documentId: string; versionId: string }> {
+  const documents = app.get<Model<DocumentDocument>>(getModelToken(DocumentSchemaClass.name))
+  const versions = app.get<Model<DocumentVersionDocument>>(
+    getModelToken(DocumentVersionSchemaClass.name),
+  )
+
+  const created = await documents.create({
+    projectId: new Types.ObjectId(projectId),
+    envId: new Types.ObjectId(envId),
+    key: `${folder}${INDEX_SEGMENT}`,
+    locale,
+    type: 'json',
+    createdBy: 'user:000000000000000000000000',
+  })
+
+  const version = await versions.create({
+    documentId: created._id,
+    projectId: created.projectId,
+    envId: created.envId,
+    number: 1,
+    content: settings,
+    contentHash: createHash('sha256')
+      .update(JSON.stringify(settings) ?? 'undefined')
+      .digest('hex'),
+    createdBy: created.createdBy,
+  })
+
+  created.currentVersionId = version._id
+  await created.save()
+
+  return { documentId: created._id.toString(), versionId: version._id.toString() }
 }

@@ -1,0 +1,86 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose'
+import { Types, type HydratedDocument } from 'mongoose'
+
+/**
+ * One translation of one piece of content, in one environment.
+ *
+ * The row holds only the metadata that has to be queryable — the body lives in
+ * `DocumentVersion`, which is append-only. `currentVersionId` is the draft head
+ * and `publishedVersionId` is what delivery serves; keeping them as two
+ * pointers is what lets an editor keep working while the site stays on the last
+ * published copy.
+ */
+@Schema({ collection: 'documents', timestamps: true })
+export class Document {
+  @Prop({ type: Types.ObjectId, required: true })
+  projectId!: Types.ObjectId
+
+  @Prop({ type: Types.ObjectId, required: true })
+  envId!: Types.ObjectId
+
+  /** A path-like key, validated by `parseKey`. Unique per locale and env. */
+  @Prop({ required: true })
+  key!: string
+
+  @Prop({ required: true })
+  locale!: string
+
+  @Prop({ required: true, enum: ['json', 'md', 'text'] })
+  type!: string
+
+  @Prop({ type: String, default: null })
+  title!: string | null
+
+  @Prop({ default: 0 })
+  order!: number
+
+  @Prop({ type: [String], default: [] })
+  tags!: string[]
+
+  /**
+   * `null` means *inherit from the folder*, which is why this is nullable
+   * rather than defaulting to a boolean: an explicit `false` is a decision
+   * about this document, and a folder's `_index` must not be able to override
+   * it. `FoldersService.effectiveSettings` supplies the value when it is null.
+   */
+  @Prop({ type: Boolean, default: null })
+  searchable!: boolean | null
+
+  /** The draft head — the version an editor sees. */
+  @Prop({ type: Types.ObjectId, default: null })
+  currentVersionId!: Types.ObjectId | null
+
+  /** What delivery serves. Lags `currentVersionId` until someone publishes. */
+  @Prop({ type: Types.ObjectId, default: null })
+  publishedVersionId!: Types.ObjectId | null
+
+  /**
+   * Who created it, as `user:<userId>` or `key:<keyId>` — a string rather than
+   * an ObjectId reference because a CLI key writes content and is not a person.
+   * Two collections could be pointed at, so the discriminator travels with the
+   * id instead of being guessed from it.
+   */
+  @Prop({ required: true })
+  createdBy!: string
+
+  /** Set instead of removing the row, so a delete is recoverable. */
+  @Prop({ type: Date, default: null })
+  deletedAt!: Date | null
+
+  /** Added by `timestamps: true`; declared so callers can see they exist. */
+  createdAt!: Date
+  updatedAt!: Date
+}
+
+export type DocumentDocument = HydratedDocument<Document>
+export const DocumentSchema = SchemaFactory.createForClass(Document)
+
+// The identity of a document: one row per key per locale per environment. The
+// same key in `staging` and in `main` are different documents, and so are the
+// `en` and `de` translations of one page.
+DocumentSchema.index({ projectId: 1, envId: 1, key: 1, locale: 1 }, { unique: true })
+// Every locale of a key at once — what a prefix listing and a key lookup that
+// has not picked a translation yet both scan.
+DocumentSchema.index({ projectId: 1, envId: 1, key: 1 })
+// Tag filters in the dashboard and in delivery.
+DocumentSchema.index({ projectId: 1, envId: 1, tags: 1 })

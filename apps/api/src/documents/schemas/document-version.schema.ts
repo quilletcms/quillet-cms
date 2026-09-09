@@ -1,0 +1,62 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose'
+import { SchemaTypes, Types, type HydratedDocument } from 'mongoose'
+
+/**
+ * One immutable snapshot of a document's body.
+ *
+ * Versions are only ever appended: an edit writes a new row and moves the
+ * document's `currentVersionId`, so history is a fact rather than an audit log
+ * that could disagree with the content. `timestamps: false` because `createdAt`
+ * is set once here and `updatedAt` would be a contradiction in terms — nothing
+ * about a version changes after it is written, apart from the publish markers.
+ */
+@Schema({ collection: 'document_versions', timestamps: false })
+export class DocumentVersion {
+  @Prop({ type: Types.ObjectId, required: true, index: true })
+  documentId!: Types.ObjectId
+
+  /** Denormalised from the document so a project-wide sweep needs no join. */
+  @Prop({ type: Types.ObjectId, required: true })
+  projectId!: Types.ObjectId
+
+  @Prop({ type: Types.ObjectId, required: true })
+  envId!: Types.ObjectId
+
+  /** Per document, starting at 1. */
+  @Prop({ required: true })
+  number!: number
+
+  /** The body: an object for `json`, a string for `md` and `text`. */
+  @Prop({ type: SchemaTypes.Mixed, required: true })
+  content!: unknown
+
+  /** Canonical-JSON sha256, so a no-op save does not create a version. */
+  @Prop({ required: true })
+  contentHash!: string
+
+  @Prop({ type: String, default: null })
+  message!: string | null
+
+  /** `user:<userId>` or `key:<keyId>` — see `Document.createdBy`. */
+  @Prop({ required: true })
+  createdBy!: string
+
+  @Prop({ type: Date, default: () => new Date() })
+  createdAt!: Date
+
+  @Prop({ type: Date, default: null })
+  publishedAt!: Date | null
+
+  @Prop({ type: Date, default: null })
+  unpublishedAt!: Date | null
+}
+
+export type DocumentVersionDocument = HydratedDocument<DocumentVersion>
+export const DocumentVersionSchema = SchemaFactory.createForClass(DocumentVersion)
+
+// Unique because two writers must not be able to append the same number: the
+// loser of that race has to retry rather than fork the history. Descending
+// because every read of this index wants the newest version first.
+DocumentVersionSchema.index({ documentId: 1, number: -1 }, { unique: true })
+// The publish timeline of a document — what "what was live on Tuesday" reads.
+DocumentVersionSchema.index({ documentId: 1, publishedAt: -1 })

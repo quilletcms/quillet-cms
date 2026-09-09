@@ -6,12 +6,21 @@ import { RequestIdMiddleware } from './common/logging/request-id.middleware'
 import { ConfigModule } from './config/config.module'
 import { MongoModule } from './db/mongo.module'
 import { RedisModule } from './db/redis.module'
+import { DocumentsModule } from './documents/documents.module'
 import { HealthController } from './health/health.controller'
 import { KeysModule } from './keys/keys.module'
 import { ProjectsModule } from './projects/projects.module'
 
 @Module({
-  imports: [ConfigModule, MongoModule, RedisModule, KeysModule, AuthModule, ProjectsModule],
+  imports: [
+    ConfigModule,
+    MongoModule,
+    RedisModule,
+    KeysModule,
+    AuthModule,
+    ProjectsModule,
+    DocumentsModule,
+  ],
   controllers: [HealthController],
   // Registered here rather than in `main.ts` so the tests get the same error
   // contract the process does, without either copy drifting from the other.
