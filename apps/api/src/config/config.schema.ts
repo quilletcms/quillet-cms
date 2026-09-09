@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { AUTH_RATE_LIMIT_DEFAULT, AUTH_RATE_LIMIT_WINDOW_MS_DEFAULT } from '../auth/rate-limit'
 
 // `z.url()` is the zod 4 spelling of the URL format check. It parses with the
 // WHATWG URL parser, so it accepts any scheme — `mongodb://`, `mongodb+srv://`
@@ -10,6 +11,18 @@ const schema = z.object({
   SESSION_SECRET: z.string().min(32, 'must be at least 32 characters'),
   BASE_URL: z.url(),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+  // How many proxies sit in front of us. Express counts back this many hops
+  // through `X-Forwarded-For` to decide the client address, so per-address
+  // rate limiting is only accurate once this matches the deployment. A hop
+  // count rather than `true`, which would trust the whole header and let any
+  // caller spoof its own address.
+  TRUST_PROXY: z.coerce.number().int().nonnegative().default(0),
+  AUTH_RATE_LIMIT: z.coerce.number().int().positive().default(AUTH_RATE_LIMIT_DEFAULT),
+  AUTH_RATE_LIMIT_WINDOW_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(AUTH_RATE_LIMIT_WINDOW_MS_DEFAULT),
 })
 
 export type AppConfig = {
@@ -19,6 +32,9 @@ export type AppConfig = {
   sessionSecret: string
   baseUrl: string
   logLevel: 'debug' | 'info' | 'warn' | 'error'
+  trustProxy: number
+  authRateLimit: number
+  authRateLimitWindowMs: number
 }
 
 export class ConfigError extends Error {
@@ -50,5 +66,8 @@ export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
     sessionSecret: v.SESSION_SECRET,
     baseUrl: v.BASE_URL,
     logLevel: v.LOG_LEVEL,
+    trustProxy: v.TRUST_PROXY,
+    authRateLimit: v.AUTH_RATE_LIMIT,
+    authRateLimitWindowMs: v.AUTH_RATE_LIMIT_WINDOW_MS,
   }
 }

@@ -24,6 +24,12 @@ export type TestAppOptions = {
    * output. Pass a logger to assert on what the app writes.
    */
   logger?: LoggerService | false
+  /**
+   * Environment variables to boot this app with, overriding the harness's own
+   * defaults. For settings a suite has to exercise as configured — the rate
+   * limit, the proxy hop count — rather than as a test convenience.
+   */
+  env?: Record<string, string>
 }
 
 /**
@@ -39,6 +45,17 @@ export function testRedisUrl(): string {
   return url.toString()
 }
 
+/** Every variable the harness owns, and therefore resets on each boot. */
+const HARNESS_ENV = [
+  'MONGO_URI',
+  'REDIS_URL',
+  'SESSION_SECRET',
+  'BASE_URL',
+  'TRUST_PROXY',
+  'AUTH_RATE_LIMIT',
+  'AUTH_RATE_LIMIT_WINDOW_MS',
+]
+
 /**
  * Boots the whole application against an in-memory Mongo replica set (a replica
  * set rather than a standalone because later tasks need transactions) and a
@@ -49,10 +66,22 @@ export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp
   let app: INestApplication | undefined
 
   try {
-    process.env.MONGO_URI = mongo.getUri('quillet-test')
-    process.env.REDIS_URL = testRedisUrl()
-    process.env.SESSION_SECRET = 'x'.repeat(32)
-    process.env.BASE_URL = 'http://localhost:3000'
+    // Cleared first: jest reuses a worker process across test files, so a
+    // variable one suite overrode would otherwise still be set for the next.
+    for (const key of HARNESS_ENV) delete process.env[key]
+    Object.assign(
+      process.env,
+      {
+        MONGO_URI: mongo.getUri('quillet-test'),
+        REDIS_URL: testRedisUrl(),
+        SESSION_SECRET: 'x'.repeat(32),
+        BASE_URL: 'http://localhost:3000',
+        // Effectively unlimited: a suite creating fixtures must not trip the
+        // auth rate limit. The suite that tests the limit asks for a real one.
+        AUTH_RATE_LIMIT: '1000',
+      },
+      options.env ?? {},
+    )
 
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],

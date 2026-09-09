@@ -3,11 +3,10 @@ import type Redis from 'ioredis'
 import { randomBytes } from 'node:crypto'
 import { REDIS } from '../db/redis.module'
 
-/** The cookie the dashboard's session token travels in. */
-export const SESSION_COOKIE = 'quillet_session'
-
 const ABSOLUTE_TTL_SECONDS = 60 * 60 * 24 * 30
-const IDLE_TTL_SECONDS = 60 * 60 * 24 * 7
+
+/** Exported because the session cookie's own lifetime has to match it. */
+export const SESSION_IDLE_TTL_SECONDS = 60 * 60 * 24 * 7
 
 type SessionRecord = { userId: string; expiresAt: number }
 
@@ -29,7 +28,7 @@ export class SessionStore {
     // 32 bytes from the CSPRNG: not guessable, and base64url is cookie-safe.
     const token = randomBytes(32).toString('base64url')
     const record: SessionRecord = { userId, expiresAt: Date.now() + ABSOLUTE_TTL_SECONDS * 1000 }
-    await this.redis.set(this.key(token), JSON.stringify(record), 'EX', IDLE_TTL_SECONDS)
+    await this.redis.set(this.key(token), JSON.stringify(record), 'EX', SESSION_IDLE_TTL_SECONDS)
     return token
   }
 
@@ -42,7 +41,7 @@ export class SessionStore {
       await this.destroy(token)
       return null
     }
-    await this.redis.expire(this.key(token), IDLE_TTL_SECONDS)
+    await this.redis.expire(this.key(token), SESSION_IDLE_TTL_SECONDS)
     return userId
   }
 

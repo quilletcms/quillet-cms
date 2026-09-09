@@ -4,9 +4,11 @@ import {
   type CanActivate,
   type ExecutionContext,
 } from '@nestjs/common'
-import type { Request } from 'express'
+import type { Request, Response } from 'express'
+import { ConfigService } from '../../config/config.module'
 import type { Actor } from '../actor'
-import { SESSION_COOKIE, SessionStore } from '../session.store'
+import { SESSION_COOKIE, secureFor, sessionCookieOptions } from '../session.cookie'
+import { SessionStore } from '../session.store'
 
 /** One message for every way a request can fail to be signed in. */
 export const NOT_SIGNED_IN = 'Sign in to continue.'
@@ -17,7 +19,10 @@ export const NOT_SIGNED_IN = 'Sign in to continue.'
  */
 @Injectable()
 export class SessionGuard implements CanActivate {
-  constructor(private readonly sessions: SessionStore) {}
+  constructor(
+    private readonly sessions: SessionStore,
+    private readonly config: ConfigService,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<Request>()
@@ -26,6 +31,12 @@ export class SessionGuard implements CanActivate {
 
     const userId = await this.sessions.resolve(token)
     if (!userId) throw new UnauthorizedException(NOT_SIGNED_IN)
+
+    // `resolve` just pushed the store's idle expiry forward; the cookie has to
+    // move with it, or the browser would forget a session Redis still holds.
+    const res = context.switchToHttp().getResponse<Response>()
+    const secure = secureFor(this.config.get().baseUrl)
+    res.cookie(SESSION_COOKIE, token, sessionCookieOptions(secure))
 
     const actor: Actor = { kind: 'user', userId }
     req.actor = actor

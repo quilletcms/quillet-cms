@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto'
 import { FieldValidationException } from '../common/errors/field-error'
 import { ConfigService } from '../config/config.module'
 import { User, type UserDocument } from './schemas/user.schema'
+import { secureFor } from './session.cookie'
 import { SessionStore } from './session.store'
 
 /** Mongo's "a unique index rejected this write" code. */
@@ -36,9 +37,8 @@ export class AuthService {
     private readonly config: ConfigService,
   ) {}
 
-  /** `Secure` would stop the cookie ever reaching a dashboard served over http. */
   get secureCookies(): boolean {
-    return this.config.get().baseUrl.startsWith('https://')
+    return secureFor(this.config.get().baseUrl)
   }
 
   async register(email: string, password: string, name: string): Promise<UserDocument> {

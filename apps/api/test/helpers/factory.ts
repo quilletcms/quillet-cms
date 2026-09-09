@@ -35,9 +35,10 @@ function uniqueEmail(): string {
  * start here, so it goes through the real HTTP endpoints rather than the
  * database: a change that breaks sign-in breaks these suites too, loudly.
  *
- * Registration is rate limited per address (`AUTH_RATE_LIMIT` per minute), so
- * a suite that needs more users than that in one run should delete the
- * `q:ratelimit:*` keys between batches rather than raise the shipped limit.
+ * Registration is rate limited per address, but `withTestApp` boots with
+ * `AUTH_RATE_LIMIT=1000`, so a suite can create all the fixtures it needs.
+ * Only a suite testing the limit itself passes a real one, through
+ * `withTestApp({ env: { AUTH_RATE_LIMIT: '10' } })`.
  */
 export async function registerAndLogin(
   app: INestApplication,

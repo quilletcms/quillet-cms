@@ -1,16 +1,38 @@
 import request from 'supertest'
+import { JsonLogger } from '../src/common/logging/logger'
 import { registerAndLogin } from './helpers/factory'
 import { withTestApp } from './setup'
+
+/** The session cookie's own lifetime: the store's 7-day idle expiry. */
+const IDLE_TTL_SECONDS = 60 * 60 * 24 * 7
 
 describe('auth', () => {
   let ctx: Awaited<ReturnType<typeof withTestApp>>
   const http = () => request(ctx.app.getHttpServer())
+  // Captured rather than printed, so a test can assert on what was *not*
+  // logged: a bad request must never leave an error line behind.
+  let lines: string[] = []
+  const records = () => lines.map((l) => JSON.parse(l) as Record<string, unknown>)
 
   beforeAll(async () => {
-    ctx = await withTestApp()
+    ctx = await withTestApp({
+      logger: new JsonLogger({
+        level: 'debug',
+        stream: {
+          write(chunk: string) {
+            lines.push(chunk)
+            return true
+          },
+        },
+      }),
+    })
   })
   afterAll(async () => {
     await ctx?.close()
+  })
+
+  beforeEach(() => {
+    lines = []
   })
 
   it('registers a user and returns no password material', async () => {
@@ -50,6 +72,33 @@ describe('auth', () => {
     // The harness runs on a plain-http BASE_URL, so `Secure` must be off — with
     // it on, no cookie would ever reach a local dashboard over http.
     expect(cookie).not.toMatch(/Secure/)
+    // Without a Max-Age the browser drops it when the window closes, and the
+    // store's 30-day absolute and 7-day idle expiries are unreachable.
+    expect(cookie).toMatch(new RegExp(`Max-Age=${IDLE_TTL_SECONDS}\\b`))
+  })
+
+  it('rejects a login body of the wrong shape without reaching the database', async () => {
+    // A mongo operator object where a string belongs. Unvalidated it used to
+    // reach `email.trim()` and come back as a 500 with a stack trace in the log.
+    const res = await http()
+      .post('/api/v1/auth/login')
+      .send({ email: { $ne: null }, password: 'x' })
+      .expect(422)
+
+    expect(res.body.error).toBe('validation_failed')
+    expect(res.body.fields.email).toEqual(expect.any(String))
+    expect(records().filter((r) => r.level === 'error')).toEqual([])
+  })
+
+  it('refreshes the cookie on an authenticated request, so it expires with the session', async () => {
+    const { cookie } = await registerAndLogin(ctx.app)
+
+    const res = await http().get('/api/v1/auth/me').set('Cookie', cookie).expect(200)
+    // The guard slides the store's idle expiry forward on every request; the
+    // cookie has to move with it or the browser forgets a live session.
+    const refreshed = (res.headers['set-cookie'] as unknown as string[])[0]
+    expect(refreshed).toMatch(/^quillet_session=/)
+    expect(refreshed).toMatch(new RegExp(`Max-Age=${IDLE_TTL_SECONDS}\\b`))
   })
 
   it('gives the same generic message for a wrong password and an unknown email', async () => {
@@ -82,6 +131,18 @@ describe('auth', () => {
 
     await http().post('/api/v1/auth/logout').set('Cookie', cookie).expect(204)
     await http().get('/api/v1/auth/me').set('Cookie', cookie).expect(401)
+  })
+
+  it('clears the cookie on logout instead of re-issuing it', async () => {
+    const { cookie } = await registerAndLogin(ctx.app)
+
+    const res = await http().post('/api/v1/auth/logout').set('Cookie', cookie).expect(204)
+    // The guard refreshes the cookie on every authenticated request, logout
+    // included, so the response must not leave that refresh standing next to
+    // the instruction to delete it.
+    const set = res.headers['set-cookie'] as unknown as string[]
+    expect(set).toHaveLength(1)
+    expect(set[0]).toMatch(/^quillet_session=;/)
   })
 
   it('rejects a session token that is not in redis', async () => {

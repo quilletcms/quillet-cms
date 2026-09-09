@@ -33,4 +33,30 @@ describe('parseConfig', () => {
   it('rejects a mongo uri that is not a uri at all', () => {
     expect(() => parseConfig({ ...valid, MONGO_URI: 'not a uri' })).toThrow(/MONGO_URI/)
   })
+
+  it('trusts no proxy and ships the default auth rate limit unless told otherwise', () => {
+    const config = parseConfig(valid)
+    expect(config.trustProxy).toBe(0)
+    expect(config.authRateLimit).toBe(10)
+    expect(config.authRateLimitWindowMs).toBe(60_000)
+  })
+
+  it('reads the proxy hop count and the rate limit from the environment', () => {
+    const config = parseConfig({
+      ...valid,
+      TRUST_PROXY: '2',
+      AUTH_RATE_LIMIT: '25',
+      AUTH_RATE_LIMIT_WINDOW_MS: '15000',
+    })
+    expect(config.trustProxy).toBe(2)
+    expect(config.authRateLimit).toBe(25)
+    expect(config.authRateLimitWindowMs).toBe(15_000)
+  })
+
+  it('rejects a proxy hop count that is not a whole number of hops', () => {
+    // `true` is the setting that would trust the whole forwarded chain, and it
+    // must not be reachable by writing it in the environment.
+    expect(() => parseConfig({ ...valid, TRUST_PROXY: 'true' })).toThrow(/TRUST_PROXY/)
+    expect(() => parseConfig({ ...valid, TRUST_PROXY: '-1' })).toThrow(/TRUST_PROXY/)
+  })
 })
