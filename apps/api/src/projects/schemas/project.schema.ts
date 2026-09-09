@@ -32,6 +32,13 @@ export class Project {
 
   /** Added by `timestamps: true`; declared so callers can see it exists. */
   createdAt!: Date
+
+  /**
+   * Also from `timestamps: true`. Declared because `MembershipsService.remove`
+   * writes it deliberately, as the row two concurrent owner removals collide
+   * on — see the comment there.
+   */
+  updatedAt!: Date
 }
 
 export type ProjectDocument = HydratedDocument<Project>

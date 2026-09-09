@@ -285,6 +285,53 @@ describe('project members and roles', () => {
       .expect(404)
   })
 
+  /**
+   * The rule is a read-then-write unless it is serialised: two owners removing
+   * each other at the same moment could both count two owners, both delete, and
+   * leave a project nobody can ever change again. Five fresh projects, because
+   * a race that only sometimes manifests is still a race.
+   */
+  it('keeps an owner when two owners remove each other at the same moment', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const first = await registerAndLogin(ctx.app, { name: 'First Owner' })
+      const second = await registerAndLogin(ctx.app, { name: 'Second Owner' })
+      const witness = await registerAndLogin(ctx.app, { name: 'Witness' })
+      const { slug } = await createProject(ctx.app, first.cookie)
+
+      for (const [who, role] of [
+        [second, 'owner'],
+        [witness, 'editor'],
+      ] as const) {
+        await http()
+          .post(`/api/v1/projects/${slug}/members`)
+          .set('Cookie', first.cookie)
+          .send({ email: who.user.email, role })
+          .expect(201)
+      }
+
+      // Each owner removes the other, at once.
+      const [a, b] = await Promise.all([
+        http()
+          .delete(`/api/v1/projects/${slug}/members/${second.user.id}`)
+          .set('Cookie', first.cookie),
+        http()
+          .delete(`/api/v1/projects/${slug}/members/${first.user.id}`)
+          .set('Cookie', second.cookie),
+      ])
+      expect([a.status, b.status].sort()).toEqual([204, 422])
+
+      // The editor is neither owner, so their view of the project survives
+      // whichever way the race went.
+      const members = await http()
+        .get(`/api/v1/projects/${slug}/members`)
+        .set('Cookie', witness.cookie)
+        .expect(200)
+      const roles = (members.body as { role: string }[]).map((m) => m.role)
+      expect(roles.filter((r) => r === 'owner')).toHaveLength(1)
+      expect(roles).toHaveLength(2)
+    }
+  }, 60_000)
+
   it('refuses to remove the last owner', async () => {
     const res = await http()
       .delete(`/api/v1/projects/acme/members/${owner.user.id}`)

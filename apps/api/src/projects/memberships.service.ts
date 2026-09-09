@@ -1,20 +1,25 @@
 import { Injectable } from '@nestjs/common'
-import { InjectModel } from '@nestjs/mongoose'
-import { Types, type ClientSession, type Model } from 'mongoose'
+import { InjectConnection, InjectModel } from '@nestjs/mongoose'
+import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
 import { User, type UserDocument } from '../auth/schemas/user.schema'
 import { FieldValidationException } from '../common/errors/field-error'
 import { isDuplicateKeyOn } from '../db/duplicate-key'
 import { type Role } from './roles'
 import { Membership, type MembershipDocument } from './schemas/membership.schema'
+import { Project, type ProjectDocument } from './schemas/project.schema'
 import type { MemberView } from './views'
 
 /** Shown whenever a member change is refused, above the per-field messages. */
 const COULD_NOT_CHANGE = 'Could not change the project members.'
 
+const LAST_OWNER = 'A project must keep at least one owner. Add another owner first.'
+
 @Injectable()
 export class MembershipsService {
   constructor(
+    @InjectConnection() private readonly connection: Connection,
     @InjectModel(Membership.name) private readonly memberships: Model<MembershipDocument>,
+    @InjectModel(Project.name) private readonly projects: Model<ProjectDocument>,
     @InjectModel(User.name) private readonly users: Model<UserDocument>,
   ) {}
 
@@ -123,22 +128,65 @@ export class MembershipsService {
    * out of it.
    */
   async remove(projectId: string, userId: string): Promise<boolean> {
-    const membership = await this.find(userId, projectId)
-    if (!membership) return false
+    if (!Types.ObjectId.isValid(userId) || !Types.ObjectId.isValid(projectId)) return false
+    const project = new Types.ObjectId(projectId)
+    const member = new Types.ObjectId(userId)
 
-    if (membership.role === 'owner') {
-      const owners = await this.memberships
-        .countDocuments({ projectId: new Types.ObjectId(projectId), role: 'owner' })
-        .exec()
-      if (owners <= 1) {
-        throw new FieldValidationException(
-          { userId: 'A project must keep at least one owner. Add another owner first.' },
-          COULD_NOT_CHANGE,
-        )
-      }
+    const session = await this.connection.startSession()
+    try {
+      let removed = false
+      await session.withTransaction(async () => {
+        // Reset per attempt: `withTransaction` re-runs this whole callback when
+        // it retries, and a value left over from the aborted attempt would be
+        // reported as the outcome of one that never happened.
+        removed = false
+
+        const membership = await this.memberships
+          .findOne({ userId: member, projectId: project }, null, { session })
+          .exec()
+        if (!membership) return
+
+        if (membership.role === 'owner') {
+          // The serialising write, and the whole reason this is a transaction.
+          //
+          // Counting owners and then deleting one is a read-then-write: two
+          // simultaneous removals both read two owners, both delete, and the
+          // project is left with none — unchangeable by anyone, with no repair
+          // path through the API. A transaction alone does not fix it, because
+          // MongoDB gives snapshot isolation and detects write-write conflicts
+          // only: the two deletes touch different membership rows, so neither
+          // transaction ever sees the other, and re-counting after the delete
+          // would still read the stale snapshot.
+          //
+          // Touching the project row is what makes them collide. Every owner
+          // removal writes this one document, so the second transaction to
+          // reach it gets a `WriteConflict` — labelled transient, so
+          // `withTransaction` retries the callback against a fresh snapshot,
+          // where the first removal has committed and the count is now 1.
+          //
+          // `timestamps: false` because the update sets `updatedAt` itself;
+          // letting Mongoose add its own would be two operators on one path.
+          await this.projects
+            .updateOne(
+              { _id: project },
+              { $currentDate: { updatedAt: true } },
+              { session, timestamps: false },
+            )
+            .exec()
+
+          const owners = await this.memberships
+            .countDocuments({ projectId: project, role: 'owner' }, { session })
+            .exec()
+          if (owners <= 1)
+            throw new FieldValidationException({ userId: LAST_OWNER }, COULD_NOT_CHANGE)
+        }
+
+        await this.memberships.deleteOne({ _id: membership._id }, { session }).exec()
+        removed = true
+      })
+      return removed
+    } finally {
+      await session.endSession()
     }
-
-    await this.memberships.deleteOne({ _id: membership._id }).exec()
-    return true
   }
 }
