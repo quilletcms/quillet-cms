@@ -1,0 +1,601 @@
+# Quillet — Content Core & Delivery (v1) — Design
+
+**Date:** 2026-09-09
+**Status:** Approved for planning
+**Source ticket:** [Build a content management (storage) system.](https://app.notion.com/p/3d3c86c9f7f18001b367cfe76e8df874)
+
+---
+
+## 1. Product
+
+Quillet is a JSON-first, developer-first content management system — a Contentful
+replacement. Content is authored in a dashboard or pushed from a repository with a CLI,
+stored per project, per environment, per locale, and read through a cached delivery API
+by consuming applications.
+
+It is intended to hold several kinds of content at once: UI translations, marketing
+landing pages, blog articles, documentation, and reusable components.
+
+**Dogfooding constraint.** Quillet's own documentation and landing website will be built
+on Quillet. It is a separate Next.js repository with no login, consuming content through
+the delivery API and the SDK. This is the acceptance test for the read path: if the docs
+site cannot be built on Quillet, the delivery API is wrong.
+
+## 2. Scope of this design
+
+The source ticket describes roughly eleven subsystems. This document specifies only the
+first slice — the walking skeleton — and sequences the rest as follow-up work.
+
+**In scope (v1):**
+
+- Accounts, projects, environments, project members
+- Documents in folders, three document types (JSON, Markdown, plain text)
+- Locales with default-locale fallback
+- Immutable version history, publish/unpublish, and time-travel reads
+- Management API and a separate cached Delivery API
+- Redis caching with publish-driven invalidation
+- Scoped API keys for CLI and delivery
+- `@quillet/cli` — init, login, pull, push, diff, publish
+- Selective folder sync: repository-managed folders alongside dashboard-only folders
+- `@quillet/sdk` — isomorphic delivery client
+- A minimal dashboard: browse, edit, switch locale, publish
+
+**Out of scope (v1), sequenced in §12:**
+
+Components and schemas · file storage · image processing · internal and external search ·
+MCP server · outbound webhooks · GitHub OAuth · registration toggle · environment
+promotion · Python library · content interpolation toolkit · marketing/docs website.
+
+The data model below must accommodate these without migration; that is a design
+constraint, not a promise to build them now.
+
+## 3. Repositories
+
+Three repositories, each independently versioned and released. A fourth follows later.
+
+```
+~/projects/Quillet/
+  quillet-cms/          Turborepo, npm workspaces, Node >= 22.12
+    apps/api            NestJS + Mongoose + Redis
+    apps/dashboard      Vite + React + TanStack Router
+    packages/eslint-config
+    packages/typescript-config
+    docs/superpowers/specs/
+    openapi.json        generated from apps/api, committed
+  quillet-sdk/          npm @quillet/sdk — isomorphic delivery client
+  quillet-cli/          npm @quillet/cli — push / pull / diff / publish
+  (later) quillet-www/  Next.js landing + documentation, consumes Quillet
+```
+
+`quillet-cms` holds **only** the API and the dashboard. The website is not part of it.
+
+### 3.1 Stack decisions and rationale
+
+| Decision | Choice | Why |
+|---|---|---|
+| Backend | NestJS + Mongoose | MongoDB-native; TypeScript across the whole developer surface (SDK, CLI, dashboard); module structure suits a multi-tenant API |
+| Cache | Redis | Resolved-response cache with explicit invalidation on publish |
+| Dashboard | Vite + React + TanStack Router | Login-gated, no SSR need; editors are client-only; static build served by the API container — one runtime, one Helm chart; typed search params for `?env=`, `?locale=`, `?at=` |
+| Website | Separate Next.js repo | Public and SEO-sensitive; unrelated deployment lifecycle |
+| Shared types | OpenAPI codegen | `apps/api` emits `openapi.json` via `@nestjs/swagger`; SDK and CLI regenerate wire types from it. Avoids publishing a types package on day one and avoids hand-written drift across three repos |
+
+## 4. Domain model
+
+MongoDB collections. All content is scoped to a project and an environment.
+
+### 4.0 Source of truth
+
+**MongoDB is the single source of truth for all content.** Every document lives in the
+database, whatever channel created it.
+
+Local files are one *authoring and transport channel* among several — they are not a
+mirror of the database and the system never depends on them. Specifically:
+
+- The delivery API and the dashboard read only from MongoDB. Neither reads from a
+  filesystem, and no deployment requires a content repository to be present.
+- A document created in the dashboard is a first-class document. It is not second-class
+  for having no file on disk, and it is not at risk of being removed because some
+  repository does not contain it.
+- The CLI's `content/` tree is a working copy of the subset of content a given repository
+  chooses to manage (§7.1). Content outside that subset is invisible to the CLI.
+
+This matters because Quillet holds several kinds of content with different workflows at
+once: `translations/` and `landing/` are naturally repository-managed and move with a
+deployment, while `blog/` is written in the dashboard by people who never clone anything.
+Both live in the same project, the same environment, and the same collection.
+
+### 4.1 `users`
+
+```
+_id, email (unique), passwordHash, name, createdAt, updatedAt
+```
+
+Email and password only in v1. GitHub OAuth is a later slice and adds `identities[]`.
+
+### 4.2 `projects`
+
+```
+_id, slug (unique), name, defaultLocale, locales[], settings{}, createdAt, updatedAt
+```
+
+`defaultLocale` is the fallback source for every read. `locales[]` is the set of locales
+content may be authored in.
+
+### 4.3 `memberships`
+
+```
+_id, userId, projectId, role: owner | editor | viewer, createdAt
+```
+
+`owner` manages members, keys, and settings. `editor` reads and writes content and
+publishes. `viewer` reads only.
+
+### 4.4 `environments`
+
+```
+_id, projectId, key ("main", "staging"), name, isDefault, createdAt
+```
+
+Every project is created with a default `main` environment. Content in one environment is
+fully isolated from another. Copying content between environments is a later slice; the
+model already supports it because environment is a first-class axis on every document.
+
+### 4.5 `documents`
+
+```
+_id, projectId, envId, key, locale, type: json | md | text,
+title, order, tags[], searchable,
+currentVersionId, publishedVersionId,
+createdBy, createdAt, updatedAt, deletedAt
+```
+
+**Identity is the tuple `(projectId, envId, key, locale)`** — unique index. A document is
+one locale of one content item in one environment.
+
+`key` is a slash-separated path, arbitrary depth, no leading slash:
+
+```
+translations/common
+translations/checkout
+landing/hero
+landing/pricing/faq
+blog/2026-09-hello-quillet
+docs/guides/getting-started
+```
+
+Indexes:
+
+- `(projectId, envId, key, locale)` unique
+- `(projectId, envId, key)` — locale set lookup for fallback resolution
+- `(projectId, envId, key)` prefix scans serve `list` queries
+- `(projectId, envId, tags)` — tag queries (used later for blog-style listing)
+
+### 4.6 `document_versions`
+
+```
+_id, documentId, projectId, envId, number,
+content, contentHash, message,
+createdBy, createdAt,
+publishedAt, unpublishedAt
+```
+
+Versions are immutable and append-only. `content` is an object for `json` documents and a
+string for `md` and `text`. `contentHash` is a stable hash used by the CLI's three-way
+diff and by ETag generation.
+
+**Publishing** sets `publishedAt` on the new version, sets `unpublishedAt` on the
+previously published version to the same timestamp, and points the document's
+`publishedVersionId` at the new one. Unpublishing sets `unpublishedAt` and clears
+`publishedVersionId`.
+
+**Time travel** is a direct consequence: the version live at time `T` is the one where
+`publishedAt <= T` and (`unpublishedAt` is null or `unpublishedAt > T`). Index
+`(documentId, publishedAt)`.
+
+```
+doc: landing/hero (en)
+  v1  published 2026-01-02 → unpublished 2026-03-01
+  v2  published 2026-03-01 → unpublished 2026-04-01   (promotion)
+  v3  published 2026-04-01 → live
+
+GET .../landing/hero?locale=en                   → v3
+GET .../landing/hero?locale=en&at=2026-03-15     → v2
+```
+
+### 4.7 `api_keys`
+
+```
+_id, projectId, envId (null = all environments),
+name, keyId (public app_id), secretHash,
+kind: cli | delivery, scopes[],
+expiresAt, lastUsedAt, revokedAt, createdBy, createdAt
+```
+
+Secrets are shown once at creation and stored only as a hash. `kind: delivery` keys are
+read-only and environment-scoped. `kind: cli` keys carry explicit scopes
+(`content:read`, `content:write`, `content:publish`). The MCP slice reuses this collection
+with `kind: mcp`.
+
+### 4.8 Folders
+
+Folders are **derived from document keys**, not stored as entities. `docs/guides/intro`
+implies `docs/` and `docs/guides/`.
+
+Folder metadata and settings live in a reserved `_index` document within the folder, which
+means folders are synced, versioned, and diffed by exactly the same machinery as
+everything else, with no second entity type for the CLI to reconcile.
+
+```
+translations/_index    { title: "Translations", searchable: false, defaultType: "json" }
+blog/_index            { title: "Blog", searchable: true, defaultType: "md", order: 2 }
+docs/_index            { title: "Documentation", searchable: true, defaultType: "md", order: 1 }
+```
+
+Recognised `_index` settings, all optional:
+
+| Field | Effect |
+|---|---|
+| `title` | Display name in the dashboard tree and in `list` responses |
+| `order` | Sort position among siblings |
+| `description` | Shown in the dashboard; available to consumers via `list` |
+| `defaultType` | Document type pre-selected when creating a document here |
+| `searchable` | Whether descendants are indexed for external search (consumed by the search slice) |
+| `syncSource` | `cli`, `dashboard`, or `any` (default). Server-side guard on which channel may write here — see §7.1 |
+
+Settings **inherit down the tree**: the effective value for a document is the nearest
+ancestor `_index` that defines the field, with a per-document override winning over all of
+them. An empty folder is a folder containing only an `_index`.
+
+`_index` is reserved: a user-created document may not use that key segment.
+
+### 4.9 Locale fallback resolution
+
+A read for `(key, locale)` resolves as follows:
+
+1. Load the published version of `(key, locale)`.
+2. Load the published version of `(key, project.defaultLocale)`.
+3. For `type: json` — deep-merge: the requested locale wins field by field; fields absent
+   from it fall back to the default locale. Arrays are replaced wholesale, not merged.
+4. For `type: md` and `type: text` — whole-document fallback: use the requested locale if
+   it exists, otherwise the default locale.
+5. If neither exists, 404.
+
+The response carries the resolution outcome:
+
+```json
+{
+  "key": "landing/hero",
+  "locale": "de",
+  "type": "json",
+  "content": { "title": "...", "body": "...", "cta": "Get started" },
+  "_meta": {
+    "resolvedLocale": "de",
+    "fallbackLocale": "en",
+    "fallbacks": ["cta"],
+    "version": 7,
+    "publishedAt": "2026-04-01T10:00:00Z"
+  }
+}
+```
+
+`_meta.fallbacks` is what the dashboard's "differences against the default locale" view
+renders, and what `quillet diff` reports for untranslated fields. It is the same
+information serving three features, computed in one place.
+
+## 5. API surface
+
+Two APIs with different auth, different caching, and different data visibility. They are
+separate NestJS modules mounted on separate path prefixes.
+
+### 5.1 Management API — `/api/v1`
+
+Auth: dashboard session cookie (httpOnly, Redis-backed) **or** a CLI key exchanged for a
+short-lived bearer token. Reads drafts and published content. Never cached.
+
+```
+POST   /auth/register                       (subject to the registration toggle, later slice)
+POST   /auth/login
+POST   /auth/logout
+GET    /auth/me
+
+GET    /projects
+POST   /projects
+GET    /projects/:project
+PATCH  /projects/:project
+GET    /projects/:project/members
+POST   /projects/:project/members
+DELETE /projects/:project/members/:userId
+
+GET    /projects/:project/environments
+POST   /projects/:project/environments
+
+GET    /projects/:project/keys
+POST   /projects/:project/keys              → returns the secret once
+DELETE /projects/:project/keys/:keyId       → revoke
+
+GET    /projects/:project/envs/:env/documents?prefix=&locale=&type=&limit=&cursor=
+GET    /projects/:project/envs/:env/documents/*key?locale=
+PUT    /projects/:project/envs/:env/documents/*key?locale=   → creates a new version
+DELETE /projects/:project/envs/:env/documents/*key?locale=
+GET    /projects/:project/envs/:env/documents/*key/versions?locale=
+
+POST   /projects/:project/envs/:env/documents:diff     → CLI three-way diff
+POST   /projects/:project/envs/:env/documents:bulk     → CLI batched push
+POST   /projects/:project/envs/:env/documents:publish  → publish or unpublish a set
+```
+
+`:diff` receives `[{ key, locale, hash }]` and returns a per-document status computed
+against current server state, restricted to the keys sent — it never reports on content
+the caller did not ask about. `:bulk` receives a batch of upserts and applies them in one
+transaction, returning per-document results. Both exist so the CLI makes a bounded number
+of requests regardless of content size.
+
+Every write endpoint enforces the folder's inherited `syncSource` (§4.8): a CLI key is
+rejected on a folder marked `dashboard`, and a dashboard session is rejected on a folder
+marked `cli`. Rejections are per document and reported individually, so a partially
+disallowed batch fails as a whole with a clear list rather than applying some of it.
+
+### 5.2 Delivery API — `/d/v1/:project/:env`
+
+Auth: a read-only delivery key, environment-scoped. **Published content only.** Cached.
+
+```
+GET /content/*key?locale=&at=
+GET /list?prefix=&locale=&depth=&at=&tags=
+```
+
+`list` returns the folder tree with document metadata (key, type, title, order, tags,
+publishedAt) and folder metadata resolved from `_index` documents, sorted by `order` then
+`key`. It does not return document bodies. This is what the documentation site's
+navigation and the blog's index are built from.
+
+**Why the split.** The delivery path has no route that can reach an unpublished version, a
+draft, another environment, or a write operation — not by policy but by construction. This
+is the answer to the ticket's `DISCOVERY: data leaks` item. It also means the entire
+delivery surface can be cached and CDN-fronted without reasoning about auth variance.
+
+## 6. Caching
+
+Redis, on the delivery path only.
+
+**Keys**
+
+```
+q:c:{projectId}:{envId}:{key}:{locale}                    resolved content response
+q:l:{projectId}:{envId}:{gen}:{prefix}:{depth}:{locale}   list response
+q:gen:{envId}                                             integer generation counter
+```
+
+**Invalidation**
+
+- Publishing or unpublishing `(key, locale)` deletes `q:c:{proj}:{env}:{key}:*` — **all**
+  locales of that key, because every other locale may fall back to it. Deleting the whole
+  key's locale set is cheaper than working out which locales actually inherited a field,
+  and is always correct.
+- Any publish, unpublish, or delete `INCR`s `q:gen:{envId}`, which orphans every cached
+  list for that environment in one operation instead of a `SCAN`. Orphans expire by TTL.
+- All cache entries carry a TTL as a backstop against missed invalidation.
+
+**Time-travel reads (`?at=`) bypass the cache entirely.** They are rare, they are
+unbounded in key space, and caching them would multiply the invalidation surface by every
+timestamp ever requested.
+
+**HTTP caching.** Every delivery response carries an `ETag` — a hash of the resolved
+payload, so it is stable across cache misses — and a `Cache-Control` header, letting a CDN
+sit in front. `If-None-Match` returns 304 without touching Mongo.
+
+Outbound webhooks so external consumers can purge their own caches are a later slice; the
+invalidation hook they attach to is defined here.
+
+## 7. CLI — `@quillet/cli`
+
+```
+quillet login                     store credentials in ~/.quillet/credentials
+quillet init                      write quillet.config.ts, create content/
+quillet pull   [--env] [--locale] [--force]
+quillet push   [--env] [--dry-run]
+quillet diff   [--env]
+quillet publish [paths...] [--env]
+```
+
+### 7.1 Sync scope
+
+A repository declares **which folders it manages**. Everything else in the project is
+outside the CLI's view entirely — not pulled, not pushed, not diffed, and never reported
+as a deletion.
+
+```ts
+// quillet.config.ts
+export default defineConfig({
+  project: 'quillet',
+  env: 'main',
+  contentDir: 'content',
+  defaultLocale: 'en',
+  sync: [
+    { prefix: 'translations/' },
+    { prefix: 'landing/', locales: ['en', 'de'] },
+  ],
+})
+```
+
+Here `translations/` and `landing/` move with the repository and the deployment, while
+`blog/` and everything else is authored in the dashboard. Running `quillet push` in this
+repository can never create, modify, or delete a `blog/` document, because the CLI does not
+know they exist.
+
+Rules:
+
+- Every CLI command operates strictly within the declared prefixes.
+- A document present on the server but absent locally is a **deletion only if its key
+  falls inside a synced prefix**. Outside, it is simply not this repository's concern.
+- An optional `locales` narrows a prefix further, so a repository can manage only the
+  locales it is responsible for.
+- Files found under `contentDir` outside every declared prefix are ignored, with a warning
+  on `push`, so a stray file is never silently uploaded.
+
+**Server-side guard.** Config alone is client-side and one bad checkout could still do
+damage, so a folder may additionally declare `syncSource` in its `_index` (§4.8). A folder
+marked `syncSource: "dashboard"` rejects writes from a CLI key at the API, and one marked
+`"cli"` rejects writes from a dashboard session. This is defence in depth: the config
+decides what a given repository *manages*, the server decides what a channel is *allowed*
+to write.
+
+### 7.2 On-disk layout
+
+Within the synced prefixes, `content/` mirrors the key tree. One file per document per
+locale; the extension follows the document type.
+
+```
+quillet.config.ts
+quillet.lock                       committed: key+locale → version & hash last synced
+content/
+  translations/_index.en.json
+  translations/common.en.json      common.de.json      common.uk.json
+  landing/_index.en.json
+  landing/hero.en.json             hero.de.json
+  landing/pricing/faq.en.json
+```
+
+`blog/` and `docs/` are absent from this tree by design — they exist in the database and
+are edited in the dashboard.
+
+Credentials never live in the config: they come from `QUILLET_APP_ID` /
+`QUILLET_APP_SECRET` or `~/.quillet/credentials`.
+
+### 7.3 Three-way diff
+
+Scoped to the synced prefixes. `quillet.lock` records, for every document it manages, the
+version number and content hash at the last successful sync. That third point of reference
+is what distinguishes a local edit from a remote edit.
+
+| local vs lock | remote vs lock | Result |
+|---|---|---|
+| same | same | unchanged |
+| changed | same | local change → `push` |
+| same | changed | remote change → `pull` |
+| changed | changed | **conflict** — reported per document, requires `--force` to resolve in a chosen direction |
+| missing locally | present | deleted locally → `push --allow-delete`, or `pull` restores — **only inside a synced prefix** |
+| present | missing remotely | new locally → `push` creates |
+
+`push` and `pull` both refuse to run with unresolved conflicts unless forced. `--dry-run`
+prints the plan and exits.
+
+## 8. SDK — `@quillet/sdk`
+
+An isomorphic read client. `fetch`-based, no Node-only dependencies, so it runs in Node,
+in browsers, in Next.js server components, and at build time for static generation — the
+documentation site is its first consumer.
+
+```ts
+import { quillet } from '@quillet/sdk'
+
+const q = quillet({
+  baseUrl: 'https://cms.quillet.dev',
+  project: 'quillet',
+  env: 'main',
+  token: process.env.QUILLET_DELIVERY_TOKEN,
+  defaultLocale: 'en',
+})
+
+await q.get('docs/guides/getting-started', { locale: 'de' })
+await q.list('docs/', { depth: 2 })
+await q.get('landing/hero', { at: '2026-03-15' })
+```
+
+- Typed responses; `q.get<HeroContent>('landing/hero')` for content shapes the caller
+  knows. Generated types from component schemas are a later slice.
+- ETag-aware in-memory cache with a configurable TTL, and a `revalidate` option so
+  framework caches can drive it.
+- Errors are typed: `QuilletNotFound`, `QuilletUnauthorized`, `QuilletNetworkError`.
+- Wire types are generated from the committed `openapi.json`.
+
+## 9. Dashboard
+
+Minimal but complete for the content loop.
+
+- **Login** — email and password.
+- **Projects** — list, create, settings (name, locales, default locale).
+- **Environment switcher** — persisted in the URL (`?env=`).
+- **Document tree** — folder tree derived from keys, ordered by `_index`, with create,
+  rename (key change), and delete.
+- **Editor** — CodeMirror. JSON with schema-free validation, pretty-print, and error
+  markers; Markdown with live preview; plain text unvalidated.
+- **Locale switcher** — switches the edited locale; fields inherited from the default
+  locale are visually marked using `_meta.fallbacks`, which is the "differences against the
+  default document" feature from the ticket.
+- **Versions** — history list, view any version, publish, unpublish.
+- **Keys** — create and revoke CLI and delivery keys; secret shown once.
+
+## 10. Security
+
+- Passwords hashed with argon2id. Sessions are opaque tokens in httpOnly, SameSite=Lax
+  cookies, stored in Redis with absolute and idle expiry.
+- API key secrets stored as hashes only, never retrievable after creation.
+- Every management request authorises on `(user or key) → project → role or scopes`.
+  Environment-scoped keys additionally check the environment.
+- The delivery API cannot express a write, a draft read, or a cross-environment read.
+- Rate limiting on auth endpoints and on the delivery API per key.
+- No content is public by default; a delivery key is always required.
+
+## 11. Testing and local development
+
+Test-driven throughout — a failing test precedes each behaviour.
+
+| Layer | Approach |
+|---|---|
+| API unit | Jest, isolated services |
+| API integration | Jest + supertest against `mongodb-memory-server` and a real Redis from `docker-compose` |
+| Delivery contract | The published `openapi.json` is asserted against real responses, so SDK and CLI codegen cannot silently drift |
+| SDK | Vitest with a mocked transport, plus a smoke test against a running API |
+| CLI | Vitest for diff logic on a temporary filesystem, plus integration tests that push and pull against a running API |
+| Dashboard | Vitest + Testing Library on editor and fallback-highlighting logic |
+
+`docker-compose.yml` in `quillet-cms` provides Mongo and Redis. `turbo dev` runs the API
+and dashboard together.
+
+## 12. Follow-up slices
+
+Each becomes its own ticket with its own spec and plan. Ordered by dependency.
+
+| # | Slice | Depends on | Notes |
+|---|---|---|---|
+| 2 | Components & schemas | v1 | Schema definitions, JSON validation against them, page↔component linking, CLI type generation, `quillet types` |
+| 3 | File storage | v1 | Disk and S3 (DigitalOcean Spaces) backends, image scale and optimisation, references from documents |
+| 4 | Search | v1, 2 | Internal (dashboard document search) then external (public content search); honours the inherited `searchable` setting; per-project toggle |
+| 5 | Webhooks | v1 | Outbound on publish, signed, with retries; consumer-side cache invalidation |
+| 6 | Environment promotion | v1 | Copy and promote between environments, document cloning, diff, dry-run, subset selection; the deploy-time sync story |
+| 7 | GitHub OAuth & registration toggle | v1 | Developer signup path; disable registration from settings |
+| 8 | MCP server | v1, 2 | Scoped MCP keys created in the dashboard; content read and write tools; explicit scope model |
+| 9 | Interpolation toolkit | v1 | Variable rendering in content text; requires a templating syntax design pass of its own; ships in `@quillet/sdk` |
+| 10 | Python library | 9 | Read client plus interpolation, parity with the Node SDK |
+| 11 | `quillet-www` | v1, 2, 4 | Next.js landing and documentation site, built on Quillet |
+| 12 | Deployment | v1 | Dockerfiles, Helm charts, Woodpecker CI, DOKS |
+
+Deferred items needing their own design conversation before they can be planned: the
+templating syntax for slice 9, the MCP scope model for slice 8, and the conflict semantics
+for slice 6.
+
+Also open, and deliberately not decided here: the SVG logo and visual identity.
+
+## 13. Success criteria for v1
+
+1. A user registers, creates a project with locales, and creates an environment.
+2. `quillet init` and `quillet push` upload a `content/` tree containing JSON, Markdown,
+   and text documents across several folders and locales.
+3. `quillet diff` correctly classifies local changes, remote changes, and conflicts.
+4. A project holds both repository-managed folders (`translations/`, `landing/`) and
+   dashboard-only folders (`blog/`) at once. `quillet push` from a repository that syncs
+   only the former never modifies or deletes the latter, and a folder marked
+   `syncSource: "dashboard"` rejects a CLI write at the API.
+5. Content created in the dashboard behaves identically to content pushed by the CLI —
+   same collection, same versioning, same delivery path — and no part of the system reads
+   from a filesystem at runtime.
+6. Publishing a document makes it readable through the delivery API, and the cached
+   response is invalidated on the next publish.
+7. Reading a partially translated document returns the requested locale with default-locale
+   fallback applied, and reports which fields fell back.
+8. `?at=` returns the version that was live at that timestamp.
+9. An external Next.js application reads content and builds a navigation tree using
+   `@quillet/sdk`, at build time and at request time.
+10. The dashboard can browse the folder tree, edit all three document types, switch locale
+    with fallback fields marked, and publish.
