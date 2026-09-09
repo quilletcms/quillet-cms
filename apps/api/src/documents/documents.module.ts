@@ -11,6 +11,7 @@ import { EnvironmentParamGuard } from './environment-param'
 import { FoldersService } from './folders.service'
 import { PublishingController } from './publishing.controller'
 import { PublishingService } from './publishing.service'
+import { ResolverService } from './resolver.service'
 import {
   DocumentVersion,
   DocumentVersionSchema,
@@ -46,6 +47,7 @@ import { Document, DocumentSchema, type DocumentDocument } from './schemas/docum
     DocumentsService,
     DocumentsQueryService,
     PublishingService,
+    ResolverService,
     EnvironmentParamGuard,
   ],
   exports: [
@@ -53,6 +55,7 @@ import { Document, DocumentSchema, type DocumentDocument } from './schemas/docum
     DocumentsService,
     DocumentsQueryService,
     PublishingService,
+    ResolverService,
     MongooseModule,
   ],
 })

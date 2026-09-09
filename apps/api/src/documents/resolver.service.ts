@@ -1,0 +1,235 @@
+import { Injectable, Logger } from '@nestjs/common'
+import { InjectModel } from '@nestjs/mongoose'
+import type { Model } from 'mongoose'
+import { contentHash } from './content-hash'
+import type { IdLike } from './folders.service'
+import { deepMergeWithFallbacks } from './merge'
+import { PublishingService } from './publishing.service'
+import type { ResolvedDocument } from './resolved'
+import type { DocumentVersionDocument } from './schemas/document-version.schema'
+import { Document, type DocumentDocument } from './schemas/document.schema'
+
+/**
+ * The project and environment a resolution happens in, and the locale that
+ * backs every other one.
+ *
+ * A plain object rather than `ContentContext` because delivery has no
+ * membership and no role by the time it gets here — a public request carries a
+ * key, a locale and nothing else — and because this is also all a background
+ * cache warm has: three values it can hold without a request behind it.
+ */
+export type ResolveContext = {
+  projectId: IdLike
+  envId: IdLike
+  defaultLocale: string
+}
+
+/** Whole-document fallback: every field came from the other locale. */
+const WHOLE_DOCUMENT = '*'
+
+/** The one type whose locales are merged field by field rather than whole. */
+const MERGEABLE_TYPE = 'json'
+
+/** One locale's published body, with the type the row it came from declares. */
+type Candidate = {
+  version: DocumentVersionDocument
+  type: string
+  content: unknown
+}
+
+/** What resolution decided, before it is dressed as a `ResolvedDocument`. */
+type Resolution = {
+  /** Whichever locale actually supplied the body. */
+  source: Candidate
+  resolvedLocale: string
+  content: unknown
+  fallbacks: string[]
+}
+
+/**
+ * One document, in one locale, as a reader should see it.
+ *
+ * Locale fallback is the reason delivery is not just a database read: a page
+ * asked for in `de` is the German translation where there is one and the
+ * default locale behind it where there is not, and neither document on its own
+ * is the answer. Everything here is derived from *published* versions — an
+ * unpublished German draft does not hide the English page a reader can
+ * actually have.
+ *
+ * Both locales are resolved at the same instant, which is why `at` is threaded
+ * through rather than the fallback being read at "now": a historical read that
+ * mixed last year's translation with this morning's English would describe a
+ * page that never existed.
+ */
+@Injectable()
+export class ResolverService {
+  private readonly logger = new Logger(ResolverService.name)
+
+  constructor(
+    @InjectModel(Document.name) private readonly documents: Model<DocumentDocument>,
+    private readonly publishing: PublishingService,
+  ) {}
+
+  /**
+   * The document at `key` in `locale`, or `null` when neither that locale nor
+   * the project's default has anything published for it.
+   *
+   * `at` is `null` for what is live now and a `Date` for what was live then.
+   */
+  async resolve(
+    ctx: ResolveContext,
+    key: string,
+    locale: string,
+    at: Date | null,
+  ): Promise<ResolvedDocument | null> {
+    // Skipped entirely when the request is already for the default locale:
+    // there is nothing behind it to fall back to, and the lookup would be the
+    // same one twice.
+    const wantsDefault = locale === ctx.defaultLocale
+    const [requestedVersion, fallbackVersion] = await Promise.all([
+      this.publishing.versionAtByKey(ctx.projectId, ctx.envId, key, locale, at),
+      wantsDefault
+        ? null
+        : this.publishing.versionAtByKey(ctx.projectId, ctx.envId, key, ctx.defaultLocale, at),
+    ])
+    if (!requestedVersion && !fallbackVersion) return null
+
+    const typeOf = await this.typesOf([requestedVersion, fallbackVersion])
+    const resolution = this.decide(
+      ctx,
+      key,
+      locale,
+      candidateOf(requestedVersion, typeOf),
+      candidateOf(fallbackVersion, typeOf),
+    )
+    if (!resolution) return null
+
+    const payload = {
+      key,
+      locale,
+      type: resolution.source.type,
+      content: resolution.content,
+    }
+    return {
+      ...payload,
+      _meta: {
+        resolvedLocale: resolution.resolvedLocale,
+        // Derived rather than decided per branch: the only locale anything ever
+        // falls back to is the default, and naming it is meaningful exactly
+        // when something did.
+        fallbackLocale: resolution.fallbacks.length > 0 ? ctx.defaultLocale : null,
+        fallbacks: resolution.fallbacks,
+        // The version that supplied the body, not the one that was asked for:
+        // these are what a client revalidates against, and reporting the German
+        // version of a page being served in English would make a change to the
+        // content actually on screen invisible.
+        version: resolution.source.version.number,
+        // `versionAtByKey` only ever answers with a published version, so the
+        // right-hand side is unreachable; it is here so the type is honest
+        // without an assertion that would outlive the reason for it.
+        publishedAt: (
+          resolution.source.version.publishedAt ?? resolution.source.version.createdAt
+        ).toISOString(),
+        // The hash of the *resolved* payload, which is a third thing neither
+        // locale stores: an ETag taken from the requested locale's version
+        // would not move when the fallback content showing through it did.
+        contentHash: contentHash(payload),
+      },
+    }
+  }
+
+  /**
+   * Which locale supplies the body, and what of the default shows through it.
+   *
+   * `md` and `text` fall back all or nothing. A paragraph of German prose and a
+   * paragraph of English prose have no fields to line up, and every rule for
+   * combining them produces a page in two languages at once — so a translation
+   * that exists is served exactly as written, and one that does not is replaced
+   * outright.
+   */
+  private decide(
+    ctx: ResolveContext,
+    key: string,
+    locale: string,
+    requested: Candidate | null,
+    fallback: Candidate | null,
+  ): Resolution | null {
+    if (!requested) {
+      if (!fallback) return null
+      // Nothing published in the locale asked for, so the default *is* the
+      // document. `*` says every field fell back once, rather than enumerating
+      // a body the caller already has in front of it.
+      return {
+        source: fallback,
+        resolvedLocale: ctx.defaultLocale,
+        content: fallback.content,
+        fallbacks: [WHOLE_DOCUMENT],
+      }
+    }
+
+    const alone: Resolution = {
+      source: requested,
+      resolvedLocale: locale,
+      content: requested.content,
+      fallbacks: [],
+    }
+    if (!fallback) return alone
+
+    // The type lives on the `(key, locale)` row, so two locales of one key can
+    // genuinely disagree — nothing stops an editor creating the German page as
+    // markdown where the English one is json. The requested locale is
+    // authoritative and the mismatched default is treated as absent: merging a
+    // string into an object would corrupt the shape a client is coded against,
+    // and serving the other type instead would be worse. It is a mistake
+    // somebody has to fix, so it is said out loud.
+    if (requested.type !== fallback.type) {
+      this.logger.warn(
+        `Locale ${locale} of ${key} is ${requested.type} where ${ctx.defaultLocale} is ` +
+          `${fallback.type}; serving ${locale} with no fallback.`,
+      )
+      return alone
+    }
+    if (requested.type !== MERGEABLE_TYPE) return alone
+
+    const { merged, fallbacks } = deepMergeWithFallbacks(fallback.content, requested.content)
+    return { source: requested, resolvedLocale: locale, content: merged, fallbacks }
+  }
+
+  /**
+   * The type of each version's document, by document id.
+   *
+   * A version holds a body and its history; what the body *is* belongs to the
+   * row, so the type takes a lookup of its own. Both locales are fetched in one
+   * query rather than one each, and only the locales that turned out to have
+   * something published are asked about.
+   */
+  private async typesOf(
+    versions: (DocumentVersionDocument | null)[],
+  ): Promise<Map<string, string>> {
+    const ids = versions.filter((version) => version !== null).map((version) => version.documentId)
+    if (ids.length === 0) return new Map()
+
+    const rows = await this.documents
+      .find({ _id: { $in: ids } })
+      .select({ type: 1 })
+      .exec()
+    return new Map(rows.map((row) => [String(row._id), row.type]))
+  }
+}
+
+/**
+ * One version as a candidate, or `null` when there is nothing to serve.
+ *
+ * A version whose type is missing is unreachable — it was found through the
+ * very row `typesOf` just loaded — and `null` rather than a throw because the
+ * honest answer to "a version whose document has vanished" is that this locale
+ * has nothing, which is a case the caller already handles.
+ */
+function candidateOf(
+  version: DocumentVersionDocument | null,
+  typeOf: Map<string, string>,
+): Candidate | null {
+  const type = version && typeOf.get(String(version.documentId))
+  if (!version || !type) return null
+  return { version, type, content: version.content }
+}
