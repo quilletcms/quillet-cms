@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/states/empty-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { relativeTime } from '@/lib/relative-time'
@@ -47,6 +48,19 @@ interface VersionListProps {
  * describing history as if it were the present.
  */
 export function VersionList({ versions, me, onView, viewing }: VersionListProps) {
+  // A document with no history is one the API has a row for and no content in:
+  // a write that failed halfway, or a document created and never saved. Rare,
+  // and a blank panel would leave a person wondering whether the sheet broke.
+  if (versions.length === 0) {
+    return (
+      <EmptyState
+        title="No versions yet"
+        description="This document has not been saved yet."
+        className="m-4 border-0 py-6"
+      />
+    )
+  }
+
   return (
     <ul className="flex flex-col">
       {versions.map((version) => {

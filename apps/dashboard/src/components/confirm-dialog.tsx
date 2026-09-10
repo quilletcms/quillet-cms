@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
+import { Banner } from '@/components/states/banner'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -31,6 +32,16 @@ interface ConfirmDialogProps {
   confirmLabel: string
   /** The exact thing being destroyed, shown verbatim (spec §9.2). */
   target: string
+  /**
+   * Why the last attempt failed, if it did.
+   *
+   * A modal covers the page it is over — the banner behind it is hidden from
+   * sight and from assistive technology alike — so a failure has to be answered
+   * inside the dialog or the person is left pressing a button that silently
+   * does nothing. The caller owns the mutation and therefore the message; `null`
+   * while there is nothing to report.
+   */
+  error?: string | null
   onConfirm: () => void | Promise<void>
   destructive?: boolean
 }
@@ -51,6 +62,7 @@ export function ConfirmDialog({
   description,
   confirmLabel,
   target,
+  error = null,
   onConfirm,
   destructive = false,
 }: ConfirmDialogProps) {
@@ -79,9 +91,9 @@ export function ConfirmDialog({
       await onConfirm()
       setOpen(false)
     } catch {
-      // The caller owns the mutation and therefore owns showing the failure —
-      // a banner on the page behind, usually. All this has to do is let the
-      // person press the button again.
+      // The caller owns the mutation and therefore owns the message, which it
+      // hands back through `error`. All this has to do is let the person press
+      // the button again — or cancel, now that they know why.
       fired.current = false
     } finally {
       setPending(false)
@@ -106,6 +118,13 @@ export function ConfirmDialog({
             {description ? <span className="mt-1 block">{description}</span> : null}
           </DialogDescription>
         </DialogHeader>
+
+        {/* Between what is about to happen and the button that would do it,
+            because that is the order the decision is made in. `Banner`'s error
+            tone carries `role="alert"`, so it is announced rather than waited
+            for. */}
+        {error === null ? null : <Banner tone="error">{error}</Banner>}
+
         <DialogFooter>
           <DialogClose asChild>
             <Button variant="outline" disabled={pending}>

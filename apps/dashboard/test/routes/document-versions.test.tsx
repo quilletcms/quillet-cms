@@ -125,6 +125,31 @@ describe('publishing from the top bar', () => {
     expect(within(sheet).queryByText('Published')).toBeNull()
   })
 
+  it('keeps a refused unpublish in front of the person who asked for it', async () => {
+    state.role = 'viewer'
+    await renderRoute(INTRO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    await userEvent.click(within(topBar()).getByRole('button', { name: 'Publishing actions' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Unpublish' }))
+    const dialog = await screen.findByRole('dialog')
+    const confirm = within(dialog).getByRole('button', { name: 'Unpublish' })
+    await userEvent.click(confirm)
+
+    // In the dialog, not behind it: a modal hides the page from sight and from
+    // assistive technology, so a banner back there would be no answer at all.
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'This needs the editor role.',
+    )
+    expect(dialog).toBeInTheDocument()
+    // And still answerable: try again, or walk away knowing why.
+    expect(confirm).toBeEnabled()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(within(topBar()).getByText('Published v1')).toBeInTheDocument()
+  })
+
   it('puts a refusal in a page-level banner and leaves the pill telling the truth', async () => {
     state.role = 'viewer'
     await renderRoute(HERO)
@@ -158,6 +183,18 @@ describe('the history sheet', () => {
     expect(rows[1]).toHaveTextContent('v1')
     expect(within(rows[1]).getByText('Published')).toBeInTheDocument()
     expect(within(rows[1]).getByText('key qk_deadbeef')).toBeInTheDocument()
+  })
+
+  it('says so rather than showing a blank panel when there is no history', async () => {
+    state.versions.set(documentId('docs/intro', 'en'), [])
+    await renderRoute(INTRO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    await userEvent.click(within(topBar()).getByRole('button', { name: 'History' }))
+
+    const sheet = await screen.findByRole('dialog')
+    expect(within(sheet).getByText('No versions yet')).toBeInTheDocument()
+    expect(within(sheet).getByText('This document has not been saved yet.')).toBeInTheDocument()
   })
 })
 

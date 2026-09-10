@@ -23,6 +23,15 @@ type DocumentView = components['schemas']['DocumentView']
  */
 const METADATA_FORM = 'document-metadata'
 
+/**
+ * A failure as a sentence for the person reading it. The API writes its own —
+ * "This needs the editor role." — and anything else is a dropped connection or
+ * a bug, whose message was written for a developer.
+ */
+function readMessage(error: unknown): string {
+  return isApiError(error) ? error.message : copy.somethingWentWrong
+}
+
 interface DocumentEditorProps {
   slug: string
   env: string
@@ -109,6 +118,11 @@ export function DocumentEditor({
           onUnpublish={async () => {
             await unpublish.mutateAsync(targets)
           }}
+          // The confirmation stays open on a refusal and says why, in front of
+          // the overlay rather than behind it; the page-level banner below is
+          // for the failures that happen with no dialog on screen.
+          unpublishError={unpublish.error === null ? null : readMessage(unpublish.error)}
+          onUnpublishClosed={unpublish.reset}
         />
         <HistorySheet slug={slug} env={env} documentKey={doc.key} locale={doc.locale} />
       </TopBarActions>
@@ -162,7 +176,7 @@ export function DocumentEditor({
           last reported, which after a failed publish is still the truth. */}
       {publishError ? (
         <Banner tone="error" title="Could not change what is published">
-          {isApiError(publishError) ? publishError.message : copy.somethingWentWrong}
+          {readMessage(publishError)}
         </Banner>
       ) : null}
 

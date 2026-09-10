@@ -25,6 +25,14 @@ interface PublishControlsProps {
   onPublish: () => void
   onUnpublish: () => void | Promise<void>
   /**
+   * Why the last unpublish failed, if it did. It belongs in the confirmation
+   * rather than on the page: the dialog is what the person is looking at, and a
+   * banner behind a modal is hidden from sight and from screen readers alike.
+   */
+  unpublishError?: string | null
+  /** Called when the confirmation closes, so the caller can clear that failure. */
+  onUnpublishClosed?: () => void
+  /**
    * The project's default locale, so the confirmation can say what a reader
    * will be served instead. Omitted where it is not known, which only makes the
    * sentence less specific.
@@ -51,6 +59,8 @@ export function PublishControls({
   dirty,
   onPublish,
   onUnpublish,
+  unpublishError = null,
+  onUnpublishClosed,
   defaultLocale,
 }: PublishControlsProps) {
   const [confirming, setConfirming] = useState(false)
@@ -120,7 +130,14 @@ export function PublishControls({
 
           <ConfirmDialog
             open={confirming}
-            onOpenChange={setConfirming}
+            onOpenChange={(next) => {
+              setConfirming(next)
+              // Closing settles the question either way: a failure the person
+              // has read and walked away from should not be waiting for them
+              // the next time they open it.
+              if (!next) onUnpublishClosed?.()
+            }}
+            error={unpublishError}
             title="Unpublish this document?"
             target={`${document.key} (${document.locale})`}
             description={

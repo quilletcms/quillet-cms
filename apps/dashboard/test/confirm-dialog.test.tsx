@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Button } from '@/components/ui/button'
@@ -23,6 +23,26 @@ function renderDialog(onConfirm: () => void | Promise<void>) {
 }
 
 describe('ConfirmDialog', () => {
+  it('shows a failed attempt inside the dialog, and lets it be tried again', async () => {
+    render(
+      <ConfirmDialog
+        trigger={<Button>Delete</Button>}
+        title="Delete this API key?"
+        confirmLabel="Delete key"
+        target="Production deploy key"
+        error="This needs the owner role."
+        onConfirm={vi.fn()}
+        destructive
+      />,
+    )
+    await open()
+    const dialog = await screen.findByRole('dialog')
+    // Announced, not merely printed: the person is looking at a modal that
+    // covers whatever the page would otherwise have said.
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('This needs the owner role.')
+    expect(within(dialog).getByRole('button', { name: 'Delete key' })).toBeEnabled()
+  })
+
   it('names the exact thing being destroyed', async () => {
     renderDialog(vi.fn())
     await open()
