@@ -331,18 +331,25 @@ GET    /projects/:project/envs/:env/documents?prefix=&locale=&type=&limit=&curso
 GET    /projects/:project/envs/:env/documents/*key?locale=
 PUT    /projects/:project/envs/:env/documents/*key?locale=   → creates a new version
 DELETE /projects/:project/envs/:env/documents/*key?locale=
-GET    /projects/:project/envs/:env/documents/*key/versions?locale=
+GET    /projects/:project/envs/:env/versions/*key?locale=
 
-POST   /projects/:project/envs/:env/documents:diff     → CLI three-way diff
-POST   /projects/:project/envs/:env/documents:bulk     → CLI batched push
-POST   /projects/:project/envs/:env/documents:publish  → publish or unpublish a set
+POST   /projects/:project/envs/:env/sync/diff          → CLI three-way diff
+POST   /projects/:project/envs/:env/sync/bulk          → CLI batched push
+POST   /projects/:project/envs/:env/publish            → publish a set
+POST   /projects/:project/envs/:env/unpublish          → unpublish a set
 ```
 
-`:diff` receives `[{ key, locale, hash }]` and returns a per-document status computed
+Two of those moved from the shapes this design first wrote them in. Express 5
+(path-to-regexp v8) reads a `:` in a path as the start of a parameter name, so
+`documents:diff` cannot be registered at all; and a `/versions` *suffix* on a
+wildcard key collides with the legal key `docs/versions`, so the segment leads
+instead.
+
+`sync/diff` receives `[{ key, locale, hash }]` and returns a per-document status computed
 against current server state, restricted to the keys sent — it never reports on content
-the caller did not ask about. `:bulk` receives a batch of upserts and applies them in one
-transaction, returning per-document results. Both exist so the CLI makes a bounded number
-of requests regardless of content size.
+the caller did not ask about. `sync/bulk` receives a batch of upserts and applies them in
+one transaction, returning per-document results. Both exist so the CLI makes a bounded
+number of requests regardless of content size.
 
 Every write endpoint enforces the folder's inherited `syncSource` (§4.8): a CLI key is
 rejected on a folder marked `dashboard`, and a dashboard session is rejected on a folder
@@ -689,7 +696,9 @@ The chart is only easy if the application cooperates, so v1 must provide:
 - `/healthz` (process alive) and `/readyz` (Mongo and Redis reachable) as distinct probes.
 - Graceful shutdown on `SIGTERM`, draining in-flight requests.
 - Structured JSON logs to stdout, with a request id on every line.
-- Index creation as an idempotent migration step, never implicit on first write.
+- Index creation as an idempotent migration step, never implicit on first write: index
+  creation via `npm run migrate` (idempotent `syncIndexes`), run before new pods take
+  traffic.
 - Startup that fails loudly and immediately on missing or invalid configuration.
 - Statelessness: sessions live in Redis, so any pod can serve any request and replicas
   scale freely.
