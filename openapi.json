@@ -3415,7 +3415,7 @@
       "basic": {
         "type": "http",
         "scheme": "basic",
-        "description": "An API key, as `keyId:secret`. A `cli` key authenticates against the management API and carries the scopes it was minted with; a `delivery` key authenticates against `/d/v1` and is bound to one environment."
+        "description": "An API key, as `keyId:secret`. A `cli` key authenticates against the management API, carries the scopes it was minted with, and may be bound to one environment or work across all of them; a `delivery` key authenticates against `/d/v1` and is always bound to one environment."
       }
     },
     "schemas": {
