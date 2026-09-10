@@ -69,8 +69,19 @@ deleted once the Job succeeds. They are copies on purpose: a `pre-upgrade` hook
 runs _before_ Helm updates the release's own resources, so a hook that read the
 release ConfigMap would read the previous revision's values every time.
 
-A change to `config` or to the rendered Secret rolls the pods by itself — the
-Deployment carries `checksum/config` and `checksum/secret` annotations.
+A change to `config` rolls the pods by itself: the Deployment carries a
+`checksum/config` annotation. A `checksum/secret` annotation joins it only when
+this chart renders the Secret — Helm cannot hash a Secret it does not render, so
+an `existingSecret` gets none. After rotating a value in an `existingSecret`,
+roll the pods yourself:
+
+```bash
+kubectl rollout restart deploy/<fullname>
+```
+
+Without it the pods keep the old value, which is easy to mistake for the
+rotation not having taken — rotating `SESSION_SECRET` invalidates every session,
+so the difference is visible.
 
 ## Values
 

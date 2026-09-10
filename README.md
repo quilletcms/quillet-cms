@@ -403,8 +403,10 @@ than `SHUTDOWN_GRACE_MS`, `TRUST_PROXY=1` because there is an ingress in front,
 an ingress `proxy-body-size` derived from `JSON_BODY_LIMIT` so `sync/bulk` is
 not cut at the edge, and the index migration as a `pre-install`/`pre-upgrade`
 hook whose failure stops the rollout. Secrets are an `existingSecret` reference
-by default and never reach the ConfigMap; a change to either rolls the pods
-through `checksum/` annotations. `charts/quillet/README.md` has the values table
+by default and never reach the ConfigMap; a `config` change rolls the pods
+through `checksum/config`, and so does a change to a Secret the chart itself
+renders — but an `existingSecret` carries no checksum, so after rotating one run
+`kubectl rollout restart deploy/<fullname>` or the pods keep the old value. `charts/quillet/README.md` has the values table
 and the upgrade notes.
 
 `./scripts/chart-check.sh` is the proof: it lints the chart and renders it in
