@@ -3226,12 +3226,12 @@
     },
     "/healthz": {
       "get": {
-        "description": "Answers as long as the process is taking traffic. It deliberately touches no dependency: a pod whose Redis is briefly unreachable should stop taking traffic, not be killed and restarted. Once a termination signal has arrived it answers 503 while the requests already in flight finish, so a load balancer takes this instance out of rotation before it goes away.",
+        "description": "Answers as long as the process is running, a graceful shutdown included: a failure here means \"restart this container\", which is the wrong answer for a pod that is draining on purpose. It deliberately touches no dependency either — a pod whose Redis is briefly unreachable should stop taking traffic, not be killed and restarted. Use `/readyz` to decide whether to send traffic.",
         "operationId": "health.live",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "The process is up and taking traffic.",
+            "description": "The process is up.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3249,16 +3249,6 @@
                 }
               }
             }
-          },
-          "503": {
-            "description": "A shutdown has begun. Stop routing traffic here.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Liveness"
-                }
-              }
-            }
           }
         },
         "summary": "Liveness probe",
@@ -3269,12 +3259,12 @@
     },
     "/readyz": {
       "get": {
-        "description": "Reports whether Mongo and Redis are both reachable from this process.",
+        "description": "Whether this instance should be sent traffic. It answers 503 in two cases: a dependency is unreachable, or a graceful shutdown has begun — the second as soon as the signal arrives, so the pod leaves the load balancer’s rotation while it is still finishing the requests it has.",
         "operationId": "health.ready",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "Every dependency is up.",
+            "description": "Every dependency is up and the process is taking traffic.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3294,7 +3284,7 @@
             }
           },
           "503": {
-            "description": "A dependency is unreachable. Stop routing traffic here.",
+            "description": "Stop routing traffic here: either a dependency is unreachable (`degraded`) or this instance is shutting down (`shutting_down`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3886,8 +3876,7 @@
           "status": {
             "type": "string",
             "enum": [
-              "ok",
-              "shutting_down"
+              "ok"
             ]
           }
         },
@@ -3895,7 +3884,7 @@
           "status"
         ],
         "additionalProperties": false,
-        "description": "Whether the process is still taking traffic."
+        "description": "The process is up and serving."
       },
       "MemberView": {
         "type": "object",
@@ -4186,7 +4175,8 @@
             "type": "string",
             "enum": [
               "ok",
-              "degraded"
+              "degraded",
+              "shutting_down"
             ]
           },
           "mongo": {
@@ -4210,7 +4200,7 @@
           "redis"
         ],
         "additionalProperties": false,
-        "description": "Whether every dependency is reachable. `degraded` arrives with a 503, so a load balancer stops sending traffic without the pod being restarted."
+        "description": "Whether this instance should be sent traffic. `degraded` means a dependency is unreachable and `shutting_down` means a termination signal has arrived; both arrive with a 503, so a load balancer stops routing here without the pod being restarted."
       },
       "ResolvedDocument": {
         "type": "object",

@@ -39,8 +39,8 @@ The API is then on `http://localhost:3000`:
 | --------------------- | ------------------------------------------------------ |
 | `/api/v1/*`           | Management API: auth, projects, keys, content, publish |
 | `/d/v1/:project/:env` | Delivery API: published content, cached                |
-| `/healthz`            | Liveness. 503 once a shutdown has begun                |
-| `/readyz`             | Readiness. 503 while Mongo or Redis is unreachable     |
+| `/healthz`            | Liveness. 200 while the process runs, drain included   |
+| `/readyz`             | Readiness. 503 while draining, or a dependency is down |
 | `/api/docs`           | Swagger UI, in development only                        |
 
 Other scripts, all from the repository root:
@@ -214,15 +214,38 @@ the request is refused with a 503 rather than admitted uncounted.
 back as `413` with `{"error":"payload_too_large","message":"…"}`, which a client
 should treat as "split the batch and retry" rather than as a failure.
 
+**The two probes are not interchangeable.** `/readyz` is the one that decides
+whether traffic arrives — on Kubernetes, failing it removes the pod from the
+Service's endpoints — so it is the one a shutdown fails. `/healthz` is the one
+whose failure means _restart this container_, so it answers 200 for as long as
+the process is running, a drain included; wiring a liveness probe to a URL that
+fails during shutdown has the kubelet kill the pod in the middle of the requests
+it is politely finishing. Point `livenessProbe` at `/healthz` and
+`readinessProbe` at `/readyz`, and at nothing else.
+
 **Graceful shutdown.** On `SIGTERM` or `SIGINT` the process, in order: answers
-`/healthz` with `503` so the load balancer stops choosing it, stops accepting
-new connections, waits up to `SHUTDOWN_GRACE_MS` for the requests already in
-flight, and only then closes Mongo and Redis. Each phase is one JSON log line.
-Keep `SHUTDOWN_GRACE_MS` below the orchestrator's own termination grace period,
-or the `SIGKILL` lands mid-drain. Note that the listening socket closes as soon
-as the drain starts, so a probe opening a _new_ connection after that gets a
-refusal rather than the 503 — on Kubernetes, a `preStop` sleep of a second or
-two is still the way to give the endpoint controller time to notice.
+`/readyz` with `503` and `{"status":"shutting_down"}` so the load balancer stops
+choosing it, stops accepting new connections, waits up to `SHUTDOWN_GRACE_MS`
+for the requests already in flight, and only then closes Mongo and Redis. Each
+phase is one JSON log line. Keep `SHUTDOWN_GRACE_MS` below the orchestrator's
+own termination grace period, or the `SIGKILL` lands mid-drain.
+
+The listening socket closes as soon as the drain starts, so a probe opening a
+_new_ connection after that gets a refusal rather than the 503. Both stop a load
+balancer routing, but a refusal is not what an endpoint controller is watching
+for, so a `preStop` sleep of a second or two is still the way to give it time to
+notice the pod has gone unready before the socket goes away:
+
+```yaml
+lifecycle:
+  preStop:
+    exec: { command: ['sleep', '2'] }
+livenessProbe:
+  httpGet: { path: /healthz, port: 3000 }
+readinessProbe:
+  httpGet: { path: /readyz, port: 3000 }
+terminationGracePeriodSeconds: 30 # > SHUTDOWN_GRACE_MS + preStop
+```
 
 **Behind a CDN.** Delivery responses carry `Cache-Control` with a longer
 `s-maxage` than `max-age`, and `Vary: Authorization` — two projects' keys

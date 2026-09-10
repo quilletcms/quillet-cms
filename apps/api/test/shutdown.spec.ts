@@ -56,33 +56,54 @@ describe('graceful shutdown', () => {
     await harness?.close()
   })
 
-  it('answers the liveness probe normally until shutdown begins', async () => {
+  it('answers both probes normally until shutdown begins', async () => {
     expect(shutdown.isShuttingDown()).toBe(false)
-    const res = await request(app.getHttpServer()).get('/healthz').expect(200)
-    expect(res.body).toEqual({ status: 'ok' })
+    const live = await request(app.getHttpServer()).get('/healthz').expect(200)
+    expect(live.body).toEqual({ status: 'ok' })
+    const ready = await request(app.getHttpServer()).get('/readyz').expect(200)
+    expect(ready.body).toEqual({ status: 'ok', mongo: 'up', redis: 'up' })
   })
 
   /**
    * The two halves of a graceful stop, in the order they matter: the request
-   * already being served finishes, and the probe starts refusing so the load
+   * already being served finishes, and readiness starts refusing so the load
    * balancer takes this instance out of rotation instead of sending more.
    *
-   * One test rather than two because the second assertion is only meaningful
-   * about an instance the first one put into shutdown.
+   * Readiness, not liveness. They are different questions and an orchestrator
+   * acts on them differently: readiness failing removes the pod from the
+   * Service's endpoints, which is exactly what a drain wants, while liveness
+   * failing tells the kubelet to *restart* the container — in the middle of the
+   * requests it is politely finishing. So `/healthz` has to keep answering 200
+   * the whole way through, and that is asserted here too.
+   *
+   * One test rather than three because the later assertions are only meaningful
+   * about an instance the first part put into shutdown.
    */
-  it('drains an in-flight request and fails the probe once shutdown begins', async () => {
+  it('drains an in-flight request, fails readiness and keeps liveness up', async () => {
     const slow = inFlight(app, '/__test/slow')
     await settle()
 
     const drained = shutdown.beginShutdown()
-    // Immediately, not once draining is done: the point of the flag is to stop
-    // new traffic arriving *while* the old traffic finishes.
+    // Set immediately, not once draining is done — the flag is what `/readyz`
+    // reads, and its whole purpose is to stop new traffic arriving *while* the
+    // old traffic finishes.
     expect(shutdown.isShuttingDown()).toBe(true)
-    const probe = await request(app.getHttpServer()).get('/healthz').expect(503)
-    expect(probe.body).toEqual({ status: 'shutting_down' })
 
+    // The request that was already being served is answered, not dropped.
     await expect(slow).resolves.toMatchObject({ status: 200, body: { finished: true } })
     await expect(drained).resolves.toBeUndefined()
+
+    // Probed after the drain rather than during it, because draining calls
+    // `server.close()` and a probe issued while that is still pending races
+    // supertest's re-`listen`. The flag never clears, so what is asserted is
+    // the same thing a load balancer would have seen the moment it was set.
+    const ready = await request(app.getHttpServer()).get('/readyz').expect(503)
+    expect(ready.body).toEqual({ status: 'shutting_down', mongo: 'up', redis: 'up' })
+
+    // Still alive: a failing liveness probe would have the kubelet restart the
+    // container, which is precisely what draining exists to avoid.
+    const live = await request(app.getHttpServer()).get('/healthz').expect(200)
+    expect(live.body).toEqual({ status: 'ok' })
   })
 
   it('is idempotent, so a second signal does not restart the sequence', async () => {

@@ -19,7 +19,10 @@ const GRACEFUL_SIGNALS = ['SIGTERM', 'SIGINT'] as const
  * balancer learns an instance is gone by asking it, and the requests already
  * being handled are cut off mid-answer. So the order matters, and it is:
  *
- *  1. Fail the liveness probe, so the balancer stops choosing this instance.
+ *  1. Fail the *readiness* probe, so the balancer stops choosing this instance.
+ *     Readiness rather than liveness: liveness is the probe whose failure means
+ *     "restart this container", which is the opposite of what a pod draining on
+ *     purpose wants. `/healthz` keeps answering 200 throughout.
  *  2. Stop accepting new connections, so nothing new arrives behind its back.
  *  3. Wait for the requests already in flight — but not forever.
  *  4. Only then close Mongo and Redis, which is what `app.close()` does.
@@ -43,7 +46,7 @@ export class ShutdownService implements OnApplicationShutdown {
 
   constructor(private readonly config: ConfigService) {}
 
-  /** Whether this instance has been asked to stop. Read by `/healthz`. */
+  /** Whether this instance has been asked to stop. Read by `/readyz`. */
   isShuttingDown(): boolean {
     return this.shuttingDown
   }
@@ -83,7 +86,7 @@ export class ShutdownService implements OnApplicationShutdown {
     if (this.draining) return this.draining
     this.shuttingDown = true
     this.logger.log(
-      `Shutdown started${signal ? ` on ${signal}` : ''}: /healthz now answers 503, ` +
+      `Shutdown started${signal ? ` on ${signal}` : ''}: /readyz now answers 503, ` +
         `${this.inFlight} request(s) in flight`,
     )
     this.draining = this.drain()

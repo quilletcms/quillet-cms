@@ -18,59 +18,82 @@ export class HealthController {
   ) {}
 
   /**
-   * Liveness deliberately does not touch dependencies: a pod whose Redis is
-   * briefly unreachable should stop taking traffic, not be killed and restarted.
+   * Liveness answers 200 for as long as the process is running — during a
+   * shutdown included.
    *
-   * It does fail the moment a termination signal arrives, and that is the whole
-   * point of a graceful shutdown: the load balancer learns this instance is
-   * going away by asking it, so it has to be told before the connections it is
-   * still serving are closed.
+   * The two probes ask different questions and an orchestrator acts on them
+   * differently. Liveness asks "is this process wedged?", and a failure is a
+   * *restart*: answering 503 here while draining would have the kubelet kill
+   * the container in the middle of the requests it is politely finishing. It
+   * also touches no dependency, for the same reason — a pod whose Redis is
+   * briefly unreachable should stop taking traffic, not be killed.
+   *
+   * Draining is reported by `/readyz` below, which is the probe that takes the
+   * pod out of the Service's endpoints.
    */
   @Get('healthz')
   @ApiRoute({
     id: 'health.live',
     summary: 'Liveness probe',
     description:
-      'Answers as long as the process is taking traffic. It deliberately touches ' +
-      'no dependency: a pod whose Redis is briefly unreachable should stop taking ' +
-      'traffic, not be killed and restarted. Once a termination signal has ' +
-      'arrived it answers 503 while the requests already in flight finish, so a ' +
-      'load balancer takes this instance out of rotation before it goes away.',
+      'Answers as long as the process is running, a graceful shutdown included: ' +
+      'a failure here means "restart this container", which is the wrong answer ' +
+      'for a pod that is draining on purpose. It deliberately touches no ' +
+      'dependency either — a pod whose Redis is briefly unreachable should stop ' +
+      'taking traffic, not be killed and restarted. Use `/readyz` to decide ' +
+      'whether to send traffic.',
     auth: [],
     status: 200,
     response: view('Liveness'),
-    responseDescription: 'The process is up and taking traffic.',
-    extraResponses: [
-      {
-        status: 503,
-        description: 'A shutdown has begun. Stop routing traffic here.',
-        response: view('Liveness'),
-      },
-    ],
+    responseDescription: 'The process is up.',
   })
-  liveness(@Res() res: Response) {
-    const draining = this.shutdown.isShuttingDown()
-    res.status(draining ? 503 : 200).json({ status: draining ? 'shutting_down' : 'ok' })
+  liveness() {
+    return { status: 'ok' }
   }
 
+  /**
+   * Readiness is the probe that decides whether traffic arrives, so it is the
+   * one a shutdown has to fail — and it fails first, before anything is closed,
+   * so the pod leaves the Service's endpoints while it can still answer.
+   */
   @Get('readyz')
   @ApiRoute({
     id: 'health.ready',
     summary: 'Readiness probe',
-    description: 'Reports whether Mongo and Redis are both reachable from this process.',
+    description:
+      'Whether this instance should be sent traffic. It answers 503 in two ' +
+      'cases: a dependency is unreachable, or a graceful shutdown has begun — ' +
+      'the second as soon as the signal arrives, so the pod leaves the load ' +
+      'balancer’s rotation while it is still finishing the requests it has.',
     auth: [],
     status: 200,
     response: view('Readiness'),
-    responseDescription: 'Every dependency is up.',
+    responseDescription: 'Every dependency is up and the process is taking traffic.',
     extraResponses: [
       {
         status: 503,
-        description: 'A dependency is unreachable. Stop routing traffic here.',
+        description:
+          'Stop routing traffic here: either a dependency is unreachable ' +
+          '(`degraded`) or this instance is shutting down (`shutting_down`).',
         response: view('Readiness'),
       },
     ],
   })
   async readiness(@Res() res: Response) {
+    // Checked before the dependencies are, and answered without dialling
+    // either of them: during a drain both are usually still up, so asking
+    // would produce a 200 — and a probe whose answer is already decided should
+    // not be waiting on a socket that is about to be closed. The two fields
+    // are read from the clients' own state instead, which costs nothing.
+    if (this.shutdown.isShuttingDown()) {
+      res.status(503).json({
+        status: 'shutting_down',
+        mongo: this.mongo.readyState === 1 ? 'up' : 'down',
+        redis: this.redis.status === 'ready' ? 'up' : 'down',
+      })
+      return
+    }
+
     const mongo = this.mongo.readyState === 1 ? 'up' : 'down'
     const redis = await this.redis
       .ping()
