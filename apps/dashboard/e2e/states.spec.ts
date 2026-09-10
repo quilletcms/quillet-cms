@@ -334,9 +334,12 @@ test.describe('settings, members', () => {
 
   test('empty', async ({ page, seed }) => {
     // The smallest a real list gets: a project always has its owner on it.
+    // Scoped to the content, because the signed-in person's name is also at the
+    // foot of the sidebar — and whether that has arrived yet is a race.
     await page.goto(`/p/${seed.empty}/settings/members`)
-    await expect(page.getByText('Ada Lovelace')).toBeVisible()
-    await expect(page.getByText('Grace Hopper')).toHaveCount(0)
+    const list = page.getByRole('main')
+    await expect(list.getByText('Ada Lovelace')).toBeVisible()
+    await expect(list.getByText('Grace Hopper')).toHaveCount(0)
     await shot(page, 'settings-members-empty')
   })
 
