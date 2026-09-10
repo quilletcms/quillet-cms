@@ -12,3 +12,9 @@ coverage/
 
 # TypeScript incremental build metadata
 *.tsbuildinfo
+
+# Browser verification: the evidence a run produced, never an input to one.
+apps/dashboard/screenshots/
+apps/dashboard/test-results/
+apps/dashboard/playwright-report/
+apps/dashboard/blob-report/

@@ -1,0 +1,356 @@
+import { type Page } from '@playwright/test'
+import {
+  expect,
+  expectToFit,
+  pathIs,
+  registerAccount,
+  respondWith,
+  serverError,
+  shot,
+  signIn,
+  stall,
+  test,
+} from './helpers'
+
+/**
+ * Every screen in spec §9.1, in each of the four states of §9.2, at both widths.
+ *
+ * Two of the four are staged and two are real, and which is which is the whole
+ * design of this file. **Loading** and **error** are moments rather than data —
+ * a request still in flight, and one that failed — so they are produced with
+ * `page.route`, holding the screen's own query open or answering it with the
+ * API's failure envelope. **Empty** and **populated** are data, so they come
+ * from the two real projects `helpers.ts` seeds: one with something on every
+ * screen, and one created a moment ago and never touched.
+ *
+ * Three screens have an "empty" the API will not produce, and they are marked
+ * where they appear: a project always has an environment, always has at least
+ * one member, and a document always has the version its creation wrote. Their
+ * empty state is the smallest one that can really exist — except the history,
+ * whose zero-version branch is genuinely unreachable and is staged like the
+ * other two moments.
+ */
+
+// Every test starts signed in as the owner. The two that need somebody else
+// sign in again over the top, which is one request and one cookie.
+test.beforeEach(async ({ page, seed }) => {
+  await signIn(page.request, seed.owner)
+})
+
+/** The routes each screen's primary query goes to. */
+const documentsIn = (slug: string) => pathIs(`/api/v1/projects/${slug}/envs/main/documents`)
+const documentAt = (slug: string, key: string) =>
+  pathIs(`/api/v1/projects/${slug}/envs/main/documents/${key}`)
+const versionsOf = (slug: string, key: string) =>
+  pathIs(`/api/v1/projects/${slug}/envs/main/versions/${key}`)
+const membersOf = (slug: string) => pathIs(`/api/v1/projects/${slug}/members`)
+const keysOf = (slug: string) => pathIs(`/api/v1/projects/${slug}/keys`)
+const environmentsOf = (slug: string) => pathIs(`/api/v1/projects/${slug}/environments`)
+
+/** The one shape every error state has: the API's sentence, and a way to retry. */
+async function expectErrorState(page: Page): Promise<void> {
+  const alert = page.getByRole('alert')
+  await expect(alert.getByRole('button', { name: 'Try again' })).toBeVisible()
+}
+
+/**
+ * What every populated screen owes the narrow width: no sideways scrollbar.
+ *
+ * Only at 1024 px, because that is the width the fixed sidebar and a table can
+ * push each other out of — at 1280 there is room for both and the assertion
+ * would prove nothing.
+ */
+async function expectFitsWhenNarrow(page: Page): Promise<void> {
+  if (test.info().project.name === 'narrow') await expectToFit(page)
+}
+
+// --- The list of projects ---------------------------------------------------
+
+test.describe('the project list', () => {
+  test('loading', async ({ page }) => {
+    await stall(page, pathIs('/api/v1/projects'))
+    await page.goto('/')
+    await expect(page.getByRole('status', { name: 'Loading projects' })).toBeVisible()
+    await shot(page, 'projects-loading')
+  })
+
+  test('empty', async ({ page }) => {
+    // A brand new account, which is the only way this screen is really empty.
+    const nobody = await registerAccount(page.request, 'Nobody Yet')
+    await signIn(page.request, nobody)
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: 'No projects yet' })).toBeVisible()
+    await shot(page, 'projects-empty')
+  })
+
+  test('error', async ({ page }) => {
+    await serverError(page, pathIs('/api/v1/projects'))
+    await page.goto('/')
+    await expectErrorState(page)
+    await shot(page, 'projects-error')
+  })
+
+  test('populated', async ({ page, seed }) => {
+    await page.goto('/')
+    await expect(page.getByRole('link', { name: /^Demo/ })).toBeVisible()
+    await expect(page.getByRole('link', { name: new RegExp(seed.empty) })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'projects-populated')
+  })
+})
+
+// --- The document tree ------------------------------------------------------
+
+test.describe('the document tree', () => {
+  test('loading', async ({ page, seed }) => {
+    await stall(page, documentsIn(seed.full))
+    await page.goto(`/p/${seed.full}/docs`)
+    await expect(page.getByRole('status', { name: 'Loading documents' })).toBeVisible()
+    await shot(page, 'tree-loading')
+  })
+
+  test('empty', async ({ page, seed }) => {
+    await page.goto(`/p/${seed.empty}/docs`)
+    await expect(page.getByText('No documents yet')).toBeVisible()
+    await shot(page, 'tree-empty')
+  })
+
+  test('error', async ({ page, seed }) => {
+    await serverError(page, documentsIn(seed.full))
+    await page.goto(`/p/${seed.full}/docs`)
+    await expectErrorState(page)
+    await shot(page, 'tree-error')
+  })
+
+  test('populated', async ({ page, seed }) => {
+    await page.goto(`/p/${seed.full}/docs`)
+    // One level at a time: the root of this project is four folders and the
+    // one document that lives outside them.
+    const tree = page.getByRole('tree', { name: 'Documents' })
+    await expect(tree.getByRole('treeitem', { name: /^landing/ })).toBeVisible()
+    await expect(tree.getByRole('treeitem', { name: /^readme/ })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'tree-populated')
+  })
+})
+
+// --- The editor, once per type ---------------------------------------------
+
+const EDITORS = [
+  { name: 'editor-json', full: 'landing/hero', blank: 'blank/structured', shows: 'Pretty-print' },
+  { name: 'editor-md', full: 'guides/intro', blank: 'blank/prose', shows: 'Preview' },
+  { name: 'editor-text', full: 'notes/plain', blank: 'blank/words', shows: 'Document content' },
+] as const
+
+for (const editor of EDITORS) {
+  test.describe(editor.name, () => {
+    test('loading', async ({ page, seed }) => {
+      await stall(page, documentAt(seed.full, editor.full))
+      await page.goto(`/p/${seed.full}/docs/${editor.full}`)
+      await expect(page.getByRole('status', { name: 'Loading the document' })).toBeVisible()
+      await shot(page, `${editor.name}-loading`)
+    })
+
+    test('empty', async ({ page, seed }) => {
+      await page.goto(`/p/${seed.full}/docs/${editor.blank}`)
+      await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
+      await shot(page, `${editor.name}-empty`)
+    })
+
+    test('error', async ({ page, seed }) => {
+      await serverError(page, documentAt(seed.full, editor.full))
+      await page.goto(`/p/${seed.full}/docs/${editor.full}`)
+      await expectErrorState(page)
+      await shot(page, `${editor.name}-error`)
+    })
+
+    test('populated', async ({ page, seed }) => {
+      await page.goto(`/p/${seed.full}/docs/${editor.full}`)
+      // Named per type: the toolbar a `json` document has, the preview pane a
+      // Markdown one has, and — for plain text — the textarea itself.
+      await expect(page.getByRole('textbox', { name: 'Document content' })).toBeVisible()
+      await expectFitsWhenNarrow(page)
+      await shot(page, `${editor.name}-populated`)
+    })
+  })
+}
+
+// --- The history sheet ------------------------------------------------------
+
+test.describe('the history sheet', () => {
+  async function openHistory(page: Page, slug: string, key: string): Promise<void> {
+    await page.goto(`/p/${slug}/docs/${key}`)
+    await page.getByRole('button', { name: 'History' }).click()
+  }
+
+  test('loading', async ({ page, seed }) => {
+    await stall(page, versionsOf(seed.full, 'landing/hero'))
+    await openHistory(page, seed.full, 'landing/hero')
+    await expect(page.getByRole('status', { name: 'Loading the history' })).toBeVisible()
+    await shot(page, 'history-loading')
+  })
+
+  test('empty', async ({ page, seed }) => {
+    // Staged, not seeded: every document has the version its creation wrote, so
+    // this branch of `VersionList` is one the API cannot put a person on.
+    await respondWith(page, versionsOf(seed.full, 'landing/hero'), [])
+    await openHistory(page, seed.full, 'landing/hero')
+    await expect(page.getByRole('heading', { name: 'No versions yet' })).toBeVisible()
+    await shot(page, 'history-empty')
+  })
+
+  test('error', async ({ page, seed }) => {
+    await serverError(page, versionsOf(seed.full, 'landing/hero'))
+    await openHistory(page, seed.full, 'landing/hero')
+    await expectErrorState(page)
+    await shot(page, 'history-error')
+  })
+
+  test('populated', async ({ page, seed }) => {
+    await openHistory(page, seed.full, 'landing/hero')
+    const sheet = page.getByRole('dialog', { name: 'History' })
+    await expect(sheet.getByText('Reworded the headline')).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'history-populated')
+  })
+})
+
+// --- Settings: the project itself ------------------------------------------
+
+test.describe('settings, general', () => {
+  test('loading', async ({ page, seed }) => {
+    // The role is read off the member list, so that is the request this screen
+    // is waiting on.
+    await stall(page, membersOf(seed.full))
+    await page.goto(`/p/${seed.full}/settings`)
+    await expect(page.getByRole('status', { name: 'Loading the project settings' })).toBeVisible()
+    await shot(page, 'settings-general-loading')
+  })
+
+  test('empty', async ({ page, seed }) => {
+    // Empty of anything to do: an editor may read this screen and change
+    // nothing on it, so the form is replaced by the reason why.
+    await signIn(page.request, seed.editor)
+    await page.goto(`/p/${seed.full}/settings`)
+    await expect(page.getByRole('heading', { name: 'Only an owner can change this' })).toBeVisible()
+    await shot(page, 'settings-general-empty')
+  })
+
+  test('error', async ({ page, seed }) => {
+    await serverError(page, membersOf(seed.full))
+    await page.goto(`/p/${seed.full}/settings`)
+    await expectErrorState(page)
+    await shot(page, 'settings-general-error')
+  })
+
+  test('populated', async ({ page, seed }) => {
+    await page.goto(`/p/${seed.full}/settings`)
+    await expect(page.getByLabel('Name')).toHaveValue('Demo')
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'settings-general-populated')
+  })
+})
+
+// --- Settings: environments -------------------------------------------------
+
+test.describe('settings, environments', () => {
+  // The shell's own loader reads the environments before any page under it
+  // renders, and the panel shares that cache entry — so the panel is never the
+  // thing that is loading or failing, the route is. These two are therefore of
+  // the route's states, which is what a person actually sees.
+  test('loading', async ({ page, seed }) => {
+    // Longer than the others: the router waits a second before drawing a
+    // pending component at all, so that a fast loader never flashes one.
+    await stall(page, environmentsOf(seed.full), 2500)
+    await page.goto(`/p/${seed.full}/settings/environments`)
+    await expect(page.getByRole('status', { name: 'Loading the project' })).toBeVisible()
+    await shot(page, 'settings-environments-loading')
+  })
+
+  test('empty', async ({ page, seed }) => {
+    // The smallest a real project gets: the `main` every project is created
+    // with, and nothing beside it.
+    await page.goto(`/p/${seed.empty}/settings/environments`)
+    await expect(page.getByText('Default')).toBeVisible()
+    await expect(page.getByText('staging')).toHaveCount(0)
+    await shot(page, 'settings-environments-empty')
+  })
+
+  test('error', async ({ page, seed }) => {
+    await serverError(page, environmentsOf(seed.full))
+    await page.goto(`/p/${seed.full}/settings/environments`)
+    await expectErrorState(page)
+    await shot(page, 'settings-environments-error')
+  })
+
+  test('populated', async ({ page, seed }) => {
+    await page.goto(`/p/${seed.full}/settings/environments`)
+    await expect(page.getByText('Staging', { exact: true })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'settings-environments-populated')
+  })
+})
+
+// --- Settings: keys ---------------------------------------------------------
+
+test.describe('settings, keys', () => {
+  test('loading', async ({ page, seed }) => {
+    await stall(page, keysOf(seed.full))
+    await page.goto(`/p/${seed.full}/settings/keys`)
+    await expect(page.getByRole('status', { name: 'Loading API keys' })).toBeVisible()
+    await shot(page, 'settings-keys-loading')
+  })
+
+  test('empty', async ({ page, seed }) => {
+    await page.goto(`/p/${seed.empty}/settings/keys`)
+    await expect(page.getByRole('heading', { name: 'No API keys yet' })).toBeVisible()
+    await shot(page, 'settings-keys-empty')
+  })
+
+  test('error', async ({ page, seed }) => {
+    await serverError(page, keysOf(seed.full))
+    await page.goto(`/p/${seed.full}/settings/keys`)
+    await expectErrorState(page)
+    await shot(page, 'settings-keys-error')
+  })
+
+  test('populated', async ({ page, seed }) => {
+    await page.goto(`/p/${seed.full}/settings/keys`)
+    await expect(page.getByRole('button', { name: 'Revoke Website' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'settings-keys-populated')
+  })
+})
+
+// --- Settings: members ------------------------------------------------------
+
+test.describe('settings, members', () => {
+  test('loading', async ({ page, seed }) => {
+    await stall(page, membersOf(seed.full))
+    await page.goto(`/p/${seed.full}/settings/members`)
+    await expect(page.getByRole('status', { name: 'Loading members' })).toBeVisible()
+    await shot(page, 'settings-members-loading')
+  })
+
+  test('empty', async ({ page, seed }) => {
+    // The smallest a real list gets: a project always has its owner on it.
+    await page.goto(`/p/${seed.empty}/settings/members`)
+    await expect(page.getByText('Ada Lovelace')).toBeVisible()
+    await expect(page.getByText('Grace Hopper')).toHaveCount(0)
+    await shot(page, 'settings-members-empty')
+  })
+
+  test('error', async ({ page, seed }) => {
+    await serverError(page, membersOf(seed.full))
+    await page.goto(`/p/${seed.full}/settings/members`)
+    await expectErrorState(page)
+    await shot(page, 'settings-members-error')
+  })
+
+  test('populated', async ({ page, seed }) => {
+    await page.goto(`/p/${seed.full}/settings/members`)
+    await expect(page.getByRole('button', { name: 'Remove Grace Hopper' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'settings-members-populated')
+  })
+})

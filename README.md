@@ -54,6 +54,8 @@ npm run build     # compile every workspace
 npm run migrate   # build every index, idempotently (see Deployment notes)
 npm run openapi   # regenerate openapi.json from the running route decorators
 npm run format    # apply prettier
+
+npm run e2e -w apps/dashboard   # the browser suite (see Browser verification)
 ```
 
 `npm test` boots an in-memory Mongo replica set per Jest worker but uses the
@@ -169,6 +171,49 @@ curl -s ".../d/v1/handbook/main/content/guides/intro?locale=de" -u "$DELIVERY"
 # {"key":"guides/intro","locale":"de", ... ,"content":"# Introduction\n\nWelcome to the handbook.",
 #  "_meta":{"resolvedLocale":"en","fallbackLocale":"en","fallbacks":["*"], ... }}
 ```
+
+## Browser verification
+
+The dashboard's screens are checked in a real browser, at two widths, against a
+real API: `apps/dashboard/e2e` drives Chromium through Playwright, photographs
+every screen in each of its four states, and audits each one with axe.
+
+**Prerequisites.** `docker compose up -d`, and Chromium once per machine:
+
+```bash
+npx playwright install chromium     # ~100 MB, into Playwright's own cache
+```
+
+Then, from the repository root:
+
+```bash
+npm run e2e -w apps/dashboard
+```
+
+Nothing else has to be running. Playwright starts the API and Vite itself and
+stops them again; the API is given `apps/dashboard/e2e/api.env`, which points it
+at a database of its own — `quillet-e2e`, dropped at the start of every run — and
+at Redis database 2, so a run cannot disturb anything a dev server is using. The
+file is committed and holds no secrets: every value in it addresses a container
+from `docker-compose.yml`.
+
+The one thing to know: `reuseExistingServer` is on, so a dev server **you**
+already have on :3000 or :5173 is used as it is, with whatever environment it
+was started with. Stop those first if you want the isolated database.
+
+The suite is three files:
+
+| File             | What it proves                                                                                                                                                                                         |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `flow.spec.ts`   | One person registers, creates a project, writes and publishes a document, translates one field of it, mints a delivery key — and a `GET /d/v1/…?locale=de` with that key reports `fallbacks: ["cta"]`. |
+| `states.spec.ts` | Every screen of §9.1 in its loading, empty, error and populated state. At 1024 px each populated screen must also fit without a horizontal scrollbar.                                                  |
+| `a11y.spec.ts`   | Zero `wcag2a`/`wcag2aa` violations on every screen, plus the keyboard path through the document tree to Save.                                                                                          |
+
+Screenshots land in `apps/dashboard/screenshots/`, named
+`<screen>-<state>-<width>.png`. They are gitignored on purpose: they are what a
+run produced for somebody to look at, not a baseline anything is compared
+against. `test-results/` holds a trace for anything that failed —
+`npx playwright show-trace apps/dashboard/test-results/<…>/trace.zip`.
 
 ## Configuration
 

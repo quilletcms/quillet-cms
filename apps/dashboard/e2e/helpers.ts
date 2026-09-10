@@ -1,0 +1,392 @@
+import path from 'node:path'
+import {
+  expect,
+  test as base,
+  type APIRequestContext,
+  type Page,
+  type Route,
+} from '@playwright/test'
+
+/**
+ * Where `shot` writes. Gitignored: a screenshot is the evidence a run produced,
+ * not a fixture anything is compared against — spec §9.5 asks for the states to
+ * be *looked at*, and a committed baseline would only turn that into a diff
+ * nobody reads.
+ */
+const SCREENSHOTS = path.resolve(import.meta.dirname, '../screenshots')
+
+/** Long enough that the loading state is on screen while the shot is taken. */
+const STALL_MS = 800
+
+/** Every seeded account's password. Twelve characters is the API's floor. */
+export const PASSWORD = 'correct horse battery staple'
+
+/** What the API answers a route the suite deliberately broke. */
+export const SERVER_ERROR = { error: 'internal', message: 'Something went wrong.' }
+
+// One per worker process, so two workers cannot mint the same email or slug —
+// `Date.now()` alone collides constantly when four workers start together.
+const RUN = Math.random().toString(36).slice(2, 8)
+let sequence = 0
+
+/** A token no other call, in any worker, will produce. */
+export function unique(): string {
+  sequence += 1
+  return `${Date.now().toString(36)}${RUN}${sequence}`
+}
+
+/** What the API said, for an assertion message worth reading. */
+async function detail(label: string, response: { status(): number; text(): Promise<string> }) {
+  return `${label} answered ${response.status()}: ${await response.text()}`
+}
+
+/**
+ * A fresh account, registered through the API.
+ *
+ * The suite's own flow test registers through the form — that is what it is
+ * for. Everywhere else an account is scaffolding, and forty tests each filling
+ * in a sign-up page would be forty minutes spent proving the same thing once.
+ */
+export async function registerAccount(
+  request: APIRequestContext,
+  name = 'Ada Lovelace',
+): Promise<string> {
+  const email = `e2e+${unique()}@example.com`
+  const response = await request.post('/api/v1/auth/register', {
+    data: { email, password: PASSWORD, name },
+  })
+  expect(response.ok(), await detail('register', response)).toBe(true)
+  return email
+}
+
+/**
+ * Signs in, on whatever context is passed.
+ *
+ * `page.request` shares the page's cookie jar, so signing in through it leaves
+ * the session cookie exactly where a form submission would have — which is what
+ * lets a test arrive on a signed-in screen in one request.
+ */
+export async function signIn(request: APIRequestContext, email: string): Promise<void> {
+  const response = await request.post('/api/v1/auth/login', {
+    data: { email, password: PASSWORD },
+  })
+  expect(response.ok(), await detail('login', response)).toBe(true)
+}
+
+export interface ProjectSeed {
+  slug: string
+  name: string
+  defaultLocale: string
+  locales: string[]
+}
+
+export async function createProject(
+  request: APIRequestContext,
+  seed: Partial<ProjectSeed> & { slug: string },
+): Promise<string> {
+  const response = await request.post('/api/v1/projects', {
+    data: {
+      slug: seed.slug,
+      name: seed.name ?? 'Acme',
+      defaultLocale: seed.defaultLocale ?? 'en',
+      locales: seed.locales ?? ['en', 'de'],
+    },
+  })
+  expect(response.ok(), await detail(`create ${seed.slug}`, response)).toBe(true)
+  return seed.slug
+}
+
+export interface DocumentSeed {
+  slug: string
+  env?: string
+  key: string
+  locale?: string
+  type: 'json' | 'md' | 'text'
+  content: unknown
+  title?: string | null
+  message?: string | null
+}
+
+/**
+ * Writes one document. The key is a slash path and stays one: encoding it would
+ * address a document called `landing%2Fhero`, which is a 404.
+ */
+export async function putDocument(request: APIRequestContext, seed: DocumentSeed): Promise<void> {
+  const { slug, env = 'main', key, locale = 'en', type, content, title, message } = seed
+  const response = await request.put(
+    `/api/v1/projects/${slug}/envs/${env}/documents/${key}?locale=${locale}`,
+    { data: { type, content, ...(title ? { title } : {}), ...(message ? { message } : {}) } },
+  )
+  expect(response.ok(), await detail(`put ${key}`, response)).toBe(true)
+}
+
+export async function publishDocuments(
+  request: APIRequestContext,
+  slug: string,
+  documents: { key: string; locale: string }[],
+  env = 'main',
+): Promise<void> {
+  const response = await request.post(`/api/v1/projects/${slug}/envs/${env}/publish`, {
+    data: { documents },
+  })
+  expect(response.ok(), await detail('publish', response)).toBe(true)
+}
+
+export async function createEnvironment(
+  request: APIRequestContext,
+  slug: string,
+  key: string,
+  name: string,
+): Promise<void> {
+  const response = await request.post(`/api/v1/projects/${slug}/environments`, {
+    data: { key, name },
+  })
+  expect(response.ok(), await detail(`environment ${key}`, response)).toBe(true)
+}
+
+export async function addMember(
+  request: APIRequestContext,
+  slug: string,
+  email: string,
+  role: 'viewer' | 'editor' | 'owner',
+): Promise<void> {
+  const response = await request.post(`/api/v1/projects/${slug}/members`, {
+    data: { email, role },
+  })
+  expect(response.ok(), await detail(`member ${email}`, response)).toBe(true)
+}
+
+export async function mintKey(
+  request: APIRequestContext,
+  slug: string,
+  body: Record<string, unknown>,
+): Promise<void> {
+  const response = await request.post(`/api/v1/projects/${slug}/keys`, { data: body })
+  expect(response.ok(), await detail('mint key', response)).toBe(true)
+}
+
+/**
+ * A screenshot, named for the screen, its state and the width it was taken at —
+ * which is what the Playwright project is called, so the two can never disagree.
+ */
+export async function shot(page: Page, name: string): Promise<void> {
+  await page.screenshot({
+    path: path.join(SCREENSHOTS, `${name}-${base.info().project.name}.png`),
+    animations: 'disabled',
+  })
+}
+
+/**
+ * No horizontal scrollbar, which is the failure 1024 px has and 1280 px does
+ * not: a fixed sidebar beside content that will not shrink.
+ */
+export async function expectToFit(page: Page): Promise<void> {
+  const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+  expect(fits, 'the page scrolls sideways at this width').toBe(true)
+}
+
+/** Matches one exact pathname, so `/projects` never catches `/projects/acme`. */
+export function pathIs(pathname: string): (url: URL) => boolean {
+  return (url) => url.pathname === pathname
+}
+
+/**
+ * Holds a request open long enough to photograph the wait.
+ *
+ * Delayed rather than never answered: a route that hangs forever leaves the
+ * page in a state the application would never reach on its own, and the
+ * screenshot has to be of a screen that is genuinely still loading.
+ */
+export async function stall(
+  page: Page,
+  match: (url: URL) => boolean,
+  ms = STALL_MS,
+): Promise<void> {
+  await page.route(match, async (route: Route) => {
+    await new Promise((resolve) => setTimeout(resolve, ms))
+    await route.continue()
+  })
+}
+
+/** Answers a request with the API's own failure envelope, as a 500. */
+export async function serverError(page: Page, match: (url: URL) => boolean): Promise<void> {
+  await page.route(match, (route: Route) =>
+    route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify(SERVER_ERROR),
+    }),
+  )
+}
+
+/** Answers a request with a body of our choosing, 200. */
+export async function respondWith(
+  page: Page,
+  match: (url: URL) => boolean,
+  body: unknown,
+): Promise<void> {
+  await page.route(match, (route: Route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) }),
+  )
+}
+
+/**
+ * Replaces the body of a CodeMirror editor by typing it.
+ *
+ * By typing rather than by setting a value, because CodeMirror's document is
+ * not the DOM's: assigning to the element changes what is on screen and not
+ * what the editor thinks it holds. Typing goes through the same path a person's
+ * keystrokes do — auto-closing brackets included, which is why the result is
+ * read back and asserted rather than assumed.
+ */
+export async function typeIntoEditor(page: Page, text: string): Promise<void> {
+  const editor = page.getByRole('textbox', { name: 'Document content' })
+  await editor.click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.press('Delete')
+  await page.keyboard.type(text)
+  await expect(editor).toHaveText(text)
+}
+
+/**
+ * Presses Tab until `matches` says the right thing has focus, and answers with
+ * how many presses it took.
+ *
+ * A count rather than a fixed number of presses: the assertion worth making is
+ * that a control is *reachable* by keyboard from where the person is, and
+ * hard-coding seven Tabs would break on every layout change without ever having
+ * said anything about accessibility.
+ */
+export async function tabUntil(
+  page: Page,
+  matches: (active: { role: string | null; name: string | null; tag: string }) => boolean,
+  limit = 30,
+): Promise<number> {
+  for (let presses = 1; presses <= limit; presses += 1) {
+    await page.keyboard.press('Tab')
+    if (matches(await activeElement(page))) return presses
+  }
+  throw new Error(`Nothing matching took focus within ${limit} tabs`)
+}
+
+/** What has focus, in the terms an assertion about focus wants to be written in. */
+export async function activeElement(
+  page: Page,
+): Promise<{ role: string | null; name: string | null; tag: string; text: string }> {
+  return page.evaluate(() => {
+    const active = document.activeElement
+    return {
+      role: active?.getAttribute('role') ?? null,
+      name: active?.getAttribute('aria-label') ?? (active?.textContent?.trim() || null),
+      tag: active?.tagName.toLowerCase() ?? 'none',
+      text: active?.textContent?.trim() ?? '',
+    }
+  })
+}
+
+/** The two projects and two people every state and accessibility test reads. */
+export interface Seed {
+  /** Owns both projects below. */
+  owner: string
+  /** An editor on `full` — the person the owner-only screens have to refuse. */
+  editor: string
+  /** A project with something on every screen. */
+  full: string
+  /** A project created a moment ago and never touched. */
+  empty: string
+}
+
+/**
+ * The suite's `test`, with the seeded stack behind it.
+ *
+ * Worker-scoped rather than per-test: registering is deliberately expensive on
+ * the API's side — argon2 is the point — so fifty tests each creating their own
+ * project would spend most of a run hashing passwords. Nothing below is ever
+ * written to by a test, so one copy per worker is safe as well as fast.
+ *
+ * Lazy, too: `flow.spec.ts` asks for no `seed` and none is built for it. The
+ * flow test's whole purpose is to create this data through the browser.
+ */
+export const test = base.extend<object, { seed: Seed }>({
+  seed: [
+    async ({ playwright }, use) => {
+      const request = await playwright.request.newContext({ baseURL: 'http://localhost:5173' })
+      const owner = await registerAccount(request, 'Ada Lovelace')
+      const editor = await registerAccount(request, 'Grace Hopper')
+      await signIn(request, owner)
+
+      const token = unique()
+      const full = await createProject(request, { slug: `demo-${token}`, name: 'Demo' })
+      const empty = await createProject(request, { slug: `blank-${token}`, name: 'Blank' })
+
+      // A document with a history: two saves, so the version list has two rows
+      // and one of them is the published one.
+      await putDocument(request, {
+        slug: full,
+        key: 'landing/hero',
+        type: 'json',
+        content: { title: 'Hello', cta: 'Go' },
+        title: 'Hero',
+      })
+      await putDocument(request, {
+        slug: full,
+        key: 'landing/hero',
+        type: 'json',
+        content: { title: 'Hello there', cta: 'Go' },
+        title: 'Hero',
+        message: 'Reworded the headline',
+      })
+      await publishDocuments(request, full, [{ key: 'landing/hero', locale: 'en' }])
+
+      await putDocument(request, {
+        slug: full,
+        key: 'guides/intro',
+        type: 'md',
+        content: '# Introduction\n\nWelcome to the handbook.',
+        title: 'Introduction',
+      })
+      await putDocument(request, {
+        slug: full,
+        key: 'notes/plain',
+        type: 'text',
+        content: 'Just words, and no markup at all.',
+        title: 'A note',
+      })
+      // At the root, so a keyboard walk through the tree has a document to open
+      // without first having to open a folder.
+      await putDocument(request, {
+        slug: full,
+        key: 'readme',
+        type: 'md',
+        content: '# Read me first',
+        title: 'Read me',
+      })
+
+      // The three documents nobody has written anything into yet: an editor's
+      // empty state is a real document with an empty body.
+      await putDocument(request, { slug: full, key: 'blank/structured', type: 'json', content: {} })
+      await putDocument(request, { slug: full, key: 'blank/prose', type: 'md', content: '' })
+      await putDocument(request, { slug: full, key: 'blank/words', type: 'text', content: '' })
+
+      await createEnvironment(request, full, 'staging', 'Staging')
+      await addMember(request, full, editor, 'editor')
+      await mintKey(request, full, {
+        name: 'Website',
+        kind: 'delivery',
+        scopes: ['content:read'],
+        env: 'main',
+      })
+      await mintKey(request, full, {
+        name: 'CI',
+        kind: 'cli',
+        scopes: ['content:read', 'content:write', 'content:publish'],
+      })
+
+      await use({ owner, editor, full, empty })
+      await request.dispose()
+    },
+    { scope: 'worker' },
+  ],
+})
+
+export { expect }

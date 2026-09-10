@@ -56,7 +56,13 @@ function RootLayout() {
   return (
     <QueryClientProvider client={queryClient}>
       <Outlet />
-      {import.meta.env.DEV ? <TanStackRouterDevtools position="bottom-right" /> : null}
+      {/* `VITE_DEVTOOLS=off` is for the browser suite: the devtools are a
+          floating panel of somebody else's markup over the top of ours, which
+          would sit in every screenshot spec §9.5 asks for and be audited by
+          axe as if the dashboard had written it. */}
+      {import.meta.env.DEV && import.meta.env.VITE_DEVTOOLS !== 'off' ? (
+        <TanStackRouterDevtools position="bottom-right" />
+      ) : null}
     </QueryClientProvider>
   )
 }

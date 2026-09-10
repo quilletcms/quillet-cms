@@ -1,0 +1,127 @@
+import AxeBuilder from '@axe-core/playwright'
+import type { Locator, Page } from '@playwright/test'
+import { activeElement, expect, signIn, tabUntil, test, type Seed } from './helpers'
+
+/**
+ * The accessibility baseline of spec §9.4, checked by a tool rather than by eye.
+ *
+ * `wcag2a` and `wcag2aa` and nothing else: axe's best-practice rules are worth
+ * reading and are not a standard, and a suite that fails on one of them teaches
+ * people to ignore it. Zero violations is the bar, and the failure message is
+ * the violations themselves — an assertion that says "expected 0, got 3" about
+ * accessibility is an assertion nobody can act on.
+ *
+ * Each screen is waited for before it is audited. Auditing a skeleton would be
+ * auditing the loading state of every page in the dashboard, which is a real
+ * state but not the one this file is about.
+ */
+
+/** One screen worth auditing, and how to know it has finished arriving. */
+interface Screen {
+  path: (seed: Seed) => string
+  ready: (page: Page) => Locator
+}
+
+const SCREENS: Screen[] = [
+  { path: () => '/login', ready: (page) => page.getByRole('heading', { name: 'Sign in' }) },
+  {
+    path: () => '/register',
+    ready: (page) => page.getByRole('heading', { name: 'Create account' }),
+  },
+  { path: () => '/', ready: (page) => page.getByRole('heading', { name: 'Projects' }) },
+  {
+    path: () => '/projects/new',
+    ready: (page) => page.getByRole('heading', { name: 'Create a project' }),
+  },
+  {
+    path: (seed) => `/p/${seed.full}/docs`,
+    ready: (page) => page.getByRole('tree', { name: 'Documents' }),
+  },
+  {
+    path: (seed) => `/p/${seed.full}/docs/landing/hero`,
+    ready: (page) => page.getByRole('textbox', { name: 'Document content' }),
+  },
+  {
+    path: (seed) => `/p/${seed.full}/settings`,
+    ready: (page) => page.getByRole('button', { name: 'Save changes' }),
+  },
+  {
+    path: (seed) => `/p/${seed.full}/settings/environments`,
+    ready: (page) => page.getByText('Staging', { exact: true }),
+  },
+  {
+    path: (seed) => `/p/${seed.full}/settings/keys`,
+    ready: (page) => page.getByRole('button', { name: 'Revoke Website' }),
+  },
+  {
+    path: (seed) => `/p/${seed.full}/settings/members`,
+    ready: (page) => page.getByRole('button', { name: 'Remove Grace Hopper' }),
+  },
+]
+
+test.beforeEach(async ({ page, seed }) => {
+  await signIn(page.request, seed.owner)
+})
+
+for (const screen of SCREENS) {
+  // The path is only known once the seed is, so the title is written from the
+  // shape of it rather than from the address itself.
+  const title = screen.path({ owner: '', editor: '', full: ':project', empty: ':project' })
+
+  test(`${title} has no WCAG A/AA violations`, async ({ page, seed }) => {
+    await page.goto(screen.path(seed))
+    await expect(screen.ready(page)).toBeVisible()
+
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+    expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+  })
+}
+
+/**
+ * The tree, and the Save button above it, from the keyboard alone (spec §9.4).
+ *
+ * Not something axe can answer: a roving `tabIndex` is invisible to a static
+ * audit, and "the sidebar is one tab stop rather than forty" is exactly the
+ * property that makes the dashboard usable without a mouse. Every step asserts
+ * what has focus, because that is the only observable a keyboard user has.
+ */
+test('the tree is one tab stop, and Save is reachable from it', async ({ page, seed }) => {
+  await page.goto(`/p/${seed.full}/docs`)
+  await expect(page.getByRole('tree', { name: 'Documents' })).toBeVisible()
+
+  // Tab reaches the tree, and lands on a row rather than on the tree itself.
+  await tabUntil(page, (active) => active.role === 'treeitem')
+  const first = await activeElement(page)
+  expect(first.role).toBe('treeitem')
+
+  // The arrows move between rows.
+  await page.keyboard.press('ArrowDown')
+  const second = await activeElement(page)
+  expect(second.role).toBe('treeitem')
+  expect(second.text).not.toBe(first.text)
+
+  // End goes to the last row, which is the one document outside the folders.
+  await page.keyboard.press('End')
+  const last = await activeElement(page)
+  expect(last.role).toBe('treeitem')
+  expect(last.text).toContain('readme')
+
+  // Enter opens it — the row is a link, so this is the browser's own behaviour
+  // rather than a handler pretending to be it.
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(new RegExp(`/p/${seed.full}/docs/readme`))
+  await expect(page.getByRole('textbox', { name: 'Document content' })).toBeVisible()
+
+  // Save is disabled until there is something to save, and a disabled button is
+  // not in the tab order at all — so the document is made dirty first, which is
+  // the only state in which the question "can I reach Save?" means anything.
+  await page.getByLabel('Title').fill('Read me first, please')
+  const save = page.getByRole('button', { name: 'Save' })
+  await expect(save).toBeEnabled()
+
+  // Back to the top of the document, and forward from there: the top bar sits
+  // after the sidebar in the source, so Save is downstream of the tree.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  await tabUntil(page, (active) => active.tag === 'button' && active.text === 'Save')
+  expect((await activeElement(page)).text).toBe('Save')
+})

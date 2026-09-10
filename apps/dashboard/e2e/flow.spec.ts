@@ -1,0 +1,177 @@
+import { expect, PASSWORD, shot, test, typeIntoEditor, unique } from './helpers'
+
+/**
+ * One person, one project, from having no account to reading the result through
+ * the delivery API (spec §14, criteria 9–11).
+ *
+ * A single test rather than nine, because each step is only meaningful on the
+ * state the one before it left behind: there is no "publish a document" without
+ * a document, and splitting it would mean seeding through the API the very
+ * screens this test exists to exercise. Everything here goes through the
+ * browser — the only request the suite makes itself is the last one, which is
+ * the point of the whole file.
+ *
+ * The last assertion is what makes it worth running. The dashboard marks the
+ * fields a `de` draft is inheriting by comparing two drafts in the browser; the
+ * API marks them by merging two *published* documents on the server. They are
+ * two implementations of one rule, and this is the only place the two answers
+ * are ever put side by side.
+ */
+test('a person registers, publishes a document, and a delivery key reads it back', async ({
+  page,
+  request,
+}) => {
+  test.slow()
+
+  const token = unique()
+  const email = `e2e+${token}@example.com`
+  const slug = `acme-${token}`
+
+  // --- Register ------------------------------------------------------------
+  await page.goto('/register')
+  await page.getByLabel('Name').fill('Ada Lovelace')
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Create account' }).click()
+
+  // Creating an account does not create a session — the sign-in page says so.
+  await expect(page.getByText('Account created — sign in to continue.')).toBeVisible()
+
+  // --- Sign in -------------------------------------------------------------
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+
+  // --- An empty project list ----------------------------------------------
+  await expect(page.getByRole('heading', { name: 'No projects yet' })).toBeVisible()
+  await shot(page, 'flow-projects-empty')
+
+  // --- Create the project --------------------------------------------------
+  await page.getByRole('link', { name: 'Create a project' }).click()
+  await page.getByLabel('Name').fill('Acme')
+  await page.getByLabel('Slug').fill(slug)
+  await page.getByLabel('Default locale').fill('en')
+  await page.getByLabel('Locales').fill('en, de')
+  await page.getByRole('button', { name: 'Create project' }).click()
+
+  await expect(page).toHaveURL(new RegExp(`/p/${slug}/docs$`))
+
+  // --- An empty document tree ---------------------------------------------
+  await expect(page.getByText('No documents yet')).toBeVisible()
+  await shot(page, 'flow-docs-empty')
+
+  // --- A new structured document ------------------------------------------
+  await page.getByRole('button', { name: 'New document' }).click()
+  await page.getByLabel('Key').fill('landing/hero')
+  await page.getByRole('button', { name: 'Create document' }).click()
+
+  await expect(page).toHaveURL(new RegExp(`/p/${slug}/docs/landing/hero`))
+
+  // --- Edit and save -------------------------------------------------------
+  await typeIntoEditor(page, '{"title":"Hello","cta":"Go"}')
+  const save = page.getByRole('button', { name: 'Save' })
+  await expect(save).toBeEnabled()
+  await save.click()
+  await expect(page.getByText('Saved.')).toBeVisible()
+  await shot(page, 'flow-editor-json-populated')
+
+  // --- Publish -------------------------------------------------------------
+  // v2, not v1: the dialog created the document empty and that was a version of
+  // it. A save is a version whether or not anybody has published one yet.
+  await page.getByRole('button', { name: 'Publish', exact: true }).click()
+  await expect(page.getByText('Published v2')).toBeVisible()
+
+  // --- The same document in a locale nobody has written --------------------
+  await page.getByRole('combobox', { name: 'Locale' }).click()
+  await page.getByRole('option', { name: 'de (not translated)' }).click()
+
+  await expect(
+    page.getByRole('heading', { name: 'This document has no de translation yet.' }),
+  ).toBeVisible()
+  await shot(page, 'flow-editor-not-translated')
+
+  // --- Start the translation ----------------------------------------------
+  // Structured content is copied across, so the translation opens holding the
+  // English fields. Emptying it is what a translator starting from nothing
+  // does, and it is what puts every field back on the inherited list.
+  await page.getByRole('button', { name: 'Start de translation from en' }).click()
+  // Pretty-printed, because that is how the editor serialises a document it was
+  // handed rather than typed into.
+  const body = page.getByRole('textbox', { name: 'Document content' })
+  await expect(body).toContainText('"title": "Hello"')
+  await expect(body).toContainText('"cta": "Go"')
+
+  await typeIntoEditor(page, '{}')
+
+  const inherited = page.getByRole('region', { name: 'Inherited fields' })
+  await expect(inherited.getByRole('heading', { name: '2 fields inherited from en' })).toBeVisible()
+  await expect(inherited.getByRole('button', { name: 'title' })).toBeVisible()
+  await expect(inherited.getByRole('button', { name: 'cta' })).toBeVisible()
+  await shot(page, 'flow-editor-fallbacks')
+
+  // Adding a field takes it off the list immediately — measured against the
+  // draft, not against what was last published.
+  await inherited.getByRole('button', { name: 'title' }).click()
+  await expect(inherited.getByRole('heading', { name: '1 field inherited from en' })).toBeVisible()
+  await expect(inherited.getByRole('button', { name: 'cta' })).toBeVisible()
+
+  // And now translate it, leaving `cta` to fall back.
+  await typeIntoEditor(page, '{"title":"Hallo"}')
+  await expect(save).toBeEnabled()
+  await save.click()
+  await expect(page.getByText('Saved.')).toBeVisible()
+
+  // --- History -------------------------------------------------------------
+  await page.getByRole('button', { name: 'History' }).click()
+  const history = page.getByRole('dialog', { name: 'History' })
+  await expect(history.getByText('v2')).toBeVisible()
+  await expect(history.getByText('v1')).toBeVisible()
+  await shot(page, 'flow-history')
+  await page.keyboard.press('Escape')
+  await expect(history).toBeHidden()
+
+  // Publishing is per locale: `de` has to be published in its own right before
+  // a reader asking for `de` gets anything but the English document.
+  await page.getByRole('button', { name: 'Publish', exact: true }).click()
+  await expect(page.getByText('Published v2')).toBeVisible()
+
+  // --- Mint a delivery key -------------------------------------------------
+  await page.goto(`/p/${slug}/settings/keys`)
+  await page.getByRole('button', { name: 'New key' }).click()
+  await page.getByLabel('Name').fill('Website')
+  await page.getByRole('radio', { name: 'Delivery' }).check()
+  await page.getByRole('button', { name: 'Create key' }).click()
+
+  // The one moment the secret exists on screen.
+  const secretField = page.getByLabel('Secret')
+  await expect(secretField).toBeVisible()
+  const secret = await secretField.inputValue()
+  const caption = await page.getByText(/^Website · qk_/).innerText()
+  const keyId = caption.split(' · ')[1]
+  await shot(page, 'flow-keys-secret')
+
+  await page.getByRole('button', { name: 'I have copied the secret' }).click()
+  // The key is in the listing, and its secret is not: the row offers a revoke
+  // and nothing else.
+  await expect(page.getByRole('button', { name: 'Revoke Website' })).toBeVisible()
+  await expect(page.getByText(secret)).toHaveCount(0)
+
+  // --- Read it back the way a site would -----------------------------------
+  const credentials = Buffer.from(`${keyId}:${secret}`).toString('base64')
+  const delivered = await request.get(
+    `http://localhost:3000/d/v1/${slug}/main/content/landing/hero?locale=de`,
+    { headers: { authorization: `Basic ${credentials}` } },
+  )
+  expect(delivered.status(), await delivered.text()).toBe(200)
+
+  const resolved = (await delivered.json()) as {
+    content: Record<string, unknown>
+    _meta: { resolvedLocale: string; fallbackLocale: string | null; fallbacks: string[] }
+  }
+
+  expect(resolved.content).toEqual({ title: 'Hallo', cta: 'Go' })
+  expect(resolved._meta.resolvedLocale).toBe('de')
+  expect(resolved._meta.fallbackLocale).toBe('en')
+  // The whole point: the panel said `cta` was inherited, and so does the API.
+  expect(resolved._meta.fallbacks).toEqual(['cta'])
+})
