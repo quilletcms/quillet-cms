@@ -1,5 +1,11 @@
-import { Logger, Module, type OnModuleInit } from '@nestjs/common'
-import { AbstractLoader, ExpressLoader, ServeStaticModule } from '@nestjs/serve-static'
+import { Injectable, Logger, Module, type OnModuleInit } from '@nestjs/common'
+import type { AbstractHttpAdapter, ApplicationConfig } from '@nestjs/core'
+import {
+  AbstractLoader,
+  ExpressLoader,
+  ServeStaticModule,
+  type ServeStaticModuleOptions,
+} from '@nestjs/serve-static'
 import type { ServerResponse } from 'node:http'
 import { join, sep } from 'node:path'
 import { ConfigService } from '../config/config.module'
@@ -20,6 +26,36 @@ import { hasDashboardBuild } from './dashboard.config'
  * that made the typo gets a parse error naming nothing.
  */
 const API_PATHS = ['/api/{*path}', '/d/{*path}', '/healthz', '/readyz']
+
+/**
+ * `ExpressLoader`, minus its assumption that there is an HTTP server.
+ *
+ * `ServeStaticModule` calls `register` from its init hook unconditionally, and
+ * the first thing `ExpressLoader.register` does is dereference the adapter —
+ * so booting `AppModule` as an application *context*, which has no adapter at
+ * all, dies on a module the context has no use for. That is exactly what the
+ * index migration does (`scripts/migrate.ts`), and it is the deploy hook whose
+ * failure stops a rollout: without this, every deployment fails at the
+ * migration and nothing in the test suite notices, because a testing module
+ * always has an adapter.
+ *
+ * Registering nothing is the whole behaviour: there is no HTTP server for
+ * static files to be served *through*. It is deliberately narrower than
+ * swapping in the no-op loader wholesale — see the pinning below.
+ */
+@Injectable()
+class HttpOnlyExpressLoader extends ExpressLoader {
+  override register(
+    // Widened from `ExpressLoader`'s own signature, which promises an adapter
+    // that an application context does not have.
+    httpAdapter: AbstractHttpAdapter | null,
+    config: ApplicationConfig,
+    optionsArr: ServeStaticModuleOptions[],
+  ): void {
+    if (!httpAdapter) return
+    super.register(httpAdapter, config, optionsArr)
+  }
+}
 
 /** A year, which is what a filename containing a content hash is good for. */
 const IMMUTABLE = 'public, max-age=31536000, immutable'
@@ -50,7 +86,7 @@ const IMMUTABLE = 'public, max-age=31536000, immutable'
       // would be impossible to write, and the one place it breaks is the
       // deployment. This application is `platform-express` and nothing else,
       // so there is nothing to detect.
-      extraProviders: [{ provide: AbstractLoader, useClass: ExpressLoader }],
+      extraProviders: [{ provide: AbstractLoader, useClass: HttpOnlyExpressLoader }],
       inject: [ConfigService],
       useFactory: (config: ConfigService) => {
         const dist = config.get().dashboardDist

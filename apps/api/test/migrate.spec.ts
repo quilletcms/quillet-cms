@@ -1,7 +1,12 @@
+import { NestFactory } from '@nestjs/core'
 import { getConnectionToken } from '@nestjs/mongoose'
 import type { Connection } from 'mongoose'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { syncEveryIndex } from '../scripts/migrate'
-import { withTestApp, type TestApp } from './setup'
+import { AppModule } from '../src/app.module'
+import { testMongoUri, testRedisUrl, withTestApp, type TestApp } from './setup'
 
 /**
  * The indexes the two content collections must hold once the migration has
@@ -107,5 +112,58 @@ describe('the index migration', () => {
     // Nothing left to drop the second time round: the first run is what
     // reconciled the collections with the schemas.
     expect(second.every((entry) => entry.dropped.length === 0)).toBe(true)
+  })
+})
+
+/**
+ * The boot the job actually performs.
+ *
+ * The suites above reach `syncEveryIndex` through `withTestApp`, which builds
+ * a testing module *with an HTTP adapter*. `scripts/migrate.ts` does not: it
+ * starts an application **context**, where `HttpAdapterHost.httpAdapter` is
+ * null. Any module whose init hook reaches for that adapter therefore passes
+ * every test in this repository and crashes in the deploy hook — which is the
+ * one place a failure stops the rollout. So the job's own boot is exercised
+ * here, with a dashboard build present, because that is what the image ships.
+ */
+describe('the migration job boot', () => {
+  /** What the harness owns and this suite sets for itself. */
+  const ENV = ['MONGO_URI', 'REDIS_URL', 'SESSION_SECRET', 'BASE_URL', 'DASHBOARD_DIST']
+  const saved = new Map<string, string | undefined>()
+
+  beforeAll(() => {
+    for (const key of ENV) saved.set(key, process.env[key])
+  })
+
+  afterAll(() => {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  })
+
+  it('starts an application context and syncs the indexes', async () => {
+    // A dashboard build, so the static file serving is switched on: an image
+    // built from this repository always has one, and the failure this test
+    // exists for is in what that switches on.
+    const dist = mkdtempSync(join(tmpdir(), 'quillet-dist-'))
+    writeFileSync(join(dist, 'index.html'), '<!doctype html><title>Quillet</title>')
+    Object.assign(process.env, {
+      MONGO_URI: testMongoUri(),
+      REDIS_URL: testRedisUrl(),
+      SESSION_SECRET: 'x'.repeat(32),
+      BASE_URL: 'http://localhost:3000',
+      DASHBOARD_DIST: dist,
+    })
+
+    const app = await NestFactory.createApplicationContext(AppModule, { logger: false })
+    try {
+      const connection = app.get<Connection>(getConnectionToken())
+      expect((await syncEveryIndex(connection)).length).toBeGreaterThan(0)
+      await connection.dropDatabase()
+    } finally {
+      await app.close()
+      rmSync(dist, { recursive: true, force: true })
+    }
   })
 })
