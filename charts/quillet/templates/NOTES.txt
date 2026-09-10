@@ -28,8 +28,13 @@ Two things to check before you trust this deployment:
      that many hops through X-Forwarded-For, so a wrong count either pools every
      caller into one budget or lets a caller mint a fresh one per request.
 {{ if .Values.migrate.enabled }}
-The index migration ran as a pre-install/pre-upgrade hook. Its log is one JSON
-line per collection:
+The index migration ran as a pre-install/pre-upgrade hook and succeeded — this
+message would not be printed otherwise. Its Job has already been deleted, so
+there is no log left to read: the hook cleans itself up on success.
+
+A failed migration is the other way round. It stops the release before any new
+pod takes traffic, and its Job is kept exactly so its log — one JSON line per
+collection — can still be read:
 
     kubectl logs job/{{ include "quillet.fullname" . }}-migrate
 {{- else }}
