@@ -7,6 +7,7 @@ import { FieldErrorFilter } from './common/errors/field-error.filter'
 import { JsonBodyMiddleware } from './common/http/json-body.middleware'
 import { RequestIdMiddleware } from './common/logging/request-id.middleware'
 import { ConfigModule } from './config/config.module'
+import { DashboardModule } from './dashboard/dashboard.module'
 import { DeliveryModule } from './delivery/delivery.module'
 import { MongoModule } from './db/mongo.module'
 import { RedisModule } from './db/redis.module'
@@ -33,6 +34,11 @@ import { SyncModule } from './sync/sync.module'
     DocumentsModule,
     DeliveryModule,
     SyncModule,
+    // Last, so every API route is registered before the dashboard's catch-all
+    // fallback is. Nest adds `ServeStaticModule`'s middleware in its module
+    // init hook, after routing, so this is belt and braces — but the order in
+    // which a wildcard is registered is not a thing to leave to chance.
+    DashboardModule,
   ],
   controllers: [HealthController],
   // Registered here rather than in `main.ts` so the tests get the same error

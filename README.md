@@ -38,6 +38,7 @@ The API is then on `http://localhost:3000`:
 
 | Path                  | What it is                                             |
 | --------------------- | ------------------------------------------------------ |
+| `/`                   | The dashboard, when `apps/dashboard` has been built    |
 | `/api/v1/*`           | Management API: auth, projects, keys, content, publish |
 | `/d/v1/:project/:env` | Delivery API: published content, cached                |
 | `/healthz`            | Liveness. 200 while the process runs, drain included   |
@@ -265,6 +266,19 @@ terminationGracePeriodSeconds: 30 # > SHUTDOWN_GRACE_MS + preStop
 address the same URL shape, so a shared cache that ignored the credential would
 serve one project's content to another's readers. Publishing invalidates
 Quillet's own Redis cache; an edge cache in front expires on its own.
+
+**Serving the dashboard.** The API serves `DASHBOARD_DIST` at `/`, with every
+unknown path answering `index.html` so the dashboard's own routes survive a
+reload — one origin for the app and the API it calls, which is what lets the
+session cookie work with no CORS at all. `/api`, `/d`, `/healthz` and `/readyz`
+are excluded from that fallback, so a mistyped API path still comes back as this
+API's JSON 404. Hashed assets under `/assets/` are served `immutable` for a
+year and `index.html` as `no-cache`, so a deploy reaches a returning browser on
+its next request. `DASHBOARD_DIST` defaults to `apps/dashboard/dist` (relative
+paths are resolved against `apps/api`, not the working directory) and the Docker
+image sets it explicitly. A missing directory is not an error: the API then
+serves the API only, and says so in one log line at boot —
+`dashboard.disabled: no dashboard build at …`.
 
 **CORS.** Only `/d/v1` answers cross-origin requests, from any origin, `GET`,
 `HEAD` and `OPTIONS`, with no credentials — that is what lets a browser SDK on a

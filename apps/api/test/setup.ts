@@ -35,6 +35,15 @@ export type TestAppOptions = {
    */
   logger?: LoggerService | false
   /**
+   * Runs on the created application just before `init()`.
+   *
+   * The one window `main.ts` uses for anything that has to be registered ahead
+   * of Nest's own routing — Swagger is mounted there, and a route added after
+   * `init()` is never reached, because by then Nest has installed its not-found
+   * handler at the end of the chain.
+   */
+  beforeInit?: (app: INestApplication) => void
+  /**
    * Environment variables to boot this app with, overriding the harness's own
    * defaults. For settings a suite has to exercise as configured — the rate
    * limit, the proxy hop count — rather than as a test convenience.
@@ -104,6 +113,7 @@ const HARNESS_ENV = [
   'DELIVERY_RATE_LIMIT_WINDOW_MS',
   'JSON_BODY_LIMIT',
   'SHUTDOWN_GRACE_MS',
+  'DASHBOARD_DIST',
 ]
 
 /**
@@ -132,6 +142,12 @@ export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp
         // against one key, and only the suite testing the limit asks for a
         // real one.
         DELIVERY_RATE_LIMIT: '100000',
+        // No dashboard, unless a suite asks for one. Left at its default this
+        // would point at `apps/dashboard/dist`, so a suite would serve the
+        // real dashboard — and its catch-all fallback — on whichever machines
+        // happened to have run a build. What the API answers must not depend
+        // on that.
+        DASHBOARD_DIST: '/nonexistent/quillet-dashboard-dist',
       },
       options.env ?? {},
     )
@@ -151,6 +167,7 @@ export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp
     // else the process applies, so the suite cannot pass on a setup the
     // deployed API does not have.
     configureApp(app)
+    options.beforeInit?.(app)
     await app.init()
     // Listening for the whole life of the harness, on a port of its own.
     //

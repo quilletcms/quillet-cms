@@ -1,4 +1,6 @@
+import { resolve } from 'node:path'
 import { parseConfig } from '../src/config/config.schema'
+import { apiDirectory } from '../src/openapi/workspace'
 
 const valid = {
   PORT: '3000',
@@ -57,6 +59,26 @@ describe('parseConfig', () => {
     expect(config.authRateLimitWindowMs).toBe(15_000)
     expect(config.deliveryRateLimit).toBe(5000)
     expect(config.deliveryRateLimitWindowMs).toBe(1000)
+  })
+
+  /**
+   * The default has to survive two layouts: `src/` under ts-jest and `dist/`
+   * after `nest build`. Resolving it against the *package* rather than against
+   * `__dirname` or the working directory is what makes one written-down value
+   * mean the same thing in both — and in a container, where the entrypoint's
+   * cwd is nobody's business.
+   */
+  it('points at the dashboard build next door, wherever this file is loaded from', () => {
+    expect(parseConfig(valid).dashboardDist).toBe(resolve(apiDirectory(), '../dashboard/dist'))
+  })
+
+  it('takes an absolute dashboard path as given, and resolves a relative one', () => {
+    expect(parseConfig({ ...valid, DASHBOARD_DIST: '/srv/dashboard' }).dashboardDist).toBe(
+      '/srv/dashboard',
+    )
+    expect(parseConfig({ ...valid, DASHBOARD_DIST: 'public' }).dashboardDist).toBe(
+      resolve(apiDirectory(), 'public'),
+    )
   })
 
   it('rejects a proxy hop count that is not a whole number of hops', () => {

@@ -5,6 +5,7 @@ import {
   DELIVERY_RATE_LIMIT_DEFAULT,
   DELIVERY_RATE_LIMIT_WINDOW_MS_DEFAULT,
 } from '../auth/rate-limit'
+import { DASHBOARD_DIST_DEFAULT, resolveDashboardDist } from '../dashboard/dashboard.config'
 
 /**
  * The default request body ceiling.
@@ -56,6 +57,12 @@ const schema = z.object({
   // stops waiting. Keep it below the orchestrator's own termination grace, or
   // the `SIGKILL` arrives while we are still being polite.
   SHUTDOWN_GRACE_MS: z.coerce.number().int().positive().default(SHUTDOWN_GRACE_MS_DEFAULT),
+  // The dashboard's build, served at `/` by the API itself so the session
+  // cookie needs no CORS. A relative path is resolved against `apps/api`
+  // rather than against the working directory — see `dashboard.config.ts`. It
+  // is not an error for the directory to be missing: the API then serves no
+  // dashboard and says so once at boot.
+  DASHBOARD_DIST: z.string().min(1).default(DASHBOARD_DIST_DEFAULT),
 })
 
 /**
@@ -81,6 +88,8 @@ export type AppConfig = {
   deliveryRateLimitWindowMs: number
   jsonBodyLimit: string
   shutdownGraceMs: number
+  /** Absolute, whatever was written in the environment. */
+  dashboardDist: string
 }
 
 export class ConfigError extends Error {
@@ -119,5 +128,6 @@ export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
     deliveryRateLimitWindowMs: v.DELIVERY_RATE_LIMIT_WINDOW_MS,
     jsonBodyLimit: v.JSON_BODY_LIMIT,
     shutdownGraceMs: v.SHUTDOWN_GRACE_MS,
+    dashboardDist: resolveDashboardDist(v.DASHBOARD_DIST),
   }
 }

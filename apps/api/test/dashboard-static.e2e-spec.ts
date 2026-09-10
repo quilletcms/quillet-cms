@@ -1,0 +1,129 @@
+import { SwaggerModule } from '@nestjs/swagger'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import request from 'supertest'
+import { JsonLogger } from '../src/common/logging/logger'
+import { buildOpenApiDocument } from '../src/openapi'
+import { withTestApp, type TestApp } from './setup'
+
+/** The path `main.ts` mounts Swagger on outside production. */
+const DOCS_PATH = 'api/docs'
+
+/** A dashboard build, as far as the API is concerned: an `index.html` and assets. */
+function fakeBuild(): string {
+  const dist = mkdtempSync(join(tmpdir(), 'quillet-dist-'))
+  writeFileSync(join(dist, 'index.html'), '<!doctype html><title>Quillet</title>')
+  mkdirSync(join(dist, 'assets'))
+  writeFileSync(join(dist, 'assets', 'app-abc123.js'), 'console.log(1)')
+  return dist
+}
+
+/**
+ * The dashboard is served by the API itself, from the same origin (spec §12.1).
+ *
+ * That is what lets the session cookie work without CORS, and it is also the
+ * thing most likely to break something else: a single-page app needs every
+ * unknown path to answer with `index.html`, and "every unknown path" is one
+ * careless wildcard away from swallowing the API, the delivery surface and the
+ * probes an orchestrator watches. Each test below pins one half of that: the
+ * dashboard is really served, and nothing the API owns is shadowed by it.
+ */
+describe('dashboard static serving', () => {
+  describe('with a dashboard build', () => {
+    let harness: TestApp | undefined
+    let dist: string
+
+    const http = () => request(harness!.app.getHttpServer())
+
+    beforeAll(async () => {
+      dist = fakeBuild()
+      harness = await withTestApp({
+        env: { DASHBOARD_DIST: dist },
+        // Mounted exactly where `main.ts` mounts it outside production, so this
+        // suite exercises the docs path a developer actually gets.
+        beforeInit: (app) => SwaggerModule.setup(DOCS_PATH, app, buildOpenApiDocument(app)),
+      })
+    })
+
+    afterAll(async () => {
+      await harness?.close()
+      rmSync(dist, { recursive: true, force: true })
+    })
+
+    it('serves index.html at / and for deep links, and keeps the api untouched', async () => {
+      await http()
+        .get('/')
+        .expect(200)
+        .expect('content-type', /html/)
+        .expect('cache-control', /no-cache/)
+      await http().get('/p/acme/docs/landing/hero').expect(200).expect('content-type', /html/)
+      await http()
+        .get('/assets/app-abc123.js')
+        .expect(200)
+        .expect('cache-control', /immutable/)
+      await http().get('/api/v1/auth/me').expect(401)
+      await http().get('/healthz').expect(200).expect('content-type', /json/)
+    })
+
+    /**
+     * The management API's 404s have to stay 404s. A route that does not exist
+     * under `/api` is a client bug, and answering it with a page — 200, text
+     * or HTML — turns `res.json()` on the other side into a parse error that
+     * names nothing.
+     */
+    it('does not answer an unknown api or delivery path with the dashboard', async () => {
+      await http().get('/api/v1/nothing-here').expect(404).expect('content-type', /json/)
+      await http().get('/d/v1/acme/main/content/landing/hero').expect(401)
+      await http().get('/readyz').expect(200).expect('content-type', /json/)
+    })
+
+    /** Swagger lives under `/api`, so the same exclusion has to cover it. */
+    it('leaves the api docs reachable', async () => {
+      const res = await http().get(`/${DOCS_PATH}`).expect(200)
+      expect(res.text).toMatch(/swagger/i)
+      expect(res.text).not.toMatch(/<title>Quillet<\/title>/)
+    })
+  })
+
+  describe('without a dashboard build', () => {
+    let harness: TestApp | undefined
+    let lines: string[]
+
+    beforeAll(async () => {
+      lines = []
+      harness = await withTestApp({
+        env: { DASHBOARD_DIST: '/nonexistent/dist' },
+        logger: new JsonLogger({ level: 'info', stream: { write: (line) => lines.push(line) } }),
+      })
+    })
+
+    afterAll(async () => {
+      await harness?.close()
+    })
+
+    it('boots and answers 404 at /', async () => {
+      await request(harness!.app.getHttpServer()).get('/').expect(404)
+    })
+
+    it('still answers the api and the probes', async () => {
+      await request(harness!.app.getHttpServer()).get('/healthz').expect(200)
+      await request(harness!.app.getHttpServer()).get('/api/v1/auth/me').expect(401)
+    })
+
+    /**
+     * One line, at `info`, naming the directory it looked in — an API serving
+     * no dashboard is a normal deployment (the CLI-only image) and a broken one
+     * (a build that did not run) at the same time, and the only way to tell
+     * them apart from outside is this line.
+     */
+    it('says so once, in one json line, with the path it looked at', () => {
+      const disabled = lines
+        .map((line) => JSON.parse(line) as { level: string; message: string })
+        .filter((record) => record.message.includes('dashboard.disabled'))
+      expect(disabled).toHaveLength(1)
+      expect(disabled[0].level).toBe('info')
+      expect(disabled[0].message).toContain('/nonexistent/dist')
+    })
+  })
+})
