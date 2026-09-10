@@ -11,6 +11,11 @@ import { resetFixtures } from './msw/state'
 // place that is guaranteed to be early enough.
 server.listen({ onUnhandledRequest: 'error' })
 
+// jsdom has no layout, so `window.scrollTo` is not a no-op there — it is a
+// "Not implemented" error printed straight to the console. The router calls it
+// on every navigation, and a test run has to be readable.
+window.scrollTo = () => {}
+
 afterEach(() => {
   server.resetHandlers()
   // The handlers answer from one mutable world, so a test that published a
