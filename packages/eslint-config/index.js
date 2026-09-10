@@ -16,11 +16,20 @@ export default tseslint.config(
     languageOptions: { globals: globals.node },
   },
   {
+    // Hooks are not a `.tsx` thing: a `useSomething` helper with no markup in it
+    // lives in a `.ts` file and breaks the rules of hooks in exactly the same
+    // way, so the plugin has to see both extensions.
+    files: ['**/*.ts', '**/*.tsx'],
+    plugins: { 'react-hooks': reactHooks },
+    rules: reactHooks.configs.recommended.rules,
+  },
+  {
+    // Fast refresh, by contrast, is about what a *component module* exports, so
+    // it stays on the files that can hold one.
     files: ['**/*.tsx'],
-    plugins: { 'react-hooks': reactHooks, 'react-refresh': reactRefresh },
+    plugins: { 'react-refresh': reactRefresh },
     languageOptions: { globals: globals.browser },
     rules: {
-      ...reactHooks.configs.recommended.rules,
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
     },
   },

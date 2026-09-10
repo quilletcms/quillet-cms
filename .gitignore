@@ -4,6 +4,7 @@ dist/
 .env.*
 !.env.example
 .turbo/
+apps/dashboard/.tanstack/
 coverage/
 *.log
 .DS_Store
