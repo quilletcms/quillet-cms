@@ -10,6 +10,7 @@ helm lint --strict "$CH" --set image.repository=r/quillet --set config.baseUrl=h
 render() { helm template quillet "$CH" --set image.repository=r/quillet --set config.baseUrl=https://cms.example.com "$@"; }
 has() { grep -qE -- "$1" <<<"$2" || { echo "MISSING: $1"; exit 1; }; }
 lacks() { grep -qE -- "$1" <<<"$2" && { echo "UNEXPECTED: $1"; exit 1; } || true; }
+mustfail() { local out; out=$(render "$@" 2>&1) && { echo "RENDERED, expected a failure: $*"; exit 1; }; echo "$out"; }
 
 # Minimal values (spec 12.2) with an existing secret.
 OUT=$(render --set existingSecret=quillet-secrets --set ingress.enabled=true --set ingress.host=cms.example.com --set ingress.tls.issuer=letsencrypt)
@@ -28,6 +29,13 @@ has 'kind: Secret' "$OUT"; has 'kind: HorizontalPodAutoscaler' "$OUT"; lacks 'ki
 
 # Missing secrets fail loudly.
 if render >/dev/null 2>&1; then echo "rendered without any secret"; exit 1; fi
+
+# The grace-period arithmetic is enforced, not merely documented: a drain of
+# preStop + SHUTDOWN_GRACE_MS must fit inside the termination grace period.
+OUT=$(mustfail --set existingSecret=s --set config.shutdownGraceMs=60000)
+has 'terminationGracePeriodSeconds must exceed config.shutdownGraceMs' "$OUT"
+OUT=$(render --set existingSecret=s)                                       # 5 + 10 < 30, so the defaults pass
+has 'terminationGracePeriodSeconds: 30' "$OUT"
 
 # Evaluation install derives the URIs from the subcharts.
 OUT=$(render --set mongodb.enabled=true --set mongodb.auth.rootPassword=r --set mongodb.auth.password=p --set redis.enabled=true --set redis.auth.password=q --set secret.sessionSecret=0123456789abcdef0123456789abcdef)

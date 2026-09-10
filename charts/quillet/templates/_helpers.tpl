@@ -186,3 +186,15 @@ added. Same dict as `secretName`.
 {{ toYaml . }}
 {{- end }}
 {{- end }}
+
+{{/*
+The grace-period arithmetic, enforced. A drain takes `lifecycle.preStopSeconds`
+plus `config.shutdownGraceMs` at worst; if the kubelet's grace period does not
+exceed that, the SIGKILL lands mid-drain and requests are dropped on every
+rollout, with no symptom at install time. Included from deployment.yaml.
+*/}}
+{{- define "quillet.assertGrace" -}}
+{{- if le (int .Values.terminationGracePeriodSeconds) (add (div (int .Values.config.shutdownGraceMs) 1000) (int .Values.lifecycle.preStopSeconds)) -}}
+{{- fail "quillet: terminationGracePeriodSeconds must exceed config.shutdownGraceMs + lifecycle.preStopSeconds" -}}
+{{- end -}}
+{{- end }}
