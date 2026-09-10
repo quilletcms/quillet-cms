@@ -8,7 +8,7 @@ import { toApiError } from './errors'
 import type { paths } from './schema'
 
 /**
- * The two paths whose 401 is somebody else's job.
+ * The three paths whose 401 is somebody else's job.
  *
  * A failed sign-in and a failed sign-up answer 401/422 to a form that is
  * already showing the message, on a page that is already the sign-in page.
