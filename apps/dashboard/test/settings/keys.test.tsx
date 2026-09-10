@@ -50,7 +50,8 @@ describe('/settings/keys', () => {
     // A new key starts able to read and nothing else; writing is opted into.
     expect(screen.getByRole('checkbox', { name: 'content:read' })).toBeChecked()
     await userEvent.click(screen.getByRole('checkbox', { name: 'content:write' }))
-    // A CLI key works across every environment, so there is nothing to choose.
+    // The form does not offer an environment for a CLI key yet — the API now
+    // accepts one, and letting somebody choose it here is a follow-up.
     expect(within(screen.getByRole('dialog')).queryByLabelText('Environment')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
 

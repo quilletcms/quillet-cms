@@ -411,12 +411,6 @@ export const handlers: RequestHandler[] = [
     if (body.kind === 'delivery' && !body.env) {
       return invalid({ env: 'A delivery key must be bound to an environment.' }, couldNot)
     }
-    if (body.kind === 'cli' && body.env) {
-      return invalid(
-        { env: 'A CLI key works across every environment and cannot be bound to one.' },
-        couldNot,
-      )
-    }
     const minted: MintedKeyView = {
       ...fx.mintedKey,
       name: body.name ?? fx.mintedKey.name,

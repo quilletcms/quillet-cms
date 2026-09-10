@@ -156,12 +156,15 @@ export class ProjectRoleGuard implements CanActivate {
     required: Role | undefined,
     scopes: Scope[],
   ): void {
-    // `kind` is what makes a key a delivery key, and the management API is not
-    // where one belongs. 403 rather than 404: the key is genuinely this
-    // project's, so the project is no secret from it. (A CLI key bound to one
-    // environment is still a CLI key; which environments it may touch is the
-    // environment guard's question, not this one's.)
-    if (actor.keyKind === 'delivery') throw new ForbiddenException(DELIVERY_KEY_ON_MANAGEMENT_API)
+    // An allow-list, not a refusal of `delivery`: the management API belongs to
+    // CLI keys, and a kind added later — an `mcp` key, say — has to be shut out
+    // until somebody decides what it may do, rather than admitted by a check
+    // that only ever named the one kind it was written against. 403 rather than
+    // 404: the key is genuinely this project's, so the project is no secret
+    // from it. (A CLI key bound to one environment is still a CLI key; which
+    // environments it may touch is the environment guard's question, not this
+    // one's.)
+    if (actor.keyKind !== 'cli') throw new ForbiddenException(DELIVERY_KEY_ON_MANAGEMENT_API)
 
     if (required === 'owner') throw new ForbiddenException(OWNER_IS_A_PERSON)
     if (required === 'editor' && !actor.scopes.includes(EDITOR_SCOPE)) {
