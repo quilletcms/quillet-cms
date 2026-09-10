@@ -229,7 +229,10 @@ Secrets are shown once at creation and stored only as a hash. `kind: delivery` k
 read-only and environment-scoped. `kind: cli` keys carry explicit scopes
 (`content:read`, `content:write`, `content:publish`) and are either project-wide
 (`envId: null`) or bound to one environment, in which case the management API refuses them
-on every other environment with 403. The MCP slice reuses this collection with `kind: mcp`.
+on every other environment with 403. Project-level routes that are not environment-addressed
+(`GET /projects/:project`, `GET /projects/:project/environments`) stay reachable to it — they
+name environments, they do not touch their content. The MCP slice reuses this collection with
+`kind: mcp`.
 
 ### 4.8 Folders
 
@@ -625,7 +628,9 @@ Layout correctness is verified, not asserted:
   cookies, stored in Redis with absolute and idle expiry.
 - API key secrets stored as hashes only, never retrievable after creation.
 - Every management request authorises on `(user or key) → project → role or scopes`.
-  Environment-scoped keys additionally check the environment.
+  Environment-scoped keys additionally check the environment on every route addressed to
+  one; the binding governs what such a key may act on, not what it may see of its own
+  project.
 - The delivery API cannot express a write, a draft read, or a cross-environment read.
 - Rate limiting on auth endpoints and on the delivery API per key.
 - No content is public by default; a delivery key is always required.

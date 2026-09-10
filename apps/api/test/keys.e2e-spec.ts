@@ -386,6 +386,20 @@ describe('api key authorisation', () => {
       })
     })
 
+    it('still reads the project-level environment list', async () => {
+      // The binding governs what the key may act on, not what it may see of
+      // its own project (spec §4.7): a CLI resolving `--env` has to be able to
+      // ask which environments exist, and the list names them without
+      // exposing anything inside the ones this key may not touch.
+      const res = await http()
+        .get('/api/v1/projects/quillet/environments')
+        .set('Authorization', bound)
+        .expect(200)
+      expect(res.body.map((environment: { key: string }) => environment.key)).toEqual(
+        expect.arrayContaining(['main', 'staging']),
+      )
+    })
+
     it('a project-wide key still reaches both', async () => {
       for (const env of ['main', 'staging']) {
         await http()
