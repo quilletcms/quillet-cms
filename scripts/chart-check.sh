@@ -17,6 +17,7 @@ OUT=$(render --set existingSecret=quillet-secrets --set ingress.enabled=true --s
 has 'kind: Deployment' "$OUT"; has 'path: /healthz' "$OUT"; has 'path: /readyz' "$OUT"
 has 'terminationGracePeriodSeconds: 30' "$OUT"; has 'command: \["sleep", "5"\]|- sleep' "$OUT"
 has 'TRUST_PROXY: "1"' "$OUT"; has 'runAsNonRoot: true' "$OUT"; has 'readOnlyRootFilesystem: true' "$OUT"
+has 'automountServiceAccountToken: false' "$OUT"
 has 'name: quillet-secrets' "$OUT"; lacks 'kind: Secret' "$OUT"           # nothing rendered when existingSecret is used
 has 'helm.sh/hook: pre-install,pre-upgrade' "$OUT"; has 'activeDeadlineSeconds: 120' "$OUT"
 has 'migrate.js' "$OUT"; has 'proxy-body-size: 10m' "$OUT"; has 'cert-manager.io/cluster-issuer: letsencrypt' "$OUT"

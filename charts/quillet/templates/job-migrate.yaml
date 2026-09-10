@@ -67,6 +67,9 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       serviceAccountName: {{ include "quillet.serviceAccountName" . }}
+      # Nothing here talks to the API server, so the token would be a
+      # credential to steal and nothing else.
+      automountServiceAccountToken: false
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
