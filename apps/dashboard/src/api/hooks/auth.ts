@@ -22,8 +22,10 @@ export const meQuery = () =>
   queryOptions({
     queryKey: qk.me(),
     queryFn: async (): Promise<UserView> => (await api.GET('/api/v1/auth/me')).data!,
-    // Long enough that moving between pages does not re-ask on every navigation,
-    // short enough that a session revoked elsewhere is noticed within the minute.
+    // What the guard's `fetchQuery` measures against: within the minute it
+    // reuses the cached answer, and past it the next navigation asks the server
+    // again — so a session revoked elsewhere costs at most one stale minute
+    // rather than lasting as long as the tab does.
     staleTime: 60_000,
   })
 

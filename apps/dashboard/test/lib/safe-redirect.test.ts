@@ -17,6 +17,11 @@ describe('safeRedirect', () => {
     'javascript:alert(1)',
     '//evil.example/steal',
     '/\\evil.example/steal',
+    // The URL parser strips tabs and newlines, so this is `//evil.example` in
+    // a coat: checking the string as typed would wave it through.
+    '/\t/evil.example/steal',
+    '/\n/evil.example/steal',
+    '/\r/evil.example/steal',
     'p/acme',
   ])('refuses %s', (target) => {
     expect(safeRedirect(target)).toBe('/')

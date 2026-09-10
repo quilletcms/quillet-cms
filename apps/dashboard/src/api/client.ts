@@ -8,7 +8,36 @@ import { toApiError } from './errors'
 import type { paths } from './schema'
 
 /**
- * Turns every non-2xx into a thrown `ApiError`.
+ * The two paths whose 401 is somebody else's job.
+ *
+ * A failed sign-in and a failed sign-up answer 401/422 to a form that is
+ * already showing the message, on a page that is already the sign-in page.
+ * `auth/me` is excluded for a different reason: the route guard calls it and
+ * redirects with the location it was interrupted at, and a second redirect
+ * racing it from here would arrive with the location the person is *leaving* —
+ * the guard's answer is the right one, so this stays out of its way.
+ */
+const SELF_HANDLED_401 = new Set(['/api/v1/auth/login', '/api/v1/auth/register', '/api/v1/auth/me'])
+
+let onUnauthorized: (() => void) | null = null
+
+/**
+ * Registers what should happen when the session turns out to be gone.
+ *
+ * A 401 can arrive at any moment — a session revoked from another device, an
+ * idle timeout — and it arrives at whichever query happened to be in flight.
+ * Without a single place to answer it, every screen would have to recognise
+ * "signed out" in its own error state, and the ones that forgot would show a
+ * "something went wrong" panel to somebody whose real problem is that they need
+ * to sign in again. The root layout registers the handler; `null` clears it.
+ */
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  onUnauthorized = handler
+}
+
+/**
+ * Turns every non-2xx into a thrown `ApiError`, and reports a 401 that nobody
+ * else is expecting.
  *
  * `openapi-fetch` resolves to `{ data, error }` and leaves the choice to the
  * caller. Throwing instead means a screen never has to check two fields: an
@@ -16,13 +45,19 @@ import type { paths } from './schema'
  * `error` on its own, and a mutation's `onError` sees the same object a
  * `try`/`catch` would.
  *
+ * The 401 is reported *and* thrown: the handler moves the person to the sign-in
+ * page, while the caller still sees the failure it asked about, so a mutation
+ * does not sit there believing it succeeded.
+ *
  * The response is cloned first: the body is a stream that can be read once, and
  * a caller inspecting `response` after the throw would otherwise find it spent.
  */
 const throwOnError: Middleware = {
-  async onResponse({ response }) {
+  async onResponse({ response, schemaPath }) {
     if (response.ok) return response
-    throw await toApiError(response.clone())
+    const error = await toApiError(response.clone())
+    if (error.status === 401 && !SELF_HANDLED_401.has(schemaPath)) onUnauthorized?.()
+    throw error
   },
 }
 

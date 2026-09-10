@@ -11,9 +11,15 @@
  * spelled-out URLs because a protocol-relative reference is an absolute one
  * with the scheme left to the browser, and `/\host` because browsers normalise
  * the backslash to a slash and read it the same way.
+ *
+ * Tabs, newlines and carriage returns are removed before any of that, because
+ * the URL parser removes them too: `/\t/evil.example` is four characters of
+ * disguise around `//evil.example`, and checking the string as typed would
+ * clear it while the browser goes somewhere else.
  */
 export function safeRedirect(target: string | undefined): string {
-  if (!target || !target.startsWith('/')) return '/'
-  if (target.startsWith('//') || target.startsWith('/\\')) return '/'
-  return target
+  const path = target?.replace(/[\t\n\r]/g, '')
+  if (!path || !path.startsWith('/')) return '/'
+  if (path.startsWith('//') || path.startsWith('/\\')) return '/'
+  return path
 }

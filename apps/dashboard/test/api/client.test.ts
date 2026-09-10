@@ -1,8 +1,11 @@
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
-import { api } from '@/api/client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { api, setUnauthorizedHandler } from '@/api/client'
 import { isApiError } from '@/api/errors'
 import { server } from '../msw/server'
+
+const unauthorized = () =>
+  HttpResponse.json({ error: 'unauthorized', message: 'Sign in to continue.' }, { status: 401 })
 
 describe('api', () => {
   it('resolves to the typed body on a 2xx', async () => {
@@ -73,5 +76,64 @@ describe('api', () => {
   it('accepts a 204 without a body', async () => {
     server.use(http.post('*/api/v1/auth/logout', () => new HttpResponse(null, { status: 204 })))
     await expect(api.POST('/api/v1/auth/logout')).resolves.toMatchObject({ data: undefined })
+  })
+})
+
+describe('the session handler', () => {
+  afterEach(() => setUnauthorizedHandler(null))
+
+  it('reports a 401 from an ordinary route, and still throws it', async () => {
+    const onUnauthorized = vi.fn()
+    setUnauthorizedHandler(onUnauthorized)
+    server.use(http.get('*/api/v1/projects', unauthorized))
+    // Both: the person is moved to the sign-in page, and the query that asked
+    // still learns it failed rather than sitting on a success it never had.
+    await expect(api.GET('/api/v1/projects')).rejects.toThrow('Sign in to continue.')
+    expect(onUnauthorized).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the 401 from the sign-in form to the form that asked', async () => {
+    const onUnauthorized = vi.fn()
+    setUnauthorizedHandler(onUnauthorized)
+    server.use(http.post('*/api/v1/auth/login', unauthorized))
+    await expect(
+      api.POST('/api/v1/auth/login', { body: { email: 'igor@example.com', password: 'no' } }),
+    ).rejects.toThrow('Sign in to continue.')
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+
+  it('leaves the 401 from the sign-up form alone too', async () => {
+    const onUnauthorized = vi.fn()
+    setUnauthorizedHandler(onUnauthorized)
+    server.use(http.post('*/api/v1/auth/register', unauthorized))
+    await expect(
+      api.POST('/api/v1/auth/register', {
+        body: { email: 'ada@example.com', password: 'a long enough one', name: 'Ada' },
+      }),
+    ).rejects.toThrow('Sign in to continue.')
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+
+  // The route guard makes this call and answers its 401 with a redirect that
+  // carries the location it interrupted. A second redirect from here would race
+  // it and arrive with the location the person is leaving instead.
+  it('leaves the 401 from the session route to the guard', async () => {
+    const onUnauthorized = vi.fn()
+    setUnauthorizedHandler(onUnauthorized)
+    server.use(http.get('*/api/v1/auth/me', unauthorized))
+    await expect(api.GET('/api/v1/auth/me')).rejects.toThrow('Sign in to continue.')
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+
+  it('says nothing about a failure that is not a 401', async () => {
+    const onUnauthorized = vi.fn()
+    setUnauthorizedHandler(onUnauthorized)
+    server.use(
+      http.get('*/api/v1/projects', () =>
+        HttpResponse.json({ error: 'forbidden', message: 'Not yours.' }, { status: 403 }),
+      ),
+    )
+    await expect(api.GET('/api/v1/projects')).rejects.toThrow('Not yours.')
+    expect(onUnauthorized).not.toHaveBeenCalled()
   })
 })

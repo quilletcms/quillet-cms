@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
@@ -6,7 +6,11 @@ import { renderRoute } from '../render'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
 import { fx } from '../msw/fixtures'
+import { api } from '@/api/client'
+import { qk } from '@/api/keys'
 import { copy } from '@/lib/copy'
+
+afterEach(() => vi.useRealTimers())
 
 describe('the session guard', () => {
   it('sends a signed-out visitor to the sign-in page', async () => {
@@ -76,5 +80,67 @@ describe('the session guard', () => {
     await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery')
     await userEvent.click(screen.getByRole('button', { name: copy.signIn }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+  })
+})
+
+describe('a session that ends while the tab is open', () => {
+  // The cached session is trusted for `meQuery`'s `staleTime` and no longer.
+  // `ensureQueryData` would have made the check run once per tab: a session
+  // revoked an hour ago would still walk through every navigation after it.
+  it('re-checks the session once the cached answer goes stale', async () => {
+    const { router } = await renderRoute('/')
+    expect(router.state.location.pathname).toBe('/')
+
+    await act(() => router.navigate({ to: '/register' }))
+    state.me = null
+
+    // Within the minute the cached answer still stands — no request, no bounce.
+    await act(() => router.navigate({ to: '/' }))
+    expect(router.state.location.pathname).toBe('/')
+
+    // Past it, the guard asks the server again and gets the truth. Only `Date`
+    // is faked: `waitFor` and friends still need real timers.
+    await act(() => router.navigate({ to: '/register' }))
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.now() + 61_000)
+    await act(() => router.navigate({ to: '/' }))
+    expect(router.state.location.pathname).toBe('/login')
+    // The destination, not the page being left: the guard owns this redirect.
+    expect(router.state.location.search).toEqual({ redirect: '/' })
+  })
+
+  // The guard only sees the session request it makes itself. Any other query
+  // can be the one that discovers the session ended, and on its own it would
+  // render an error panel at somebody who simply needs to sign in again.
+  it('sends the person to sign in when any other query answers 401', async () => {
+    const { router, queryClient } = await renderRoute('/')
+    expect(queryClient.getQueryData(qk.me())).toBeDefined()
+
+    state.me = null
+    await act(async () => {
+      await expect(api.GET('/api/v1/projects')).rejects.toThrow('Sign in to continue.')
+    })
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
+    expect(router.state.location.search).toEqual({ redirect: '/' })
+    // The stale session is dropped too, or the sign-in page would still be
+    // holding the identity of somebody who is no longer signed in.
+    expect(queryClient.getQueryData(qk.me())).toBeUndefined()
+  })
+
+  // Otherwise the second 401 overwrites `?redirect=` with `/login` itself, and
+  // signing in returns the person to the sign-in page.
+  it('does not redirect again once it is already on the sign-in page', async () => {
+    const { router } = await renderRoute('/')
+    state.me = null
+    await act(async () => {
+      await expect(api.GET('/api/v1/projects')).rejects.toThrow()
+    })
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
+
+    await act(async () => {
+      await expect(api.GET('/api/v1/projects')).rejects.toThrow()
+    })
+    expect(router.state.location.search).toEqual({ redirect: '/' })
   })
 })

@@ -8,8 +8,15 @@ import { SignOutButton } from '@/components/sign-out-button'
  *
  * In `beforeLoad` rather than in a component, so a signed-out visitor never
  * renders a page they are not entitled to see — not even for the frame it takes
- * a `useEffect` to notice. `ensureQueryData` also means the session is fetched
- * once and shared: the guard and the chrome read the same cache entry.
+ * a `useEffect` to notice. It reads the same cache entry the chrome's `useMe`
+ * does, so the session is fetched once and shared.
+ *
+ * `fetchQuery`, not `ensureQueryData`: `ensureQueryData` returns whatever is
+ * cached without ever looking at how old it is, which would make this check run
+ * exactly once per tab — a session revoked an hour ago would still walk
+ * straight through. `fetchQuery` honours `meQuery`'s `staleTime`, so it is a
+ * cache read within the minute and a real request after it, while still
+ * de-duplicating with any request already in flight.
  *
  * Only a 401 becomes a redirect. A 500 or a dropped connection is not "you are
  * signed out" — bouncing to a sign-in form on a server error would hide the
@@ -19,7 +26,7 @@ import { SignOutButton } from '@/components/sign-out-button'
 export const Route = createFileRoute('/_app')({
   beforeLoad: async ({ context, location }) => {
     try {
-      return { me: await context.queryClient.ensureQueryData(meQuery()) }
+      return { me: await context.queryClient.fetchQuery(meQuery()) }
     } catch (error) {
       if (isApiError(error) && error.status === 401) {
         // `location.href` is the path with its search string, so signing in

@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import {
   createRootRouteWithContext,
   Link,
@@ -7,6 +8,8 @@ import {
 } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
+import { setUnauthorizedHandler } from '@/api/client'
+import { qk } from '@/api/keys'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
 import { Button } from '@/components/ui/button'
@@ -23,6 +26,33 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 
 function RootLayout() {
   const { queryClient } = Route.useRouteContext()
+  const router = useRouter()
+
+  /**
+   * What a 401 means anywhere else in the app.
+   *
+   * The route guard only sees the session request it makes itself; every other
+   * query — a document list, a save — can be the one that discovers the session
+   * ended, and on its own it would render "something went wrong" at somebody
+   * whose actual problem is that they need to sign in. Registering here rather
+   * than in `router.tsx` means the test router gets the same behaviour as the
+   * real one, and the handler is torn down with the tree that owns it.
+   *
+   * `state.location` rather than `resolvedLocation`: mid-navigation it is
+   * already the page being opened, which is the one worth coming back to.
+   */
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      const { location } = router.state
+      // Already there, or already on the way: the redirect has been decided,
+      // and a second one would overwrite the location it exists to preserve.
+      if (location.pathname === '/login') return
+      queryClient.removeQueries({ queryKey: qk.me() })
+      void router.navigate({ to: '/login', search: { redirect: location.href } })
+    })
+    return () => setUnauthorizedHandler(null)
+  }, [queryClient, router])
+
   return (
     <QueryClientProvider client={queryClient}>
       <Outlet />
