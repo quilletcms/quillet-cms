@@ -58,6 +58,10 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
   const [valid, setValid] = useState(true)
   const [conflict, setConflict] = useState(false)
   const [saved, setSaved] = useState(false)
+  // The text a reload threw away, kept for the length of the session so
+  // "reapply your change" is something the screen can actually offer rather
+  // than an instruction to remember what you had typed.
+  const [discarded, setDiscarded] = useState<string | null>(null)
   const put = usePutDocument(slug, env)
 
   // What the editor already parsed, so a save never parses the text a second
@@ -102,6 +106,9 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
       // whitespace on the way in.
       setBaseline(draft)
       setSaved(true)
+      // Whatever a reload discarded is now two saves old, and offering to put
+      // it back over a document that has moved on twice would be a trap.
+      setDiscarded(null)
       return true
     } catch (error) {
       // A conflict is not a form that failed validation: nothing the person
@@ -116,8 +123,16 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
     }
   }
 
-  /** Their version, in place of the draft. The way out of a conflict. */
+  /**
+   * Their version, in place of the draft. The way out of a conflict.
+   *
+   * Lossy, so the caller confirms it first (spec §9.2) — and lossy is still
+   * not the same as lost: an edit this replaced is held in `discarded` and can
+   * be put back, which is the half of "reload, then reapply your change" a
+   * button has to provide.
+   */
   async function reload() {
+    const replaced = dirty ? draft : null
     const { data } = await refetch()
     if (data) {
       const text = serialise(data)
@@ -125,6 +140,14 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
       setBaseline(text)
     }
     setConflict(false)
+    setDiscarded(replaced)
+  }
+
+  /** The discarded edit, back in the editor and unsaved again. */
+  function restore() {
+    if (discarded === null) return
+    setDraft(discarded)
+    setDiscarded(null)
   }
 
   return {
@@ -136,7 +159,9 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
     saving: put.isPending,
     conflict,
     saved,
+    discarded,
     save,
     reload,
+    restore,
   }
 }

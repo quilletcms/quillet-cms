@@ -123,6 +123,35 @@ describe('MetadataForm', () => {
     expect(screen.getByLabelText('Title')).toHaveValue('Hero v2')
   })
 
+  // `Number('')` is 0, and 0 is "first in this folder" — so an emptied box must
+  // be a question, not a silent reordering of the document to the top.
+  it('refuses an emptied order rather than quietly moving the document first', async () => {
+    const onSave = vi.fn()
+    renderForm(fx.documentView({ order: 3, tags: [] }), onSave)
+
+    await userEvent.clear(screen.getByLabelText('Order'))
+    await save()
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Order')).toHaveAccessibleDescription(/Use a whole number\./),
+    )
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it('refuses an order that is not a whole number', async () => {
+    const onSave = vi.fn()
+    renderForm(fx.documentView({ order: 3, tags: [] }), onSave)
+
+    await userEvent.clear(screen.getByLabelText('Order'))
+    await userEvent.type(screen.getByLabelText('Order'), '2.5')
+    await save()
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Order')).toHaveAccessibleDescription(/Use a whole number\./),
+    )
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
   it('refuses a tag that is not a slug, under the field, without saving', async () => {
     const onSave = vi.fn()
     renderForm(fx.documentView({ tags: [] }), onSave)

@@ -13,6 +13,24 @@ const HERO = '/p/acme/docs/landing/hero?locale=en'
 const CONFLICT =
   'Someone else saved this document — reload to see their version, then reapply your change.'
 
+/** The text `landing/hero` starts with, as the editor prints it. */
+const THEIRS = '{\n  "title": "Hello"\n}'
+
+/** Answers the next save with a 409, as a second person's write would. */
+function somebodyElseSavesFirst() {
+  server.use(
+    http.put(
+      '/api/v1/projects/:project/envs/:env/documents/*',
+      () =>
+        HttpResponse.json(
+          { error: 'conflict', message: 'This document changed while you were editing it.' },
+          { status: 409 },
+        ),
+      { once: true },
+    ),
+  )
+}
+
 /**
  * Replaces the editor's text the way a person would, at the level jsdom can
  * reach: CodeMirror listens for DOM mutations a real browser makes and jsdom
@@ -28,6 +46,7 @@ function retype(container: HTMLElement, text: string) {
 }
 
 const saveButton = () => screen.getByRole('button', { name: 'Save' })
+const editor = () => screen.getByRole('textbox', { name: 'Document content' })
 const topBar = () => screen.getByRole('banner')
 
 describe('the document editor', () => {
@@ -86,18 +105,8 @@ describe('the document editor', () => {
     )
   })
 
-  it('offers a reload when somebody else saved first', async () => {
-    server.use(
-      http.put(
-        '/api/v1/projects/:project/envs/:env/documents/*',
-        () =>
-          HttpResponse.json(
-            { error: 'conflict', message: 'This document changed while you were editing it.' },
-            { status: 409 },
-          ),
-        { once: true },
-      ),
-    )
+  it('offers a reload when somebody else saved first, and asks before it costs anything', async () => {
+    somebodyElseSavesFirst()
     const { container } = await renderRoute(HERO)
     await screen.findByRole('textbox', { name: 'Document content' })
 
@@ -107,15 +116,57 @@ describe('the document editor', () => {
 
     expect(await screen.findByText(CONFLICT)).toBeInTheDocument()
 
-    // Reloading is the way out: their version replaces the draft, and the
-    // banner goes with it.
+    // Reloading throws the unsaved edit away, so it is a decision, and the
+    // decision names the document it is about.
     await userEvent.click(screen.getByRole('button', { name: 'Reload' }))
-    await waitFor(() =>
-      expect(screen.getByRole('textbox', { name: 'Document content' })).toHaveTextContent(
-        /"title": "Hello"/,
-      ),
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('Discard your changes?')
+    expect(dialog).toHaveTextContent('landing/hero')
+
+    // Cancelling costs nothing: the edit and the reason to reload both stay.
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(editor()).toHaveTextContent(/"title": "Mine"/)
+    expect(screen.getByText(CONFLICT)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Reload' }))
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Discard and reload',
+      }),
     )
+
+    // Their version, and the conflict resolved…
+    await waitFor(() => expect(editor()).toHaveTextContent(/"title": "Hello"/))
     expect(screen.queryByText(CONFLICT)).toBeNull()
+
+    // …and the discarded edit still within reach, which is the half of
+    // "reapply your change" a button has to provide.
+    await userEvent.click(await screen.findByRole('button', { name: 'Restore them' }))
+    await waitFor(() => expect(editor()).toHaveTextContent(/"title": "Mine"/))
+    expect(saveButton()).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Restore them' })).toBeNull()
+  })
+
+  it('reloads without asking when there is nothing to lose', async () => {
+    somebodyElseSavesFirst()
+    const { container } = await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    retype(container, '{"title": "Mine"}')
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await userEvent.click(saveButton())
+    expect(await screen.findByText(CONFLICT)).toBeInTheDocument()
+
+    // Typed back to exactly what was there: the conflict still stands, but the
+    // reload has nothing of theirs to throw away.
+    retype(container, THEIRS)
+    await waitFor(() => expect(saveButton()).toBeDisabled())
+
+    await userEvent.click(screen.getByRole('button', { name: 'Reload' }))
+    await waitFor(() => expect(screen.queryByText(CONFLICT)).toBeNull())
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Restore them' })).toBeNull()
   })
 
   it('opens a Markdown document in the Markdown editor, preview and all', async () => {

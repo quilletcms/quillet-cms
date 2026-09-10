@@ -33,6 +33,9 @@ export interface DocumentMetadata {
   message: string | undefined
 }
 
+/** What to say under an Order box holding something that is not a whole number. */
+const ORDER_MESSAGE = 'Use a whole number.'
+
 /**
  * The three-way answer to "should this be searchable", as a select can hold it.
  * `inherit` is not a value the API stores — it is the *absence* of one.
@@ -54,9 +57,15 @@ const schema = z.object({
     // An empty box means the document has no title of its own, which the API
     // spells `null`. `''` would be a title made of nothing.
     .transform((title) => (title.trim() === '' ? null : title)),
-  order: z.coerce
-    .number({ error: 'Use a whole number — 0 comes first.' })
-    .int('Use a whole number — 0 comes first.'),
+  // Piped through a non-empty string rather than coerced straight from the
+  // field: `Number('')` is `0`, so an emptied box would quietly claim the
+  // document comes first in its folder. An empty answer is no answer.
+  order: z
+    .string()
+    .trim()
+    .min(1, ORDER_MESSAGE)
+    .transform(Number)
+    .refine(Number.isInteger, ORDER_MESSAGE),
   tags: z
     .string()
     .transform((value) =>

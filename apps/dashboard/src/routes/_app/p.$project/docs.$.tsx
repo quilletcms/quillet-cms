@@ -7,6 +7,7 @@ import { MetadataForm } from '@/components/editor/metadata-form'
 import { TextEditor } from '@/components/editor/text-editor'
 import { UnsavedGuard } from '@/components/editor/unsaved-guard'
 import { CONFLICT_MESSAGE, useDocumentDraft } from '@/components/editor/use-document-draft'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { TopBarActions } from '@/components/shell/slots'
 import { Banner } from '@/components/states/banner'
 import { ErrorState } from '@/components/states/error-state'
@@ -124,6 +125,7 @@ interface DocumentEditorProps {
 function DocumentEditor({ slug, env, doc, refetch }: DocumentEditorProps) {
   const draft = useDocumentDraft({ slug, env, document: doc, refetch })
   const [metadataDirty, setMetadataDirty] = useState(false)
+  const [confirmReload, setConfirmReload] = useState(false)
 
   const dirty = draft.dirty || metadataDirty
   const canSave = dirty && draft.valid && !draft.saving
@@ -162,12 +164,42 @@ function DocumentEditor({ slug, env, doc, refetch }: DocumentEditorProps) {
         <Banner tone="error" title="This document moved on">
           <span className="flex flex-wrap items-center gap-3">
             {CONFLICT_MESSAGE}
-            <Button variant="outline" size="sm" onClick={() => void draft.reload()}>
+            {/* Reloading is how you see their version, and it is also how you
+                lose yours — so with anything unsaved it asks first, naming the
+                document (spec §9.2). With nothing to lose there is nothing to
+                confirm, and a dialog would just be in the way. */}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => (dirty ? setConfirmReload(true) : void draft.reload())}
+            >
               Reload
             </Button>
           </span>
         </Banner>
       ) : null}
+
+      <ConfirmDialog
+        open={confirmReload}
+        onOpenChange={setConfirmReload}
+        title="Discard your changes?"
+        target={doc.key}
+        description="Reload replaces your unsaved edits with the version saved by someone else. You can put yours back afterwards."
+        confirmLabel="Discard and reload"
+        destructive
+        onConfirm={() => draft.reload()}
+      />
+
+      {draft.discarded === null ? null : (
+        <Banner tone="info">
+          <span className="flex flex-wrap items-center gap-3">
+            Your previous edits were discarded —
+            <Button variant="outline" size="sm" onClick={draft.restore}>
+              Restore them
+            </Button>
+          </span>
+        </Banner>
+      )}
 
       {draft.saved ? <Banner tone="success">Saved.</Banner> : null}
 
