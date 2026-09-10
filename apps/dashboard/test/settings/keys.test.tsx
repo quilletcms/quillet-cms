@@ -125,7 +125,7 @@ describe('the keys tab and who may see it', () => {
     state.me = { id: fx.editor.userId, email: fx.editor.email, name: fx.editor.name }
     state.role = 'editor'
     await renderRoute('/p/acme/settings/members')
-    await screen.findByRole('tab', { name: 'Members' })
-    expect(screen.queryByRole('tab', { name: 'Keys' })).toBeNull()
+    await screen.findByRole('link', { name: 'Members' })
+    expect(screen.queryByRole('link', { name: 'Keys' })).toBeNull()
   })
 })

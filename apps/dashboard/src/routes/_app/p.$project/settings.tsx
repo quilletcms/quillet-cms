@@ -1,7 +1,6 @@
 import { createFileRoute, getRouteApi, Link, Outlet, useLocation } from '@tanstack/react-router'
 import { useMyRole } from '@/api/hooks/members'
 import { useBreadcrumb } from '@/components/shell/use-shell-slots'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 const shell = getRouteApi('/_app/p/$project')
 
@@ -15,24 +14,30 @@ function tabFor(pathname: string): string {
   return tail === 'environments' || tail === 'keys' || tail === 'members' ? tail : 'project'
 }
 
+/** What one section looks like, whichever one is being looked at. */
+const TAB =
+  'inline-flex items-center rounded-md px-2.5 py-1 text-sm font-medium whitespace-nowrap text-foreground/60 outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current=page]:bg-background aria-[current=page]:text-foreground aria-[current=page]:shadow-sm dark:text-muted-foreground dark:hover:text-foreground'
+
 /**
  * Everything about a project that is not its content (spec §9.1).
  *
- * Four tabs rather than four pages of one form: they are read at different
+ * Four sections rather than four pages of one form: they are read at different
  * times by different people — a name is changed once, keys are minted whenever
  * something new deploys — and each has failures of its own to report.
  *
- * The tabs are links, not state, so every tab is an address somebody can send
- * and come back to. `activationMode="manual"` is what keeps that honest under
- * the keyboard: arrow keys move focus along the row and Enter follows the link,
- * rather than the tab list navigating out from under a person who was only
- * looking.
+ * A `<nav>` of links that *look* like tabs, and deliberately not a tablist. A
+ * tab controls a panel on the same page, and these change the address: the
+ * `aria-controls` a tablist has to carry would have to name a panel that is not
+ * there, because what is underneath is the router's `<Outlet/>`. Being a
+ * navigation is also the truth a keyboard user needs — Tab moves between the
+ * sections and Enter follows one, rather than the arrow keys walking a list
+ * that navigates out from under somebody who was only looking.
  *
- * Keys is owner-only and simply absent for anybody else. A disabled tab is a
+ * Keys is owner-only and simply absent for anybody else. A disabled link is a
  * promise that pressing it would do something, and there is nothing on the
  * other side of this one for an editor — the API refuses the listing outright.
  * It goes only when the role is *known* not to be an owner: if working the role
- * out failed, the tab stays and the API answers for itself.
+ * out failed, the link stays and the API answers for itself.
  */
 function SettingsLayout() {
   const { project } = shell.useLoaderData()
@@ -44,37 +49,62 @@ function SettingsLayout() {
 
   const params = { project: project.slug }
   const search = { env }
+  const current = (tab: string) => (active === tab ? ('page' as const) : undefined)
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <h1 className="font-heading text-2xl font-semibold">Settings</h1>
 
-      <Tabs value={active} activationMode="manual">
-        <TabsList aria-label="Settings sections">
-          <TabsTrigger value="project" asChild>
-            <Link to="/p/$project/settings" params={params} search={search}>
+      <nav aria-label="Settings sections">
+        <ul className="inline-flex w-fit flex-wrap items-center gap-1 rounded-lg bg-muted p-[3px] text-muted-foreground">
+          <li>
+            <Link
+              to="/p/$project/settings"
+              params={params}
+              search={search}
+              aria-current={current('project')}
+              className={TAB}
+            >
               Project
             </Link>
-          </TabsTrigger>
-          <TabsTrigger value="environments" asChild>
-            <Link to="/p/$project/settings/environments" params={params} search={search}>
+          </li>
+          <li>
+            <Link
+              to="/p/$project/settings/environments"
+              params={params}
+              search={search}
+              aria-current={current('environments')}
+              className={TAB}
+            >
               Environments
             </Link>
-          </TabsTrigger>
+          </li>
           {canManage ? (
-            <TabsTrigger value="keys" asChild>
-              <Link to="/p/$project/settings/keys" params={params} search={search}>
+            <li>
+              <Link
+                to="/p/$project/settings/keys"
+                params={params}
+                search={search}
+                aria-current={current('keys')}
+                className={TAB}
+              >
                 Keys
               </Link>
-            </TabsTrigger>
+            </li>
           ) : null}
-          <TabsTrigger value="members" asChild>
-            <Link to="/p/$project/settings/members" params={params} search={search}>
+          <li>
+            <Link
+              to="/p/$project/settings/members"
+              params={params}
+              search={search}
+              aria-current={current('members')}
+              className={TAB}
+            >
               Members
             </Link>
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
+          </li>
+        </ul>
+      </nav>
 
       <Outlet />
     </div>

@@ -78,9 +78,9 @@ describe('/settings (the project itself)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The member store is unreachable.')
     expect(screen.getByRole('button', { name: copy.tryAgain })).toBeInTheDocument()
     expect(screen.queryByText('Only an owner can change this')).toBeNull()
-    // And the owner-only tab stays: the API is the authority on what is
+    // And the owner-only section stays: the API is the authority on what is
     // allowed, and it has not refused anything.
-    expect(screen.getByRole('tab', { name: 'Keys' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Keys' })).toBeInTheDocument()
   })
 
   it('shows nothing to change to somebody who is not an owner', async () => {
