@@ -1,7 +1,9 @@
 import type { INestApplication, LoggerService, ModuleMetadata, Type } from '@nestjs/common'
+import { getConnectionToken } from '@nestjs/mongoose'
 import { Test } from '@nestjs/testing'
 import type Redis from 'ioredis'
-import { MongoMemoryReplSet } from 'mongodb-memory-server'
+import type { Connection } from 'mongoose'
+import { randomBytes } from 'node:crypto'
 import { AppModule } from '../src/app.module'
 import { configureApp } from '../src/app.setup'
 import { REDIS } from '../src/db/redis.module'
@@ -53,6 +55,42 @@ export function testRedisUrl(): string {
   return url.toString()
 }
 
+/** How many databases this file has taken, for a name a human can place. */
+let databases = 0
+
+/**
+ * A database of this application's own, on the replica set `globalSetup`
+ * started.
+ *
+ * A whole mongod per suite is what this replaces: starting one costs seconds,
+ * and inside a `beforeAll` those seconds were racing jest's hook deadline. A
+ * database is free to create, free to drop, and isolates a suite just as
+ * completely — nothing here reads across databases.
+ *
+ * The random suffix is the part that matters, and the worker id and counter are
+ * only there to make a name readable in a log. Jest gives every *file* a fresh
+ * module registry, so the counter restarts at one in each of them: worker 2's
+ * `keys` and `sync` suites would otherwise both be handed
+ * `quillet-test-2-1`, and a database dropped by one as it finishes is a
+ * database the next is entitled to be using. Files in a worker are meant to be
+ * sequential, but nothing enforces that against work a finished file left in
+ * flight, and the failure it produces — a 404 from a route whose project has
+ * silently vanished — costs a day to read.
+ */
+export function testMongoUri(): string {
+  const base = process.env.TEST_MONGO_URI
+  if (!base) {
+    throw new Error(
+      'TEST_MONGO_URI is not set: jest must run with the globalSetup in ' +
+        'jest.config.js, which is what starts the shared replica set.',
+    )
+  }
+  const url = new URL(base)
+  const unique = randomBytes(4).toString('hex')
+  url.pathname = `/quillet-test-${process.env.JEST_WORKER_ID ?? '1'}-${++databases}-${unique}`
+  return url.toString()
+}
+
 /** Every variable the harness owns, and therefore resets on each boot. */
 const HARNESS_ENV = [
   'MONGO_URI',
@@ -74,7 +112,6 @@ const HARNESS_ENV = [
  * real Redis. Every later task's e2e tests build on this.
  */
 export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp> {
-  const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } })
   let app: INestApplication | undefined
 
   try {
@@ -84,7 +121,7 @@ export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp
     Object.assign(
       process.env,
       {
-        MONGO_URI: mongo.getUri('quillet-test'),
+        MONGO_URI: testMongoUri(),
         REDIS_URL: testRedisUrl(),
         SESSION_SECRET: 'x'.repeat(32),
         BASE_URL: 'http://localhost:3000',
@@ -115,6 +152,23 @@ export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp
     // deployed API does not have.
     configureApp(app)
     await app.init()
+    // Listening for the whole life of the harness, on a port of its own.
+    //
+    // Not a detail: supertest, handed a server that is not listening, calls
+    // `listen(0)` itself — and closes it again as soon as that one request
+    // finishes. A suite that never listens therefore performs a bind and an
+    // unbind *per request*, thousands of them across a run, churning ephemeral
+    // ports that the operating system hands straight back out. Two things then
+    // go wrong at random: a request can arrive at a listener already being torn
+    // down, which reads as `socket hang up`, and a port freed by one
+    // application can be re-bound by another, so a request meant for one app is
+    // answered by a different one — a 404 from a route that certainly exists.
+    // Both looked like bugs in whatever endpoint the failing test happened to
+    // call. One stable port per harness removes the churn entirely.
+    //
+    // `127.0.0.1` because that is the address supertest dials, whatever the
+    // server is bound to.
+    await app.listen(0, '127.0.0.1')
 
     // Narrowed alias: `app` stays a `let` only so the catch below can close it.
     const booted = app
@@ -126,21 +180,36 @@ export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp
       app: booted,
       redis,
       async close() {
-        // `finally`, so a failing `app.close()` still reaps the mongod process.
+        // Dropped before the connection that would drop it is closed, and best
+        // effort: a database left behind costs the run nothing, while throwing
+        // here would bury whatever the suite was actually failing on.
+        const connection = booted.get<Connection>(getConnectionToken())
         try {
-          await booted.close()
+          await connection.dropDatabase()
+        } catch {
+          // The suite is over; nothing here is worth failing it for.
         } finally {
-          await mongo.stop()
+          await booted.close()
         }
       },
     }
   } catch (err) {
-    // Boot failed, so no `close()` reaches the caller. Release everything we
-    // started rather than orphaning it: without the `app.close()` the Redis
-    // client keeps retrying forever and Jest never exits. (The usual cause of
-    // getting here is Redis not running.)
+    // Boot failed, so no `close()` reaches the caller. Release what we started
+    // rather than orphaning it: without the `app.close()` the Redis client
+    // keeps retrying forever and jest never exits. (The usual cause of getting
+    // here is Redis not running.)
     await app?.close().catch(() => undefined)
-    await mongo.stop()
-    throw err
+    // Rethrown with a heading rather than passed through. A boot that fails
+    // quietly leaves the suite running against a half-built application, whose
+    // routes answer 404 — a failure that looks like a bug in whatever endpoint
+    // the first test happened to call, and reads nothing like "Redis is down".
+    throw new Error(`withTestApp: the test application did not boot: ${messageOf(err)}`, {
+      cause: err,
+    })
   }
+}
+
+/** Whatever was thrown, as one line fit for a heading. */
+function messageOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
 }

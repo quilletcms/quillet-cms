@@ -123,9 +123,7 @@ export async function createProject(
     .set('Cookie', cookie)
     .send(body)
   if (created.status !== 201) {
-    throw new Error(
-      `createProject: expected 201, got ${created.status} ${JSON.stringify(created.body)}`,
-    )
+    throw new Error(`createProject: expected 201, got ${describeResponse(created)}`)
   }
   return created.body as TestProject
 }
@@ -184,6 +182,20 @@ export async function createKey(
     )
   }
   return created.body as TestKey
+}
+
+/**
+ * Everything about an unexpected answer that is worth reading.
+ *
+ * The body alone is not enough: a 404 with `{}` in it is what supertest reports
+ * for *any* non-JSON body, and the difference between this API answering
+ * "no such project" and Express answering "no route here" is the difference
+ * between a bug in the endpoint and a bug in the harness.
+ */
+function describeResponse(res: request.Response): string {
+  const type = res.headers['content-type'] ?? 'no content-type'
+  const body = res.text ?? JSON.stringify(res.body)
+  return `${res.status} (${type}) ${String(body).slice(0, 300)}`
 }
 
 /** The `Authorization` header value a key authenticates with. */

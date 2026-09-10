@@ -4,21 +4,27 @@ module.exports = {
   testEnvironment: 'node',
   rootDir: '.',
   testRegex: 'test/.*\\.(e2e-spec|spec)\\.ts$',
+  // One mongod for the whole run, started before the workers exist and shared
+  // by every suite through `TEST_MONGO_URI`. Suites stay isolated by taking a
+  // database of their own on it — see `test/setup.ts`.
+  globalSetup: '<rootDir>/test/global-setup.ts',
+  globalTeardown: '<rootDir>/test/global-teardown.ts',
+  // Runs in every worker before any test does. It disables HTTP keep-alive,
+  // which is not a preference: see the file for the failure it removes.
+  setupFiles: ['<rootDir>/test/http-agent.ts'],
   // One Redis database per worker keeps parallel suites isolated, and Redis
   // ships with 16 (0-15); worker ids are 1-based, so 15 is the hard ceiling.
-  // The default is well below it because every worker boots an in-memory Mongo
-  // replica set of its own, and fifteen of those starting at once time out on a
-  // laptop long before Redis is the constraint. CI, with more cores to spend,
-  // can raise it up to the cap with `--maxWorkers`.
+  // Four is a laptop's worth of parallel mongo clients and jest processes; CI,
+  // with more cores to spend, can raise it up to the cap with `--maxWorkers`.
   maxWorkers: 4,
-  // Six times jest's default. Almost every suite boots an in-memory Mongo
-  // replica set in a `beforeAll`, and starting a mongod takes a large and
-  // machine-dependent fraction of five seconds — so under any real parallel
-  // load the *setup* was what timed out, and the failure surfaced as a run of
-  // unrelated assertions failing in whichever suite lost the race. Worse, a
-  // timed-out `beforeAll` leaves jest running the tests against an application
-  // whose routes are not registered yet, which answers a perfectly good request
-  // with Express's own 404. None of that is a deadline anyone chose: no test
-  // here asserts on how long anything takes.
-  testTimeout: 30_000,
+  // Twice jest's default, and no more. Booting a mongod used to happen inside
+  // each suite's `beforeAll`, which put seconds of process startup under this
+  // deadline; with that moved to `globalSetup` a `withTestApp` is a Nest boot,
+  // an index build and a `listen`. Measured under a full four-worker run, that
+  // is 1.5s for the first one in a worker and 370-490ms after — so ten seconds
+  // is about six times the slowest hook there is. That is headroom for a loaded
+  // CI box without hiding a regression: if this number ever needs raising
+  // again, something has got slower and that is the thing to look at. The one
+  // genuinely long test asks for a timeout of its own.
+  testTimeout: 10_000,
 }

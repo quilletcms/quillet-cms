@@ -318,10 +318,21 @@ describe('project members and roles', () => {
           .delete(`/api/v1/projects/${slug}/members/${first.user.id}`)
           .set('Cookie', second.cookie),
       ])
-      expect([a.status, b.status].sort()).toEqual([204, 422])
+      // Exactly one of them wins, and the loser is refused. *How* it is refused
+      // depends on where the winner's transaction landed relative to the
+      // loser's guard, and both answers are correct: 422 if the loser was still
+      // an owner when it was counted and the rule caught it, 404 if the winner
+      // had already removed them, because a project is not visible to somebody
+      // who is no longer a member of it. Pinning it to 422 alone made this test
+      // fail roughly one run in ten on the interleaving that is arguably the
+      // more desirable of the two.
+      const statuses = [a.status, b.status].sort()
+      expect(statuses).toContain(204)
+      expect([422, 404]).toContain(statuses[0] === 204 ? statuses[1] : statuses[0])
 
-      // The editor is neither owner, so their view of the project survives
-      // whichever way the race went.
+      // Whichever way the race went, the invariant the rule exists to protect
+      // is checked below: the project still has exactly one owner. The editor
+      // is neither owner, so their view of it survives either outcome.
       const members = await http()
         .get(`/api/v1/projects/${slug}/members`)
         .set('Cookie', witness.cookie)
