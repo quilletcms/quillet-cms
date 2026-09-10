@@ -83,7 +83,11 @@ type FolderSettingsByKey = Map<string, EffectiveFolderSettings>
  */
 class BatchForbiddenException extends HttpException {
   constructor(fields: FieldErrors, message: string) {
-    super({ error: 'forbidden', message, fields }, HttpStatus.FORBIDDEN)
+    // `batch_forbidden`, not `forbidden`: two different answers share 403 here
+    // — a guard turning the actor away outright, and this one refusing named
+    // documents — and a client that has to tell them apart cannot do it by
+    // status. One code per envelope is the whole contract.
+    super({ error: 'batch_forbidden', message, fields }, HttpStatus.FORBIDDEN)
   }
 }
 

@@ -15,7 +15,9 @@ const fields = z.record(z.string(), z.string())
  *
  * The keys are the component names, and the schemas are the exact bodies
  * `FieldValidationException`, `WriteConflictException`, `RateLimitGuard`,
- * `SyncService` and `FieldErrorFilter` construct.
+ * `SyncService` and `FieldErrorFilter` construct. Every one of them is
+ * `{ error: <snake_case code>, message, ...extras }`: `error` is the field a
+ * generated client branches on, so it means the same thing in all of them.
  */
 export const ERROR_SCHEMAS = {
   ValidationError: z
@@ -33,7 +35,7 @@ export const ERROR_SCHEMAS = {
     }),
   ForbiddenBatch: z
     .object({
-      error: z.literal('forbidden'),
+      error: z.literal('batch_forbidden'),
       message: z.string(),
       /** Keyed by document key rather than by form field. */
       fields,
@@ -41,7 +43,9 @@ export const ERROR_SCHEMAS = {
     .meta({
       description:
         'A batch refused entry by entry, keyed by document key. Answered by the CLI ' +
-        'push route, so one call tells a working copy about every folder it may not write.',
+        'push route, so one call tells a working copy about every folder it may not ' +
+        'write. Its code is `batch_forbidden` rather than `forbidden`, because a guard ' +
+        'turning the actor away outright shares the same status and is a different answer.',
     }),
   Conflict: z.object({ error: z.literal('conflict'), message: z.string() }).meta({
     description:
@@ -67,16 +71,18 @@ export const ERROR_SCHEMAS = {
   Internal: z
     .object({ error: z.literal('internal'), message: z.string() })
     .meta({ description: 'Something failed for a reason that is not the caller’s.' }),
-  NestError: z
+  ApiError: z
     .object({
-      statusCode: z.number().int(),
-      error: z.string().optional(),
-      message: z.union([z.string(), z.array(z.string())]),
+      error: z.string(),
+      message: z.string(),
     })
     .meta({
       description:
-        'The framework’s default envelope, used where the answer is about the ' +
-        'request as a whole rather than about a field: 401, plain 403, and 404.',
+        'The envelope used where the answer is about the request as a whole rather ' +
+        'than about a field: 401, plain 403, and 404. `error` is a machine code in ' +
+        'every envelope this API serves — `unauthorized`, `forbidden`, `not_found`, ' +
+        'or `http_<status>` for a status none of them names — and never a human ' +
+        'reason phrase. `message` is the sentence to show somebody.',
     }),
 } as const
 
@@ -105,31 +111,32 @@ export type ErrorResponse = {
  * The failures a route may declare, by the name the route calls them.
  *
  * Named by cause rather than by status because two different bodies share 403:
- * a guard turning an actor away carries the framework's envelope, and a CLI
- * push refusing half a batch carries a `fields` map keyed by document.
+ * a guard turning an actor away answers `forbidden`, and a CLI push refusing
+ * half a batch answers `batch_forbidden` with a `fields` map keyed by document.
+ * Which of the two it is, is the `error` code — never the status.
  */
 export const ERROR_RESPONSES = {
   unauthorized: {
     status: 401,
     description: 'No credential was sent, or the one that was is not recognised.',
-    schema: errorRef('NestError'),
+    schema: errorRef('ApiError'),
   },
   forbidden: {
     status: 403,
     description: 'The credential is real but is not allowed to do this.',
-    schema: errorRef('NestError'),
+    schema: errorRef('ApiError'),
   },
   forbiddenBatch: {
     status: 403,
     description:
       'Refused: either the actor may not use this route at all, or it named ' +
       'documents in folders it may not change — the second names every one.',
-    schema: { oneOf: [errorRef('NestError'), errorRef('ForbiddenBatch')] },
+    schema: { oneOf: [errorRef('ApiError'), errorRef('ForbiddenBatch')] },
   },
   notFound: {
     status: 404,
     description: 'No such resource, or none this credential is allowed to know about.',
-    schema: errorRef('NestError'),
+    schema: errorRef('ApiError'),
   },
   conflict: {
     status: 409,

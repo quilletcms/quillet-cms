@@ -52,7 +52,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -126,7 +126,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -174,7 +174,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -360,7 +360,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -419,7 +419,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -479,7 +479,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -489,7 +489,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -499,7 +499,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -593,7 +593,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -603,7 +603,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -613,7 +613,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -685,7 +685,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -695,7 +695,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -705,7 +705,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -793,7 +793,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -803,7 +803,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -813,7 +813,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -939,7 +939,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -949,7 +949,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -959,7 +959,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -1064,7 +1064,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -1074,7 +1074,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -1084,7 +1084,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -1239,7 +1239,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -1249,7 +1249,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -1259,7 +1259,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -1375,7 +1375,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -1385,7 +1385,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -1395,7 +1395,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -1523,7 +1523,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -1533,7 +1533,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -1543,7 +1543,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -1724,7 +1724,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -1736,7 +1736,7 @@
                 "schema": {
                   "oneOf": [
                     {
-                      "$ref": "#/components/schemas/NestError"
+                      "$ref": "#/components/schemas/ApiError"
                     },
                     {
                       "$ref": "#/components/schemas/ForbiddenBatch"
@@ -1751,7 +1751,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -1909,7 +1909,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -1919,7 +1919,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -1929,7 +1929,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2047,7 +2047,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2057,7 +2057,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2067,7 +2067,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2185,7 +2185,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2195,7 +2195,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2205,7 +2205,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2281,7 +2281,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2291,7 +2291,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2301,7 +2301,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2406,7 +2406,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2416,7 +2416,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2426,7 +2426,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2500,7 +2500,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2510,7 +2510,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2520,7 +2520,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2583,7 +2583,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2593,7 +2593,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2603,7 +2603,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2690,7 +2690,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2700,7 +2700,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2710,7 +2710,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2783,7 +2783,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2793,7 +2793,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2803,7 +2803,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2946,7 +2946,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2956,7 +2956,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -2966,7 +2966,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -3144,7 +3144,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -3154,7 +3154,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -3164,7 +3164,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NestError"
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -3362,6 +3362,23 @@
       }
     },
     "schemas": {
+      "ApiError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message"
+        ],
+        "additionalProperties": false,
+        "description": "The envelope used where the answer is about the request as a whole rather than about a field: 401, plain 403, and 404. `error` is a machine code in every envelope this API serves — `unauthorized`, `forbidden`, `not_found`, or `http_<status>` for a status none of them names — and never a human reason phrase. `message` is the sentence to show somebody."
+      },
       "BulkResponse": {
         "type": "object",
         "properties": {
@@ -3749,7 +3766,7 @@
           "error": {
             "type": "string",
             "enum": [
-              "forbidden"
+              "batch_forbidden"
             ]
           },
           "message": {
@@ -3768,7 +3785,7 @@
           "fields"
         ],
         "additionalProperties": false,
-        "description": "A batch refused entry by entry, keyed by document key. Answered by the CLI push route, so one call tells a working copy about every folder it may not write."
+        "description": "A batch refused entry by entry, keyed by document key. Answered by the CLI push route, so one call tells a working copy about every folder it may not write. Its code is `batch_forbidden` rather than `forbidden`, because a guard turning the actor away outright shares the same status and is a different answer."
       },
       "Internal": {
         "type": "object",
@@ -3993,38 +4010,6 @@
         ],
         "additionalProperties": false,
         "description": "A freshly minted API key. The `secret` appears in this response and nowhere else, ever — store it now or mint another key."
-      },
-      "NestError": {
-        "type": "object",
-        "properties": {
-          "statusCode": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "error": {
-            "type": "string"
-          },
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
-            ]
-          }
-        },
-        "required": [
-          "statusCode",
-          "message"
-        ],
-        "additionalProperties": false,
-        "description": "The framework’s default envelope, used where the answer is about the request as a whole rather than about a field: 401, plain 403, and 404."
       },
       "PayloadTooLarge": {
         "type": "object",

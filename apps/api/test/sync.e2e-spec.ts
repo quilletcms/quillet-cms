@@ -498,6 +498,9 @@ describe('cli synchronisation', () => {
         })
         .expect(403)
 
+      // Its own code: a guard turning the actor away outright answers 403 too,
+      // and `forbidden` in both would make the two indistinguishable.
+      expect(res.body.error).toBe('batch_forbidden')
       expect(Object.keys(res.body.fields)).toEqual(['dashboard/one', 'dashboard/two'])
       // Each entry carries the reason its own folder gave, not just a heading.
       expect(res.body.fields['dashboard/one']).toMatch(/only from the dashboard/i)

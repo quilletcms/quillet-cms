@@ -140,14 +140,16 @@ describe('request ids and structured logging', () => {
       .set('x-request-id', 'offline-1')
       .expect(500)
 
-    expect(res.body).toMatchObject({ statusCode: 500, message: 'The importer is offline.' })
+    // The framework's envelope, rewritten like every other one: a code and a
+    // sentence, and no `statusCode` beside the status that already said it.
+    expect(res.body).toEqual({ error: 'http_500', message: 'The importer is offline.' })
     expect(records().find((l) => l.level === 'error')).toMatchObject({ requestId: 'offline-1' })
   })
 
-  it('leaves ordinary http exceptions alone', async () => {
+  it('gives an unrouted request the same envelope every other failure has', async () => {
     const res = await request(app.getHttpServer()).get('/no-such-route').expect(404)
 
-    expect(res.body).toMatchObject({ statusCode: 404 })
+    expect(res.body).toMatchObject({ error: 'not_found', message: expect.any(String) })
     expect(res.headers['x-request-id']).toMatch(UUID)
   })
 })
