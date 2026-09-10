@@ -1,5 +1,6 @@
 import {
   createFileRoute,
+  Link,
   notFound,
   Outlet,
   useRouter,
@@ -13,6 +14,8 @@ import { projectQuery } from '@/api/hooks/projects'
 import { AppShell } from '@/components/shell/app-shell'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
+import { RouteStatusPage } from '@/components/states/route-status-page'
+import { Button } from '@/components/ui/button'
 
 /**
  * `env` is optional and a plain string, not one of the project's keys: which
@@ -50,6 +53,16 @@ const NOTHING_TO_OPEN = new ApiError(
   {},
 )
 
+/**
+ * The way out. A missing project is usually a link somebody was sent, and Back
+ * is not a way out of a page you arrived at first.
+ */
+const ALL_PROJECTS = (
+  <Button asChild variant="ghost">
+    <Link to="/">All projects</Link>
+  </Button>
+)
+
 export const Route = createFileRoute('/_app/p/$project')({
   validateSearch: search,
   // The loader depends on `?env=`, so a switch of environment re-runs it and
@@ -75,7 +88,11 @@ export const Route = createFileRoute('/_app/p/$project')({
   notFoundComponent: ProjectMissing,
   // The shell loads before it can draw anything at all, so a slow project is a
   // blank page without this — the one state a screen is not allowed to have.
-  pendingComponent: () => <LoadingState label="Loading the project" className="m-6" />,
+  pendingComponent: () => (
+    <RouteStatusPage>
+      <LoadingState label="Loading the project" />
+    </RouteStatusPage>
+  ),
   component: ProjectLayout,
 })
 
@@ -98,24 +115,28 @@ function ProjectLayout() {
 function ProjectError({ error, reset }: ErrorComponentProps) {
   const router = useRouter()
   return (
-    <ErrorState
-      className="m-6"
-      error={isApiError(error) && error.status === 404 ? NOT_FOUND : error}
-      onRetry={() => {
-        reset()
-        void router.invalidate()
-      }}
-    />
+    <RouteStatusPage>
+      <ErrorState
+        error={isApiError(error) && error.status === 404 ? NOT_FOUND : error}
+        action={ALL_PROJECTS}
+        onRetry={() => {
+          reset()
+          void router.invalidate()
+        }}
+      />
+    </RouteStatusPage>
   )
 }
 
 function ProjectMissing({ data }: NotFoundRouteProps) {
   const router = useRouter()
   return (
-    <ErrorState
-      className="m-6"
-      error={data === NO_ENVIRONMENTS ? NOTHING_TO_OPEN : NOT_FOUND}
-      onRetry={() => void router.invalidate()}
-    />
+    <RouteStatusPage>
+      <ErrorState
+        error={data === NO_ENVIRONMENTS ? NOTHING_TO_OPEN : NOT_FOUND}
+        action={ALL_PROJECTS}
+        onRetry={() => void router.invalidate()}
+      />
+    </RouteStatusPage>
   )
 }

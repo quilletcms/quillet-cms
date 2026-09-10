@@ -1,22 +1,39 @@
 import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   createMemoryHistory,
   createRootRoute,
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { http, HttpResponse } from 'msw'
+import { delay, http, HttpResponse } from 'msw'
 import { renderRoute, renderWithProviders } from '../render'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
 import { fx } from '../msw/fixtures'
+import { routeTree } from '@/routeTree.gen'
 import { AppShell } from '@/components/shell/app-shell'
 import { SidebarSlot, TopBarActions } from '@/components/shell/slots'
 import { useBreadcrumb } from '@/components/shell/use-shell-slots'
 import { copy } from '@/lib/copy'
+
+/**
+ * The state component a failed or unfinished route drew, and the landmark it
+ * has to be inside.
+ *
+ * When the loader throws, `AppShell` never renders — so if the state component
+ * is not wrapped in a `<main>` of its own the document has no landmarks at all,
+ * and the page cannot be navigated by anybody using a screen reader (§9.4).
+ */
+function statusInMain(role: 'alert' | 'status') {
+  return within(screen.getByRole('main')).getByRole(role)
+}
+
+/** A way out that trying again does not offer. */
+const allProjects = () => screen.getByRole('link', { name: 'All projects' })
 
 describe('the project shell', () => {
   it('lays a project out as a sidebar, a top bar and a content area', async () => {
@@ -49,6 +66,10 @@ describe('the project shell', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'This project does not exist, or you are not a member of it.',
     )
+    expect(statusInMain('alert')).toBeInTheDocument()
+    // A project that does not exist will not exist on a second attempt, so the
+    // screen has to offer somewhere to go as well as something to press.
+    expect(allProjects()).toHaveAttribute('href', '/')
   })
 
   it('says what went wrong when the project cannot be loaded', async () => {
@@ -62,6 +83,8 @@ describe('the project shell', () => {
     )
     await renderRoute('/p/acme/docs')
     expect(await screen.findByRole('alert')).toHaveTextContent('The project store is unreachable.')
+    expect(statusInMain('alert')).toBeInTheDocument()
+    expect(allProjects()).toHaveAttribute('href', '/')
   })
 
   // Not the same answer as a missing project, because it is not the same fact.
@@ -71,6 +94,36 @@ describe('the project shell', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'This project has no environments, so there is nothing to open.',
     )
+    expect(statusInMain('alert')).toBeInTheDocument()
+    expect(allProjects()).toHaveAttribute('href', '/')
+  })
+
+  it('says the project is loading, in a page a screen reader can navigate', async () => {
+    server.use(
+      http.get('/api/v1/projects/:project', async () => {
+        await delay(40)
+        return HttpResponse.json(fx.project)
+      }),
+    )
+    // Rendered without waiting for the loader, and with the router's grace
+    // period turned off, because the pending state is the one this is about.
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const router = createRouter({
+      routeTree,
+      context: { queryClient },
+      history: createMemoryHistory({ initialEntries: ['/p/acme/docs'] }),
+      defaultPendingMs: 0,
+    })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByRole('status', { name: 'Loading the project' })).toBeInTheDocument()
+    expect(statusInMain('status')).toBeInTheDocument()
+    // And then the shell itself, once the project arrives.
+    expect(await screen.findByRole('banner')).toBeInTheDocument()
   })
 })
 

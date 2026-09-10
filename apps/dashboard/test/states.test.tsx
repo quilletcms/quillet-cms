@@ -48,6 +48,20 @@ describe('ErrorState', () => {
     expect(onRetry).toHaveBeenCalledTimes(1)
   })
 
+  // Retrying a project that does not exist changes nothing, so a screen whose
+  // only offer is that button is a dead end.
+  it('can offer somewhere else to go beside trying again', () => {
+    render(
+      <ErrorState
+        error={new ApiError(404, 'not_found', 'This project does not exist.', {})}
+        onRetry={vi.fn()}
+        action={<a href="/">All projects</a>}
+      />,
+    )
+    expect(screen.getByRole('button', { name: copy.tryAgain })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'All projects' })).toHaveAttribute('href', '/')
+  })
+
   // A `TypeError` from a dropped connection has a message written for a
   // developer. Showing it to a person is worse than saying nothing useful.
   it('falls back to the generic copy for a failure that is not ours', () => {
