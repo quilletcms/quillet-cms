@@ -37,6 +37,18 @@ beforeEach(() => {
   )
 })
 
+/** Answers every page of the listing with a 500, for as long as the test asks. */
+function listingFails() {
+  server.use(
+    http.get(LIST, () =>
+      HttpResponse.json(
+        { error: 'internal', message: 'The document store is unreachable.' },
+        { status: 500 },
+      ),
+    ),
+  )
+}
+
 const tree = () => screen.getByRole('tree', { name: 'Documents' })
 const items = () => within(tree()).getAllByRole('treeitem')
 /** The anchor inside a row: the row is the `treeitem`, the link is the address. */
@@ -153,17 +165,16 @@ describe('the document tree', () => {
   })
 
   it('says what went wrong, and offers to try again', async () => {
-    server.use(
-      http.get(LIST, () =>
-        HttpResponse.json(
-          { error: 'internal', message: 'The document store is unreachable.' },
-          { status: 500 },
-        ),
-      ),
-    )
+    listingFails()
     await renderRoute('/p/acme/docs')
-    expect(await screen.findByRole('alert')).toHaveTextContent('The document store is unreachable.')
-    expect(screen.getByRole('button', { name: copy.tryAgain })).toBeInTheDocument()
+
+    // Scoped to the sidebar: the summary beside it reads the same listing and
+    // says so too, and an unscoped query would not know which one it found.
+    const sidebar = within(screen.getByRole('complementary', { name: 'Project' }))
+    expect(await sidebar.findByRole('alert')).toHaveTextContent(
+      'The document store is unreachable.',
+    )
+    expect(sidebar.getByRole('button', { name: copy.tryAgain })).toBeInTheDocument()
   })
 
   it('names where you are, one crumb per folder', async () => {
@@ -182,6 +193,18 @@ describe('the document tree', () => {
     expect(screen.getByText('How it works.')).toBeInTheDocument()
     const main = screen.getByRole('main')
     expect(main).toHaveTextContent('2 documents in docs/')
+  })
+
+  it('says the summary could not be counted, rather than counting nothing', async () => {
+    listingFails()
+    await renderRoute('/p/acme/docs?prefix=docs%2F')
+
+    // The count is what this panel is for. Rendering nothing where it belongs
+    // would read as a folder that is empty, which is a different fact.
+    const main = within(screen.getByRole('main'))
+    expect(await main.findByRole('alert')).toHaveTextContent('The document store is unreachable.')
+    expect(main.getByRole('button', { name: copy.tryAgain })).toBeInTheDocument()
+    expect(screen.getByRole('main')).not.toHaveTextContent('documents in')
   })
 })
 

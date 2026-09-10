@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { createFileRoute, getRouteApi } from '@tanstack/react-router'
 import { useAllDocuments, useFolderMeta } from '@/api/hooks/documents'
 import { NewDocumentDialog } from '@/components/docs/new-document-dialog'
+import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
 import { prefixSegments } from '@/lib/tree'
 
@@ -47,7 +48,11 @@ function FolderSummary() {
 
       {documents.isPending ? (
         <LoadingState label="Loading this folder" rows={2} />
-      ) : documents.isError ? null : (
+      ) : documents.isError ? (
+        // The count is the whole point of this panel, and a listing that
+        // failed has no count — silence would read as a folder of nothing.
+        <ErrorState error={documents.error} onRetry={() => void documents.refetch()} />
+      ) : (
         <>
           <p className="text-sm text-muted-foreground">
             <strong className="font-medium text-foreground">{count}</strong>{' '}

@@ -1,4 +1,4 @@
-import { type Page } from '@playwright/test'
+import { type Locator, type Page } from '@playwright/test'
 import {
   expect,
   expectToFit,
@@ -48,9 +48,15 @@ const membersOf = (slug: string) => pathIs(`/api/v1/projects/${slug}/members`)
 const keysOf = (slug: string) => pathIs(`/api/v1/projects/${slug}/keys`)
 const environmentsOf = (slug: string) => pathIs(`/api/v1/projects/${slug}/environments`)
 
-/** The one shape every error state has: the API's sentence, and a way to retry. */
-async function expectErrorState(page: Page): Promise<void> {
-  const alert = page.getByRole('alert')
+/**
+ * The one shape every error state has: the API's sentence, and a way to retry.
+ *
+ * `within` for the screens that draw two of them — the tree and the folder
+ * summary read the same listing, so one failure answers in both places and an
+ * unscoped `getByRole` could not say which one it had found.
+ */
+async function expectErrorState(page: Page, within?: Locator): Promise<void> {
+  const alert = (within ?? page).getByRole('alert')
   // The sentence, not just the button: `ErrorState` shows an `ApiError`'s own
   // `message` verbatim and falls back to generic copy for anything else, and a
   // screen that quietly took the fallback would still pass a check for a retry.
@@ -123,7 +129,10 @@ test.describe('the document tree', () => {
   test('error', async ({ page, seed }) => {
     await serverError(page, documentsIn(seed.full))
     await page.goto(`/p/${seed.full}/docs`)
-    await expectErrorState(page)
+    // Both halves of the screen: the summary counts the same listing, and a
+    // count silently missing would read as a folder with nothing in it.
+    await expectErrorState(page, page.getByRole('complementary', { name: 'Project' }))
+    await expectErrorState(page, page.getByRole('main'))
     await shot(page, 'tree-error')
   })
 
