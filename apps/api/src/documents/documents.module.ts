@@ -4,6 +4,7 @@ import type { Model } from 'mongoose'
 import { AuthModule } from '../auth/auth.module'
 import { KeysModule } from '../keys/keys.module'
 import { ProjectsModule } from '../projects/projects.module'
+import { SchemasModule } from '../schemas/schemas.module'
 import { DocumentsController } from './documents.controller'
 import { DocumentsQueryService } from './documents-query.service'
 import { DocumentsService } from './documents.service'
@@ -36,6 +37,8 @@ import { Document, DocumentSchema, type DocumentDocument } from './schemas/docum
     AuthModule,
     KeysModule,
     ProjectsModule,
+    // The write path asks it which schema names an environment already holds.
+    SchemasModule,
     MongooseModule.forFeature([
       { name: Document.name, schema: DocumentSchema },
       { name: DocumentVersion.name, schema: DocumentVersionSchema },

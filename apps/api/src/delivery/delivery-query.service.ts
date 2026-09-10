@@ -9,6 +9,7 @@ import {
   type DocumentVersionDocument,
 } from '../documents/schemas/document-version.schema'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
+import { isSchemaKey } from '../schemas/schema-key'
 import type { ListQuery } from './inputs'
 import {
   byOrderThen,
@@ -74,7 +75,12 @@ export class DeliveryQueryService {
     const rows = await this.candidates(ctx, query)
     const live = await this.published(rows, query.at)
 
-    const content = live.filter((entry) => !INDEX_KEY.test(entry.row.key))
+    // Folder settings and schema documents are both reserved: neither is an
+    // item, and dropping them here also keeps `_schemas/` out of `folders`,
+    // which is derived from whatever content survives this filter.
+    const content = live.filter(
+      (entry) => !INDEX_KEY.test(entry.row.key) && !isSchemaKey(entry.row.key),
+    )
     const items = this.collapseLocales(content, ctx.defaultLocale, query)
     const folders = this.foldersOf(content, live, ctx.defaultLocale, query)
 

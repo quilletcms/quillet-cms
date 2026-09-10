@@ -266,6 +266,12 @@ them. An empty folder is a folder containing only an `_index`.
 
 `_index` is reserved: a user-created document may not use that key segment.
 
+**Reserved folders.** `_schemas/` (schema documents; see the components spec) behaves like
+`_index` toward delivery: never served by `GET /content/*key` (404), never listed by
+`GET /list` as an item or a folder, and always present on the management API. It is a
+top-level folder only, and a schema lives one segment inside it (`_schemas/hero`); its own
+`_index` is ordinary folder metadata.
+
 ### 4.9 Locale fallback resolution
 
 A read for `(key, locale)` resolves as follows:

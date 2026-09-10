@@ -1,0 +1,219 @@
+import type { INestApplication } from '@nestjs/common'
+import {
+  basicAuth,
+  createKey,
+  createProject,
+  delivery,
+  docs,
+  registerAndLogin,
+  type DeliveryClient,
+  type DocumentsClient,
+} from './helpers/factory'
+import { withTestApp, type TestApp } from './setup'
+
+/**
+ * A small, valid object schema. Most of the bodies below are this one with a
+ * single thing wrong, so the assertion is about that thing and nothing else.
+ */
+const HERO = {
+  type: 'object',
+  properties: { title: { type: 'string', minLength: 1 }, cta: { type: 'string' } },
+  required: ['title'],
+  additionalProperties: false,
+}
+
+/** One test's project, so no test can see another's schemas. */
+type Fixture = {
+  api: DocumentsClient
+  d: DeliveryClient
+}
+
+describe('schema documents', () => {
+  let harness: TestApp
+  let app: INestApplication
+
+  beforeAll(async () => {
+    harness = await withTestApp()
+    app = harness.app
+  })
+  afterAll(async () => {
+    await harness?.close()
+  })
+
+  /** A fresh owner, project, `main` environment and delivery key. */
+  async function fixture(): Promise<Fixture> {
+    const { cookie } = await registerAndLogin(app)
+    const project = await createProject(app, cookie, { defaultLocale: 'en', locales: ['en', 'de'] })
+    const key = await createKey(app, cookie, project.slug, {
+      kind: 'delivery',
+      scopes: ['content:read'],
+      env: 'main',
+    })
+    return {
+      api: docs(app, cookie, project.slug, 'main'),
+      d: delivery(app, project.slug, 'main', basicAuth(key.keyId, key.secret)),
+    }
+  }
+
+  it('stores a JSON Schema under _schemas/<name> in the default locale', async () => {
+    const { api } = await fixture()
+    const res = await api.put('_schemas/hero', 'en', { type: 'json', content: HERO }).expect(200)
+    expect(res.body).toMatchObject({ key: '_schemas/hero', type: 'json', version: 1 })
+  })
+
+  it('refuses a schema in a non-default locale', async () => {
+    const { api } = await fixture()
+    const res = await api.put('_schemas/hero', 'de', { type: 'json', content: HERO }).expect(422)
+    expect(res.body.fields).toEqual({ locale: 'A schema exists only in the default locale.' })
+  })
+
+  it('refuses a nested schema key and a non-json type', async () => {
+    const { api } = await fixture()
+    let res = await api.put('_schemas/a/b', 'en', { type: 'json', content: HERO }).expect(422)
+    expect(res.body.fields).toEqual({
+      key: 'A schema lives directly under _schemas/, one segment deep.',
+    })
+    res = await api.put('_schemas/prose', 'en', { type: 'md', content: '# no' }).expect(422)
+    expect(res.body.fields).toEqual({ type: 'A schema is a json document.' })
+  })
+
+  it('refuses a schema that is not an object schema, names the path', async () => {
+    const { api } = await fixture()
+    let res = await api
+      .put('_schemas/bad', 'en', { type: 'json', content: { type: 'string' } })
+      .expect(422)
+    expect(res.body.fields).toEqual({ 'content.type': 'The root of a schema must be an object.' })
+
+    res = await api
+      .put('_schemas/bad', 'en', {
+        type: 'json',
+        content: { ...HERO, properties: { x: { type: 'nope' } } },
+      })
+      .expect(422)
+    expect(Object.keys(res.body.fields)).toEqual(['content.properties.x.type'])
+  })
+
+  it('refuses remote $ref, long or invalid patterns, and oversized schemas', async () => {
+    const { api } = await fixture()
+    let res = await api
+      .put('_schemas/bad', 'en', {
+        type: 'json',
+        content: { ...HERO, properties: { x: { $ref: 'https://example.com/x.json' } } },
+      })
+      .expect(422)
+    expect(res.body.fields).toEqual({
+      'content.properties.x.$ref': 'Reference another schema by name, such as "cta".',
+    })
+
+    res = await api
+      .put('_schemas/bad', 'en', {
+        type: 'json',
+        content: { ...HERO, properties: { x: { type: 'string', pattern: '(' } } },
+      })
+      .expect(422)
+    expect(res.body.fields).toEqual({
+      'content.properties.x.pattern': 'This pattern does not compile.',
+    })
+
+    res = await api
+      .put('_schemas/bad', 'en', {
+        type: 'json',
+        content: { ...HERO, properties: { x: { type: 'string', pattern: 'a'.repeat(257) } } },
+      })
+      .expect(422)
+    expect(res.body.fields).toEqual({
+      'content.properties.x.pattern': 'Use at most 256 characters in a pattern.',
+    })
+
+    const big = { ...HERO, description: 'x'.repeat(65 * 1024) }
+    res = await api.put('_schemas/bad', 'en', { type: 'json', content: big }).expect(422)
+    expect(res.body.fields).toEqual({ content: 'A schema is at most 64 KB.' })
+  })
+
+  it('accepts a bare-name $ref and the x-quillet keyword; refuses unknown x-quillet shapes', async () => {
+    const { api } = await fixture()
+    await api
+      .put('_schemas/cta', 'en', {
+        type: 'json',
+        content: { type: 'object', properties: { label: { type: 'string' } }, required: ['label'] },
+      })
+      .expect(200)
+
+    await api
+      .put('_schemas/page', 'en', {
+        type: 'json',
+        content: {
+          type: 'object',
+          properties: {
+            hero: { type: 'object', 'x-quillet': { ref: 'hero' } },
+            cta: { $ref: 'cta' },
+            body: { type: 'string', 'x-quillet': { widget: 'markdown' } },
+          },
+        },
+      })
+      .expect(200)
+
+    const res = await api
+      .put('_schemas/page', 'en', {
+        type: 'json',
+        content: {
+          type: 'object',
+          properties: { hero: { type: 'string', 'x-quillet': { ref: 'hero' } } },
+        },
+      })
+      .expect(422)
+    expect(res.body.fields).toEqual({
+      'content.properties.hero.x-quillet': 'A reference property must have type "object".',
+    })
+  })
+
+  it('refuses an x-quillet the keyword has never heard of', async () => {
+    const { api } = await fixture()
+    const res = await api
+      .put('_schemas/page', 'en', {
+        type: 'json',
+        content: {
+          type: 'object',
+          properties: { body: { type: 'string', 'x-quillet': { widget: 'wysiwyg' } } },
+        },
+      })
+      .expect(422)
+    expect(Object.keys(res.body.fields)).toEqual(['content.properties.body.x-quillet.widget'])
+  })
+
+  it('refuses a name whose type name collides with another schema', async () => {
+    const { api } = await fixture()
+    await api.put('_schemas/faq-item', 'en', { type: 'json', content: HERO }).expect(200)
+    const res = await api.put('_schemas/faqitem', 'en', { type: 'json', content: HERO }).expect(422)
+    expect(res.body.fields).toEqual({
+      key: '"faqitem" and "faq-item" would generate the same type name FaqItem.',
+    })
+  })
+
+  it('keeps the folder itself writable, so _schemas/ can carry a title', async () => {
+    const { api } = await fixture()
+    await api
+      .put('_schemas/_index', 'en', { type: 'json', content: { title: 'Schemas', order: 9 } })
+      .expect(200)
+  })
+
+  it('is hidden from delivery', async () => {
+    const { api, d } = await fixture()
+    await api.put('_schemas/hero', 'en', { type: 'json', content: HERO }).expect(200)
+    await api.put('landing/hero', 'en', { type: 'json', content: { title: 'Hi' } }).expect(200)
+    await api
+      .publish([
+        { key: '_schemas/hero', locale: 'en' },
+        { key: 'landing/hero', locale: 'en' },
+      ])
+      .expect(200)
+
+    await d.content('_schemas/hero', { locale: 'en' }).expect(404)
+
+    // Deep enough to reach `_schemas/hero`, so the filter is what hides it
+    // rather than the default one-level listing.
+    const list = await d.list({ depth: 3 }).expect(200)
+    expect(list.body.items.map((item: { key: string }) => item.key)).toEqual(['landing/hero'])
+    expect(list.body.folders.map((folder: { path: string }) => folder.path)).toEqual(['landing/'])
+  })
+})

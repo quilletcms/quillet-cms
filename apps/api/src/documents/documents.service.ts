@@ -6,10 +6,13 @@ import { actorRef } from '../auth/actor'
 import { FieldValidationException } from '../common/errors/field-error'
 import { WriteConflictException } from '../common/errors/write-conflict'
 import { isDuplicateKeyOn } from '../db/duplicate-key'
+import { schemaNameOf, typeNameKeyOf, typeNameOf } from '../schemas/schema-key'
+import { SCHEMA_CHANGED, type SchemaChangedEvent } from '../schemas/schemas.events'
+import { SchemasService } from '../schemas/schemas.service'
 import { contentHash } from './content-hash'
 import type { ContentContext } from './context'
 import { FoldersService, type EffectiveFolderSettings } from './folders.service'
-import { COULD_NOT_SAVE, parseRequestKey, resolveLocale } from './inputs'
+import { assertSchemaDocument, COULD_NOT_SAVE, parseRequestKey, resolveLocale } from './inputs'
 import type { ParsedKey } from './key.util'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from './publishing.events'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
@@ -70,6 +73,7 @@ export function prepareWrite(ctx: ContentContext, input: UpsertInput): PreparedW
   const parsed = parseRequestKey(input.key)
   const locale = resolveLocale(ctx.project, input.locale)
   assertContentMatchesType(parsed, input.type, input.content)
+  assertSchemaDocument(parsed, locale, ctx.project, input)
   return { parsed, locale, input }
 }
 
@@ -101,6 +105,7 @@ export class DocumentsService {
     @InjectModel(DocumentVersion.name)
     private readonly versions: Model<DocumentVersionDocument>,
     private readonly folders: FoldersService,
+    private readonly schemas: SchemasService,
     private readonly events: EventEmitter2,
   ) {}
 
@@ -257,6 +262,12 @@ export class DocumentsService {
       )
     }
 
+    // Before anything is written and after the key has been settled: two
+    // schemas whose names differ only by a hyphen would generate one type name,
+    // and the second of them is a rename rather than a save.
+    const schemaName = schemaNameOf(parsed.key)
+    if (schemaName !== null) await this.assertTypeNameFree(session, ctx, schemaName)
+
     const effective = checked ?? (await assertMayWrite(this.folders, ctx, parsed))
 
     const hash = contentHash(input.content)
@@ -308,6 +319,19 @@ export class DocumentsService {
     document.deletedAt = null
     await document.save({ session })
 
+    if (schemaName !== null) {
+      // Fire-and-forget, and inside the transaction on purpose: the only
+      // listener drops a compiled validator held under the version id that is
+      // being replaced, so an aborted write costs at most one recompile of a
+      // schema nobody asked for.
+      const event: SchemaChangedEvent = {
+        projectId: String(projectId),
+        envId: String(envId),
+        name: schemaName,
+      }
+      this.events.emit(SCHEMA_CHANGED, event)
+    }
+
     return {
       view: withContent(
         toDocumentView(document, {
@@ -322,6 +346,32 @@ export class DocumentsService {
       ),
       created,
       appended,
+    }
+  }
+
+  /**
+   * Refuses a schema name that would generate a type name another schema in
+   * this environment already generates.
+   *
+   * The generated types are one file per environment, so the clash is real
+   * rather than stylistic: `faq-item` and `faqitem` both become `FaqItem` in
+   * everything but capitalisation, and the second one to be written would
+   * silently shadow the first for every consumer.
+   */
+  private async assertTypeNameFree(
+    session: ClientSession,
+    ctx: ContentContext,
+    name: string,
+  ): Promise<void> {
+    const taken = typeNameKeyOf(name)
+    for (const existing of await this.schemas.namesIn(ctx, session)) {
+      if (existing === name || typeNameKeyOf(existing) !== taken) continue
+      throw new FieldValidationException(
+        {
+          key: `"${name}" and "${existing}" would generate the same type name ${typeNameOf(existing)}.`,
+        },
+        COULD_NOT_SAVE,
+      )
     }
   }
 

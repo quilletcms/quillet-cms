@@ -55,6 +55,18 @@ describe('parseKey', () => {
     expect(() => parseKey('_index/intro')).toThrow(/reserved/i)
   })
 
+  it('accepts _schemas only as the root folder of a longer key', () => {
+    expect(parseKey('_schemas/hero')).toMatchObject({
+      folder: '_schemas/',
+      name: 'hero',
+      isIndex: false,
+    })
+    expect(parseKey('_schemas/_index')).toMatchObject({ folder: '_schemas/', isIndex: true })
+    // A document *called* `_schemas`, and the folder anywhere but the root.
+    expect(() => parseKey('_schemas')).toThrow(/folder/i)
+    expect(() => parseKey('docs/_schemas/hero')).toThrow(InvalidKeyError)
+  })
+
   it('rejects a key longer than 512 characters', () => {
     const segment = 'a'.repeat(63)
     // 8 segments of 63 characters plus 7 slashes is 511 — one more character is

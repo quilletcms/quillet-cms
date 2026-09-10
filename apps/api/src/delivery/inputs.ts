@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
 import { BAD_TAG, MAX_TAG_LENGTH, TAG_PATTERN, resolveLocale } from '../documents/inputs'
 import { InvalidKeyError, isValidKey, parseKey } from '../documents/key.util'
+import { isSchemaKey } from '../schemas/schema-key'
 import type { ProjectDocument } from '../projects/schemas/project.schema'
 
 /** The heading on a 422 from the delivery API. */
@@ -139,7 +140,10 @@ export function parseListQuery(project: ProjectDocument, raw: unknown): ListQuer
 export function parseDeliveryKey(raw: string): string {
   try {
     const parsed = parseKey(raw)
-    if (parsed.isIndex) throw new NotFoundException(NOT_FOUND)
+    // Both reserved: a folder's settings and the environment's schemas are the
+    // management API's business, and a delivery client asking for either is
+    // told the same thing as one asking for a key that does not exist.
+    if (parsed.isIndex || isSchemaKey(parsed.key)) throw new NotFoundException(NOT_FOUND)
     return parsed.key
   } catch (err) {
     if (err instanceof InvalidKeyError) throw new NotFoundException(NOT_FOUND)

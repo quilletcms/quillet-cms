@@ -1,6 +1,14 @@
 import { z } from 'zod'
 import { FieldValidationException } from '../common/errors/field-error'
 import type { ProjectDocument } from '../projects/schemas/project.schema'
+import { validateSchemaDocument } from '../schemas/meta-validation'
+import {
+  BAD_SCHEMA_KEY,
+  SCHEMA_DEFAULT_LOCALE_ONLY,
+  SCHEMA_IS_JSON,
+  isSchemaKey,
+  schemaNameOf,
+} from '../schemas/schema-key'
 import { DOCUMENT_TYPES } from './folder-settings'
 import { InvalidKeyError, isValidKey, parseKey, type ParsedKey } from './key.util'
 
@@ -76,6 +84,42 @@ export function resolveLocale(
     )
   }
   return locale
+}
+
+/**
+ * Everything a write to the reserved `_schemas/` folder has to satisfy before
+ * the database is asked anything.
+ *
+ * A no-op for every other key, and for the folder's own `_index`: that is
+ * folder settings, which the whole tree already understands. What is left is a
+ * schema document, and the rules below are the ones an author can fix in the
+ * form — the key names one schema, the body is json, the schema is not a
+ * translation, and the body is a JSON Schema this API can safely compile.
+ *
+ * Here rather than in the service so `sync/bulk` gets all of it per entry,
+ * re-keyed as `documents.N.…` by the batch's own reindexing. The one rule that
+ * is missing is the type-name collision, which needs to read the environment.
+ */
+export function assertSchemaDocument(
+  parsed: ParsedKey,
+  locale: string,
+  project: ProjectDocument,
+  input: { type: string; content?: unknown },
+): void {
+  if (!isSchemaKey(parsed.key) || parsed.isIndex) return
+
+  if (schemaNameOf(parsed.key) === null) {
+    throw new FieldValidationException({ key: BAD_SCHEMA_KEY }, COULD_NOT_SAVE)
+  }
+  if (input.type !== 'json') {
+    throw new FieldValidationException({ type: SCHEMA_IS_JSON }, COULD_NOT_SAVE)
+  }
+  if (locale !== project.defaultLocale) {
+    throw new FieldValidationException({ locale: SCHEMA_DEFAULT_LOCALE_ONLY }, COULD_NOT_SAVE)
+  }
+
+  const fields = validateSchemaDocument(input.content)
+  if (fields) throw new FieldValidationException(fields, COULD_NOT_SAVE)
 }
 
 /** What a prefix that names no folder is told, wherever it is rejected. */
