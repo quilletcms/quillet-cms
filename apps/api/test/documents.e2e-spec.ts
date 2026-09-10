@@ -118,6 +118,24 @@ describe('documents', () => {
       expect(res.body.contentHash).toMatch(/^[0-9a-f]{64}$/)
     })
 
+    it('stores an empty body as the body it is, not as nothing', async () => {
+      // How a translation starts: `{}` is what puts every field of the default
+      // locale on the inherited list. Mongoose minimizes empty objects out of a
+      // `Mixed` path unless told not to, and a version that came back with no
+      // `content` would read as a document nobody had ever written to.
+      const res = await fx.api.put('landing/empty', 'en', { type: 'json', content: {} }).expect(200)
+      expect(res.body.content).toEqual({})
+      const read = await fx.api.get('landing/empty', 'en').expect(200)
+      expect(read.body.content).toEqual({})
+      const versions = await fx.api.versions('landing/empty', 'en').expect(200)
+      expect(versions.body[0].content).toEqual({})
+      // Nested, too: `minimize` reaches all the way down a body.
+      const nested = await fx.api
+        .put('landing/empty', 'en', { type: 'json', content: { seo: {} } })
+        .expect(200)
+      expect(nested.body.content).toEqual({ seo: {} })
+    })
+
     it('appends a new version on every content change', async () => {
       await fx.api
         .put('landing/hero', 'en', { type: 'json', content: { title: 'Hello' } })

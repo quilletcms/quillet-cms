@@ -9,8 +9,14 @@ import { SchemaTypes, Types, type HydratedDocument } from 'mongoose'
  * that could disagree with the content. `timestamps: false` because `createdAt`
  * is set once here and `updatedAt` would be a contradiction in terms — nothing
  * about a version changes after it is written, apart from the publish markers.
+ *
+ * `minimize: false` because `content` is `Mixed` and `{}` is a body somebody
+ * meant: an empty JSON document is how a translation starts, and every field of
+ * it is then reported as inherited. Mongoose's default would drop the key on
+ * save — and drop every empty object nested inside a body too — leaving a
+ * version whose `contentHash` says `{}` and whose content says nothing at all.
  */
-@Schema({ collection: 'document_versions', timestamps: false })
+@Schema({ collection: 'document_versions', timestamps: false, minimize: false })
 export class DocumentVersion {
   @Prop({ type: Types.ObjectId, required: true, index: true })
   documentId!: Types.ObjectId
