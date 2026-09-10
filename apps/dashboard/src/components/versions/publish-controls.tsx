@@ -1,0 +1,139 @@
+import { useId, useState } from 'react'
+import { CircleCheck, CircleDashed, EllipsisVertical, TriangleAlert } from 'lucide-react'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { copy } from '@/lib/copy'
+import type { components } from '@/api/schema'
+
+type DocumentView = components['schemas']['DocumentView']
+
+/** Why Publish is unavailable, in the order the reasons apply. */
+const SAVE_FIRST = 'Save first'
+const NOTHING_SAVED = 'There is nothing saved to publish yet.'
+
+interface PublishControlsProps {
+  /** The document as the API last described it — never a guess about it. */
+  document: DocumentView
+  /** Whether the editor is holding an edit the API has not seen. */
+  dirty: boolean
+  onPublish: () => void
+  onUnpublish: () => void | Promise<void>
+  /**
+   * The project's default locale, so the confirmation can say what a reader
+   * will be served instead. Omitted where it is not known, which only makes the
+   * sentence less specific.
+   */
+  defaultLocale?: string
+}
+
+/**
+ * What is live, and the two buttons that change it (spec §9.1).
+ *
+ * The pill is derived from the fetched document on every render rather than set
+ * by a publish that just succeeded: a pill that remembers what it asked for is
+ * a pill that lies the moment somebody else publishes, or the call half-fails.
+ * `publishedVersion` and `version` are two numbers the API already keeps, and
+ * the three states are the three ways they can relate.
+ *
+ * Publishing is not offered for an unsaved draft. Publish sends the *saved*
+ * head, so a button that stayed live while somebody typed would publish
+ * something other than what is on screen — the reason is spelled out as the
+ * button's description rather than left to a greyed-out rectangle (spec §9.4).
+ */
+export function PublishControls({
+  document,
+  dirty,
+  onPublish,
+  onUnpublish,
+  defaultLocale,
+}: PublishControlsProps) {
+  const [confirming, setConfirming] = useState(false)
+  const hintId = useId()
+
+  const published = document.publishedVersion
+  const live = published !== null
+  const stale = live && published !== document.version
+  const blocked = dirty ? SAVE_FIRST : document.version === null ? NOTHING_SAVED : null
+
+  // Colour is never the only carrier (spec §9.4): each state has a word and an
+  // icon of its own, and "unpublished changes" is a sentence rather than a tint
+  // on the version number.
+  const Icon = !live ? CircleDashed : stale ? TriangleAlert : CircleCheck
+
+  return (
+    <>
+      <span
+        data-state={!live ? 'draft' : stale ? 'stale' : 'published'}
+        className="flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs data-[state=stale]:border-amber-500/40 data-[state=stale]:text-amber-700 dark:data-[state=stale]:text-amber-400"
+      >
+        <Icon aria-hidden="true" className="size-3.5" />
+        <span className="font-medium">{live ? `Published v${published}` : 'Draft'}</span>
+        {stale ? (
+          <>
+            <span aria-hidden="true" className="text-muted-foreground">
+              ·
+            </span>
+            <span>{copy.unpublishedChanges}</span>
+          </>
+        ) : null}
+      </span>
+
+      <Button
+        size="sm"
+        disabled={blocked !== null}
+        title={blocked ?? undefined}
+        // Only while it applies: a description that says "Save first" over an
+        // enabled button is a rule nobody is being held to.
+        aria-describedby={blocked === null ? undefined : hintId}
+        onClick={onPublish}
+      >
+        Publish
+      </Button>
+      {blocked === null ? null : (
+        <span id={hintId} className="sr-only">
+          {blocked}
+        </span>
+      )}
+
+      {live ? (
+        <>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="icon-sm" aria-label="Publishing actions">
+                <EllipsisVertical aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {/* The menu closes on select and takes its children with it, so
+                  the dialog is a sibling the item merely opens. */}
+              <DropdownMenuItem variant="destructive" onSelect={() => setConfirming(true)}>
+                Unpublish
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          <ConfirmDialog
+            open={confirming}
+            onOpenChange={setConfirming}
+            title="Unpublish this document?"
+            target={`${document.key} (${document.locale})`}
+            description={
+              defaultLocale && defaultLocale !== document.locale
+                ? `Readers will get the ${defaultLocale} version, or a 404 if there is none.`
+                : 'Readers will get a 404 for this document until it is published again.'
+            }
+            confirmLabel="Unpublish"
+            destructive
+            onConfirm={onUnpublish}
+          />
+        </>
+      ) : null}
+    </>
+  )
+}

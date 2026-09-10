@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { isApiError } from '@/api/errors'
 import { usePutDocument } from '@/api/hooks/documents'
 import type { DocumentMetadata } from './metadata-form'
+import type { DocumentType } from '@/api/hooks/documents'
 import type { components } from '@/api/schema'
 
 type DocumentView = components['schemas']['DocumentView']
@@ -24,10 +25,19 @@ export const CONFLICT_MESSAGE =
  * what Pretty-print produces, so a document that has never been touched and one
  * that has just been tidied are the same bytes.
  */
+export function serialiseContent(type: DocumentType, content: unknown): string {
+  return type === 'json' ? JSON.stringify(content ?? null, null, 2) : String(content ?? '')
+}
+
+/**
+ * The same for a whole document, which is what the editor holds.
+ *
+ * Split in two because a past version is content with no document around it,
+ * and the two have to print identically: a viewer that formatted JSON
+ * differently from the editor would make every restore look like a change.
+ */
 export function serialise(document: DocumentView): string {
-  return document.type === 'json'
-    ? JSON.stringify(document.content ?? null, null, 2)
-    : String(document.content ?? '')
+  return serialiseContent(document.type, document.content)
 }
 
 interface Options {

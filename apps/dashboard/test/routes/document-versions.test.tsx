@@ -1,0 +1,205 @@
+import { describe, expect, it } from 'vitest'
+import { act, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { EditorView } from '@codemirror/view'
+import { http } from 'msw'
+import { renderRoute } from '../render'
+import { fx } from '../msw/fixtures'
+import { server } from '../msw/server'
+import { documentId, state } from '../msw/state'
+import { copy } from '@/lib/copy'
+import { readOnlyLabel } from '@/components/editor/content-label'
+
+/** A JSON document at v1 that has never been published. */
+const HERO = '/p/acme/docs/landing/hero?locale=en'
+
+/** A Markdown document at v2 with v1 live: the two-version history. */
+const INTRO = '/p/acme/docs/docs/intro?locale=en'
+
+const WHEN_V1_WENT_LIVE = '2026-09-09T00:00:00.000Z'
+
+const topBar = () => screen.getByRole('banner')
+const saveButton = () => screen.getByRole('button', { name: 'Save' })
+
+/** As `test/routes/document.test.tsx`: jsdom makes no mutations for CodeMirror. */
+function retype(container: HTMLElement, text: string) {
+  const view = EditorView.findFromDOM(container.querySelector('.cm-editor') as HTMLElement)
+  act(() => {
+    view?.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } })
+  })
+}
+
+/**
+ * Two versions of `docs/intro` that can be told apart — by their content, so a
+ * restore can be shown to have used the right one, and by their author, so the
+ * two ways a version list names one are both on screen.
+ */
+function historyOfIntro() {
+  state.versions.set(documentId('docs/intro', 'en'), [
+    fx.versionView({ number: 2, contentHash: 'def', content: '# Intro', message: 'Rewrote it' }),
+    fx.versionView({
+      number: 1,
+      contentHash: 'v1',
+      content: '# First words',
+      createdBy: 'key:qk_deadbeef',
+      publishedAt: WHEN_V1_WENT_LIVE,
+    }),
+  ])
+}
+
+/**
+ * Records what the dashboard asked to publish, and lets the real handler answer
+ * it: a resolver that returns nothing is not a handler that answered, so msw
+ * carries the request on to the next one that matches.
+ */
+function recordPublish(): { body: unknown } {
+  const recorded: { body: unknown } = { body: null }
+  server.use(
+    http.post('/api/v1/projects/:project/envs/:env/publish', async ({ request }) => {
+      recorded.body = await request.clone().json()
+    }),
+  )
+  return recorded
+}
+
+async function publish() {
+  await userEvent.click(within(topBar()).getByRole('button', { name: 'Publish' }))
+}
+
+describe('publishing from the top bar', () => {
+  it('publishes the open document alone, and says which version is live', async () => {
+    const recorded = recordPublish()
+    await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    expect(within(topBar()).getByText('Draft')).toBeInTheDocument()
+
+    await publish()
+
+    expect(await within(topBar()).findByText('Published v1')).toBeInTheDocument()
+    expect(recorded.body).toEqual({ documents: [{ key: 'landing/hero', locale: 'en' }] })
+    // The German document is a different document with its own history, and
+    // publishing this one says nothing about it.
+    expect(state.documents.get(documentId('landing/hero', 'de'))?.publishedVersion).toBeNull()
+
+    // And the history agrees, which is the other half of what a publish moves.
+    await userEvent.click(within(topBar()).getByRole('button', { name: 'History' }))
+    const sheet = await screen.findByRole('dialog')
+    expect(within(within(sheet).getByRole('listitem')).getByText('Published')).toBeInTheDocument()
+  })
+
+  it('flags the draft as ahead of what readers are getting, once it is saved', async () => {
+    const { container } = await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    await publish()
+    expect(await within(topBar()).findByText('Published v1')).toBeInTheDocument()
+
+    retype(container, '{"title": "Newer"}')
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await userEvent.click(saveButton())
+
+    // v2 is saved, v1 is live: the pill still names what readers see, and says
+    // in words that it is not what is on screen.
+    expect(await within(topBar()).findByText(copy.unpublishedChanges)).toBeInTheDocument()
+    expect(within(topBar()).getByText('Published v1')).toBeInTheDocument()
+  })
+
+  it('asks before taking a document out of delivery, and names it', async () => {
+    await renderRoute(INTRO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    await userEvent.click(within(topBar()).getByRole('button', { name: 'Publishing actions' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Unpublish' }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('docs/intro')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Unpublish' }))
+
+    expect(await within(topBar()).findByText('Draft')).toBeInTheDocument()
+    expect(state.documents.get(documentId('docs/intro', 'en'))?.publishedVersion).toBeNull()
+
+    // Nothing is live any more, so nothing in the history claims to be — the
+    // version keeps its `publishedAt` and gains an `unpublishedAt`, which is
+    // the pair the badge reads.
+    await userEvent.click(within(topBar()).getByRole('button', { name: 'History' }))
+    const sheet = await screen.findByRole('dialog')
+    expect(within(sheet).queryByText('Published')).toBeNull()
+  })
+
+  it('puts a refusal in a page-level banner and leaves the pill telling the truth', async () => {
+    state.role = 'viewer'
+    await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    await publish()
+
+    expect(await screen.findByText('This needs the editor role.')).toBeInTheDocument()
+    expect(within(topBar()).getByText('Draft')).toBeInTheDocument()
+  })
+})
+
+describe('the history sheet', () => {
+  it('lists every version newest first, marking the one that is live', async () => {
+    historyOfIntro()
+    await renderRoute(INTRO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    await userEvent.click(within(topBar()).getByRole('button', { name: 'History' }))
+
+    const sheet = await screen.findByRole('dialog')
+    const rows = within(sheet).getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+
+    expect(rows[0]).toHaveTextContent('v2')
+    expect(within(rows[0]).queryByText('Published')).toBeNull()
+    // Whoever wrote it, in terms the reader has rather than an opaque ref.
+    expect(within(rows[0]).getByText('you')).toBeInTheDocument()
+    expect(within(rows[0]).getByText('Rewrote it')).toBeInTheDocument()
+
+    expect(rows[1]).toHaveTextContent('v1')
+    expect(within(rows[1]).getByText('Published')).toBeInTheDocument()
+    expect(within(rows[1]).getByText('key qk_deadbeef')).toBeInTheDocument()
+  })
+})
+
+describe('viewing a past version', () => {
+  it('shows it read-only and restores it as a new version', async () => {
+    historyOfIntro()
+    const { router } = await renderRoute(`${INTRO}&version=1`)
+
+    expect(await screen.findByText('Viewing v1 — the current draft is v2')).toBeInTheDocument()
+    expect(await screen.findByRole('textbox', { name: readOnlyLabel('v1') })).toHaveTextContent(
+      '# First words',
+    )
+    // Nothing that writes to the draft is on offer while looking at the past.
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Restore as new draft' }))
+
+    await waitFor(() =>
+      expect(state.documents.get(documentId('docs/intro', 'en'))).toMatchObject({
+        content: '# First words',
+        version: 3,
+      }),
+    )
+    // Appended, never rewritten: v1 is still v1.
+    const history = state.versions.get(documentId('docs/intro', 'en'))
+    expect(history?.[0]).toMatchObject({ number: 3, message: 'Restored v1' })
+    expect(history?.at(-1)).toMatchObject({ number: 1, content: '# First words' })
+
+    // And back on the draft, which now holds what was restored into it.
+    expect(await screen.findByRole('textbox', { name: 'Document content' })).toHaveTextContent(
+      '# First words',
+    )
+    expect(router.state.location.search.version).toBeUndefined()
+  })
+
+  it('says so when the address names a version that is not there', async () => {
+    historyOfIntro()
+    await renderRoute(`${INTRO}&version=9`)
+
+    expect(await screen.findByText('There is no version 9 of this document.')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Back to draft' }))
+    expect(await screen.findByRole('textbox', { name: 'Document content' })).toBeInTheDocument()
+  })
+})

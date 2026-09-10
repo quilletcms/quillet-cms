@@ -14,7 +14,7 @@ import {
   type UserView,
   type VersionView,
 } from './fixtures'
-import { documentId, state, type Role } from './state'
+import { documentId, state, type DocumentId, type Role } from './state'
 
 /** The one password `POST /auth/login` accepts. */
 export const PASSWORD = 'correct horse battery'
@@ -474,6 +474,35 @@ export const handlers: RequestHandler[] = [
   }),
 ]
 
+/** One instant for a whole batch, as `PublishingService` uses one `now`. */
+const PUBLISHED_AT = '2026-09-10T09:00:00.000Z'
+
+/**
+ * The half of publishing that lives on the versions rather than the document.
+ *
+ * `publishedVersionId` says what is live now; the marks on each version say
+ * what was live when, and delivery's `?at=` reads them rather than the pointer.
+ * So the previous version's interval closes at the same instant the new one's
+ * opens, and unpublishing closes the current one without erasing that it was
+ * ever open (`PublishingService.publish` / `.unpublish`).
+ */
+function markPublished(id: DocumentId, was: number | null, now: number | null): void {
+  const history = state.versions.get(id)
+  if (!history) return
+  state.versions.set(
+    id,
+    history.map((version) => {
+      if (version.number === was) return { ...version, unpublishedAt: PUBLISHED_AT }
+      // A version published, unpublished and published again reopens: the marks
+      // describe the interval that is current, not every one there has been.
+      if (version.number === now) {
+        return { ...version, publishedAt: PUBLISHED_AT, unpublishedAt: null }
+      }
+      return version
+    }),
+  )
+}
+
 /**
  * `publish` and `unpublish`, which differ only in where the pointer ends up.
  *
@@ -501,12 +530,15 @@ async function publish(slug: string, request: Request, live: boolean): Promise<R
     const document = state.documents.get(id) as DocumentView
     const wanted = live ? document.version : null
     const unchanged = document.publishedVersion === wanted
-    if (!unchanged) state.documents.set(id, { ...document, publishedVersion: wanted })
+    if (!unchanged) {
+      state.documents.set(id, { ...document, publishedVersion: wanted })
+      markPublished(id, document.publishedVersion, wanted)
+    }
     return {
       key: target.key,
       locale,
       version: wanted,
-      publishedAt: wanted === null ? null : fx.project.createdAt,
+      publishedAt: wanted === null ? null : PUBLISHED_AT,
       status: unchanged ? 'unchanged' : live ? 'published' : 'unpublished',
     }
   })

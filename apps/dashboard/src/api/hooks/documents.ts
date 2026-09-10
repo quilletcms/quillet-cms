@@ -197,7 +197,8 @@ export interface DocumentTarget {
 /**
  * Invalidates everything a write to `key` could have changed: every listing in
  * this environment — a new document belongs to the tree under every prefix that
- * contains it — and the document itself.
+ * contains it — the document itself, and its history, which a write appends a
+ * version to and a delete removes entirely.
  */
 function invalidateDocument(
   queryClient: ReturnType<typeof useQueryClient>,
@@ -207,6 +208,7 @@ function invalidateDocument(
 ) {
   void queryClient.invalidateQueries({ queryKey: ['documents', slug, env] })
   void queryClient.invalidateQueries({ queryKey: qk.document(slug, env, key, locale) })
+  void queryClient.invalidateQueries({ queryKey: qk.versions(slug, env, key, locale) })
 }
 
 export function usePutDocument(slug: string, env: string) {

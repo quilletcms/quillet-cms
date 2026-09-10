@@ -1,8 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { isApiError } from '@/api/errors'
+import { usePublish, useUnpublish } from '@/api/hooks/publishing'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { TopBarActions } from '@/components/shell/slots'
 import { Banner } from '@/components/states/banner'
 import { Button } from '@/components/ui/button'
+import { HistorySheet } from '@/components/versions/history-sheet'
+import { PublishControls } from '@/components/versions/publish-controls'
+import { copy } from '@/lib/copy'
 import { DocumentBody } from './document-body'
 import { InheritedPanel } from './inherited-panel'
 import { MetadataForm } from './metadata-form'
@@ -48,6 +53,15 @@ export function DocumentEditor({
   const draft = useDocumentDraft({ slug, env, document: doc, refetch })
   const [metadataDirty, setMetadataDirty] = useState(false)
   const [confirmReload, setConfirmReload] = useState(false)
+  const publish = usePublish(slug, env)
+  const unpublish = useUnpublish(slug, env)
+
+  // This document and no other. Publishing takes a batch — a release is many
+  // documents at once — but the top bar is about the one that is open, and a
+  // button that quietly published its neighbours would be the worst kind of
+  // surprise. Memoised so the controls are not handed a new array every render.
+  const targets = useMemo(() => [{ key: doc.key, locale: doc.locale }], [doc.key, doc.locale])
+  const publishError = publish.error ?? unpublish.error
 
   const dirty = draft.dirty || metadataDirty
   const canSave = dirty && draft.valid && !draft.saving
@@ -81,7 +95,22 @@ export function DocumentEditor({
         <Button type="submit" form={METADATA_FORM} size="sm" disabled={!canSave}>
           Save
         </Button>
-        {/* Task 9: <PublishControls /> belongs here, beside Save. */}
+        <PublishControls
+          document={doc}
+          dirty={dirty}
+          defaultLocale={defaultLocale}
+          // `mutate` rather than `mutateAsync`: the only thing to do with a
+          // refusal is to say so, which the banner below does from the
+          // mutation's own error.
+          onPublish={() => publish.mutate(targets)}
+          // Awaited, because the confirmation stays open until it lands and
+          // closes only if it worked — a dialog that dismissed itself on a
+          // refusal would leave the banner behind it as the only clue.
+          onUnpublish={async () => {
+            await unpublish.mutateAsync(targets)
+          }}
+        />
+        <HistorySheet slug={slug} env={env} documentKey={doc.key} locale={doc.locale} />
       </TopBarActions>
 
       <UnsavedGuard dirty={dirty} target={doc.key} />
@@ -126,6 +155,16 @@ export function DocumentEditor({
           </span>
         </Banner>
       )}
+
+      {/* Page-level, because a refusal to publish is about the document and
+          the person's permissions rather than about any field on screen
+          (spec §9.2). The pill above is untouched by it: it says what the API
+          last reported, which after a failed publish is still the truth. */}
+      {publishError ? (
+        <Banner tone="error" title="Could not change what is published">
+          {isApiError(publishError) ? publishError.message : copy.somethingWentWrong}
+        </Banner>
+      ) : null}
 
       {draft.saved ? <Banner tone="success">Saved.</Banner> : null}
 

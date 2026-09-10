@@ -8,6 +8,7 @@ import { LocaleSwitcher } from '@/components/shell/locale-switcher'
 import { TopBarActions } from '@/components/shell/slots'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
+import { VersionMode } from '@/components/versions/version-mode'
 import type { components } from '@/api/schema'
 
 type ProjectView = components['schemas']['ProjectView']
@@ -23,10 +24,11 @@ const shell = getRouteApi('/_app/p/$project')
  * above derives the folder in view from this key, so a link to a document is a
  * link to a place in the tree.
  *
- * `version` is accepted but unread here: the history panel (Task 9) is what
- * puts it in the address, and a search parameter no route declares is stripped
- * on the way through — so declaring it now is what keeps a link to a past
- * version survivable.
+ * `version` puts the page in its other mode: the history sheet writes it, and
+ * a link carrying it opens on that version rather than on the draft. It is a
+ * search parameter rather than a path because it is a way of looking at this
+ * document, not a document of its own — the same key, the same locale, one
+ * moment in its past.
  */
 const search = z.object({
   locale: z.string().optional(),
@@ -41,7 +43,7 @@ export const Route = createFileRoute('/_app/p/$project/docs/$')({
 function DocumentPage() {
   const { project, env } = shell.useLoaderData()
   const { _splat } = Route.useParams()
-  const { locale: urlLocale } = Route.useSearch()
+  const { locale: urlLocale, version } = Route.useSearch()
   const key = _splat ?? ''
   const locale = urlLocale ?? project.defaultLocale
 
@@ -60,6 +62,7 @@ function DocumentPage() {
         documentKey={key}
         locale={locale}
         defaultLocale={project.defaultLocale}
+        version={version}
       />
     </>
   )
@@ -71,6 +74,8 @@ interface OpenDocumentProps {
   documentKey: string
   locale: string
   defaultLocale: string
+  /** A past version to show instead of the draft, when the address names one. */
+  version?: number
 }
 
 /**
@@ -82,7 +87,14 @@ interface OpenDocumentProps {
  * marking the fields a draft is inheriting, and having something to start a
  * translation from when there is no draft at all.
  */
-function OpenDocument({ project, env, documentKey, locale, defaultLocale }: OpenDocumentProps) {
+function OpenDocument({
+  project,
+  env,
+  documentKey,
+  locale,
+  defaultLocale,
+  version,
+}: OpenDocumentProps) {
   const isDefault = locale === defaultLocale
   const query = useDocument(project.slug, env, documentKey, locale)
   const source = useDocument(project.slug, env, documentKey, defaultLocale, { enabled: !isDefault })
@@ -114,6 +126,22 @@ function OpenDocument({ project, env, documentKey, locale, defaultLocale }: Open
 
   if (query.isError) {
     return <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+  }
+
+  // The past, instead of the present. A branch rather than something inside the
+  // editor: there is no draft while a version is on screen, so the editor — and
+  // with it the save, the metadata and the unsaved-changes guard — is not
+  // mounted at all rather than mounted and suppressed.
+  if (version !== undefined) {
+    return (
+      <VersionMode
+        slug={project.slug}
+        env={env}
+        doc={query.data}
+        version={version}
+        refetch={query.refetch}
+      />
+    )
   }
 
   return (
