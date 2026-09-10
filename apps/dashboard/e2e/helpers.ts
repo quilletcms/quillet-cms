@@ -259,7 +259,7 @@ export async function typeIntoEditor(page: Page, text: string): Promise<void> {
  */
 export async function tabUntil(
   page: Page,
-  matches: (active: { role: string | null; name: string | null; tag: string }) => boolean,
+  matches: (active: ActiveElement) => boolean,
   limit = 30,
 ): Promise<number> {
   for (let presses = 1; presses <= limit; presses += 1) {
@@ -270,9 +270,18 @@ export async function tabUntil(
 }
 
 /** What has focus, in the terms an assertion about focus wants to be written in. */
-export async function activeElement(
-  page: Page,
-): Promise<{ role: string | null; name: string | null; tag: string; text: string }> {
+export interface ActiveElement {
+  role: string | null
+  name: string | null
+  tag: string
+  text: string
+  /** Whether it is inside the document tree — the thing Tab has to leave. */
+  inTree: boolean
+  /** Whether it is one of a row's rename/delete buttons, which Tab must skip. */
+  isRowAction: boolean
+}
+
+export async function activeElement(page: Page): Promise<ActiveElement> {
   return page.evaluate(() => {
     const active = document.activeElement
     return {
@@ -280,6 +289,8 @@ export async function activeElement(
       name: active?.getAttribute('aria-label') ?? (active?.textContent?.trim() || null),
       tag: active?.tagName.toLowerCase() ?? 'none',
       text: active?.textContent?.trim() ?? '',
+      inTree: active?.closest('[role="tree"]') != null,
+      isRowAction: active?.hasAttribute('data-row-action') ?? false,
     }
   })
 }

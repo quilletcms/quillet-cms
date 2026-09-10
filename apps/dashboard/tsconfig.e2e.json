@@ -1,0 +1,11 @@
+{
+  "extends": "@quillet/typescript-config/react.json",
+  "compilerOptions": {
+    // Node's globals rather than Vite's: this code runs in the test process —
+    // `node:path`, `node:fs`, `Buffer`, `import.meta.dirname`. `DOM` still
+    // comes from the base config, because every `page.evaluate` callback is
+    // compiled as browser code.
+    "types": ["node"]
+  },
+  "include": ["e2e", "playwright.config.ts"]
+}

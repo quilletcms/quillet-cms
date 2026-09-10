@@ -95,16 +95,25 @@ test('exactly one settings section is marked as the current page', async ({ page
 })
 
 /**
- * The tree, and the Save button above it, from the keyboard alone (spec §9.4).
+ * The tree from the keyboard alone: one tab stop, and everything a row can do
+ * reachable without a pointer (spec §9.4).
  *
- * Not something axe can answer: a roving `tabIndex` is invisible to a static
- * audit, and "the sidebar is one tab stop rather than forty" is exactly the
- * property that makes the dashboard usable without a mouse. Every step asserts
- * what has focus, because that is the only observable a keyboard user has.
+ * Not something axe can answer. A roving `tabIndex` is invisible to a static
+ * audit, and so is the trade this tree makes for it: a row's rename and delete
+ * buttons are out of the tab order — otherwise forty documents would be
+ * eighty-one presses deep on the way to the content — and are reached with F2
+ * and Delete instead. That is only honest if the keys really work and Tab
+ * really leaves the tree in one press, which is what the middle of this test
+ * checks. Every step asserts what has focus, because that is the only
+ * observable a keyboard user has.
  */
-test('the tree is one tab stop, and Save is reachable from it', async ({ page, seed }) => {
+test('the tree is one tab stop, and its rows are fully operable from it', async ({
+  page,
+  seed,
+}) => {
   await page.goto(`/p/${seed.full}/docs`)
-  await expect(page.getByRole('tree', { name: 'Documents' })).toBeVisible()
+  const tree = page.getByRole('tree', { name: 'Documents' })
+  await expect(tree).toBeVisible()
 
   // Tab reaches the tree, and lands on a row rather than on the tree itself.
   await tabUntil(page, (active) => active.role === 'treeitem')
@@ -123,8 +132,37 @@ test('the tree is one tab stop, and Save is reachable from it', async ({ page, s
   expect(last.role).toBe('treeitem')
   expect(last.text).toContain('readme')
 
-  // Enter opens it. The row is the `treeitem` and the link is inside it, so the
-  // tree clicks that link rather than reimplementing where it goes.
+  const row = tree.getByRole('treeitem', { name: 'readme' })
+
+  // F2 renames. The dialog names the key it is about, so nobody is renaming
+  // whichever row they think they were on.
+  await page.keyboard.press('F2')
+  const rename = page.getByRole('dialog', { name: 'Rename this document' })
+  await expect(rename).toBeVisible()
+  await expect(rename).toContainText('readme')
+  await page.keyboard.press('Escape')
+  await expect(rename).toBeHidden()
+
+  // Delete deletes, and its confirmation names the key too.
+  await row.focus()
+  await page.keyboard.press('Delete')
+  const remove = page.getByRole('dialog', { name: 'Delete this document?' })
+  await expect(remove).toBeVisible()
+  await expect(remove).toContainText('readme')
+  await page.keyboard.press('Escape')
+  await expect(remove).toBeHidden()
+
+  // And one Tab leaves. Not onto the row's own rename or delete button, and not
+  // onto another row: the whole tree is a single stop.
+  await row.focus()
+  await page.keyboard.press('Tab')
+  const after = await activeElement(page)
+  expect(after.inTree, `Tab stayed inside the tree, on ${after.tag} "${after.name}"`).toBe(false)
+  expect(after.isRowAction).toBe(false)
+
+  // Enter opens the document. The row is the `treeitem` and the link is inside
+  // it, so the tree clicks that link rather than reimplementing where it goes.
+  await row.focus()
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(new RegExp(`/p/${seed.full}/docs/readme`))
   await expect(page.getByRole('textbox', { name: 'Document content' })).toBeVisible()
@@ -136,9 +174,9 @@ test('the tree is one tab stop, and Save is reachable from it', async ({ page, s
   const save = page.getByRole('button', { name: 'Save' })
   await expect(save).toBeEnabled()
 
-  // Back to the top of the document, and forward from there: the top bar sits
-  // after the sidebar in the source, so Save is downstream of the tree.
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  // Forward from the tree, which is where somebody walking the sidebar is: the
+  // top bar comes after it in the source, so Save is downstream of a row.
+  await tree.getByRole('treeitem', { name: 'readme' }).focus()
   await tabUntil(page, (active) => active.tag === 'button' && active.text === 'Save')
   expect((await activeElement(page)).text).toBe('Save')
 })

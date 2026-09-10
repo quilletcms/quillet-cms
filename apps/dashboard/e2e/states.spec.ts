@@ -5,6 +5,7 @@ import {
   pathIs,
   registerAccount,
   respondWith,
+  SERVER_ERROR,
   serverError,
   shot,
   signIn,
@@ -50,6 +51,10 @@ const environmentsOf = (slug: string) => pathIs(`/api/v1/projects/${slug}/enviro
 /** The one shape every error state has: the API's sentence, and a way to retry. */
 async function expectErrorState(page: Page): Promise<void> {
   const alert = page.getByRole('alert')
+  // The sentence, not just the button: `ErrorState` shows an `ApiError`'s own
+  // `message` verbatim and falls back to generic copy for anything else, and a
+  // screen that quietly took the fallback would still pass a check for a retry.
+  await expect(alert).toContainText(SERVER_ERROR.message)
   await expect(alert.getByRole('button', { name: 'Try again' })).toBeVisible()
 }
 
@@ -136,10 +141,37 @@ test.describe('the document tree', () => {
 
 // --- The editor, once per type ---------------------------------------------
 
+/**
+ * The three types, and what makes each recognisable at either width.
+ *
+ * `surface` is the element the body is edited in — a CodeMirror `div` for the
+ * two that have a language, a `textarea` for plain text — and `prettyPrint` is
+ * the toolbar only a structured document has. Both hold at 1280 and at 1024,
+ * which the Markdown preview does not: it is a pane at one width and a tab at
+ * the other.
+ */
 const EDITORS = [
-  { name: 'editor-json', full: 'landing/hero', blank: 'blank/structured', shows: 'Pretty-print' },
-  { name: 'editor-md', full: 'guides/intro', blank: 'blank/prose', shows: 'Preview' },
-  { name: 'editor-text', full: 'notes/plain', blank: 'blank/words', shows: 'Document content' },
+  {
+    name: 'editor-json',
+    full: 'landing/hero',
+    blank: 'blank/structured',
+    surface: 'div',
+    prettyPrint: true,
+  },
+  {
+    name: 'editor-md',
+    full: 'guides/intro',
+    blank: 'blank/prose',
+    surface: 'div',
+    prettyPrint: false,
+  },
+  {
+    name: 'editor-text',
+    full: 'notes/plain',
+    blank: 'blank/words',
+    surface: 'textarea',
+    prettyPrint: false,
+  },
 ] as const
 
 for (const editor of EDITORS) {
@@ -166,9 +198,11 @@ for (const editor of EDITORS) {
 
     test('populated', async ({ page, seed }) => {
       await page.goto(`/p/${seed.full}/docs/${editor.full}`)
-      // Named per type: the toolbar a `json` document has, the preview pane a
-      // Markdown one has, and — for plain text — the textarea itself.
-      await expect(page.getByRole('textbox', { name: 'Document content' })).toBeVisible()
+      // The editor the type calls for, and not one of the other two.
+      await expect(page.locator(`${editor.surface}[aria-label="Document content"]`)).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Pretty-print' })).toHaveCount(
+        editor.prettyPrint ? 1 : 0,
+      )
       await expectFitsWhenNarrow(page)
       await shot(page, `${editor.name}-populated`)
     })
