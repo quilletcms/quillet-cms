@@ -7,6 +7,13 @@ interface ApiFormProps<TIn extends FieldValues, TOut> {
   form: UseFormReturn<TIn, unknown, TOut>
   onSubmit: FormEventHandler<HTMLFormElement>
   banner: string | null
+  /**
+   * The form's DOM id, for the rare case where its submit button cannot be
+   * inside it: a `<button type="submit" form={id}>` is a submit button wherever
+   * it is rendered, which is what lets the editor's Save live in the top bar
+   * and still be the metadata form's own button.
+   */
+  id?: string
   children: ReactNode
 }
 
@@ -19,13 +26,14 @@ export function ApiForm<TIn extends FieldValues, TOut>({
   form,
   onSubmit,
   banner,
+  id,
   children,
 }: ApiFormProps<TIn, TOut>) {
   return (
     <FormProvider {...form}>
       {/* `noValidate`: otherwise the browser's own tooltip fires first and the
           zod message — the one written for a person — never gets shown. */}
-      <form onSubmit={onSubmit} noValidate className="space-y-5">
+      <form id={id} onSubmit={onSubmit} noValidate className="space-y-5">
         {banner ? (
           <Banner tone="error" data-testid="form-banner">
             {banner}

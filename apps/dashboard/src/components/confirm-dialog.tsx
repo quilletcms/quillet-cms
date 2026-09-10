@@ -12,8 +12,19 @@ import {
 } from '@/components/ui/dialog'
 
 interface ConfirmDialogProps {
-  /** The control that opens it — rendered as the trigger, not wrapped by one. */
-  trigger: ReactNode
+  /**
+   * The control that opens it — rendered as the trigger, not wrapped by one.
+   *
+   * Omitted when nothing on screen opens the dialog: an unsaved-changes guard
+   * is opened by an attempt to leave, and `open` is what says so.
+   */
+  trigger?: ReactNode
+  /**
+   * Controlled openness, for a dialog something other than a click opens. Left
+   * out, the dialog owns the state itself, which is what a trigger wants.
+   */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
   title: string
   /** What happens after confirming, in the person's terms. */
   description?: ReactNode
@@ -34,6 +45,8 @@ interface ConfirmDialogProps {
  */
 export function ConfirmDialog({
   trigger,
+  open: controlledOpen,
+  onOpenChange,
   title,
   description,
   confirmLabel,
@@ -41,10 +54,17 @@ export function ConfirmDialog({
   onConfirm,
   destructive = false,
 }: ConfirmDialogProps) {
-  const [open, setOpen] = useState(false)
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const [targetShown, setTargetShown] = useState(false)
   const [pending, setPending] = useState(false)
   const fired = useRef(false)
+
+  const open = controlledOpen ?? uncontrolledOpen
+
+  function setOpen(next: boolean) {
+    if (controlledOpen === undefined) setUncontrolledOpen(next)
+    onOpenChange?.(next)
+  }
 
   function handleOpenChange(next: boolean) {
     if (next) fired.current = false
@@ -70,7 +90,7 @@ export function ConfirmDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
+      {trigger ? <DialogTrigger asChild>{trigger}</DialogTrigger> : null}
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>

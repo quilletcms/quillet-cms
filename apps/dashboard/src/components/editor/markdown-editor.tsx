@@ -1,0 +1,89 @@
+import CodeMirror from '@uiw/react-codemirror'
+import { markdown } from '@codemirror/lang-markdown'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import { contentLabel } from './content-label'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useMediaQuery } from '@/lib/use-media-query'
+
+/**
+ * Below this the two panes stop being readable side by side — each would be
+ * around 40 characters wide, which is neither a place to write nor a preview
+ * worth looking at.
+ */
+const NARROW = '(max-width: 1024px)'
+
+interface MarkdownEditorProps {
+  value: string
+  onChange: (value: string) => void
+}
+
+function Source({ value, onChange }: MarkdownEditorProps) {
+  return (
+    <CodeMirror
+      value={value}
+      onChange={onChange}
+      extensions={[markdown(), contentLabel]}
+      height="100%"
+      className="h-full overflow-auto rounded-lg border text-sm"
+    />
+  )
+}
+
+/**
+ * The preview, as a landmark of its own.
+ *
+ * Named and labelled rather than a bare `<div>`: it is a second copy of the
+ * same document, and a screen reader moving through the page has to be able to
+ * tell which of the two it has landed in.
+ */
+function Preview({ value }: { value: string }) {
+  return (
+    <div
+      aria-label="Preview"
+      role="region"
+      className="prose prose-sm dark:prose-invert h-full max-w-none overflow-auto rounded-lg border p-4"
+    >
+      <ReactMarkdown remarkPlugins={[remarkGfm]}>{value}</ReactMarkdown>
+    </div>
+  )
+}
+
+/**
+ * A Markdown document, written on the left and read on the right (spec §9.2).
+ *
+ * The preview is not a mode you switch into: seeing what a table or a footnote
+ * turned into while you are still typing it is the point, and a preview behind
+ * a button is one people stop pressing. It becomes a tab only when the window
+ * cannot hold both — and then it is *tabs*, not a toggle, because two named
+ * views of one document is exactly what a tablist is for.
+ */
+export function MarkdownEditor({ value, onChange }: MarkdownEditorProps) {
+  const narrow = useMediaQuery(NARROW)
+
+  if (narrow) {
+    return (
+      // `Write` first and selected: this is a screen for writing, and the
+      // preview is what you check, not what you arrive at.
+      <Tabs defaultValue="write" className="flex min-h-0 flex-1 flex-col">
+        <TabsList>
+          <TabsTrigger value="write">Write</TabsTrigger>
+          <TabsTrigger value="preview">Preview</TabsTrigger>
+        </TabsList>
+        <TabsContent value="write" className="min-h-0">
+          <Source value={value} onChange={onChange} />
+        </TabsContent>
+        <TabsContent value="preview" className="min-h-0">
+          <Preview value={value} />
+        </TabsContent>
+      </Tabs>
+    )
+  }
+
+  return (
+    <div className="grid min-h-0 flex-1 grid-cols-2 gap-4">
+      <Source value={value} onChange={onChange} />
+      <Preview value={value} />
+    </div>
+  )
+}

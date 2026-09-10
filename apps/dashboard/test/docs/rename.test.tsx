@@ -54,7 +54,7 @@ describe('renaming a document', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs/landing/hero-2'))
 
     // Read, write, remove — per locale, in that order, never interleaved.
-    expect(calls).toEqual([
+    expect(calls.slice(0, 6)).toEqual([
       'GET landing/hero?locale=de',
       'PUT landing/hero-2?locale=de',
       'DELETE landing/hero?locale=de',
@@ -62,6 +62,9 @@ describe('renaming a document', () => {
       'PUT landing/hero-2?locale=en',
       'DELETE landing/hero?locale=en',
     ])
+    // And then the editor reads the new key, because that is where a rename
+    // lands: the document you were looking at, under the name you gave it.
+    await waitFor(() => expect(calls).toContain('GET landing/hero-2?locale=en'))
 
     expect(state.documents.has(documentId('landing/hero', 'en'))).toBe(false)
     expect(state.documents.get(documentId('landing/hero-2', 'de'))).toMatchObject({

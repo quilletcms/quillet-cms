@@ -30,6 +30,31 @@ globalThis.ResizeObserver = class {
   disconnect() {}
 }
 
+// CodeMirror measures the text it drew before it can place a cursor or a
+// selection, and jsdom implements `Range` without `getClientRects` — so a
+// measure pass throws rather than returning nothing. An empty list is the
+// honest answer for a document with no layout, and it is what the rest of
+// CodeMirror already handles: it simply draws no selection.
+Range.prototype.getClientRects = () =>
+  ({ length: 0, item: () => null, [Symbol.iterator]: function* () {} }) as never
+
+// jsdom has no media queries either — `window.matchMedia` is simply absent — so
+// a component that asks how wide the window is crashes instead of getting an
+// answer. "No" is the honest default for a viewport with no size: it is the
+// wide case, which is every layout's starting point. A test about a narrow
+// window replaces this for its own length.
+window.matchMedia = (query: string) =>
+  ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  }) as MediaQueryList
+
 afterEach(() => {
   server.resetHandlers()
   // The handlers answer from one mutable world, so a test that published a
