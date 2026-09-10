@@ -12,8 +12,10 @@ import {
   delivery,
   docs,
   registerAndLogin,
+  sync,
   type DeliveryClient,
   type DocumentsClient,
+  type SyncClient,
 } from './helpers/factory'
 import { withTestApp, type TestApp } from './setup'
 
@@ -44,6 +46,10 @@ type Fixture = {
   envId: string
   /** The owner's management client for `main`, which seeds every fixture. */
   api: DocumentsClient
+  /** The same owner on the CLI routes: a push deletes as well as writes. */
+  sync: SyncClient
+  /** The owner's session, for the project settings a delivery read depends on. */
+  cookie: string[]
   /** A delivery key bound to `main`. */
   d: DeliveryClient
   /** The cache itself, for the assertions that look past the HTTP surface. */
@@ -104,6 +110,8 @@ describe('the delivery api', () => {
       slug: project.slug,
       envId: (await app.get(EnvironmentsService).byKey(project.id, 'main'))._id.toString(),
       api: docs(app, cookie, project.slug, 'main'),
+      sync: sync(app, cookie, project.slug, 'main'),
+      cookie,
       d: delivery(app, project.slug, 'main', mainAuth),
       cache: app.get(DeliveryCacheService),
       mainAuth,
@@ -376,6 +384,79 @@ describe('the delivery api', () => {
       await fx.d.content('landing/temp').expect(404)
     })
 
+    it('reflects a delete immediately, and drops the key from every listing', async () => {
+      await live('landing/doomed', 'en', { v: 1 })
+      // Warmed with an *unpinned* read, which is the only kind that caches: a
+      // `?at=` read bypasses redis in both directions, so a suite that only
+      // ever pinned would prove nothing about invalidation at all.
+      await fx.d.content('landing/doomed').expect(200)
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/doomed:en`)).toBe(1)
+      const before = await fx.d.list({ prefix: 'landing/' }).expect(200)
+      expect(before.body.items.map((item: { key: string }) => item.key)).toContain('landing/doomed')
+
+      await fx.api.del('landing/doomed', 'en').expect(204)
+
+      // Deleting is as urgent as unpublishing: the document is gone, and a
+      // cached copy of it would outlive it for the whole hour of the TTL.
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/doomed:en`)).toBe(0)
+      await fx.d.content('landing/doomed').expect(404)
+      const after = await fx.d.list({ prefix: 'landing/' }).expect(200)
+      expect(after.body.items.map((item: { key: string }) => item.key)).not.toContain(
+        'landing/doomed',
+      )
+    })
+
+    it('reflects a deletion pushed through sync/bulk the same way', async () => {
+      await live('landing/pushed', 'en', { v: 1 })
+      await fx.d.content('landing/pushed').expect(200)
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/pushed:en`)).toBe(1)
+      const before = await fx.d.list({ prefix: 'landing/' }).expect(200)
+      expect(before.body.items.map((item: { key: string }) => item.key)).toContain('landing/pushed')
+
+      await fx.sync
+        .bulk({ documents: [], deletions: [{ key: 'landing/pushed', locale: 'en' }] })
+        .expect(200)
+
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/pushed:en`)).toBe(0)
+      await fx.d.content('landing/pushed').expect(404)
+      const after = await fx.d.list({ prefix: 'landing/' }).expect(200)
+      expect(after.body.items.map((item: { key: string }) => item.key)).not.toContain(
+        'landing/pushed',
+      )
+    })
+
+    it('reflects a change to the project locales in what is already cached', async () => {
+      await live('landing/localised', 'en', { title: 'Hello', cta: 'CTA' })
+      await live('landing/localised', 'de', { title: 'Hallo' })
+
+      const before = await fx.d.content('landing/localised', { locale: 'de' }).expect(200)
+      expect(before.body.content).toEqual({ title: 'Hallo', cta: 'CTA' })
+      expect(before.body._meta.fallbackLocale).toBe('en')
+
+      try {
+        await request(app.getHttpServer())
+          .patch(`/api/v1/projects/${fx.slug}`)
+          .set('Cookie', fx.cookie)
+          .send({ defaultLocale: 'de' })
+          .expect(200)
+
+        // `de` is the default now, so there is nothing behind it to fall back
+        // to — an answer the cached entry cannot express, and which therefore
+        // has to have been thrown away rather than served.
+        const after = await fx.d.content('landing/localised', { locale: 'de' }).expect(200)
+        expect(after.body.content).toEqual({ title: 'Hallo' })
+        expect(after.body._meta.fallbackLocale).toBeNull()
+      } finally {
+        // Put back, or every test after this one would be reading a project
+        // whose default locale this one moved.
+        await request(app.getHttpServer())
+          .patch(`/api/v1/projects/${fx.slug}`)
+          .set('Cookie', fx.cookie)
+          .send({ defaultLocale: 'en' })
+          .expect(200)
+      }
+    })
+
     it('retires every listing of the environment when anything is published', async () => {
       const before = await fx.d.list({ prefix: 'landing/' }).expect(200)
       expect(await redis.keys('q:l:*')).toHaveLength(1)
@@ -394,6 +475,10 @@ describe('the delivery api', () => {
   describe('time travel', () => {
     it('serves what was live before a delete and nothing at or after it', async () => {
       await live('landing/retired', 'en', { v: 1 })
+      // Unpinned, and first: every read below is `?at=`-pinned and so bypasses
+      // redis, which would let a delete that never invalidated anything pass
+      // this test. The live read is what puts an entry there to survive.
+      await fx.d.content('landing/retired').expect(200)
       await tick()
       const before = new Date().toISOString()
       await tick()

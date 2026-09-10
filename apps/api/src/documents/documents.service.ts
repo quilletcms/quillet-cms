@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import type { ClientSession, Connection, Model } from 'mongoose'
 import { actorRef } from '../auth/actor'
@@ -10,6 +11,7 @@ import type { ContentContext } from './context'
 import { FoldersService, type EffectiveFolderSettings } from './folders.service'
 import { COULD_NOT_SAVE, parseRequestKey, resolveLocale } from './inputs'
 import type { ParsedKey } from './key.util'
+import { PUBLISH_CHANGED, type PublishChangedEvent } from './publishing.events'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
 import { assertMayWrite } from './sync-source'
@@ -99,6 +101,7 @@ export class DocumentsService {
     @InjectModel(DocumentVersion.name)
     private readonly versions: Model<DocumentVersionDocument>,
     private readonly folders: FoldersService,
+    private readonly events: EventEmitter2,
   ) {}
 
   /**
@@ -141,6 +144,24 @@ export class DocumentsService {
     const wanted = resolveLocale(ctx.project, locale, COULD_NOT_DELETE)
     const deleted = await this.removeInSession(null, ctx, parsed, wanted)
     if (!deleted) throw new NotFoundException(NO_SUCH_DOCUMENT)
+
+    // The same event a publish raises, and for the same reason: a document
+    // that was live is not live any more, and a cache that only heard about
+    // publishes would serve the deleted page for the rest of its TTL. Raised
+    // for every delete rather than only for a published one — knowing whether
+    // this key was ever cached would cost a read of the pointer we have just
+    // stopped serving, and forgetting a key nothing cached is free.
+    //
+    // `emitAsync`, exactly as `PublishingService` does: the 204 is the
+    // caller's evidence that the page is gone, and `emit` would let it beat
+    // the invalidation to the wire.
+    const event: PublishChangedEvent = {
+      projectId: ctx.project._id.toString(),
+      envId: ctx.environment._id.toString(),
+      key: parsed.key,
+      locale: wanted,
+    }
+    await this.events.emitAsync(PUBLISH_CHANGED, event)
   }
 
   /**

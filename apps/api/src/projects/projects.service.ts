@@ -1,10 +1,12 @@
 import { Injectable } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import { Types, type Connection, type Model } from 'mongoose'
 import { FieldValidationException } from '../common/errors/field-error'
 import { isDuplicateKeyOn } from '../db/duplicate-key'
 import { EnvironmentsService } from '../environments/environments.service'
 import { MembershipsService } from './memberships.service'
+import { PROJECT_LOCALES_CHANGED, type ProjectLocalesChangedEvent } from './projects.events'
 import { Project, type ProjectDocument } from './schemas/project.schema'
 
 /** What `POST /projects` accepts, once the controller has parsed it. */
@@ -34,6 +36,7 @@ export class ProjectsService {
     @InjectModel(Project.name) private readonly projects: Model<ProjectDocument>,
     private readonly memberships: MembershipsService,
     private readonly environments: EnvironmentsService,
+    private readonly events: EventEmitter2,
   ) {}
 
   /**
@@ -125,11 +128,39 @@ export class ProjectsService {
       )
     }
 
+    // Read before the assignments below overwrite them: what a delivery read
+    // resolves against is the project's *locales*, so a change to either is a
+    // change to every published answer in every environment at once.
+    const localesMoved =
+      defaultLocale !== project.defaultLocale || !sameLocales(locales, project.locales)
+
     if (input.name !== undefined) project.name = input.name
     if (input.settings !== undefined) project.settings = input.settings
     project.locales = locales
     project.defaultLocale = defaultLocale
-    return project.save()
+    const saved = await project.save()
+
+    if (localesMoved) await this.announceLocales(saved)
+    return saved
+  }
+
+  /**
+   * Tells whoever holds a resolved answer that it was resolved against locales
+   * this project no longer has.
+   *
+   * An event rather than a call into the delivery cache, for the reason
+   * publishing raises one: `DeliveryModule` imports this module, so a call in
+   * the other direction would be a cycle — and projects have no business
+   * knowing that a cache exists at all. Awaited, like a publish, so the 200 is
+   * already a promise that nothing stale is addressable.
+   */
+  private async announceLocales(project: ProjectDocument): Promise<void> {
+    const environments = await this.environments.list(project._id.toString())
+    const event: ProjectLocalesChangedEvent = {
+      projectId: project._id.toString(),
+      envIds: environments.map((environment) => environment._id.toString()),
+    }
+    await this.events.emitAsync(PROJECT_LOCALES_CHANGED, event)
   }
 
   /**
@@ -148,4 +179,16 @@ export class ProjectsService {
       message,
     )
   }
+}
+
+/**
+ * Whether two locale lists say the same thing.
+ *
+ * Order-sensitive on purpose: `locales` is the list the dashboard renders and
+ * the CLI writes, so reordering it is a change somebody made — and treating it
+ * as a no-op would be a cache invalidation quietly skipped for a reason nobody
+ * could see in the diff.
+ */
+function sameLocales(next: string[], previous: string[]): boolean {
+  return next.length === previous.length && next.every((locale, i) => locale === previous[i])
 }

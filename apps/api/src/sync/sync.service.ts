@@ -1,4 +1,5 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection } from '@nestjs/mongoose'
 import type { ClientSession, Connection } from 'mongoose'
 import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
@@ -18,6 +19,7 @@ import {
 } from '../documents/folders.service'
 import { parseRequestKey, resolveLocale } from '../documents/inputs'
 import type { ParsedKey } from '../documents/key.util'
+import { PUBLISH_CHANGED, type PublishChangedEvent } from '../documents/publishing.events'
 import { checkMayWriteAll } from '../documents/sync-source'
 import { classify, type DiffStatus, type LocalEntry, type RemoteEntry } from './classify'
 import {
@@ -113,6 +115,7 @@ export class SyncService {
     private readonly documents: DocumentsService,
     private readonly folders: FoldersService,
     private readonly queries: SyncQueryService,
+    private readonly events: EventEmitter2,
   ) {}
 
   /**
@@ -200,12 +203,42 @@ export class SyncService {
     // one of five hundred documents must not turn the whole batch into a 500.
     for (let attempt = 1; ; attempt++) {
       try {
-        return await this.applyBatch(ctx, writes, deletions, settings)
+        const results = await this.applyBatch(ctx, writes, deletions, settings)
+        await this.announce(ctx, results)
+        return results
       } catch (err) {
         if (!isLostRace(err)) throw err
         if (attempt < MAX_ATTEMPTS) continue
         throw new WriteConflictException(PUSH_RACE_LOST)
       }
+    }
+  }
+
+  /**
+   * What a committed batch tells the rest of the process, which is: the
+   * deletions, and nothing else.
+   *
+   * A push produces *drafts* — no write in it changes what is published, so a
+   * write raises nothing and a cache has nothing to forget. A deletion is the
+   * opposite: it takes a document out of delivery whether or not it was live,
+   * exactly as an unpublish does, and is the one thing here a reader can see.
+   *
+   * After `applyBatch` has returned, so after the transaction has committed —
+   * a listener invalidating a cache for an aborted batch would cause a re-read
+   * of content that never changed, and one that *wrote* would be acting on a
+   * fact the database rejected. Awaited one at a time, like a publish, so the
+   * 200 is already a promise that the cache has forgotten them.
+   */
+  private async announce(ctx: ContentContext, results: BulkResult[]): Promise<void> {
+    for (const result of results) {
+      if (result.status !== 'deleted') continue
+      const event: PublishChangedEvent = {
+        projectId: ctx.project._id.toString(),
+        envId: ctx.environment._id.toString(),
+        key: result.key,
+        locale: result.locale,
+      }
+      await this.events.emitAsync(PUBLISH_CHANGED, event)
     }
   }
 

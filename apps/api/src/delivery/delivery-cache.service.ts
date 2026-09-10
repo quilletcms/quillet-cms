@@ -89,7 +89,34 @@ export class DeliveryCacheService {
    * reader on the old copy until the TTL expired.
    */
   async invalidate(projectId: string, envId: string, key: string): Promise<void> {
-    const pattern = `q:c:${projectId}:${envId}:${key}:*`
+    await this.purge(`q:c:${projectId}:${envId}:${key}:*`)
+    await this.bumpGeneration(envId)
+  }
+
+  /**
+   * Forgets everything cached for a project, in every one of its environments.
+   *
+   * The blunt one, for the change no per-key invalidation can express: the
+   * project's locale set. Locale fallback is resolved against the *project*, so
+   * moving the default locale changes the answer to every content read in every
+   * environment — including reads of keys nobody touched, whose German copy
+   * stops falling back to English the moment German becomes the default.
+   * Working out which entries actually inherited a field would be a read of
+   * every one of them, so the whole project's content is dropped and every
+   * listing retired.
+   */
+  async invalidateProject(projectId: string, envIds: string[]): Promise<void> {
+    await this.purge(`q:c:${projectId}:*`)
+    for (const envId of envIds) await this.bumpGeneration(envId)
+  }
+
+  /**
+   * Deletes every key matching `pattern`, in `SCAN` steps.
+   *
+   * `SCAN` rather than `KEYS`: this runs on the same Redis that holds every
+   * session, and `KEYS` blocks the server for the length of the keyspace.
+   */
+  private async purge(pattern: string): Promise<void> {
     const keys: string[] = []
     let cursor = '0'
     do {
@@ -98,7 +125,6 @@ export class DeliveryCacheService {
       keys.push(...batch)
     } while (cursor !== '0')
     if (keys.length > 0) await this.redis.del(...keys)
-    await this.bumpGeneration(envId)
   }
 
   /**
