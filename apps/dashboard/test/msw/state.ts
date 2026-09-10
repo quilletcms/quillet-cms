@@ -81,16 +81,21 @@ function seed(): HandlerState {
   ]
   const ids = documents.map((document) => documentId(document.key, document.locale))
 
+  // Every row is copied out of `fx`, never referenced. The handlers write
+  // through the objects they are given — revoking a key sets `revokedAt` on the
+  // row it found — so seeding from the fixture itself would let one test edit
+  // the fixture, and `resetFixtures()` would then hand the edited object to
+  // every test after it. The document factories already mint fresh objects.
   return {
-    me: fx.user,
+    me: { ...fx.user },
     role: 'owner',
-    projects: [fx.project],
-    environments: [...fx.environments],
+    projects: [{ ...fx.project }],
+    environments: fx.environments.map((environment) => ({ ...environment })),
     documents: new Map(documents.map((document, i) => [ids[i], document])),
     versions: new Map(documents.map((document, i) => [ids[i], versionsFor(document)])),
-    keys: [fx.keyView],
-    members: [fx.member, fx.editor],
-    accounts: [fx.user, { id: 'u2', email: 'dana@example.com', name: 'Dana' }],
+    keys: [{ ...fx.keyView }],
+    members: [{ ...fx.member }, { ...fx.editor }],
+    accounts: [{ ...fx.user }, { id: 'u2', email: 'dana@example.com', name: 'Dana' }],
   }
 }
 

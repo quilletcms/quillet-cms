@@ -21,6 +21,9 @@ export const PASSWORD = 'correct horse battery'
 
 const RANK: Record<Role, number> = { viewer: 0, editor: 1, owner: 2 }
 
+/** The reserved final segment that holds a folder's settings, as the API spells it. */
+const INDEX_KEY = /(^|\/)_index$/
+
 /** The API's own sentences, so a test asserting on one asserts on the real text. */
 const NOT_SIGNED_IN = 'Sign in to continue.'
 const BAD_CREDENTIALS = 'That email and password do not match.'
@@ -30,6 +33,9 @@ const NO_SUCH_KEY = 'No such API key.'
 const LAST_OWNER = 'A project must keep at least one owner. Add another owner first.'
 const COULD_NOT_CHANGE_MEMBERS = 'Could not change the project members.'
 const COULD_NOT_SAVE = 'Could not save the document.'
+const COULD_NOT_CREATE_PROJECT = 'Could not create the project.'
+const COULD_NOT_UPDATE_PROJECT = 'Could not update the project.'
+const DEFAULT_NOT_LISTED = 'Choose one of the project locales as the default.'
 
 function envelope(status: number, error: string, message: string) {
   return HttpResponse.json({ error, message }, { status })
@@ -179,15 +185,22 @@ export const handlers: RequestHandler[] = [
     const me = session()
     if (isResponse(me)) return me
     const body = (await request.json()) as Partial<ProjectView>
+    const locales = body.locales ?? ['en']
+    const defaultLocale = body.defaultLocale ?? 'en'
+    // Before the slug, as in the API: a rule the caller can fix by editing the
+    // form is checked before anything that costs a write.
+    if (!locales.includes(defaultLocale)) {
+      return invalid({ defaultLocale: DEFAULT_NOT_LISTED }, COULD_NOT_CREATE_PROJECT)
+    }
     if (state.projects.some((project) => project.slug === body.slug)) {
-      return invalid({ slug: 'That slug is already taken.' }, 'Could not create the project.')
+      return invalid({ slug: 'That slug is already taken.' }, COULD_NOT_CREATE_PROJECT)
     }
     const project: ProjectView = {
       id: `p${state.projects.length + 1}`,
       slug: body.slug ?? '',
       name: body.name ?? '',
-      defaultLocale: body.defaultLocale ?? 'en',
-      locales: body.locales ?? ['en'],
+      defaultLocale,
+      locales,
       settings: body.settings ?? {},
       createdAt: fx.project.createdAt,
     }
@@ -209,11 +222,17 @@ export const handlers: RequestHandler[] = [
     const body = (await request.json()) as Partial<ProjectView>
     const index = state.projects.findIndex((project) => project.slug === slug)
     const updated: ProjectView = { ...state.projects[index], ...body, slug }
+    // The message goes on the field the caller was moving: naming a default
+    // outside the list is a mistake about the default, while dropping a locale
+    // the existing default needs is a mistake about the list.
     if (!updated.locales.includes(updated.defaultLocale)) {
-      return invalid(
-        { defaultLocale: 'The default locale must be one of the project’s locales.' },
-        'Could not update the project.',
-      )
+      const fields: Record<string, string> =
+        body.defaultLocale === undefined
+          ? {
+              locales: `Keep ${updated.defaultLocale}: it is the project's default locale. Change the default locale first.`,
+            }
+          : { defaultLocale: DEFAULT_NOT_LISTED }
+      return invalid(fields, COULD_NOT_UPDATE_PROJECT)
     }
     state.projects[index] = updated
     return HttpResponse.json(updated)
@@ -257,10 +276,15 @@ export const handlers: RequestHandler[] = [
     const locale = query.get('locale')
     const type = query.get('type')
     const items = [...state.documents.values()]
+      // A folder's own settings document is not content and never appears in a
+      // listing; the API filters it out in the query itself.
+      .filter((document) => !INDEX_KEY.test(document.key))
       .filter((document) => !prefix || document.key.startsWith(prefix))
       .filter((document) => !locale || document.locale === locale)
       .filter((document) => !type || document.type === type)
-      .sort((a, b) => a.order - b.order || a.key.localeCompare(b.key))
+      // Key then locale, which is the index the API pages through. `order` is a
+      // hint for a tree to render with, not the order rows arrive in.
+      .sort((a, b) => a.key.localeCompare(b.key) || a.locale.localeCompare(b.locale))
       .map(withoutContent)
     const page: DocumentPage = { items, nextCursor: null }
     return HttpResponse.json(page)

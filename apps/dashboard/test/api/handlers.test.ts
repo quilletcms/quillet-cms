@@ -3,7 +3,7 @@ import { api } from '@/api/client'
 import { isApiError } from '@/api/errors'
 import { fx } from '../msw/fixtures'
 import { PASSWORD } from '../msw/handlers'
-import { state } from '../msw/state'
+import { resetFixtures, state } from '../msw/state'
 
 const acme = { project: 'acme', env: 'main' }
 
@@ -12,6 +12,20 @@ describe('resetFixtures', () => {
     state.me = null
     state.projects = []
     await expect(api.GET('/api/v1/auth/me')).rejects.toMatchObject({ status: 401 })
+  })
+
+  it('hands back a clean row after a handler wrote through one', async () => {
+    await api.DELETE('/api/v1/projects/{project}/keys/{keyId}', {
+      params: { path: { project: 'acme', keyId: fx.keyView.keyId } },
+    })
+    expect(state.keys[0].revokedAt).not.toBeNull()
+
+    resetFixtures()
+
+    // The seeded row, and the fixture it was copied from, are both untouched:
+    // seeding by reference would have let the revoke above outlive this test.
+    expect(state.keys[0].revokedAt).toBeNull()
+    expect(fx.keyView.revokedAt).toBeNull()
   })
 
   it('starts again from the seed', async () => {
@@ -101,11 +115,102 @@ describe('document handlers', () => {
     expect(data?.nextCursor).toBeNull()
   })
 
+  it('lists by key then locale, whatever the orders say', async () => {
+    const put = (key: string, locale: string, order: number) =>
+      api.PUT(path, {
+        params: { path: { ...acme, key }, query: { locale } },
+        body: { type: 'text', content: `${key}@${locale}`, order },
+      })
+    // Orders chosen to disagree with the keys: sorting by `order` would put
+    // `zeta/last` first and interleave the two locales of `alpha/first`.
+    await put('zeta/last', 'en', -5)
+    await put('alpha/first', 'en', 9)
+    await put('alpha/first', 'de', 7)
+
+    const { data } = await api.GET('/api/v1/projects/{project}/envs/{env}/documents', {
+      params: { path: acme, query: { prefix: 'alpha/' } },
+    })
+    expect(data?.items.map((item) => `${item.key}@${item.locale}`)).toEqual([
+      'alpha/first@de',
+      'alpha/first@en',
+    ])
+
+    const { data: all } = await api.GET('/api/v1/projects/{project}/envs/{env}/documents', {
+      params: { path: acme, query: { locale: 'en' } },
+    })
+    expect(all?.items.map((item) => item.key)).toEqual([
+      'alpha/first',
+      'docs/intro',
+      'landing/hero',
+      'zeta/last',
+    ])
+  })
+
+  it('keeps a folder’s `_index` out of the listing but readable on its own', async () => {
+    await api.PUT(path, {
+      params: { path: { ...acme, key: 'docs/_index' }, query: { locale: 'en' } },
+      body: { type: 'json', content: { searchable: false } },
+    })
+
+    const { data } = await api.GET('/api/v1/projects/{project}/envs/{env}/documents', {
+      params: { path: acme, query: { prefix: 'docs/' } },
+    })
+    expect(data?.items.map((item) => item.key)).toEqual(['docs/intro'])
+
+    const { data: index } = await api.GET(path, {
+      params: { path: { ...acme, key: 'docs/_index' }, query: { locale: 'en' } },
+    })
+    expect(index?.content).toEqual({ searchable: false })
+  })
+
   it('deletes, and then cannot find', async () => {
     await api.DELETE(path, { params: { path: { ...acme, key: 'landing/hero' } } })
     await expect(
       api.GET(path, { params: { path: { ...acme, key: 'landing/hero' } } }),
     ).rejects.toMatchObject({ status: 404 })
+  })
+})
+
+describe('project handlers', () => {
+  it('refuses a default locale that is not one of the project’s, on create', async () => {
+    const call = api.POST('/api/v1/projects', {
+      body: { slug: 'beta', name: 'Beta', defaultLocale: 'fr', locales: ['en', 'de'] },
+    })
+    await call.catch((err: unknown) => {
+      expect(isApiError(err) && err.message).toBe('Could not create the project.')
+      expect(isApiError(err) && err.fields.defaultLocale).toBe(
+        'Choose one of the project locales as the default.',
+      )
+    })
+    await expect(call).rejects.toMatchObject({ status: 422 })
+    expect(state.projects.map((project) => project.slug)).toEqual(['acme'])
+  })
+
+  it('names the default locale’s own field when the default is what moved', async () => {
+    const call = api.PATCH('/api/v1/projects/{project}', {
+      params: { path: { project: 'acme' } },
+      body: { defaultLocale: 'fr' },
+    })
+    await call.catch((err: unknown) => {
+      expect(isApiError(err) && err.message).toBe('Could not update the project.')
+      expect(isApiError(err) && err.fields.defaultLocale).toBe(
+        'Choose one of the project locales as the default.',
+      )
+    })
+    await expect(call).rejects.toMatchObject({ status: 422 })
+  })
+
+  it('names the locale list when the list is what dropped the default', async () => {
+    const call = api.PATCH('/api/v1/projects/{project}', {
+      params: { path: { project: 'acme' } },
+      body: { locales: ['de'] },
+    })
+    await call.catch((err: unknown) => {
+      expect(isApiError(err) && err.fields.locales).toBe(
+        "Keep en: it is the project's default locale. Change the default locale first.",
+      )
+    })
+    await expect(call).rejects.toMatchObject({ status: 422 })
   })
 })
 
