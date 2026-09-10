@@ -1,0 +1,23 @@
+# What never belongs in the build context. The image builds from source, so
+# anything generated — installed, compiled, or written by a test run — is left
+# behind: it would be stale by the time the build overwrote it, and a host
+# `node_modules` built against macOS would be the wrong binaries for Alpine.
+.git
+.github
+.superpowers
+.turbo
+**/node_modules
+**/dist
+**/coverage
+**/.tanstack
+apps/dashboard/screenshots
+apps/dashboard/test-results
+apps/dashboard/playwright-report
+apps/dashboard/blob-report
+docs
+charts
+*.log
+# Configuration is read from the environment at run time and never baked in.
+.env
+.env.*
+!.env.example

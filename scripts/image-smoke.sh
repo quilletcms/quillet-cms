@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Builds the image and proves it boots and serves all three surfaces against
+# the compose services. Local only: not part of `npm test`.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+TAG=${TAG:-quillet:local}
+NAME=quillet-image-smoke
+PORT=${PORT:-3100}
+# Containers reach the host's compose services through host.docker.internal.
+# The replica set advertises itself as localhost:27017, which is not reachable
+# from inside the container, so the smoke connects directly to the one member.
+MONGO_URI=${MONGO_URI:-"mongodb://host.docker.internal:27017/quillet-image-smoke?directConnection=true"}
+REDIS_URL=${REDIS_URL:-"redis://host.docker.internal:6381/3"}
+
+docker build -t "$TAG" .
+docker rm -f "$NAME" >/dev/null 2>&1 || true
+docker run -d --name "$NAME" -p "$PORT:3000" \
+  -e MONGO_URI="$MONGO_URI" -e REDIS_URL="$REDIS_URL" \
+  -e SESSION_SECRET=image-smoke-not-a-secret-at-least-32-characters \
+  -e BASE_URL="http://localhost:$PORT" -e LOG_LEVEL=warn -e AUTH_RATE_LIMIT=1000 \
+  "$TAG" >/dev/null
+# Always remove the container; show what it logged only when something failed,
+# so a green run says one line and a red one says why.
+cleanup() {
+  local status=$?
+  [ "$status" -eq 0 ] || docker logs "$NAME" 2>&1 | tail -20
+  docker rm -f "$NAME" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+for _ in $(seq 1 60); do
+  if curl -sf "http://localhost:$PORT/readyz" >/dev/null; then break; fi
+  sleep 1
+done
+curl -sf "http://localhost:$PORT/readyz" | grep -q '"status":"ok"' || { echo "readyz never ok"; exit 1; }
+curl -sf "http://localhost:$PORT/healthz" | grep -q '"status":"ok"'
+# The dashboard is served from the same process.
+curl -sf "http://localhost:$PORT/" | grep -qi '<!doctype html' || { echo "dashboard not served"; exit 1; }
+curl -sf "http://localhost:$PORT/p/acme/docs" | grep -qi '<!doctype html' || { echo "SPA fallback missing"; exit 1; }
+# The migrate script is in the image and runs against the same database.
+docker exec "$NAME" node apps/api/dist/.scripts/scripts/migrate.js | grep -q '"event":"migrate.complete"'
+# argon2 works in this libc: register, log in, write, publish, read through delivery.
+EMAIL="smoke+$(date +%s)@example.com"; PASS='correct horse battery staple'
+curl -sf -X POST "http://localhost:$PORT/api/v1/auth/register" -H 'content-type: application/json' \
+  -d "{\"email\":\"$EMAIL\",\"password\":\"$PASS\",\"name\":\"Smoke\"}" >/dev/null
+COOKIE=$(curl -si -X POST "http://localhost:$PORT/api/v1/auth/login" -H 'content-type: application/json' \
+  -d "{\"email\":\"$EMAIL\",\"password\":\"$PASS\"}" | grep -i '^set-cookie:' | sed 's/^[Ss]et-[Cc]ookie: //; s/;.*//')
+SLUG="smoke-$(date +%s)"
+curl -sf -X POST "http://localhost:$PORT/api/v1/projects" -H 'content-type: application/json' -H "cookie: $COOKIE" \
+  -d "{\"slug\":\"$SLUG\",\"name\":\"Smoke\",\"defaultLocale\":\"en\",\"locales\":[\"en\"]}" >/dev/null
+curl -sf -X PUT "http://localhost:$PORT/api/v1/projects/$SLUG/envs/main/documents/landing/hero?locale=en" \
+  -H 'content-type: application/json' -H "cookie: $COOKIE" -d '{"type":"json","content":{"title":"Hello"}}' >/dev/null
+curl -sf -X POST "http://localhost:$PORT/api/v1/projects/$SLUG/envs/main/publish" -H 'content-type: application/json' \
+  -H "cookie: $COOKIE" -d '{"documents":[{"key":"landing/hero","locale":"en"}]}' >/dev/null
+KEY=$(curl -sf -X POST "http://localhost:$PORT/api/v1/projects/$SLUG/keys" -H 'content-type: application/json' -H "cookie: $COOKIE" \
+  -d '{"name":"smoke","kind":"delivery","scopes":["content:read"],"env":"main"}')
+KEY_ID=$(printf '%s' "$KEY" | sed -n 's/.*"keyId":"\([^"]*\)".*/\1/p'); SECRET=$(printf '%s' "$KEY" | sed -n 's/.*"secret":"\([^"]*\)".*/\1/p')
+curl -sf -u "$KEY_ID:$SECRET" "http://localhost:$PORT/d/v1/$SLUG/main/content/landing/hero" | grep -q '"title":"Hello"'
+# It runs as node, not root.
+[ "$(docker exec "$NAME" id -u)" = "1000" ]
+echo "image smoke: ok ($TAG)"

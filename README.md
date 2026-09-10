@@ -331,6 +331,44 @@ customer's domain use a delivery key. The management API deliberately sends no
 CORS headers at all: it authenticates with a cookie the browser attaches by
 itself.
 
+### The Docker image
+
+`docker build -t quillet:local .` produces one image carrying all three
+surfaces: the management API, the delivery API, and the dashboard the API
+serves at `/`. It builds from source on `node:26-alpine` — one `npm ci` for the
+workspace, then Vite's build and Nest's — and the runtime stage keeps only the
+production dependencies, runs as the unprivileged `node` user, and listens on
+port 3000. Its `HEALTHCHECK` polls `/healthz`.
+
+Two commands come out of it, and the migration is the one that runs first:
+
+```bash
+# The index migration, which has to finish before new pods take traffic.
+docker run --rm --env-file deploy.env quillet:local \
+  node apps/api/dist/.scripts/scripts/migrate.js
+# The process itself. `node apps/api/dist/main.js` is the image's default
+# command, so it is spelled out here only to say what runs.
+docker run --rm --env-file deploy.env -p 3000:3000 quillet:local \
+  node apps/api/dist/main.js
+```
+
+A `.env` written for a checkout will not do as `deploy.env`: a container cannot
+reach a Mongo or a Redis on the host's `localhost`. `scripts/image-smoke.sh` has
+the spelling that works on this machine.
+
+Only `NODE_ENV=production`, `PORT=3000` and
+`DASHBOARD_DIST=/app/apps/dashboard/dist` are baked in; everything else under
+Configuration above is read from the environment at run time, so one image runs
+in every environment. `MONGO_URI`, `REDIS_URL`, `SESSION_SECRET` and `BASE_URL`
+have no defaults and the process refuses to start without them.
+
+`./scripts/image-smoke.sh` is the proof that it works: it builds the image, runs
+it against the compose services, and exercises every surface — both probes, the
+dashboard and its SPA fallback, the migration, and a register, publish and
+delivery read round trip, which is also what proves argon2's musl build loads
+under this libc. Local only, and deliberately not part of `npm test`: it wants
+Docker and the compose services rather than a test harness.
+
 ## The OpenAPI contract
 
 `openapi.json` at the root is generated from the route decorators and committed.
