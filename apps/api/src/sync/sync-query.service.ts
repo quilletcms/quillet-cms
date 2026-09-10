@@ -9,6 +9,7 @@ import {
 } from '../documents/schemas/document-version.schema'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
 import type { RemoteEntry } from './classify'
+import type { SyncScope } from './inputs'
 
 /**
  * The read side of the CLI's compare: what the server currently holds.
@@ -27,8 +28,8 @@ export class SyncQueryService {
   ) {}
 
   /**
-   * Every non-deleted document under `prefixes`, in every locale, with the
-   * number and hash of its current version.
+   * Every non-deleted document the scope covers, with the number and hash of
+   * its current version.
    *
    * Two queries whatever the subtree holds: the rows in one range scan and
    * their current versions in one `$in`. A compare of a thousand documents is
@@ -44,20 +45,24 @@ export class SyncQueryService {
    * is left out: there is nothing for the client to compare against, and
    * calling it new-local is the honest answer.
    */
-  async remoteUnder(ctx: ContentContext, prefixes: string[]): Promise<RemoteEntry[]> {
+  async remoteUnder(ctx: ContentContext, scope: SyncScope[]): Promise<RemoteEntry[]> {
     const filter: QueryFilter<DocumentDocument> = {
       projectId: ctx.project._id,
       envId: ctx.environment._id,
       deletedAt: null,
     }
-    // `''` is the whole tree, so a range for it would be every key anyway —
-    // and an `$or` containing it could only ever narrow nothing.
-    const ranges = prefixes.filter((prefix) => prefix !== '')
-    if (ranges.length === prefixes.length) {
-      filter.$or = ranges.map((prefix) => ({
-        key: { $gte: prefix, $lt: prefix + ABOVE_EVERY_KEY },
-      }))
-    }
+    // One `$or` branch per scope entry: the key range of its prefix (none for
+    // `''`, which is every key) narrowed by its locales (none when unnamed).
+    // A branch with neither is the whole environment, and then the `$or` is
+    // dropped rather than written as a tautology Mongo would scan for.
+    const branches = scope.map((entry) => {
+      const branch: Record<string, unknown> = {}
+      if (entry.prefix !== '')
+        branch.key = { $gte: entry.prefix, $lt: entry.prefix + ABOVE_EVERY_KEY }
+      if (entry.locales) branch.locale = { $in: entry.locales }
+      return branch
+    })
+    if (!branches.some((branch) => Object.keys(branch).length === 0)) filter.$or = branches
 
     const rows = await this.documents
       .find(filter)

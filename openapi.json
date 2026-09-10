@@ -1595,7 +1595,7 @@
     },
     "/api/v1/projects/{project}/envs/{env}/sync/bulk": {
       "post": {
-        "description": "Up to 500 documents and deletions together, in one transaction. A push produces drafts and never publishes. Note the transport: the body ceiling is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as a 413 rather than being truncated.",
+        "description": "Up to 500 documents and deletions together, in one transaction. A push produces drafts and never publishes. An optional `scope` makes the server refuse any entry outside it, so a mis-configured checkout cannot push past its own config. Note the transport: the body ceiling is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as a 413 rather than being truncated.",
         "operationId": "sync.bulk",
         "parameters": [
           {
@@ -1628,6 +1628,29 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "scope": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "prefix": {
+                          "type": "string"
+                        },
+                        "locales": {
+                          "minItems": 1,
+                          "maxItems": 64,
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "prefix"
+                      ]
+                    }
+                  },
                   "documents": {
                     "maxItems": 500,
                     "type": "array",
@@ -1813,7 +1836,7 @@
     },
     "/api/v1/projects/{project}/envs/{env}/sync/diff": {
       "post": {
-        "description": "Send the folders this checkout manages and the hash of every file in it; the answer says which way each document has moved. Read-only, so it needs only `content:read` — a CI job checking whether a branch is in sync should not need permission to change anything.",
+        "description": "Send the scope this checkout manages — folders, each optionally narrowed to some locales — and the hash of every file in it; the answer says which way each document has moved. Read-only, so it needs only `content:read` — a CI job checking whether a branch is in sync should not need permission to change anything.",
         "operationId": "sync.diff",
         "parameters": [
           {
@@ -1846,12 +1869,28 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "prefixes": {
+                  "scope": {
                     "minItems": 1,
                     "maxItems": 50,
                     "type": "array",
                     "items": {
-                      "type": "string"
+                      "type": "object",
+                      "properties": {
+                        "prefix": {
+                          "type": "string"
+                        },
+                        "locales": {
+                          "minItems": 1,
+                          "maxItems": 64,
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "prefix"
+                      ]
                     }
                   },
                   "documents": {
@@ -1886,7 +1925,7 @@
                   }
                 },
                 "required": [
-                  "prefixes",
+                  "scope",
                   "documents"
                 ]
               }

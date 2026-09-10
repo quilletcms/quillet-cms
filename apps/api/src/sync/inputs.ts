@@ -5,6 +5,7 @@ import {
   type FieldErrors,
 } from '../common/errors/field-error'
 import { BAD_PREFIX, documentBodySchema, isFolderPrefix } from '../documents/inputs'
+import type { ProjectDocument } from '../projects/schemas/project.schema'
 
 /** The heading on every 422 the CLI's compare route raises. */
 export const COULD_NOT_DIFF = 'Could not compare the documents.'
@@ -15,11 +16,20 @@ export const COULD_NOT_PUSH = 'Could not apply the batch.'
 /**
  * How many folders one compare may claim.
  *
- * A prefix is a folder the caller's working copy manages, and fifty is far past
- * any real `quillet.json` while keeping the `$or` this turns into a range scan
- * rather than a query plan nobody can read.
+ * A scope entry is a folder the caller's working copy manages, and fifty is far
+ * past any real `quillet.json` while keeping the `$or` this turns into a range
+ * scan rather than a query plan nobody can read.
  */
-export const MAX_PREFIXES = 50
+export const MAX_SCOPE_ENTRIES = 50
+
+/**
+ * How many locales one folder of the scope may name.
+ *
+ * A project with more locales than this exists, but a checkout responsible for
+ * sixty-four of them at once is listing them to say "all of them" — which is
+ * what leaving `locales` out already says, in one field instead of sixty-five.
+ */
+export const MAX_SCOPE_LOCALES = 64
 
 /**
  * How many files one compare may describe.
@@ -50,11 +60,31 @@ const localEntrySchema = z.object({
   lockVersion: z.number('Enter a whole number.').int('Enter a whole number.').optional(),
 })
 
+/**
+ * One folder a working copy manages, optionally in some of its locales only.
+ *
+ * Mirrors the CLI's `sync: [{ prefix, locales }]` (spec §7.1) entry for entry:
+ * the server is told exactly what the checkout is responsible for, so "absent
+ * locally" can be distinguished from "not this repository's concern" — in
+ * both dimensions.
+ */
+export const syncScopeSchema = z.object({
+  prefix: z.string(BAD_PREFIX),
+  locales: z
+    .array(z.string('Name a locale.'), 'Name the locales, or leave this out for all of them.')
+    .min(1, 'Name at least one locale, or leave this out for all of them.')
+    .max(MAX_SCOPE_LOCALES, `Name at most ${MAX_SCOPE_LOCALES} locales.`)
+    .optional(),
+})
+
+export type SyncScope = z.infer<typeof syncScopeSchema>
+
+const scopeArray = z
+  .array(syncScopeSchema, 'Name the folders this working copy manages.')
+  .max(MAX_SCOPE_ENTRIES, `Name at most ${MAX_SCOPE_ENTRIES} folders.`)
+
 export const diffSchema = z.object({
-  prefixes: z
-    .array(z.string(BAD_PREFIX), 'Name the folders this working copy manages.')
-    .min(1, 'Name at least one folder, or "" for the whole project.')
-    .max(MAX_PREFIXES, `Name at most ${MAX_PREFIXES} folders.`),
+  scope: scopeArray.min(1, 'Name at least one folder, or "" for the whole project.'),
   documents: z
     .array(localEntrySchema, 'Send the documents this working copy holds.')
     .max(MAX_DIFF_DOCUMENTS, `Send at most ${MAX_DIFF_DOCUMENTS} documents at a time.`),
@@ -69,6 +99,8 @@ const deletionSchema = z.object({
 })
 
 export const bulkSchema = z.object({
+  /** Optional: when present, every entry and deletion must fall inside it. */
+  scope: scopeArray.optional(),
   documents: documentBodySchema
     .extend({ key: z.string('Name the document.'), locale: z.string().optional() })
     .array()
@@ -99,25 +131,52 @@ export function assertBatchSize(input: BulkInput): void {
   }
 }
 
+/** What a document outside every folder of the scope is told. */
+export const OUTSIDE_PREFIXES = 'This document is outside the folders you named.'
+
+/** What a document inside one of them, but in a locale it does not cover, is told. */
+export const OUTSIDE_LOCALES = 'This locale is outside the scope you named.'
+
 /**
- * The folders a working copy manages, or a 422 naming every bad one.
+ * The scope, with every prefix and locale checked — a 422 names each bad entry.
  *
  * Checked before the documents are, because the documents are checked *against*
- * them: a compare whose prefixes are wrong cannot say anything useful about
- * whether a key falls inside them.
+ * it: a compare whose scope is wrong cannot say anything useful about whether a
+ * key falls inside it.
  */
-export function parsePrefixes(raw: string[]): string[] {
+export function parseScope(
+  project: ProjectDocument,
+  raw: SyncScope[],
+  message: string,
+): SyncScope[] {
   const fields: FieldErrors = {}
-  raw.forEach((prefix, index) => {
-    if (!isFolderPrefix(prefix)) fields[`prefixes.${index}`] = BAD_PREFIX
+  raw.forEach((entry, index) => {
+    if (!isFolderPrefix(entry.prefix)) fields[`scope.${index}.prefix`] = BAD_PREFIX
+    const unknown = entry.locales?.find((locale) => !project.locales.includes(locale))
+    if (unknown !== undefined) {
+      fields[`scope.${index}.locales`] = `This project does not have a ${unknown} locale.`
+    }
   })
-  if (Object.keys(fields).length > 0) throw new FieldValidationException(fields, COULD_NOT_DIFF)
+  if (Object.keys(fields).length > 0) throw new FieldValidationException(fields, message)
   return raw
 }
 
-/** Whether `key` lives under any of the folders the caller claimed. */
-export function isUnderAny(prefixes: string[], key: string): boolean {
-  return prefixes.some((prefix) => key.startsWith(prefix))
+/**
+ * Whether some scope entry covers this key in this locale.
+ *
+ * `some`, so two entries for one prefix widen each other rather than fight: a
+ * config that names `landing/` for `en` and again for `de` manages both, which
+ * is the only reading that does not make the order of the list matter.
+ */
+export function inScope(scope: SyncScope[], key: string, locale: string): boolean {
+  return scope.some(
+    (entry) => key.startsWith(entry.prefix) && (!entry.locales || entry.locales.includes(locale)),
+  )
+}
+
+/** Whether some scope entry covers this key in *any* locale — the folder half of `inScope`. */
+export function underAnyPrefix(scope: SyncScope[], key: string): boolean {
+  return scope.some((entry) => key.startsWith(entry.prefix))
 }
 
 /**

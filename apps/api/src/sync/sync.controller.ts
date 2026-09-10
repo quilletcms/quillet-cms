@@ -55,10 +55,11 @@ export class SyncController {
     id: 'sync.diff',
     summary: 'Compare a working copy',
     description:
-      'Send the folders this checkout manages and the hash of every file in it; ' +
-      'the answer says which way each document has moved. Read-only, so it needs ' +
-      'only `content:read` — a CI job checking whether a branch is in sync should ' +
-      'not need permission to change anything.',
+      'Send the scope this checkout manages — folders, each optionally narrowed ' +
+      'to some locales — and the hash of every file in it; the answer says which ' +
+      'way each document has moved. Read-only, so it needs only `content:read` — ' +
+      'a CI job checking whether a branch is in sync should not need permission ' +
+      'to change anything.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     body: diffSchema,
@@ -83,9 +84,11 @@ export class SyncController {
     summary: 'Push a working copy',
     description:
       'Up to 500 documents and deletions together, in one transaction. A push ' +
-      'produces drafts and never publishes. Note the transport: the body ceiling ' +
-      'is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as ' +
-      'a 413 rather than being truncated.',
+      'produces drafts and never publishes. An optional `scope` makes the server ' +
+      'refuse any entry outside it, so a mis-configured checkout cannot push past ' +
+      'its own config. Note the transport: the body ceiling is `JSON_BODY_LIMIT` ' +
+      '— 10MB by default — and a batch over it comes back as a 413 rather than ' +
+      'being truncated.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     body: bulkSchema,

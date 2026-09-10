@@ -232,7 +232,7 @@ export interface paths {
         put?: never;
         /**
          * Push a working copy
-         * @description Up to 500 documents and deletions together, in one transaction. A push produces drafts and never publishes. Note the transport: the body ceiling is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as a 413 rather than being truncated.
+         * @description Up to 500 documents and deletions together, in one transaction. A push produces drafts and never publishes. An optional `scope` makes the server refuse any entry outside it, so a mis-configured checkout cannot push past its own config. Note the transport: the body ceiling is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as a 413 rather than being truncated.
          */
         post: operations["sync.bulk"];
         delete?: never;
@@ -252,7 +252,7 @@ export interface paths {
         put?: never;
         /**
          * Compare a working copy
-         * @description Send the folders this checkout manages and the hash of every file in it; the answer says which way each document has moved. Read-only, so it needs only `content:read` — a CI job checking whether a branch is in sync should not need permission to change anything.
+         * @description Send the scope this checkout manages — folders, each optionally narrowed to some locales — and the hash of every file in it; the answer says which way each document has moved. Read-only, so it needs only `content:read` — a CI job checking whether a branch is in sync should not need permission to change anything.
          */
         post: operations["sync.diff"];
         delete?: never;
@@ -1829,6 +1829,10 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    scope?: {
+                        prefix: string;
+                        locales?: string[];
+                    }[];
                     documents?: {
                         /** @enum {string} */
                         type: "json" | "md" | "text";
@@ -1939,7 +1943,10 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    prefixes: string[];
+                    scope: {
+                        prefix: string;
+                        locales?: string[];
+                    }[];
                     documents: {
                         key: string;
                         locale?: string;

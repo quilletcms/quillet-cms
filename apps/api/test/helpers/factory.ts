@@ -422,10 +422,10 @@ export function delivery(
  * above: half of what this endpoint has to be tested with is input it refuses,
  * and a helper that only accepted valid bodies could not send any of it.
  */
-export type SyncDiffBody = { prefixes?: unknown; documents?: unknown }
+export type SyncDiffBody = { scope?: unknown; documents?: unknown }
 
 /** The same for `sync/bulk`, for the same reason. */
-export type SyncBulkBody = { documents?: unknown; deletions?: unknown }
+export type SyncBulkBody = { scope?: unknown; documents?: unknown; deletions?: unknown }
 
 /** The two CLI routes of one environment, bound to one set of credentials. */
 export type SyncClient = {

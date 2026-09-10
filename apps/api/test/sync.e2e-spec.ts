@@ -149,7 +149,7 @@ describe('cli synchronisation', () => {
     it('classifies each document against the version the client last synced', async () => {
       const res = await fx.cli
         .diff({
-          prefixes: ['landing/'],
+          scope: [{ prefix: 'landing/' }],
           documents: [
             // Untouched on both sides.
             {
@@ -197,7 +197,7 @@ describe('cli synchronisation', () => {
     it('reports what the server holds, and nothing at all for a new file', async () => {
       const res = await fx.cli
         .diff({
-          prefixes: ['landing/'],
+          scope: [{ prefix: 'landing/' }],
           documents: [
             { key: 'landing/hero', locale: 'en', hash: 'x' },
             { key: 'landing/brand-new', locale: 'en', hash: 'newlocal' },
@@ -219,7 +219,7 @@ describe('cli synchronisation', () => {
     it('treats an unsynced document that already exists on the server as a conflict', async () => {
       const res = await fx.cli
         .diff({
-          prefixes: ['landing/'],
+          scope: [{ prefix: 'landing/' }],
           documents: [{ key: 'landing/faq', locale: 'en', hash: 'localonly' }],
         })
         .expect(200)
@@ -229,7 +229,7 @@ describe('cli synchronisation', () => {
     })
 
     it('reports server documents the client did not send, so pull can restore them', async () => {
-      const res = await fx.cli.diff({ prefixes: ['landing/'], documents: [] }).expect(200)
+      const res = await fx.cli.diff({ scope: [{ prefix: 'landing/' }], documents: [] }).expect(200)
       const results = res.body.results as DiffResult[]
       expect(results.length).toBeGreaterThan(0)
       expect(results.every((result) => result.status === 'missing-local')).toBe(true)
@@ -237,13 +237,13 @@ describe('cli synchronisation', () => {
     })
 
     it('only reports within the prefixes the client asked about', async () => {
-      const res = await fx.cli.diff({ prefixes: ['landing/'], documents: [] }).expect(200)
+      const res = await fx.cli.diff({ scope: [{ prefix: 'landing/' }], documents: [] }).expect(200)
       const results = res.body.results as DiffResult[]
       expect(results.some((result) => result.key.startsWith('blog/'))).toBe(false)
 
       // The empty prefix is the whole tree, which is what a checkout of the
       // entire project asks for.
-      const everything = await fx.cli.diff({ prefixes: [''], documents: [] }).expect(200)
+      const everything = await fx.cli.diff({ scope: [{ prefix: '' }], documents: [] }).expect(200)
       expect((everything.body.results as DiffResult[]).map((result) => result.key)).toContain(
         'blog/announcement',
       )
@@ -252,7 +252,7 @@ describe('cli synchronisation', () => {
     it('refuses a document outside every prefix the client claimed', async () => {
       const res = await fx.cli
         .diff({
-          prefixes: ['landing/'],
+          scope: [{ prefix: 'landing/' }],
           documents: [
             { key: 'landing/hero', locale: 'en', hash: 'x' },
             { key: 'blog/announcement', locale: 'en', hash: 'y' },
@@ -263,14 +263,14 @@ describe('cli synchronisation', () => {
     })
 
     it('refuses a prefix that is not a folder path', async () => {
-      const res = await fx.cli.diff({ prefixes: ['landing'], documents: [] }).expect(422)
-      expect(res.body.fields['prefixes.0']).toBeDefined()
+      const res = await fx.cli.diff({ scope: [{ prefix: 'landing' }], documents: [] }).expect(422)
+      expect(res.body.fields['scope.0.prefix']).toBeDefined()
     })
 
     it('refuses a locale the project does not have', async () => {
       const res = await fx.cli
         .diff({
-          prefixes: ['landing/'],
+          scope: [{ prefix: 'landing/' }],
           documents: [{ key: 'landing/hero', locale: 'fr', hash: 'x' }],
         })
         .expect(422)
@@ -281,7 +281,7 @@ describe('cli synchronisation', () => {
       const before = await fx.countVersions('landing/hero')
       await fx.cli
         .diff({
-          prefixes: [''],
+          scope: [{ prefix: '' }],
           documents: [
             { key: 'landing/hero', locale: 'en', hash: 'localchange' },
             { key: 'landing/never-seen', locale: 'en', hash: 'newlocal' },
@@ -290,6 +290,110 @@ describe('cli synchronisation', () => {
         .expect(200)
       expect(await fx.countVersions('landing/hero')).toBe(before)
       await fx.api.get('landing/never-seen', 'en').expect(404)
+    })
+  })
+
+  describe('locale-narrowed scope', () => {
+    let fx: Fixture
+    let heroEn: Remote
+    let heroDe: Remote
+
+    beforeAll(async () => {
+      fx = await fixture(['en', 'de'])
+      heroEn = await fx.write('landing/hero', { v: 1 }, 'en')
+      heroDe = await fx.write('landing/hero', { v: 1 }, 'de')
+      await fx.write('landing/cta', { v: 1 }, 'de')
+    })
+
+    it('never reports a locale outside the scope as missing locally', async () => {
+      const res = await fx.cli
+        .diff({
+          scope: [{ prefix: 'landing/', locales: ['en'] }],
+          documents: [
+            {
+              key: 'landing/hero',
+              locale: 'en',
+              hash: heroEn.hash,
+              lockHash: heroEn.hash,
+              lockVersion: heroEn.version,
+            },
+          ],
+        })
+        .expect(200)
+      const results = res.body.results as DiffResult[]
+      expect(results).toEqual([
+        expect.objectContaining({ key: 'landing/hero', locale: 'en', status: 'unchanged' }),
+      ])
+      // Neither hero@de nor cta@de appear — they are another repository's concern.
+      expect(results.some((r) => r.locale === 'de')).toBe(false)
+    })
+
+    it('refuses a local entry whose locale the scope does not cover', async () => {
+      const res = await fx.cli
+        .diff({
+          scope: [{ prefix: 'landing/', locales: ['en'] }],
+          documents: [{ key: 'landing/hero', locale: 'de', hash: heroDe.hash }],
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'documents.0.locale': 'This locale is outside the scope you named.',
+      })
+    })
+
+    it('refuses a scope locale the project does not have', async () => {
+      const res = await fx.cli
+        .diff({ scope: [{ prefix: 'landing/', locales: ['fr'] }], documents: [] })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'scope.0.locales': 'This project does not have a fr locale.',
+      })
+    })
+
+    it('two entries for one prefix widen the scope rather than fight', async () => {
+      const res = await fx.cli
+        .diff({
+          scope: [
+            { prefix: 'landing/', locales: ['en'] },
+            { prefix: 'landing/', locales: ['de'] },
+          ],
+          documents: [],
+        })
+        .expect(200)
+      const locales = (res.body.results as DiffResult[]).map((r) => `${r.key}@${r.locale}`).sort()
+      expect(locales).toEqual(['landing/cta@de', 'landing/hero@de', 'landing/hero@en'])
+    })
+
+    it('a scoped push refuses entries and deletions outside the scope, applying nothing', async () => {
+      const before = await fx.countVersions('landing/hero', 'de')
+      const res = await fx.cli
+        .bulk({
+          scope: [{ prefix: 'landing/', locales: ['en'] }],
+          documents: [{ key: 'landing/hero', locale: 'de', type: 'json', content: { v: 2 } }],
+          deletions: [{ key: 'landing/cta', locale: 'de' }],
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'documents.0.locale': 'This locale is outside the scope you named.',
+        'deletions.0.locale': 'This locale is outside the scope you named.',
+      })
+      expect(await fx.countVersions('landing/hero', 'de')).toBe(before)
+    })
+
+    it('a push without a scope is unrestricted, as before', async () => {
+      await fx.cli
+        .bulk({
+          documents: [{ key: 'landing/hero', locale: 'de', type: 'json', content: { v: 3 } }],
+        })
+        .expect(200)
+    })
+
+    it('the whole-project prefix narrows by locale too', async () => {
+      const res = await fx.cli
+        .diff({ scope: [{ prefix: '', locales: ['de'] }], documents: [] })
+        .expect(200)
+      const results = res.body.results as DiffResult[]
+      expect(results.length).toBeGreaterThan(0)
+      expect(results.every((r) => r.locale === 'de')).toBe(true)
     })
   })
 
@@ -637,7 +741,7 @@ describe('cli synchronisation', () => {
       const readOnly = await fx.key('content:read')
       await fx
         .as(readOnly)
-        .diff({ prefixes: [''], documents: [] })
+        .diff({ scope: [{ prefix: '' }], documents: [] })
         .expect(200)
 
       const refused = await fx
@@ -656,13 +760,13 @@ describe('cli synchronisation', () => {
     it('answers a stranger the same way every other content route does', async () => {
       const stranger = await registerAndLogin(app)
       await sync(app, stranger.cookie, fx.slug, 'main')
-        .diff({ prefixes: [''], documents: [] })
+        .diff({ scope: [{ prefix: '' }], documents: [] })
         .expect(404)
     })
 
     it('refuses an environment the project does not have', async () => {
       await sync(app, fx.cookie, fx.slug, 'nope')
-        .diff({ prefixes: [''], documents: [] })
+        .diff({ scope: [{ prefix: '' }], documents: [] })
         .expect(404)
     })
   })

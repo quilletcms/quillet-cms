@@ -346,11 +346,13 @@ Two of those moved from the shapes this design first wrote them in. Express 5
 wildcard key collides with the legal key `docs/versions`, so the segment leads
 instead.
 
-`sync/diff` receives `[{ key, locale, hash }]` and returns a per-document status computed
-against current server state, restricted to the keys sent — it never reports on content
-the caller did not ask about. `sync/bulk` receives a batch of upserts and applies them in
-one transaction, returning per-document results. Both exist so the CLI makes a bounded
-number of requests regardless of content size.
+`sync/diff` receives `{ scope: [{ prefix, locales? }], documents: [{ key, locale, hash,
+lockHash?, lockVersion? }] }` and returns a per-document status computed against current
+server state, restricted to the scope — it never reports on content the caller did not
+claim, in either dimension. `sync/bulk` receives a batch of upserts and deletions
+(optionally under the same `scope`, which it enforces) and applies them in one
+transaction, returning per-document results. Both exist so the CLI makes a bounded number
+of requests regardless of content size.
 
 Every write endpoint enforces the folder's inherited `syncSource` (§4.8): a CLI key is
 rejected on a folder marked `dashboard`, and a dashboard session is rejected on a folder
@@ -454,6 +456,9 @@ Rules:
   locales it is responsible for.
 - Files found under `contentDir` outside every declared prefix are ignored, with a warning
   on `push`, so a stray file is never silently uploaded.
+
+The API mirrors the scope: `sync/diff` and `sync/bulk` take the same `[{ prefix, locales }]`
+list and refuse an entry outside it.
 
 **Server-side guard.** Config alone is client-side and one bad checkout could still do
 damage, so a folder may additionally declare `syncSource` in its `_index` (§4.8). A folder

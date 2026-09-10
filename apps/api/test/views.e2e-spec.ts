@@ -193,7 +193,7 @@ describe('the documented response shapes', () => {
     expectMatches(bulkResponseSchema, pushed.body)
 
     const compared = await syncing.diff({
-      prefixes: ['docs/'],
+      scope: [{ prefix: 'docs/' }],
       documents: [{ key: 'docs/guides/setup', locale: 'en', hash: 'not-the-stored-one' }],
     })
     expect(compared.status).toBe(200)

@@ -27,11 +27,15 @@ import {
   collectFields,
   COULD_NOT_DIFF,
   COULD_NOT_PUSH,
-  isUnderAny,
-  parsePrefixes,
+  inScope,
+  OUTSIDE_LOCALES,
+  OUTSIDE_PREFIXES,
+  parseScope,
   reindexed,
+  underAnyPrefix,
   type BulkInput,
   type DiffInput,
+  type SyncScope,
 } from './inputs'
 import { SyncQueryService } from './sync-query.service'
 
@@ -131,16 +135,16 @@ export class SyncService {
    *
    * The client's list and the server's are both needed in full: a document only
    * the server has is a `missing-local` the client can restore, and a document
-   * only the client has is a `new-local` it can push. That is why the prefixes
-   * are part of the request — they are the client's statement of which part of
-   * the tree it is responsible for, and without them "absent locally" would be
-   * indistinguishable from "not my folder".
+   * only the client has is a `new-local` it can push. That is why the scope is
+   * part of the request — it is the client's statement of which part of the
+   * tree it is responsible for, folder by folder and locale by locale, and
+   * without it "absent locally" would be indistinguishable from "not mine".
    */
   async diff(ctx: ContentContext, input: DiffInput): Promise<DiffResult[]> {
-    const prefixes = parsePrefixes(input.prefixes)
-    const locals = this.prepareLocals(ctx, prefixes, input.documents)
+    const scope = parseScope(ctx.project, input.scope, COULD_NOT_DIFF)
+    const locals = this.prepareLocals(ctx, scope, input.documents)
 
-    const remote = await this.queries.remoteUnder(ctx, prefixes)
+    const remote = await this.queries.remoteUnder(ctx, scope)
     const byIdentity = new Map(
       remote.map((entry) => [identityOf(entry.key, entry.locale), entry] as const),
     )
@@ -157,7 +161,7 @@ export class SyncService {
     })
 
     // Everything the server has that the client did not mention. Reported only
-    // within the prefixes, because that is the only part of the tree the client
+    // within the scope, because that is the only part of the tree the client
     // has claimed to be a complete picture of.
     const sent = new Set(locals.map((local) => identityOf(local.key, local.locale)))
     for (const entry of remote) {
@@ -188,7 +192,8 @@ export class SyncService {
    */
   async bulk(ctx: ContentContext, input: BulkInput): Promise<BulkResult[]> {
     assertBatchSize(input)
-    const { writes, deletions } = this.prepareBatch(ctx, input)
+    const scope = input.scope ? parseScope(ctx.project, input.scope, COULD_NOT_PUSH) : null
+    const { writes, deletions } = this.prepareBatch(ctx, input, scope)
 
     // One folder read for the whole batch, and the settings it produces are
     // handed to each write — a folder shared by two hundred documents is read
@@ -346,23 +351,28 @@ export class SyncService {
   private prepareBatch(
     ctx: ContentContext,
     input: BulkInput,
+    scope: SyncScope[] | null,
   ): { writes: PreparedWrite[]; deletions: PreparedDeletion[] } {
     const fields: FieldErrors = {}
     const writes: PreparedWrite[] = []
     const deletions: PreparedDeletion[] = []
 
     input.documents.forEach((document, index) => {
-      const prepared = collectFields(fields, `documents.${index}`, () =>
-        prepareWrite(ctx, document),
-      )
-      if (prepared) writes.push(prepared)
+      const at = `documents.${index}`
+      const prepared = collectFields(fields, at, () => prepareWrite(ctx, document))
+      if (!prepared) return
+      if (this.outsideScope(fields, at, scope, prepared)) return
+      writes.push(prepared)
     })
     input.deletions.forEach((deletion, index) => {
-      const prepared = collectFields(fields, `deletions.${index}`, () => ({
+      const at = `deletions.${index}`
+      const prepared = collectFields(fields, at, () => ({
         parsed: parseRequestKey(deletion.key),
         locale: resolveLocale(ctx.project, deletion.locale),
       }))
-      if (prepared) deletions.push(prepared)
+      if (!prepared) return
+      if (this.outsideScope(fields, at, scope, prepared)) return
+      deletions.push(prepared)
     })
 
     if (Object.keys(fields).length > 0) throw new FieldValidationException(fields, COULD_NOT_PUSH)
@@ -370,16 +380,42 @@ export class SyncService {
   }
 
   /**
-   * The client's list, validated against the folders it claimed.
+   * Whether one prepared entry falls outside the scope, filing the reason.
    *
-   * A key outside every prefix is refused rather than compared: the prefixes are
-   * what "the client did not send this" is measured against, so a document from
-   * outside them would be classified against a picture nobody said was
-   * complete.
+   * Two answers rather than one, because the caller has two different mistakes
+   * to fix: a key in a folder this checkout does not manage is a stray file,
+   * while a key it does manage in a locale it does not is a `locales` line in
+   * `quillet.config.ts`. A `null` scope is a push that claimed nothing, which
+   * is unrestricted.
+   */
+  private outsideScope(
+    fields: FieldErrors,
+    at: string,
+    scope: SyncScope[] | null,
+    entry: { parsed: ParsedKey; locale: string },
+  ): boolean {
+    if (!scope) return false
+    if (!underAnyPrefix(scope, entry.parsed.key)) {
+      fields[`${at}.key`] = OUTSIDE_PREFIXES
+      return true
+    }
+    if (!inScope(scope, entry.parsed.key, entry.locale)) {
+      fields[`${at}.locale`] = OUTSIDE_LOCALES
+      return true
+    }
+    return false
+  }
+
+  /**
+   * The client's list, validated against the scope it claimed.
+   *
+   * A key outside the scope is refused rather than compared: the scope is what
+   * "the client did not send this" is measured against, so a document from
+   * outside it would be classified against a picture nobody said was complete.
    */
   private prepareLocals(
     ctx: ContentContext,
-    prefixes: string[],
+    scope: SyncScope[],
     documents: DiffInput['documents'],
   ): LocalEntry[] {
     const fields: FieldErrors = {}
@@ -392,10 +428,7 @@ export class SyncService {
         locale: resolveLocale(ctx.project, document.locale, COULD_NOT_DIFF),
       }))
       if (!prepared) return
-      if (!isUnderAny(prefixes, prepared.parsed.key)) {
-        fields[`${at}.key`] = 'This document is outside the folders you named.'
-        return
-      }
+      if (this.outsideScope(fields, at, scope, prepared)) return
       locals.push({
         key: prepared.parsed.key,
         locale: prepared.locale,
