@@ -48,11 +48,27 @@ describe('the document tree', () => {
     await screen.findByRole('treeitem', { name: /Documentation/ })
 
     // `docs/` is named by its `_index`; `landing/` has none and keeps its key.
-    // `landing/` comes first because a folder with no `_index` has order 0 and
-    // `docs/_index` asked for 1.
-    expect(items().map((item) => item.textContent)).toEqual(['landing1', 'Documentation2'])
+    // `docs/` comes first because it asked for `order: 1`; `landing/` says
+    // nothing about its order and so sorts after everything that does.
+    expect(items().map((item) => item.textContent)).toEqual(['Documentation2', 'landing1'])
     // Every top-level key lives in a folder, so nothing is a document here.
     expect(items().every((item) => item.getAttribute('aria-expanded') === 'false')).toBe(true)
+  })
+
+  it('sorts folders by order, with the unordered last — the way delivery lists', async () => {
+    state.documents.clear()
+    seed(
+      fx.documentView({ key: 'alpha/a' }),
+      fx.documentView({ key: 'beta/b' }),
+      fx.documentView({ key: 'beta/_index', title: null, content: { order: 2 } }),
+      fx.documentView({ key: 'gamma/c' }),
+      fx.documentView({ key: 'gamma/_index', title: null, content: { order: 1 } }),
+    )
+    await renderRoute('/p/acme/docs')
+    await screen.findByRole('treeitem', { name: /gamma/ })
+
+    // `alpha` is not first: a folder nobody has arranged is not claiming to be.
+    expect(items().map((item) => item.textContent)).toEqual(['gamma1', 'beta1', 'alpha1'])
   })
 
   it('opens a folder by putting it in the URL, and shows what is inside', async () => {
@@ -175,7 +191,7 @@ describe('the document tree keyboard', () => {
     // Right opens the folder the focus is on, which is what "expand" means when
     // the level in view is the URL.
     await userEvent.keyboard('{ArrowRight}')
-    await waitFor(() => expect(router.state.location.search).toEqual({ prefix: 'landing/' }))
+    await waitFor(() => expect(router.state.location.search).toEqual({ prefix: 'docs/' }))
   })
 
   it('goes up to the containing folder with the left arrow', async () => {

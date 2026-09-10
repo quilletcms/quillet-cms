@@ -60,9 +60,19 @@ export function DocumentTree({ project, env, urlEnv, prefix }: DocumentTreeProps
     meta: metas[index]?.data ?? null,
     label: metas[index]?.data?.title ?? folder.name,
   }))
-  named.sort(
-    (a, b) => (a.meta?.order ?? 0) - (b.meta?.order ?? 0) || a.label.localeCompare(b.label),
-  )
+  // Order ascending with the unordered last, then the folder's own name — the
+  // rule delivery lists by (`byOrderThen`, spec §5.2), because the tree and the
+  // public site must not disagree about what comes first.
+  named.sort((a, b) => {
+    const left = a.meta?.order ?? null
+    const right = b.meta?.order ?? null
+    if (left !== right) {
+      if (left === null) return 1
+      if (right === null) return -1
+      return left - right
+    }
+    return a.folder.name.localeCompare(b.folder.name)
+  })
   const rows: Row[] = [
     ...named.map(({ folder, label }): Row => ({ kind: 'folder', folder, label })),
     ...leaves.map((document): Row => ({ kind: 'document', document })),

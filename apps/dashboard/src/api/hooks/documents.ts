@@ -100,7 +100,13 @@ export const useDocument = (slug: string, env: string, key: string, locale: stri
 export interface FolderMeta {
   title: string | null
   description: string | null
-  order: number
+  /**
+   * `null` rather than 0 where the folder says nothing: a folder that has not
+   * been arranged is not claiming to come first. Delivery sorts these last
+   * (`byOrderThen` in `apps/api/src/delivery/views.ts`) and so does the tree,
+   * because the two have to agree about what a reader will see.
+   */
+  order: number | null
   /** The type a new document here starts as, when the folder has an opinion. */
   defaultType: DocumentType | null
 }
@@ -109,9 +115,11 @@ const TYPES: DocumentType[] = ['json', 'md', 'text']
 
 /**
  * A folder's settings live in the *content* of its `_index`, which is the shape
- * the CLI writes and the API inherits down the tree. `title` and `order` are
- * read from the document's own columns as a fallback, because a folder settings
- * document is still a document and either is a reasonable place to have put it.
+ * the CLI writes, the API inherits down the tree and delivery reads
+ * (`parseFolderSettings`). `title` also falls back to the document's own column
+ * — a settings document is still a document, and a title typed there is a title
+ * — but `order` does not: the column defaults to 0, and reading that as "first"
+ * is exactly the mistake `null` exists to prevent.
  */
 function readFolderMeta(document: DocumentView): FolderMeta {
   const settings = (
@@ -121,7 +129,7 @@ function readFolderMeta(document: DocumentView): FolderMeta {
   return {
     title: typeof settings.title === 'string' ? settings.title : document.title,
     description: typeof settings.description === 'string' ? settings.description : null,
-    order: typeof settings.order === 'number' ? settings.order : document.order,
+    order: typeof settings.order === 'number' ? settings.order : null,
     defaultType: TYPES.includes(defaultType as DocumentType) ? (defaultType as DocumentType) : null,
   }
 }
