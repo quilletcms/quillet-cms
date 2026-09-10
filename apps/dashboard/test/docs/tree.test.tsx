@@ -80,8 +80,10 @@ describe('the document tree', () => {
 
     await waitFor(() => expect(router.state.location.search).toEqual({ prefix: 'docs/' }))
     expect(await screen.findByRole('treeitem', { name: /guides/ })).toBeInTheDocument()
+    // The document link carries the folder it lives in, so opening it does not
+    // fold the tree back to the root under the person.
     const intro = screen.getByRole('treeitem', { name: /intro/ })
-    expect(intro).toHaveAttribute('href', '/p/acme/docs/docs/intro')
+    expect(intro).toHaveAttribute('href', '/p/acme/docs/docs/intro?prefix=docs%2F')
   })
 
   it('keeps the environment on every hop through the tree', async () => {
@@ -96,7 +98,7 @@ describe('the document tree', () => {
     )
     expect(await screen.findByRole('treeitem', { name: /intro/ })).toHaveAttribute(
       'href',
-      '/p/acme/docs/docs/intro?env=staging',
+      '/p/acme/docs/docs/intro?env=staging&prefix=docs%2F',
     )
   })
 

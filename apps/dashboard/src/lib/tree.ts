@@ -100,27 +100,28 @@ export function prefixSegments(prefix: string): { name: string; prefix: string }
 }
 
 /**
- * Where a document is edited.
+ * The search a document's address carries.
  *
- * Built as a string rather than as typed `Link` props because the editor route
- * is Task 7's to add: `to` is checked against the route tree, and a route that
- * does not exist yet cannot be named that way. `href` is the router's own
- * escape hatch for a fully built address and still navigates client-side, so
- * the links keep working the moment that route lands.
+ * `prefix` is not decoration: it is the folder the tree, the breadcrumb and the
+ * summary are all showing, so a link to a document that dropped it would fold
+ * the sidebar back to the root the moment somebody opened one. It is always the
+ * document's own folder — `folderOf(key)` — so the two answers cannot disagree.
  */
-export function documentHref(
-  slug: string,
-  key: string,
-  search: { env?: string; locale?: string },
-): string {
-  const params = new URLSearchParams()
-  if (search.env) params.set('env', search.env)
-  if (search.locale) params.set('locale', search.locale)
-  const query = params.toString()
-  return `${documentPath(slug, key)}${query ? `?${query}` : ''}`
+export interface DocumentSearch {
+  env: string | undefined
+  locale?: string
+  prefix: string
 }
 
-/** The same address without its search: what a `<Link>`'s `to` takes. */
+/**
+ * Where a document is edited, without its search.
+ *
+ * Built as a string rather than as a typed `to` because the editor route is
+ * Task 7's to add: `to` is checked against the route tree, and a route that
+ * does not exist yet cannot be named that way. The router accepts a fully built
+ * path and still navigates client-side, so these links keep working the moment
+ * that route lands.
+ */
 export function documentPath(slug: string, key: string): string {
   return `/p/${slug}/docs/${encodeKey(key)}`
 }

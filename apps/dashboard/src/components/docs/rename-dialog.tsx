@@ -20,8 +20,8 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { copy } from '@/lib/copy'
-import { isValidKey, KEY_MESSAGE } from '@/lib/key'
-import { documentHref, type TreeDocument } from '@/lib/tree'
+import { folderOf, isValidKey, KEY_MESSAGE } from '@/lib/key'
+import { documentPath, type DocumentSearch, type TreeDocument } from '@/lib/tree'
 import type { components } from '@/api/schema'
 
 type ProjectView = components['schemas']['ProjectView']
@@ -72,7 +72,7 @@ function RenameForm({
 }: RenameDialogProps & { onDone: () => void }) {
   const navigate = useNavigate()
   const rename = useRenameDocument(project.slug, env)
-  const renamed = useRef<string | null>(null)
+  const renamed = useRef<{ to: string; search: DocumentSearch } | null>(null)
   // The editor opens in the project's default locale where the document has
   // one, because that is the copy everything else falls back to.
   const openIn = document.locales.includes(project.defaultLocale)
@@ -104,11 +104,17 @@ function RenameForm({
         // "it half happened" are different things to be told.
         throw withProgress(error, moved, document.key)
       }
-      renamed.current = documentHref(project.slug, key, { env: urlEnv, locale: openIn })
+      // The new key's own folder, which is where the tree has to be for the
+      // renamed document to be on screen — a rename that moves a document into
+      // another folder moves the tree with it.
+      renamed.current = {
+        to: documentPath(project.slug, key),
+        search: { env: urlEnv, locale: openIn, prefix: folderOf(key) },
+      }
     },
     onSuccess: () => {
       onDone()
-      if (renamed.current) void navigate({ href: renamed.current })
+      if (renamed.current) void navigate(renamed.current)
     },
   })
 

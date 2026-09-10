@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildTree, documentHref, leafName, parentPrefix, prefixSegments } from '@/lib/tree'
+import { buildTree, documentPath, leafName, parentPrefix, prefixSegments } from '@/lib/tree'
 import { fx } from '../msw/fixtures'
 
 const d = (key: string, locale = 'en', order = 0) => fx.documentView({ key, locale, order })
@@ -67,21 +67,12 @@ describe('prefixSegments', () => {
   })
 })
 
-describe('documentHref', () => {
-  it('addresses a document under the project, with its locale', () => {
-    expect(documentHref('acme', 'docs/getting-started', { locale: 'en' })).toBe(
-      '/p/acme/docs/docs/getting-started?locale=en',
-    )
-  })
-
-  it('carries the environment when the URL was carrying one', () => {
-    expect(documentHref('acme', 'landing/hero', { env: 'staging', locale: 'de' })).toBe(
-      '/p/acme/docs/landing/hero?env=staging&locale=de',
-    )
-    expect(documentHref('acme', 'landing/hero', {})).toBe('/p/acme/docs/landing/hero')
+describe('documentPath', () => {
+  it('addresses a document under the project', () => {
+    expect(documentPath('acme', 'docs/getting-started')).toBe('/p/acme/docs/docs/getting-started')
   })
 
   it('escapes what is inside a segment and never the separators', () => {
-    expect(documentHref('acme', 'docs/a b', {})).toBe('/p/acme/docs/docs/a%20b')
+    expect(documentPath('acme', 'docs/a b')).toBe('/p/acme/docs/docs/a%20b')
   })
 })

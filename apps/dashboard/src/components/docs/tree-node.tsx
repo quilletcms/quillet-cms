@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { FileText, Folder } from 'lucide-react'
+import { folderOf } from '@/lib/key'
 import { documentPath, leafName, type TreeDocument, type TreeFolder } from '@/lib/tree'
 import type { TreeItemProps } from './use-tree-keyboard'
 
@@ -72,8 +73,13 @@ interface DocumentRowProps {
  * added by the task after this one: a literal is checked against the route
  * tree, and a route that does not exist yet cannot be named that way. No
  * `?locale=` either — the editor opens in the project's default locale unless
- * the URL asks for another — but `?env=` is carried, because which environment
- * you are reading is never a default worth losing on a click.
+ * the URL asks for another.
+ *
+ * The search is *merged* rather than replaced: `?env=` is which environment you
+ * are reading and is never a default worth losing on a click, and `?prefix=` is
+ * set to the document's own folder — which is where the tree already is, so
+ * opening a document leaves the sidebar and the breadcrumb exactly as they were
+ * instead of folding them back to the root.
  */
 export function DocumentRow({ document, slug, env, item, actions }: DocumentRowProps) {
   return (
@@ -81,7 +87,7 @@ export function DocumentRow({ document, slug, env, item, actions }: DocumentRowP
       <Link
         role="treeitem"
         to={documentPath(slug, document.key)}
-        search={{ env }}
+        search={(current) => ({ ...current, env, prefix: folderOf(document.key) })}
         className={ROW}
         {...item}
       >

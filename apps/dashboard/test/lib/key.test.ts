@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isValidKey, KEY_MESSAGE } from '@/lib/key'
+import { folderOf, isValidKey, isValidPrefix, KEY_MESSAGE } from '@/lib/key'
 
 describe('isValidKey', () => {
   it('accepts a slash path of lowercase segments', () => {
@@ -38,5 +38,23 @@ describe('isValidKey', () => {
 
   it('says how a key may be spelled, in one sentence', () => {
     expect(KEY_MESSAGE).toMatch(/lowercase/)
+  })
+})
+
+describe('folderOf', () => {
+  it('is the folder a key lives in, slash-terminated, and empty at the root', () => {
+    const cases: [string, string][] = [
+      ['docs/guides/intro', 'docs/guides/'],
+      ['docs/intro', 'docs/'],
+      ['hero', ''],
+      ['docs/_index', 'docs/'],
+      ['', ''],
+    ]
+    for (const [key, folder] of cases) expect(folderOf(key)).toBe(folder)
+  })
+
+  it('answers with something isValidPrefix accepts, so it can be a ?prefix=', () => {
+    expect(isValidPrefix(folderOf('docs/guides/intro'))).toBe(true)
+    expect(isValidPrefix(folderOf('hero'))).toBe(true)
   })
 })

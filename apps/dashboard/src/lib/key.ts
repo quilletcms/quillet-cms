@@ -58,3 +58,16 @@ export function isValidKey(key: string): boolean {
 export function isValidPrefix(prefix: string): boolean {
   return prefix === '' || (prefix.endsWith('/') && isValidKey(prefix.slice(0, -1)))
 }
+
+/**
+ * The folder a key lives in, spelled the way a `?prefix=` is: slash-terminated,
+ * and `''` for a key that sits at the root.
+ *
+ * A document's key already says where it belongs, so opening one never has to
+ * be told which folder to show — which is what keeps a link to a document a
+ * link to a *place* rather than a way of collapsing the tree to the root.
+ */
+export function folderOf(key: string): string {
+  const slash = key.lastIndexOf('/')
+  return slash < 0 ? '' : key.slice(0, slash + 1)
+}

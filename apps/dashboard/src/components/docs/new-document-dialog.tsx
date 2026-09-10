@@ -27,8 +27,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { isValidKey, KEY_MESSAGE } from '@/lib/key'
-import { documentHref } from '@/lib/tree'
+import { folderOf, isValidKey, KEY_MESSAGE } from '@/lib/key'
+import { documentPath, type DocumentSearch } from '@/lib/tree'
 import type { components } from '@/api/schema'
 
 type ProjectView = components['schemas']['ProjectView']
@@ -119,7 +119,7 @@ function NewDocumentForm({
   const put = usePutDocument(project.slug, env)
   // Where to go once the API has agreed the document exists. Held rather than
   // recomputed, because `onSuccess` is not handed the values that were sent.
-  const created = useRef<string | null>(null)
+  const created = useRef<{ to: string; search: DocumentSearch } | null>(null)
 
   const { form, submit, banner, pending } = useApiForm({
     schema,
@@ -132,11 +132,17 @@ function NewDocumentForm({
     },
     mutate: async ({ key, type, locale }) => {
       await put.mutateAsync({ key, locale, body: { type, content: type === 'json' ? {} : '' } })
-      created.current = documentHref(project.slug, key, { env: urlEnv, locale })
+      // `prefix` is the document's own folder, the same answer the tree row
+      // would have given: arriving in the editor should leave the sidebar where
+      // the new document is, not at the root.
+      created.current = {
+        to: documentPath(project.slug, key),
+        search: { env: urlEnv, locale, prefix: folderOf(key) },
+      }
     },
     onSuccess: () => {
       onDone()
-      if (created.current) void navigate({ href: created.current })
+      if (created.current) void navigate(created.current)
     },
   })
 

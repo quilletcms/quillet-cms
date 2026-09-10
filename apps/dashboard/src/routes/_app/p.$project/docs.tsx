@@ -1,9 +1,9 @@
-import { createFileRoute, getRouteApi, Outlet } from '@tanstack/react-router'
+import { createFileRoute, getRouteApi, Outlet, useMatches } from '@tanstack/react-router'
 import { z } from 'zod'
 import { DocumentTree } from '@/components/docs/tree'
 import { SidebarSlot } from '@/components/shell/slots'
 import { useBreadcrumb } from '@/components/shell/use-shell-slots'
-import { isValidPrefix } from '@/lib/key'
+import { folderOf, isValidPrefix } from '@/lib/key'
 import { prefixSegments } from '@/lib/tree'
 
 /**
@@ -39,9 +39,33 @@ export const Route = createFileRoute('/_app/p/$project/docs')({
   component: DocumentsLayout,
 })
 
+/**
+ * The key of the document open underneath this layout, or `undefined` when the
+ * content area is the folder summary.
+ *
+ * Found by walking the matches rather than by `useMatch({ from: '…/docs/$' })`:
+ * that route is Task 7's to add, and `from` is checked against the generated
+ * route tree, so naming a route that does not exist yet would not compile.
+ * Matching on the id's tail is the same question asked in a way that survives
+ * the route arriving later — and answers `undefined` until it does.
+ */
+function useOpenDocumentKey(): string | undefined {
+  const matches = useMatches()
+  const editor = matches.find((match) => match.routeId.endsWith('/docs/$'))
+  return (editor?.params as { _splat?: string } | undefined)?._splat
+}
+
 function DocumentsLayout() {
   const { project, env } = shell.useLoaderData()
-  const { prefix = '', env: urlEnv } = Route.useSearch()
+  const { prefix: urlPrefix, env: urlEnv } = Route.useSearch()
+  const openDocumentKey = useOpenDocumentKey()
+
+  // What the tree, the breadcrumb and the summary all mean by "the folder in
+  // view". `?prefix=` still decides it — that is what makes an opened folder a
+  // link somebody can send — but a document open with nothing said about the
+  // prefix is not a person standing at the root: they are standing in the
+  // folder that document lives in, and the tree should say so.
+  const prefix = urlPrefix ?? (openDocumentKey === undefined ? '' : folderOf(openDocumentKey))
 
   // One caller for the whole tree, as the shell requires — and only what comes
   // after the project, because the top bar always draws the project itself.
