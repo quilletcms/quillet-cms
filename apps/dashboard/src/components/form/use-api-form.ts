@@ -1,26 +1,21 @@
 import { useState } from 'react'
-import {
-  useForm,
-  type DefaultValues,
-  type FieldValues,
-  type Path,
-  type Resolver,
-} from 'react-hook-form'
+import { useForm, type DefaultValues, type FieldValues, type Path } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { z } from 'zod'
 import { isApiError } from '@/api/errors'
 import { copy } from '@/lib/copy'
 
 /**
- * `z.ZodType<V, V>` — parsed and unparsed alike — because a form's inputs hold
- * exactly the values it submits. A schema that transforms on the way through
- * (`.default()`, `.transform()`, `z.coerce`) would make the two differ, and
- * `V` would stop describing what the fields contain.
+ * Two value types, because a form's inputs and its payload are not the same
+ * thing. `TIn` is what the fields hold — a text input holds a string even when
+ * the API wants a number or a list. `TOut` is what the schema parses that into,
+ * and it is what gets sent. A schema without a transform makes them identical
+ * and both infer from the same `z.object(…)`.
  */
-interface Options<V extends FieldValues> {
-  schema: z.ZodType<V, V>
-  defaultValues: DefaultValues<V>
-  mutate: (values: V) => Promise<unknown>
+interface Options<TIn extends FieldValues, TOut> {
+  schema: z.ZodType<TOut, TIn>
+  defaultValues: DefaultValues<TIn>
+  mutate: (values: TOut) => Promise<unknown>
   onSuccess?: () => void
 }
 
@@ -35,17 +30,17 @@ interface Options<V extends FieldValues> {
  * the banner, because a message with no home is still a message the person
  * needs to read.
  */
-export function useApiForm<V extends FieldValues>({
+export function useApiForm<TIn extends FieldValues, TOut>({
   schema,
   defaultValues,
   mutate,
   onSuccess,
-}: Options<V>) {
-  const form = useForm<V>({
-    // `zodResolver`'s overloads infer from a concrete schema; behind this
-    // generic they fall back to the `FieldValues` bound, so the cast hands
-    // back the type the call site already pinned down.
-    resolver: zodResolver(schema) as unknown as Resolver<V>,
+}: Options<TIn, TOut>) {
+  // The three-parameter form: the form state is typed as what the fields hold,
+  // and `handleSubmit` hands the callback what the schema parsed. `unknown` is
+  // the context — this hook has no use for react-hook-form's context slot.
+  const form = useForm<TIn, unknown, TOut>({
+    resolver: zodResolver<TIn, unknown, TOut>(schema),
     defaultValues,
     mode: 'onSubmit',
   })
@@ -59,7 +54,7 @@ export function useApiForm<V extends FieldValues>({
       await mutate(values)
       onSuccess?.()
     } catch (err) {
-      setBanner(placeErrors(err, form.setError, Object.keys(form.getValues())))
+      setBanner(placeErrors<TIn>(err, form.setError, Object.keys(form.getValues())))
     } finally {
       // In `finally`, so a throw on the way out never leaves a submit button
       // disabled with no way back.

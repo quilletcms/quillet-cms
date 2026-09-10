@@ -2,8 +2,9 @@ import type { FormEventHandler, ReactNode } from 'react'
 import { FormProvider, type FieldValues, type UseFormReturn } from 'react-hook-form'
 import { Banner } from '@/components/states/banner'
 
-interface ApiFormProps<T extends FieldValues> {
-  form: UseFormReturn<T>
+interface ApiFormProps<TIn extends FieldValues, TOut> {
+  /** Straight from `useApiForm`; `TOut` differs from `TIn` when the schema transforms. */
+  form: UseFormReturn<TIn, unknown, TOut>
   onSubmit: FormEventHandler<HTMLFormElement>
   banner: string | null
   children: ReactNode
@@ -14,12 +15,12 @@ interface ApiFormProps<T extends FieldValues> {
  * then the fields (spec §9.2). Above, because a message about the whole
  * submission that sits below the button is a message read after the decision.
  */
-export function ApiForm<T extends FieldValues>({
+export function ApiForm<TIn extends FieldValues, TOut>({
   form,
   onSubmit,
   banner,
   children,
-}: ApiFormProps<T>) {
+}: ApiFormProps<TIn, TOut>) {
   return (
     <FormProvider {...form}>
       {/* `noValidate`: otherwise the browser's own tooltip fires first and the

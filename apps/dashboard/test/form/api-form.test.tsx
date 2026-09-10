@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { UseFormReturn } from 'react-hook-form'
 import { z } from 'zod'
 import { ApiError } from '@/api/errors'
 import { ApiForm } from '@/components/form/api-form'
@@ -87,5 +88,81 @@ describe('useApiForm', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByTestId('form-banner')).toHaveTextContent(copy.somethingWentWrong)
     expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled()
+  })
+})
+
+// A text input holds a string. Two later screens need the API to receive
+// something else — a list of locales, an integer sort order — so the schema
+// transforms on the way out and the hook has to keep the two apart: the fields
+// stay typed and populated as the person typed them, `mutate` gets the parse.
+const localesSchema = z.object({
+  locales: z.string().transform((value) => value.split(',').map((locale) => locale.trim())),
+})
+
+function LocalesHarness({
+  mutate,
+  onRender,
+}: {
+  mutate: (v: { locales: string[] }) => Promise<unknown>
+  onRender: (form: UseFormReturn<{ locales: string }, unknown, { locales: string[] }>) => void
+}) {
+  const { form, submit, banner } = useApiForm({
+    schema: localesSchema,
+    defaultValues: { locales: '' },
+    mutate,
+  })
+  onRender(form)
+  return (
+    <ApiForm form={form} onSubmit={submit} banner={banner}>
+      <Field name="locales" label="Locales">
+        {(f) => <Input {...f} />}
+      </Field>
+      <Button type="submit">Save</Button>
+    </ApiForm>
+  )
+}
+
+const orderSchema = z.object({ order: z.coerce.number().int() })
+
+function OrderHarness({ mutate }: { mutate: (v: { order: number }) => Promise<unknown> }) {
+  const { form, submit, banner } = useApiForm({
+    schema: orderSchema,
+    defaultValues: { order: '' },
+    mutate,
+  })
+  return (
+    <ApiForm form={form} onSubmit={submit} banner={banner}>
+      <Field name="order" label="Order">
+        {(f) => <Input {...f} value={String(f.value ?? '')} />}
+      </Field>
+      <Button type="submit">Save</Button>
+    </ApiForm>
+  )
+}
+
+describe('useApiForm with a transforming schema', () => {
+  it('submits the parsed value while the field keeps what was typed', async () => {
+    const mutate = vi.fn().mockResolvedValue(undefined)
+    let form!: UseFormReturn<{ locales: string }, unknown, { locales: string[] }>
+    render(
+      <LocalesHarness
+        mutate={mutate}
+        onRender={(f) => {
+          form = f
+        }}
+      />,
+    )
+    await userEvent.type(screen.getByLabelText('Locales'), 'en, de')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(mutate).toHaveBeenCalledWith({ locales: ['en', 'de'] }))
+    expect(form.getValues().locales).toBe('en, de')
+  })
+
+  it('coerces a text input to the number the API wants', async () => {
+    const mutate = vi.fn().mockResolvedValue(undefined)
+    render(<OrderHarness mutate={mutate} />)
+    await userEvent.type(screen.getByLabelText('Order'), '3')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(mutate).toHaveBeenCalledWith({ order: 3 }))
   })
 })
