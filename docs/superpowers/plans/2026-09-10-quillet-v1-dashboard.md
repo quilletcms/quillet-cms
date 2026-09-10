@@ -694,6 +694,8 @@ git commit -m "feat(dashboard): add typed api client, error normalisation and ms
 
 ## Task 3: The form contract — `Field`, `ApiForm`, `useApiForm`, states, and copy
 
+> **Superseded during execution (2026-09-10).** shadcn 4.21 ships no `form` primitive; its `field.tsx` (`Field`, `FieldLabel`, `FieldDescription`, `FieldError`, …) does **no** id/aria wiring. The shipped `Field` (commit `c96e831`) is built on those primitives plus react-hook-form's `Controller`, generates ids with `useId`, and sets `htmlFor`, description/error ids, `aria-describedby`, `aria-invalid` and `data-invalid` itself. Its signature is `Field<T extends FieldValues, TOut = T>({ control: Control<T, unknown, TOut>, name: Path<T>, label, help?, children })` — **`control={form.control}` is required** so `T` infers and `name` is type-checked. `ApiForm` wraps `FormProvider` directly. `useApiForm<TIn, TOut>` accepts transforming schemas (`z.ZodType<TOut, TIn>`, `useForm<TIn, unknown, TOut>`) and hands `mutate` the transformed values. The tests in this task are unchanged as the contract; the code blocks below are the original sketch and are kept for the record.
+
 This task exists before any screen, because the layout contract (§9.2) and the field-error contract (§9.3) are enforced by these components and by nothing else.
 
 **Files:**
@@ -702,7 +704,7 @@ This task exists before any screen, because the layout contract (§9.2) and the 
 
 **Interfaces:**
 - Produces:
-  - `<Field name="email" label="Email" help="You sign in with this.">{(field) => <Input {...field} />}</Field>` — renders label → help → control → error in that DOM order; wires `aria-describedby` to the help and, when present, the error; error has `role="alert"` (implicit `aria-live="assertive"`).
+  - `<Field control={form.control} name="email" label="Email" help="You sign in with this.">{(field) => <Input {...field} />}</Field>` — renders label → help → control → error in that DOM order; wires `aria-describedby` to the help and, when present, the error; error has `role="alert"` (implicit `aria-live="assertive"`).
   - `useApiForm<TSchema>({ schema, defaultValues, mutate, onSuccess })` → `{ form, submit, banner, pending }` — on `ApiError` with `fields`, calls `form.setError(path, { type: 'server', message })` for each and sets no banner; otherwise sets `banner = error.message`. Unknown field paths (not in the form) fall back to the banner.
   - `<ApiForm form={form} onSubmit={submit} banner={banner}>` — renders the banner (if any) **above** the fields with `role="alert"`, then children.
   - `<LoadingState label="Loading projects" />`, `<EmptyState title description action />`, `<ErrorState error onRetry />`, `<Banner tone="error|info|success">`.
@@ -1170,8 +1172,8 @@ function LoginPage() {
     <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-6 p-6">
       <h1 className="text-2xl font-semibold">{copy.signIn}</h1>
       <ApiForm form={form} onSubmit={submit} banner={banner}>
-        <Field name="email" label="Email">{(f) => <Input type="email" autoComplete="email" {...f} />}</Field>
-        <Field name="password" label="Password">
+        <Field control={form.control} name="email" label="Email">{(f) => <Input type="email" autoComplete="email" {...f} />}</Field>
+        <Field control={form.control} name="password" label="Password">
           {(f) => <Input type="password" autoComplete="current-password" {...f} />}
         </Field>
         <Button type="submit" disabled={pending} className="w-full">{copy.signIn}</Button>
