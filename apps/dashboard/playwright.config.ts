@@ -27,6 +27,12 @@ export default defineConfig({
   // None. A browser test that only passes on the second attempt is a flake
   // somebody has to see, and retries are how a suite stops showing them.
   retries: 0,
+  // Ten seconds rather than the default five. Every assertion here waits on a
+  // round trip to a real API over a dev server that may still be compiling the
+  // module it was asked for, with four other workers doing the same — and an
+  // assertion that times out under load is a failure about this machine rather
+  // than about the dashboard.
+  expect: { timeout: 10_000 },
   globalSetup: './e2e/global-setup.ts',
   reporter: [['list']],
   use: {
