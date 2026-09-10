@@ -10,7 +10,7 @@ function Harness({ error }: { error?: string }) {
   if (error) form.setError('email', { type: 'server', message: error })
   return (
     <FormProvider {...form}>
-      <Field name="email" label="Email" help="You sign in with this.">
+      <Field control={form.control} name="email" label="Email" help="You sign in with this.">
         {(field) => <Input {...field} />}
       </Field>
     </FormProvider>
@@ -22,8 +22,25 @@ function TextareaHarness({ error }: { error?: string }) {
   if (error) form.setError('bio', { type: 'server', message: error })
   return (
     <FormProvider {...form}>
-      <Field name="bio" label="Bio" help="Shown on your profile.">
+      <Field control={form.control} name="bio" label="Bio" help="Shown on your profile.">
         {(field) => <Textarea {...field} />}
+      </Field>
+    </FormProvider>
+  )
+}
+
+// react-hook-form will happily hold an error with no message — a `type`-only
+// `setError`, used to block submission without saying anything. `FieldError`
+// renders nothing for one, so describing the control with an id that was never
+// rendered, and marking it invalid with nothing to read, would be worse than
+// leaving it alone.
+function MessagelessHarness() {
+  const form = useForm({ defaultValues: { email: '' } })
+  form.setError('email', { type: 'server' })
+  return (
+    <FormProvider {...form}>
+      <Field control={form.control} name="email" label="Email" help="You sign in with this.">
+        {(field) => <Input {...field} />}
       </Field>
     </FormProvider>
   )
@@ -49,6 +66,14 @@ describe('Field', () => {
   it('keeps the help text as description when there is no error', () => {
     render(<Harness />)
     expect(screen.getByLabelText('Email')).toHaveAccessibleDescription('You sign in with this.')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('ignores an error that carries no message', () => {
+    render(<MessagelessHarness />)
+    const input = screen.getByLabelText('Email')
+    expect(input).toHaveAccessibleDescription('You sign in with this.')
+    expect(input).not.toHaveAttribute('aria-invalid')
     expect(screen.queryByRole('alert')).toBeNull()
   })
 

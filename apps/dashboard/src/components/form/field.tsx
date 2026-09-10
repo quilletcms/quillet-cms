@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from 'react'
 import {
   Controller,
-  useFormContext,
+  type Control,
   type ControllerRenderProps,
   type FieldValues,
   type Path,
@@ -23,7 +23,21 @@ export type FieldControlProps<T extends FieldValues> = ControllerRenderProps<T, 
   'data-invalid'?: 'true'
 }
 
-interface FieldProps<T extends FieldValues> {
+interface FieldProps<T extends FieldValues, TOut> {
+  /**
+   * `form.control`, and the reason this component is type-safe at all.
+   *
+   * `T` appears nowhere else that TypeScript can infer from — `name: Path<T>` is
+   * a string literal being checked against `T`, not a source of it, and the
+   * `children` callback is contravariant. Without this prop every `<Field>`
+   * resolves `T` to `FieldValues`, `Path<T>` widens to `string`, and a
+   * misspelled `name` compiles into a field that registers and never submits.
+   *
+   * `TOut` rides along only so a form whose schema transforms — where the
+   * parsed payload is a different shape from the fields — still fits. This
+   * component never touches it.
+   */
+  control: Control<T, unknown, TOut>
   name: Path<T>
   label: string
   help?: string
@@ -41,18 +55,26 @@ interface FieldProps<T extends FieldValues> {
  * that plumbing is the whole point of this component, and the reason no screen
  * is allowed to lay a field out itself.
  */
-export function Field<T extends FieldValues>({ name, label, help, children }: FieldProps<T>) {
-  const form = useFormContext<T>()
+export function Field<T extends FieldValues, TOut = T>({
+  control,
+  name,
+  label,
+  help,
+  children,
+}: FieldProps<T, TOut>) {
   const id = useId()
   const helpId = `${id}-help`
   const errorId = `${id}-error`
 
   return (
     <Controller
-      control={form.control}
+      control={control}
       name={name}
       render={({ field, fieldState }) => {
-        const invalid = Boolean(fieldState.error)
+        // On `message`, not on the error object: `FieldError` renders nothing
+        // for an error with no message, and pointing `aria-describedby` at an
+        // element that was never rendered is worse than saying nothing.
+        const invalid = Boolean(fieldState.error?.message)
         // Both ids when there is an error: the help still applies, and a screen
         // reader should read the constraint and the failure, not just one.
         const describedBy = [help ? helpId : null, invalid ? errorId : null]

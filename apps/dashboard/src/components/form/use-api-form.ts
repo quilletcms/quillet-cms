@@ -52,14 +52,19 @@ export function useApiForm<TIn extends FieldValues, TOut>({
     setPending(true)
     try {
       await mutate(values)
-      onSuccess?.()
     } catch (err) {
       setBanner(placeErrors<TIn>(err, form.setError, Object.keys(form.getValues())))
+      return
     } finally {
       // In `finally`, so a throw on the way out never leaves a submit button
       // disabled with no way back.
       setPending(false)
     }
+    // Outside the `catch`, because `onSuccess` navigates or invalidates a
+    // query — work that happens *because* the save succeeded. A failure in it
+    // is not a failed save, and putting it in the banner would tell the person
+    // their change was lost when the server already has it.
+    onSuccess?.()
   })
 
   return { form, submit, banner, pending }

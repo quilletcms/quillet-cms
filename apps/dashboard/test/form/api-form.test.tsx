@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { UseFormReturn } from 'react-hook-form'
 import { z } from 'zod'
@@ -13,15 +13,25 @@ import { copy } from '@/lib/copy'
 
 const schema = z.object({ email: z.string().min(1, 'Enter your email.') })
 
-function Harness({ mutate }: { mutate: (v: { email: string }) => Promise<unknown> }) {
+function Harness({
+  mutate,
+  onSuccess,
+  expose,
+}: {
+  mutate: (v: { email: string }) => Promise<unknown>
+  onSuccess?: () => void
+  expose?: (submit: () => Promise<void>) => void
+}) {
   const { form, submit, banner, pending } = useApiForm({
     schema,
     defaultValues: { email: 'igor@example.com' },
     mutate,
+    onSuccess,
   })
+  expose?.(submit)
   return (
     <ApiForm form={form} onSubmit={submit} banner={banner}>
-      <Field name="email" label="Email">
+      <Field control={form.control} name="email" label="Email">
         {(f) => <Input {...f} />}
       </Field>
       <Button type="submit" disabled={pending}>
@@ -80,6 +90,31 @@ describe('useApiForm', () => {
     expect(mutate).not.toHaveBeenCalled()
   })
 
+  // `onSuccess` navigates, or invalidates a query. If that work throws, the save
+  // still happened — telling the person it failed would be a lie about their data.
+  it('does not blame the save when onSuccess throws', async () => {
+    const mutate = vi.fn().mockResolvedValue(undefined)
+    const onSuccess = vi.fn(() => {
+      throw new Error('navigation exploded')
+    })
+    let submit!: () => Promise<void>
+    render(
+      <Harness
+        mutate={mutate}
+        onSuccess={onSuccess}
+        expose={(s) => {
+          submit = s
+        }}
+      />,
+    )
+    // react-hook-form re-throws whatever the submit callback threw, so the bug
+    // is not swallowed — it simply is not reported as the form's failure.
+    await expect(act(() => submit())).rejects.toThrow('navigation exploded')
+    expect(mutate).toHaveBeenCalledTimes(1)
+    expect(screen.queryByTestId('form-banner')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled()
+  })
+
   // A network blip is not an `ApiError`, so there is no message written for a
   // person to show — and the submit button has to come back either way.
   it('falls back to the generic copy for a non-API failure and clears pending', async () => {
@@ -114,7 +149,7 @@ function LocalesHarness({
   onRender(form)
   return (
     <ApiForm form={form} onSubmit={submit} banner={banner}>
-      <Field name="locales" label="Locales">
+      <Field control={form.control} name="locales" label="Locales">
         {(f) => <Input {...f} />}
       </Field>
       <Button type="submit">Save</Button>
@@ -132,7 +167,7 @@ function OrderHarness({ mutate }: { mutate: (v: { order: number }) => Promise<un
   })
   return (
     <ApiForm form={form} onSubmit={submit} banner={banner}>
-      <Field name="order" label="Order">
+      <Field control={form.control} name="order" label="Order">
         {(f) => <Input {...f} value={String(f.value ?? '')} />}
       </Field>
       <Button type="submit">Save</Button>
