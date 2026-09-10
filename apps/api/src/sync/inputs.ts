@@ -104,6 +104,15 @@ const BAD_BASE = 'Send the 64-character hash from the lock file.'
  * "only if the server still holds this", `null` is "only if it holds nothing",
  * and leaving it out is "whatever is there, overwrite it" — which is what
  * `push --force` sends.
+ *
+ * The same three states read one way on a write and another on a deletion,
+ * because the assertion is the same and what follows it is not. On a document,
+ * `null` means "there must be no live document here" and the write creates
+ * one. On a deletion it means "there must be nothing here to delete", which is
+ * an assertion satisfied only by the case where the deletion has nothing to do
+ * — so it is a no-op that answers `not-found` whenever it is honoured at all.
+ * A CLI has no reason to send it; it is accepted rather than special-cased so
+ * that one base-checking path serves both halves of a batch.
  */
 const baseHashSchema = z
   .string(BAD_BASE)
@@ -111,6 +120,7 @@ const baseHashSchema = z
   .nullable()
   .optional()
 
+/** One document to remove. See `baseHashSchema` for what a base means here. */
 const deletionSchema = z.object({
   key: z.string('Name the document to delete.'),
   locale: z.string().optional(),

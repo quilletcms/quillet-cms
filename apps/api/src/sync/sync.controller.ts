@@ -88,7 +88,10 @@ export class SyncController {
       'refuse any entry outside it, so a mis-configured checkout cannot push past ' +
       'its own config. Any entry may carry `baseHash` — the head the lock file ' +
       'recorded, or `null` for "must not exist yet"; one stale base refuses the ' +
-      'whole batch with 409 `base_mismatch`. Note the transport: the body ceiling ' +
+      'whole batch with 409 `base_mismatch`. On a deletion the same three states ' +
+      'read as: a hash deletes only that head, `null` asserts there is nothing to ' +
+      'delete and so is a no-op answering `not-found`, and leaving it out deletes ' +
+      'whatever is there. Note the transport: the body ceiling ' +
       'is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as ' +
       'a 413 rather than being truncated.',
     auth: [SESSION_AUTH, KEY_AUTH],
