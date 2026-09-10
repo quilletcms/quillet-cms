@@ -139,9 +139,18 @@ describe('the OpenAPI contract', () => {
     }
   })
 
-  it('matches the committed openapi.json, so codegen never silently drifts', () => {
-    const committed: unknown = JSON.parse(readFileSync(COMMITTED, 'utf8'))
-    expect(spec).toEqual(committed)
+  /**
+   * Byte for byte, which is what the README and `.prettierignore` both claim.
+   *
+   * The text, not the parsed object: two documents that differ only in key
+   * order are `toEqual` to each other and produce a diff in the committed
+   * file, so a structural comparison would let a regeneration land as an
+   * unexplained churn in somebody else's pull request. It also makes the
+   * reason `openapi.json` is excluded from prettier real — prettier would
+   * reformat the file, and nothing would notice.
+   */
+  it('matches the committed openapi.json byte for byte, so codegen never drifts', () => {
+    expect(`${JSON.stringify(spec, null, 2)}\n`).toBe(readFileSync(COMMITTED, 'utf8'))
   })
 
   /**
