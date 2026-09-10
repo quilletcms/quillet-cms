@@ -1,0 +1,155 @@
+import { useState } from 'react'
+import { errorMessage } from '@/api/errors'
+import { useKeys, useRevokeKey } from '@/api/hooks/keys'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { EmptyState } from '@/components/states/empty-state'
+import { ErrorState } from '@/components/states/error-state'
+import { LoadingState } from '@/components/states/loading-state'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { relativeTime } from '@/lib/relative-time'
+import { NewKeyDialog } from './new-key-dialog'
+import type { components } from '@/api/schema'
+
+type EnvironmentView = components['schemas']['EnvironmentView']
+type KeyView = components['schemas']['KeyView']
+
+interface KeysPanelProps {
+  slug: string
+  environments: EnvironmentView[]
+}
+
+/**
+ * The credentials that reach this project without a person behind them
+ * (spec §9.1).
+ *
+ * Revoked keys stay in the table with a badge rather than disappearing: "this
+ * key existed, and stopped working then" is the whole question somebody is
+ * asking when they come here after a leak.
+ */
+export function KeysPanel({ slug, environments }: KeysPanelProps) {
+  const keys = useKeys(slug)
+
+  if (keys.isPending) return <LoadingState label="Loading API keys" />
+  if (keys.isError) return <ErrorState error={keys.error} onRetry={() => void keys.refetch()} />
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex justify-end">
+        <NewKeyDialog slug={slug} environments={environments} />
+      </div>
+
+      {keys.data.length === 0 ? (
+        <EmptyState
+          title="No API keys yet"
+          description="A key is how the CLI pushes content and how a site reads it. Mint one when something other than a person needs to reach this project."
+        />
+      ) : (
+        <div className="overflow-x-auto rounded-xl border">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b text-xs text-muted-foreground">
+              <tr>
+                <th scope="col" className="px-4 py-2 font-medium">
+                  Name
+                </th>
+                <th scope="col" className="px-4 py-2 font-medium">
+                  Kind
+                </th>
+                <th scope="col" className="px-4 py-2 font-medium">
+                  Scopes
+                </th>
+                <th scope="col" className="px-4 py-2 font-medium">
+                  Environment
+                </th>
+                <th scope="col" className="px-4 py-2 font-medium">
+                  Last used
+                </th>
+                <th scope="col" className="px-4 py-2 font-medium">
+                  Created
+                </th>
+                <th scope="col" className="px-4 py-2">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {keys.data.map((key) => (
+                <KeyRow key={key.id} slug={slug} apiKey={key} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * One key.
+ *
+ * The revoke button carries the key's name in its accessible name — "Revoke CI"
+ * — because a column of identical "Revoke" buttons is a column nobody reading
+ * with a screen reader can tell apart, and this is the one irreversible action
+ * on the screen.
+ */
+function KeyRow({ slug, apiKey }: { slug: string; apiKey: KeyView }) {
+  const revoke = useRevokeKey(slug)
+  const [failure, setFailure] = useState<string | null>(null)
+  const revoked = apiKey.revokedAt !== null
+
+  return (
+    <tr className={revoked ? 'text-muted-foreground' : undefined}>
+      <td className="px-4 py-2">
+        <span className="font-medium">{apiKey.name}</span>
+        <span className="block font-mono text-xs text-muted-foreground">{apiKey.keyId}</span>
+      </td>
+      <td className="px-4 py-2">{apiKey.kind}</td>
+      <td className="px-4 py-2 font-mono text-xs">{apiKey.scopes.join(', ')}</td>
+      <td className="px-4 py-2">{apiKey.env ?? 'Every environment'}</td>
+      <td className="px-4 py-2">
+        {apiKey.lastUsedAt ? (
+          <time dateTime={apiKey.lastUsedAt} title={apiKey.lastUsedAt}>
+            {relativeTime(apiKey.lastUsedAt)}
+          </time>
+        ) : (
+          'Never'
+        )}
+      </td>
+      <td className="px-4 py-2">
+        <time dateTime={apiKey.createdAt} title={apiKey.createdAt}>
+          {relativeTime(apiKey.createdAt)}
+        </time>
+      </td>
+      <td className="px-4 py-2 text-right">
+        {revoked ? (
+          <Badge variant="destructive">Revoked</Badge>
+        ) : (
+          <ConfirmDialog
+            trigger={
+              <Button variant="ghost" size="sm" aria-label={`Revoke ${apiKey.name}`}>
+                Revoke
+              </Button>
+            }
+            title="Revoke this API key?"
+            target={`${apiKey.name} · ${apiKey.keyId}`}
+            description="Anything still authenticating with it starts getting 401s immediately. This cannot be undone — mint a new key instead."
+            confirmLabel="Revoke key"
+            error={failure}
+            onConfirm={async () => {
+              setFailure(null)
+              try {
+                await revoke.mutateAsync(apiKey.keyId)
+              } catch (err) {
+                // Rethrown so the dialog stays open: the message belongs where
+                // the button that failed is, not on a page hidden behind it.
+                setFailure(errorMessage(err))
+                throw err
+              }
+            }}
+            destructive
+          />
+        )}
+      </td>
+    </tr>
+  )
+}

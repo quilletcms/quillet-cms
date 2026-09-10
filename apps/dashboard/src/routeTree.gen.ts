@@ -17,8 +17,13 @@ import { Route as AppPProjectRouteImport } from './routes/_app/p.$project'
 import { Route as AppProjectsNewRouteImport } from './routes/_app/projects.new'
 import { Route as AppPProjectIndexRouteImport } from './routes/_app/p.$project/index'
 import { Route as AppPProjectDocsRouteImport } from './routes/_app/p.$project/docs'
+import { Route as AppPProjectSettingsRouteImport } from './routes/_app/p.$project/settings'
 import { Route as AppPProjectDocsIndexRouteImport } from './routes/_app/p.$project/docs/index'
 import { Route as AppPProjectDocsSplatRouteImport } from './routes/_app/p.$project/docs.$'
+import { Route as AppPProjectSettingsIndexRouteImport } from './routes/_app/p.$project/settings/index'
+import { Route as AppPProjectSettingsEnvironmentsRouteImport } from './routes/_app/p.$project/settings/environments'
+import { Route as AppPProjectSettingsKeysRouteImport } from './routes/_app/p.$project/settings/keys'
+import { Route as AppPProjectSettingsMembersRouteImport } from './routes/_app/p.$project/settings/members'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -59,6 +64,11 @@ const AppPProjectDocsRoute = AppPProjectDocsRouteImport.update({
   path: '/docs',
   getParentRoute: () => AppPProjectRoute,
 } as any)
+const AppPProjectSettingsRoute = AppPProjectSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => AppPProjectRoute,
+} as any)
 const AppPProjectDocsIndexRoute = AppPProjectDocsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -69,6 +79,29 @@ const AppPProjectDocsSplatRoute = AppPProjectDocsSplatRouteImport.update({
   path: '/$',
   getParentRoute: () => AppPProjectDocsRoute,
 } as any)
+const AppPProjectSettingsIndexRoute =
+  AppPProjectSettingsIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AppPProjectSettingsRoute,
+  } as any)
+const AppPProjectSettingsEnvironmentsRoute =
+  AppPProjectSettingsEnvironmentsRouteImport.update({
+    id: '/environments',
+    path: '/environments',
+    getParentRoute: () => AppPProjectSettingsRoute,
+  } as any)
+const AppPProjectSettingsKeysRoute = AppPProjectSettingsKeysRouteImport.update({
+  id: '/keys',
+  path: '/keys',
+  getParentRoute: () => AppPProjectSettingsRoute,
+} as any)
+const AppPProjectSettingsMembersRoute =
+  AppPProjectSettingsMembersRouteImport.update({
+    id: '/members',
+    path: '/members',
+    getParentRoute: () => AppPProjectSettingsRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -77,9 +110,14 @@ export interface FileRoutesByFullPath {
   '/p/$project': typeof AppPProjectRouteWithChildren
   '/projects/new': typeof AppProjectsNewRoute
   '/p/$project/docs': typeof AppPProjectDocsRouteWithChildren
+  '/p/$project/settings': typeof AppPProjectSettingsRouteWithChildren
   '/p/$project/': typeof AppPProjectIndexRoute
   '/p/$project/docs/$': typeof AppPProjectDocsSplatRoute
+  '/p/$project/settings/environments': typeof AppPProjectSettingsEnvironmentsRoute
+  '/p/$project/settings/keys': typeof AppPProjectSettingsKeysRoute
+  '/p/$project/settings/members': typeof AppPProjectSettingsMembersRoute
   '/p/$project/docs/': typeof AppPProjectDocsIndexRoute
+  '/p/$project/settings/': typeof AppPProjectSettingsIndexRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
@@ -88,7 +126,11 @@ export interface FileRoutesByTo {
   '/projects/new': typeof AppProjectsNewRoute
   '/p/$project': typeof AppPProjectIndexRoute
   '/p/$project/docs/$': typeof AppPProjectDocsSplatRoute
+  '/p/$project/settings/environments': typeof AppPProjectSettingsEnvironmentsRoute
+  '/p/$project/settings/keys': typeof AppPProjectSettingsKeysRoute
+  '/p/$project/settings/members': typeof AppPProjectSettingsMembersRoute
   '/p/$project/docs': typeof AppPProjectDocsIndexRoute
+  '/p/$project/settings': typeof AppPProjectSettingsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -99,9 +141,14 @@ export interface FileRoutesById {
   '/_app/p/$project': typeof AppPProjectRouteWithChildren
   '/_app/projects/new': typeof AppProjectsNewRoute
   '/_app/p/$project/docs': typeof AppPProjectDocsRouteWithChildren
+  '/_app/p/$project/settings': typeof AppPProjectSettingsRouteWithChildren
   '/_app/p/$project/': typeof AppPProjectIndexRoute
   '/_app/p/$project/docs/$': typeof AppPProjectDocsSplatRoute
+  '/_app/p/$project/settings/environments': typeof AppPProjectSettingsEnvironmentsRoute
+  '/_app/p/$project/settings/keys': typeof AppPProjectSettingsKeysRoute
+  '/_app/p/$project/settings/members': typeof AppPProjectSettingsMembersRoute
   '/_app/p/$project/docs/': typeof AppPProjectDocsIndexRoute
+  '/_app/p/$project/settings/': typeof AppPProjectSettingsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -112,9 +159,14 @@ export interface FileRouteTypes {
     | '/p/$project'
     | '/projects/new'
     | '/p/$project/docs'
+    | '/p/$project/settings'
     | '/p/$project/'
     | '/p/$project/docs/$'
+    | '/p/$project/settings/environments'
+    | '/p/$project/settings/keys'
+    | '/p/$project/settings/members'
     | '/p/$project/docs/'
+    | '/p/$project/settings/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login'
@@ -123,7 +175,11 @@ export interface FileRouteTypes {
     | '/projects/new'
     | '/p/$project'
     | '/p/$project/docs/$'
+    | '/p/$project/settings/environments'
+    | '/p/$project/settings/keys'
+    | '/p/$project/settings/members'
     | '/p/$project/docs'
+    | '/p/$project/settings'
   id:
     | '__root__'
     | '/_app'
@@ -133,9 +189,14 @@ export interface FileRouteTypes {
     | '/_app/p/$project'
     | '/_app/projects/new'
     | '/_app/p/$project/docs'
+    | '/_app/p/$project/settings'
     | '/_app/p/$project/'
     | '/_app/p/$project/docs/$'
+    | '/_app/p/$project/settings/environments'
+    | '/_app/p/$project/settings/keys'
+    | '/_app/p/$project/settings/members'
     | '/_app/p/$project/docs/'
+    | '/_app/p/$project/settings/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -202,6 +263,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPProjectDocsRouteImport
       parentRoute: typeof AppPProjectRoute
     }
+    '/_app/p/$project/settings': {
+      id: '/_app/p/$project/settings'
+      path: '/settings'
+      fullPath: '/p/$project/settings'
+      preLoaderRoute: typeof AppPProjectSettingsRouteImport
+      parentRoute: typeof AppPProjectRoute
+    }
     '/_app/p/$project/docs/': {
       id: '/_app/p/$project/docs/'
       path: '/'
@@ -215,6 +283,34 @@ declare module '@tanstack/react-router' {
       fullPath: '/p/$project/docs/$'
       preLoaderRoute: typeof AppPProjectDocsSplatRouteImport
       parentRoute: typeof AppPProjectDocsRoute
+    }
+    '/_app/p/$project/settings/': {
+      id: '/_app/p/$project/settings/'
+      path: '/'
+      fullPath: '/p/$project/settings/'
+      preLoaderRoute: typeof AppPProjectSettingsIndexRouteImport
+      parentRoute: typeof AppPProjectSettingsRoute
+    }
+    '/_app/p/$project/settings/environments': {
+      id: '/_app/p/$project/settings/environments'
+      path: '/environments'
+      fullPath: '/p/$project/settings/environments'
+      preLoaderRoute: typeof AppPProjectSettingsEnvironmentsRouteImport
+      parentRoute: typeof AppPProjectSettingsRoute
+    }
+    '/_app/p/$project/settings/keys': {
+      id: '/_app/p/$project/settings/keys'
+      path: '/keys'
+      fullPath: '/p/$project/settings/keys'
+      preLoaderRoute: typeof AppPProjectSettingsKeysRouteImport
+      parentRoute: typeof AppPProjectSettingsRoute
+    }
+    '/_app/p/$project/settings/members': {
+      id: '/_app/p/$project/settings/members'
+      path: '/members'
+      fullPath: '/p/$project/settings/members'
+      preLoaderRoute: typeof AppPProjectSettingsMembersRouteImport
+      parentRoute: typeof AppPProjectSettingsRoute
     }
   }
 }
@@ -233,13 +329,32 @@ const AppPProjectDocsRouteWithChildren = AppPProjectDocsRoute._addFileChildren(
   AppPProjectDocsRouteChildren,
 )
 
+interface AppPProjectSettingsRouteChildren {
+  AppPProjectSettingsEnvironmentsRoute: typeof AppPProjectSettingsEnvironmentsRoute
+  AppPProjectSettingsKeysRoute: typeof AppPProjectSettingsKeysRoute
+  AppPProjectSettingsMembersRoute: typeof AppPProjectSettingsMembersRoute
+  AppPProjectSettingsIndexRoute: typeof AppPProjectSettingsIndexRoute
+}
+
+const AppPProjectSettingsRouteChildren: AppPProjectSettingsRouteChildren = {
+  AppPProjectSettingsEnvironmentsRoute: AppPProjectSettingsEnvironmentsRoute,
+  AppPProjectSettingsKeysRoute: AppPProjectSettingsKeysRoute,
+  AppPProjectSettingsMembersRoute: AppPProjectSettingsMembersRoute,
+  AppPProjectSettingsIndexRoute: AppPProjectSettingsIndexRoute,
+}
+
+const AppPProjectSettingsRouteWithChildren =
+  AppPProjectSettingsRoute._addFileChildren(AppPProjectSettingsRouteChildren)
+
 interface AppPProjectRouteChildren {
   AppPProjectDocsRoute: typeof AppPProjectDocsRouteWithChildren
+  AppPProjectSettingsRoute: typeof AppPProjectSettingsRouteWithChildren
   AppPProjectIndexRoute: typeof AppPProjectIndexRoute
 }
 
 const AppPProjectRouteChildren: AppPProjectRouteChildren = {
   AppPProjectDocsRoute: AppPProjectDocsRouteWithChildren,
+  AppPProjectSettingsRoute: AppPProjectSettingsRouteWithChildren,
   AppPProjectIndexRoute: AppPProjectIndexRoute,
 }
 

@@ -1,0 +1,135 @@
+import { useMemo, useState } from 'react'
+import { useRouter } from '@tanstack/react-router'
+import { z } from 'zod'
+import { useUpdateProject } from '@/api/hooks/projects'
+import { ApiForm } from '@/components/form/api-form'
+import { Field } from '@/components/form/field'
+import { useApiForm } from '@/components/form/use-api-form'
+import { Banner } from '@/components/states/banner'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import type { components } from '@/api/schema'
+
+type ProjectView = components['schemas']['ProjectView']
+
+/** The API's own sentence for a default that is not one of the locales. */
+const DEFAULT_NOT_LISTED = 'Choose one of the project locales as the default.'
+
+/**
+ * And its sentence for the other way round — the same rule broken from the
+ * other side, which is why the message is different: dropping `en` from the
+ * list is a mistake about the list, not about the default.
+ */
+const keepDefault = (locale: string) =>
+  `Keep ${locale}: it is the project's default locale. Change the default locale first.`
+
+/**
+ * The rule the API enforces, checked here first — and split the way the API
+ * splits it, so being told twice is not being told two different things.
+ *
+ * Which field the message lands on depends on which one the person moved. The
+ * API decides it from whether `defaultLocale` was in the body at all; the form
+ * can do better, because it knows what the project's default was when the page
+ * loaded and can compare.
+ */
+function projectSchema(currentDefault: string) {
+  return z
+    .object({
+      name: z.string().trim().min(1, 'Enter a name for the project.'),
+      defaultLocale: z.string().trim().min(1, 'Enter the locale documents are written in first.'),
+      locales: z.string().transform((value) =>
+        value
+          .split(',')
+          .map((locale) => locale.trim())
+          .filter(Boolean),
+      ),
+    })
+    .superRefine((values, ctx) => {
+      if (values.locales.length === 0) {
+        ctx.addIssue({ code: 'custom', path: ['locales'], message: 'List at least one locale.' })
+        return
+      }
+      if (values.locales.includes(values.defaultLocale)) return
+      if (values.defaultLocale === currentDefault) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['locales'],
+          message: keepDefault(values.defaultLocale),
+        })
+      } else {
+        ctx.addIssue({ code: 'custom', path: ['defaultLocale'], message: DEFAULT_NOT_LISTED })
+      }
+    })
+}
+
+/**
+ * A project's name and its locales. Never its slug: the API refuses to change
+ * one, because it is the project's URL and every key, cached response and
+ * checked-out working copy points at it.
+ *
+ * The router is invalidated on the way out rather than only the query cache:
+ * the shell reads the project from its loader, so without it the sidebar and
+ * the breadcrumb would go on showing the old name until the next navigation —
+ * the one place a rename is most obviously wrong.
+ */
+export function ProjectForm({ project }: { project: ProjectView }) {
+  const router = useRouter()
+  const update = useUpdateProject(project.slug)
+  const [saved, setSaved] = useState(false)
+  const schema = useMemo(() => projectSchema(project.defaultLocale), [project.defaultLocale])
+
+  const { form, submit, banner, pending } = useApiForm({
+    schema,
+    defaultValues: {
+      name: project.name,
+      defaultLocale: project.defaultLocale,
+      locales: project.locales.join(', '),
+    },
+    mutate: (values) => {
+      // The confirmation is about the save that just happened, so it goes as
+      // soon as another one is under way.
+      setSaved(false)
+      return update.mutateAsync(values)
+    },
+    onSuccess: (updated) => {
+      setSaved(true)
+      form.reset({
+        name: updated.name,
+        defaultLocale: updated.defaultLocale,
+        locales: updated.locales.join(', '),
+      })
+      void router.invalidate()
+    },
+  })
+
+  return (
+    <div className="flex flex-col gap-4">
+      {saved ? <Banner tone="success">Saved.</Banner> : null}
+
+      <ApiForm form={form} onSubmit={submit} banner={banner}>
+        <Field control={form.control} name="name" label="Name">
+          {(field) => <Input autoComplete="off" {...field} />}
+        </Field>
+        <Field
+          control={form.control}
+          name="defaultLocale"
+          label="Default locale"
+          help="The locale every other one falls back to, for example en."
+        >
+          {(field) => <Input autoComplete="off" spellCheck={false} {...field} />}
+        </Field>
+        <Field
+          control={form.control}
+          name="locales"
+          label="Locales"
+          help="Every locale this project has, separated by commas — en, de."
+        >
+          {(field) => <Input autoComplete="off" spellCheck={false} {...field} />}
+        </Field>
+        <Button type="submit" disabled={pending}>
+          Save changes
+        </Button>
+      </ApiForm>
+    </div>
+  )
+}

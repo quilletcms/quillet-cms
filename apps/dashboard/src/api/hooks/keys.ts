@@ -1,0 +1,68 @@
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api } from '../client'
+import { qk } from '../keys'
+import type { components, operations } from '../schema'
+
+type KeyView = components['schemas']['KeyView']
+type MintedKeyView = components['schemas']['MintedKeyView']
+type CreateBody = operations['keys.create']['requestBody']['content']['application/json']
+
+/** The three things a key may be allowed to do, in the order they escalate. */
+export const SCOPES = ['content:read', 'content:write', 'content:publish'] as const
+
+export type Scope = KeyView['scopes'][number]
+
+const KEYS = '/api/v1/projects/{project}/keys'
+const KEY = '/api/v1/projects/{project}/keys/{keyId}'
+
+/**
+ * A project's API keys, without their secrets — the API has none to give.
+ *
+ * Owner-only, so a query that fails with a 403 is an answer rather than a bug:
+ * the tab is not offered to anybody else, and somebody who typed the address
+ * gets the API's own sentence about it.
+ */
+export const keysQuery = (slug: string) =>
+  queryOptions({
+    queryKey: qk.keys(slug),
+    queryFn: async (): Promise<KeyView[]> =>
+      (await api.GET(KEYS, { params: { path: { project: slug } } })).data!,
+  })
+
+export const useKeys = (slug: string) => useQuery(keysQuery(slug))
+
+/**
+ * Mints a key and answers with it, secret and all.
+ *
+ * The response is returned rather than written into the cache: the listing
+ * holds `KeyView`s, which have no `secret`, and putting a `MintedKeyView` there
+ * would leave the one string the API promises to show once sitting in memory
+ * for as long as the tab is open. The caller shows it, and the listing is
+ * refetched without it.
+ */
+export function useCreateKey(slug: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: CreateBody): Promise<MintedKeyView> =>
+      (await api.POST(KEYS, { params: { path: { project: slug } }, body })).data!,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.keys(slug) }),
+  })
+}
+
+/**
+ * Revokes a key by its public `keyId` — never the database `id`, which is what
+ * the API's own path takes and what the confirmation names.
+ *
+ * Nothing is removed from the cache by hand: a revoked key stays in the listing
+ * with a `revokedAt`, because "this key existed and no longer works" is what
+ * somebody auditing a leak needs to see.
+ */
+export function useRevokeKey(slug: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (keyId: string) => {
+      await api.DELETE(KEY, { params: { path: { project: slug, keyId } } })
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.keys(slug) }),
+  })
+}

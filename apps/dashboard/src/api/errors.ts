@@ -1,3 +1,5 @@
+import { copy } from '@/lib/copy'
+
 /**
  * Every failure the API reports, as one exception.
  *
@@ -71,4 +73,18 @@ export async function toApiError(res: Response): Promise<ApiError> {
   const message =
     typeof envelope.message === 'string' ? envelope.message : `The server answered ${res.status}.`
   return new ApiError(res.status, code, message, readFields(envelope.fields))
+}
+
+/**
+ * What to tell somebody about a failure that has no form to land in.
+ *
+ * A confirmation dialog has no inputs, so a 422's field messages have nowhere
+ * to go — and they are the sentence that matters: removing the last owner is
+ * refused with `fields.userId`, while the envelope's own `message` is the
+ * generic "Could not change the project members." Same rule as `useApiForm`'s
+ * orphans, for the callers that are not forms.
+ */
+export function errorMessage(err: unknown): string {
+  if (!isApiError(err)) return copy.somethingWentWrong
+  return err.hasFieldErrors ? Object.values(err.fields).join(' ') : err.message
 }

@@ -1,0 +1,114 @@
+import { describe, expect, it, vi } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { renderRoute } from '../render'
+import { fx } from '../msw/fixtures'
+import { state } from '../msw/state'
+
+/**
+ * jsdom has no clipboard at all — `navigator.clipboard` is simply absent — so
+ * the Copy button would throw rather than copy. This stands in for the browser
+ * API, and is also how the test sees what was put on the clipboard.
+ */
+function stubClipboard() {
+  const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  return writeText
+}
+
+describe('/settings/keys', () => {
+  it('mints a delivery key and shows the secret once with the warning', async () => {
+    await renderRoute('/p/acme/settings/keys')
+    await userEvent.click(await screen.findByRole('button', { name: 'New key' }))
+    await userEvent.type(screen.getByLabelText('Name'), 'Website')
+    await userEvent.click(screen.getByRole('radio', { name: 'Delivery' }))
+    // Scoped to the dialog: the sidebar's environment switcher answers to the
+    // same label, and the one being chosen here is the key's, not the page's.
+    const dialog = screen.getByRole('dialog')
+    await userEvent.selectOptions(within(dialog).getByLabelText('Environment'), 'main')
+    expect(screen.getByRole('checkbox', { name: 'content:read' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'content:read' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
+    expect(await screen.findByDisplayValue('qs_once')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(/shown once/)
+    expect(screen.getByRole('button', { name: 'I have copied the secret' })).toBeInTheDocument()
+  })
+
+  it('revokes a key after confirming its name', async () => {
+    await renderRoute('/p/acme/settings/keys')
+    await userEvent.click(await screen.findByRole('button', { name: /Revoke CI/ }))
+    expect(screen.getByRole('dialog')).toHaveTextContent('CI')
+    expect(screen.getByRole('dialog')).toHaveTextContent(fx.keyView.keyId)
+    await userEvent.click(screen.getByRole('button', { name: 'Revoke key' }))
+    await waitFor(() => expect(screen.getByText('Revoked')).toBeInTheDocument())
+  })
+
+  it('mints a cli key with the scopes that were ticked, and no environment', async () => {
+    await renderRoute('/p/acme/settings/keys')
+    await userEvent.click(await screen.findByRole('button', { name: 'New key' }))
+    await userEvent.type(screen.getByLabelText('Name'), 'Deploy')
+    // A new key starts able to read and nothing else; writing is opted into.
+    expect(screen.getByRole('checkbox', { name: 'content:read' })).toBeChecked()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'content:write' }))
+    // A CLI key works across every environment, so there is nothing to choose.
+    expect(within(screen.getByRole('dialog')).queryByLabelText('Environment')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
+
+    await screen.findByDisplayValue('qs_once')
+    const minted = state.keys.at(-1)
+    expect(minted).toMatchObject({
+      name: 'Deploy',
+      kind: 'cli',
+      scopes: ['content:read', 'content:write'],
+      env: null,
+    })
+  })
+
+  it('will not let the secret go until it has been acknowledged', async () => {
+    await renderRoute('/p/acme/settings/keys')
+    await userEvent.click(await screen.findByRole('button', { name: 'New key' }))
+    await userEvent.type(screen.getByLabelText('Name'), 'Website')
+    await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
+    await screen.findByDisplayValue('qs_once')
+
+    // No X, and Escape is ignored: the secret exists nowhere else, and a stray
+    // keystroke must not be the reason somebody loses it.
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).queryByRole('button', { name: 'Close' })).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.getByDisplayValue('qs_once')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'I have copied the secret' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    // And it is gone for good: opening the dialog again starts from an empty
+    // form, not from the secret it showed last time.
+    await userEvent.click(screen.getByRole('button', { name: 'New key' }))
+    expect(await screen.findByLabelText('Name')).toHaveValue('')
+    expect(screen.queryByDisplayValue('qs_once')).toBeNull()
+  })
+
+  it('copies the secret and says that it did', async () => {
+    const writeText = stubClipboard()
+    await renderRoute('/p/acme/settings/keys')
+    await userEvent.click(await screen.findByRole('button', { name: 'New key' }))
+    await userEvent.type(screen.getByLabelText('Name'), 'Website')
+    await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
+    await screen.findByDisplayValue('qs_once')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    expect(writeText).toHaveBeenCalledWith('qs_once')
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
+  })
+})
+
+describe('the keys tab and who may see it', () => {
+  it('is not offered to somebody who is not an owner', async () => {
+    // Signed in as the member the fixtures give the editor role, so what the
+    // members list says about the caller and what the handlers enforce agree.
+    state.me = { id: fx.editor.userId, email: fx.editor.email, name: fx.editor.name }
+    state.role = 'editor'
+    await renderRoute('/p/acme/settings/members')
+    await screen.findByRole('tab', { name: 'Members' })
+    expect(screen.queryByRole('tab', { name: 'Keys' })).toBeNull()
+  })
+})
