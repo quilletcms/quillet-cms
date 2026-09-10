@@ -57,8 +57,10 @@ export default defineConfig({
       url: 'http://localhost:3000/readyz',
       // A dev server somebody already has open is the one they are watching the
       // logs of. Reused rather than fought with — see the README's warning
-      // about which environment that server was started with.
-      reuseExistingServer: true,
+      // about which environment that server was started with. Not on CI, where
+      // a listening port is a leaked process from an earlier job and reusing it
+      // would run the suite against a server nobody configured.
+      reuseExistingServer: !process.env.CI,
       // Nest compiles the whole API before it listens.
       timeout: 120_000,
     },
@@ -69,7 +71,7 @@ export default defineConfig({
       // screenshot, and audited by axe as though we had written them.
       env: { VITE_DEVTOOLS: 'off' },
       url: 'http://localhost:5173',
-      reuseExistingServer: true,
+      reuseExistingServer: !process.env.CI,
       timeout: 120_000,
     },
   ],

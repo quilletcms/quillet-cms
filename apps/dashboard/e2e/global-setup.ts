@@ -27,6 +27,28 @@ export function readApiEnv(): Record<string, string> {
   return env
 }
 
+/** The only database this suite is allowed to drop. */
+const E2E_DATABASE = 'quillet-e2e'
+
+/**
+ * The database a connection string names, or `''` when it names none.
+ *
+ * Read from the URI rather than from a live connection: the check below has to
+ * be able to refuse a URI without ever opening it.
+ */
+function databaseOf(uri: string): string {
+  try {
+    return decodeURIComponent(new URL(uri).pathname.replace(/^\//, ''))
+  } catch {
+    return ''
+  }
+}
+
+/** The same URI with any password blanked, so a thrown message is safe to paste. */
+function redacted(uri: string): string {
+  return uri.replace(/(\/\/[^/@]*:)[^@]*@/, '$1***@')
+}
+
 /**
  * Empties the e2e database before the first test runs.
  *
@@ -42,10 +64,23 @@ export default async function dropTheDatabase(): Promise<void> {
   const uri = readApiEnv().MONGO_URI
   if (!uri) throw new Error(`No MONGO_URI in ${API_ENV}`)
 
+  // The one line between a mistyped `api.env` and somebody's real data. The
+  // URI is read from a file a developer edits, `dropDatabase()` is unrecoverable
+  // and a URI with no database at all would drop the driver's default — so the
+  // name is checked here, before anything connects.
+  const database = databaseOf(uri)
+  if (!database.includes(E2E_DATABASE)) {
+    throw new Error(
+      `Refusing to drop \`${database || '(none)'}\`: MONGO_URI in ${API_ENV} is ` +
+        `${redacted(uri)}, and the e2e suite only drops a database named for ` +
+        `\`${E2E_DATABASE}\`.`,
+    )
+  }
+
   const client = new MongoClient(uri)
   try {
     await client.connect()
-    // The database named in the URI — `quillet-e2e` — and never a default.
+    // The database named in the URI, checked above to be the e2e one.
     await client.db().dropDatabase()
   } finally {
     await client.close()
