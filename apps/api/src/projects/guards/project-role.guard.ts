@@ -35,8 +35,7 @@ export const NO_SUCH_PROJECT = 'No such project.'
  * it is confined to the delivery API, where the only thing it can do is read
  * published content from the one environment it names.
  */
-export const DELIVERY_KEY_ON_MANAGEMENT_API =
-  'A delivery key can only be used on the delivery API.'
+export const DELIVERY_KEY_ON_MANAGEMENT_API = 'A delivery key can only be used on the delivery API.'
 
 /**
  * Ownership is a thing a *person* holds. Renaming a project, changing who may

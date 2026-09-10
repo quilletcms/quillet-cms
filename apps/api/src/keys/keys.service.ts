@@ -135,9 +135,7 @@ export class KeysService {
    * somebody last clicked the button.
    */
   async revoke(projectId: string, keyId: string): Promise<boolean> {
-    const key = await this.keys
-      .findOne({ projectId: new Types.ObjectId(projectId), keyId })
-      .exec()
+    const key = await this.keys.findOne({ projectId: new Types.ObjectId(projectId), keyId }).exec()
     if (!key) return false
     if (!key.revokedAt) {
       await this.keys

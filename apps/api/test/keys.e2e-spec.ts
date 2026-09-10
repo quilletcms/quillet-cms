@@ -125,10 +125,7 @@ describe('api keys', () => {
   })
 
   it('stops accepting a revoked key immediately', async () => {
-    await http()
-      .delete(`/api/v1/projects/quillet/keys/${keyId}`)
-      .set('Cookie', cookie)
-      .expect(204)
+    await http().delete(`/api/v1/projects/quillet/keys/${keyId}`).set('Cookie', cookie).expect(204)
     await http()
       .get('/api/v1/projects/quillet/environments')
       .set('Authorization', basicAuth(keyId, secret))
@@ -271,7 +268,10 @@ describe('api key authorisation', () => {
       expect(environment.body.message).toMatch(/owner/i)
 
       // Including the key routes themselves: a key cannot mint or list keys.
-      await http().get('/api/v1/projects/quillet/keys').set('Authorization', asKey(write)).expect(403)
+      await http()
+        .get('/api/v1/projects/quillet/keys')
+        .set('Authorization', asKey(write))
+        .expect(403)
       await http()
         .post('/api/v1/projects/quillet/keys')
         .set('Authorization', asKey(write))
@@ -396,7 +396,10 @@ describe('api key authorisation', () => {
 
   describe('lastUsedAt', () => {
     const lastUsedAtOf = async (keyId: string) => {
-      const list = await http().get('/api/v1/projects/quillet/keys').set('Cookie', cookie).expect(200)
+      const list = await http()
+        .get('/api/v1/projects/quillet/keys')
+        .set('Cookie', cookie)
+        .expect(200)
       return (list.body as { keyId: string; lastUsedAt: string | null }[]).find(
         (key) => key.keyId === keyId,
       )?.lastUsedAt
@@ -499,7 +502,10 @@ describe('api key authorisation', () => {
         )?.revokedAt,
       ).toEqual(revokedAt)
 
-      await http().delete('/api/v1/projects/quillet/keys/qk_nothing').set('Cookie', cookie).expect(404)
+      await http()
+        .delete('/api/v1/projects/quillet/keys/qk_nothing')
+        .set('Cookie', cookie)
+        .expect(404)
       // A key of another project is not this project's to revoke.
       await http()
         .delete(`/api/v1/projects/quillet/keys/${elsewhere.keyId}`)
@@ -517,11 +523,7 @@ describe('api key authorisation', () => {
         [{ name: 'K', kind: 'wat', scopes: ['content:read'] }, 'kind', /cli/],
         [{ name: 'K', kind: 'cli', scopes: [] }, 'scopes', /at least one/i],
         [{ name: 'K', kind: 'cli', scopes: ['content:everything'] }, 'scopes.0', /content:read/],
-        [
-          { name: 'K', kind: 'cli', scopes: ['content:read', 'content:read'] },
-          'scopes',
-          /once/i,
-        ],
+        [{ name: 'K', kind: 'cli', scopes: ['content:read', 'content:read'] }, 'scopes', /once/i],
         [{ name: 'K', kind: 'cli', scopes: ['content:read'], env: 'main' }, 'env', /environment/i],
         [
           { name: 'K', kind: 'delivery', env: 'no-such-env', scopes: ['content:read'] },
