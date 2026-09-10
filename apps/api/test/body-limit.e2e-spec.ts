@@ -50,9 +50,9 @@ describe('a body the default limit accommodates', () => {
 
     const res = await sync(app, authorization, slug, 'main').bulk(body).expect(200)
     expect(res.body.results).toHaveLength(200)
-    // Two hundred documents in one transaction against an in-memory replica
-    // set is comfortably past jest's five-second default.
-  }, 120_000)
+    // Two hundred documents in one transaction is the slowest test in the repo;
+    // it gets headroom of its own rather than raising the ceiling for everyone.
+  }, 60_000)
 })
 
 describe('a body over the configured limit', () => {
