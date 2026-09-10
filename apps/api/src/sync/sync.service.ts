@@ -2,6 +2,7 @@ import { HttpException, HttpStatus, Injectable } from '@nestjs/common'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection } from '@nestjs/mongoose'
 import type { ClientSession, Connection } from 'mongoose'
+import { BaseMismatchException, type BaseConflict } from '../common/errors/base-mismatch'
 import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
 import { WriteConflictException } from '../common/errors/write-conflict'
 import type { ContentContext } from '../documents/context'
@@ -70,8 +71,17 @@ export type BulkResult = {
   version: number | null
 }
 
-/** One deletion, with its key parsed and its locale settled. */
-type PreparedDeletion = { parsed: ParsedKey; locale: string }
+/**
+ * The head an entry claims it is changing, as `assertBases` reads it: a hash to
+ * match, `null` for "nothing must be here", `undefined` for "do not check".
+ */
+type Base = string | null | undefined
+
+/** One write of a push: a prepared write, plus the base its entry named. */
+type BatchWrite = PreparedWrite & { base: Base }
+
+/** One deletion, with its key parsed, its locale settled and its base named. */
+type PreparedDeletion = { parsed: ParsedKey; locale: string; base: Base }
 
 /** The folder settings of a whole batch, read once before it is applied. */
 type FolderSettingsByKey = Map<string, EffectiveFolderSettings>
@@ -260,7 +270,7 @@ export class SyncService {
    */
   private async applyBatch(
     ctx: ContentContext,
-    writes: PreparedWrite[],
+    writes: BatchWrite[],
     deletions: PreparedDeletion[],
     settings: FolderSettingsByKey,
   ): Promise<BulkResult[]> {
@@ -272,6 +282,7 @@ export class SyncService {
         // again on a transient error — a write conflict inside a transaction is
         // one — and a second run must not report the first one's results twice.
         results = []
+        await this.assertBases(session, ctx, writes, deletions)
         for (const [index, write] of writes.entries()) {
           results.push(await this.applyWrite(session, ctx, write, settings, index))
         }
@@ -283,6 +294,45 @@ export class SyncService {
       await session.endSession()
     }
     return results
+  }
+
+  /**
+   * Every entry that named a base, checked against the head it will be applied
+   * to — inside the transaction, so the check and the write see one snapshot.
+   *
+   * One mismatch refuses the whole batch: a push is one change to the working
+   * copy, and half of it landing is the state the lock file can least describe.
+   * Every entry is checked before any of them is refused, so a checkout that
+   * has fallen behind on six files learns about six in one pull.
+   */
+  private async assertBases(
+    session: ClientSession,
+    ctx: ContentContext,
+    writes: BatchWrite[],
+    deletions: PreparedDeletion[],
+  ): Promise<void> {
+    const conflicts: BaseConflict[] = []
+    const entries = [
+      ...writes.map((write) => ({ key: write.parsed.key, locale: write.locale, base: write.base })),
+      ...deletions.map((del) => ({ key: del.parsed.key, locale: del.locale, base: del.base })),
+    ]
+    for (const entry of entries) {
+      // No base is a push that made no claim about the server — `--force`, or a
+      // client with no lock file — and there is nothing to be stale about.
+      if (entry.base === undefined) continue
+      const head = await this.documents.headOf(session, ctx, entry.key, entry.locale)
+      const matches = entry.base === null ? head === null : head?.hash === entry.base
+      if (matches) continue
+      conflicts.push({
+        key: entry.key,
+        locale: entry.locale,
+        remoteVersion: head?.version ?? null,
+        remoteHash: head?.hash ?? null,
+      })
+    }
+    // Not a lost race, so the retry loop rethrows it untouched and
+    // `withTransaction` aborts: nothing the batch had written survives.
+    if (conflicts.length > 0) throw new BaseMismatchException(conflicts)
   }
 
   /** One document of a push, with the entry it came from named in any 422. */
@@ -352,9 +402,9 @@ export class SyncService {
     ctx: ContentContext,
     input: BulkInput,
     scope: SyncScope[] | null,
-  ): { writes: PreparedWrite[]; deletions: PreparedDeletion[] } {
+  ): { writes: BatchWrite[]; deletions: PreparedDeletion[] } {
     const fields: FieldErrors = {}
-    const writes: PreparedWrite[] = []
+    const writes: BatchWrite[] = []
     const deletions: PreparedDeletion[] = []
 
     input.documents.forEach((document, index) => {
@@ -362,13 +412,14 @@ export class SyncService {
       const prepared = collectFields(fields, at, () => prepareWrite(ctx, document))
       if (!prepared) return
       if (this.outsideScope(fields, at, scope, prepared)) return
-      writes.push(prepared)
+      writes.push({ ...prepared, base: document.baseHash })
     })
     input.deletions.forEach((deletion, index) => {
       const at = `deletions.${index}`
       const prepared = collectFields(fields, at, () => ({
         parsed: parseRequestKey(deletion.key),
         locale: resolveLocale(ctx.project, deletion.locale),
+        base: deletion.baseHash,
       }))
       if (!prepared) return
       if (this.outsideScope(fields, at, scope, prepared)) return

@@ -86,16 +86,20 @@ export class SyncController {
       'Up to 500 documents and deletions together, in one transaction. A push ' +
       'produces drafts and never publishes. An optional `scope` makes the server ' +
       'refuse any entry outside it, so a mis-configured checkout cannot push past ' +
-      'its own config. Note the transport: the body ceiling is `JSON_BODY_LIMIT` ' +
-      '— 10MB by default — and a batch over it comes back as a 413 rather than ' +
-      'being truncated.',
+      'its own config. Any entry may carry `baseHash` — the head the lock file ' +
+      'recorded, or `null` for "must not exist yet"; one stale base refuses the ' +
+      'whole batch with 409 `base_mismatch`. Note the transport: the body ceiling ' +
+      'is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as ' +
+      'a 413 rather than being truncated.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     body: bulkSchema,
     status: 200,
     response: view('BulkResponse'),
     responseDescription: 'One entry per document and per deletion asked for.',
-    errors: ['forbiddenBatch', 'notFound', 'conflict', 'payloadTooLarge', 'validation'],
+    // `baseMismatch` rather than `conflict`: one key per status, and this
+    // route's 409 is either envelope — the key documents both.
+    errors: ['forbiddenBatch', 'notFound', 'baseMismatch', 'payloadTooLarge', 'validation'],
   })
   async bulk(@Req() req: Request, @Body() body: unknown): Promise<BulkResponse> {
     const input = parse(bulkSchema, body, COULD_NOT_PUSH)

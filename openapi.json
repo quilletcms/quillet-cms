@@ -1595,7 +1595,7 @@
     },
     "/api/v1/projects/{project}/envs/{env}/sync/bulk": {
       "post": {
-        "description": "Up to 500 documents and deletions together, in one transaction. A push produces drafts and never publishes. An optional `scope` makes the server refuse any entry outside it, so a mis-configured checkout cannot push past its own config. Note the transport: the body ceiling is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as a 413 rather than being truncated.",
+        "description": "Up to 500 documents and deletions together, in one transaction. A push produces drafts and never publishes. An optional `scope` makes the server refuse any entry outside it, so a mis-configured checkout cannot push past its own config. Any entry may carry `baseHash` — the head the lock file recorded, or `null` for \"must not exist yet\"; one stale base refuses the whole batch with 409 `base_mismatch`. Note the transport: the body ceiling is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as a 413 rather than being truncated.",
         "operationId": "sync.bulk",
         "parameters": [
           {
@@ -1699,6 +1699,11 @@
                         },
                         "locale": {
                           "type": "string"
+                        },
+                        "baseHash": {
+                          "nullable": true,
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
                         }
                       },
                       "required": [
@@ -1720,6 +1725,11 @@
                         },
                         "locale": {
                           "type": "string"
+                        },
+                        "baseHash": {
+                          "nullable": true,
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
                         }
                       },
                       "required": [
@@ -1781,11 +1791,18 @@
             }
           },
           "409": {
-            "description": "Another writer changed the same document first. Read again and retry.",
+            "description": "Either a lost race (`conflict` — retry as you are) or a stale base (`base_mismatch` — pull first); the body says which.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Conflict"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Conflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BaseMismatch"
+                    }
+                  ]
                 }
               }
             }
@@ -3418,6 +3435,56 @@
         ],
         "additionalProperties": false,
         "description": "The envelope used where the answer is about the request as a whole rather than about a field: 401, plain 403, and 404. `error` is a machine code in every envelope this API serves — `unauthorized`, `forbidden`, `not_found`, or `http_<status>` for a status none of them names — and never a human reason phrase. `message` is the sentence to show somebody."
+      },
+      "BaseMismatch": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "base_mismatch"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "locale": {
+                  "type": "string"
+                },
+                "remoteVersion": {
+                  "nullable": true,
+                  "type": "number"
+                },
+                "remoteHash": {
+                  "nullable": true,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "locale",
+                "remoteVersion",
+                "remoteHash"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "conflicts"
+        ],
+        "additionalProperties": false,
+        "description": "A push named a base for some documents and the server has moved past it. Nothing was applied. `conflicts` lists each one with the head it has now; pull, resolve, and push again."
       },
       "BulkResponse": {
         "type": "object",

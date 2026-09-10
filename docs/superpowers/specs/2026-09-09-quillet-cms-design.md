@@ -351,8 +351,10 @@ lockHash?, lockVersion? }] }` and returns a per-document status computed against
 server state, restricted to the scope — it never reports on content the caller did not
 claim, in either dimension. `sync/bulk` receives a batch of upserts and deletions
 (optionally under the same `scope`, which it enforces) and applies them in one
-transaction, returning per-document results. Both exist so the CLI makes a bounded number
-of requests regardless of content size.
+transaction, returning per-document results. Each entry may carry `baseHash`; a stale base
+refuses the whole batch with 409 `base_mismatch` listing the conflicts, so the three-way
+diff's verdict is enforced at the moment of writing, not only at the moment of comparing.
+Both exist so the CLI makes a bounded number of requests regardless of content size.
 
 Every write endpoint enforces the folder's inherited `syncSource` (§4.8): a CLI key is
 rejected on a folder marked `dashboard`, and a dashboard session is rejected on a folder
@@ -504,7 +506,9 @@ is what distinguishes a local edit from a remote edit.
 | missing locally | present | deleted locally → `push --allow-delete`, or `pull` restores — **only inside a synced prefix** |
 | present | missing remotely | new locally → `push` creates |
 
-`push` and `pull` both refuse to run with unresolved conflicts unless forced. `--dry-run`
+`push` and `pull` both refuse to run with unresolved conflicts unless forced. `push` sends
+each document's lock hash as `baseHash` (omitted under `--force`), so a change that lands
+between `diff` and `push` is refused by the server rather than overwritten. `--dry-run`
 prints the plan and exits.
 
 ## 8. SDK — `@quillet/sdk`

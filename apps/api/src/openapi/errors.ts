@@ -14,8 +14,8 @@ const fields = z.record(z.string(), z.string())
  * document that repeated the shape at every status code.
  *
  * The keys are the component names, and the schemas are the exact bodies
- * `FieldValidationException`, `WriteConflictException`, `RateLimitGuard`,
- * `SyncService` and `FieldErrorFilter` construct. Every one of them is
+ * `FieldValidationException`, `WriteConflictException`, `BaseMismatchException`,
+ * `RateLimitGuard`, `SyncService` and `FieldErrorFilter` construct. Every one of them is
  * `{ error: <snake_case code>, message, ...extras }`: `error` is the field a
  * generated client branches on, so it means the same thing in all of them.
  */
@@ -52,6 +52,25 @@ export const ERROR_SCHEMAS = {
       'Two writers reached the same document at once and this one lost every ' +
       'attempt it was allowed. Nothing is broken: read again and retry.',
   }),
+  BaseMismatch: z
+    .object({
+      error: z.literal('base_mismatch'),
+      message: z.string(),
+      conflicts: z.array(
+        z.object({
+          key: z.string(),
+          locale: z.string(),
+          remoteVersion: z.number().nullable(),
+          remoteHash: z.string().nullable(),
+        }),
+      ),
+    })
+    .meta({
+      description:
+        'A push named a base for some documents and the server has moved past it. ' +
+        'Nothing was applied. `conflicts` lists each one with the head it has now; ' +
+        'pull, resolve, and push again.',
+    }),
   PayloadTooLarge: z.object({ error: z.literal('payload_too_large'), message: z.string() }).meta({
     description:
       'The request body is bigger than `JSON_BODY_LIMIT`. Mechanically ' +
@@ -142,6 +161,13 @@ export const ERROR_RESPONSES = {
     status: 409,
     description: 'Another writer changed the same document first. Read again and retry.',
     schema: errorRef('Conflict'),
+  },
+  baseMismatch: {
+    status: 409,
+    description:
+      'Either a lost race (`conflict` — retry as you are) or a stale base ' +
+      '(`base_mismatch` — pull first); the body says which.',
+    schema: { oneOf: [errorRef('Conflict'), errorRef('BaseMismatch')] },
   },
   validation: {
     status: 422,

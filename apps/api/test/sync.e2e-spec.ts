@@ -607,6 +607,100 @@ describe('cli synchronisation', () => {
     })
   })
 
+  describe('push with a base', () => {
+    let fx: Fixture
+    let hero: Remote
+
+    beforeAll(async () => {
+      fx = await fixture()
+      await fx.write('landing/hero', { v: 1 })
+      hero = await fx.write('landing/hero', { v: 2 })
+      await fx.write('landing/cta', { v: 1 })
+    })
+
+    it('applies a batch whose bases match the heads', async () => {
+      const res = await fx.cli
+        .bulk({
+          documents: [
+            {
+              key: 'landing/hero',
+              locale: 'en',
+              type: 'json',
+              content: { v: 3 },
+              baseHash: hero.hash,
+            },
+            { key: 'landing/new', locale: 'en', type: 'json', content: { v: 1 }, baseHash: null },
+          ],
+        })
+        .expect(200)
+      expect((res.body.results as BulkResult[]).map((r) => r.status)).toEqual([
+        'updated',
+        'created',
+      ])
+    })
+
+    it('refuses the whole batch on one stale base, naming every conflict', async () => {
+      const head = await fx.write('landing/hero', { v: 4 }) // the server moved on
+      const ctaBefore = await fx.countVersions('landing/cta')
+      const res = await fx.cli
+        .bulk({
+          documents: [
+            { key: 'landing/cta', locale: 'en', type: 'json', content: { v: 9 } },
+            {
+              key: 'landing/hero',
+              locale: 'en',
+              type: 'json',
+              content: { v: 5 },
+              baseHash: hero.hash,
+            },
+          ],
+          deletions: [{ key: 'landing/new', locale: 'en', baseHash: 'f'.repeat(64) }],
+        })
+        .expect(409)
+      expect(res.body).toEqual({
+        error: 'base_mismatch',
+        message: 'Another writer changed these documents; pull and retry.',
+        conflicts: [
+          { key: 'landing/hero', locale: 'en', remoteVersion: head.version, remoteHash: head.hash },
+          expect.objectContaining({ key: 'landing/new', locale: 'en', remoteVersion: 1 }),
+        ],
+      })
+      // Nothing from the batch landed — not even the entry that carried no base.
+      expect(await fx.countVersions('landing/cta')).toBe(ctaBefore)
+    })
+
+    it('a null base on a document that exists is a conflict', async () => {
+      const res = await fx.cli
+        .bulk({
+          documents: [
+            { key: 'landing/hero', locale: 'en', type: 'json', content: { v: 6 }, baseHash: null },
+          ],
+        })
+        .expect(409)
+      expect(res.body.conflicts).toHaveLength(1)
+    })
+
+    it('a base on a deletion must match the head too', async () => {
+      const head = await fx.write('landing/cta', { v: 2 })
+      await fx.cli
+        .bulk({ deletions: [{ key: 'landing/cta', locale: 'en', baseHash: head.hash }] })
+        .expect(200)
+    })
+
+    it('rejects a malformed base before touching the database', async () => {
+      const res = await fx.cli
+        .bulk({
+          documents: [
+            { key: 'landing/hero', locale: 'en', type: 'json', content: {}, baseHash: 'nope' },
+          ],
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'documents.0.baseHash': 'Send the 64-character hash from the lock file.',
+      })
+    })
+  })
+
   describe('sync source', () => {
     let fx: Fixture
     let cli: string

@@ -325,6 +325,44 @@ export class DocumentsService {
     }
   }
 
+  /**
+   * The current version of a live document, as a client would have recorded it:
+   * the number and hash a `sync/diff` reports as `remoteVersion`/`remoteHash`.
+   *
+   * `null` for no such document, a deleted one, or one with no version yet —
+   * the three ways of holding nothing a caller could have based a write on.
+   *
+   * Takes the session rather than opening one, because its only caller checks
+   * bases inside the transaction that is about to write: read outside it, the
+   * head could move between the check and the write it is checking.
+   */
+  async headOf(
+    session: ClientSession,
+    ctx: ContentContext,
+    key: string,
+    locale: string,
+  ): Promise<{ version: number; hash: string } | null> {
+    const document = await this.documents
+      .findOne({
+        projectId: ctx.project._id,
+        envId: ctx.environment._id,
+        key,
+        locale,
+        deletedAt: null,
+      })
+      .select({ currentVersionId: 1 })
+      .session(session)
+      .exec()
+    if (!document?.currentVersionId) return null
+
+    const version = await this.versions
+      .findById(document.currentVersionId)
+      .select({ number: 1, contentHash: 1 })
+      .session(session)
+      .exec()
+    return version ? { version: version.number, hash: version.contentHash } : null
+  }
+
   /** One attempt at the transactional part of a single write. */
   private async writeOnce(ctx: ContentContext, prepared: PreparedWrite): Promise<WriteOutcome> {
     const session = await this.connection.startSession()

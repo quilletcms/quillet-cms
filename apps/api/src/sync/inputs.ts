@@ -93,9 +93,28 @@ export const diffSchema = z.object({
 /** A compare, as the body says it. Key grammar and locales settled in the service. */
 export type DiffInput = z.infer<typeof diffSchema>
 
+/** What an entry whose base is not one of our hashes is told. */
+const BAD_BASE = 'Send the 64-character hash from the lock file.'
+
+/**
+ * The head an entry believes it is changing: a `contentHash` as `sync/diff`
+ * reports it, or `null` for "there must be no document here yet".
+ *
+ * Optional, and the three states are three different instructions: a hash is
+ * "only if the server still holds this", `null` is "only if it holds nothing",
+ * and leaving it out is "whatever is there, overwrite it" — which is what
+ * `push --force` sends.
+ */
+const baseHashSchema = z
+  .string(BAD_BASE)
+  .regex(/^[0-9a-f]{64}$/, BAD_BASE)
+  .nullable()
+  .optional()
+
 const deletionSchema = z.object({
   key: z.string('Name the document to delete.'),
   locale: z.string().optional(),
+  baseHash: baseHashSchema,
 })
 
 export const bulkSchema = z.object({
@@ -109,7 +128,11 @@ export const bulkSchema = z.object({
    */
   scope: scopeArray.min(1, 'Name at least one folder, or leave the scope out.').optional(),
   documents: documentBodySchema
-    .extend({ key: z.string('Name the document.'), locale: z.string().optional() })
+    .extend({
+      key: z.string('Name the document.'),
+      locale: z.string().optional(),
+      baseHash: baseHashSchema,
+    })
     .array()
     .max(MAX_BATCH_ENTRIES, batchTooLarge())
     .optional()

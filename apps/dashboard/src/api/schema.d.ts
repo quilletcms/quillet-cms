@@ -232,7 +232,7 @@ export interface paths {
         put?: never;
         /**
          * Push a working copy
-         * @description Up to 500 documents and deletions together, in one transaction. A push produces drafts and never publishes. An optional `scope` makes the server refuse any entry outside it, so a mis-configured checkout cannot push past its own config. Note the transport: the body ceiling is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as a 413 rather than being truncated.
+         * @description Up to 500 documents and deletions together, in one transaction. A push produces drafts and never publishes. An optional `scope` makes the server refuse any entry outside it, so a mis-configured checkout cannot push past its own config. Any entry may carry `baseHash` — the head the lock file recorded, or `null` for "must not exist yet"; one stale base refuses the whole batch with 409 `base_mismatch`. Note the transport: the body ceiling is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as a 413 rather than being truncated.
          */
         post: operations["sync.bulk"];
         delete?: never;
@@ -477,6 +477,18 @@ export interface components {
         ApiError: {
             error: string;
             message: string;
+        };
+        /** @description A push named a base for some documents and the server has moved past it. Nothing was applied. `conflicts` lists each one with the head it has now; pull, resolve, and push again. */
+        BaseMismatch: {
+            /** @enum {string} */
+            error: "base_mismatch";
+            message: string;
+            conflicts: {
+                key: string;
+                locale: string;
+                remoteVersion: number | null;
+                remoteHash: string | null;
+            }[];
         };
         /** @description The batch, entry by entry. A push produces drafts: publishing is a separate call with a separate scope. */
         BulkResponse: {
@@ -1844,11 +1856,13 @@ export interface operations {
                         message?: string;
                         key: string;
                         locale?: string;
+                        baseHash?: string | null;
                     }[];
                     /** @default [] */
                     deletions?: {
                         key: string;
                         locale?: string;
+                        baseHash?: string | null;
                     }[];
                 };
             };
@@ -1890,13 +1904,13 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Another writer changed the same document first. Read again and retry. */
+            /** @description Either a lost race (`conflict` — retry as you are) or a stale base (`base_mismatch` — pull first); the body says which. */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"];
+                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["BaseMismatch"];
                 };
             };
             /** @description The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, 10MB by default; split the request and send it again. */
