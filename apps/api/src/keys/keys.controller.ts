@@ -18,13 +18,13 @@ import { FieldValidationException, zodToFields } from '../common/errors/field-er
 import { EnvironmentsService } from '../environments/environments.service'
 import type { EnvironmentDocument } from '../environments/schemas/environment.schema'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
+import { view, viewArray } from '../openapi/components'
 import { SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard, projectOf } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
 import { KeysService } from './keys.service'
 import { KEY_KINDS, SCOPES } from './scopes'
 import { toKeyView, type KeyView, type MintedKeyView } from './views'
-import { keyViewSchema, mintedKeyViewSchema } from './views.schema'
 
 const COULD_NOT_CREATE = 'Could not create the API key.'
 
@@ -74,6 +74,7 @@ export class KeysController {
   @Get()
   @RequireRole('owner')
   @ApiRoute({
+    id: 'keys.list',
     summary: 'List a project’s API keys',
     description:
       'Owners only. Listing hands out access as surely as minting does: the names ' +
@@ -81,7 +82,7 @@ export class KeysController {
     auth: [SESSION_AUTH],
     params: ['project'],
     status: 200,
-    response: z.array(keyViewSchema),
+    response: viewArray('KeyView'),
     responseDescription: 'Every key of the project, revoked ones included, without secrets.',
     errors: ['forbidden', 'notFound'],
   })
@@ -99,6 +100,7 @@ export class KeysController {
   @Post()
   @RequireRole('owner')
   @ApiRoute({
+    id: 'keys.create',
     summary: 'Mint an API key',
     description:
       'Owners only, and the only response that ever carries the secret. A ' +
@@ -108,7 +110,7 @@ export class KeysController {
     params: ['project'],
     body: createKeySchema,
     status: 201,
-    response: mintedKeyViewSchema,
+    response: view('MintedKeyView'),
     responseDescription: 'The new key, with its secret. Store it now — it is never shown again.',
     errors: ['forbidden', 'notFound', 'validation'],
   })
@@ -136,6 +138,7 @@ export class KeysController {
   @RequireRole('owner')
   @HttpCode(204)
   @ApiRoute({
+    id: 'keys.revoke',
     summary: 'Revoke an API key',
     description:
       'Owners only, and idempotent: revoking an already-revoked key succeeds. The ' +

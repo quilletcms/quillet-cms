@@ -10,7 +10,7 @@ import { ROLES } from './roles'
  * a field added to `toProjectView` and not to this fails the suite.
  */
 export const projectViewSchema = z
-  .object({
+  .strictObject({
     id: z.string(),
     slug: z.string(),
     name: z.string(),
@@ -24,7 +24,7 @@ export const projectViewSchema = z
 
 /** `MemberView`: one row of the member list, joined with the person it names. */
 export const memberViewSchema = z
-  .object({
+  .strictObject({
     userId: z.string(),
     email: z.string(),
     name: z.string(),

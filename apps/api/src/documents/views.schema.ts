@@ -12,7 +12,7 @@ import { SEARCHABLE_SOURCES } from './views'
  * would otherwise carry a hundred bodies to draw a navigation tree.
  */
 export const documentViewSchema = z
-  .object({
+  .strictObject({
     key: z.string(),
     locale: z.string(),
     type: z.enum(DOCUMENT_TYPES),
@@ -36,7 +36,7 @@ export const documentViewSchema = z
 
 /** `DocumentPage`: one page of a listing, and where to resume. */
 export const documentPageSchema = z
-  .object({
+  .strictObject({
     items: z.array(documentViewSchema),
     /** Opaque, and `null` when this page was the last one. */
     nextCursor: z.string().nullable(),
@@ -45,7 +45,7 @@ export const documentPageSchema = z
 
 /** `DocumentVersionView`: one entry of a document's history. */
 export const documentVersionViewSchema = z
-  .object({
+  .strictObject({
     number: z.number(),
     contentHash: z.string(),
     message: z.string().nullable(),
@@ -57,22 +57,23 @@ export const documentVersionViewSchema = z
   })
   .meta({ description: 'One immutable version of a document.' })
 
-/** What `POST /publish` and `POST /unpublish` answer: one entry per target. */
-export const publishResponseSchema = z
-  .object({
-    results: z.array(
-      z.object({
-        key: z.string(),
-        locale: z.string(),
-        /** The version live now, or null when nothing is. */
-        version: z.number().nullable(),
-        publishedAt: nullableIsoDateTime,
-        status: z.enum(PUBLISH_STATUSES),
-      }),
-    ),
+/** `PublishResult`: the state of one document after a publish or an unpublish. */
+export const publishResultSchema = z
+  .strictObject({
+    key: z.string(),
+    locale: z.string(),
+    /** The version live now, or null when nothing is. */
+    version: z.number().nullable(),
+    publishedAt: nullableIsoDateTime,
+    status: z.enum(PUBLISH_STATUSES),
   })
   .meta({
     description:
-      'The state of every document in the batch after the call. `unchanged` means ' +
-      'it was already where it was asked to be, which is not the same as failing.',
+      'What became of one document. `unchanged` means it was already where it was ' +
+      'asked to be, which is not the same as failing.',
   })
+
+/** What `POST /publish` and `POST /unpublish` answer: one entry per target. */
+export const publishResponseSchema = z
+  .strictObject({ results: z.array(publishResultSchema) })
+  .meta({ description: 'The state of every document in the batch after the call.' })

@@ -15,13 +15,13 @@ import { z } from 'zod'
 import { ActorGuard } from '../auth/guards/actor.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
+import { view, viewArray } from '../openapi/components'
 import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard, projectOf } from './guards/project-role.guard'
 import { RequireRole } from './guards/require-role.decorator'
 import { MembershipsService } from './memberships.service'
 import { ROLES } from './roles'
 import type { MemberView } from './views'
-import { memberViewSchema } from './views.schema'
 
 const addMemberSchema = z.object({
   // `z.email()` is the zod 4 spelling.
@@ -42,6 +42,7 @@ export class MembersController {
   @Get()
   @RequireRole('editor')
   @ApiRoute({
+    id: 'members.list',
     summary: 'List a project’s members',
     description:
       'Editors and above. They collaborate with the team, so they may see it; a ' +
@@ -49,7 +50,7 @@ export class MembersController {
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project'],
     status: 200,
-    response: z.array(memberViewSchema),
+    response: viewArray('MemberView'),
     responseDescription: 'Everyone who works on the project.',
     errors: ['forbidden', 'notFound'],
   })
@@ -61,6 +62,7 @@ export class MembersController {
   @Post()
   @RequireRole('owner')
   @ApiRoute({
+    id: 'members.add',
     summary: 'Add a member',
     description:
       'Owners only: adding somebody hands out access to everything in the project. ' +
@@ -69,7 +71,7 @@ export class MembersController {
     params: ['project'],
     body: addMemberSchema,
     status: 201,
-    response: memberViewSchema,
+    response: view('MemberView'),
     responseDescription: 'The member that was added.',
     errors: ['forbidden', 'notFound', 'validation'],
   })
@@ -85,6 +87,7 @@ export class MembersController {
   @RequireRole('owner')
   @HttpCode(204)
   @ApiRoute({
+    id: 'members.remove',
     summary: 'Remove a member',
     description: 'Owners only. A project always keeps at least one owner.',
     auth: [SESSION_AUTH],

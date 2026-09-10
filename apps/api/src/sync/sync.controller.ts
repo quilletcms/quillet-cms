@@ -6,13 +6,13 @@ import { FieldValidationException, zodToFields } from '../common/errors/field-er
 import { contextOf } from '../documents/context'
 import { EnvironmentParamGuard } from '../documents/environment-param'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
+import { view } from '../openapi/components'
 import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
 import { RequireScope } from '../projects/guards/require-scope.decorator'
 import { bulkSchema, COULD_NOT_DIFF, COULD_NOT_PUSH, diffSchema } from './inputs'
 import { SyncService, type BulkResult, type DiffResult } from './sync.service'
-import { bulkResponseSchema, diffResponseSchema } from './views.schema'
 
 /** What a compare answers: one entry per document, either side has. */
 export type DiffResponse = { results: DiffResult[] }
@@ -52,6 +52,7 @@ export class SyncController {
   @RequireRole('viewer')
   @RequireScope('content:read')
   @ApiRoute({
+    id: 'sync.diff',
     summary: 'Compare a working copy',
     description:
       'Send the folders this checkout manages and the hash of every file in it; ' +
@@ -62,7 +63,7 @@ export class SyncController {
     params: ['project', 'env'],
     body: diffSchema,
     status: 200,
-    response: diffResponseSchema,
+    response: view('DiffResponse'),
     responseDescription: 'One entry per document, whichever side holds it.',
     errors: ['forbidden', 'notFound', 'validation'],
   })
@@ -78,6 +79,7 @@ export class SyncController {
   @RequireRole('editor')
   @RequireScope('content:write')
   @ApiRoute({
+    id: 'sync.bulk',
     summary: 'Push a working copy',
     description:
       'Up to 500 documents and deletions together, in one transaction. A push ' +
@@ -87,7 +89,7 @@ export class SyncController {
     params: ['project', 'env'],
     body: bulkSchema,
     status: 200,
-    response: bulkResponseSchema,
+    response: view('BulkResponse'),
     responseDescription: 'One entry per document and per deletion asked for.',
     errors: ['forbiddenBatch', 'notFound', 'conflict', 'validation'],
   })

@@ -39,12 +39,19 @@ import { withTestApp, type TestApp } from './setup'
  * API: a field renamed in a view would leave the schema — and every client
  * generated from it — describing a shape nothing serves. One endpoint per
  * module, because a module's views share a construction and drift together.
+ *
+ * The schemas are `strictObject`s, which is what makes this catch a view that
+ * grew a field as well as one that lost one. A plain zod object would strip the
+ * extra key and parse happily, while the emitted JSON Schema went on telling
+ * clients `additionalProperties: false` — the check below would pass and the
+ * document would be wrong. `strictly rejects an extra key` proves it does not.
  */
 function expectMatches(schema: ZodType, body: unknown): void {
   const parsed = schema.safeParse(body)
-  // Compared as a list of issues rather than as a boolean: a failure that says
-  // `false is not true` sends the reader to the schema with nothing to go on.
+  // The issue list rather than the boolean: a failure that says `false is not
+  // true` sends the reader to the schema with nothing to go on.
   expect(parsed.success ? [] : parsed.error.issues).toEqual([])
+  expect(parsed.success).toBe(true)
 }
 
 describe('the documented response shapes', () => {
@@ -86,6 +93,21 @@ describe('the documented response shapes', () => {
 
   afterAll(async () => {
     await harness.close()
+  })
+
+  /**
+   * The check above is only worth having if it can fail. This is the same
+   * body every other assertion in this file uses, with one field the view does
+   * not serve — exactly the shape of the drift the suite exists to catch.
+   */
+  it('strictly rejects an extra key, so the checks above are not vacuous', async () => {
+    const me = await request(app.getHttpServer()).get('/api/v1/auth/me').set('Cookie', owner.cookie)
+    expect(me.status).toBe(200)
+    expectMatches(userViewSchema, me.body)
+
+    const withExtra = { ...(me.body as Record<string, unknown>), avatarUrl: 'https://example.test' }
+    const parsed = userViewSchema.safeParse(withExtra)
+    expect(parsed.success).toBe(false)
   })
 
   it('answers auth routes as `UserView` describes', async () => {

@@ -5,6 +5,7 @@ import {
   type OpenAPIObject,
   type PathItemObject,
 } from '@nestjs/swagger'
+import { viewComponents } from './openapi/components'
 import { errorComponents } from './openapi/errors'
 import { addSecuritySchemes } from './openapi/security'
 import { TAGS } from './openapi/tags'
@@ -55,10 +56,14 @@ function normalise(document: OpenAPIObject): OpenAPIObject {
     paths: byKey(document.paths, (item) => sortResponses(item)),
     components: {
       ...document.components,
-      // The error envelopes are registered here rather than through a
-      // decorator: nothing declares them as a model, and every route refers to
-      // them by `$ref`.
-      schemas: byKey({ ...document.components?.schemas, ...errorComponents() }),
+      // The named shapes are registered here rather than through a decorator:
+      // nothing declares them as a Nest model, and every route refers to them
+      // by `$ref`.
+      schemas: byKey({
+        ...document.components?.schemas,
+        ...viewComponents(),
+        ...errorComponents(),
+      }),
     },
   }
 }

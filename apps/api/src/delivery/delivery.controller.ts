@@ -14,6 +14,7 @@ import { joinKey } from '../documents/inputs'
 import type { ResolvedDocument } from '../documents/resolved'
 import { ResolverService, type ResolveContext } from '../documents/resolver.service'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
+import { view } from '../openapi/components'
 import { KEY_AUTH } from '../openapi/security'
 import { DeliveryCacheService } from './delivery-cache.service'
 import { DeliveryQueryService } from './delivery-query.service'
@@ -29,7 +30,6 @@ import {
   parseListQuery,
 } from './inputs'
 import type { DeliveryListView } from './views'
-import { deliveryListViewSchema, resolvedDocumentSchema } from './views.schema'
 
 /** What every delivery answer carries, and what a cache in front may do with it. */
 const CACHE_HEADERS = {
@@ -84,6 +84,7 @@ export class DeliveryController {
    */
   @Get('content/*key')
   @ApiRoute({
+    id: 'delivery.content',
     summary: 'Read a published document',
     description:
       'The requested locale’s content, with the project default filling any gap, ' +
@@ -100,7 +101,7 @@ export class DeliveryController {
       },
     ],
     status: 200,
-    response: resolvedDocumentSchema,
+    response: view('ResolvedDocument'),
     responseDescription: 'The document, resolved into the requested locale.',
     responseHeaders: CACHE_HEADERS,
     extraResponses: [{ status: 304, description: 'The copy the caller already holds is current.' }],
@@ -145,6 +146,7 @@ export class DeliveryController {
   /** The navigation under a folder: what is published, and where it sits. */
   @Get('list')
   @ApiRoute({
+    id: 'delivery.list',
     summary: 'List published content under a folder',
     description:
       'The navigation under a prefix: the folders below it as their published ' +
@@ -159,7 +161,7 @@ export class DeliveryController {
       },
     ],
     status: 200,
-    response: deliveryListViewSchema,
+    response: view('DeliveryListing'),
     responseDescription: 'What is published under the prefix.',
     responseHeaders: CACHE_HEADERS,
     extraResponses: [{ status: 304, description: 'The copy the caller already holds is current.' }],

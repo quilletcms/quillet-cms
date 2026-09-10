@@ -1,0 +1,89 @@
+import type { ReferenceObject, SchemaObject } from '@nestjs/swagger'
+import type { ZodType } from 'zod'
+import { userViewSchema } from '../auth/views.schema'
+import {
+  deliveryFolderSchema,
+  deliveryItemSchema,
+  deliveryListViewSchema,
+  resolvedDocumentSchema,
+  resolvedMetaSchema,
+} from '../delivery/views.schema'
+import {
+  documentPageSchema,
+  documentVersionViewSchema,
+  documentViewSchema,
+  publishResponseSchema,
+  publishResultSchema,
+} from '../documents/views.schema'
+import { environmentViewSchema } from '../environments/views.schema'
+import { livenessSchema, readinessSchema } from '../health/views.schema'
+import { keyViewSchema, mintedKeyViewSchema } from '../keys/views.schema'
+import { memberViewSchema, projectViewSchema } from '../projects/views.schema'
+import {
+  bulkResponseSchema,
+  bulkResultSchema,
+  diffResponseSchema,
+  diffResultSchema,
+} from '../sync/views.schema'
+import { namedComponents } from './zod-to-openapi'
+
+/**
+ * The vocabulary of the contract: every response shape that has a name.
+ *
+ * Components rather than a shape inlined at each of the four operations that
+ * answer it — the argument `errors.ts` makes for the envelopes applies here
+ * too, and more so. A generated SDK reads one `ProjectView` type and one
+ * function that decodes it; from a document that repeated the shape it would
+ * write four anonymous structural twins the caller cannot pass between.
+ *
+ * Nested shapes are named as well, so a `_meta` or a listing entry is a type a
+ * client can hold on its own rather than an anonymous object reachable only
+ * through its parent.
+ */
+export const RESPONSE_VIEWS = {
+  BulkResponse: bulkResponseSchema,
+  BulkResult: bulkResultSchema,
+  DeliveryFolder: deliveryFolderSchema,
+  DeliveryItem: deliveryItemSchema,
+  DeliveryListing: deliveryListViewSchema,
+  DiffResponse: diffResponseSchema,
+  DiffResult: diffResultSchema,
+  DocumentPage: documentPageSchema,
+  DocumentView: documentViewSchema,
+  EnvironmentView: environmentViewSchema,
+  KeyView: keyViewSchema,
+  Liveness: livenessSchema,
+  MemberView: memberViewSchema,
+  MintedKeyView: mintedKeyViewSchema,
+  ProjectView: projectViewSchema,
+  PublishResponse: publishResponseSchema,
+  PublishResult: publishResultSchema,
+  Readiness: readinessSchema,
+  ResolvedDocument: resolvedDocumentSchema,
+  ResolvedMeta: resolvedMetaSchema,
+  UserView: userViewSchema,
+  VersionView: documentVersionViewSchema,
+} as const satisfies Record<string, ZodType>
+
+export type ViewName = keyof typeof RESPONSE_VIEWS
+
+/** A reference to one of them, for a route's success response. */
+export function view(name: ViewName): SchemaObject & ReferenceObject {
+  return { $ref: `#/components/schemas/${name}` }
+}
+
+/** The same, for a route that answers a bare array of them. */
+export function viewArray(name: ViewName): SchemaObject {
+  return { type: 'array', items: view(name) }
+}
+
+/**
+ * The `components.schemas` entry for every view above.
+ *
+ * Converted in one pass rather than one schema at a time, because that is what
+ * lets a shape nested inside another become a `$ref` to its own component
+ * instead of a second copy of it.
+ */
+export function viewComponents(): Record<string, SchemaObject> {
+  return namedComponents(RESPONSE_VIEWS)
+}

@@ -2,6 +2,25 @@ import { z } from 'zod'
 import { DOCUMENT_TYPES } from '../documents/folder-settings'
 import { content, isoDateTime } from '../openapi/wire'
 
+/** `ResolvedMeta`: where the body a reader is holding actually came from. */
+export const resolvedMetaSchema = z
+  .strictObject({
+    resolvedLocale: z.string(),
+    /** Non-null exactly when `fallbacks` is non-empty. */
+    fallbackLocale: z.string().nullable(),
+    /** Dotted field paths, or the single entry `*` for the whole document. */
+    fallbacks: z.array(z.string()),
+    version: z.number(),
+    publishedAt: isoDateTime,
+    /** The hash of *this* answer, which is what the ETag is built from. */
+    contentHash: z.string(),
+  })
+  .meta({
+    description:
+      'Which locale the body came from, and which fields were filled in behind it. ' +
+      'Nothing in the merged body itself says which is which.',
+  })
+
 /**
  * `ResolvedDocument`: one document as delivery serves it.
  *
@@ -10,56 +29,55 @@ import { content, isoDateTime } from '../openapi/wire'
  * the page is still in `en`, and cache the two answers separately.
  */
 export const resolvedDocumentSchema = z
-  .object({
+  .strictObject({
     key: z.string(),
     locale: z.string(),
     type: z.enum(DOCUMENT_TYPES),
     content,
-    _meta: z
-      .object({
-        resolvedLocale: z.string(),
-        /** Non-null exactly when `fallbacks` is non-empty. */
-        fallbackLocale: z.string().nullable(),
-        /** Dotted field paths, or the single entry `*` for the whole document. */
-        fallbacks: z.array(z.string()),
-        version: z.number(),
-        publishedAt: isoDateTime,
-        /** The hash of *this* answer, which is what the ETag is built from. */
-        contentHash: z.string(),
-      })
-      .meta({ description: 'Where the body a reader is holding actually came from.' }),
+    _meta: resolvedMetaSchema,
   })
   .meta({ description: 'One published document, resolved into the locale asked for.' })
 
-/** `DeliveryListView`: what `GET /list` answers. */
+/** `DeliveryFolder`: one folder under the prefix, as its `_index` describes it. */
+export const deliveryFolderSchema = z
+  .strictObject({
+    /** Slash-terminated, and always below the requested prefix. */
+    path: z.string(),
+    title: z.string().nullable(),
+    description: z.string().nullable(),
+    /** Null rather than 0: a folder nobody arranged sorts after the ones that were. */
+    order: z.number().nullable(),
+  })
+  .meta({ description: 'A folder below the requested prefix.' })
+
+/** `DeliveryItem`: one published document as a navigation entry. */
+export const deliveryItemSchema = z
+  .strictObject({
+    key: z.string(),
+    /** The locale this item resolved to — not necessarily the one asked for. */
+    locale: z.string(),
+    type: z.enum(DOCUMENT_TYPES),
+    title: z.string().nullable(),
+    order: z.number(),
+    tags: z.array(z.string()),
+    version: z.number(),
+    publishedAt: isoDateTime,
+    contentHash: z.string(),
+  })
+  .meta({
+    description:
+      'Everything needed to draw a link, and nothing that would let a reader ' +
+      'reconstruct the body.',
+  })
+
+/** `DeliveryListing`: what `GET /list` answers. */
 export const deliveryListViewSchema = z
-  .object({
+  .strictObject({
     prefix: z.string(),
     /** The locale asked for, not the one each item resolved to. */
     locale: z.string(),
-    folders: z.array(
-      z.object({
-        /** Slash-terminated, and always below the requested prefix. */
-        path: z.string(),
-        title: z.string().nullable(),
-        description: z.string().nullable(),
-        order: z.number().nullable(),
-      }),
-    ),
-    items: z.array(
-      z.object({
-        key: z.string(),
-        /** The locale this item resolved to — not necessarily the one asked for. */
-        locale: z.string(),
-        type: z.enum(DOCUMENT_TYPES),
-        title: z.string().nullable(),
-        order: z.number(),
-        tags: z.array(z.string()),
-        version: z.number(),
-        publishedAt: isoDateTime,
-        contentHash: z.string(),
-      }),
-    ),
+    folders: z.array(deliveryFolderSchema),
+    items: z.array(deliveryItemSchema),
   })
   .meta({
     description:

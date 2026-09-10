@@ -3,7 +3,7 @@ import { isoDateTime } from '../openapi/wire'
 
 /** `EnvironmentView`, as it arrives on the wire. */
 export const environmentViewSchema = z
-  .object({
+  .strictObject({
     id: z.string(),
     /** The path segment every delivery URL for this environment carries. */
     key: z.string(),

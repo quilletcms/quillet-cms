@@ -5,7 +5,7 @@ import type Redis from 'ioredis'
 import type { Connection } from 'mongoose'
 import { REDIS } from '../db/redis.module'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
-import { livenessSchema, readinessSchema } from './views.schema'
+import { view } from '../openapi/components'
 
 @Controller()
 @ApiResource('health')
@@ -21,6 +21,7 @@ export class HealthController {
    */
   @Get('healthz')
   @ApiRoute({
+    id: 'health.live',
     summary: 'Liveness probe',
     description:
       'Answers as long as the process is running. It deliberately touches no ' +
@@ -28,7 +29,7 @@ export class HealthController {
       'traffic, not be killed and restarted.',
     auth: [],
     status: 200,
-    response: livenessSchema,
+    response: view('Liveness'),
     responseDescription: 'The process is up.',
   })
   liveness() {
@@ -37,17 +38,18 @@ export class HealthController {
 
   @Get('readyz')
   @ApiRoute({
+    id: 'health.ready',
     summary: 'Readiness probe',
     description: 'Reports whether Mongo and Redis are both reachable from this process.',
     auth: [],
     status: 200,
-    response: readinessSchema,
+    response: view('Readiness'),
     responseDescription: 'Every dependency is up.',
     extraResponses: [
       {
         status: 503,
         description: 'A dependency is unreachable. Stop routing traffic here.',
-        response: readinessSchema,
+        response: view('Readiness'),
       },
     ],
   })

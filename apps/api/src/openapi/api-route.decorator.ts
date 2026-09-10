@@ -15,7 +15,22 @@ import { ERROR_RESPONSES, type ErrorName } from './errors'
 import { PATH_PARAMETERS, type PathParameterName } from './parameters'
 import type { SecurityName } from './security'
 import type { Tag } from './tags'
-import { queryParameters, requestSchema, responseSchema } from './zod-to-openapi'
+import {
+  queryParameters,
+  requestSchema,
+  responseSchema,
+  type ResponseSchema,
+} from './zod-to-openapi'
+
+/**
+ * What a generated client will call this route.
+ *
+ * `tag.verb`, and the tag half is the group the route already belongs to. Set
+ * explicitly because Nest's default is `AuthController_login` — which names an
+ * internal class, so renaming a controller would rename a released SDK method
+ * and break every caller of it.
+ */
+export type OperationId = `${Tag}.${string}`
 
 /**
  * The group a controller's routes appear under.
@@ -31,6 +46,8 @@ export function ApiResource(tag: Tag): ClassDecorator {
 
 /** Everything one route says about itself. */
 export type RouteDoc = {
+  /** The stable name a generated client knows this route by. */
+  id: OperationId
   /** One line, imperative, as it appears in the operation list. */
   summary: string
   /** The paragraph under it: why the route behaves the way it does. */
@@ -50,12 +67,12 @@ export type RouteDoc = {
   headers?: readonly { name: string; description: string }[]
   /** The status a successful call answers with. */
   status: number
-  /** The zod schema of that answer. Omitted for a 204. */
-  response?: ZodType
+  /** That answer's shape, usually a `view('…')` reference. Omitted for a 204. */
+  response?: ResponseSchema
   responseDescription: string
   responseHeaders?: HeadersObject
   /** Further answers: a 304, say, which is neither a failure nor the norm. */
-  extraResponses?: readonly { status: number; description: string; response?: ZodType }[]
+  extraResponses?: readonly { status: number; description: string; response?: ResponseSchema }[]
   /** The failures this route can answer with, beyond the ones added below. */
   errors?: readonly ErrorName[]
 }
@@ -72,7 +89,7 @@ export type RouteDoc = {
  */
 export function ApiRoute(doc: RouteDoc): MethodDecorator & ClassDecorator {
   return applyDecorators(
-    ApiOperation({ summary: doc.summary, description: doc.description }),
+    ApiOperation({ operationId: doc.id, summary: doc.summary, description: doc.description }),
     ...doc.auth.map((name) => ApiSecurity(name)),
     ...(doc.params ?? []).map((name) => ApiParam(PATH_PARAMETERS[name])),
     ...(doc.query ? queryParameters(doc.query) : []).map((parameter) => ApiQuery(parameter)),

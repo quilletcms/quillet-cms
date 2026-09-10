@@ -1,8 +1,12 @@
 import type { INestApplication } from '@nestjs/common'
+import type { OperationObject, ResponseObject } from '@nestjs/swagger'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { buildOpenApiDocument } from '../src/openapi'
 import { createDocsApp } from '../scripts/docs-app'
+
+/** The keys of a path item that are operations rather than shared metadata. */
+const METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace']
 
 /**
  * Every route this API answers, as OpenAPI spells it.
@@ -53,6 +57,18 @@ describe('the OpenAPI contract', () => {
     await app.close()
   })
 
+  /** Every operation in the document, labelled by the route it belongs to. */
+  function operations(): [string, OperationObject][] {
+    return Object.entries(spec.paths).flatMap(([path, item]) =>
+      Object.entries(item)
+        .filter(([method]) => METHODS.includes(method))
+        .map(([method, operation]): [string, OperationObject] => [
+          `${method.toUpperCase()} ${path}`,
+          operation as OperationObject,
+        ]),
+    )
+  }
+
   it('documents every delivery and management route', () => {
     expect(Object.keys(spec.paths)).toEqual(ROUTES)
   })
@@ -88,6 +104,39 @@ describe('the OpenAPI contract', () => {
       style: 'simple',
       allowReserved: true,
     })
+  })
+
+  /**
+   * Operation ids are the method names a generated SDK exposes, so they have to
+   * be ours: Nest's default is `AuthController_login`, which would tie a
+   * released client's API to the name of an internal class.
+   */
+  it('names every operation stably, and each one only once', () => {
+    const ids = operations().map(([, operation]) => operation.operationId)
+    for (const id of ids) expect(id).toMatch(/^[a-z]+\.[a-zA-Z]+$/)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids).toContain('delivery.content')
+    expect(ids).toContain('documents.put')
+  })
+
+  /**
+   * Every named response shape is a component the SDK writes one type for.
+   * Inlined, four operations answering a `ProjectView` would produce four
+   * anonymous twins a caller could not pass between.
+   */
+  it('answers with references to named schemas rather than inlined shapes', () => {
+    for (const [where, operation] of operations()) {
+      for (const [status, response] of Object.entries(operation.responses)) {
+        const schema = (response as ResponseObject).content?.['application/json']?.schema
+        // A 204 and a 304 carry no body, so they declare no content at all.
+        if (!schema) continue
+        const named =
+          '$ref' in schema ||
+          'oneOf' in schema ||
+          ('items' in schema && !!schema.items && '$ref' in schema.items)
+        expect(named ? '' : `${where} ${status}`).toBe('')
+      }
+    }
   })
 
   it('matches the committed openapi.json, so codegen never silently drifts', () => {

@@ -7,10 +7,11 @@ import { KEY_KINDS, SCOPES } from './scopes'
  *
  * `secretHash` is absent here for the same reason it is absent from the view:
  * it is the one field that must never leave the server, and a schema that
- * described it would be an invitation to start sending it.
+ * described it would be an invitation to start sending it. Strict, so a
+ * response that grew one would fail `views.e2e-spec` rather than be stripped.
  */
 export const keyViewSchema = z
-  .object({
+  .strictObject({
     id: z.string(),
     /** The public half of the credential, and the basic-auth user name. */
     keyId: z.string(),

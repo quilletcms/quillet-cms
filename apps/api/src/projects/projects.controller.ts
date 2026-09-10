@@ -14,12 +14,12 @@ import { ActorGuard } from '../auth/guards/actor.guard'
 import { NOT_SIGNED_IN, SessionGuard } from '../auth/guards/session.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
+import { view, viewArray } from '../openapi/components'
 import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard, projectOf } from './guards/project-role.guard'
 import { RequireRole } from './guards/require-role.decorator'
 import { ProjectsService } from './projects.service'
 import { toProjectView, type ProjectView } from './views'
-import { projectViewSchema } from './views.schema'
 
 // Lowercase, digits and hyphens, starting with a letter or digit. The slug is
 // the project's path segment in every URL the CLI and the delivery API build,
@@ -91,6 +91,7 @@ export class ProjectsController {
   @Post()
   @UseGuards(SessionGuard)
   @ApiRoute({
+    id: 'projects.create',
     summary: 'Create a project',
     description:
       'The caller becomes its owner, and a default `main` environment is created ' +
@@ -99,7 +100,7 @@ export class ProjectsController {
     auth: [SESSION_AUTH],
     body: createProjectSchema,
     status: 201,
-    response: projectViewSchema,
+    response: view('ProjectView'),
     responseDescription: 'The project that was created.',
     errors: ['validation'],
   })
@@ -116,11 +117,12 @@ export class ProjectsController {
   @Get()
   @UseGuards(SessionGuard)
   @ApiRoute({
+    id: 'projects.list',
     summary: 'List your projects',
     description: 'Only the caller’s own: membership is the only way to see a project.',
     auth: [SESSION_AUTH],
     status: 200,
-    response: z.array(projectViewSchema),
+    response: viewArray('ProjectView'),
     responseDescription: 'Every project the caller belongs to.',
   })
   async list(@Req() req: Request): Promise<ProjectView[]> {
@@ -132,6 +134,7 @@ export class ProjectsController {
   @UseGuards(ActorGuard, ProjectRoleGuard)
   @RequireRole('viewer')
   @ApiRoute({
+    id: 'projects.get',
     summary: 'Read a project',
     description:
       'A project the caller is not a member of answers 404, not 403: slugs are ' +
@@ -139,7 +142,7 @@ export class ProjectsController {
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project'],
     status: 200,
-    response: projectViewSchema,
+    response: view('ProjectView'),
     responseDescription: 'The project.',
     errors: ['forbidden', 'notFound'],
   })
@@ -152,6 +155,7 @@ export class ProjectsController {
   @UseGuards(ActorGuard, ProjectRoleGuard)
   @RequireRole('owner')
   @ApiRoute({
+    id: 'projects.update',
     summary: 'Update a project',
     description:
       'Owners only, and never the slug: the slug is the project’s URL, and renaming ' +
@@ -160,7 +164,7 @@ export class ProjectsController {
     params: ['project'],
     body: updateProjectSchema,
     status: 200,
-    response: projectViewSchema,
+    response: view('ProjectView'),
     responseDescription: 'The project as it now stands.',
     errors: ['forbidden', 'notFound', 'validation'],
   })

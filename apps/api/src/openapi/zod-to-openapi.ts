@@ -1,4 +1,4 @@
-import type { SchemaObject } from '@nestjs/swagger'
+import type { ReferenceObject, SchemaObject } from '@nestjs/swagger'
 import { z, type ZodType } from 'zod'
 
 /**
@@ -26,14 +26,52 @@ export function requestSchema(schema: ZodType): SchemaObject {
 }
 
 /**
+ * What a route may declare as its answer: a zod schema, or a schema object
+ * already written — a `$ref` to a named component, or an array of them.
+ */
+export type ResponseSchema = ZodType | (SchemaObject & Partial<ReferenceObject>)
+
+/**
  * The JSON Schema for what the API *answers*.
  *
  * The response schemas live in each module's `views.schema.ts` and are written
  * against the serialised body — a `Date` on the view is an ISO 8601 string by
- * the time it reaches a client — so there is no transform to unwind here.
+ * the time it reaches a client — so there is no transform to unwind here. A
+ * plain object passes straight through, which is how a route says `$ref`.
  */
-export function responseSchema(schema: ZodType): SchemaObject {
+export function responseSchema(schema: ResponseSchema): SchemaObject & Partial<ReferenceObject> {
+  if (!(schema instanceof z.ZodType)) return schema
   return z.toJSONSchema(schema, { target: TARGET, io: 'output' }) as SchemaObject
+}
+
+/**
+ * A set of named schemas, converted together into `components.schemas`.
+ *
+ * Together, and through a registry, because that is what makes a shape nested
+ * inside another come out as a `$ref` to its own component rather than a second
+ * copy of it: `ResolvedDocument._meta` points at `ResolvedMeta`, and a client
+ * gets one type for it instead of two structural twins.
+ *
+ * `$id` is stripped on the way out — zod stamps each converted schema with the
+ * URI it was given, and OpenAPI 3.0's Schema Object has no such keyword.
+ */
+export function namedComponents(views: Record<string, ZodType>): Record<string, SchemaObject> {
+  const registry = z.registry<{ id: string }>()
+  for (const [id, schema] of Object.entries(views)) registry.add(schema, { id })
+
+  const { schemas } = z.toJSONSchema(registry, {
+    target: TARGET,
+    io: 'output',
+    uri: (id) => `#/components/schemas/${id}`,
+  })
+
+  return Object.fromEntries(
+    Object.entries(schemas).map(([name, schema]) => {
+      const component: SchemaObject & { $id?: string } = { ...(schema as SchemaObject) }
+      delete component.$id
+      return [name, component as SchemaObject]
+    }),
+  )
 }
 
 /** One query-string parameter, as OpenAPI describes it. */

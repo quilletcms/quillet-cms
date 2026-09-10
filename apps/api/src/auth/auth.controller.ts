@@ -13,12 +13,12 @@ import type { Request, Response } from 'express'
 import { z } from 'zod'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
+import { view } from '../openapi/components'
 import { SESSION_AUTH } from '../openapi/security'
 import { AuthService } from './auth.service'
 import { RateLimitGuard } from './guards/rate-limit.guard'
 import { NOT_SIGNED_IN, SessionGuard } from './guards/session.guard'
 import { SESSION_COOKIE, expiredSessionCookieOptions, sessionCookieOptions } from './session.cookie'
-import { userViewSchema } from './views.schema'
 
 // `z.email()` is the zod 4 spelling. Twelve characters rather than a character
 // -class rule: length is what actually resists guessing, and rules about
@@ -60,12 +60,13 @@ export class AuthController {
   @Post('register')
   @UseGuards(RateLimitGuard)
   @ApiRoute({
+    id: 'auth.register',
     summary: 'Create an account',
     description: 'Rate limited per address. Registering does not sign you in: call `login` next.',
     auth: [],
     body: registerSchema,
     status: 201,
-    response: userViewSchema,
+    response: view('UserView'),
     responseDescription: 'The account that was created.',
     errors: ['validation', 'rateLimited', 'unavailable'],
   })
@@ -82,6 +83,7 @@ export class AuthController {
   @HttpCode(200)
   @UseGuards(RateLimitGuard)
   @ApiRoute({
+    id: 'auth.login',
     summary: 'Sign in',
     description:
       'Sets the session cookie. A wrong password and an address with no account get ' +
@@ -89,7 +91,7 @@ export class AuthController {
     auth: [],
     body: loginSchema,
     status: 200,
-    response: userViewSchema,
+    response: view('UserView'),
     responseDescription: 'The person who signed in.',
     responseHeaders: SET_COOKIE,
     errors: ['unauthorized', 'validation', 'rateLimited', 'unavailable'],
@@ -109,6 +111,7 @@ export class AuthController {
   @HttpCode(204)
   @UseGuards(SessionGuard)
   @ApiRoute({
+    id: 'auth.logout',
     summary: 'Sign out',
     description: 'Destroys the session server-side and expires the cookie.',
     auth: [SESSION_AUTH],
@@ -129,11 +132,12 @@ export class AuthController {
   @Get('me')
   @UseGuards(SessionGuard)
   @ApiRoute({
+    id: 'auth.me',
     summary: 'The signed-in person',
     description: 'Who the session cookie belongs to. Also refreshes the session’s idle timer.',
     auth: [SESSION_AUTH],
     status: 200,
-    response: userViewSchema,
+    response: view('UserView'),
     responseDescription: 'The person the session belongs to.',
   })
   async me(@Req() req: Request) {

@@ -15,6 +15,7 @@ import { z } from 'zod'
 import { ActorGuard } from '../auth/guards/actor.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
+import { view, viewArray } from '../openapi/components'
 import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
@@ -26,7 +27,6 @@ import { EnvironmentParamGuard } from './environment-param'
 import { DOCUMENT_TYPES } from './folder-settings'
 import { COULD_NOT_SAVE, documentBodySchema, joinKey } from './inputs'
 import type { DocumentVersionView, DocumentView } from './views'
-import { documentPageSchema, documentVersionViewSchema, documentViewSchema } from './views.schema'
 
 const MAX_LIMIT = 500
 const DEFAULT_LIMIT = 100
@@ -85,6 +85,7 @@ export class DocumentsController {
   @RequireRole('viewer')
   @RequireScope('content:read')
   @ApiRoute({
+    id: 'documents.list',
     summary: 'List documents',
     description:
       'Drafts included, bodies excluded: a page of a hundred documents would ' +
@@ -95,7 +96,7 @@ export class DocumentsController {
     params: ['project', 'env'],
     query: listQuerySchema,
     status: 200,
-    response: documentPageSchema,
+    response: view('DocumentPage'),
     responseDescription: 'One page of documents.',
     errors: ['forbidden', 'notFound', 'validation'],
   })
@@ -111,13 +112,14 @@ export class DocumentsController {
   @RequireRole('viewer')
   @RequireScope('content:read')
   @ApiRoute({
+    id: 'documents.get',
     summary: 'Read a document',
     description: 'The draft head, body included — what the dashboard edits.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: localeQuerySchema,
     status: 200,
-    response: documentViewSchema,
+    response: view('DocumentView'),
     responseDescription: 'The document, with its content.',
     errors: ['forbidden', 'notFound', 'validation'],
   })
@@ -133,6 +135,7 @@ export class DocumentsController {
   @RequireRole('editor')
   @RequireScope('content:write')
   @ApiRoute({
+    id: 'documents.put',
     summary: 'Create or update a document',
     description:
       'Appends a version and moves the draft head. It never publishes: what ' +
@@ -143,7 +146,7 @@ export class DocumentsController {
     query: localeQuerySchema,
     body: documentBodySchema,
     status: 200,
-    response: documentViewSchema,
+    response: view('DocumentView'),
     responseDescription: 'The document as it now stands.',
     errors: ['forbidden', 'notFound', 'conflict', 'validation'],
   })
@@ -169,6 +172,7 @@ export class DocumentsController {
   @RequireRole('editor')
   @RequireScope('content:write')
   @ApiRoute({
+    id: 'documents.delete',
     summary: 'Delete a document',
     description:
       'Soft: the document stops being served, its history stays, and a later write ' +
@@ -192,6 +196,7 @@ export class DocumentsController {
   @RequireRole('viewer')
   @RequireScope('content:read')
   @ApiRoute({
+    id: 'documents.versions',
     summary: 'Read a document’s history',
     description:
       'Under `versions/` rather than `documents/{key}/versions`, because a suffix ' +
@@ -200,7 +205,7 @@ export class DocumentsController {
     params: ['project', 'env', 'key'],
     query: localeQuerySchema,
     status: 200,
-    response: z.array(documentVersionViewSchema),
+    response: viewArray('VersionView'),
     responseDescription: 'Every version of the document, in this locale.',
     errors: ['forbidden', 'notFound', 'validation'],
   })

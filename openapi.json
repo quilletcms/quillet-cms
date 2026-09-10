@@ -4,7 +4,7 @@
     "/api/v1/auth/login": {
       "post": {
         "description": "Sets the session cookie. A wrong password and an address with no account get the same 401, on purpose — the response must not say which addresses exist.",
-        "operationId": "AuthController_login",
+        "operationId": "auth.login",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -42,25 +42,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "email": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "email",
-                    "name"
-                  ],
-                  "additionalProperties": false,
-                  "description": "A person, as they may be shown to a client."
+                  "$ref": "#/components/schemas/UserView"
                 }
               }
             }
@@ -125,7 +107,7 @@
     "/api/v1/auth/logout": {
       "post": {
         "description": "Destroys the session server-side and expires the cookie.",
-        "operationId": "AuthController_logout",
+        "operationId": "auth.logout",
         "parameters": [],
         "responses": {
           "204": {
@@ -174,7 +156,7 @@
     "/api/v1/auth/me": {
       "get": {
         "description": "Who the session cookie belongs to. Also refreshes the session’s idle timer.",
-        "operationId": "AuthController_me",
+        "operationId": "auth.me",
         "parameters": [],
         "responses": {
           "200": {
@@ -182,25 +164,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "email": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "email",
-                    "name"
-                  ],
-                  "additionalProperties": false,
-                  "description": "A person, as they may be shown to a client."
+                  "$ref": "#/components/schemas/UserView"
                 }
               }
             }
@@ -240,7 +204,7 @@
     "/api/v1/auth/register": {
       "post": {
         "description": "Rate limited per address. Registering does not sign you in: call `login` next.",
-        "operationId": "AuthController_register",
+        "operationId": "auth.register",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -278,25 +242,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "email": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "email",
-                    "name"
-                  ],
-                  "additionalProperties": false,
-                  "description": "A person, as they may be shown to a client."
+                  "$ref": "#/components/schemas/UserView"
                 }
               }
             }
@@ -351,7 +297,7 @@
     "/api/v1/projects": {
       "post": {
         "description": "The caller becomes its owner, and a default `main` environment is created alongside it. A session only: a key is issued for one project and cannot make another.",
-        "operationId": "ProjectsController_create",
+        "operationId": "projects.create",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -404,48 +350,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "slug": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "defaultLocale": {
-                      "type": "string"
-                    },
-                    "locales": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "settings": {
-                      "type": "object",
-                      "additionalProperties": {}
-                    },
-                    "createdAt": {
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "example": "2026-01-31T12:00:00.000Z"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "slug",
-                    "name",
-                    "defaultLocale",
-                    "locales",
-                    "settings",
-                    "createdAt"
-                  ],
-                  "additionalProperties": false,
-                  "description": "A project: its slug, its locales and its settings."
+                  "$ref": "#/components/schemas/ProjectView"
                 }
               }
             }
@@ -493,7 +398,7 @@
       },
       "get": {
         "description": "Only the caller’s own: membership is the only way to see a project.",
-        "operationId": "ProjectsController_list",
+        "operationId": "projects.list",
         "parameters": [],
         "responses": {
           "200": {
@@ -503,48 +408,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "string"
-                      },
-                      "slug": {
-                        "type": "string"
-                      },
-                      "name": {
-                        "type": "string"
-                      },
-                      "defaultLocale": {
-                        "type": "string"
-                      },
-                      "locales": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      },
-                      "settings": {
-                        "type": "object",
-                        "additionalProperties": {}
-                      },
-                      "createdAt": {
-                        "type": "string",
-                        "format": "date-time",
-                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                        "example": "2026-01-31T12:00:00.000Z"
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "slug",
-                      "name",
-                      "defaultLocale",
-                      "locales",
-                      "settings",
-                      "createdAt"
-                    ],
-                    "additionalProperties": false,
-                    "description": "A project: its slug, its locales and its settings."
+                    "$ref": "#/components/schemas/ProjectView"
                   }
                 }
               }
@@ -585,7 +449,7 @@
     "/api/v1/projects/{project}": {
       "get": {
         "description": "A project the caller is not a member of answers 404, not 403: slugs are global and guessable, and a 403 would confirm which ones exist.",
-        "operationId": "ProjectsController_read",
+        "operationId": "projects.get",
         "parameters": [
           {
             "name": "project",
@@ -605,48 +469,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "slug": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "defaultLocale": {
-                      "type": "string"
-                    },
-                    "locales": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "settings": {
-                      "type": "object",
-                      "additionalProperties": {}
-                    },
-                    "createdAt": {
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "example": "2026-01-31T12:00:00.000Z"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "slug",
-                    "name",
-                    "defaultLocale",
-                    "locales",
-                    "settings",
-                    "createdAt"
-                  ],
-                  "additionalProperties": false,
-                  "description": "A project: its slug, its locales and its settings."
+                  "$ref": "#/components/schemas/ProjectView"
                 }
               }
             }
@@ -707,7 +530,7 @@
       },
       "patch": {
         "description": "Owners only, and never the slug: the slug is the project’s URL, and renaming it would break every link, key and cached response pointing at the old one.",
-        "operationId": "ProjectsController_update",
+        "operationId": "projects.update",
         "parameters": [
           {
             "name": "project",
@@ -760,48 +583,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "slug": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "defaultLocale": {
-                      "type": "string"
-                    },
-                    "locales": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "settings": {
-                      "type": "object",
-                      "additionalProperties": {}
-                    },
-                    "createdAt": {
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "example": "2026-01-31T12:00:00.000Z"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "slug",
-                    "name",
-                    "defaultLocale",
-                    "locales",
-                    "settings",
-                    "createdAt"
-                  ],
-                  "additionalProperties": false,
-                  "description": "A project: its slug, its locales and its settings."
+                  "$ref": "#/components/schemas/ProjectView"
                 }
               }
             }
@@ -870,7 +652,7 @@
     },
     "/api/v1/projects/{project}/environments": {
       "get": {
-        "operationId": "EnvironmentsController_list",
+        "operationId": "environments.list",
         "parameters": [
           {
             "name": "project",
@@ -892,36 +674,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "string"
-                      },
-                      "key": {
-                        "type": "string"
-                      },
-                      "name": {
-                        "type": "string"
-                      },
-                      "isDefault": {
-                        "type": "boolean"
-                      },
-                      "createdAt": {
-                        "type": "string",
-                        "format": "date-time",
-                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                        "example": "2026-01-31T12:00:00.000Z"
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "key",
-                      "name",
-                      "isDefault",
-                      "createdAt"
-                    ],
-                    "additionalProperties": false,
-                    "description": "One environment: a parallel copy of a project’s content."
+                    "$ref": "#/components/schemas/EnvironmentView"
                   }
                 }
               }
@@ -983,7 +736,7 @@
       },
       "post": {
         "description": "Owners only. An environment is part of the project’s shape rather than its content, and every one of them is another copy for editors to keep in step. Never the default — that is decided when the project is created.",
-        "operationId": "EnvironmentsController_create",
+        "operationId": "environments.create",
         "parameters": [
           {
             "name": "project",
@@ -1030,36 +783,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "key": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "isDefault": {
-                      "type": "boolean"
-                    },
-                    "createdAt": {
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "example": "2026-01-31T12:00:00.000Z"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "key",
-                    "name",
-                    "isDefault",
-                    "createdAt"
-                  ],
-                  "additionalProperties": false,
-                  "description": "One environment: a parallel copy of a project’s content."
+                  "$ref": "#/components/schemas/EnvironmentView"
                 }
               }
             }
@@ -1129,7 +853,7 @@
     "/api/v1/projects/{project}/envs/{env}/documents": {
       "get": {
         "description": "Drafts included, bodies excluded: a page of a hundred documents would otherwise carry a hundred bodies to draw a tree. Page with `cursor`, which is opaque and encodes both the key and the locale it stopped at. Folder `_index` documents are not content and never appear here.",
-        "operationId": "DocumentsController_list",
+        "operationId": "documents.list",
         "parameters": [
           {
             "name": "project",
@@ -1205,110 +929,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "items": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "key": {
-                            "type": "string"
-                          },
-                          "locale": {
-                            "type": "string"
-                          },
-                          "type": {
-                            "type": "string",
-                            "enum": [
-                              "json",
-                              "md",
-                              "text"
-                            ]
-                          },
-                          "title": {
-                            "nullable": true,
-                            "type": "string"
-                          },
-                          "order": {
-                            "type": "number"
-                          },
-                          "tags": {
-                            "type": "array",
-                            "items": {
-                              "type": "string"
-                            }
-                          },
-                          "searchable": {
-                            "type": "boolean"
-                          },
-                          "searchableSource": {
-                            "type": "string",
-                            "enum": [
-                              "document",
-                              "folder"
-                            ]
-                          },
-                          "version": {
-                            "nullable": true,
-                            "type": "number"
-                          },
-                          "contentHash": {
-                            "nullable": true,
-                            "type": "string"
-                          },
-                          "publishedVersion": {
-                            "nullable": true,
-                            "type": "number"
-                          },
-                          "createdBy": {
-                            "type": "string"
-                          },
-                          "createdAt": {
-                            "type": "string",
-                            "format": "date-time",
-                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                            "example": "2026-01-31T12:00:00.000Z"
-                          },
-                          "updatedAt": {
-                            "type": "string",
-                            "format": "date-time",
-                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                            "example": "2026-01-31T12:00:00.000Z"
-                          },
-                          "content": {}
-                        },
-                        "required": [
-                          "key",
-                          "locale",
-                          "type",
-                          "title",
-                          "order",
-                          "tags",
-                          "searchable",
-                          "searchableSource",
-                          "version",
-                          "contentHash",
-                          "publishedVersion",
-                          "createdBy",
-                          "createdAt",
-                          "updatedAt"
-                        ],
-                        "additionalProperties": false,
-                        "description": "One document in one locale, as the management API sees it."
-                      }
-                    },
-                    "nextCursor": {
-                      "nullable": true,
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "items",
-                    "nextCursor"
-                  ],
-                  "additionalProperties": false,
-                  "description": "A page of documents, newest cursor last."
+                  "$ref": "#/components/schemas/DocumentPage"
                 }
               }
             }
@@ -1381,7 +1002,7 @@
     "/api/v1/projects/{project}/envs/{env}/documents/{key}": {
       "get": {
         "description": "The draft head, body included — what the dashboard edits.",
-        "operationId": "DocumentsController_get",
+        "operationId": "documents.get",
         "parameters": [
           {
             "name": "locale",
@@ -1433,92 +1054,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "key": {
-                      "type": "string"
-                    },
-                    "locale": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string",
-                      "enum": [
-                        "json",
-                        "md",
-                        "text"
-                      ]
-                    },
-                    "title": {
-                      "nullable": true,
-                      "type": "string"
-                    },
-                    "order": {
-                      "type": "number"
-                    },
-                    "tags": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "searchable": {
-                      "type": "boolean"
-                    },
-                    "searchableSource": {
-                      "type": "string",
-                      "enum": [
-                        "document",
-                        "folder"
-                      ]
-                    },
-                    "version": {
-                      "nullable": true,
-                      "type": "number"
-                    },
-                    "contentHash": {
-                      "nullable": true,
-                      "type": "string"
-                    },
-                    "publishedVersion": {
-                      "nullable": true,
-                      "type": "number"
-                    },
-                    "createdBy": {
-                      "type": "string"
-                    },
-                    "createdAt": {
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "example": "2026-01-31T12:00:00.000Z"
-                    },
-                    "updatedAt": {
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "example": "2026-01-31T12:00:00.000Z"
-                    },
-                    "content": {}
-                  },
-                  "required": [
-                    "key",
-                    "locale",
-                    "type",
-                    "title",
-                    "order",
-                    "tags",
-                    "searchable",
-                    "searchableSource",
-                    "version",
-                    "contentHash",
-                    "publishedVersion",
-                    "createdBy",
-                    "createdAt",
-                    "updatedAt"
-                  ],
-                  "additionalProperties": false,
-                  "description": "One document in one locale, as the management API sees it."
+                  "$ref": "#/components/schemas/DocumentView"
                 }
               }
             }
@@ -1589,7 +1125,7 @@
       },
       "put": {
         "description": "Appends a version and moves the draft head. It never publishes: what delivery serves only changes when `publish` says so. Sending content equal to the head is a no-op rather than an empty version.",
-        "operationId": "DocumentsController_put",
+        "operationId": "documents.put",
         "parameters": [
           {
             "name": "locale",
@@ -1693,92 +1229,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "key": {
-                      "type": "string"
-                    },
-                    "locale": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string",
-                      "enum": [
-                        "json",
-                        "md",
-                        "text"
-                      ]
-                    },
-                    "title": {
-                      "nullable": true,
-                      "type": "string"
-                    },
-                    "order": {
-                      "type": "number"
-                    },
-                    "tags": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "searchable": {
-                      "type": "boolean"
-                    },
-                    "searchableSource": {
-                      "type": "string",
-                      "enum": [
-                        "document",
-                        "folder"
-                      ]
-                    },
-                    "version": {
-                      "nullable": true,
-                      "type": "number"
-                    },
-                    "contentHash": {
-                      "nullable": true,
-                      "type": "string"
-                    },
-                    "publishedVersion": {
-                      "nullable": true,
-                      "type": "number"
-                    },
-                    "createdBy": {
-                      "type": "string"
-                    },
-                    "createdAt": {
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "example": "2026-01-31T12:00:00.000Z"
-                    },
-                    "updatedAt": {
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "example": "2026-01-31T12:00:00.000Z"
-                    },
-                    "content": {}
-                  },
-                  "required": [
-                    "key",
-                    "locale",
-                    "type",
-                    "title",
-                    "order",
-                    "tags",
-                    "searchable",
-                    "searchableSource",
-                    "version",
-                    "contentHash",
-                    "publishedVersion",
-                    "createdBy",
-                    "createdAt",
-                    "updatedAt"
-                  ],
-                  "additionalProperties": false,
-                  "description": "One document in one locale, as the management API sees it."
+                  "$ref": "#/components/schemas/DocumentView"
                 }
               }
             }
@@ -1859,7 +1310,7 @@
       },
       "delete": {
         "description": "Soft: the document stops being served, its history stays, and a later write to the same key brings it back where it left off.",
-        "operationId": "DocumentsController_remove",
+        "operationId": "documents.delete",
         "parameters": [
           {
             "name": "locale",
@@ -1987,7 +1438,7 @@
     "/api/v1/projects/{project}/envs/{env}/publish": {
       "post": {
         "description": "Moves the pointer delivery reads, for up to 200 documents in one transaction, at one instant — so \"what was live at T\" has a single answer for the whole set. Needs `content:publish`, which a key can hold without ever being allowed to change a byte of content. 200 rather than 201: nothing was created.",
-        "operationId": "PublishingController_publish",
+        "operationId": "publishing.publish",
         "parameters": [
           {
             "name": "project",
@@ -2052,55 +1503,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "results": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "key": {
-                            "type": "string"
-                          },
-                          "locale": {
-                            "type": "string"
-                          },
-                          "version": {
-                            "nullable": true,
-                            "type": "number"
-                          },
-                          "publishedAt": {
-                            "nullable": true,
-                            "type": "string",
-                            "format": "date-time",
-                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                            "example": "2026-01-31T12:00:00.000Z"
-                          },
-                          "status": {
-                            "type": "string",
-                            "enum": [
-                              "published",
-                              "unchanged",
-                              "unpublished"
-                            ]
-                          }
-                        },
-                        "required": [
-                          "key",
-                          "locale",
-                          "version",
-                          "publishedAt",
-                          "status"
-                        ],
-                        "additionalProperties": false
-                      }
-                    }
-                  },
-                  "required": [
-                    "results"
-                  ],
-                  "additionalProperties": false,
-                  "description": "The state of every document in the batch after the call. `unchanged` means it was already where it was asked to be, which is not the same as failing."
+                  "$ref": "#/components/schemas/PublishResponse"
                 }
               }
             }
@@ -2183,7 +1586,7 @@
     "/api/v1/projects/{project}/envs/{env}/sync/bulk": {
       "post": {
         "description": "Up to 500 documents and deletions together, in one transaction. A push produces drafts and never publishes. Note the transport: Nest’s JSON parser accepts 100kB by default, well below what 500 real documents weigh.",
-        "operationId": "SyncController_bulk",
+        "operationId": "sync.bulk",
         "parameters": [
           {
             "name": "project",
@@ -2301,49 +1704,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "results": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "key": {
-                            "type": "string"
-                          },
-                          "locale": {
-                            "type": "string"
-                          },
-                          "status": {
-                            "type": "string",
-                            "enum": [
-                              "created",
-                              "updated",
-                              "unchanged",
-                              "deleted",
-                              "not-found"
-                            ]
-                          },
-                          "version": {
-                            "nullable": true,
-                            "type": "number"
-                          }
-                        },
-                        "required": [
-                          "key",
-                          "locale",
-                          "status",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      }
-                    }
-                  },
-                  "required": [
-                    "results"
-                  ],
-                  "additionalProperties": false,
-                  "description": "What the push did to each entry. A push produces drafts: publishing is a separate call with a separate scope."
+                  "$ref": "#/components/schemas/BulkResponse"
                 }
               }
             }
@@ -2433,7 +1794,7 @@
     "/api/v1/projects/{project}/envs/{env}/sync/diff": {
       "post": {
         "description": "Send the folders this checkout manages and the hash of every file in it; the answer says which way each document has moved. Read-only, so it needs only `content:read` — a CI job checking whether a branch is in sync should not need permission to change anything.",
-        "operationId": "SyncController_diff",
+        "operationId": "sync.diff",
         "parameters": [
           {
             "name": "project",
@@ -2518,55 +1879,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "results": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "key": {
-                            "type": "string"
-                          },
-                          "locale": {
-                            "type": "string"
-                          },
-                          "status": {
-                            "type": "string",
-                            "enum": [
-                              "unchanged",
-                              "local-change",
-                              "remote-change",
-                              "conflict",
-                              "new-local",
-                              "missing-local"
-                            ]
-                          },
-                          "remoteVersion": {
-                            "nullable": true,
-                            "type": "number"
-                          },
-                          "remoteHash": {
-                            "nullable": true,
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "key",
-                          "locale",
-                          "status",
-                          "remoteVersion",
-                          "remoteHash"
-                        ],
-                        "additionalProperties": false
-                      }
-                    }
-                  },
-                  "required": [
-                    "results"
-                  ],
-                  "additionalProperties": false,
-                  "description": "Which way — if either — each document has moved since the last sync. `conflict` means both sides changed and the CLI has to choose."
+                  "$ref": "#/components/schemas/DiffResponse"
                 }
               }
             }
@@ -2639,7 +1952,7 @@
     "/api/v1/projects/{project}/envs/{env}/unpublish": {
       "post": {
         "description": "Clears the pointer, so delivery stops serving these documents. The content and its history are untouched, and publishing again restores them.",
-        "operationId": "PublishingController_unpublish",
+        "operationId": "publishing.unpublish",
         "parameters": [
           {
             "name": "project",
@@ -2704,55 +2017,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "results": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "key": {
-                            "type": "string"
-                          },
-                          "locale": {
-                            "type": "string"
-                          },
-                          "version": {
-                            "nullable": true,
-                            "type": "number"
-                          },
-                          "publishedAt": {
-                            "nullable": true,
-                            "type": "string",
-                            "format": "date-time",
-                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                            "example": "2026-01-31T12:00:00.000Z"
-                          },
-                          "status": {
-                            "type": "string",
-                            "enum": [
-                              "published",
-                              "unchanged",
-                              "unpublished"
-                            ]
-                          }
-                        },
-                        "required": [
-                          "key",
-                          "locale",
-                          "version",
-                          "publishedAt",
-                          "status"
-                        ],
-                        "additionalProperties": false
-                      }
-                    }
-                  },
-                  "required": [
-                    "results"
-                  ],
-                  "additionalProperties": false,
-                  "description": "The state of every document in the batch after the call. `unchanged` means it was already where it was asked to be, which is not the same as failing."
+                  "$ref": "#/components/schemas/PublishResponse"
                 }
               }
             }
@@ -2835,7 +2100,7 @@
     "/api/v1/projects/{project}/envs/{env}/versions/{key}": {
       "get": {
         "description": "Under `versions/` rather than `documents/{key}/versions`, because a suffix would be ambiguous with the perfectly legal key `docs/versions`. Newest first.",
-        "operationId": "DocumentsController_versions",
+        "operationId": "documents.versions",
         "parameters": [
           {
             "name": "locale",
@@ -2889,55 +2154,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object",
-                    "properties": {
-                      "number": {
-                        "type": "number"
-                      },
-                      "contentHash": {
-                        "type": "string"
-                      },
-                      "message": {
-                        "nullable": true,
-                        "type": "string"
-                      },
-                      "createdBy": {
-                        "type": "string"
-                      },
-                      "createdAt": {
-                        "type": "string",
-                        "format": "date-time",
-                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                        "example": "2026-01-31T12:00:00.000Z"
-                      },
-                      "publishedAt": {
-                        "nullable": true,
-                        "type": "string",
-                        "format": "date-time",
-                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                        "example": "2026-01-31T12:00:00.000Z"
-                      },
-                      "unpublishedAt": {
-                        "nullable": true,
-                        "type": "string",
-                        "format": "date-time",
-                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                        "example": "2026-01-31T12:00:00.000Z"
-                      },
-                      "content": {}
-                    },
-                    "required": [
-                      "number",
-                      "contentHash",
-                      "message",
-                      "createdBy",
-                      "createdAt",
-                      "publishedAt",
-                      "unpublishedAt",
-                      "content"
-                    ],
-                    "additionalProperties": false,
-                    "description": "One immutable version of a document."
+                    "$ref": "#/components/schemas/VersionView"
                   }
                 }
               }
@@ -3011,7 +2228,7 @@
     "/api/v1/projects/{project}/keys": {
       "get": {
         "description": "Owners only. Listing hands out access as surely as minting does: the names and last-used times of a project’s keys are a map of its automation.",
-        "operationId": "KeysController_list",
+        "operationId": "keys.list",
         "parameters": [
           {
             "name": "project",
@@ -3033,81 +2250,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "string"
-                      },
-                      "keyId": {
-                        "type": "string"
-                      },
-                      "name": {
-                        "type": "string"
-                      },
-                      "kind": {
-                        "type": "string",
-                        "enum": [
-                          "cli",
-                          "delivery"
-                        ]
-                      },
-                      "scopes": {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "enum": [
-                            "content:read",
-                            "content:write",
-                            "content:publish"
-                          ]
-                        }
-                      },
-                      "env": {
-                        "nullable": true,
-                        "type": "string"
-                      },
-                      "expiresAt": {
-                        "nullable": true,
-                        "type": "string",
-                        "format": "date-time",
-                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                        "example": "2026-01-31T12:00:00.000Z"
-                      },
-                      "lastUsedAt": {
-                        "nullable": true,
-                        "type": "string",
-                        "format": "date-time",
-                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                        "example": "2026-01-31T12:00:00.000Z"
-                      },
-                      "createdAt": {
-                        "type": "string",
-                        "format": "date-time",
-                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                        "example": "2026-01-31T12:00:00.000Z"
-                      },
-                      "revokedAt": {
-                        "nullable": true,
-                        "type": "string",
-                        "format": "date-time",
-                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                        "example": "2026-01-31T12:00:00.000Z"
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "keyId",
-                      "name",
-                      "kind",
-                      "scopes",
-                      "env",
-                      "expiresAt",
-                      "lastUsedAt",
-                      "createdAt",
-                      "revokedAt"
-                    ],
-                    "additionalProperties": false,
-                    "description": "An API key, without its secret."
+                    "$ref": "#/components/schemas/KeyView"
                   }
                 }
               }
@@ -3166,7 +2309,7 @@
       },
       "post": {
         "description": "Owners only, and the only response that ever carries the secret. A `delivery` key needs an `env` and is confined to `/d/v1`; a `cli` key has no environment and works against the management API.",
-        "operationId": "KeysController_create",
+        "operationId": "keys.create",
         "parameters": [
           {
             "name": "project",
@@ -3233,85 +2376,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "keyId": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "kind": {
-                      "type": "string",
-                      "enum": [
-                        "cli",
-                        "delivery"
-                      ]
-                    },
-                    "scopes": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "enum": [
-                          "content:read",
-                          "content:write",
-                          "content:publish"
-                        ]
-                      }
-                    },
-                    "env": {
-                      "nullable": true,
-                      "type": "string"
-                    },
-                    "expiresAt": {
-                      "nullable": true,
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "example": "2026-01-31T12:00:00.000Z"
-                    },
-                    "lastUsedAt": {
-                      "nullable": true,
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "example": "2026-01-31T12:00:00.000Z"
-                    },
-                    "createdAt": {
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "example": "2026-01-31T12:00:00.000Z"
-                    },
-                    "revokedAt": {
-                      "nullable": true,
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "example": "2026-01-31T12:00:00.000Z"
-                    },
-                    "secret": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "keyId",
-                    "name",
-                    "kind",
-                    "scopes",
-                    "env",
-                    "expiresAt",
-                    "lastUsedAt",
-                    "createdAt",
-                    "revokedAt",
-                    "secret"
-                  ],
-                  "additionalProperties": false,
-                  "description": "A freshly minted API key. The `secret` appears in this response and nowhere else, ever — store it now or mint another key."
+                  "$ref": "#/components/schemas/MintedKeyView"
                 }
               }
             }
@@ -3381,7 +2446,7 @@
     "/api/v1/projects/{project}/keys/{keyId}": {
       "delete": {
         "description": "Owners only, and idempotent: revoking an already-revoked key succeeds. The row stays, so the key remains in the list with a `revokedAt`.",
-        "operationId": "KeysController_revoke",
+        "operationId": "keys.revoke",
         "parameters": [
           {
             "name": "keyId",
@@ -3465,7 +2530,7 @@
     "/api/v1/projects/{project}/members": {
       "get": {
         "description": "Editors and above. They collaborate with the team, so they may see it; a viewer has no reason to enumerate it.",
-        "operationId": "MembersController_list",
+        "operationId": "members.list",
         "parameters": [
           {
             "name": "project",
@@ -3487,34 +2552,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object",
-                    "properties": {
-                      "userId": {
-                        "type": "string"
-                      },
-                      "email": {
-                        "type": "string"
-                      },
-                      "name": {
-                        "type": "string"
-                      },
-                      "role": {
-                        "type": "string",
-                        "enum": [
-                          "viewer",
-                          "editor",
-                          "owner"
-                        ]
-                      }
-                    },
-                    "required": [
-                      "userId",
-                      "email",
-                      "name",
-                      "role"
-                    ],
-                    "additionalProperties": false,
-                    "description": "One member of a project, and the role they hold in it."
+                    "$ref": "#/components/schemas/MemberView"
                   }
                 }
               }
@@ -3576,7 +2614,7 @@
       },
       "post": {
         "description": "Owners only: adding somebody hands out access to everything in the project. The person must already have an account.",
-        "operationId": "MembersController_add",
+        "operationId": "members.add",
         "parameters": [
           {
             "name": "project",
@@ -3625,34 +2663,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "userId": {
-                      "type": "string"
-                    },
-                    "email": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "role": {
-                      "type": "string",
-                      "enum": [
-                        "viewer",
-                        "editor",
-                        "owner"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "userId",
-                    "email",
-                    "name",
-                    "role"
-                  ],
-                  "additionalProperties": false,
-                  "description": "One member of a project, and the role they hold in it."
+                  "$ref": "#/components/schemas/MemberView"
                 }
               }
             }
@@ -3722,7 +2733,7 @@
     "/api/v1/projects/{project}/members/{userId}": {
       "delete": {
         "description": "Owners only. A project always keeps at least one owner.",
-        "operationId": "MembersController_remove",
+        "operationId": "members.remove",
         "parameters": [
           {
             "name": "userId",
@@ -3815,7 +2826,7 @@
     "/d/v1/{project}/{env}/content/{key}": {
       "get": {
         "description": "The requested locale’s content, with the project default filling any gap, and `_meta` recording the difference. Every answer carries a weak `ETag` taken from the resolved body, so a conditional request costs a 304. A folder’s `_index` is not content and is never served here.",
-        "operationId": "DeliveryController_content",
+        "operationId": "delivery.content",
         "parameters": [
           {
             "name": "project",
@@ -3905,73 +2916,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "key": {
-                      "type": "string"
-                    },
-                    "locale": {
-                      "type": "string"
-                    },
-                    "type": {
-                      "type": "string",
-                      "enum": [
-                        "json",
-                        "md",
-                        "text"
-                      ]
-                    },
-                    "content": {},
-                    "_meta": {
-                      "type": "object",
-                      "properties": {
-                        "resolvedLocale": {
-                          "type": "string"
-                        },
-                        "fallbackLocale": {
-                          "nullable": true,
-                          "type": "string"
-                        },
-                        "fallbacks": {
-                          "type": "array",
-                          "items": {
-                            "type": "string"
-                          }
-                        },
-                        "version": {
-                          "type": "number"
-                        },
-                        "publishedAt": {
-                          "type": "string",
-                          "format": "date-time",
-                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                          "example": "2026-01-31T12:00:00.000Z"
-                        },
-                        "contentHash": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "resolvedLocale",
-                        "fallbackLocale",
-                        "fallbacks",
-                        "version",
-                        "publishedAt",
-                        "contentHash"
-                      ],
-                      "additionalProperties": false,
-                      "description": "Where the body a reader is holding actually came from."
-                    }
-                  },
-                  "required": [
-                    "key",
-                    "locale",
-                    "type",
-                    "content",
-                    "_meta"
-                  ],
-                  "additionalProperties": false,
-                  "description": "One published document, resolved into the locale asked for."
+                  "$ref": "#/components/schemas/ResolvedDocument"
                 }
               }
             }
@@ -4064,7 +3009,7 @@
     "/d/v1/{project}/{env}/list": {
       "get": {
         "description": "The navigation under a prefix: the folders below it as their published `_index` describes them, and the items in it. Bodies are deliberately absent.",
-        "operationId": "DeliveryController_list",
+        "operationId": "delivery.list",
         "parameters": [
           {
             "name": "project",
@@ -4169,112 +3114,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "prefix": {
-                      "type": "string"
-                    },
-                    "locale": {
-                      "type": "string"
-                    },
-                    "folders": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "path": {
-                            "type": "string"
-                          },
-                          "title": {
-                            "nullable": true,
-                            "type": "string"
-                          },
-                          "description": {
-                            "nullable": true,
-                            "type": "string"
-                          },
-                          "order": {
-                            "nullable": true,
-                            "type": "number"
-                          }
-                        },
-                        "required": [
-                          "path",
-                          "title",
-                          "description",
-                          "order"
-                        ],
-                        "additionalProperties": false
-                      }
-                    },
-                    "items": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "key": {
-                            "type": "string"
-                          },
-                          "locale": {
-                            "type": "string"
-                          },
-                          "type": {
-                            "type": "string",
-                            "enum": [
-                              "json",
-                              "md",
-                              "text"
-                            ]
-                          },
-                          "title": {
-                            "nullable": true,
-                            "type": "string"
-                          },
-                          "order": {
-                            "type": "number"
-                          },
-                          "tags": {
-                            "type": "array",
-                            "items": {
-                              "type": "string"
-                            }
-                          },
-                          "version": {
-                            "type": "number"
-                          },
-                          "publishedAt": {
-                            "type": "string",
-                            "format": "date-time",
-                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                            "example": "2026-01-31T12:00:00.000Z"
-                          },
-                          "contentHash": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "key",
-                          "locale",
-                          "type",
-                          "title",
-                          "order",
-                          "tags",
-                          "version",
-                          "publishedAt",
-                          "contentHash"
-                        ],
-                        "additionalProperties": false
-                      }
-                    }
-                  },
-                  "required": [
-                    "prefix",
-                    "locale",
-                    "folders",
-                    "items"
-                  ],
-                  "additionalProperties": false,
-                  "description": "The navigation under a folder: what is published, and where it sits. Bodies are deliberately absent — a menu of a hundred pages would carry a hundred of them."
+                  "$ref": "#/components/schemas/DeliveryListing"
                 }
               }
             }
@@ -4367,7 +3207,7 @@
     "/healthz": {
       "get": {
         "description": "Answers as long as the process is running. It deliberately touches no dependency: a pod whose Redis is briefly unreachable should stop taking traffic, not be killed and restarted.",
-        "operationId": "HealthController_liveness",
+        "operationId": "health.live",
         "parameters": [],
         "responses": {
           "200": {
@@ -4375,20 +3215,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "enum": [
-                        "ok"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "status"
-                  ],
-                  "additionalProperties": false,
-                  "description": "The process is up and serving."
+                  "$ref": "#/components/schemas/Liveness"
                 }
               }
             }
@@ -4413,7 +3240,7 @@
     "/readyz": {
       "get": {
         "description": "Reports whether Mongo and Redis are both reachable from this process.",
-        "operationId": "HealthController_readiness",
+        "operationId": "health.ready",
         "parameters": [],
         "responses": {
           "200": {
@@ -4421,37 +3248,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "enum": [
-                        "ok",
-                        "degraded"
-                      ]
-                    },
-                    "mongo": {
-                      "type": "string",
-                      "enum": [
-                        "up",
-                        "down"
-                      ]
-                    },
-                    "redis": {
-                      "type": "string",
-                      "enum": [
-                        "up",
-                        "down"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "mongo",
-                    "redis"
-                  ],
-                  "additionalProperties": false,
-                  "description": "Whether every dependency is reachable. `degraded` arrives with a 503, so a load balancer stops sending traffic without the pod being restarted."
+                  "$ref": "#/components/schemas/Readiness"
                 }
               }
             }
@@ -4471,37 +3268,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "enum": [
-                        "ok",
-                        "degraded"
-                      ]
-                    },
-                    "mongo": {
-                      "type": "string",
-                      "enum": [
-                        "up",
-                        "down"
-                      ]
-                    },
-                    "redis": {
-                      "type": "string",
-                      "enum": [
-                        "up",
-                        "down"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "status",
-                    "mongo",
-                    "redis"
-                  ],
-                  "additionalProperties": false,
-                  "description": "Whether every dependency is reachable. `degraded` arrives with a 503, so a load balancer stops sending traffic without the pod being restarted."
+                  "$ref": "#/components/schemas/Readiness"
                 }
               }
             }
@@ -4578,6 +3345,55 @@
       }
     },
     "schemas": {
+      "BulkResponse": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkResult"
+            }
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "additionalProperties": false,
+        "description": "The batch, entry by entry. A push produces drafts: publishing is a separate call with a separate scope."
+      },
+      "BulkResult": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "deleted",
+              "not-found"
+            ]
+          },
+          "version": {
+            "nullable": true,
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "locale",
+          "status",
+          "version"
+        ],
+        "additionalProperties": false,
+        "description": "What the push did to one document or deletion."
+      },
       "Conflict": {
         "type": "object",
         "properties": {
@@ -4597,6 +3413,318 @@
         ],
         "additionalProperties": false,
         "description": "Two writers reached the same document at once and this one lost every attempt it was allowed. Nothing is broken: read again and retry."
+      },
+      "DeliveryFolder": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "title": {
+            "nullable": true,
+            "type": "string"
+          },
+          "description": {
+            "nullable": true,
+            "type": "string"
+          },
+          "order": {
+            "nullable": true,
+            "type": "number"
+          }
+        },
+        "required": [
+          "path",
+          "title",
+          "description",
+          "order"
+        ],
+        "additionalProperties": false,
+        "description": "A folder below the requested prefix."
+      },
+      "DeliveryItem": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "json",
+              "md",
+              "text"
+            ]
+          },
+          "title": {
+            "nullable": true,
+            "type": "string"
+          },
+          "order": {
+            "type": "number"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "version": {
+            "type": "number"
+          },
+          "publishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          },
+          "contentHash": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "locale",
+          "type",
+          "title",
+          "order",
+          "tags",
+          "version",
+          "publishedAt",
+          "contentHash"
+        ],
+        "additionalProperties": false,
+        "description": "Everything needed to draw a link, and nothing that would let a reader reconstruct the body."
+      },
+      "DeliveryListing": {
+        "type": "object",
+        "properties": {
+          "prefix": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliveryFolder"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliveryItem"
+            }
+          }
+        },
+        "required": [
+          "prefix",
+          "locale",
+          "folders",
+          "items"
+        ],
+        "additionalProperties": false,
+        "description": "The navigation under a folder: what is published, and where it sits. Bodies are deliberately absent — a menu of a hundred pages would carry a hundred of them."
+      },
+      "DiffResponse": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiffResult"
+            }
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "additionalProperties": false,
+        "description": "The comparison, one entry per document either side holds."
+      },
+      "DiffResult": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "unchanged",
+              "local-change",
+              "remote-change",
+              "conflict",
+              "new-local",
+              "missing-local"
+            ]
+          },
+          "remoteVersion": {
+            "nullable": true,
+            "type": "number"
+          },
+          "remoteHash": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "locale",
+          "status",
+          "remoteVersion",
+          "remoteHash"
+        ],
+        "additionalProperties": false,
+        "description": "One document’s standing between a working copy and the server. `conflict` means both sides changed and the CLI has to choose."
+      },
+      "DocumentPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocumentView"
+            }
+          },
+          "nextCursor": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "additionalProperties": false,
+        "description": "A page of documents, newest cursor last."
+      },
+      "DocumentView": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "json",
+              "md",
+              "text"
+            ]
+          },
+          "title": {
+            "nullable": true,
+            "type": "string"
+          },
+          "order": {
+            "type": "number"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "searchable": {
+            "type": "boolean"
+          },
+          "searchableSource": {
+            "type": "string",
+            "enum": [
+              "document",
+              "folder"
+            ]
+          },
+          "version": {
+            "nullable": true,
+            "type": "number"
+          },
+          "contentHash": {
+            "nullable": true,
+            "type": "string"
+          },
+          "publishedVersion": {
+            "nullable": true,
+            "type": "number"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          },
+          "content": {}
+        },
+        "required": [
+          "key",
+          "locale",
+          "type",
+          "title",
+          "order",
+          "tags",
+          "searchable",
+          "searchableSource",
+          "version",
+          "contentHash",
+          "publishedVersion",
+          "createdBy",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false,
+        "description": "One document in one locale, as the management API sees it."
+      },
+      "EnvironmentView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "name",
+          "isDefault",
+          "createdAt"
+        ],
+        "additionalProperties": false,
+        "description": "One environment: a parallel copy of a project’s content."
       },
       "ForbiddenBatch": {
         "type": "object",
@@ -4645,6 +3773,210 @@
         "additionalProperties": false,
         "description": "Something failed for a reason that is not the caller’s."
       },
+      "KeyView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "keyId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "cli",
+              "delivery"
+            ]
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "content:read",
+                "content:write",
+                "content:publish"
+              ]
+            }
+          },
+          "env": {
+            "nullable": true,
+            "type": "string"
+          },
+          "expiresAt": {
+            "nullable": true,
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          },
+          "lastUsedAt": {
+            "nullable": true,
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          },
+          "revokedAt": {
+            "nullable": true,
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "keyId",
+          "name",
+          "kind",
+          "scopes",
+          "env",
+          "expiresAt",
+          "lastUsedAt",
+          "createdAt",
+          "revokedAt"
+        ],
+        "additionalProperties": false,
+        "description": "An API key, without its secret."
+      },
+      "Liveness": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false,
+        "description": "The process is up and serving."
+      },
+      "MemberView": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "viewer",
+              "editor",
+              "owner"
+            ]
+          }
+        },
+        "required": [
+          "userId",
+          "email",
+          "name",
+          "role"
+        ],
+        "additionalProperties": false,
+        "description": "One member of a project, and the role they hold in it."
+      },
+      "MintedKeyView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "keyId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "cli",
+              "delivery"
+            ]
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "content:read",
+                "content:write",
+                "content:publish"
+              ]
+            }
+          },
+          "env": {
+            "nullable": true,
+            "type": "string"
+          },
+          "expiresAt": {
+            "nullable": true,
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          },
+          "lastUsedAt": {
+            "nullable": true,
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          },
+          "revokedAt": {
+            "nullable": true,
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          },
+          "secret": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "keyId",
+          "name",
+          "kind",
+          "scopes",
+          "env",
+          "expiresAt",
+          "lastUsedAt",
+          "createdAt",
+          "revokedAt",
+          "secret"
+        ],
+        "additionalProperties": false,
+        "description": "A freshly minted API key. The `secret` appears in this response and nowhere else, ever — store it now or mint another key."
+      },
       "NestError": {
         "type": "object",
         "properties": {
@@ -4677,6 +4009,105 @@
         "additionalProperties": false,
         "description": "The framework’s default envelope, used where the answer is about the request as a whole rather than about a field: 401, plain 403, and 404."
       },
+      "ProjectView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "defaultLocale": {
+            "type": "string"
+          },
+          "locales": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "settings": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "defaultLocale",
+          "locales",
+          "settings",
+          "createdAt"
+        ],
+        "additionalProperties": false,
+        "description": "A project: its slug, its locales and its settings."
+      },
+      "PublishResponse": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublishResult"
+            }
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "additionalProperties": false,
+        "description": "The state of every document in the batch after the call."
+      },
+      "PublishResult": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "version": {
+            "nullable": true,
+            "type": "number"
+          },
+          "publishedAt": {
+            "nullable": true,
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "published",
+              "unchanged",
+              "unpublished"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "locale",
+          "version",
+          "publishedAt",
+          "status"
+        ],
+        "additionalProperties": false,
+        "description": "What became of one document. `unchanged` means it was already where it was asked to be, which is not the same as failing."
+      },
       "RateLimited": {
         "type": "object",
         "properties": {
@@ -4697,6 +4128,111 @@
         "additionalProperties": false,
         "description": "The caller has spent its budget for the current window."
       },
+      "Readiness": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded"
+            ]
+          },
+          "mongo": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down"
+            ]
+          },
+          "redis": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "mongo",
+          "redis"
+        ],
+        "additionalProperties": false,
+        "description": "Whether every dependency is reachable. `degraded` arrives with a 503, so a load balancer stops sending traffic without the pod being restarted."
+      },
+      "ResolvedDocument": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "json",
+              "md",
+              "text"
+            ]
+          },
+          "content": {},
+          "_meta": {
+            "$ref": "#/components/schemas/ResolvedMeta"
+          }
+        },
+        "required": [
+          "key",
+          "locale",
+          "type",
+          "content",
+          "_meta"
+        ],
+        "additionalProperties": false,
+        "description": "One published document, resolved into the locale asked for."
+      },
+      "ResolvedMeta": {
+        "type": "object",
+        "properties": {
+          "resolvedLocale": {
+            "type": "string"
+          },
+          "fallbackLocale": {
+            "nullable": true,
+            "type": "string"
+          },
+          "fallbacks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "version": {
+            "type": "number"
+          },
+          "publishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          },
+          "contentHash": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resolvedLocale",
+          "fallbackLocale",
+          "fallbacks",
+          "version",
+          "publishedAt",
+          "contentHash"
+        ],
+        "additionalProperties": false,
+        "description": "Which locale the body came from, and which fields were filled in behind it. Nothing in the merged body itself says which is which."
+      },
       "ServiceUnavailable": {
         "type": "object",
         "properties": {
@@ -4716,6 +4252,27 @@
         ],
         "additionalProperties": false,
         "description": "The rate limit counter could not be reached, so the request was refused rather than admitted uncounted. Transient."
+      },
+      "UserView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "name"
+        ],
+        "additionalProperties": false,
+        "description": "A person, as they may be shown to a client."
       },
       "ValidationError": {
         "type": "object",
@@ -4743,6 +4300,57 @@
         ],
         "additionalProperties": false,
         "description": "Input the API refused, with one message per offending field. The keys are dotted paths into the request, so a form can place every message under the input that caused it."
+      },
+      "VersionView": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "number"
+          },
+          "contentHash": {
+            "type": "string"
+          },
+          "message": {
+            "nullable": true,
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          },
+          "publishedAt": {
+            "nullable": true,
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          },
+          "unpublishedAt": {
+            "nullable": true,
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          },
+          "content": {}
+        },
+        "required": [
+          "number",
+          "contentHash",
+          "message",
+          "createdBy",
+          "createdAt",
+          "publishedAt",
+          "unpublishedAt",
+          "content"
+        ],
+        "additionalProperties": false,
+        "description": "One immutable version of a document."
       }
     }
   }

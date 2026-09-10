@@ -4,12 +4,12 @@ import { z } from 'zod'
 import { ActorGuard } from '../auth/guards/actor.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
+import { view, viewArray } from '../openapi/components'
 import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard, projectOf } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
 import { EnvironmentsService } from './environments.service'
 import { toEnvironmentView, type EnvironmentView } from './views'
-import { environmentViewSchema } from './views.schema'
 
 // The same shape as a project slug: an environment key is a path segment in
 // every delivery URL, so it has to survive being one unescaped.
@@ -42,11 +42,12 @@ export class EnvironmentsController {
   @Get()
   @RequireRole('viewer')
   @ApiRoute({
+    id: 'environments.list',
     summary: 'List a project’s environments',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project'],
     status: 200,
-    response: z.array(environmentViewSchema),
+    response: viewArray('EnvironmentView'),
     responseDescription: 'Every environment in the project, the default included.',
     errors: ['forbidden', 'notFound'],
   })
@@ -62,6 +63,7 @@ export class EnvironmentsController {
   @Post()
   @RequireRole('owner')
   @ApiRoute({
+    id: 'environments.create',
     summary: 'Create an environment',
     description:
       'Owners only. An environment is part of the project’s shape rather than its ' +
@@ -71,7 +73,7 @@ export class EnvironmentsController {
     params: ['project'],
     body: createEnvironmentSchema,
     status: 201,
-    response: environmentViewSchema,
+    response: view('EnvironmentView'),
     responseDescription: 'The environment that was created.',
     errors: ['forbidden', 'notFound', 'validation'],
   })

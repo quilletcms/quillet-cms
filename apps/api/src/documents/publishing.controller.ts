@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { ActorGuard } from '../auth/guards/actor.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
+import { view } from '../openapi/components'
 import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
@@ -16,7 +17,6 @@ import {
   PublishingService,
   type PublishResult,
 } from './publishing.service'
-import { publishResponseSchema } from './views.schema'
 
 /**
  * How many documents one call may move.
@@ -77,6 +77,7 @@ export class PublishingController {
   @RequireRole('viewer')
   @RequireScope('content:publish')
   @ApiRoute({
+    id: 'publishing.publish',
     summary: 'Publish documents',
     description:
       'Moves the pointer delivery reads, for up to 200 documents in one ' +
@@ -88,7 +89,7 @@ export class PublishingController {
     params: ['project', 'env'],
     body: publishSchema,
     status: 200,
-    response: publishResponseSchema,
+    response: view('PublishResponse'),
     responseDescription: 'One entry per document asked for.',
     errors: ['forbidden', 'notFound', 'conflict', 'validation'],
   })
@@ -103,6 +104,7 @@ export class PublishingController {
   @RequireRole('viewer')
   @RequireScope('content:publish')
   @ApiRoute({
+    id: 'publishing.unpublish',
     summary: 'Unpublish documents',
     description:
       'Clears the pointer, so delivery stops serving these documents. The content ' +
@@ -111,7 +113,7 @@ export class PublishingController {
     params: ['project', 'env'],
     body: publishSchema,
     status: 200,
-    response: publishResponseSchema,
+    response: view('PublishResponse'),
     responseDescription: 'One entry per document asked for.',
     errors: ['forbidden', 'notFound', 'conflict', 'validation'],
   })
