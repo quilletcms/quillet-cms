@@ -19,7 +19,7 @@ Verified against the registry on 2026-09-10. Pin as caret ranges.
 | vite | ^8.2.2 | |
 | @vitejs/plugin-react | ^6.1.1 | |
 | react, react-dom | ^19.3.0 | `@types/react`, `@types/react-dom` ^19.3.0 |
-| @tanstack/react-router | ^1.170.34 | `@tanstack/router-plugin` ^1.168.37 (file-based routes), `@tanstack/react-router-devtools` ^1.167.1, `@tanstack/zod-adapter` ^1.167.0 |
+| @tanstack/react-router | ^1.170.34 | `@tanstack/router-plugin` ^1.168.37 (file-based routes), `@tanstack/react-router-devtools` ^1.167.1, ~~`@tanstack/zod-adapter`~~ (removed in Task 2: zod 4 is Standard Schema and goes straight into `validateSearch`) |
 | @tanstack/react-query | ^5.102.8 | |
 | tailwindcss, @tailwindcss/vite | ^4.3.3 | Tailwind 4: CSS-first config, no `tailwind.config.js` |
 | shadcn (CLI) | 4.21.0 | Run with `npx shadcn@4.21.0`; components are copied into the repo |
@@ -1138,7 +1138,6 @@ export function useLogout() {
 ```tsx
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { z } from 'zod'
-import { zodValidator } from '@tanstack/zod-adapter'
 import { useLogin } from '@/api/hooks/auth'
 import { useApiForm } from '@/components/form/use-api-form'
 import { ApiForm } from '@/components/form/api-form'
@@ -1154,7 +1153,7 @@ const schema = z.object({
 })
 
 export const Route = createFileRoute('/login')({
-  validateSearch: zodValidator(search),
+  validateSearch: search,
   component: LoginPage,
 })
 
@@ -1290,7 +1289,7 @@ describe('project list', () => {
 
 ```tsx
 export const Route = createFileRoute('/_app/p/$project')({
-  validateSearch: zodValidator(z.object({ env: z.string().optional() })),
+  validateSearch: z.object({ env: z.string().optional() }),
   loaderDeps: ({ search }) => ({ env: search.env }),
   loader: async ({ context, params, deps }) => {
     const [project, environments] = await Promise.all([
@@ -1563,7 +1562,7 @@ export function JsonEditor({ value, onChange, onValidity }: {
 
 ```tsx
 export const Route = createFileRoute('/_app/p/$project/docs/$')({
-  validateSearch: zodValidator(z.object({ locale: z.string().optional(), version: z.number().int().optional() })),
+  validateSearch: z.object({ locale: z.string().optional(, version: z.number().int().optional() })),
   loaderDeps: ({ search }) => ({ locale: search.locale }),
   loader: async ({ context, params, deps }) => {
     const shell = await context.queryClient.ensureQueryData(projectQuery(params.project))
