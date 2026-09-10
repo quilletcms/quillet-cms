@@ -6,6 +6,21 @@ import { withTestApp } from './setup'
 /** The session cookie's own lifetime: the store's 7-day idle expiry. */
 const IDLE_TTL_SECONDS = 60 * 60 * 24 * 7
 
+/**
+ * The session token inside a `Set-Cookie` line.
+ *
+ * The cookie is signed, so its value is `s:<token>.<signature>`,
+ * percent-encoded. A test that wants the token itself — to look the session up
+ * in redis, or to replay it without the signature — has to unwrap it, and
+ * doing so here means a change to how the cookie is carried is one edit.
+ */
+function tokenOf(setCookie: string): string {
+  const value = decodeURIComponent(/quillet_session=([^;]+)/.exec(setCookie)?.[1] ?? '')
+  const signed = /^s:(.+)\.[^.]+$/.exec(value)
+  if (!signed) throw new Error(`not a signed session cookie: ${value}`)
+  return signed[1]
+}
+
 describe('auth', () => {
   let ctx: Awaited<ReturnType<typeof withTestApp>>
   const http = () => request(ctx.app.getHttpServer())
@@ -145,6 +160,38 @@ describe('auth', () => {
     expect(set[0]).toMatch(/^quillet_session=;/)
   })
 
+  it('signs the cookie, so nothing can be presented as a session that was not issued', async () => {
+    const res = await http()
+      .post('/api/v1/auth/login')
+      .send({ email: 'igor@example.com', password: 'correct horse battery' })
+      .expect(200)
+    // `s:` is what a signed cookie's value starts with, percent-encoded on the
+    // wire. `SESSION_SECRET` is what signs it, which is what the README has
+    // always claimed it was for.
+    expect((res.headers['set-cookie'] as unknown as string[])[0]).toMatch(/^quillet_session=s%3A/)
+  })
+
+  it('treats an unsigned or tampered cookie exactly as it treats no cookie', async () => {
+    const { cookie } = await registerAndLogin(ctx.app)
+    const token = tokenOf(cookie[0])
+    // The token is genuinely live: presented the way it was issued, it works.
+    await http().get('/api/v1/auth/me').set('Cookie', cookie).expect(200)
+
+    const none = await http().get('/api/v1/auth/me').expect(401)
+    const unsigned = await http()
+      .get('/api/v1/auth/me')
+      .set('Cookie', [`quillet_session=${token}`])
+      .expect(401)
+    const tampered = await http()
+      .get('/api/v1/auth/me')
+      .set('Cookie', [`quillet_session=s%3A${token}.not-the-signature`])
+      .expect(401)
+    // The same answer, down to the message: a caller learns nothing about why
+    // its cookie was refused, and a stolen token is not a session on its own.
+    expect(unsigned.body).toEqual(none.body)
+    expect(tampered.body).toEqual(none.body)
+  })
+
   it('rejects a session token that is not in redis', async () => {
     await http()
       .get('/api/v1/auth/me')
@@ -165,8 +212,7 @@ describe('auth', () => {
 
   it('stores the session in redis and forgets it on logout', async () => {
     const { cookie } = await registerAndLogin(ctx.app)
-    const token = /quillet_session=([^;]+)/.exec(cookie[0])?.[1]
-    expect(token).toBeDefined()
+    const token = tokenOf(cookie[0])
 
     expect(await ctx.redis.get(`q:session:${token}`)).toContain('userId')
     await http().post('/api/v1/auth/logout').set('Cookie', cookie).expect(204)

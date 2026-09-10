@@ -25,7 +25,8 @@ cp .env.example .env         # then put a real SESSION_SECRET in it
 ```
 
 `SESSION_SECRET` has to be at least 32 characters; `openssl rand -base64 48`
-produces something suitable. Nothing loads `.env` for you — the API reads the
+produces something suitable. It signs the session cookie, so rotating it
+invalidates every session at once. Nothing loads `.env` for you — the API reads the
 process environment — so export it before starting:
 
 ```bash
@@ -175,21 +176,21 @@ with all of the offending names listed, rather than failing on the first
 request. [`.env.example`](.env.example) is the authoritative list — a test keeps
 the two in step.
 
-| Variable                        | Default | What it does                                                                  |
-| ------------------------------- | ------- | ----------------------------------------------------------------------------- |
-| `PORT`                          | `3000`  | Port the API listens on.                                                      |
-| `MONGO_URI`                     | —       | Mongo connection string. Must be a replica set: `sync/bulk` is a transaction. |
-| `REDIS_URL`                     | —       | Sessions, rate limit counters, delivery cache.                                |
-| `SESSION_SECRET`                | —       | Signs the session cookie. At least 32 characters.                             |
-| `BASE_URL`                      | —       | Where this deployment is reachable.                                           |
-| `LOG_LEVEL`                     | `info`  | `debug`, `info`, `warn` or `error`. One JSON object per line on stdout.       |
-| `TRUST_PROXY`                   | `0`     | How many proxies sit in front. A hop count, never `true`.                     |
-| `AUTH_RATE_LIMIT`               | `10`    | Sign-in and registration attempts per address per window.                     |
-| `AUTH_RATE_LIMIT_WINDOW_MS`     | `60000` | Length of that window.                                                        |
-| `DELIVERY_RATE_LIMIT`           | `600`   | Delivery reads per key per window.                                            |
-| `DELIVERY_RATE_LIMIT_WINDOW_MS` | `60000` | Length of that window.                                                        |
-| `JSON_BODY_LIMIT`               | `10mb`  | Largest request body read. Over it is a 413.                                  |
-| `SHUTDOWN_GRACE_MS`             | `10000` | How long a shutdown waits for in-flight requests.                             |
+| Variable                        | Default | What it does                                                                             |
+| ------------------------------- | ------- | ---------------------------------------------------------------------------------------- |
+| `PORT`                          | `3000`  | Port the API listens on.                                                                 |
+| `MONGO_URI`                     | —       | Mongo connection string. Must be a replica set: `sync/bulk` is a transaction.            |
+| `REDIS_URL`                     | —       | Sessions, rate limit counters, delivery cache.                                           |
+| `SESSION_SECRET`                | —       | Signs the session cookie; rotating it invalidates every session. At least 32 characters. |
+| `BASE_URL`                      | —       | Where this deployment is reachable.                                                      |
+| `LOG_LEVEL`                     | `info`  | `debug`, `info`, `warn` or `error`. One JSON object per line on stdout.                  |
+| `TRUST_PROXY`                   | `0`     | How many proxies sit in front. A hop count, never `true`.                                |
+| `AUTH_RATE_LIMIT`               | `10`    | Sign-in and registration attempts per address per window.                                |
+| `AUTH_RATE_LIMIT_WINDOW_MS`     | `60000` | Length of that window.                                                                   |
+| `DELIVERY_RATE_LIMIT`           | `600`   | Delivery reads per key per window.                                                       |
+| `DELIVERY_RATE_LIMIT_WINDOW_MS` | `60000` | Length of that window.                                                                   |
+| `JSON_BODY_LIMIT`               | `10mb`  | Largest request body read. Over it is a 413.                                             |
+| `SHUTDOWN_GRACE_MS`             | `10000` | How long a shutdown waits for in-flight requests.                                        |
 
 Turbo runs tasks in strict environment mode, so anything the API reads also has
 to appear in `globalPassThroughEnv` in `turbo.json` to survive `npm run dev` at

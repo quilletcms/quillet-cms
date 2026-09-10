@@ -26,7 +26,12 @@ export class SessionGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<Request>()
-    const token: unknown = req.cookies?.[SESSION_COOKIE]
+    // `signedCookies`, never `cookies`: `cookie-parser` puts a cookie there
+    // only once its signature has verified against `SESSION_SECRET`. A cookie
+    // whose value was edited lands as `false`, and one presented without a
+    // signature at all never leaves `cookies` — so both fail the check below
+    // and are answered exactly as a request carrying no cookie is.
+    const token: unknown = req.signedCookies?.[SESSION_COOKIE]
     if (typeof token !== 'string' || !token) throw new UnauthorizedException(NOT_SIGNED_IN)
 
     const userId = await this.sessions.resolve(token)

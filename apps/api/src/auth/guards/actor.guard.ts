@@ -28,7 +28,10 @@ export class ActorGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<Request>()
-    const cookie: unknown = req.cookies?.[SESSION_COOKIE]
+    // Signed, like `SessionGuard` reads it: an unsigned or edited cookie is not
+    // a cookie as far as this API is concerned, and must not even count as an
+    // attempt to authenticate with a session.
+    const cookie: unknown = req.signedCookies?.[SESSION_COOKIE]
     const hasCookie = typeof cookie === 'string' && cookie !== ''
     const hasKey = hasBasicCredentials(req)
 

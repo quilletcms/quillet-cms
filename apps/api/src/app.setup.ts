@@ -57,8 +57,12 @@ export function configureApp(app: INestApplication): void {
   shutdown.attach(app.getHttpServer())
   app.use(shutdown.track())
 
-  // Sessions arrive in a cookie, and nothing reads `req.cookies` without this.
-  app.use(cookieParser())
+  // Sessions arrive in a cookie, and nothing reads `req.signedCookies` without
+  // this. The secret is what signs them: a session token is a bearer credential
+  // and the signature is what makes a cookie the *server* issued distinguishable
+  // from a string somebody put in a header. Rotating `SESSION_SECRET` therefore
+  // invalidates every session in one move, without touching the store.
+  app.use(cookieParser(config.sessionSecret))
 
   // Scoped by path rather than applied with `enableCors()`, which would put the
   // headers on the management API too.

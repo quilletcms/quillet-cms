@@ -26,13 +26,15 @@ function base(secure: boolean): CookieOptions {
  * reachable.
  */
 export function sessionCookieOptions(secure: boolean): CookieOptions {
-  return { ...base(secure), maxAge: SESSION_IDLE_TTL_SECONDS * 1000 }
+  return { ...base(secure), maxAge: SESSION_IDLE_TTL_SECONDS * 1000, signed: true }
 }
 
 /**
- * The same attributes minus `maxAge`, for `clearCookie`: Express turns a
- * `maxAge` into a future `Expires`, which would hand the browser a live cookie
- * again instead of removing it.
+ * The same attributes minus `maxAge` and `signed`, for `clearCookie`: Express
+ * turns a `maxAge` into a future `Expires`, which would hand the browser a live
+ * cookie again instead of removing it, and there is nothing to sign — the value
+ * being written is the empty string. What has to match is what the browser
+ * matches on, which is the name, the path and the domain.
  */
 export function expiredSessionCookieOptions(secure: boolean): CookieOptions {
   return base(secure)

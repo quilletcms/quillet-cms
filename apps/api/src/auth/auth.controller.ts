@@ -120,7 +120,7 @@ export class AuthController {
     responseHeaders: SET_COOKIE,
   })
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    await this.auth.logout(req.cookies?.[SESSION_COOKIE])
+    await this.auth.logout(req.signedCookies?.[SESSION_COOKIE])
     // `SessionGuard` has already re-issued the cookie on the way in, and
     // `clearCookie` appends rather than replaces. Dropping the header first
     // means the response carries exactly one instruction about this cookie.
