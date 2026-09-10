@@ -1,9 +1,9 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { Pencil } from 'lucide-react'
 import { z } from 'zod'
 import { ApiError, isApiError } from '@/api/errors'
-import { useRenameDocument } from '@/api/hooks/documents'
+import { useAllDocuments, useRenameDocument } from '@/api/hooks/documents'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
@@ -20,7 +20,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { copy } from '@/lib/copy'
-import { folderOf, isValidKey, KEY_MESSAGE } from '@/lib/key'
+import { folderOf, isValidKey, KEY_MESSAGE, KEY_TAKEN_MESSAGE } from '@/lib/key'
 import { documentPath, type DocumentSearch, type TreeDocument } from '@/lib/tree'
 import type { components } from '@/api/schema'
 
@@ -79,12 +79,27 @@ function RenameForm({
     ? project.defaultLocale
     : document.locales[0]
 
-  const schema = z.object({
-    key: z
-      .string()
-      .refine(isValidKey, KEY_MESSAGE)
-      .refine((key) => key !== document.key, 'This is already the key of this document.'),
-  })
+  // Every key in the environment, in every locale. A rename is a `PUT` followed
+  // by a `DELETE`, so renaming onto an occupied key would overwrite that
+  // document's head and then delete the one being moved — two documents in,
+  // one out, and no way back. Refused here, before either request.
+  const existing = useAllDocuments(project.slug, env, '')
+  const taken = useMemo(
+    () => new Set(existing.items.map((item) => item.key)),
+    [existing.items],
+  )
+
+  const schema = useMemo(
+    () =>
+      z.object({
+        key: z
+          .string()
+          .refine(isValidKey, KEY_MESSAGE)
+          .refine((key) => key !== document.key, 'This is already the key of this document.')
+          .refine((key) => !taken.has(key), KEY_TAKEN_MESSAGE),
+      }),
+    [document.key, taken],
+  )
 
   const { form, submit, banner, pending } = useApiForm({
     schema,

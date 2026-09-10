@@ -33,6 +33,17 @@ export const KEY_MESSAGE =
   'Use lowercase letters, numbers, dots, dashes and underscores, in slash-separated segments — docs/getting-started.'
 
 /**
+ * What to say under a key input that names a document already in this
+ * environment.
+ *
+ * The API's `PUT` is an upsert with no opinion about this: writing to a key
+ * that exists replaces its head rather than refusing, so "create" on an
+ * occupied key blanks a document and "rename" onto one destroys it and deletes
+ * the original. The dashboard has to be the one that says no.
+ */
+export const KEY_TAKEN_MESSAGE = 'A document with this key already exists in this environment.'
+
+/**
  * Whether the API would accept this key.
  *
  * `_index` is the one segment that breaks the leading-character rule, and only

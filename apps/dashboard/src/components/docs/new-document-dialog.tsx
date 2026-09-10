@@ -1,9 +1,9 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { Controller } from 'react-hook-form'
 import { Plus } from 'lucide-react'
 import { z } from 'zod'
-import { usePutDocument, type DocumentType } from '@/api/hooks/documents'
+import { useAllDocuments, usePutDocument, type DocumentType } from '@/api/hooks/documents'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
@@ -27,7 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { folderOf, isValidKey, KEY_MESSAGE } from '@/lib/key'
+import { folderOf, isValidKey, KEY_MESSAGE, KEY_TAKEN_MESSAGE } from '@/lib/key'
 import { documentPath, type DocumentSearch } from '@/lib/tree'
 import type { components } from '@/api/schema'
 
@@ -39,12 +39,6 @@ const TYPES: { value: DocumentType; label: string; help: string }[] = [
   { value: 'md', label: 'Markdown', help: 'Markdown' },
   { value: 'text', label: 'Plain text', help: 'Text' },
 ]
-
-const schema = z.object({
-  key: z.string().refine(isValidKey, KEY_MESSAGE),
-  type: z.enum(['json', 'md', 'text']),
-  locale: z.string().min(1, 'Choose a locale.'),
-})
 
 interface NewDocumentDialogProps {
   project: ProjectView
@@ -117,6 +111,30 @@ function NewDocumentForm({
 }: NewDocumentDialogProps & { onDone: () => void }) {
   const navigate = useNavigate()
   const put = usePutDocument(project.slug, env)
+  // Every key in the environment, in every locale — not just this folder's.
+  // A key is only free if nothing anywhere is using it, and the listing the
+  // tree already drains at the root is the same query, so this is a cache hit
+  // whenever the person got here from the top level.
+  const existing = useAllDocuments(project.slug, env, '')
+  const taken = useMemo(
+    () => new Set(existing.items.map((item) => item.key)),
+    [existing.items],
+  )
+
+  const schema = useMemo(
+    () =>
+      z.object({
+        key: z
+          .string()
+          .refine(isValidKey, KEY_MESSAGE)
+          // Before the request, not after it: the API would answer this `PUT`
+          // with a `200` and a document that used to have content in it.
+          .refine((key) => !taken.has(key), KEY_TAKEN_MESSAGE),
+        type: z.enum(['json', 'md', 'text']),
+        locale: z.string().min(1, 'Choose a locale.'),
+      }),
+    [taken],
+  )
   // Where to go once the API has agreed the document exists. Held rather than
   // recomputed, because `onSuccess` is not handed the values that were sent.
   const created = useRef<{ to: string; search: DocumentSearch } | null>(null)

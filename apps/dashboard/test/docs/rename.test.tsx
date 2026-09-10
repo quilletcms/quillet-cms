@@ -5,6 +5,7 @@ import { http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
 import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
+import { fx } from '../msw/fixtures'
 
 const BROKE = 'The document store is unreachable.'
 
@@ -95,6 +96,30 @@ describe('renaming a document', () => {
     expect(state.documents.has(documentId('landing/hero', 'de'))).toBe(false)
     expect(state.documents.has(documentId('landing/hero', 'en'))).toBe(true)
     expect(within(screen.getByRole('dialog')).getByTestId('form-banner')).toBeInTheDocument()
+  })
+
+  it('refuses a key another document already has, without asking the server', async () => {
+    const promo = fx.documentView({ key: 'landing/promo', title: 'Promo', content: { a: 1 } })
+    state.documents.set(documentId(promo.key, promo.locale), promo)
+
+    const { field, queryClient } = await openDialog()
+    // The listing the check reads has to have landed before "no request" means
+    // anything: an unanswered listing knows of no keys and would refuse none.
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    await userEvent.clear(field)
+    await userEvent.type(field, 'landing/promo')
+    calls = []
+    await userEvent.click(screen.getByRole('button', { name: 'Rename' }))
+
+    await waitFor(() => expect(field).toHaveAccessibleDescription(/already exists/))
+    // Nothing was read, written or removed: a rename onto an occupied key would
+    // have replaced that document's head and then deleted the one being moved.
+    expect(calls).toEqual([])
+    expect(state.documents.get(documentId('landing/promo', 'en'))).toMatchObject({
+      title: 'Promo',
+      content: { a: 1 },
+    })
+    expect(state.documents.has(documentId('landing/hero', 'en'))).toBe(true)
   })
 
   it('refuses the key it already has, without asking the server', async () => {

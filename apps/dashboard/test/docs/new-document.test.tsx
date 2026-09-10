@@ -75,6 +75,43 @@ describe('creating a document', () => {
     expect(state.documents.has(documentId('Docs/X', 'en'))).toBe(false)
   })
 
+  it('refuses a key that is already taken, without asking the server', async () => {
+    const seen: string[] = []
+    const watch = ({ request }: { request: Request }) => {
+      if (request.method !== 'GET') seen.push(`${request.method} ${new URL(request.url).pathname}`)
+    }
+    server.events.on('request:start', watch)
+
+    const { key, queryClient } = await openDialog()
+    // The listing the check reads has to have landed before "no PUT" means
+    // anything: an unanswered listing knows of no keys and would refuse none.
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    await userEvent.type(key, 'intro')
+    await userEvent.click(screen.getByRole('button', { name: 'Create document' }))
+
+    await waitFor(() => expect(key).toHaveAccessibleDescription(/already exists/))
+    // The API's `PUT` is an upsert, so the request that would have "created"
+    // this document would in fact have blanked the one that is there.
+    expect(seen).toEqual([])
+    expect(state.documents.get(documentId('docs/intro', 'en'))).toMatchObject({
+      content: '# Intro',
+      version: 2,
+    })
+    server.events.removeListener('request:start', watch)
+  })
+
+  it('counts a key taken whichever locale holds it', async () => {
+    const { key, queryClient } = await openDialog()
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    await userEvent.clear(key)
+    await userEvent.type(key, 'landing/hero')
+    await userEvent.click(screen.getByRole('button', { name: 'Create document' }))
+
+    // `landing/hero` exists in en and de; the dialog is offering to create it
+    // in en, and the en copy is exactly what the upsert would have blanked.
+    await waitFor(() => expect(key).toHaveAccessibleDescription(/already exists/))
+  })
+
   it('shows a folder policy refusal in the dialog, in the API’s own words', async () => {
     server.use(
       http.put('/api/v1/projects/:project/envs/:env/documents/*', () =>
