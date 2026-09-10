@@ -93,8 +93,19 @@ export const documentQuery = (slug: string, env: string, key: string, locale: st
         .data!,
   })
 
-export const useDocument = (slug: string, env: string, key: string, locale: string) =>
-  useQuery(documentQuery(slug, env, key, locale))
+/**
+ * `enabled` is here for the one caller that needs it: the editor reads the
+ * project's default locale alongside the locale being edited — to mark what a
+ * translation is inheriting, and to have something to start it from — and when
+ * they are the same locale that is one request, not two.
+ */
+export const useDocument = (
+  slug: string,
+  env: string,
+  key: string,
+  locale: string,
+  options: { enabled?: boolean } = {},
+) => useQuery({ ...documentQuery(slug, env, key, locale), ...options })
 
 /** A folder's own settings, as the dashboard uses them. */
 export interface FolderMeta {

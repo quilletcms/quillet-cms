@@ -13,13 +13,20 @@ import { Textarea } from '@/components/ui/textarea'
 export function TextEditor({
   value,
   onChange,
+  readOnly,
+  label = CONTENT_LABEL,
 }: {
   value: string
   onChange: (value: string) => void
+  /** Shown rather than edited — the default locale beside an untranslated one. */
+  readOnly?: boolean
+  /** What the surface is called; only worth overriding when it is read-only. */
+  label?: string
 }) {
   return (
     <Textarea
-      aria-label={CONTENT_LABEL}
+      aria-label={label}
+      readOnly={readOnly}
       spellCheck={false}
       value={value}
       onChange={(event) => onChange(event.target.value)}

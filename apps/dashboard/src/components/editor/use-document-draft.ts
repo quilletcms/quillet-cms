@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { isApiError } from '@/api/errors'
 import { usePutDocument } from '@/api/hooks/documents'
 import type { DocumentMetadata } from './metadata-form'
@@ -66,11 +66,17 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
 
   // What the editor already parsed, so a save never parses the text a second
   // time and cannot send something other than what was checked.
-  const parsed = useRef<unknown>(document.content)
+  //
+  // State rather than a ref because it is read while rendering as well as while
+  // saving: the inherited-fields panel is a view of the document as a *shape*,
+  // and the last shape the text had is the honest thing to draw while somebody
+  // is halfway through typing a comma. Only ever the last text that parsed, so
+  // it lags the draft exactly as long as the draft is not JSON.
+  const [content, setContent] = useState<unknown>(document.content)
 
   const onValidity = useCallback((next: boolean, value?: unknown) => {
     setValid(next)
-    if (next) parsed.current = value
+    if (next) setContent(value)
   }, [])
 
   // The confirmation is news for a moment and clutter after it. Cleared on the
@@ -94,7 +100,7 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
         locale: document.locale,
         body: {
           type: document.type,
-          content: document.type === 'json' ? parsed.current : draft,
+          content: document.type === 'json' ? content : draft,
           title: metadata.title,
           order: metadata.order,
           tags: metadata.tags,
@@ -150,9 +156,42 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
     setDiscarded(null)
   }
 
+  /**
+   * A change made to the draft as JSON rather than as text — how the
+   * inherited-fields panel adds a field somebody is about to translate.
+   *
+   * Through here rather than by reaching into the editor because the draft is
+   * text and only text: the panel says what it wants done to the document, and
+   * the one place that knows how a document becomes text does the parsing and
+   * the printing. `false` when the text is not JSON, which is the answer that
+   * keeps the panel's buttons honest about being unavailable.
+   *
+   * Re-serialised at two spaces, which is what Pretty-print produces and what
+   * an untouched document already looks like — so inserting a field cannot
+   * leave a diff of the whole file behind. It does reformat a document somebody
+   * had spaced differently, and that is the trade: the alternative is splicing
+   * text at an offset, which cannot be done safely without a JSON parser that
+   * keeps positions.
+   */
+  const applyJson = useCallback(
+    (change: (content: unknown) => unknown): boolean => {
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(draft)
+      } catch {
+        return false
+      }
+      setDraft(JSON.stringify(change(parsed), null, 2))
+      return true
+    },
+    [draft],
+  )
+
   return {
     draft,
     setDraft,
+    applyJson,
+    content,
     onValidity,
     valid,
     dirty,

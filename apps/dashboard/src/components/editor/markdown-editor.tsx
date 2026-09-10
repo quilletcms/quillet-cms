@@ -2,7 +2,7 @@ import CodeMirror from '@uiw/react-codemirror'
 import { markdown } from '@codemirror/lang-markdown'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { contentLabel } from './content-label'
+import { contentLabel, readOnlyExtension } from './content-label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useMediaQuery } from '@/lib/use-media-query'
 
@@ -16,14 +16,18 @@ const NARROW = '(max-width: 1024px)'
 interface MarkdownEditorProps {
   value: string
   onChange: (value: string) => void
+  /** Shown rather than edited — the default locale beside an untranslated one. */
+  readOnly?: boolean
+  /** What the surface is called; only worth overriding when it is read-only. */
+  label?: string
 }
 
-function Source({ value, onChange }: MarkdownEditorProps) {
+function Source({ value, onChange, readOnly, label }: MarkdownEditorProps) {
   return (
     <CodeMirror
       value={value}
       onChange={onChange}
-      extensions={[markdown(), contentLabel]}
+      extensions={[markdown(), contentLabel(label), ...(readOnly ? [readOnlyExtension] : [])]}
       height="100%"
       className="h-full overflow-auto rounded-lg border text-sm"
     />
@@ -58,7 +62,7 @@ function Preview({ value }: { value: string }) {
  * cannot hold both — and then it is *tabs*, not a toggle, because two named
  * views of one document is exactly what a tablist is for.
  */
-export function MarkdownEditor({ value, onChange }: MarkdownEditorProps) {
+export function MarkdownEditor({ value, onChange, readOnly, label }: MarkdownEditorProps) {
   const narrow = useMediaQuery(NARROW)
 
   if (narrow) {
@@ -71,7 +75,7 @@ export function MarkdownEditor({ value, onChange }: MarkdownEditorProps) {
           <TabsTrigger value="preview">Preview</TabsTrigger>
         </TabsList>
         <TabsContent value="write" className="min-h-0">
-          <Source value={value} onChange={onChange} />
+          <Source value={value} onChange={onChange} readOnly={readOnly} label={label} />
         </TabsContent>
         <TabsContent value="preview" className="min-h-0">
           <Preview value={value} />
@@ -82,7 +86,7 @@ export function MarkdownEditor({ value, onChange }: MarkdownEditorProps) {
 
   return (
     <div className="grid min-h-0 flex-1 grid-cols-2 gap-4">
-      <Source value={value} onChange={onChange} />
+      <Source value={value} onChange={onChange} readOnly={readOnly} label={label} />
       <Preview value={value} />
     </div>
   )

@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react'
 import CodeMirror from '@uiw/react-codemirror'
 import { json } from '@codemirror/lang-json'
 import { linter, type Diagnostic } from '@codemirror/lint'
-import { contentLabel } from './content-label'
+import { contentLabel, readOnlyExtension } from './content-label'
 import { EditorToolbar } from './editor-toolbar'
 import { Button } from '@/components/ui/button'
 
@@ -40,6 +40,14 @@ interface JsonEditorProps {
    * something other than what was checked.
    */
   onValidity: (valid: boolean, parsed?: unknown) => void
+  /**
+   * Shown rather than edited: the default locale's document beside a
+   * translation that does not exist yet (spec §4.9). The toolbar goes with it —
+   * Pretty-print reformats text nobody here can change.
+   */
+  readOnly?: boolean
+  /** What the surface is called; only worth overriding when it is read-only. */
+  label?: string
 }
 
 /**
@@ -54,7 +62,7 @@ interface JsonEditorProps {
  * Both the message and the gutter marker come from the same `parse`, so the
  * sentence above the editor and the squiggle inside it can never disagree.
  */
-export function JsonEditor({ value, onChange, onValidity }: JsonEditorProps) {
+export function JsonEditor({ value, onChange, onValidity, readOnly, label }: JsonEditorProps) {
   // Derived rather than held: whether the text is JSON is a fact about the
   // text, and state would be a second copy of it that can fall behind.
   const result = useMemo(() => parse(value), [value])
@@ -85,32 +93,39 @@ export function JsonEditor({ value, onChange, onValidity }: JsonEditorProps) {
     [],
   )
 
+  const extensions = useMemo(
+    () => [json(), jsonLinter, contentLabel(label), ...(readOnly ? [readOnlyExtension] : [])],
+    [jsonLinter, label, readOnly],
+  )
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <EditorToolbar
-        message={
-          error ? (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          ) : null
-        }
-      >
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={error !== null}
-          onClick={() => onChange(JSON.stringify(JSON.parse(value), null, 2))}
+      {readOnly ? null : (
+        <EditorToolbar
+          message={
+            error ? (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            ) : null
+          }
         >
-          Pretty-print
-        </Button>
-      </EditorToolbar>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={error !== null}
+            onClick={() => onChange(JSON.stringify(JSON.parse(value), null, 2))}
+          >
+            Pretty-print
+          </Button>
+        </EditorToolbar>
+      )}
 
       <CodeMirror
         value={value}
         onChange={onChange}
-        extensions={[json(), jsonLinter, contentLabel]}
+        extensions={extensions}
         height="100%"
         className="min-h-0 flex-1 overflow-auto rounded-lg border text-sm"
       />
