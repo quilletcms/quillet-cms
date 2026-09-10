@@ -12,11 +12,24 @@ import { copy } from '@/lib/copy'
  * and it is what gets sent. A schema without a transform makes them identical
  * and both infer from the same `z.object(…)`.
  */
-interface Options<TIn extends FieldValues, TOut> {
+interface Options<TIn extends FieldValues, TOut, TResult> {
   schema: z.ZodType<TOut, TIn>
   defaultValues: DefaultValues<TIn>
-  mutate: (values: TOut) => Promise<unknown>
-  onSuccess?: () => void
+  /**
+   * The save itself. Whatever it resolves with is handed to `onSuccess` —
+   * `TResult` is inferred from here, so a caller that returns nothing gets an
+   * `onSuccess` that takes nothing to ignore.
+   */
+  mutate: (values: TOut) => Promise<TResult>
+  /**
+   * What happens *because* the save landed, given what the API answered with.
+   *
+   * The argument is the point: a created project knows its slug only from the
+   * response, and a freshly minted key's secret exists nowhere else at all. A
+   * callback that could not see it would leave every such form stashing the
+   * response in a ref on the way past.
+   */
+  onSuccess?: (result: TResult) => void
 }
 
 /**
@@ -30,12 +43,12 @@ interface Options<TIn extends FieldValues, TOut> {
  * the banner, because a message with no home is still a message the person
  * needs to read.
  */
-export function useApiForm<TIn extends FieldValues, TOut>({
+export function useApiForm<TIn extends FieldValues, TOut, TResult = unknown>({
   schema,
   defaultValues,
   mutate,
   onSuccess,
-}: Options<TIn, TOut>) {
+}: Options<TIn, TOut, TResult>) {
   // The three-parameter form: the form state is typed as what the fields hold,
   // and `handleSubmit` hands the callback what the schema parsed. `unknown` is
   // the context — this hook has no use for react-hook-form's context slot.
@@ -50,8 +63,9 @@ export function useApiForm<TIn extends FieldValues, TOut>({
   const submit = form.handleSubmit(async (values) => {
     setBanner(null)
     setPending(true)
+    let result: TResult
     try {
-      await mutate(values)
+      result = await mutate(values)
     } catch (err) {
       setBanner(placeErrors<TIn>(err, form.setError, Object.keys(form.getValues())))
       return
@@ -64,7 +78,7 @@ export function useApiForm<TIn extends FieldValues, TOut>({
     // query — work that happens *because* the save succeeded. A failure in it
     // is not a failed save, and putting it in the banner would tell the person
     // their change was lost when the server already has it.
-    onSuccess?.()
+    onSuccess?.(result)
   })
 
   return { form, submit, banner, pending }

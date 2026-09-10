@@ -201,3 +201,43 @@ describe('useApiForm with a transforming schema', () => {
     await waitFor(() => expect(mutate).toHaveBeenCalledWith({ order: 3 }))
   })
 })
+
+/**
+ * A form that needs what the API answered with. The callback's argument is
+ * typed from `mutate`'s return, so `created.slug` below is checked rather than
+ * cast — which is the half of this the runtime assertion cannot see.
+ */
+function ResultHarness({ onSuccess }: { onSuccess: (slug: string) => void }) {
+  const { form, submit, banner } = useApiForm({
+    schema,
+    defaultValues: { email: 'igor@example.com' },
+    mutate: async (values) => ({ slug: `acme-${values.email.length}` }),
+    onSuccess: (created) => onSuccess(created.slug),
+  })
+  return (
+    <ApiForm form={form} onSubmit={submit} banner={banner}>
+      <Field control={form.control} name="email" label="Email">
+        {(f) => <Input {...f} />}
+      </Field>
+      <Button type="submit">Save</Button>
+    </ApiForm>
+  )
+}
+
+describe('useApiForm and what the save answered with', () => {
+  it('hands onSuccess the mutation result', async () => {
+    const onSuccess = vi.fn()
+    render(<ResultHarness onSuccess={onSuccess} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith('acme-16'))
+  })
+
+  it('does not call onSuccess when the save failed', async () => {
+    const onSuccess = vi.fn()
+    const mutate = vi.fn().mockRejectedValue(new ApiError(500, 'internal', 'Down.', {}))
+    render(<Harness mutate={mutate} onSuccess={onSuccess} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.getByTestId('form-banner')).toHaveTextContent('Down.'))
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+})

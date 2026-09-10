@@ -1,4 +1,3 @@
-import { useRef } from 'react'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { z } from 'zod'
 import { useCreateProject } from '@/api/hooks/projects'
@@ -55,23 +54,18 @@ export const Route = createFileRoute('/_app/projects/new')({
 function NewProjectPage() {
   const navigate = useNavigate()
   const create = useCreateProject()
-  // The slug the API answered with, not the one that was typed: the server is
-  // the authority on what the project is called, and it is what the next URL
-  // has to be built from.
-  const created = useRef<string | null>(null)
 
   const { form, submit, banner, pending } = useApiForm({
     schema,
     defaultValues: { name: '', slug: '', defaultLocale: '', locales: '' },
-    mutate: async (values) => {
-      created.current = (await create.mutateAsync(values)).slug
-    },
-    onSuccess: () => {
-      const project = created.current
-      // Straight into the project rather than back to the list: creating one is
-      // the first step of working in it, and an empty tree is where that starts.
-      if (project) void navigate({ to: '/p/$project/docs', params: { project } })
-    },
+    mutate: (values) => create.mutateAsync(values),
+    // The slug the API answered with, not the one that was typed: the server is
+    // the authority on what the project is called, and it is what the next URL
+    // has to be built from. Straight into the project rather than back to the
+    // list — creating one is the first step of working in it, and an empty tree
+    // is where that starts.
+    onSuccess: (project) =>
+      void navigate({ to: '/p/$project/docs', params: { project: project.slug } }),
   })
 
   return (
