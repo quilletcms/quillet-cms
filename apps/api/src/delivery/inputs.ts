@@ -57,16 +57,40 @@ export type ListQuery = {
   at: Date | null
 }
 
-const contentQuerySchema = z.object({
-  locale: z.string().optional(),
-  at: z.string().optional(),
+/**
+ * Exported so the OpenAPI document describes exactly what the route parses.
+ *
+ * The two are the same object: a hand-written parameter list beside a schema is
+ * a second copy that stops agreeing with the first the moment either moves.
+ */
+export const contentQuerySchema = z.object({
+  locale: z
+    .string()
+    .optional()
+    .meta({ description: 'The locale to resolve into. Defaults to the project’s default.' }),
+  at: z
+    .string()
+    .optional()
+    .meta({ description: 'An ISO 8601 instant: what was live then. Never cached.' }),
 })
 
-const listQuerySchema = z.object({
-  prefix: z.string().optional(),
-  locale: z.string().optional(),
-  at: z.string().optional(),
-  tags: z.string().optional(),
+export const listQuerySchema = z.object({
+  prefix: z
+    .string()
+    .optional()
+    .meta({ description: 'A slash-terminated folder path, or omitted for the whole environment.' }),
+  locale: z
+    .string()
+    .optional()
+    .meta({ description: 'The locale to resolve into. Defaults to the project’s default.' }),
+  at: z
+    .string()
+    .optional()
+    .meta({ description: 'An ISO 8601 instant: what was live then. Never cached.' }),
+  tags: z
+    .string()
+    .optional()
+    .meta({ description: 'Comma-separated. An item must carry every one of them.' }),
   depth: z
     .string()
     .optional()
@@ -74,7 +98,8 @@ const listQuerySchema = z.object({
     .refine(
       (value) => Number.isInteger(value) && value >= 1 && value <= MAX_DEPTH,
       `Ask for between 1 and ${MAX_DEPTH} levels.`,
-    ),
+    )
+    .meta({ description: `How many levels below the prefix to reach: 1 to ${MAX_DEPTH}.` }),
 })
 
 /** `?locale=&at=`, checked against the project. */

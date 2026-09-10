@@ -1,0 +1,25 @@
+/**
+ * The groups a reader sees the API in.
+ *
+ * Ordered as somebody meets them: sign in, make a project, invite people, add
+ * environments and keys, write content, publish it, push it from a checkout,
+ * read it back from the public API. `health` is last because it is for the
+ * platform, not for a client.
+ */
+export const TAGS = [
+  {
+    name: 'auth',
+    description: 'Registering, signing in, and the session cookie the dashboard uses.',
+  },
+  { name: 'projects', description: 'Projects: their slug, their locales and their settings.' },
+  { name: 'members', description: 'Who works on a project, and at which role.' },
+  { name: 'environments', description: 'The parallel copies of a project’s content.' },
+  { name: 'keys', description: 'Minting, listing and revoking a project’s API keys.' },
+  { name: 'documents', description: 'Reading and writing content, and its version history.' },
+  { name: 'publishing', description: 'Deciding what the delivery API serves.' },
+  { name: 'sync', description: 'Comparing and pushing a working copy — the routes the CLI calls.' },
+  { name: 'delivery', description: 'The public read API: published content, one environment.' },
+  { name: 'health', description: 'Liveness and readiness probes.' },
+] as const
+
+export type Tag = (typeof TAGS)[number]['name']

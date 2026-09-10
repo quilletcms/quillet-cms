@@ -1,7 +1,9 @@
 import type { DocumentVersion } from './schemas/document-version.schema'
 
 /** Whether `searchable` was decided by the document or inherited from a folder. */
-export type SearchableSource = 'document' | 'folder'
+export const SEARCHABLE_SOURCES = ['document', 'folder'] as const
+
+export type SearchableSource = (typeof SEARCHABLE_SOURCES)[number]
 
 /**
  * Everything a client may see of a document, and nothing else.

@@ -6,7 +6,8 @@
     "build": "nest build",
     "dev": "nest start --watch",
     "test": "NODE_OPTIONS=\"--experimental-vm-modules --no-warnings=ExperimentalWarning\" jest",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "openapi": "tsc -p tsconfig.openapi.json && node dist/.openapi/scripts/generate-openapi.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",
@@ -14,12 +15,14 @@
     "@nestjs/event-emitter": "^12.0.0",
     "@nestjs/mongoose": "^12.0.0",
     "@nestjs/platform-express": "^12.0.1",
+    "@nestjs/swagger": "^12.0.1",
     "argon2": "^0.45.1",
     "cookie-parser": "^1.4.7",
     "ioredis": "^6.0.0",
     "mongoose": "^9.9.5",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
+    "swagger-ui-express": "^5.0.1",
     "zod": "^4.5.4"
   },
   "devDependencies": {

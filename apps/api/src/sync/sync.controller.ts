@@ -5,11 +5,14 @@ import { ActorGuard } from '../auth/guards/actor.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
 import { contextOf } from '../documents/context'
 import { EnvironmentParamGuard } from '../documents/environment-param'
+import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
+import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
 import { RequireScope } from '../projects/guards/require-scope.decorator'
 import { bulkSchema, COULD_NOT_DIFF, COULD_NOT_PUSH, diffSchema } from './inputs'
 import { SyncService, type BulkResult, type DiffResult } from './sync.service'
+import { bulkResponseSchema, diffResponseSchema } from './views.schema'
 
 /** What a compare answers: one entry per document, either side has. */
 export type DiffResponse = { results: DiffResult[] }
@@ -38,6 +41,7 @@ export type BulkResponse = { results: BulkResult[] }
  */
 @Controller('api/v1/projects/:project/envs/:env/sync')
 @UseGuards(ActorGuard, ProjectRoleGuard, EnvironmentParamGuard)
+@ApiResource('sync')
 export class SyncController {
   constructor(private readonly sync: SyncService) {}
 
@@ -47,6 +51,21 @@ export class SyncController {
   @HttpCode(200)
   @RequireRole('viewer')
   @RequireScope('content:read')
+  @ApiRoute({
+    summary: 'Compare a working copy',
+    description:
+      'Send the folders this checkout manages and the hash of every file in it; ' +
+      'the answer says which way each document has moved. Read-only, so it needs ' +
+      'only `content:read` — a CI job checking whether a branch is in sync should ' +
+      'not need permission to change anything.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'env'],
+    body: diffSchema,
+    status: 200,
+    response: diffResponseSchema,
+    responseDescription: 'One entry per document, whichever side holds it.',
+    errors: ['forbidden', 'notFound', 'validation'],
+  })
   async diff(@Req() req: Request, @Body() body: unknown): Promise<DiffResponse> {
     const input = parse(diffSchema, body, COULD_NOT_DIFF)
     return { results: await this.sync.diff(contextOf(req), input) }
@@ -58,6 +77,20 @@ export class SyncController {
   @HttpCode(200)
   @RequireRole('editor')
   @RequireScope('content:write')
+  @ApiRoute({
+    summary: 'Push a working copy',
+    description:
+      'Up to 500 documents and deletions together, in one transaction. A push ' +
+      'produces drafts and never publishes. Note the transport: Nest’s JSON parser ' +
+      'accepts 100kB by default, well below what 500 real documents weigh.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'env'],
+    body: bulkSchema,
+    status: 200,
+    response: bulkResponseSchema,
+    responseDescription: 'One entry per document and per deletion asked for.',
+    errors: ['forbiddenBatch', 'notFound', 'conflict', 'validation'],
+  })
   async bulk(@Req() req: Request, @Body() body: unknown): Promise<BulkResponse> {
     const input = parse(bulkSchema, body, COULD_NOT_PUSH)
     return { results: await this.sync.bulk(contextOf(req), input) }

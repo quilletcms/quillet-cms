@@ -3,10 +3,13 @@ import type { Request } from 'express'
 import { z } from 'zod'
 import { ActorGuard } from '../auth/guards/actor.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
+import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
+import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard, projectOf } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
 import { EnvironmentsService } from './environments.service'
 import { toEnvironmentView, type EnvironmentView } from './views'
+import { environmentViewSchema } from './views.schema'
 
 // The same shape as a project slug: an environment key is a path segment in
 // every delivery URL, so it has to survive being one unescaped.
@@ -32,11 +35,21 @@ const createEnvironmentSchema = z.object({
 
 @Controller('api/v1/projects/:project/environments')
 @UseGuards(ActorGuard, ProjectRoleGuard)
+@ApiResource('environments')
 export class EnvironmentsController {
   constructor(private readonly environments: EnvironmentsService) {}
 
   @Get()
   @RequireRole('viewer')
+  @ApiRoute({
+    summary: 'List a project’s environments',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project'],
+    status: 200,
+    response: z.array(environmentViewSchema),
+    responseDescription: 'Every environment in the project, the default included.',
+    errors: ['forbidden', 'notFound'],
+  })
   async list(@Req() req: Request): Promise<EnvironmentView[]> {
     const found = await this.environments.list(projectOf(req)._id.toString())
     return found.map(toEnvironmentView)
@@ -48,6 +61,20 @@ export class EnvironmentsController {
    */
   @Post()
   @RequireRole('owner')
+  @ApiRoute({
+    summary: 'Create an environment',
+    description:
+      'Owners only. An environment is part of the project’s shape rather than its ' +
+      'content, and every one of them is another copy for editors to keep in step. ' +
+      'Never the default — that is decided when the project is created.',
+    auth: [SESSION_AUTH],
+    params: ['project'],
+    body: createEnvironmentSchema,
+    status: 201,
+    response: environmentViewSchema,
+    responseDescription: 'The environment that was created.',
+    errors: ['forbidden', 'notFound', 'validation'],
+  })
   async create(@Req() req: Request, @Body() body: unknown): Promise<EnvironmentView> {
     const parsed = createEnvironmentSchema.safeParse(body)
     if (!parsed.success) {

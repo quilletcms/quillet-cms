@@ -52,7 +52,9 @@ export type DiffResult = {
  * apart from "this file was saved", or every `quillet push` would look like it
  * rewrote the entire project.
  */
-export type BulkStatus = 'created' | 'updated' | 'unchanged' | 'deleted' | 'not-found'
+export const BULK_STATUSES = ['created', 'updated', 'unchanged', 'deleted', 'not-found'] as const
+
+export type BulkStatus = (typeof BULK_STATUSES)[number]
 
 export type BulkResult = {
   key: string

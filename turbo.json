@@ -4,6 +4,7 @@
     "build": { "dependsOn": ["^build"], "outputs": ["dist/**"] },
     "test": { "dependsOn": ["^build"], "outputs": [] },
     "lint": { "outputs": [] },
+    "openapi": { "cache": false, "outputs": [] },
     "dev": { "cache": false, "persistent": true }
   }
 }

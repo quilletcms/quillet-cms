@@ -3,6 +3,8 @@ import type { Request } from 'express'
 import { z } from 'zod'
 import { ActorGuard } from '../auth/guards/actor.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
+import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
+import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
 import { RequireScope } from '../projects/guards/require-scope.decorator'
@@ -14,6 +16,7 @@ import {
   PublishingService,
   type PublishResult,
 } from './publishing.service'
+import { publishResponseSchema } from './views.schema'
 
 /**
  * How many documents one call may move.
@@ -57,6 +60,7 @@ export type PublishResponse = { results: PublishResult[] }
  */
 @Controller('api/v1/projects/:project/envs/:env')
 @UseGuards(ActorGuard, ProjectRoleGuard, EnvironmentParamGuard)
+@ApiResource('publishing')
 export class PublishingController {
   constructor(private readonly publishing: PublishingService) {}
 
@@ -72,6 +76,22 @@ export class PublishingController {
   // `SCOPE_MIN_ROLE['content:publish']` says so.
   @RequireRole('viewer')
   @RequireScope('content:publish')
+  @ApiRoute({
+    summary: 'Publish documents',
+    description:
+      'Moves the pointer delivery reads, for up to 200 documents in one ' +
+      'transaction, at one instant — so "what was live at T" has a single answer ' +
+      'for the whole set. Needs `content:publish`, which a key can hold without ' +
+      'ever being allowed to change a byte of content. 200 rather than 201: nothing ' +
+      'was created.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'env'],
+    body: publishSchema,
+    status: 200,
+    response: publishResponseSchema,
+    responseDescription: 'One entry per document asked for.',
+    errors: ['forbidden', 'notFound', 'conflict', 'validation'],
+  })
   async publish(@Req() req: Request, @Body() body: unknown): Promise<PublishResponse> {
     const documents = parse(body, COULD_NOT_PUBLISH)
     return { results: await this.publishing.publish(contextOf(req), documents) }
@@ -82,6 +102,19 @@ export class PublishingController {
   // As above: the scope is the requirement, and the role is only the floor.
   @RequireRole('viewer')
   @RequireScope('content:publish')
+  @ApiRoute({
+    summary: 'Unpublish documents',
+    description:
+      'Clears the pointer, so delivery stops serving these documents. The content ' +
+      'and its history are untouched, and publishing again restores them.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'env'],
+    body: publishSchema,
+    status: 200,
+    response: publishResponseSchema,
+    responseDescription: 'One entry per document asked for.',
+    errors: ['forbidden', 'notFound', 'conflict', 'validation'],
+  })
   async unpublish(@Req() req: Request, @Body() body: unknown): Promise<PublishResponse> {
     const documents = parse(body, COULD_NOT_UNPUBLISH)
     return { results: await this.publishing.unpublish(contextOf(req), documents) }

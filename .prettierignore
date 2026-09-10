@@ -4,3 +4,8 @@ coverage
 .turbo
 package-lock.json
 docs
+
+# Generated: written by `npm run openapi`, and compared byte for byte by the
+# contract test. Prettier collapses its short arrays, which would make every
+# regeneration a diff.
+openapi.json

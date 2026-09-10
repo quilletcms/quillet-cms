@@ -13,13 +13,44 @@ import { contentHash } from '../documents/content-hash'
 import { joinKey } from '../documents/inputs'
 import type { ResolvedDocument } from '../documents/resolved'
 import { ResolverService, type ResolveContext } from '../documents/resolver.service'
+import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
+import { KEY_AUTH } from '../openapi/security'
 import { DeliveryCacheService } from './delivery-cache.service'
 import { DeliveryQueryService } from './delivery-query.service'
 import { DeliveryKeyGuard, deliveryOf } from './guards/delivery-key.guard'
 import { DeliveryRateLimitGuard } from './guards/delivery-rate-limit.guard'
 import { withCacheHeaders } from './http-cache'
-import { NOT_FOUND, parseContentQuery, parseDeliveryKey, parseListQuery } from './inputs'
+import {
+  contentQuerySchema,
+  listQuerySchema,
+  NOT_FOUND,
+  parseContentQuery,
+  parseDeliveryKey,
+  parseListQuery,
+} from './inputs'
 import type { DeliveryListView } from './views'
+import { deliveryListViewSchema, resolvedDocumentSchema } from './views.schema'
+
+/** What every delivery answer carries, and what a cache in front may do with it. */
+const CACHE_HEADERS = {
+  ETag: {
+    description: 'Weak, and taken from the resolved answer — not from where it came from.',
+    schema: { type: 'string' },
+  },
+  'Cache-Control': {
+    description:
+      'Short in the browser and longer at the edge, because the edge is the copy a ' +
+      'publish can invalidate. `no-store` for a pinned `?at=` read.',
+    schema: { type: 'string' },
+  },
+  Vary: {
+    description:
+      '`Authorization`, always: two projects’ keys address the same URL shape, and a ' +
+      'shared cache that ignored the credential would hand one project’s content to ' +
+      'another’s reader.',
+    schema: { type: 'string' },
+  },
+}
 
 /**
  * The public read API: published content, one environment, nothing else.
@@ -37,6 +68,7 @@ import type { DeliveryListView } from './views'
  */
 @Controller('d/v1/:project/:env')
 @UseGuards(DeliveryKeyGuard, DeliveryRateLimitGuard)
+@ApiResource('delivery')
 export class DeliveryController {
   constructor(
     private readonly resolver: ResolverService,
@@ -51,6 +83,29 @@ export class DeliveryController {
    * and not three segments to be walked.
    */
   @Get('content/*key')
+  @ApiRoute({
+    summary: 'Read a published document',
+    description:
+      'The requested locale’s content, with the project default filling any gap, ' +
+      'and `_meta` recording the difference. Every answer carries a weak `ETag` ' +
+      'taken from the resolved body, so a conditional request costs a 304. A ' +
+      'folder’s `_index` is not content and is never served here.',
+    auth: [KEY_AUTH],
+    params: ['project', 'env', 'key'],
+    query: contentQuerySchema,
+    headers: [
+      {
+        name: 'If-None-Match',
+        description: 'One or more ETags this client already holds, or `*`.',
+      },
+    ],
+    status: 200,
+    response: resolvedDocumentSchema,
+    responseDescription: 'The document, resolved into the requested locale.',
+    responseHeaders: CACHE_HEADERS,
+    extraResponses: [{ status: 304, description: 'The copy the caller already holds is current.' }],
+    errors: ['forbidden', 'notFound', 'validation', 'rateLimited', 'unavailable'],
+  })
   async content(
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
@@ -89,6 +144,27 @@ export class DeliveryController {
 
   /** The navigation under a folder: what is published, and where it sits. */
   @Get('list')
+  @ApiRoute({
+    summary: 'List published content under a folder',
+    description:
+      'The navigation under a prefix: the folders below it as their published ' +
+      '`_index` describes them, and the items in it. Bodies are deliberately absent.',
+    auth: [KEY_AUTH],
+    params: ['project', 'env'],
+    query: listQuerySchema,
+    headers: [
+      {
+        name: 'If-None-Match',
+        description: 'One or more ETags this client already holds, or `*`.',
+      },
+    ],
+    status: 200,
+    response: deliveryListViewSchema,
+    responseDescription: 'What is published under the prefix.',
+    responseHeaders: CACHE_HEADERS,
+    extraResponses: [{ status: 304, description: 'The copy the caller already holds is current.' }],
+    errors: ['forbidden', 'notFound', 'validation', 'rateLimited', 'unavailable'],
+  })
   async list(
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,

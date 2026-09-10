@@ -12,10 +12,13 @@ import {
 import type { Request, Response } from 'express'
 import { z } from 'zod'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
+import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
+import { SESSION_AUTH } from '../openapi/security'
 import { AuthService } from './auth.service'
 import { RateLimitGuard } from './guards/rate-limit.guard'
 import { NOT_SIGNED_IN, SessionGuard } from './guards/session.guard'
 import { SESSION_COOKIE, expiredSessionCookieOptions, sessionCookieOptions } from './session.cookie'
+import { userViewSchema } from './views.schema'
 
 // `z.email()` is the zod 4 spelling. Twelve characters rather than a character
 // -class rule: length is what actually resists guessing, and rules about
@@ -38,12 +41,34 @@ const loginSchema = z.object({
 /** One answer for a wrong password and for an address with no account. */
 const BAD_CREDENTIALS = 'That email and password do not match.'
 
+/** What the session cookie header says, for a client that has to store it. */
+const SET_COOKIE = {
+  'Set-Cookie': {
+    description:
+      'The session cookie: `HttpOnly`, `SameSite=Lax`, and `Secure` when the API is ' +
+      'reached over https. A browser stores it without help; anything else should ' +
+      'use an API key instead of replaying this.',
+    schema: { type: 'string' },
+  },
+}
+
 @Controller('api/v1/auth')
+@ApiResource('auth')
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
   @Post('register')
   @UseGuards(RateLimitGuard)
+  @ApiRoute({
+    summary: 'Create an account',
+    description: 'Rate limited per address. Registering does not sign you in: call `login` next.',
+    auth: [],
+    body: registerSchema,
+    status: 201,
+    response: userViewSchema,
+    responseDescription: 'The account that was created.',
+    errors: ['validation', 'rateLimited', 'unavailable'],
+  })
   async register(@Body() body: unknown) {
     const parsed = registerSchema.safeParse(body)
     if (!parsed.success) {
@@ -56,6 +81,19 @@ export class AuthController {
   @Post('login')
   @HttpCode(200)
   @UseGuards(RateLimitGuard)
+  @ApiRoute({
+    summary: 'Sign in',
+    description:
+      'Sets the session cookie. A wrong password and an address with no account get ' +
+      'the same 401, on purpose — the response must not say which addresses exist.',
+    auth: [],
+    body: loginSchema,
+    status: 200,
+    response: userViewSchema,
+    responseDescription: 'The person who signed in.',
+    responseHeaders: SET_COOKIE,
+    errors: ['unauthorized', 'validation', 'rateLimited', 'unavailable'],
+  })
   async login(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
     const parsed = loginSchema.safeParse(body)
     if (!parsed.success) {
@@ -70,6 +108,14 @@ export class AuthController {
   @Post('logout')
   @HttpCode(204)
   @UseGuards(SessionGuard)
+  @ApiRoute({
+    summary: 'Sign out',
+    description: 'Destroys the session server-side and expires the cookie.',
+    auth: [SESSION_AUTH],
+    status: 204,
+    responseDescription: 'Signed out.',
+    responseHeaders: SET_COOKIE,
+  })
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     await this.auth.logout(req.cookies?.[SESSION_COOKIE])
     // `SessionGuard` has already re-issued the cookie on the way in, and
@@ -82,6 +128,14 @@ export class AuthController {
 
   @Get('me')
   @UseGuards(SessionGuard)
+  @ApiRoute({
+    summary: 'The signed-in person',
+    description: 'Who the session cookie belongs to. Also refreshes the session’s idle timer.',
+    auth: [SESSION_AUTH],
+    status: 200,
+    response: userViewSchema,
+    responseDescription: 'The person the session belongs to.',
+  })
   async me(@Req() req: Request) {
     const actor = req.actor
     // The guard above always leaves a user actor behind; this narrows the type

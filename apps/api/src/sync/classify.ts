@@ -23,8 +23,16 @@ export type LocalEntry = {
 export type RemoteEntry = { key: string; locale: string; version: number; hash: string }
 
 /** The complete set of answers a comparison can give. */
-export type DiffStatus =
-  'unchanged' | 'local-change' | 'remote-change' | 'conflict' | 'new-local' | 'missing-local'
+export const DIFF_STATUSES = [
+  'unchanged',
+  'local-change',
+  'remote-change',
+  'conflict',
+  'new-local',
+  'missing-local',
+] as const
+
+export type DiffStatus = (typeof DIFF_STATUSES)[number]
 
 /**
  * Which way — if either — one document has moved since the last sync.

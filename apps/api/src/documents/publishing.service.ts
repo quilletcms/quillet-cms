@@ -22,7 +22,9 @@ export type PublishTarget = { key: string; locale?: string }
  * already live is what a "publish everything" button does, and a CI job running
  * twice must be able to tell "nothing to do" apart from "it worked".
  */
-export type PublishStatus = 'published' | 'unchanged' | 'unpublished'
+export const PUBLISH_STATUSES = ['published', 'unchanged', 'unpublished'] as const
+
+export type PublishStatus = (typeof PUBLISH_STATUSES)[number]
 
 /** The state of one document after the call, and how it got there. */
 export type PublishResult = {

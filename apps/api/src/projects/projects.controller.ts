@@ -13,10 +13,13 @@ import { z } from 'zod'
 import { ActorGuard } from '../auth/guards/actor.guard'
 import { NOT_SIGNED_IN, SessionGuard } from '../auth/guards/session.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
+import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
+import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard, projectOf } from './guards/project-role.guard'
 import { RequireRole } from './guards/require-role.decorator'
 import { ProjectsService } from './projects.service'
 import { toProjectView, type ProjectView } from './views'
+import { projectViewSchema } from './views.schema'
 
 // Lowercase, digits and hyphens, starting with a letter or digit. The slug is
 // the project's path segment in every URL the CLI and the delivery API build,
@@ -74,6 +77,7 @@ const updateProjectSchema = z.object({
 })
 
 @Controller('api/v1/projects')
+@ApiResource('projects')
 export class ProjectsController {
   constructor(private readonly projects: ProjectsService) {}
 
@@ -86,6 +90,19 @@ export class ProjectsController {
    */
   @Post()
   @UseGuards(SessionGuard)
+  @ApiRoute({
+    summary: 'Create a project',
+    description:
+      'The caller becomes its owner, and a default `main` environment is created ' +
+      'alongside it. A session only: a key is issued for one project and cannot ' +
+      'make another.',
+    auth: [SESSION_AUTH],
+    body: createProjectSchema,
+    status: 201,
+    response: projectViewSchema,
+    responseDescription: 'The project that was created.',
+    errors: ['validation'],
+  })
   async create(@Req() req: Request, @Body() body: unknown): Promise<ProjectView> {
     const parsed = createProjectSchema.safeParse(body)
     if (!parsed.success) {
@@ -98,6 +115,14 @@ export class ProjectsController {
   /** Only the caller's own projects: membership is the only way to see one. */
   @Get()
   @UseGuards(SessionGuard)
+  @ApiRoute({
+    summary: 'List your projects',
+    description: 'Only the caller’s own: membership is the only way to see a project.',
+    auth: [SESSION_AUTH],
+    status: 200,
+    response: z.array(projectViewSchema),
+    responseDescription: 'Every project the caller belongs to.',
+  })
   async list(@Req() req: Request): Promise<ProjectView[]> {
     const projects = await this.projects.listFor(userIdOf(req))
     return projects.map(toProjectView)
@@ -106,6 +131,18 @@ export class ProjectsController {
   @Get(':project')
   @UseGuards(ActorGuard, ProjectRoleGuard)
   @RequireRole('viewer')
+  @ApiRoute({
+    summary: 'Read a project',
+    description:
+      'A project the caller is not a member of answers 404, not 403: slugs are ' +
+      'global and guessable, and a 403 would confirm which ones exist.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project'],
+    status: 200,
+    response: projectViewSchema,
+    responseDescription: 'The project.',
+    errors: ['forbidden', 'notFound'],
+  })
   read(@Req() req: Request): ProjectView {
     // Already loaded by the guard, which had to fetch it to authorise at all.
     return toProjectView(projectOf(req))
@@ -114,6 +151,19 @@ export class ProjectsController {
   @Patch(':project')
   @UseGuards(ActorGuard, ProjectRoleGuard)
   @RequireRole('owner')
+  @ApiRoute({
+    summary: 'Update a project',
+    description:
+      'Owners only, and never the slug: the slug is the project’s URL, and renaming ' +
+      'it would break every link, key and cached response pointing at the old one.',
+    auth: [SESSION_AUTH],
+    params: ['project'],
+    body: updateProjectSchema,
+    status: 200,
+    response: projectViewSchema,
+    responseDescription: 'The project as it now stands.',
+    errors: ['forbidden', 'notFound', 'validation'],
+  })
   async update(@Req() req: Request, @Body() body: unknown): Promise<ProjectView> {
     const parsed = updateProjectSchema.safeParse(body)
     if (!parsed.success) {

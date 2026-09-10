@@ -4,8 +4,11 @@ import type { Response } from 'express'
 import type Redis from 'ioredis'
 import type { Connection } from 'mongoose'
 import { REDIS } from '../db/redis.module'
+import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
+import { livenessSchema, readinessSchema } from './views.schema'
 
 @Controller()
+@ApiResource('health')
 export class HealthController {
   constructor(
     @InjectConnection() private readonly mongo: Connection,
@@ -17,11 +20,37 @@ export class HealthController {
    * briefly unreachable should stop taking traffic, not be killed and restarted.
    */
   @Get('healthz')
+  @ApiRoute({
+    summary: 'Liveness probe',
+    description:
+      'Answers as long as the process is running. It deliberately touches no ' +
+      'dependency: a pod whose Redis is briefly unreachable should stop taking ' +
+      'traffic, not be killed and restarted.',
+    auth: [],
+    status: 200,
+    response: livenessSchema,
+    responseDescription: 'The process is up.',
+  })
   liveness() {
     return { status: 'ok' }
   }
 
   @Get('readyz')
+  @ApiRoute({
+    summary: 'Readiness probe',
+    description: 'Reports whether Mongo and Redis are both reachable from this process.',
+    auth: [],
+    status: 200,
+    response: readinessSchema,
+    responseDescription: 'Every dependency is up.',
+    extraResponses: [
+      {
+        status: 503,
+        description: 'A dependency is unreachable. Stop routing traffic here.',
+        response: readinessSchema,
+      },
+    ],
+  })
   async readiness(@Res() res: Response) {
     const mongo = this.mongo.readyState === 1 ? 'up' : 'down'
     const redis = await this.redis

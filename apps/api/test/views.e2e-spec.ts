@@ -1,0 +1,203 @@
+import type { INestApplication } from '@nestjs/common'
+import request from 'supertest'
+import { z, type ZodType } from 'zod'
+import { userViewSchema } from '../src/auth/views.schema'
+import { deliveryListViewSchema, resolvedDocumentSchema } from '../src/delivery/views.schema'
+import {
+  documentPageSchema,
+  documentVersionViewSchema,
+  documentViewSchema,
+  publishResponseSchema,
+} from '../src/documents/views.schema'
+import { environmentViewSchema } from '../src/environments/views.schema'
+import { livenessSchema, readinessSchema } from '../src/health/views.schema'
+import { keyViewSchema, mintedKeyViewSchema } from '../src/keys/views.schema'
+import { memberViewSchema, projectViewSchema } from '../src/projects/views.schema'
+import { bulkResponseSchema, diffResponseSchema } from '../src/sync/views.schema'
+import {
+  basicAuth,
+  createKey,
+  createProject,
+  delivery,
+  docs,
+  registerAndLogin,
+  sync,
+  type DeliveryClient,
+  type DocumentsClient,
+  type RegisteredUser,
+  type SyncClient,
+  type TestKey,
+  type TestProject,
+} from './helpers/factory'
+import { withTestApp, type TestApp } from './setup'
+
+/**
+ * The response schemas that `openapi.json` is built from, checked against what
+ * the API actually answers.
+ *
+ * Without this the document would be a second, unverified description of the
+ * API: a field renamed in a view would leave the schema — and every client
+ * generated from it — describing a shape nothing serves. One endpoint per
+ * module, because a module's views share a construction and drift together.
+ */
+function expectMatches(schema: ZodType, body: unknown): void {
+  const parsed = schema.safeParse(body)
+  // Compared as a list of issues rather than as a boolean: a failure that says
+  // `false is not true` sends the reader to the schema with nothing to go on.
+  expect(parsed.success ? [] : parsed.error.issues).toEqual([])
+}
+
+describe('the documented response shapes', () => {
+  let harness: TestApp
+  let app: INestApplication
+  let owner: RegisteredUser
+  let project: TestProject
+  let cli: TestKey
+  let deliveryKey: TestKey
+  let content: DocumentsClient
+  let syncing: SyncClient
+  let published: DeliveryClient
+
+  beforeAll(async () => {
+    harness = await withTestApp()
+    app = harness.app
+
+    owner = await registerAndLogin(app)
+    project = await createProject(app, owner.cookie, { locales: ['en', 'de'] })
+    cli = await createKey(app, owner.cookie, project.slug, {
+      kind: 'cli',
+      scopes: ['content:read', 'content:write', 'content:publish'],
+    })
+    deliveryKey = await createKey(app, owner.cookie, project.slug, {
+      kind: 'delivery',
+      env: 'main',
+      scopes: ['content:read'],
+    })
+
+    content = docs(app, owner.cookie, project.slug, 'main')
+    syncing = sync(app, owner.cookie, project.slug, 'main')
+    published = delivery(
+      app,
+      project.slug,
+      'main',
+      basicAuth(deliveryKey.keyId, deliveryKey.secret),
+    )
+  }, 60_000)
+
+  afterAll(async () => {
+    await harness.close()
+  })
+
+  it('answers auth routes as `UserView` describes', async () => {
+    const me = await request(app.getHttpServer()).get('/api/v1/auth/me').set('Cookie', owner.cookie)
+    expect(me.status).toBe(200)
+    expectMatches(userViewSchema, me.body)
+  })
+
+  it('answers project routes as `ProjectView` describes', async () => {
+    const read = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${project.slug}`)
+      .set('Cookie', owner.cookie)
+    expect(read.status).toBe(200)
+    expectMatches(projectViewSchema, read.body)
+  })
+
+  it('answers member routes as `MemberView` describes', async () => {
+    const list = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${project.slug}/members`)
+      .set('Cookie', owner.cookie)
+    expect(list.status).toBe(200)
+    expectMatches(z.array(memberViewSchema), list.body)
+  })
+
+  it('answers environment routes as `EnvironmentView` describes', async () => {
+    const list = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${project.slug}/environments`)
+      .set('Cookie', owner.cookie)
+    expect(list.status).toBe(200)
+    expectMatches(z.array(environmentViewSchema), list.body)
+  })
+
+  it('answers key routes as `KeyView` and `MintedKeyView` describe', async () => {
+    // The mint response is a fixture this suite already holds: the secret
+    // exists exactly once, so it cannot be fetched a second time to check.
+    expectMatches(mintedKeyViewSchema, cli)
+
+    const list = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${project.slug}/keys`)
+      .set('Cookie', owner.cookie)
+    expect(list.status).toBe(200)
+    expectMatches(z.array(keyViewSchema), list.body)
+  })
+
+  it('answers document routes as `DocumentView`, its page and its history describe', async () => {
+    const written = await content.put('docs/guides/intro', 'en', {
+      type: 'md',
+      content: '# Intro',
+      title: 'Intro',
+      tags: ['guide'],
+    })
+    expect(written.status).toBe(200)
+    expectMatches(documentViewSchema, written.body)
+
+    const read = await content.get('docs/guides/intro', 'en')
+    expect(read.status).toBe(200)
+    expectMatches(documentViewSchema, read.body)
+
+    const listed = await content.list({ prefix: 'docs/' })
+    expect(listed.status).toBe(200)
+    expectMatches(documentPageSchema, listed.body)
+
+    const history = await content.versions('docs/guides/intro', 'en')
+    expect(history.status).toBe(200)
+    expectMatches(z.array(documentVersionViewSchema), history.body)
+  })
+
+  it('answers publishing routes as `PublishResponse` describes', async () => {
+    const publish = await content.publish([{ key: 'docs/guides/intro', locale: 'en' }])
+    expect(publish.status).toBe(200)
+    expectMatches(publishResponseSchema, publish.body)
+
+    const unpublish = await content.unpublish([{ key: 'docs/guides/intro', locale: 'en' }])
+    expect(unpublish.status).toBe(200)
+    expectMatches(publishResponseSchema, unpublish.body)
+  })
+
+  it('answers sync routes as `DiffResponse` and `BulkResponse` describe', async () => {
+    const pushed = await syncing.bulk({
+      documents: [{ key: 'docs/guides/setup', locale: 'en', type: 'md', content: '# Setup' }],
+    })
+    expect(pushed.status).toBe(200)
+    expectMatches(bulkResponseSchema, pushed.body)
+
+    const compared = await syncing.diff({
+      prefixes: ['docs/'],
+      documents: [{ key: 'docs/guides/setup', locale: 'en', hash: 'not-the-stored-one' }],
+    })
+    expect(compared.status).toBe(200)
+    expectMatches(diffResponseSchema, compared.body)
+  })
+
+  it('answers delivery routes as `ResolvedDocument` and the listing describe', async () => {
+    const publish = await content.publish([{ key: 'docs/guides/intro', locale: 'en' }])
+    expect(publish.status).toBe(200)
+
+    const document = await published.content('docs/guides/intro', { locale: 'en' })
+    expect(document.status).toBe(200)
+    expectMatches(resolvedDocumentSchema, document.body)
+
+    const listing = await published.list({ prefix: 'docs/', depth: 2 })
+    expect(listing.status).toBe(200)
+    expectMatches(deliveryListViewSchema, listing.body)
+  })
+
+  it('answers the probes as their schemas describe', async () => {
+    const live = await request(app.getHttpServer()).get('/healthz')
+    expect(live.status).toBe(200)
+    expectMatches(livenessSchema, live.body)
+
+    const ready = await request(app.getHttpServer()).get('/readyz')
+    expect(ready.status).toBe(200)
+    expectMatches(readinessSchema, ready.body)
+  })
+})

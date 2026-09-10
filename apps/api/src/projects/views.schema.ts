@@ -1,0 +1,33 @@
+import { z } from 'zod'
+import { isoDateTime } from '../openapi/wire'
+import { ROLES } from './roles'
+
+/**
+ * `ProjectView`, as it arrives on the wire.
+ *
+ * Written beside `views.ts` and checked against a real response by
+ * `views.e2e-spec`, so the documented shape and the served one cannot drift:
+ * a field added to `toProjectView` and not to this fails the suite.
+ */
+export const projectViewSchema = z
+  .object({
+    id: z.string(),
+    slug: z.string(),
+    name: z.string(),
+    defaultLocale: z.string(),
+    locales: z.array(z.string()),
+    /** Opaque to the API: a place for a client to keep its own configuration. */
+    settings: z.record(z.string(), z.unknown()),
+    createdAt: isoDateTime,
+  })
+  .meta({ description: 'A project: its slug, its locales and its settings.' })
+
+/** `MemberView`: one row of the member list, joined with the person it names. */
+export const memberViewSchema = z
+  .object({
+    userId: z.string(),
+    email: z.string(),
+    name: z.string(),
+    role: z.enum(ROLES),
+  })
+  .meta({ description: 'One member of a project, and the role they hold in it.' })

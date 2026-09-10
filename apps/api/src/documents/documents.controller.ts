@@ -14,6 +14,8 @@ import type { Request } from 'express'
 import { z } from 'zod'
 import { ActorGuard } from '../auth/guards/actor.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
+import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
+import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
 import { RequireScope } from '../projects/guards/require-scope.decorator'
@@ -24,6 +26,7 @@ import { EnvironmentParamGuard } from './environment-param'
 import { DOCUMENT_TYPES } from './folder-settings'
 import { COULD_NOT_SAVE, documentBodySchema, joinKey } from './inputs'
 import type { DocumentVersionView, DocumentView } from './views'
+import { documentPageSchema, documentVersionViewSchema, documentViewSchema } from './views.schema'
 
 const MAX_LIMIT = 500
 const DEFAULT_LIMIT = 100
@@ -44,6 +47,20 @@ const listQuerySchema = z.object({
 })
 
 /**
+ * The one parameter every single-document route takes.
+ *
+ * Its value is settled by `resolveLocale` against the project rather than by a
+ * schema — a locale the project does not declare is a 422, and only the project
+ * knows which those are — so this describes the shape and nothing more.
+ */
+const localeQuerySchema = z.object({
+  locale: z
+    .string()
+    .optional()
+    .meta({ description: 'One of the project’s locales. Defaults to the project’s default.' }),
+})
+
+/**
  * The management API's content routes: read, write, delete, history.
  *
  * The key is a wildcard because it is a path — `docs/guides/intro` is one key
@@ -57,6 +74,7 @@ const listQuerySchema = z.object({
  */
 @Controller('api/v1/projects/:project/envs/:env')
 @UseGuards(ActorGuard, ProjectRoleGuard, EnvironmentParamGuard)
+@ApiResource('documents')
 export class DocumentsController {
   constructor(
     private readonly documents: DocumentsService,
@@ -66,6 +84,21 @@ export class DocumentsController {
   @Get('documents')
   @RequireRole('viewer')
   @RequireScope('content:read')
+  @ApiRoute({
+    summary: 'List documents',
+    description:
+      'Drafts included, bodies excluded: a page of a hundred documents would ' +
+      'otherwise carry a hundred bodies to draw a tree. Page with `cursor`, which is ' +
+      'opaque and encodes both the key and the locale it stopped at. Folder ' +
+      '`_index` documents are not content and never appear here.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'env'],
+    query: listQuerySchema,
+    status: 200,
+    response: documentPageSchema,
+    responseDescription: 'One page of documents.',
+    errors: ['forbidden', 'notFound', 'validation'],
+  })
   async list(@Req() req: Request, @Query() query: unknown): Promise<DocumentPage> {
     const parsed = listQuerySchema.safeParse(query)
     if (!parsed.success) {
@@ -77,6 +110,17 @@ export class DocumentsController {
   @Get('documents/*key')
   @RequireRole('viewer')
   @RequireScope('content:read')
+  @ApiRoute({
+    summary: 'Read a document',
+    description: 'The draft head, body included — what the dashboard edits.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'env', 'key'],
+    query: localeQuerySchema,
+    status: 200,
+    response: documentViewSchema,
+    responseDescription: 'The document, with its content.',
+    errors: ['forbidden', 'notFound', 'validation'],
+  })
   async get(
     @Req() req: Request,
     @Param('key') key: unknown,
@@ -88,6 +132,21 @@ export class DocumentsController {
   @Put('documents/*key')
   @RequireRole('editor')
   @RequireScope('content:write')
+  @ApiRoute({
+    summary: 'Create or update a document',
+    description:
+      'Appends a version and moves the draft head. It never publishes: what ' +
+      'delivery serves only changes when `publish` says so. Sending content equal ' +
+      'to the head is a no-op rather than an empty version.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'env', 'key'],
+    query: localeQuerySchema,
+    body: documentBodySchema,
+    status: 200,
+    response: documentViewSchema,
+    responseDescription: 'The document as it now stands.',
+    errors: ['forbidden', 'notFound', 'conflict', 'validation'],
+  })
   async put(
     @Req() req: Request,
     @Param('key') key: unknown,
@@ -109,6 +168,18 @@ export class DocumentsController {
   @HttpCode(204)
   @RequireRole('editor')
   @RequireScope('content:write')
+  @ApiRoute({
+    summary: 'Delete a document',
+    description:
+      'Soft: the document stops being served, its history stays, and a later write ' +
+      'to the same key brings it back where it left off.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'env', 'key'],
+    query: localeQuerySchema,
+    status: 204,
+    responseDescription: 'The document is no longer served.',
+    errors: ['forbidden', 'notFound', 'conflict', 'validation'],
+  })
   async remove(
     @Req() req: Request,
     @Param('key') key: unknown,
@@ -120,6 +191,19 @@ export class DocumentsController {
   @Get('versions/*key')
   @RequireRole('viewer')
   @RequireScope('content:read')
+  @ApiRoute({
+    summary: 'Read a document’s history',
+    description:
+      'Under `versions/` rather than `documents/{key}/versions`, because a suffix ' +
+      'would be ambiguous with the perfectly legal key `docs/versions`. Newest first.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'env', 'key'],
+    query: localeQuerySchema,
+    status: 200,
+    response: z.array(documentVersionViewSchema),
+    responseDescription: 'Every version of the document, in this locale.',
+    errors: ['forbidden', 'notFound', 'validation'],
+  })
   async versions(
     @Req() req: Request,
     @Param('key') key: unknown,

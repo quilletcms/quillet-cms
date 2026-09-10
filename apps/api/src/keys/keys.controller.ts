@@ -17,11 +17,14 @@ import { ActorGuard } from '../auth/guards/actor.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
 import { EnvironmentsService } from '../environments/environments.service'
 import type { EnvironmentDocument } from '../environments/schemas/environment.schema'
+import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
+import { SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard, projectOf } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
 import { KeysService } from './keys.service'
 import { KEY_KINDS, SCOPES } from './scopes'
 import { toKeyView, type KeyView, type MintedKeyView } from './views'
+import { keyViewSchema, mintedKeyViewSchema } from './views.schema'
 
 const COULD_NOT_CREATE = 'Could not create the API key.'
 
@@ -61,6 +64,7 @@ const createKeySchema = z.object({
  */
 @Controller('api/v1/projects/:project/keys')
 @UseGuards(ActorGuard, ProjectRoleGuard)
+@ApiResource('keys')
 export class KeysController {
   constructor(
     private readonly keys: KeysService,
@@ -69,6 +73,18 @@ export class KeysController {
 
   @Get()
   @RequireRole('owner')
+  @ApiRoute({
+    summary: 'List a project’s API keys',
+    description:
+      'Owners only. Listing hands out access as surely as minting does: the names ' +
+      'and last-used times of a project’s keys are a map of its automation.',
+    auth: [SESSION_AUTH],
+    params: ['project'],
+    status: 200,
+    response: z.array(keyViewSchema),
+    responseDescription: 'Every key of the project, revoked ones included, without secrets.',
+    errors: ['forbidden', 'notFound'],
+  })
   async list(@Req() req: Request): Promise<KeyView[]> {
     const projectId = projectOf(req)._id.toString()
     const [keys, environments] = await Promise.all([
@@ -82,6 +98,20 @@ export class KeysController {
   /** The only response that ever carries the secret. */
   @Post()
   @RequireRole('owner')
+  @ApiRoute({
+    summary: 'Mint an API key',
+    description:
+      'Owners only, and the only response that ever carries the secret. A ' +
+      '`delivery` key needs an `env` and is confined to `/d/v1`; a `cli` key has ' +
+      'no environment and works against the management API.',
+    auth: [SESSION_AUTH],
+    params: ['project'],
+    body: createKeySchema,
+    status: 201,
+    response: mintedKeyViewSchema,
+    responseDescription: 'The new key, with its secret. Store it now — it is never shown again.',
+    errors: ['forbidden', 'notFound', 'validation'],
+  })
   async create(@Req() req: Request, @Body() body: unknown): Promise<MintedKeyView> {
     const parsed = createKeySchema.safeParse(body)
     if (!parsed.success) {
@@ -105,6 +135,17 @@ export class KeysController {
   @Delete(':keyId')
   @RequireRole('owner')
   @HttpCode(204)
+  @ApiRoute({
+    summary: 'Revoke an API key',
+    description:
+      'Owners only, and idempotent: revoking an already-revoked key succeeds. The ' +
+      'row stays, so the key remains in the list with a `revokedAt`.',
+    auth: [SESSION_AUTH],
+    params: ['project', 'keyId'],
+    status: 204,
+    responseDescription: 'The key no longer authenticates anything.',
+    errors: ['forbidden', 'notFound'],
+  })
   async revoke(@Req() req: Request, @Param('keyId') keyId: string): Promise<void> {
     const revoked = await this.keys.revoke(projectOf(req)._id.toString(), keyId)
     if (!revoked) throw new NotFoundException('No such API key.')
