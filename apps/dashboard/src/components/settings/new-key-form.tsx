@@ -18,7 +18,7 @@ type CreateBody = operations['keys.create']['requestBody']['content']['applicati
 
 interface NewKeyFormProps {
   slug: string
-  /** What a delivery key may be bound to. */
+  /** What a key may be bound to — required for delivery, optional for CLI. */
   environments: EnvironmentView[]
   /** Handed the response, secret and all — the only place it will ever exist. */
   onMinted: (minted: MintedKeyView) => void
@@ -32,7 +32,7 @@ const KINDS = [
   {
     value: 'cli',
     label: 'CLI',
-    help: 'For the command line and CI. Works across every environment.',
+    help: 'For the command line and CI. Every environment, or a single one.',
   },
   {
     value: 'delivery',
@@ -49,8 +49,9 @@ function isFuture(date: string): boolean {
 
 /**
  * What the fields hold, and what the API is sent — which are not the same
- * shape. `env` is a string in the form and absent from a CLI key's body; the
- * expiry is a date input's `YYYY-MM-DD` and an instant on the wire.
+ * shape. `env` is always a string in the form, where the empty one means "every
+ * environment", and it is absent from the body rather than empty; the expiry is
+ * a date input's `YYYY-MM-DD` and an instant on the wire.
  *
  * The two kind-dependent rules are the API's own, checked here so that choosing
  * Delivery and forgetting the environment is a message under that select rather
@@ -97,9 +98,11 @@ const schema = z
     // A delivery key reads and does nothing else — that is what makes it safe
     // to ship inside a site. The checkbox says so and the payload enforces it.
     scopes: values.kind === 'delivery' ? ['content:read'] : values.scopes,
-    // Absent rather than empty for a CLI key: the API refuses one that names
-    // an environment at all, because it works across every one of them.
-    ...(values.kind === 'delivery' ? { env: values.env } : {}),
+    // Absent rather than empty: a CLI key that names no environment works
+    // across all of them, and the API expresses that by the field not being
+    // there. A delivery key is refused without one, which `superRefine` above
+    // has already caught.
+    ...(values.env === '' ? {} : { env: values.env }),
     ...(values.expiresAt === ''
       ? {}
       : { expiresAt: new Date(`${values.expiresAt}T23:59:59.999Z`).toISOString() }),
@@ -118,7 +121,9 @@ export function NewKeyForm({ slug, environments, onMinted }: NewKeyFormProps) {
       // The least a key can be allowed to do, so the safe answer is the one
       // somebody gets by not thinking about it.
       scopes: ['content:read'],
-      env: defaultEnv?.key ?? '',
+      // Empty is "every environment", which is what a CLI key is unless
+      // somebody narrows it — and the kind a new key starts as.
+      env: '',
       expiresAt: '',
     },
     mutate: (body) => create.mutateAsync(body),
@@ -166,6 +171,14 @@ export function NewKeyForm({ slug, environments, onMinted }: NewKeyFormProps) {
                       // the form holds are the same thing.
                       if (option.value === 'delivery') {
                         form.setValue('scopes', ['content:read'])
+                        // A delivery key must name an environment, and the
+                        // select it is about to be shown has no empty option —
+                        // so the form holds what that select displays.
+                        form.setValue('env', defaultEnv?.key ?? '')
+                      } else {
+                        // Back to the kind that may span all of them, and back
+                        // to the answer somebody gets by not choosing.
+                        form.setValue('env', '')
                       }
                     }}
                     onBlur={field.onBlur}
@@ -185,36 +198,42 @@ export function NewKeyForm({ slug, environments, onMinted }: NewKeyFormProps) {
         )}
       />
 
-      {kind === 'delivery' ? (
-        <>
-          <Field
-            control={form.control}
-            name="env"
-            label="Environment"
-            help="A delivery key reads from this one environment and no other."
-          >
-            {(field) => (
-              <NativeSelect {...field} value={String(field.value ?? '')}>
-                {environments.map((environment) => (
-                  <option key={environment.id} value={environment.key}>
-                    {environment.name} ({environment.key})
-                  </option>
-                ))}
-              </NativeSelect>
-            )}
-          </Field>
+      {/* One field for both kinds, because it is one thing being chosen. What
+          differs is whether "all of them" is on offer: a delivery key reads
+          from exactly one environment, a CLI key may span the project. */}
+      <Field
+        control={form.control}
+        name="env"
+        label="Environment"
+        help={
+          kind === 'delivery'
+            ? 'A delivery key reads from this one environment and no other.'
+            : 'Bind the key to one environment, or leave it working across all of them.'
+        }
+      >
+        {(field) => (
+          <NativeSelect {...field} value={String(field.value ?? '')}>
+            {kind === 'cli' ? <option value="">Every environment</option> : null}
+            {environments.map((environment) => (
+              <option key={environment.id} value={environment.key}>
+                {environment.name} ({environment.key})
+              </option>
+            ))}
+          </NativeSelect>
+        )}
+      </Field>
 
-          <FieldSet>
-            <FieldLegend variant="label">Scopes</FieldLegend>
-            <label className="flex items-center gap-2 text-sm">
-              {/* Shown rather than merely implied, and locked rather than
+      {kind === 'delivery' ? (
+        <FieldSet>
+          <FieldLegend variant="label">Scopes</FieldLegend>
+          <label className="flex items-center gap-2 text-sm">
+            {/* Shown rather than merely implied, and locked rather than
                   hidden: what a key is allowed to do is the thing worth being
                   sure about before it exists. */}
-              <input type="checkbox" checked disabled readOnly />
-              content:read
-            </label>
-          </FieldSet>
-        </>
+            <input type="checkbox" checked disabled readOnly />
+            content:read
+          </label>
+        </FieldSet>
       ) : (
         <Controller
           control={form.control}

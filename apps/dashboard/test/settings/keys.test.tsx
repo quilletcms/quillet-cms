@@ -50,9 +50,10 @@ describe('/settings/keys', () => {
     // A new key starts able to read and nothing else; writing is opted into.
     expect(screen.getByRole('checkbox', { name: 'content:read' })).toBeChecked()
     await userEvent.click(screen.getByRole('checkbox', { name: 'content:write' }))
-    // The form does not offer an environment for a CLI key yet — the API now
-    // accepts one, and letting somebody choose it here is a follow-up.
-    expect(within(screen.getByRole('dialog')).queryByLabelText('Environment')).toBeNull()
+    // Binding a CLI key is offered and declined by default: the environment
+    // select starts on the answer somebody gets by not choosing.
+    const select = within(screen.getByRole('dialog')).getByLabelText('Environment')
+    expect(select).toHaveDisplayValue('Every environment')
     await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
 
     await screen.findByDisplayValue('qs_once')
@@ -63,6 +64,25 @@ describe('/settings/keys', () => {
       scopes: ['content:read', 'content:write'],
       env: null,
     })
+  })
+
+  it('binds a cli key to one environment when one is chosen', async () => {
+    await renderRoute('/p/acme/settings/keys')
+    await userEvent.click(await screen.findByRole('button', { name: 'New key' }))
+    await userEvent.type(screen.getByLabelText('Name'), 'CI main')
+    // Scoped to the dialog: the sidebar switcher answers to the same label.
+    const dialog = screen.getByRole('dialog')
+    await userEvent.selectOptions(within(dialog).getByLabelText('Environment'), 'main')
+    await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
+
+    await screen.findByDisplayValue('qs_once')
+    expect(state.keys.at(-1)).toMatchObject({ name: 'CI main', kind: 'cli', env: 'main' })
+
+    // And the binding is what the list then shows, in the column that says
+    // "Every environment" for a key that has none.
+    await userEvent.click(screen.getByRole('button', { name: 'I have copied the secret' }))
+    const row = await screen.findByRole('row', { name: /CI main/ })
+    expect(within(row).getByText('main')).toBeInTheDocument()
   })
 
   it('will not let the secret go until it has been acknowledged', async () => {
