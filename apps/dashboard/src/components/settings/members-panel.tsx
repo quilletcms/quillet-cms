@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Plus } from 'lucide-react'
 import { z } from 'zod'
-import { errorMessage } from '@/api/errors'
+import { errorMessage, isApiError } from '@/api/errors'
 import { ROLES, useAddMember, useMembers, useRemoveMember } from '@/api/hooks/members'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ApiForm } from '@/components/form/api-form'
@@ -58,6 +58,18 @@ export function MembersPanel({ slug, canManage }: MembersPanelProps) {
 
   if (members.isPending) return <LoadingState label="Loading members" />
   if (members.isError) {
+    // A 403 here is not a malfunction and must not be dressed as one: the
+    // listing is editor-and-above, so being refused is the API answering the
+    // question. Said in the dashboard's own words, with no Try again — trying
+    // again is exactly what will not help.
+    if (isApiError(members.error) && members.error.status === 403) {
+      return (
+        <EmptyState
+          title="You can't see the member list"
+          description="You need the editor role to see who is on this project."
+        />
+      )
+    }
     return <ErrorState error={members.error} onRetry={() => void members.refetch()} />
   }
 

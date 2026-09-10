@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
+import { server } from '../msw/server'
 import { fx } from '../msw/fixtures'
 import { state } from '../msw/state'
+import { copy } from '@/lib/copy'
 
 /** The API's own sentence, straight from the handler that refuses it. */
 const LAST_OWNER = 'A project must keep at least one owner. Add another owner first.'
@@ -69,6 +72,29 @@ describe('/settings/members', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(LAST_OWNER)
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     expect(state.members).toHaveLength(2)
+  })
+
+  it('explains a refused listing instead of raising an alarm about it', async () => {
+    server.use(
+      http.get('/api/v1/projects/:project/members', () =>
+        HttpResponse.json(
+          { error: 'forbidden', message: 'This needs the editor role.' },
+          { status: 403 },
+        ),
+      ),
+    )
+    await renderRoute('/p/acme/settings/members')
+
+    expect(
+      await screen.findByRole('heading', { name: "You can't see the member list" }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('You need the editor role to see who is on this project.'),
+    ).toBeInTheDocument()
+    // Not a failure, so no alert — and no Try again, which is precisely what
+    // would not help.
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('button', { name: copy.tryAgain })).toBeNull()
   })
 
   it('offers nothing to change to somebody who is not an owner', async () => {

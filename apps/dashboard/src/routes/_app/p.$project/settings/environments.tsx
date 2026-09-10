@@ -16,6 +16,6 @@ export const Route = createFileRoute('/_app/p/$project/settings/environments')({
  */
 function EnvironmentsSettings() {
   const { project } = shell.useLoaderData()
-  const role = useMyRole(project.slug)
-  return <EnvironmentsPanel slug={project.slug} canManage={role === 'owner'} />
+  const { canManage } = useMyRole(project.slug)
+  return <EnvironmentsPanel slug={project.slug} canManage={canManage} />
 }

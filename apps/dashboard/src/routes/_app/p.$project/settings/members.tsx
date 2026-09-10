@@ -11,6 +11,6 @@ export const Route = createFileRoute('/_app/p/$project/settings/members')({
 /** Who is on the project. Editors and above may read it; owners may change it. */
 function MembersSettings() {
   const { project } = shell.useLoaderData()
-  const role = useMyRole(project.slug)
-  return <MembersPanel slug={project.slug} canManage={role === 'owner'} />
+  const { canManage } = useMyRole(project.slug)
+  return <MembersPanel slug={project.slug} canManage={canManage} />
 }

@@ -1,7 +1,8 @@
 import { createFileRoute, getRouteApi } from '@tanstack/react-router'
-import { useMembers, useMyRole } from '@/api/hooks/members'
+import { useMyRole } from '@/api/hooks/members'
 import { ProjectForm } from '@/components/settings/project-form'
 import { EmptyState } from '@/components/states/empty-state'
+import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
 
 const shell = getRouteApi('/_app/p/$project')
@@ -16,17 +17,18 @@ export const Route = createFileRoute('/_app/p/$project/settings/')({
  * Owner-only to change, and there is nothing here that is not a change — a
  * read-only copy of three values already on screen in the sidebar would be
  * furniture. So anybody else is told whose call it is instead.
+ *
+ * All four states, in the order they resolve (spec §9.2). The middle two are
+ * the point: "only an owner can change this" is a statement of fact about the
+ * person reading it, so it may only be drawn once the role is actually known.
+ * A failure to work it out is a failure, and says so — with a way to try again.
  */
 function ProjectSettings() {
   const { project } = shell.useLoaderData()
-  // The role is derived from the members list, so there is a moment before it
-  // is known. Waiting it out rather than assuming the worst: drawing "only an
-  // owner can change this" and replacing it with the form a tick later would
-  // tell an owner they are not one.
-  const members = useMembers(project.slug)
-  const role = useMyRole(project.slug)
+  const { role, isPending, isError, error, refetch } = useMyRole(project.slug)
 
-  if (members.isPending) return <LoadingState label="Loading the project settings" />
+  if (isPending) return <LoadingState label="Loading the project settings" />
+  if (isError) return <ErrorState error={error} onRetry={refetch} />
 
   if (role !== 'owner') {
     return (

@@ -87,6 +87,23 @@ describe('/settings/keys', () => {
     expect(screen.queryByDisplayValue('qs_once')).toBeNull()
   })
 
+  it('keeps no copy of the secret once the dialog has been dismissed', async () => {
+    const { queryClient } = await renderRoute('/p/acme/settings/keys')
+    await userEvent.click(await screen.findByRole('button', { name: 'New key' }))
+    await userEvent.type(screen.getByLabelText('Name'), 'Website')
+    await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
+    await screen.findByDisplayValue('qs_once')
+    await userEvent.click(screen.getByRole('button', { name: 'I have copied the secret' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    // A settled mutation is held for five minutes by default, response and all.
+    // `gcTime: 0` is what keeps the one string the API shows once from outliving
+    // the dialog that showed it.
+    const held = queryClient.getMutationCache().getAll()
+    expect(held).toHaveLength(0)
+    expect(JSON.stringify(held)).not.toContain('qs_once')
+  })
+
   it('copies the secret and says that it did', async () => {
     const writeText = stubClipboard()
     await renderRoute('/p/acme/settings/keys')

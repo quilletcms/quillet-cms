@@ -31,11 +31,13 @@ function tabFor(pathname: string): string {
  * Keys is owner-only and simply absent for anybody else. A disabled tab is a
  * promise that pressing it would do something, and there is nothing on the
  * other side of this one for an editor — the API refuses the listing outright.
+ * It goes only when the role is *known* not to be an owner: if working the role
+ * out failed, the tab stays and the API answers for itself.
  */
 function SettingsLayout() {
   const { project } = shell.useLoaderData()
   const { env } = Route.useSearch()
-  const role = useMyRole(project.slug)
+  const { canManage } = useMyRole(project.slug)
   const active = useLocation({ select: (location) => tabFor(location.pathname) })
 
   useBreadcrumb([{ label: 'Settings' }])
@@ -59,7 +61,7 @@ function SettingsLayout() {
               Environments
             </Link>
           </TabsTrigger>
-          {role === 'owner' ? (
+          {canManage ? (
             <TabsTrigger value="keys" asChild>
               <Link to="/p/$project/settings/keys" params={params} search={search}>
                 Keys

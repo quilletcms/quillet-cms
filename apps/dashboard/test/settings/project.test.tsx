@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
+import { server } from '../msw/server'
 import { state } from '../msw/state'
+import { copy } from '@/lib/copy'
 
 /** How many times the API was asked to change the project. */
 function patches() {
@@ -57,6 +60,27 @@ describe('/settings (the project itself)', () => {
       ),
     )
     expect(state.projects[0].defaultLocale).toBe('en')
+  })
+
+  it('says the role could not be worked out, rather than that you are not an owner', async () => {
+    // The caller's role is derived from the members listing, so a listing that
+    // fails is a fact nobody knows — not a fact about the person reading it.
+    server.use(
+      http.get('/api/v1/projects/:project/members', () =>
+        HttpResponse.json(
+          { error: 'internal', message: 'The member store is unreachable.' },
+          { status: 500 },
+        ),
+      ),
+    )
+    await renderRoute('/p/acme/settings')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The member store is unreachable.')
+    expect(screen.getByRole('button', { name: copy.tryAgain })).toBeInTheDocument()
+    expect(screen.queryByText('Only an owner can change this')).toBeNull()
+    // And the owner-only tab stays: the API is the authority on what is
+    // allowed, and it has not refused anything.
+    expect(screen.getByRole('tab', { name: 'Keys' })).toBeInTheDocument()
   })
 
   it('shows nothing to change to somebody who is not an owner', async () => {

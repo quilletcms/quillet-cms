@@ -39,12 +39,18 @@ export const useKeys = (slug: string) => useQuery(keysQuery(slug))
  * would leave the one string the API promises to show once sitting in memory
  * for as long as the tab is open. The caller shows it, and the listing is
  * refetched without it.
+ *
+ * `gcTime: 0` finishes the job. A settled mutation is kept for five minutes by
+ * default, holding its response — the secret included — long after the dialog
+ * that showed it has gone. At zero it is dropped from the mutation cache the
+ * moment the form unmounts, which is the same moment the secret is handed over.
  */
 export function useCreateKey(slug: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (body: CreateBody): Promise<MintedKeyView> =>
       (await api.POST(KEYS, { params: { path: { project: slug } }, body })).data!,
+    gcTime: 0,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.keys(slug) }),
   })
 }
