@@ -1,0 +1,106 @@
+import {
+  fx,
+  type DocumentView,
+  type EnvironmentView,
+  type KeyView,
+  type MemberView,
+  type ProjectView,
+  type UserView,
+  type VersionView,
+} from './fixtures'
+
+/** The role the signed-in person holds in every project the handlers serve. */
+export type Role = MemberView['role']
+
+/** `key@locale`, the identity a document has within one environment. */
+export type DocumentId = string
+
+export function documentId(key: string, locale: string): DocumentId {
+  return `${key}@${locale}`
+}
+
+/**
+ * The world the handlers answer from.
+ *
+ * One mutable object so a test can arrange a scenario in a line — `state.me =
+ * null` for the signed-out case, `state.role = 'viewer'` for the read-only one,
+ * `state.projects = []` for the empty state — instead of re-declaring a handler
+ * to say the same thing.
+ */
+export type HandlerState = {
+  /** `null` means nobody is signed in: every session route answers 401. */
+  me: UserView | null
+  /** The caller's role in whichever project is being asked about. */
+  role: Role
+  projects: ProjectView[]
+  environments: EnvironmentView[]
+  documents: Map<DocumentId, DocumentView>
+  versions: Map<DocumentId, VersionView[]>
+  keys: KeyView[]
+  members: MemberView[]
+  /** Every registered account, so a login or an invitation can miss. */
+  accounts: UserView[]
+}
+
+/** When the published version of `docs/intro` went live. */
+const PUBLISHED_AT = '2026-09-09T00:00:00.000Z'
+
+/** A document's history, newest first, as the API serves it. */
+function versionsFor(document: DocumentView): VersionView[] {
+  const head = document.version ?? 0
+  const versions: VersionView[] = []
+  for (let number = head; number >= 1; number--) {
+    versions.push(
+      fx.versionView({
+        number,
+        contentHash: number === head ? (document.contentHash ?? 'abc') : `v${number}`,
+        publishedAt: number === document.publishedVersion ? PUBLISHED_AT : null,
+        content: document.content,
+      }),
+    )
+  }
+  return versions
+}
+
+function seed(): HandlerState {
+  const documents: DocumentView[] = [
+    fx.documentView(),
+    fx.documentView({ locale: 'de', title: 'Held', content: { title: 'Hallo' } }),
+    // Published once and edited since: the pair a "you have unpublished
+    // changes" badge is made of.
+    fx.documentView({
+      key: 'docs/intro',
+      type: 'md',
+      title: 'Intro',
+      order: 1,
+      version: 2,
+      contentHash: 'def',
+      publishedVersion: 1,
+      content: '# Intro',
+    }),
+  ]
+  const ids = documents.map((document) => documentId(document.key, document.locale))
+
+  return {
+    me: fx.user,
+    role: 'owner',
+    projects: [fx.project],
+    environments: [...fx.environments],
+    documents: new Map(documents.map((document, i) => [ids[i], document])),
+    versions: new Map(documents.map((document, i) => [ids[i], versionsFor(document)])),
+    keys: [fx.keyView],
+    members: [fx.member, fx.editor],
+    accounts: [fx.user, { id: 'u2', email: 'dana@example.com', name: 'Dana' }],
+  }
+}
+
+/**
+ * The live state. Reassigned field by field rather than replaced, so a test
+ * that imported it holds the same object after every reset.
+ */
+export const state: HandlerState = seed()
+
+/** Puts the world back. Called from `test/setup.ts`'s `afterEach`. */
+export function resetFixtures(): void {
+  Object.assign(state, seed())
+}

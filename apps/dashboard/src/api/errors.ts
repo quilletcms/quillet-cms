@@ -1,0 +1,74 @@
+/**
+ * Every failure the API reports, as one exception.
+ *
+ * The API answers `{ error, message }` on every non-2xx, where `error` is a
+ * machine code (`unauthorized`, `not_found`, `validation_failed`, …) and
+ * `message` is a sentence written for a person. 422 and the batch 403 add
+ * `fields`: one message per offending input, keyed by a dotted path a form can
+ * place it under. `ApiError` carries all three so a call site never has to know
+ * which envelope a route happened to serve.
+ */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly fields: Record<string, string>,
+  ) {
+    super(message)
+    this.name = 'ApiError'
+  }
+
+  /** Whether this failure has something to say about particular inputs. */
+  get hasFieldErrors(): boolean {
+    return Object.keys(this.fields).length > 0
+  }
+}
+
+/** Narrows a caught value — a query's `error` above all — to our own failure. */
+export function isApiError(e: unknown): e is ApiError {
+  return e instanceof ApiError
+}
+
+/**
+ * `fields` as we are willing to render it: a plain object of strings.
+ *
+ * Anything else — an array, a nested object, a number — is dropped rather than
+ * cast, because the only thing the dashboard does with a field message is put
+ * it under an input, and `[object Object]` under an input is worse than
+ * nothing. A body that disagrees with the contract is a server bug; it must
+ * still not become a crash in a form.
+ */
+function readFields(value: unknown): Record<string, string> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {}
+  const fields: Record<string, string> = {}
+  for (const [key, message] of Object.entries(value)) {
+    if (typeof message === 'string') fields[key] = message
+  }
+  return fields
+}
+
+/**
+ * Turns a failed `Response` into an `ApiError`. Never throws, and never
+ * rejects: it is called from the one place that turns a response into an
+ * exception, so a second failure there would replace a 502 the caller can
+ * explain with a `SyntaxError` nobody can.
+ *
+ * A body that is missing, empty or not JSON — a proxy's HTML error page, a
+ * gateway timeout — still yields the status, and a code of `http_<status>` so
+ * that branching on `code` works even when nothing structured arrived.
+ */
+export async function toApiError(res: Response): Promise<ApiError> {
+  let body: unknown
+  try {
+    body = await res.json()
+  } catch {
+    // Missing, empty, or not JSON — an HTML error page from a proxy, say. There
+    // is nothing to read, and the status below still says everything we know.
+  }
+  const envelope = (body ?? {}) as { error?: unknown; message?: unknown; fields?: unknown }
+  const code = typeof envelope.error === 'string' ? envelope.error : `http_${res.status}`
+  const message =
+    typeof envelope.message === 'string' ? envelope.message : `The server answered ${res.status}.`
+  return new ApiError(res.status, code, message, readFields(envelope.fields))
+}

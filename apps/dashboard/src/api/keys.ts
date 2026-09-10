@@ -1,0 +1,23 @@
+/**
+ * Every query key the dashboard uses, in one place.
+ *
+ * A factory rather than inline arrays because invalidation is the whole point:
+ * a mutation that saves a document has to invalidate the document *and* the
+ * listing it appears in, and the two only line up if both spellings come from
+ * here. `as const` keeps each key a tuple, so a typo is a compile error rather
+ * than a cache entry nobody ever reads again.
+ */
+export const qk = {
+  me: () => ['me'] as const,
+  projects: () => ['projects'] as const,
+  project: (slug: string) => ['project', slug] as const,
+  environments: (slug: string) => ['environments', slug] as const,
+  documents: (slug: string, env: string, params: { prefix?: string; locale?: string }) =>
+    ['documents', slug, env, params] as const,
+  document: (slug: string, env: string, key: string, locale: string) =>
+    ['document', slug, env, key, locale] as const,
+  versions: (slug: string, env: string, key: string, locale: string) =>
+    ['versions', slug, env, key, locale] as const,
+  keys: (slug: string) => ['keys', slug] as const,
+  members: (slug: string) => ['members', slug] as const,
+}
