@@ -3,7 +3,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { Pencil } from 'lucide-react'
 import { z } from 'zod'
 import { ApiError, isApiError } from '@/api/errors'
-import { useAllDocuments, useRenameDocument } from '@/api/hooks/documents'
+import { useRenameDocument } from '@/api/hooks/documents'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
@@ -20,7 +20,9 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { copy } from '@/lib/copy'
-import { folderOf, isValidKey, KEY_MESSAGE, KEY_TAKEN_MESSAGE } from '@/lib/key'
+import { TakenKeysNotice } from './taken-keys-notice'
+import { useTakenKeys } from './use-taken-keys'
+import { folderOf, isValidKey, KEY_MESSAGE, KEY_TAKEN_MESSAGE, KEYS_UNCHECKED_MESSAGE } from '@/lib/key'
 import { documentPath, type DocumentSearch, type TreeDocument } from '@/lib/tree'
 import type { components } from '@/api/schema'
 
@@ -93,8 +95,7 @@ function RenameForm({
   // by a `DELETE`, so renaming onto an occupied key would overwrite that
   // document's head and then delete the one being moved — two documents in,
   // one out, and no way back. Refused here, before either request.
-  const existing = useAllDocuments(project.slug, env, '')
-  const taken = useMemo(() => new Set(existing.items.map((item) => item.key)), [existing.items])
+  const keys = useTakenKeys(project.slug, env)
 
   const schema = useMemo(
     () =>
@@ -103,9 +104,17 @@ function RenameForm({
           .string()
           .refine(isValidKey, KEY_MESSAGE)
           .refine((key) => key !== document.key, 'This is already the key of this document.')
-          .refine((key) => !taken.has(key), KEY_TAKEN_MESSAGE),
+          // `keys.ready` first: an empty set is what a listing that is still
+          // draining and a listing that failed both look like, so without it
+          // this refine passes precisely when it checked nothing. Submit is
+          // disabled in both cases, so the message is a backstop rather than
+          // something a person is expected to read.
+          .refine(
+            (key) => keys.ready && !keys.taken.has(key),
+            keys.ready ? KEY_TAKEN_MESSAGE : KEYS_UNCHECKED_MESSAGE,
+          ),
       }),
-    [document.key, taken],
+    [document.key, keys.ready, keys.taken],
   )
 
   const { form, submit, banner, pending } = useApiForm({
@@ -158,6 +167,7 @@ function RenameForm({
       </DialogHeader>
 
       <ApiForm form={form} onSubmit={submit} banner={banner}>
+        <TakenKeysNotice keys={keys} />
         <Field
           control={form.control}
           name="key"
@@ -172,7 +182,10 @@ function RenameForm({
               Cancel
             </Button>
           </DialogClose>
-          <Button type="submit" disabled={pending}>
+          {/* Not just the mutation: a rename that cannot be checked against the
+              environment's keys is the one that overwrites a document and then
+              deletes the original. */}
+          <Button type="submit" disabled={pending || !keys.ready}>
             Rename
           </Button>
         </DialogFooter>

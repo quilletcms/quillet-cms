@@ -1,13 +1,30 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { http, HttpResponse } from 'msw'
+import { delay, http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
 import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 import { fx } from '../msw/fixtures'
+import { KEY_TAKEN_MESSAGE, KEYS_UNCHECKED_MESSAGE } from '@/lib/key'
 
 const FOLDER_ONLY = 'Folder docs/ accepts changes only from the CLI.'
+const BROKE = 'The document store is unreachable.'
+
+const LIST = '/api/v1/projects/:project/envs/:env/documents'
+
+/**
+ * Breaks the dialog's own listing — every key in the environment — and not the
+ * tree's. The tree asks for one folder (`?prefix=`), the guard asks for all of
+ * it, so breaking the second leaves the button the dialog opens from on screen.
+ */
+function whenTheKeyListingIs(respond: () => Promise<Response | undefined> | Response | undefined) {
+  server.use(
+    http.get(LIST, ({ request }) =>
+      new URL(request.url).searchParams.get('prefix') ? undefined : respond(),
+    ),
+  )
+}
 
 beforeEach(() => {
   const index = fx.documentView({
@@ -24,6 +41,20 @@ async function openDialog(path = '/p/acme/docs?prefix=docs%2F') {
   return { ...rendered, key: await screen.findByLabelText('Key') }
 }
 
+/**
+ * The same, waiting for the key listing to land.
+ *
+ * Every test that expects a submit to go through has to: the button is disabled
+ * until the duplicate-key guard has something to check against.
+ */
+async function openReadyDialog(path?: string) {
+  const rendered = await openDialog(path)
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Create document' })).toBeEnabled(),
+  )
+  return rendered
+}
+
 describe('creating a document', () => {
   it('starts from the folder in view and the folder’s own default type', async () => {
     const { key } = await openDialog()
@@ -37,7 +68,7 @@ describe('creating a document', () => {
   })
 
   it('creates the document with an empty body of the right shape, and opens it', async () => {
-    const { router, key } = await openDialog()
+    const { router, key } = await openReadyDialog()
     await userEvent.type(key, 'getting-started')
     await userEvent.click(screen.getByRole('button', { name: 'Create document' }))
 
@@ -52,7 +83,7 @@ describe('creating a document', () => {
   })
 
   it('sends {} rather than an empty string for a structured document', async () => {
-    const { key } = await openDialog()
+    const { key } = await openReadyDialog()
     await userEvent.type(key, 'settings')
     await userEvent.click(screen.getByRole('radio', { name: 'Structured' }))
     await userEvent.click(screen.getByRole('button', { name: 'Create document' }))
@@ -66,7 +97,7 @@ describe('creating a document', () => {
   })
 
   it('says how a key may be spelled, under the key, without asking the server', async () => {
-    const { key } = await openDialog()
+    const { key } = await openReadyDialog()
     await userEvent.clear(key)
     await userEvent.type(key, 'Docs/X')
     await userEvent.click(screen.getByRole('button', { name: 'Create document' }))
@@ -82,14 +113,15 @@ describe('creating a document', () => {
     }
     server.events.on('request:start', watch)
 
-    const { key, queryClient } = await openDialog()
     // The listing the check reads has to have landed before "no PUT" means
     // anything: an unanswered listing knows of no keys and would refuse none.
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    const { key } = await openReadyDialog()
     await userEvent.type(key, 'intro')
     await userEvent.click(screen.getByRole('button', { name: 'Create document' }))
 
-    await waitFor(() => expect(key).toHaveAccessibleDescription(/already exists/))
+    await waitFor(() =>
+      expect(key).toHaveAccessibleDescription(expect.stringContaining(KEY_TAKEN_MESSAGE)),
+    )
     // The API's `PUT` is an upsert, so the request that would have "created"
     // this document would in fact have blanked the one that is there.
     expect(seen).toEqual([])
@@ -101,8 +133,7 @@ describe('creating a document', () => {
   })
 
   it('counts a key taken whichever locale holds it', async () => {
-    const { key, queryClient } = await openDialog()
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    const { key } = await openReadyDialog()
     await userEvent.clear(key)
     await userEvent.type(key, 'landing/hero')
     await userEvent.click(screen.getByRole('button', { name: 'Create document' }))
@@ -112,13 +143,46 @@ describe('creating a document', () => {
     await waitFor(() => expect(key).toHaveAccessibleDescription(/already exists/))
   })
 
+  it('will not create while it still does not know which keys are taken', async () => {
+    whenTheKeyListingIs(() => delay('infinite') as never)
+    await openDialog()
+
+    // Disabled rather than optimistic: the API's `PUT` is an upsert, so a
+    // "create" onto an occupied key blanks the document that is already there.
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByRole('button', { name: 'Create document' })).toBeDisabled()
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Checking existing keys')
+  })
+
+  it('says so and offers a retry when the key listing fails, and stays refused', async () => {
+    let failures = 0
+    whenTheKeyListingIs(() => {
+      // Only the first attempt fails, so "Try again" has something to succeed at.
+      if (failures++ > 0) return undefined
+      return HttpResponse.json({ error: 'internal', message: BROKE }, { status: 500 })
+    })
+    await openDialog()
+
+    const dialog = await screen.findByRole('dialog')
+    const banner = await within(dialog).findByRole('alert')
+    expect(banner).toHaveTextContent(KEYS_UNCHECKED_MESSAGE)
+    expect(within(dialog).getByRole('button', { name: 'Create document' })).toBeDisabled()
+
+    await userEvent.click(within(banner).getByRole('button', { name: 'Try again' }))
+
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Create document' })).toBeEnabled(),
+    )
+    expect(within(dialog).queryByRole('alert')).toBeNull()
+  })
+
   it('shows a folder policy refusal in the dialog, in the API’s own words', async () => {
     server.use(
       http.put('/api/v1/projects/:project/envs/:env/documents/*', () =>
         HttpResponse.json({ error: 'forbidden', message: FOLDER_ONLY }, { status: 403 }),
       ),
     )
-    const { key } = await openDialog()
+    const { key } = await openReadyDialog()
     await userEvent.type(key, 'from-the-dashboard')
     await userEvent.click(screen.getByRole('button', { name: 'Create document' }))
 

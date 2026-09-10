@@ -1,13 +1,29 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { http, HttpResponse } from 'msw'
+import { delay, http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
 import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 import { fx } from '../msw/fixtures'
+import { KEY_TAKEN_MESSAGE, KEYS_UNCHECKED_MESSAGE } from '@/lib/key'
 
 const BROKE = 'The document store is unreachable.'
+
+const LIST = '/api/v1/projects/:project/envs/:env/documents'
+
+/**
+ * Breaks the dialog's own listing — every key in the environment — and not the
+ * tree's. The tree asks for one folder (`?prefix=`), the guard asks for all of
+ * it, so breaking the second leaves the row the dialog opens from on screen.
+ */
+function whenTheKeyListingIs(respond: () => Promise<Response | undefined> | Response | undefined) {
+  server.use(
+    http.get(LIST, ({ request }) =>
+      new URL(request.url).searchParams.get('prefix') ? undefined : respond(),
+    ),
+  )
+}
 
 /** Every write this rename made, in the order it made them. */
 let calls: string[] = []
@@ -32,9 +48,21 @@ async function openDialog() {
   return { ...rendered, field: await screen.findByLabelText('New key') }
 }
 
+/**
+ * The same, waiting for the key listing to land.
+ *
+ * Every test that expects a submit to go through has to: the button is disabled
+ * until the duplicate-key guard has something to check against.
+ */
+async function openReadyDialog() {
+  const rendered = await openDialog()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Rename' })).toBeEnabled())
+  return rendered
+}
+
 describe('renaming a document', () => {
   it('says it is a copy and a delete, naming both keys', async () => {
-    const { field } = await openDialog()
+    const { field } = await openReadyDialog()
     await userEvent.clear(field)
     await userEvent.type(field, 'landing/hero-2')
 
@@ -45,7 +73,7 @@ describe('renaming a document', () => {
   })
 
   it('copies then deletes, one locale at a time, and opens the new key', async () => {
-    const { router, field } = await openDialog()
+    const { router, field } = await openReadyDialog()
     await userEvent.clear(field)
     await userEvent.type(field, 'landing/hero-2')
     calls = []
@@ -85,7 +113,7 @@ describe('renaming a document', () => {
         return HttpResponse.json({ error: 'internal', message: BROKE }, { status: 500 })
       }),
     )
-    const { field } = await openDialog()
+    const { field } = await openReadyDialog()
     await userEvent.clear(field)
     await userEvent.type(field, 'landing/hero-2')
     await userEvent.click(screen.getByRole('button', { name: 'Rename' }))
@@ -105,16 +133,15 @@ describe('renaming a document', () => {
     const promo = fx.documentView({ key: 'landing/promo', title: 'Promo', content: { a: 1 } })
     state.documents.set(documentId(promo.key, promo.locale), promo)
 
-    const { field, queryClient } = await openDialog()
     // The listing the check reads has to have landed before "no request" means
     // anything: an unanswered listing knows of no keys and would refuse none.
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    const { field } = await openReadyDialog()
     await userEvent.clear(field)
     await userEvent.type(field, 'landing/promo')
     calls = []
     await userEvent.click(screen.getByRole('button', { name: 'Rename' }))
 
-    await waitFor(() => expect(field).toHaveAccessibleDescription(/already exists/))
+    await waitFor(() => expect(field).toHaveAccessibleDescription(expect.stringContaining(KEY_TAKEN_MESSAGE)))
     // Nothing was read, written or removed: a rename onto an occupied key would
     // have replaced that document's head and then deleted the one being moved.
     expect(calls).toEqual([])
@@ -125,8 +152,40 @@ describe('renaming a document', () => {
     expect(state.documents.has(documentId('landing/hero', 'en'))).toBe(true)
   })
 
+  it('will not rename while it still does not know which keys are taken', async () => {
+    whenTheKeyListingIs(() => delay('infinite') as never)
+    await openDialog()
+
+    // Disabled rather than optimistic: a rename that guesses wrong overwrites a
+    // document's head and then deletes the one being moved.
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByRole('button', { name: 'Rename' })).toBeDisabled()
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Checking existing keys')
+  })
+
+  it('says so and offers a retry when the key listing fails, and stays refused', async () => {
+    let failures = 0
+    whenTheKeyListingIs(() => {
+      // Only the first attempt fails, so "Try again" has something to succeed at.
+      if (failures++ > 0) return undefined
+      return HttpResponse.json({ error: 'internal', message: BROKE }, { status: 500 })
+    })
+    await openDialog()
+
+    const dialog = await screen.findByRole('dialog')
+    const banner = await within(dialog).findByRole('alert')
+    expect(banner).toHaveTextContent(KEYS_UNCHECKED_MESSAGE)
+    expect(within(dialog).getByRole('button', { name: 'Rename' })).toBeDisabled()
+    expect(calls).toEqual([])
+
+    await userEvent.click(within(banner).getByRole('button', { name: 'Try again' }))
+
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Rename' })).toBeEnabled())
+    expect(within(dialog).queryByRole('alert')).toBeNull()
+  })
+
   it('refuses the key it already has, without asking the server', async () => {
-    const { field } = await openDialog()
+    const { field } = await openReadyDialog()
     await userEvent.click(screen.getByRole('button', { name: 'Rename' }))
 
     await waitFor(() =>

@@ -44,6 +44,15 @@ export const KEY_MESSAGE =
 export const KEY_TAKEN_MESSAGE = 'A document with this key already exists in this environment.'
 
 /**
+ * What to say under a key input while the guard above cannot be applied.
+ *
+ * The taken-key check is a check against a listing, so it is only a check while
+ * that listing is loaded. When it failed, the honest answer is that Quillet does
+ * not know whether the key is free — not that it is.
+ */
+export const KEYS_UNCHECKED_MESSAGE = "Couldn't check existing keys — try again."
+
+/**
  * Whether the API would accept this key.
  *
  * `_index` is the one segment that breaks the leading-character rule, and only

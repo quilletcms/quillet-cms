@@ -3,7 +3,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { Controller } from 'react-hook-form'
 import { Plus } from 'lucide-react'
 import { z } from 'zod'
-import { useAllDocuments, usePutDocument, type DocumentType } from '@/api/hooks/documents'
+import { usePutDocument, type DocumentType } from '@/api/hooks/documents'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
@@ -27,8 +27,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { folderOf, isValidKey, KEY_MESSAGE, KEY_TAKEN_MESSAGE } from '@/lib/key'
+import { folderOf, isValidKey, KEY_MESSAGE, KEY_TAKEN_MESSAGE, KEYS_UNCHECKED_MESSAGE } from '@/lib/key'
 import { documentPath, type DocumentSearch } from '@/lib/tree'
+import { TakenKeysNotice } from './taken-keys-notice'
+import { useTakenKeys } from './use-taken-keys'
 import type { components } from '@/api/schema'
 
 type ProjectView = components['schemas']['ProjectView']
@@ -115,11 +117,7 @@ function NewDocumentForm({
   // A key is only free if nothing anywhere is using it, and the listing the
   // tree already drains at the root is the same query, so this is a cache hit
   // whenever the person got here from the top level.
-  const existing = useAllDocuments(project.slug, env, '')
-  const taken = useMemo(
-    () => new Set(existing.items.map((item) => item.key)),
-    [existing.items],
-  )
+  const keys = useTakenKeys(project.slug, env)
 
   const schema = useMemo(
     () =>
@@ -129,11 +127,18 @@ function NewDocumentForm({
           .refine(isValidKey, KEY_MESSAGE)
           // Before the request, not after it: the API would answer this `PUT`
           // with a `200` and a document that used to have content in it.
-          .refine((key) => !taken.has(key), KEY_TAKEN_MESSAGE),
+          //
+          // `keys.ready` first, because an unread listing and an empty one are
+          // the same empty set — a guard that passes when it checked nothing is
+          // not a guard. Submit is disabled until the listing lands.
+          .refine(
+            (key) => keys.ready && !keys.taken.has(key),
+            keys.ready ? KEY_TAKEN_MESSAGE : KEYS_UNCHECKED_MESSAGE,
+          ),
         type: z.enum(['json', 'md', 'text']),
         locale: z.string().min(1, 'Choose a locale.'),
       }),
-    [taken],
+    [keys.ready, keys.taken],
   )
   // Where to go once the API has agreed the document exists. Held rather than
   // recomputed, because `onSuccess` is not handed the values that were sent.
@@ -166,6 +171,7 @@ function NewDocumentForm({
 
   return (
     <ApiForm form={form} onSubmit={submit} banner={banner}>
+      <TakenKeysNotice keys={keys} />
       <Field
         control={form.control}
         name="key"
@@ -223,7 +229,7 @@ function NewDocumentForm({
             Cancel
           </Button>
         </DialogClose>
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending || !keys.ready}>
           Create document
         </Button>
       </DialogFooter>
