@@ -1,10 +1,11 @@
-import { createFileRoute, getRouteApi, Outlet, useMatches } from '@tanstack/react-router'
+import { createFileRoute, getRouteApi, Outlet, useMatch } from '@tanstack/react-router'
 import { z } from 'zod'
 import { DocumentTree } from '@/components/docs/tree'
 import { SidebarSlot } from '@/components/shell/slots'
 import { useBreadcrumb } from '@/components/shell/use-shell-slots'
+import type { Crumb } from '@/components/shell/breadcrumb'
 import { folderOf, isValidPrefix } from '@/lib/key'
-import { prefixSegments } from '@/lib/tree'
+import { leafName, prefixSegments } from '@/lib/tree'
 
 /**
  * The documents of one project, in one environment.
@@ -43,16 +44,13 @@ export const Route = createFileRoute('/_app/p/$project/docs')({
  * The key of the document open underneath this layout, or `undefined` when the
  * content area is the folder summary.
  *
- * Found by walking the matches rather than by `useMatch({ from: '…/docs/$' })`:
- * that route is Task 7's to add, and `from` is checked against the generated
- * route tree, so naming a route that does not exist yet would not compile.
- * Matching on the id's tail is the same question asked in a way that survives
- * the route arriving later — and answers `undefined` until it does.
+ * `shouldThrow: false` is what makes one hook answer both cases: the editor
+ * route is checked against the generated tree — so a typo in the id is a
+ * compile error and `params._splat` is typed rather than cast — and the
+ * absence of a match is an answer here, not a failure.
  */
 function useOpenDocumentKey(): string | undefined {
-  const matches = useMatches()
-  const editor = matches.find((match) => match.routeId.endsWith('/docs/$'))
-  return (editor?.params as { _splat?: string } | undefined)?._splat
+  return useMatch({ from: '/_app/p/$project/docs/$', shouldThrow: false })?.params._splat
 }
 
 function DocumentsLayout() {
@@ -69,15 +67,18 @@ function DocumentsLayout() {
 
   // One caller for the whole tree, as the shell requires — and only what comes
   // after the project, because the top bar always draws the project itself.
+  // The open document is the last crumb and carries no link: it is the page
+  // being looked at, and the shell draws the final crumb as plain text.
+  const folders: Crumb[] = prefixSegments(prefix).map((segment) => ({
+    label: segment.name,
+    link: {
+      to: '/p/$project/docs',
+      params: { project: project.slug },
+      search: { env: urlEnv, prefix: segment.prefix },
+    },
+  }))
   useBreadcrumb(
-    prefixSegments(prefix).map((segment) => ({
-      label: segment.name,
-      link: {
-        to: '/p/$project/docs',
-        params: { project: project.slug },
-        search: { env: urlEnv, prefix: segment.prefix },
-      },
-    })),
+    openDocumentKey === undefined ? folders : [...folders, { label: leafName(openDocumentKey) }],
   )
 
   return (
