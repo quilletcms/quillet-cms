@@ -158,6 +158,10 @@ mongodb:
   enabled: false
   architecture: replicaset
   replicaCount: 1
+  # Bitnami defaults this on: one data node beside an arbiter is a fragile
+  # majority for a set that exists only to serve transactions.
+  arbiter:
+    enabled: false
   auth:
     enabled: true
     rootPassword: ''

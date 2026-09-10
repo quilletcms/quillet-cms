@@ -40,4 +40,5 @@ has 'terminationGracePeriodSeconds: 30' "$OUT"
 # Evaluation install derives the URIs from the subcharts.
 OUT=$(render --set mongodb.enabled=true --set mongodb.auth.rootPassword=r --set mongodb.auth.password=p --set redis.enabled=true --set redis.auth.password=q --set secret.sessionSecret=0123456789abcdef0123456789abcdef)
 has 'quillet-mongodb-headless' "$OUT"; has 'quillet-redis-master' "$OUT"; has 'replicaSet=rs0' "$OUT"
+lacks 'mongodb-arbiter' "$OUT"                                             # one data node needs no arbiter
 echo "chart check: ok"
