@@ -2,10 +2,10 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "rootDir": ".",
-    "outDir": "dist/.openapi",
+    "outDir": "dist/.scripts",
     "declaration": false,
     "sourceMap": false,
-    "tsBuildInfoFile": "dist/.openapi/.tsbuildinfo"
+    "tsBuildInfoFile": "dist/.scripts/.tsbuildinfo"
   },
   "include": ["src/**/*.ts", "scripts/**/*.ts"]
 }

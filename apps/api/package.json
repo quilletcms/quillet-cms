@@ -7,7 +7,8 @@
     "dev": "nest start --watch",
     "test": "NODE_OPTIONS=\"--experimental-vm-modules --no-warnings=ExperimentalWarning\" jest",
     "lint": "eslint .",
-    "openapi": "tsc -p tsconfig.openapi.json && node dist/.openapi/scripts/generate-openapi.js"
+    "migrate": "tsc -p tsconfig.scripts.json && node dist/.scripts/scripts/migrate.js",
+    "openapi": "tsc -p tsconfig.scripts.json && node dist/.scripts/scripts/generate-openapi.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",

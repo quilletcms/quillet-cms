@@ -50,6 +50,7 @@ Other scripts, all from the repository root:
 npm test          # every suite (needs `docker compose up -d`)
 npm run lint      # eslint per package, then a repo-wide prettier check
 npm run build     # compile every workspace
+npm run migrate   # build every index, idempotently (see Deployment notes)
 npm run openapi   # regenerate openapi.json from the running route decorators
 npm run format    # apply prettier
 ```
@@ -197,6 +198,17 @@ to appear in `globalPassThroughEnv` in `turbo.json` to survive `npm run dev` at
 the root. A test enforces that too.
 
 ## Deployment notes
+
+**Run `npm run migrate` before new pods take traffic.** `autoIndex` is off in
+production, so the indexes are built by that job rather than by whichever pod
+happened to serve the first write — an index that arrives late is an index that
+was _not there_ for the writes before it, and a unique constraint accepting the
+duplicate it existed to refuse leaves a row no later build can remove. The job
+is `syncIndexes()` over every model: it creates what is missing, drops what the
+schemas have stopped declaring, and does nothing when the two already agree, so
+running it on every deploy is safe. On Kubernetes it is a Helm `pre-upgrade`
+hook; its output is one JSON line per collection and a non-zero exit if
+anything failed, which is what should stop the rollout.
 
 **Put `TRUST_PROXY=1` behind an ingress.** Rate limiting is per client address,
 and the address is read from `X-Forwarded-For` by counting back exactly this
