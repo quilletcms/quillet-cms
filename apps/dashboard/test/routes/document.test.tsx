@@ -90,6 +90,27 @@ describe('the document editor', () => {
     await waitFor(() => expect(saveButton()).toBeDisabled())
   })
 
+  it('saves a title on its own, without inventing a version of the text', async () => {
+    await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    const before = state.versions.get(documentId('landing/hero', 'en'))?.length
+
+    // Only the metadata changes: the content goes up with it, byte for byte.
+    await userEvent.type(screen.getByLabelText('Title'), ' v2')
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await userEvent.click(saveButton())
+
+    await waitFor(() => {
+      const saved = state.documents.get(documentId('landing/hero', 'en'))
+      expect(saved).toMatchObject({ title: 'Hero v2', content: { title: 'Hello' }, version: 1 })
+    })
+    // Still v1, and still one version: the API appends nothing when the bytes
+    // are unchanged, and this is the flow that relies on it.
+    expect(state.versions.get(documentId('landing/hero', 'en'))).toHaveLength(before!)
+    expect(within(topBar()).getByText('v1')).toBeInTheDocument()
+    expect(screen.getByText('Saved.')).toBeInTheDocument()
+  })
+
   it('saves on Ctrl+S without letting the browser take the keystroke', async () => {
     const { container } = await renderRoute(HERO)
     await screen.findByRole('textbox', { name: 'Document content' })

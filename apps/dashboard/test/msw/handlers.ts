@@ -2,6 +2,7 @@ import { http, HttpResponse, type RequestHandler } from 'msw'
 import { decodeKey } from '@/api/encode'
 import {
   fx,
+  hash,
   type DocumentPage,
   type DocumentView,
   type EnvironmentView,
@@ -91,14 +92,6 @@ function keyOf(request: Request, after: string): string {
   return decodeKey(pathname.slice(pathname.indexOf(after) + after.length))
 }
 
-/** Content-addressed the way the API is, so an unchanged write is recognisable. */
-function hash(content: unknown): string {
-  const text = JSON.stringify(content ?? null)
-  let h = 5381
-  for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0
-  return h.toString(16)
-}
-
 /** A listing row: the API sends no bodies in a page of documents. */
 function withoutContent(document: DocumentView): DocumentView {
   const row = { ...document }
@@ -121,6 +114,29 @@ type PutBody = {
   tags?: string[]
   searchable?: boolean | null
   message?: string
+}
+
+/**
+ * The API's `applyMetadata` (`apps/api/src/documents/documents.service.ts`),
+ * which runs on every `PUT` — including the one that appends no version.
+ *
+ * `undefined` is "this request said nothing about the field" and is the only
+ * thing that leaves it alone; `null` is a value, and for `searchable` it is the
+ * one that hands the decision back to the folder.
+ */
+function applyMetadata(document: DocumentView, body: PutBody): DocumentView {
+  return {
+    ...document,
+    ...(body.title !== undefined ? { title: body.title } : {}),
+    ...(body.order !== undefined ? { order: body.order } : {}),
+    ...(body.tags !== undefined ? { tags: body.tags } : {}),
+    ...(body.searchable !== undefined
+      ? {
+          searchable: body.searchable ?? true,
+          searchableSource: body.searchable === null ? ('folder' as const) : ('document' as const),
+        }
+      : {}),
+  }
 }
 
 type Target = { key: string; locale?: string }
@@ -319,24 +335,22 @@ export const handlers: RequestHandler[] = [
     }
 
     const contentHash = hash(body.content)
-    // Writing the same bytes twice appends nothing: the API treats a write
-    // equal to the head as a no-op rather than an empty version.
+    // Writing the same bytes twice appends no *version* — but the metadata in
+    // the body is still applied and still saved, which is what makes a
+    // title-only save through the editor a real save and not a 200 that
+    // changed nothing.
     if (existing && existing.contentHash === contentHash) {
-      return HttpResponse.json(existing)
+      const touched = applyMetadata(existing, body)
+      state.documents.set(id, touched)
+      return HttpResponse.json(touched)
     }
 
     const version = (existing?.version ?? 0) + 1
     const saved: DocumentView = {
-      ...(existing ?? fx.documentView({ key, locale })),
+      ...applyMetadata(existing ?? fx.documentView({ key, locale }), body),
       key,
       locale,
       type: body.type ?? existing?.type ?? 'json',
-      title: body.title ?? existing?.title ?? null,
-      order: body.order ?? existing?.order ?? 0,
-      tags: body.tags ?? existing?.tags ?? [],
-      searchable: body.searchable ?? existing?.searchable ?? true,
-      searchableSource:
-        body.searchable === null || body.searchable === undefined ? 'folder' : 'document',
       version,
       contentHash,
       publishedVersion: existing?.publishedVersion ?? null,

@@ -18,6 +18,21 @@ export type PublishResult = Schemas['PublishResult']
 export const NOW = '2026-09-10T00:00:00.000Z'
 
 /**
+ * Content-addressed the way the API is, so an unchanged write is recognisable.
+ *
+ * Shared with the handlers rather than written twice: a fixture whose
+ * `contentHash` did not agree with the one the `PUT` computes would make the
+ * double's "same bytes append no version" branch unreachable, and every save
+ * would look like a new version whether or not the content moved.
+ */
+export function hash(content: unknown): string {
+  const text = JSON.stringify(content ?? null)
+  let h = 5381
+  for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0
+  return h.toString(16)
+}
+
+/**
  * The sample objects every dashboard test builds its world out of.
  *
  * Typed from `components['schemas']` rather than written freehand: the schema
@@ -47,6 +62,10 @@ export const fx = {
   ] satisfies EnvironmentView[],
 
   documentView(overrides: Partial<DocumentView> = {}): DocumentView {
+    // Resolved before the object, so the default `contentHash` can be the hash
+    // of whatever content the caller ended up with. `'content' in` rather than
+    // `??`, because `null` and `''` are bodies a document can honestly have.
+    const content = 'content' in overrides ? overrides.content : { title: 'Hello' }
     return {
       key: 'landing/hero',
       locale: 'en',
@@ -57,26 +76,28 @@ export const fx = {
       searchable: true,
       searchableSource: 'folder',
       version: 1,
-      contentHash: 'abc',
+      contentHash: hash(content),
       publishedVersion: null,
       createdBy: 'user:u1',
       createdAt: NOW,
       updatedAt: NOW,
-      content: { title: 'Hello' },
+      content,
+      // Last, so a caller who pins a hash to say "this is not the head" wins.
       ...overrides,
     }
   },
 
   versionView(overrides: Partial<VersionView> = {}): VersionView {
+    const content = 'content' in overrides ? overrides.content : { title: 'Hello' }
     return {
       number: 1,
-      contentHash: 'abc',
+      contentHash: hash(content),
       message: null,
       createdBy: 'user:u1',
       createdAt: NOW,
       publishedAt: null,
       unpublishedAt: null,
-      content: { title: 'Hello' },
+      content,
       ...overrides,
     }
   },
