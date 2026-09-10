@@ -369,6 +369,14 @@ delivery read round trip, which is also what proves argon2's musl build loads
 under this libc. Local only, and deliberately not part of `npm test`: it wants
 Docker and the compose services rather than a test harness.
 
+**`docker build` targets the host's architecture.** A DigitalOcean node pool is
+`linux/amd64`: build with `docker build --platform linux/amd64 -t quillet:local .`
+and re-run `./scripts/image-smoke.sh` against that image (emulated, slow) before
+pushing to a registry. The smoke passes `PLATFORM` through, so
+`PLATFORM=linux/amd64 ./scripts/image-smoke.sh` builds and gates the image the
+cluster will actually pull — which is the run that proves argon2's `linux-x64`
+prebuild resolves, rather than the `arm64` one an Apple Silicon build loads.
+
 ## The OpenAPI contract
 
 `openapi.json` at the root is generated from the route decorators and committed.

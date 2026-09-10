@@ -13,7 +13,10 @@ PORT=${PORT:-3100}
 MONGO_URI=${MONGO_URI:-"mongodb://host.docker.internal:27017/quillet-image-smoke?directConnection=true"}
 REDIS_URL=${REDIS_URL:-"redis://host.docker.internal:6381/3"}
 
-docker build -t "$TAG" .
+# Unset, docker builds for this host. `PLATFORM=linux/amd64` gates the image a
+# cluster will actually pull — the same script, so the amd64 build is held to
+# the same evidence rather than to a build log. It runs emulated, and slowly.
+docker build ${PLATFORM:+--platform "$PLATFORM"} -t "$TAG" .
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 docker run -d --name "$NAME" -p "$PORT:3000" \
   -e MONGO_URI="$MONGO_URI" -e REDIS_URL="$REDIS_URL" \
