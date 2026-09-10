@@ -1,0 +1,39 @@
+{{- if .Values.ingress.enabled }}
+{{- $host := required "quillet: set ingress.host when ingress.enabled" .Values.ingress.host }}
+{{- $secretName := default (printf "%s-tls" (include "quillet.fullname" .)) .Values.ingress.tls.secretName }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "quillet.fullname" . }}
+  labels:
+    {{- include "quillet.labels" . | nindent 4 }}
+  annotations:
+    # The edge must not cut a body the app would have accepted: `sync/bulk`
+    # carries up to 500 documents. `bytes` spellings differ by one letter.
+    nginx.ingress.kubernetes.io/proxy-body-size: {{ .Values.config.jsonBodyLimit | replace "mb" "m" | replace "kb" "k" }}
+    {{- if and .Values.ingress.tls.enabled .Values.ingress.tls.issuer }}
+    cert-manager.io/cluster-issuer: {{ .Values.ingress.tls.issuer }}
+    {{- end }}
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ $host | quote }}
+      secretName: {{ $secretName }}
+  {{- end }}
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "quillet.fullname" . }}
+                port:
+                  number: {{ .Values.service.port }}
+{{- end }}

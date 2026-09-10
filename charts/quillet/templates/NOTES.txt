@@ -1,0 +1,38 @@
+Quillet CMS {{ .Chart.AppVersion }} is installed as {{ .Release.Name }}.
+
+{{ if .Values.ingress.enabled -}}
+The dashboard and both APIs are served from one origin:
+
+    http{{ if .Values.ingress.tls.enabled }}s{{ end }}://{{ .Values.ingress.host }}
+{{- if and .Values.ingress.tls.enabled .Values.ingress.tls.issuer }}
+
+cert-manager was asked for a certificate from the "{{ .Values.ingress.tls.issuer }}"
+ClusterIssuer. Watch it arrive with:
+
+    kubectl get certificate -w
+{{- end }}
+{{- else -}}
+No ingress is enabled. Reach the release from your machine with:
+
+    kubectl port-forward svc/{{ include "quillet.fullname" . }} 8080:{{ .Values.service.port }}
+
+then open http://localhost:8080.
+{{- end }}
+
+Two things to check before you trust this deployment:
+
+  1. MONGO_URI must point at a *replica set*. Quillet writes with multi-document
+     transactions, which a standalone mongod refuses.
+  2. TRUST_PROXY is set to {{ .Values.config.trustProxy }}, because the chart assumes {{ .Values.config.trustProxy }} proxy hop(s)
+     in front of the pods. Rate limiting is per client address and reads it back
+     that many hops through X-Forwarded-For, so a wrong count either pools every
+     caller into one budget or lets a caller mint a fresh one per request.
+{{ if .Values.migrate.enabled }}
+The index migration ran as a pre-install/pre-upgrade hook. Its log is one JSON
+line per collection:
+
+    kubectl logs job/{{ include "quillet.fullname" . }}-migrate
+{{- else }}
+The migrate hook is disabled. Run the index migration yourself before these pods
+take traffic, or the first write builds the indexes that should have preceded it.
+{{- end }}

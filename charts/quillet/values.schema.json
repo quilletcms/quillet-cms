@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "Quillet CMS chart values",
+  "description": "Only the values whose absence or shape breaks a release are checked here; everything else is documented in values.yaml and left free so --set overrides keep working.",
+  "type": "object",
+  "required": ["image", "config"],
+  "properties": {
+    "image": {
+      "type": "object",
+      "required": ["repository"],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The image to run. There is no sensible default."
+        }
+      }
+    },
+    "config": {
+      "type": "object",
+      "required": ["baseUrl"],
+      "properties": {
+        "baseUrl": {
+          "type": "string",
+          "format": "uri",
+          "minLength": 1,
+          "description": "Where this deployment is reachable."
+        },
+        "trustProxy": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "A hop count, never a boolean."
+        }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "host": { "type": "string" }
+      },
+      "if": {
+        "required": ["enabled"],
+        "properties": { "enabled": { "const": true } }
+      },
+      "then": {
+        "required": ["host"],
+        "properties": { "host": { "minLength": 1 } }
+      }
+    },
+    "migrate": {
+      "type": "object",
+      "properties": {
+        "activeDeadlineSeconds": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

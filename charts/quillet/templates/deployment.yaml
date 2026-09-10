@@ -1,0 +1,83 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "quillet.fullname" . }}
+  labels:
+    {{- include "quillet.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "quillet.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        # A configuration change has to roll the pods; nothing else notices.
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- if not .Values.existingSecret }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "quillet.labels" . | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "quillet.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      # Above SHUTDOWN_GRACE_MS plus the preStop sleep, or the SIGKILL lands
+      # while the process is still draining.
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      containers:
+        - name: quillet
+          image: {{ include "quillet.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - containerPort: 3000
+              name: http
+              protocol: TCP
+          envFrom:
+            {{- include "quillet.envFrom" (dict "root" . "suffix" "") | nindent 12 }}
+          env:
+            {{- include "quillet.env" (dict "root" . "suffix" "") | nindent 12 }}
+          # /healthz means "restart me", /readyz means "send me traffic". They
+          # are not interchangeable: /readyz fails during a drain, /healthz
+          # does not, and a liveness probe on /readyz would kill a draining pod.
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.probes.liveness.path }}
+              port: http
+            initialDelaySeconds: {{ .Values.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.probes.readiness.path }}
+              port: http
+            initialDelaySeconds: {{ .Values.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+          lifecycle:
+            preStop:
+              # The listening socket closes as soon as the drain starts, so give
+              # the endpoint controller time to see the pod go unready first.
+              exec:
+                command: ["sleep", "{{ .Values.lifecycle.preStopSeconds }}"]
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        # The app writes nowhere on disk, so the root filesystem is read-only.
+        # /tmp is writable anyway: cheap insurance against a library that does.
+        - name: tmp
+          emptyDir: {}

@@ -1,0 +1,174 @@
+# Quillet CMS — default values.
+#
+# Mongo and Redis are external by default: point `existingSecret` (or `secret`)
+# at a managed database and a managed cache. The `mongodb` and `redis`
+# subcharts at the bottom exist for a self-contained evaluation install only.
+
+# How many app pods to run. Ignored when `autoscaling.enabled` is true.
+replicaCount: 2
+
+image:
+  # Required. The image built from this repository's Dockerfile,
+  # e.g. registry.digitalocean.com/acme/quillet.
+  repository: ''
+  # Defaults to .Chart.AppVersion when empty. Pin a real tag in production.
+  tag: ''
+  pullPolicy: IfNotPresent
+
+# Names of image pull secrets, e.g. [{ name: docr }].
+imagePullSecrets: []
+
+# Override the chart name / the generated resource names.
+nameOverride: ''
+fullnameOverride: ''
+
+serviceAccount:
+  # Create a ServiceAccount for the app and the migrate hook.
+  create: true
+  # Name to use; generated from the release name when empty.
+  name: ''
+
+# Extra annotations on the app pods (the checksum annotations are added anyway).
+podAnnotations: {}
+
+# Pod-level security context. The image's `node` user is uid/gid 1000.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+
+# Container-level security context. The app writes nowhere on disk, so the root
+# filesystem is read-only; /tmp is an emptyDir for anything that still tries.
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+service:
+  type: ClusterIP
+  # The Service port. The container always listens on 3000.
+  port: 80
+
+ingress:
+  enabled: false
+  className: nginx
+  # Required when `ingress.enabled`. Must match `config.baseUrl`'s host.
+  host: ''
+  # Extra annotations. `proxy-body-size` is derived from `config.jsonBodyLimit`
+  # and `cert-manager.io/cluster-issuer` from `ingress.tls.issuer`.
+  annotations: {}
+  tls:
+    enabled: true
+    # A cert-manager ClusterIssuer, e.g. letsencrypt-prod. Adds the annotation.
+    issuer: ''
+    # Defaults to <fullname>-tls when empty.
+    secretName: ''
+
+# One Node process; the memory limit is the one that matters.
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 512Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
+# Non-secret configuration. Every key becomes one environment variable in the
+# ConfigMap; the names are the ones documented in the repository README.
+config:
+  # Required. Where this deployment is reachable, e.g. https://cms.example.com.
+  baseUrl: ''
+  # debug, info, warn or error.
+  logLevel: info
+  # How many proxies sit in front. 1 because the chart assumes an ingress —
+  # the application's own default is 0. A hop count, never `true`.
+  trustProxy: 1
+  # Sign-in and registration attempts per address per window.
+  authRateLimit: 10
+  authRateLimitWindowMs: 60000
+  # Delivery reads per key per window.
+  deliveryRateLimit: 600
+  deliveryRateLimitWindowMs: 60000
+  # Largest request body read. Also sets the ingress `proxy-body-size`, so a
+  # `sync/bulk` push is not cut at the edge.
+  jsonBodyLimit: 10mb
+  # How long a shutdown waits for in-flight requests. Keep it below
+  # `terminationGracePeriodSeconds` minus `lifecycle.preStopSeconds`.
+  shutdownGraceMs: 10000
+
+# An existing Secret holding MONGO_URI, REDIS_URL and SESSION_SECRET. Wins over
+# `secret` below, and is what external secret management should use.
+existingSecret: ''
+
+# Rendered into a Secret when `existingSecret` is empty. `mongoUri` and
+# `redisUrl` may be left empty when the matching subchart is enabled — they are
+# then derived from it. `sessionSecret` is always required: at least 32
+# characters, and rotating it invalidates every session.
+secret:
+  mongoUri: ''
+  redisUrl: ''
+  sessionSecret: ''
+
+# The index migration, run as a pre-install/pre-upgrade hook so the indexes
+# exist before new pods take traffic. Idempotent (`syncIndexes`).
+migrate:
+  enabled: true
+  # The hook fails the release rather than hanging the rollout forever.
+  activeDeadlineSeconds: 120
+  # No retries: a failed migration should stop the deploy, not loop.
+  backoffLimit: 0
+
+lifecycle:
+  # A preStop sleep so the endpoint controller notices the pod went unready
+  # before its listening socket closes.
+  preStopSeconds: 5
+
+# Must exceed `config.shutdownGraceMs` plus `lifecycle.preStopSeconds`, or the
+# SIGKILL lands mid-drain.
+terminationGracePeriodSeconds: 30
+
+# The two probes are not interchangeable: /healthz means "restart me" and
+# /readyz means "send me traffic". Do not point either at anything else.
+probes:
+  liveness:
+    path: /healthz
+    initialDelaySeconds: 5
+    periodSeconds: 10
+  readiness:
+    path: /readyz
+    initialDelaySeconds: 5
+    periodSeconds: 5
+    failureThreshold: 3
+
+# Extra environment variables for the app and the migrate job:
+# [{ name, value }] or [{ name, valueFrom }].
+extraEnv: []
+
+# Optional evaluation subchart. Not for production — use a managed database.
+# The architecture must stay `replicaset`: the app uses transactions. Passwords
+# should avoid characters that need URL escaping, since they go into a URI.
+mongodb:
+  enabled: false
+  architecture: replicaset
+  replicaCount: 1
+  auth:
+    enabled: true
+    rootPassword: ''
+    database: quillet
+    username: quillet
+    password: ''
+
+# Optional evaluation subchart. Not for production — use a managed cache.
+redis:
+  enabled: false
+  architecture: standalone
+  auth:
+    enabled: true
+    password: ''

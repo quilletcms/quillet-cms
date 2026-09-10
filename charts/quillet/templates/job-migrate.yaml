@@ -1,0 +1,91 @@
+{{- if .Values.migrate.enabled }}
+{{- $hook := dict "root" . "suffix" "-migrate" }}
+# The index migration, run before new pods take traffic.
+#
+# `autoIndex` is off in production, so the indexes are built here rather than by
+# whichever pod happened to serve the first write. `syncIndexes()` is idempotent:
+# it creates what is missing, drops what the schemas stopped declaring, and does
+# nothing when the two agree — safe on every deploy. A non-zero exit stops the
+# rollout, which is the point of `backoffLimit: 0`.
+#
+# The ConfigMap and Secret below are hook resources rather than the release's
+# own: a pre-upgrade hook runs *before* Helm updates the release's ordinary
+# resources, so a hook that read the release ConfigMap would read the previous
+# revision's values on every upgrade. They carry weight -5 so they exist before
+# the Job at weight 0, and `hook-succeeded` cleans them up afterwards. When an
+# `existingSecret` is used there is nothing to copy: the hook reads it directly.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "quillet.configMapName" $hook }}
+  labels:
+    {{- include "quillet.migrateLabels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+data:
+  {{- include "quillet.configData" . | nindent 2 }}
+{{- if not .Values.existingSecret }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "quillet.secretName" $hook }}
+  labels:
+    {{- include "quillet.migrateLabels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+type: Opaque
+stringData:
+  {{- include "quillet.secretData" . | nindent 2 }}
+{{- end }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "quillet.fullname" . }}-migrate
+  labels:
+    {{- include "quillet.migrateLabels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  activeDeadlineSeconds: {{ .Values.migrate.activeDeadlineSeconds }}
+  backoffLimit: {{ .Values.migrate.backoffLimit }}
+  template:
+    metadata:
+      labels:
+        {{- include "quillet.migrateLabels" . | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "quillet.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "quillet.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["node", "apps/api/dist/.scripts/scripts/migrate.js"]
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          envFrom:
+            {{- include "quillet.envFrom" $hook | nindent 12 }}
+          env:
+            {{- include "quillet.env" $hook | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

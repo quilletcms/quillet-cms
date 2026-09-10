@@ -377,6 +377,43 @@ pushing to a registry. The smoke passes `PLATFORM` through, so
 cluster will actually pull — which is the run that proves argon2's `linux-x64`
 prebuild resolves, rather than the `arm64` one an Apple Silicon build loads.
 
+### The Helm chart
+
+`charts/quillet` deploys that image. Mongo and Redis are external by default —
+a managed database and a managed cache, pointed at by URI — because that is how
+it runs on DOKS; optional Bitnami subcharts stand a self-contained evaluation
+install up instead. The whole minimal values file is four keys:
+
+```yaml
+image: { repository: registry.example.com/quillet, tag: '1.0.0' }
+ingress: { enabled: true, host: cms.example.com }
+config:
+  baseUrl: https://cms.example.com
+existingSecret: quillet-secrets # MONGO_URI, REDIS_URL, SESSION_SECRET
+```
+
+```bash
+helm dependency build ./charts/quillet
+helm install quillet ./charts/quillet -f values.yaml
+```
+
+The chart is the Deployment notes above written down: liveness on `/healthz` and
+readiness on `/readyz`, a `preStop` sleep under a termination grace period wider
+than `SHUTDOWN_GRACE_MS`, `TRUST_PROXY=1` because there is an ingress in front,
+an ingress `proxy-body-size` derived from `JSON_BODY_LIMIT` so `sync/bulk` is
+not cut at the edge, and the index migration as a `pre-install`/`pre-upgrade`
+hook whose failure stops the rollout. Secrets are an `existingSecret` reference
+by default and never reach the ConfigMap; a change to either rolls the pods
+through `checksum/` annotations. `charts/quillet/README.md` has the values table
+and the upgrade notes.
+
+`./scripts/chart-check.sh` is the proof: it lints the chart and renders it in
+the shapes that matter — minimal values, inline secrets with autoscaling, a
+render that must fail for want of a secret, the evaluation install — and asserts
+each of those contracts. It never contacts a cluster, so it is safe to run
+anywhere, and it is local only for the same reason the image smoke is: it wants
+`helm` and the network to fetch the subcharts.
+
 ## The OpenAPI contract
 
 `openapi.json` at the root is generated from the route decorators and committed.

@@ -704,6 +704,9 @@ config:
 existingSecret: quillet-secrets   # MONGO_URI, REDIS_URL, SESSION_SECRET
 ```
 
+`trustProxy` defaults to 1 and the migrate hook to `activeDeadlineSeconds: 120`;
+`.Values.existingSecret` must hold `MONGO_URI`, `REDIS_URL`, `SESSION_SECRET`.
+
 ### 12.3 Operational requirements on the app
 
 The chart is only easy if the application cooperates, so v1 must provide:
