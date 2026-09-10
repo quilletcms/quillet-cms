@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback, useId, useMemo } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { CornerLeftUp } from 'lucide-react'
 import { useAllDocuments, useFolderMeta, useFolderMetas } from '@/api/hooks/documents'
@@ -40,6 +40,10 @@ type Row =
  */
 export function DocumentTree({ project, env, urlEnv, prefix }: DocumentTreeProps) {
   const navigate = useNavigate()
+  // One hint for the whole tree, pointed at by every document row: the two
+  // per-row buttons are out of the tab order, so the keys that reach them have
+  // to be said out loud somewhere.
+  const hintId = useId()
   const documents = useAllDocuments(project.slug, env, prefix)
   const { folders, documents: leaves } = useMemo(
     () => buildTree(documents.items, prefix),
@@ -126,6 +130,13 @@ export function DocumentTree({ project, env, urlEnv, prefix }: DocumentTreeProps
         </Link>
       ) : null}
 
+      {/* Outside `role="tree"`, because a tree may own nothing but treeitems
+          and groups — a stray span in there is the very violation the rows
+          were restructured to fix. */}
+      <span id={hintId} className="sr-only">
+        Press F2 to rename the document, or Delete to delete it.
+      </span>
+
       {rows.length === 0 ? (
         <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed p-4">
           <p className="text-sm text-muted-foreground">No documents yet</p>
@@ -156,6 +167,7 @@ export function DocumentTree({ project, env, urlEnv, prefix }: DocumentTreeProps
                 slug={project.slug}
                 env={urlEnv}
                 item={itemProps(index)}
+                hintId={hintId}
                 actions={
                   <>
                     <RenameDialog

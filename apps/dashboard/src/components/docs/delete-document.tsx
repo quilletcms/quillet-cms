@@ -34,7 +34,16 @@ export function DeleteDocument({ slug, env, document }: DeleteDocumentProps) {
   return (
     <ConfirmDialog
       trigger={
-        <Button variant="ghost" size="icon" aria-label={`Delete ${document.key}`}>
+        // Out of the tab order, and reachable with Delete instead — see the
+        // note on the rename trigger. `data-row-action` is how the tree's
+        // keyboard finds it.
+        <Button
+          variant="ghost"
+          size="icon"
+          tabIndex={-1}
+          data-row-action="delete"
+          aria-label={`Delete ${document.key}`}
+        >
           <Trash2 aria-hidden="true" />
         </Button>
       }

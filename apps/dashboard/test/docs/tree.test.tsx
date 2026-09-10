@@ -26,7 +26,12 @@ beforeEach(() => {
     fx.documentView({
       key: 'docs/_index',
       type: 'json',
-      content: { title: 'Documentation', order: 1, defaultType: 'md', description: 'How it works.' },
+      content: {
+        title: 'Documentation',
+        order: 1,
+        defaultType: 'md',
+        description: 'How it works.',
+      },
     }),
     fx.documentView({ key: 'docs/guides/a', type: 'md', content: '# A' }),
   )
@@ -209,7 +214,7 @@ describe('the document tree keyboard', () => {
     await waitFor(() => expect(router.state.location.search).toEqual({ prefix: 'docs/' }))
   })
 
-  it('opens a document with Enter, the way any link opens', async () => {
+  it('opens a document with Enter, by clicking the link inside the row', async () => {
     const { router } = await renderRoute('/p/acme/docs?prefix=docs%2Fguides%2F')
     const a = await screen.findByRole('treeitem', { name: /^a/ })
 
@@ -217,5 +222,56 @@ describe('the document tree keyboard', () => {
     await userEvent.keyboard('{Enter}')
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs/docs/guides/a'))
+  })
+
+  it('keeps the row actions out of the tab order, and says which keys reach them', async () => {
+    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    const hero = await screen.findByRole('treeitem', { name: /hero/ })
+
+    // The trade the tree makes for being one tab stop: two buttons per row
+    // would be eighty-one presses in a folder of forty documents.
+    for (const name of ['Rename landing/hero', 'Delete landing/hero']) {
+      expect(screen.getByRole('button', { name })).toHaveAttribute('tabindex', '-1')
+    }
+
+    // Which is only honest if it is said out loud, so the row is described by
+    // the hint rather than leaving F2 and Delete to be guessed at.
+    const hint = document.getElementById(hero.getAttribute('aria-describedby') ?? '')
+    expect(hint).toHaveTextContent('Press F2 to rename the document, or Delete to delete it.')
+  })
+
+  it('opens the rename dialog with F2', async () => {
+    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    const hero = await screen.findByRole('treeitem', { name: /hero/ })
+
+    hero.focus()
+    await userEvent.keyboard('{F2}')
+
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('Rename this document')
+    expect(dialog).toHaveTextContent('landing/hero')
+  })
+
+  it('opens the delete confirmation with Delete', async () => {
+    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    const hero = await screen.findByRole('treeitem', { name: /hero/ })
+
+    hero.focus()
+    await userEvent.keyboard('{Delete}')
+
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('Delete this document?')
+    expect(dialog).toHaveTextContent('landing/hero')
+  })
+
+  it('does nothing on a folder row, which has neither button', async () => {
+    await renderRoute('/p/acme/docs')
+    const folder = await screen.findByRole('treeitem', { name: /Documentation/ })
+
+    folder.focus()
+    await userEvent.keyboard('{F2}')
+    await userEvent.keyboard('{Delete}')
+
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })

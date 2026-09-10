@@ -46,7 +46,17 @@ export function RenameDialog({ project, env, urlEnv, document }: RenameDialogPro
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label={`Rename ${document.key}`}>
+        {/* Out of the tab order, and reachable with F2 instead. A tree is one
+            tab stop by the ARIA pattern; two buttons per row would make a
+            sidebar of forty documents eighty-one presses deep on the way to the
+            content. `data-row-action` is how `useTreeKeyboard` finds it. */}
+        <Button
+          variant="ghost"
+          size="icon"
+          tabIndex={-1}
+          data-row-action="rename"
+          aria-label={`Rename ${document.key}`}
+        >
           <Pencil aria-hidden="true" />
         </Button>
       </DialogTrigger>
@@ -84,10 +94,7 @@ function RenameForm({
   // document's head and then delete the one being moved — two documents in,
   // one out, and no way back. Refused here, before either request.
   const existing = useAllDocuments(project.slug, env, '')
-  const taken = useMemo(
-    () => new Set(existing.items.map((item) => item.key)),
-    [existing.items],
-  )
+  const taken = useMemo(() => new Set(existing.items.map((item) => item.key)), [existing.items])
 
   const schema = useMemo(
     () =>
@@ -142,8 +149,9 @@ function RenameForm({
       <DialogHeader>
         <DialogTitle>Rename this document</DialogTitle>
         <DialogDescription>
-          Renaming creates <strong className="font-medium text-foreground">{target || 'the new key'}</strong> with the
-          current content of every locale and deletes{' '}
+          Renaming creates{' '}
+          <strong className="font-medium text-foreground">{target || 'the new key'}</strong> with
+          the current content of every locale and deletes{' '}
           <strong className="font-medium text-foreground">{document.key}</strong>. Version history
           stays with the old key and is not carried over.
         </DialogDescription>

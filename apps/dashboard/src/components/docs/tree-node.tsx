@@ -15,6 +15,8 @@ interface RowProps {
   label: string
   /** Present and `false` on a folder; absent on a document, which holds nothing. */
   expanded?: false
+  /** The tree's keyboard hint, on the rows that have something to press it for. */
+  describedBy?: string
   item: TreeItemProps
   children: ReactNode
 }
@@ -32,18 +34,21 @@ interface RowProps {
  * treeitem named "hero de · en Rename landing/hero Delete landing/hero" is a
  * treeitem nobody can pick out of a list of forty.
  *
- * The link keeps the `href` — it is still what a click follows, what a middle
- * click opens in a tab and what the status bar shows — but leaves the tab order
- * to the row, so the tree stays the single tab stop the ARIA pattern asks for.
- * Enter on the row activates that link; `useTreeKeyboard` does it by clicking
- * the anchor, so where a row goes is written once, in the `<Link>`.
+ * The link and the two action buttons keep everything a pointer needs — the
+ * `href` a click follows, a middle click opens and the status bar shows; the
+ * dialogs the buttons own — but all three leave the tab order to the row, so
+ * the tree is the single tab stop the ARIA pattern asks for rather than one
+ * plus two per document. `useTreeKeyboard` reaches them by clicking: Enter the
+ * link, F2 the rename, Delete the delete, which is where `describedBy` comes
+ * in.
  */
-function Row({ label, expanded, item, children }: RowProps) {
+function Row({ label, expanded, describedBy, item, children }: RowProps) {
   return (
     <div
       role="treeitem"
       aria-label={label}
       aria-expanded={expanded}
+      aria-describedby={describedBy}
       className="group/row flex items-center gap-1 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
       {...item}
     >
@@ -93,6 +98,11 @@ interface DocumentRowProps {
   slug: string
   env: string | undefined
   item: TreeItemProps
+  /**
+   * The id of the tree's keyboard hint, so a screen reader is told about F2 and
+   * Delete on the rows those keys do something on.
+   */
+  hintId?: string
   /** Rename and delete, which the tree renders but does not implement. */
   actions?: ReactNode
 }
@@ -112,10 +122,10 @@ interface DocumentRowProps {
  * opening a document leaves the sidebar and the breadcrumb exactly as they were
  * instead of folding them back to the root.
  */
-export function DocumentRow({ document, slug, env, item, actions }: DocumentRowProps) {
+export function DocumentRow({ document, slug, env, item, hintId, actions }: DocumentRowProps) {
   const name = leafName(document.key)
   return (
-    <Row label={name} item={item}>
+    <Row label={name} describedBy={actions ? hintId : undefined} item={item}>
       <Link
         tabIndex={-1}
         to={documentPath(slug, document.key)}

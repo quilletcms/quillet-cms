@@ -28,13 +28,21 @@ interface Options {
  * makes a sidebar of forty documents forty presses deep on the way to the
  * content.
  *
- * Enter clicks the row's own link rather than navigating itself. The row is the
+ * Enter, F2 and Delete all work the same way: they click a control inside the
+ * focused row rather than reimplementing what it does. The row is the
  * `treeitem` — it has to be, because a tree may own nothing else and each row
- * carries a rename and a delete beside its link — so the anchor inside it is no
- * longer what has focus, and the browser will not activate it on its own. Going
- * through the anchor keeps the destination written once, in the `<Link>`, and
- * keeps the modifiers working: Ctrl-Enter opens a new tab exactly as it does on
- * any other link.
+ * carries a rename and a delete beside its link — so those controls are not
+ * what has focus and the browser will not activate them on its own. Clicking
+ * them keeps every destination and every dialog written once, where it is
+ * rendered, and keeps Enter's modifiers working: Ctrl-Enter opens the row's
+ * link in a new tab exactly as it does on any other link.
+ *
+ * F2 to rename and Delete to delete are the ARIA tree pattern's own suggestions
+ * for per-row actions, and they are the reason the two buttons on a row can be
+ * out of the tab order: a tree of forty documents is one tab stop rather than
+ * eighty-one. `tree.tsx` renders a visually hidden hint saying so, which every
+ * document row points `aria-describedby` at — a shortcut nobody is told about
+ * is a shortcut nobody has.
  */
 export function useTreeKeyboard({ count, isFolder, onOpenFolder, onLeave }: Options): {
   active: number
@@ -94,6 +102,19 @@ export function useTreeKeyboard({ count, isFolder, onOpenFolder, onLeave }: Opti
             if (!link) break
             event.preventDefault()
             link.click()
+            break
+          }
+          // Nothing happens on a folder row, which has neither button — and
+          // `preventDefault` is deliberately not called then, so the key keeps
+          // whatever meaning the browser gives it.
+          case 'F2':
+          case 'Delete': {
+            const action = event.currentTarget.querySelector<HTMLElement>(
+              `[data-row-action="${event.key === 'F2' ? 'rename' : 'delete'}"]`,
+            )
+            if (!action) break
+            event.preventDefault()
+            action.click()
             break
           }
           default:
