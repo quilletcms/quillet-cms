@@ -2549,7 +2549,7 @@
     },
     "/api/v1/projects/{project}/members": {
       "get": {
-        "description": "Editors and above. They collaborate with the team, so they may see it; a viewer has no reason to enumerate it.",
+        "description": "Editors and above, and people only. They collaborate with the team, so they may see it; a viewer has no reason to enumerate it, and an API key — which satisfies `editor` by holding `content:write` — must not be a way to read everybody’s email address.",
         "operationId": "members.list",
         "parameters": [
           {
@@ -2622,9 +2622,6 @@
         "security": [
           {
             "session": []
-          },
-          {
-            "basic": []
           }
         ],
         "summary": "List a project’s members",

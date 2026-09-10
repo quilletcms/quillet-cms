@@ -29,6 +29,13 @@ class ScopeProbeController {
     return whoami(req)
   }
 
+  /** Role only again, one rung up: what a key satisfies with a scope. */
+  @Get('editor')
+  @RequireRole('editor')
+  editor(@Req() req: Request) {
+    return whoami(req)
+  }
+
   @Get('publish')
   @RequireRole('viewer')
   @RequireScope('content:publish')
@@ -248,15 +255,33 @@ describe('api key authorisation', () => {
 
     it('needs content:write for an editor route', async () => {
       const refused = await http()
-        .get('/api/v1/projects/quillet/members')
+        .get('/api/v1/projects/quillet/scope-probe/editor')
         .set('Authorization', asKey(read))
         .expect(403)
       expect(refused.body.message).toMatch(/content:write/)
 
       await http()
-        .get('/api/v1/projects/quillet/members')
+        .get('/api/v1/projects/quillet/scope-probe/editor')
         .set('Authorization', asKey(write))
         .expect(200)
+    })
+
+    it('never sees the member list, however scoped: it is a session route', async () => {
+      // The list carries every member's email address, and `editor` maps to
+      // `content:write` for a key — so a CI credential minted to push content
+      // could read the team's addresses. It is a route about *people*, and a
+      // key is nobody.
+      const none = await http().get('/api/v1/projects/quillet/members').expect(401)
+      for (const key of [read, write, publish]) {
+        const refused = await http()
+          .get('/api/v1/projects/quillet/members')
+          .set('Authorization', asKey(key))
+          .expect(401)
+        // 401, and the same one a request with no credential gets: the guard
+        // in front is `SessionGuard`, exactly as on `POST /projects`, and a
+        // key does not reach the point where a role could be discussed.
+        expect(refused.body).toEqual(none.body)
+      }
     })
 
     it('never satisfies an owner route, however scoped', async () => {
