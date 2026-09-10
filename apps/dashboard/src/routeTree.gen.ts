@@ -17,6 +17,7 @@ import { Route as AppPProjectRouteImport } from './routes/_app/p.$project'
 import { Route as AppProjectsNewRouteImport } from './routes/_app/projects.new'
 import { Route as AppPProjectIndexRouteImport } from './routes/_app/p.$project/index'
 import { Route as AppPProjectDocsRouteImport } from './routes/_app/p.$project/docs'
+import { Route as AppPProjectDocsIndexRouteImport } from './routes/_app/p.$project/docs/index'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -57,6 +58,11 @@ const AppPProjectDocsRoute = AppPProjectDocsRouteImport.update({
   path: '/docs',
   getParentRoute: () => AppPProjectRoute,
 } as any)
+const AppPProjectDocsIndexRoute = AppPProjectDocsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AppPProjectDocsRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -64,16 +70,17 @@ export interface FileRoutesByFullPath {
   '/register': typeof RegisterRoute
   '/p/$project': typeof AppPProjectRouteWithChildren
   '/projects/new': typeof AppProjectsNewRoute
-  '/p/$project/docs': typeof AppPProjectDocsRoute
+  '/p/$project/docs': typeof AppPProjectDocsRouteWithChildren
   '/p/$project/': typeof AppPProjectIndexRoute
+  '/p/$project/docs/': typeof AppPProjectDocsIndexRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/': typeof AppIndexRoute
   '/projects/new': typeof AppProjectsNewRoute
-  '/p/$project/docs': typeof AppPProjectDocsRoute
   '/p/$project': typeof AppPProjectIndexRoute
+  '/p/$project/docs': typeof AppPProjectDocsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -83,8 +90,9 @@ export interface FileRoutesById {
   '/_app/': typeof AppIndexRoute
   '/_app/p/$project': typeof AppPProjectRouteWithChildren
   '/_app/projects/new': typeof AppProjectsNewRoute
-  '/_app/p/$project/docs': typeof AppPProjectDocsRoute
+  '/_app/p/$project/docs': typeof AppPProjectDocsRouteWithChildren
   '/_app/p/$project/': typeof AppPProjectIndexRoute
+  '/_app/p/$project/docs/': typeof AppPProjectDocsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -96,14 +104,15 @@ export interface FileRouteTypes {
     | '/projects/new'
     | '/p/$project/docs'
     | '/p/$project/'
+    | '/p/$project/docs/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login'
     | '/register'
     | '/'
     | '/projects/new'
-    | '/p/$project/docs'
     | '/p/$project'
+    | '/p/$project/docs'
   id:
     | '__root__'
     | '/_app'
@@ -114,6 +123,7 @@ export interface FileRouteTypes {
     | '/_app/projects/new'
     | '/_app/p/$project/docs'
     | '/_app/p/$project/'
+    | '/_app/p/$project/docs/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -180,16 +190,35 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPProjectDocsRouteImport
       parentRoute: typeof AppPProjectRoute
     }
+    '/_app/p/$project/docs/': {
+      id: '/_app/p/$project/docs/'
+      path: '/'
+      fullPath: '/p/$project/docs/'
+      preLoaderRoute: typeof AppPProjectDocsIndexRouteImport
+      parentRoute: typeof AppPProjectDocsRoute
+    }
   }
 }
 
+interface AppPProjectDocsRouteChildren {
+  AppPProjectDocsIndexRoute: typeof AppPProjectDocsIndexRoute
+}
+
+const AppPProjectDocsRouteChildren: AppPProjectDocsRouteChildren = {
+  AppPProjectDocsIndexRoute: AppPProjectDocsIndexRoute,
+}
+
+const AppPProjectDocsRouteWithChildren = AppPProjectDocsRoute._addFileChildren(
+  AppPProjectDocsRouteChildren,
+)
+
 interface AppPProjectRouteChildren {
-  AppPProjectDocsRoute: typeof AppPProjectDocsRoute
+  AppPProjectDocsRoute: typeof AppPProjectDocsRouteWithChildren
   AppPProjectIndexRoute: typeof AppPProjectIndexRoute
 }
 
 const AppPProjectRouteChildren: AppPProjectRouteChildren = {
-  AppPProjectDocsRoute: AppPProjectDocsRoute,
+  AppPProjectDocsRoute: AppPProjectDocsRouteWithChildren,
   AppPProjectIndexRoute: AppPProjectIndexRoute,
 }
 

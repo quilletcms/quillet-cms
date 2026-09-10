@@ -1,20 +1,67 @@
-import { createFileRoute, getRouteApi } from '@tanstack/react-router'
+import { createFileRoute, getRouteApi, Outlet } from '@tanstack/react-router'
+import { z } from 'zod'
+import { DocumentTree } from '@/components/docs/tree'
+import { SidebarSlot } from '@/components/shell/slots'
+import { useBreadcrumb } from '@/components/shell/use-shell-slots'
+import { isValidPrefix } from '@/lib/key'
+import { prefixSegments } from '@/lib/tree'
 
 /**
  * The documents of one project, in one environment.
  *
- * A placeholder for now: Task 6 builds the tree that goes in the sidebar slot
- * and the folder summary that goes here. What it already proves is the shape
- * every page under the shell has — it reads the project and the resolved
- * environment from the shell's loader rather than fetching either again.
+ * A layout rather than a page: the tree belongs to every screen below this one,
+ * so it is mounted into the sidebar here and stays put while the editor comes
+ * and goes underneath it. What is drawn in the content area is the `<Outlet/>`
+ * — the folder summary at `/docs`, and the editor once a document is open.
+ *
+ * The folder in view is `?prefix=` rather than component state, which is what
+ * makes an opened folder a link somebody can send, survive a reload, and share
+ * one answer with the breadcrumb and the summary.
  */
 const shell = getRouteApi('/_app/p/$project')
 
-export const Route = createFileRoute('/_app/p/$project/docs')({
-  component: DocumentsPage,
+/**
+ * Either the root or a slash-terminated key. Validated rather than shrugged at,
+ * because a `?prefix=` that is not a folder would otherwise show an empty tree
+ * that looks exactly like an empty folder.
+ *
+ * Optional rather than defaulted to `''`: a default is written back into the
+ * location, so every address under the shell would grow a `?prefix=` it never
+ * asked for — including the ones that are not about a folder at all. The root
+ * is the absence of the parameter, and `?? ''` is where that is read.
+ */
+const search = z.object({
+  prefix: z.string().refine(isValidPrefix, 'That is not a folder in this project.').optional(),
 })
 
-function DocumentsPage() {
-  const { env } = shell.useLoaderData()
-  return <h1 className="font-heading text-lg font-medium">Documents in {env.name}</h1>
+export const Route = createFileRoute('/_app/p/$project/docs')({
+  validateSearch: search,
+  component: DocumentsLayout,
+})
+
+function DocumentsLayout() {
+  const { project, env } = shell.useLoaderData()
+  const { prefix = '', env: urlEnv } = Route.useSearch()
+
+  // One caller for the whole tree, as the shell requires — and only what comes
+  // after the project, because the top bar always draws the project itself.
+  useBreadcrumb(
+    prefixSegments(prefix).map((segment) => ({
+      label: segment.name,
+      link: {
+        to: '/p/$project/docs',
+        params: { project: project.slug },
+        search: { env: urlEnv, prefix: segment.prefix },
+      },
+    })),
+  )
+
+  return (
+    <>
+      <SidebarSlot>
+        <DocumentTree project={project} env={env.key} urlEnv={urlEnv} prefix={prefix} />
+      </SidebarSlot>
+      <Outlet />
+    </>
+  )
 }

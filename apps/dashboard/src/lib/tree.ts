@@ -1,0 +1,126 @@
+import { encodeKey } from '@/api/encode'
+import { INDEX_SEGMENT } from './key'
+import type { components } from '@/api/schema'
+
+type DocumentView = components['schemas']['DocumentView']
+
+/** A folder, derived from the keys under it — the API stores no such row. */
+export interface TreeFolder {
+  /** Slash-terminated, so it can be handed straight back as a `?prefix=`. */
+  path: string
+  name: string
+  /** How many documents live under it, at any depth, counted once per key. */
+  count: number
+}
+
+/** One document, with its locale set collapsed into a single row. */
+export interface TreeDocument extends DocumentView {
+  locales: string[]
+}
+
+/**
+ * One level of the tree: the direct children of `prefix`.
+ *
+ * A listing is flat — the API has folders only as a shape its keys happen to
+ * make — so the tree is derived here rather than fetched. Deriving it from the
+ * whole subtree under `prefix` (which is what the listing returns) is also what
+ * makes a folder's count honest: a folder that is empty at this level but holds
+ * ten documents two levels down still says ten.
+ *
+ * Locale rows collapse: `landing/hero` in `en` and `de` is one document that
+ * exists in two locales, not two things to click. The row kept is the first one
+ * the listing offered, which is the key's lowest locale — the listing is sorted
+ * by key then locale — so the `order` and `title` shown are stable.
+ *
+ * Pure, and therefore blind to `_index`: folder ordering by its `order` needs a
+ * request per folder and is applied by the component once those resolve.
+ */
+export function buildTree(
+  items: DocumentView[],
+  prefix: string,
+): { folders: TreeFolder[]; documents: TreeDocument[] } {
+  const folders = new Map<string, TreeFolder>()
+  // Per folder, the keys already counted: a document in three locales is three
+  // rows in the listing and one document in the folder it belongs to.
+  const counted = new Map<string, Set<string>>()
+  const documents = new Map<string, TreeDocument>()
+
+  for (const item of items) {
+    if (!item.key.startsWith(prefix)) continue
+    const rest = item.key.slice(prefix.length)
+    const slash = rest.indexOf('/')
+
+    if (slash >= 0) {
+      const name = rest.slice(0, slash)
+      const path = `${prefix}${name}/`
+      const keys = counted.get(path) ?? new Set<string>()
+      keys.add(item.key)
+      counted.set(path, keys)
+      folders.set(path, { path, name, count: keys.size })
+      continue
+    }
+
+    // A folder's settings are not content: the API already filters them out of
+    // a listing, and this keeps a hand-assembled list honest too.
+    if (rest === INDEX_SEGMENT) continue
+
+    const existing = documents.get(item.key)
+    if (existing) existing.locales = [...existing.locales, item.locale].sort()
+    else documents.set(item.key, { ...item, locales: [item.locale] })
+  }
+
+  return {
+    folders: [...folders.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    documents: [...documents.values()].sort(
+      (a, b) => a.order - b.order || a.key.localeCompare(b.key),
+    ),
+  }
+}
+
+/** The last segment of a key: what the document is called inside its folder. */
+export function leafName(key: string): string {
+  return key.slice(key.lastIndexOf('/') + 1)
+}
+
+/** The folder that contains `prefix`; the root contains itself. */
+export function parentPrefix(prefix: string): string {
+  const trimmed = prefix.replace(/\/$/, '')
+  const slash = trimmed.lastIndexOf('/')
+  return slash < 0 ? '' : trimmed.slice(0, slash + 1)
+}
+
+/**
+ * Every folder on the way down to `prefix`, each with the `?prefix=` that opens
+ * it. What a breadcrumb below the project is made of.
+ */
+export function prefixSegments(prefix: string): { name: string; prefix: string }[] {
+  if (prefix === '') return []
+  const names = prefix.replace(/\/$/, '').split('/')
+  return names.map((name, index) => ({ name, prefix: `${names.slice(0, index + 1).join('/')}/` }))
+}
+
+/**
+ * Where a document is edited.
+ *
+ * Built as a string rather than as typed `Link` props because the editor route
+ * is Task 7's to add: `to` is checked against the route tree, and a route that
+ * does not exist yet cannot be named that way. `href` is the router's own
+ * escape hatch for a fully built address and still navigates client-side, so
+ * the links keep working the moment that route lands.
+ */
+export function documentHref(
+  slug: string,
+  key: string,
+  search: { env?: string; locale?: string },
+): string {
+  const params = new URLSearchParams()
+  if (search.env) params.set('env', search.env)
+  if (search.locale) params.set('locale', search.locale)
+  const query = params.toString()
+  return `${documentPath(slug, key)}${query ? `?${query}` : ''}`
+}
+
+/** The same address without its search: what a `<Link>`'s `to` takes. */
+export function documentPath(slug: string, key: string): string {
+  return `/p/${slug}/docs/${encodeKey(key)}`
+}

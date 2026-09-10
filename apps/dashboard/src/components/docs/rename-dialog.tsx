@@ -1,0 +1,173 @@
+import { useRef, useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
+import { Pencil } from 'lucide-react'
+import { z } from 'zod'
+import { ApiError, isApiError } from '@/api/errors'
+import { useRenameDocument } from '@/api/hooks/documents'
+import { ApiForm } from '@/components/form/api-form'
+import { Field } from '@/components/form/field'
+import { useApiForm } from '@/components/form/use-api-form'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { copy } from '@/lib/copy'
+import { isValidKey, KEY_MESSAGE } from '@/lib/key'
+import { documentHref, type TreeDocument } from '@/lib/tree'
+import type { components } from '@/api/schema'
+
+type ProjectView = components['schemas']['ProjectView']
+
+interface RenameDialogProps {
+  project: ProjectView
+  env: string
+  urlEnv: string | undefined
+  document: TreeDocument
+}
+
+/**
+ * Renaming, which the API cannot do: a document *is* its key.
+ *
+ * So this copies and deletes, and says so — plainly, with both keys spelled
+ * out. The sentence about history is the part people would otherwise discover
+ * afterwards: versions belong to the old key and stay there, which is a real
+ * cost and not a footnote.
+ */
+export function RenameDialog({ project, env, urlEnv, document }: RenameDialogProps) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="ghost" size="icon" aria-label={`Rename ${document.key}`}>
+          <Pencil aria-hidden="true" />
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <RenameForm
+          project={project}
+          env={env}
+          urlEnv={urlEnv}
+          document={document}
+          onDone={() => setOpen(false)}
+        />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function RenameForm({
+  project,
+  env,
+  urlEnv,
+  document,
+  onDone,
+}: RenameDialogProps & { onDone: () => void }) {
+  const navigate = useNavigate()
+  const rename = useRenameDocument(project.slug, env)
+  const renamed = useRef<string | null>(null)
+  // The editor opens in the project's default locale where the document has
+  // one, because that is the copy everything else falls back to.
+  const openIn = document.locales.includes(project.defaultLocale)
+    ? project.defaultLocale
+    : document.locales[0]
+
+  const schema = z.object({
+    key: z
+      .string()
+      .refine(isValidKey, KEY_MESSAGE)
+      .refine((key) => key !== document.key, 'This is already the key of this document.'),
+  })
+
+  const { form, submit, banner, pending } = useApiForm({
+    schema,
+    defaultValues: { key: document.key },
+    mutate: async ({ key }) => {
+      const moved: string[] = []
+      try {
+        await rename.mutateAsync({
+          from: document.key,
+          to: key,
+          locales: document.locales,
+          onMoved: (locale) => moved.push(locale),
+        })
+      } catch (error) {
+        // Rethrown rather than swallowed, so the form still treats this as a
+        // failed submit — but carrying how far it got, because "it failed" and
+        // "it half happened" are different things to be told.
+        throw withProgress(error, moved, document.key)
+      }
+      renamed.current = documentHref(project.slug, key, { env: urlEnv, locale: openIn })
+    },
+    onSuccess: () => {
+      onDone()
+      if (renamed.current) void navigate({ href: renamed.current })
+    },
+  })
+
+  // Watched rather than read on submit: the sentence below names the key being
+  // typed, so the person reads the consequence of the thing in front of them.
+  const target = form.watch('key')
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>Rename this document</DialogTitle>
+        <DialogDescription>
+          Renaming creates <strong className="font-medium text-foreground">{target || 'the new key'}</strong> with the
+          current content of every locale and deletes{' '}
+          <strong className="font-medium text-foreground">{document.key}</strong>. Version history
+          stays with the old key and is not carried over.
+        </DialogDescription>
+      </DialogHeader>
+
+      <ApiForm form={form} onSubmit={submit} banner={banner}>
+        <Field
+          control={form.control}
+          name="key"
+          label="New key"
+          help={`${document.locales.length === 1 ? 'One locale' : `${document.locales.length} locales`} will be moved: ${document.locales.join(', ')}.`}
+        >
+          {(field) => <Input autoComplete="off" spellCheck={false} {...field} />}
+        </Field>
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button type="button" variant="outline" disabled={pending}>
+              Cancel
+            </Button>
+          </DialogClose>
+          <Button type="submit" disabled={pending}>
+            Rename
+          </Button>
+        </DialogFooter>
+      </ApiForm>
+    </>
+  )
+}
+
+/**
+ * The failure, plus which locales made it across.
+ *
+ * A rename that stops halfway leaves both keys in place, and the only useful
+ * thing to say is exactly which locales are now where — anything vaguer leaves
+ * the person to go and look.
+ */
+function withProgress(error: unknown, moved: string[], from: string): unknown {
+  if (moved.length === 0) return error
+  const message = isApiError(error) ? error.message : copy.somethingWentWrong
+  const status = isApiError(error) ? error.status : 0
+  const code = isApiError(error) ? error.code : 'rename_failed'
+  return new ApiError(
+    status,
+    code,
+    `${message} ${moved.join(', ')} moved to the new key; the rest are still under ${from}, so both keys now exist.`,
+    {},
+  )
+}

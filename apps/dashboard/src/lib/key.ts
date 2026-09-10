@@ -1,0 +1,60 @@
+/**
+ * The API's key grammar, spelled a second time so a mistake is caught while the
+ * person is still looking at the field.
+ *
+ * The server is the only authority — `apps/api/src/documents/key.util.ts` is
+ * where a key is really decided to be legal — but a dialog that has to ask
+ * before it can say "no" makes the person wait for a round trip to learn they
+ * typed a capital letter. Both say the same thing, so being told twice is not
+ * being told two different things.
+ */
+
+/**
+ * A single segment: lowercase alphanumerics, dots, dashes and underscores, and
+ * it must *start* with an alphanumeric.
+ *
+ * The leading-character rule is what rejects `.`, `..`, `.hidden` and
+ * `_private` without a special case for any of them — a key that escapes its
+ * folder cannot be spelled at all, rather than being filtered out afterwards.
+ */
+const SEGMENT = /^[a-z0-9][a-z0-9._-]*$/
+
+/** The reserved final segment that holds a folder's own settings. */
+export const INDEX_SEGMENT = '_index'
+
+/** Keys become file paths in the CLI's working copy; the API stops at 512. */
+const MAX_LENGTH = 512
+
+/** The deepest a key may nest, because settings are inherited per ancestor. */
+const MAX_DEPTH = 16
+
+/** What to say under a key input the grammar rejected. */
+export const KEY_MESSAGE =
+  'Use lowercase letters, numbers, dots, dashes and underscores, in slash-separated segments — docs/getting-started.'
+
+/**
+ * Whether the API would accept this key.
+ *
+ * `_index` is the one segment that breaks the leading-character rule, and only
+ * at the end: `docs/_index` is a folder's settings, `docs/_index/intro` is a
+ * document trying to live inside a settings file.
+ */
+export function isValidKey(key: string): boolean {
+  if (key.length === 0 || key.length > MAX_LENGTH) return false
+  if (key.startsWith('/') || key.endsWith('/')) return false
+
+  const segments = key.split('/')
+  if (segments.length > MAX_DEPTH) return false
+
+  return segments.every((segment, index) =>
+    segment === INDEX_SEGMENT ? index === segments.length - 1 : SEGMENT.test(segment),
+  )
+}
+
+/**
+ * Whether a `?prefix=` names a folder: either the root, or a key-shaped path
+ * with the trailing slash that makes it a folder rather than a document.
+ */
+export function isValidPrefix(prefix: string): boolean {
+  return prefix === '' || (prefix.endsWith('/') && isValidKey(prefix.slice(0, -1)))
+}

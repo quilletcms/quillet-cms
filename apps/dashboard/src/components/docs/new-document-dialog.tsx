@@ -1,0 +1,208 @@
+import { useRef, useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
+import { Controller } from 'react-hook-form'
+import { Plus } from 'lucide-react'
+import { z } from 'zod'
+import { usePutDocument, type DocumentType } from '@/api/hooks/documents'
+import { ApiForm } from '@/components/form/api-form'
+import { Field } from '@/components/form/field'
+import { useApiForm } from '@/components/form/use-api-form'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
+import { FieldLegend, FieldSet } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { isValidKey, KEY_MESSAGE } from '@/lib/key'
+import { documentHref } from '@/lib/tree'
+import type { components } from '@/api/schema'
+
+type ProjectView = components['schemas']['ProjectView']
+
+/** The three kinds of document, named the way a person would ask for them. */
+const TYPES: { value: DocumentType; label: string; help: string }[] = [
+  { value: 'json', label: 'Structured', help: 'JSON' },
+  { value: 'md', label: 'Markdown', help: 'Markdown' },
+  { value: 'text', label: 'Plain text', help: 'Text' },
+]
+
+const schema = z.object({
+  key: z.string().refine(isValidKey, KEY_MESSAGE),
+  type: z.enum(['json', 'md', 'text']),
+  locale: z.string().min(1, 'Choose a locale.'),
+})
+
+interface NewDocumentDialogProps {
+  project: ProjectView
+  /** The environment the document is created in. */
+  env: string
+  /** The `?env=` the URL carries, so the editor opens in the same place. */
+  urlEnv: string | undefined
+  /** The folder being looked at; the key starts here. */
+  prefix: string
+  /** The folder's `_index` type, where it has one. */
+  defaultType: DocumentType | null
+}
+
+/**
+ * Creating a document, which is a key and a shape and nothing else.
+ *
+ * The body is empty on purpose — `{}` or `''` — because the point of this
+ * dialog is to get to the editor, and asking somebody to write content in a
+ * modal that has none of the editor's tools would be asking them to do the work
+ * twice.
+ *
+ * The content is unmounted with the dialog, so every opening starts from the
+ * folder's current defaults rather than from whatever was typed and abandoned
+ * last time.
+ */
+export function NewDocumentDialog({
+  project,
+  env,
+  urlEnv,
+  prefix,
+  defaultType,
+}: NewDocumentDialogProps) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button size="sm">
+          <Plus aria-hidden="true" />
+          New document
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>New document</DialogTitle>
+          <DialogDescription>
+            The key is the document&rsquo;s address: it is what the CLI checks out and what delivery
+            serves.
+          </DialogDescription>
+        </DialogHeader>
+        <NewDocumentForm
+          project={project}
+          env={env}
+          urlEnv={urlEnv}
+          prefix={prefix}
+          defaultType={defaultType}
+          onDone={() => setOpen(false)}
+        />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function NewDocumentForm({
+  project,
+  env,
+  urlEnv,
+  prefix,
+  defaultType,
+  onDone,
+}: NewDocumentDialogProps & { onDone: () => void }) {
+  const navigate = useNavigate()
+  const put = usePutDocument(project.slug, env)
+  // Where to go once the API has agreed the document exists. Held rather than
+  // recomputed, because `onSuccess` is not handed the values that were sent.
+  const created = useRef<string | null>(null)
+
+  const { form, submit, banner, pending } = useApiForm({
+    schema,
+    defaultValues: {
+      // Pre-filled with the folder in view: a new document almost always
+      // belongs where the person is already standing.
+      key: prefix,
+      type: defaultType ?? 'json',
+      locale: project.defaultLocale,
+    },
+    mutate: async ({ key, type, locale }) => {
+      await put.mutateAsync({ key, locale, body: { type, content: type === 'json' ? {} : '' } })
+      created.current = documentHref(project.slug, key, { env: urlEnv, locale })
+    },
+    onSuccess: () => {
+      onDone()
+      if (created.current) void navigate({ href: created.current })
+    },
+  })
+
+  return (
+    <ApiForm form={form} onSubmit={submit} banner={banner}>
+      <Field
+        control={form.control}
+        name="key"
+        label="Key"
+        help="Lowercase, slash-separated — docs/getting-started."
+      >
+        {(field) => <Input autoComplete="off" spellCheck={false} {...field} />}
+      </Field>
+
+      <Controller
+        control={form.control}
+        name="type"
+        render={({ field }) => (
+          <FieldSet>
+            <FieldLegend variant="label">Type</FieldLegend>
+            <div className="flex flex-wrap gap-4">
+              {TYPES.map((type) => (
+                <label key={type.value} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name={field.name}
+                    value={type.value}
+                    checked={field.value === type.value}
+                    onChange={() => field.onChange(type.value)}
+                    onBlur={field.onBlur}
+                  />
+                  {type.label}
+                </label>
+              ))}
+            </div>
+          </FieldSet>
+        )}
+      />
+
+      <Field control={form.control} name="locale" label="Locale">
+        {(field) => (
+          <Select value={field.value} onValueChange={field.onChange}>
+            <SelectTrigger id={field.id} aria-describedby={field['aria-describedby']}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {project.locales.map((locale) => (
+                <SelectItem key={locale} value={locale}>
+                  {locale}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </Field>
+
+      <DialogFooter>
+        <DialogClose asChild>
+          <Button type="button" variant="outline" disabled={pending}>
+            Cancel
+          </Button>
+        </DialogClose>
+        <Button type="submit" disabled={pending}>
+          Create document
+        </Button>
+      </DialogFooter>
+    </ApiForm>
+  )
+}

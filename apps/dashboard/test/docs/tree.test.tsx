@@ -1,0 +1,200 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { renderRoute } from '../render'
+import { server } from '../msw/server'
+import { documentId, state } from '../msw/state'
+import { fx, type DocumentPage, type DocumentView } from '../msw/fixtures'
+import { copy } from '@/lib/copy'
+
+const LIST = '/api/v1/projects/:project/envs/:env/documents'
+
+function seed(...documents: DocumentView[]) {
+  for (const document of documents) {
+    state.documents.set(documentId(document.key, document.locale), document)
+  }
+}
+
+/**
+ * The tree the tests below read: a titled folder with a document and a
+ * sub-folder in it, and a second folder holding one document in two locales.
+ * The seed already carries `landing/hero` (en, de) and `docs/intro`.
+ */
+beforeEach(() => {
+  seed(
+    fx.documentView({
+      key: 'docs/_index',
+      type: 'json',
+      content: { title: 'Documentation', order: 1, defaultType: 'md', description: 'How it works.' },
+    }),
+    fx.documentView({ key: 'docs/guides/a', type: 'md', content: '# A' }),
+  )
+})
+
+const tree = () => screen.getByRole('tree', { name: 'Documents' })
+const items = () => within(tree()).getAllByRole('treeitem')
+
+describe('the document tree', () => {
+  it('says it is loading before the first page arrives', async () => {
+    await renderRoute('/p/acme/docs')
+    expect(screen.getByRole('status', { name: 'Loading documents' })).toBeInTheDocument()
+    expect(await screen.findByRole('treeitem', { name: /Documentation/ })).toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'Loading documents' })).toBeNull()
+  })
+
+  it('shows the top level as folders, titled by their _index, and no documents', async () => {
+    await renderRoute('/p/acme/docs')
+    await screen.findByRole('treeitem', { name: /Documentation/ })
+
+    // `docs/` is named by its `_index`; `landing/` has none and keeps its key.
+    // `landing/` comes first because a folder with no `_index` has order 0 and
+    // `docs/_index` asked for 1.
+    expect(items().map((item) => item.textContent)).toEqual(['landing1', 'Documentation2'])
+    // Every top-level key lives in a folder, so nothing is a document here.
+    expect(items().every((item) => item.getAttribute('aria-expanded') === 'false')).toBe(true)
+  })
+
+  it('opens a folder by putting it in the URL, and shows what is inside', async () => {
+    const { router } = await renderRoute('/p/acme/docs')
+    const folder = await screen.findByRole('treeitem', { name: /Documentation/ })
+    expect(folder).toHaveAttribute('href', '/p/acme/docs?prefix=docs%2F')
+
+    await userEvent.click(folder)
+
+    await waitFor(() => expect(router.state.location.search).toEqual({ prefix: 'docs/' }))
+    expect(await screen.findByRole('treeitem', { name: /guides/ })).toBeInTheDocument()
+    const intro = screen.getByRole('treeitem', { name: /intro/ })
+    expect(intro).toHaveAttribute('href', '/p/acme/docs/docs/intro')
+  })
+
+  it('keeps the environment on every hop through the tree', async () => {
+    const { router } = await renderRoute('/p/acme/docs?env=staging')
+    const folder = await screen.findByRole('treeitem', { name: /Documentation/ })
+    expect(folder).toHaveAttribute('href', '/p/acme/docs?env=staging&prefix=docs%2F')
+
+    await userEvent.click(folder)
+
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ env: 'staging', prefix: 'docs/' }),
+    )
+    expect(await screen.findByRole('treeitem', { name: /intro/ })).toHaveAttribute(
+      'href',
+      '/p/acme/docs/docs/intro?env=staging',
+    )
+  })
+
+  it('shows a document once, however many locales it has', async () => {
+    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    const hero = await screen.findByRole('treeitem', { name: /hero/ })
+    expect(hero).toHaveTextContent('de · en')
+    expect(items()).toHaveLength(1)
+  })
+
+  it('follows nextCursor until the listing is exhausted', async () => {
+    // The double answers one page; the real API pages at 100, so the draining
+    // is arranged here rather than left to a fixture that never needs it.
+    const page = (items: DocumentView[], nextCursor: string | null): DocumentPage => ({
+      items,
+      nextCursor,
+    })
+    server.use(
+      http.get(LIST, ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get('cursor')
+        return HttpResponse.json(
+          cursor === 'p2'
+            ? page([fx.documentView({ key: 'beta' })], null)
+            : page([fx.documentView({ key: 'alpha' })], 'p2'),
+        )
+      }),
+    )
+
+    await renderRoute('/p/acme/docs')
+
+    expect(await screen.findByRole('treeitem', { name: /beta/ })).toBeInTheDocument()
+    expect(items().map((item) => item.textContent)).toEqual(['alphaen', 'betaen'])
+  })
+
+  it('offers somewhere to start when the project has no documents', async () => {
+    state.documents.clear()
+    await renderRoute('/p/acme/docs')
+    expect(await screen.findByText('No documents yet')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New document' })).toBeInTheDocument()
+    expect(screen.queryByRole('tree')).toBeNull()
+  })
+
+  it('says what went wrong, and offers to try again', async () => {
+    server.use(
+      http.get(LIST, () =>
+        HttpResponse.json(
+          { error: 'internal', message: 'The document store is unreachable.' },
+          { status: 500 },
+        ),
+      ),
+    )
+    await renderRoute('/p/acme/docs')
+    expect(await screen.findByRole('alert')).toHaveTextContent('The document store is unreachable.')
+    expect(screen.getByRole('button', { name: copy.tryAgain })).toBeInTheDocument()
+  })
+
+  it('names where you are, one crumb per folder', async () => {
+    await renderRoute('/p/acme/docs?prefix=docs%2Fguides%2F')
+    const breadcrumb = await screen.findByRole('navigation', { name: 'Breadcrumb' })
+    expect(breadcrumb).toHaveTextContent(/^Acme\s*\/\s*docs\s*\/\s*guides$/)
+    expect(within(breadcrumb).getByRole('link', { name: 'docs' })).toHaveAttribute(
+      'href',
+      '/p/acme/docs?prefix=docs%2F',
+    )
+  })
+
+  it('summarises the folder beside the tree', async () => {
+    await renderRoute('/p/acme/docs?prefix=docs%2F')
+    expect(await screen.findByRole('heading', { name: 'Documentation' })).toBeInTheDocument()
+    expect(screen.getByText('How it works.')).toBeInTheDocument()
+    const main = screen.getByRole('main')
+    expect(main).toHaveTextContent('2 documents in docs/')
+  })
+})
+
+describe('the document tree keyboard', () => {
+  it('is one tab stop, and the arrows move within it', async () => {
+    const { router } = await renderRoute('/p/acme/docs')
+    await screen.findByRole('treeitem', { name: /Documentation/ })
+
+    // Roving `tabIndex`: tabbing into the tree lands on one row, not on thirty.
+    expect(items().filter((item) => item.tabIndex === 0)).toHaveLength(1)
+
+    items()[0].focus()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(items()[1]).toHaveFocus()
+    expect(items().filter((item) => item.tabIndex === 0)).toHaveLength(1)
+
+    await userEvent.keyboard('{ArrowUp}')
+    expect(items()[0]).toHaveFocus()
+
+    // Right opens the folder the focus is on, which is what "expand" means when
+    // the level in view is the URL.
+    await userEvent.keyboard('{ArrowRight}')
+    await waitFor(() => expect(router.state.location.search).toEqual({ prefix: 'landing/' }))
+  })
+
+  it('goes up to the containing folder with the left arrow', async () => {
+    const { router } = await renderRoute('/p/acme/docs?prefix=docs%2Fguides%2F')
+    const a = await screen.findByRole('treeitem', { name: /^a/ })
+
+    a.focus()
+    await userEvent.keyboard('{ArrowLeft}')
+
+    await waitFor(() => expect(router.state.location.search).toEqual({ prefix: 'docs/' }))
+  })
+
+  it('opens a document with Enter, the way any link opens', async () => {
+    const { router } = await renderRoute('/p/acme/docs?prefix=docs%2Fguides%2F')
+    const a = await screen.findByRole('treeitem', { name: /^a/ })
+
+    a.focus()
+    await userEvent.keyboard('{Enter}')
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs/docs/guides/a'))
+  })
+})

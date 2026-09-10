@@ -1,0 +1,72 @@
+import { useMemo } from 'react'
+import { createFileRoute, getRouteApi } from '@tanstack/react-router'
+import { useAllDocuments, useFolderMeta } from '@/api/hooks/documents'
+import { NewDocumentDialog } from '@/components/docs/new-document-dialog'
+import { LoadingState } from '@/components/states/loading-state'
+import { prefixSegments } from '@/lib/tree'
+
+const shell = getRouteApi('/_app/p/$project')
+const docs = getRouteApi('/_app/p/$project/docs')
+
+export const Route = createFileRoute('/_app/p/$project/docs/')({
+  component: FolderSummary,
+})
+
+/**
+ * What the content area says when no document is open: which folder is in view,
+ * what it is for, and how much is in it.
+ *
+ * The "New document" button lives here whenever the folder has anything in it,
+ * and moves into the tree's empty state when it does not — so there is exactly
+ * one of it on screen, and it is always next to the emptiness it would fill.
+ */
+function FolderSummary() {
+  const { project, env } = shell.useLoaderData()
+  const { prefix = '', env: urlEnv } = docs.useSearch()
+  const documents = useAllDocuments(project.slug, env.key, prefix)
+  const folder = useFolderMeta(project.slug, env.key, prefix, project.defaultLocale)
+
+  // Distinct keys, not rows: a document in three locales is one document, which
+  // is what the tree shows and therefore what a count of it has to mean.
+  const count = useMemo(
+    () => new Set(documents.items.map((item) => item.key)).size,
+    [documents.items],
+  )
+
+  const here = prefixSegments(prefix).at(-1)?.name
+  const title = folder.data?.title ?? here ?? 'Documents'
+
+  return (
+    <div className="flex max-w-prose flex-col gap-4">
+      <div>
+        <h1 className="font-heading text-lg font-medium">{title}</h1>
+        {folder.data?.description ? (
+          <p className="mt-1 text-sm text-muted-foreground">{folder.data.description}</p>
+        ) : null}
+      </div>
+
+      {documents.isPending ? (
+        <LoadingState label="Loading this folder" rows={2} />
+      ) : documents.isError ? null : (
+        <>
+          <p className="text-sm text-muted-foreground">
+            <strong className="font-medium text-foreground">{count}</strong>{' '}
+            {count === 1 ? 'document' : 'documents'} in{' '}
+            <code className="rounded bg-muted px-1 py-0.5 text-xs">{prefix || '/'}</code>
+          </p>
+          {count > 0 ? (
+            <div>
+              <NewDocumentDialog
+                project={project}
+                env={env.key}
+                urlEnv={urlEnv}
+                prefix={prefix}
+                defaultType={folder.data?.defaultType ?? null}
+              />
+            </div>
+          ) : null}
+        </>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,109 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { renderRoute } from '../render'
+import { server } from '../msw/server'
+import { documentId, state } from '../msw/state'
+
+const BROKE = 'The document store is unreachable.'
+
+/** Every write this rename made, in the order it made them. */
+let calls: string[] = []
+
+function record({ request }: { request: Request }) {
+  const url = new URL(request.url)
+  if (!url.pathname.includes('/documents/landing/hero')) return
+  calls.push(`${request.method} ${url.pathname.split('/documents/')[1]}?${url.searchParams}`)
+}
+
+beforeEach(() => {
+  calls = []
+  server.events.on('request:start', record)
+})
+
+afterEach(() => server.events.removeListener('request:start', record))
+
+/** Opens the rename dialog on `landing/hero`, which exists in en and de. */
+async function openDialog() {
+  const rendered = await renderRoute('/p/acme/docs?prefix=landing%2F')
+  await userEvent.click(await screen.findByRole('button', { name: 'Rename landing/hero' }))
+  return { ...rendered, field: await screen.findByLabelText('New key') }
+}
+
+describe('renaming a document', () => {
+  it('says it is a copy and a delete, naming both keys', async () => {
+    const { field } = await openDialog()
+    await userEvent.clear(field)
+    await userEvent.type(field, 'landing/hero-2')
+
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      'Renaming creates landing/hero-2 with the current content of every locale and deletes ' +
+        'landing/hero. Version history stays with the old key and is not carried over.',
+    )
+  })
+
+  it('copies then deletes, one locale at a time, and opens the new key', async () => {
+    const { router, field } = await openDialog()
+    await userEvent.clear(field)
+    await userEvent.type(field, 'landing/hero-2')
+    calls = []
+    await userEvent.click(screen.getByRole('button', { name: 'Rename' }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs/landing/hero-2'))
+
+    // Read, write, remove — per locale, in that order, never interleaved.
+    expect(calls).toEqual([
+      'GET landing/hero?locale=de',
+      'PUT landing/hero-2?locale=de',
+      'DELETE landing/hero?locale=de',
+      'GET landing/hero?locale=en',
+      'PUT landing/hero-2?locale=en',
+      'DELETE landing/hero?locale=en',
+    ])
+
+    expect(state.documents.has(documentId('landing/hero', 'en'))).toBe(false)
+    expect(state.documents.get(documentId('landing/hero-2', 'de'))).toMatchObject({
+      title: 'Held',
+      content: { title: 'Hallo' },
+    })
+    // The new key's first version says where it came from.
+    expect(state.versions.get(documentId('landing/hero-2', 'en'))?.[0]).toMatchObject({
+      message: 'Renamed from landing/hero',
+    })
+  })
+
+  it('reports which locales moved when it fails halfway', async () => {
+    server.use(
+      http.delete('/api/v1/projects/:project/envs/:env/documents/*', ({ request }) => {
+        // `undefined` falls through to the real handler, so `de` still moves.
+        if (new URL(request.url).searchParams.get('locale') !== 'en') return undefined
+        return HttpResponse.json({ error: 'internal', message: BROKE }, { status: 500 })
+      }),
+    )
+    const { field } = await openDialog()
+    await userEvent.clear(field)
+    await userEvent.type(field, 'landing/hero-2')
+    await userEvent.click(screen.getByRole('button', { name: 'Rename' }))
+
+    const banner = await screen.findByTestId('form-banner')
+    expect(banner).toHaveTextContent(
+      `${BROKE} de moved to the new key; the rest are still under landing/hero, so both keys now exist.`,
+    )
+    // And it is true: both keys exist, which is exactly what the sentence says.
+    expect(state.documents.has(documentId('landing/hero-2', 'de'))).toBe(true)
+    expect(state.documents.has(documentId('landing/hero', 'de'))).toBe(false)
+    expect(state.documents.has(documentId('landing/hero', 'en'))).toBe(true)
+    expect(within(screen.getByRole('dialog')).getByTestId('form-banner')).toBeInTheDocument()
+  })
+
+  it('refuses the key it already has, without asking the server', async () => {
+    const { field } = await openDialog()
+    await userEvent.click(screen.getByRole('button', { name: 'Rename' }))
+
+    await waitFor(() =>
+      expect(field).toHaveAccessibleDescription(/already the key of this document/),
+    )
+    expect(calls.filter((call) => call.startsWith('PUT'))).toEqual([])
+  })
+})
