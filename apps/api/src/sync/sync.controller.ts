@@ -83,15 +83,16 @@ export class SyncController {
     summary: 'Push a working copy',
     description:
       'Up to 500 documents and deletions together, in one transaction. A push ' +
-      'produces drafts and never publishes. Note the transport: Nest’s JSON parser ' +
-      'accepts 100kB by default, well below what 500 real documents weigh.',
+      'produces drafts and never publishes. Note the transport: the body ceiling ' +
+      'is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as ' +
+      'a 413 rather than being truncated.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     body: bulkSchema,
     status: 200,
     response: view('BulkResponse'),
     responseDescription: 'One entry per document and per deletion asked for.',
-    errors: ['forbiddenBatch', 'notFound', 'conflict', 'validation'],
+    errors: ['forbiddenBatch', 'notFound', 'conflict', 'payloadTooLarge', 'validation'],
   })
   async bulk(@Req() req: Request, @Body() body: unknown): Promise<BulkResponse> {
     const input = parse(bulkSchema, body, COULD_NOT_PUSH)

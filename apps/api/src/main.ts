@@ -1,7 +1,9 @@
+import { ShutdownSignal } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import { SwaggerModule } from '@nestjs/swagger'
 import { AppModule } from './app.module'
 import { configureApp } from './app.setup'
+import { installSignalHandlers } from './app/lifecycle'
 import { JsonLogger } from './common/logging/logger'
 import { parseConfig } from './config/config.schema'
 import { buildOpenApiDocument } from './openapi'
@@ -16,6 +18,10 @@ async function bootstrap() {
   // Replaces Nest's own logger, so even the framework's boot lines are JSON.
   const app = await NestFactory.create(AppModule, {
     logger: new JsonLogger({ level: config.logLevel }),
+    // Replaced by `JsonBodyMiddleware`, which is sized from `JSON_BODY_LIMIT`
+    // and reports a body it cannot read through this API's exception filter
+    // rather than through Express's default error page.
+    bodyParser: false,
   })
   // Shared with the test harness, so what the suite exercises is what runs.
   configureApp(app)
@@ -29,7 +35,14 @@ async function bootstrap() {
     SwaggerModule.setup(DOCS_PATH, app, buildOpenApiDocument(app))
   }
 
-  app.enableShutdownHooks()
+  // `SIGTERM` and `SIGINT` — the two an orchestrator and a terminal send — get
+  // the graceful sequence: fail the probe, stop accepting, drain, then close.
+  // The rest are handled by Nest's own hooks, which close immediately; nothing
+  // sends them in normal operation, and a `SIGQUIT` is a request to stop being
+  // careful.
+  installSignalHandlers(app)
+  app.enableShutdownHooks([ShutdownSignal.SIGHUP, ShutdownSignal.SIGQUIT])
+
   await app.listen(config.port)
 }
 

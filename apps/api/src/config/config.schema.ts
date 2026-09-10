@@ -6,6 +6,18 @@ import {
   DELIVERY_RATE_LIMIT_WINDOW_MS_DEFAULT,
 } from '../auth/rate-limit'
 
+/**
+ * The default request body ceiling.
+ *
+ * Ten megabytes: `sync/bulk` takes up to 500 documents in one call, and a
+ * content repository of that size weighs megabytes rather than the 100kB
+ * Nest's own parser allows.
+ */
+export const JSON_BODY_LIMIT_DEFAULT = '10mb'
+
+/** The default patience of a graceful shutdown, in milliseconds. */
+export const SHUTDOWN_GRACE_MS_DEFAULT = 10_000
+
 // `z.url()` is the zod 4 spelling of the URL format check. It parses with the
 // WHATWG URL parser, so it accepts any scheme — `mongodb://`, `mongodb+srv://`
 // and `redis://` included — and rejects strings that are not URLs at all.
@@ -35,7 +47,25 @@ const schema = z.object({
     .int()
     .positive()
     .default(DELIVERY_RATE_LIMIT_WINDOW_MS_DEFAULT),
+  // Handed to `express.json` verbatim, so it takes the `bytes` spellings —
+  // `10mb`, `512kb`, or a plain byte count. Ten megabytes because one CLI push
+  // carries up to 500 documents, and Nest's own 100kB default cannot hold a
+  // real content repository's batch.
+  JSON_BODY_LIMIT: z.string().min(1).default(JSON_BODY_LIMIT_DEFAULT),
+  // How long a shutdown waits for the requests already in flight before it
+  // stops waiting. Keep it below the orchestrator's own termination grace, or
+  // the `SIGKILL` arrives while we are still being polite.
+  SHUTDOWN_GRACE_MS: z.coerce.number().int().positive().default(SHUTDOWN_GRACE_MS_DEFAULT),
 })
+
+/**
+ * Every variable this application reads, in schema order.
+ *
+ * Exported so `.env.example` can be checked against it: a variable added here
+ * and left out of the template is a deployment that boots and then falls over
+ * on its first request.
+ */
+export const CONFIG_VARIABLES: readonly string[] = Object.keys(schema.shape)
 
 export type AppConfig = {
   port: number
@@ -49,6 +79,8 @@ export type AppConfig = {
   authRateLimitWindowMs: number
   deliveryRateLimit: number
   deliveryRateLimitWindowMs: number
+  jsonBodyLimit: string
+  shutdownGraceMs: number
 }
 
 export class ConfigError extends Error {
@@ -85,5 +117,7 @@ export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
     authRateLimitWindowMs: v.AUTH_RATE_LIMIT_WINDOW_MS,
     deliveryRateLimit: v.DELIVERY_RATE_LIMIT,
     deliveryRateLimitWindowMs: v.DELIVERY_RATE_LIMIT_WINDOW_MS,
+    jsonBodyLimit: v.JSON_BODY_LIMIT,
+    shutdownGraceMs: v.SHUTDOWN_GRACE_MS,
   }
 }

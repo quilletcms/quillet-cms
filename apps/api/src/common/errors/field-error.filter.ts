@@ -8,6 +8,31 @@ const INTERNAL_ERROR_BODY = {
   message: 'Something went wrong.',
 } as const
 
+/** The `error` code a body over `JSON_BODY_LIMIT` comes back with. */
+const PAYLOAD_TOO_LARGE = 'payload_too_large'
+
+/**
+ * A failure raised by the body parser rather than by application code.
+ *
+ * `http-errors`, which body-parser raises through, tags every one of these with
+ * a `type` and the status it should answer with — `entity.too.large` at 413,
+ * `entity.parse.failed` at 400. They are the caller's mistake, not ours, so
+ * they are neither logged as incidents nor flattened into a 500.
+ */
+type BodyParserError = Error & { status: number; type: string; limit?: number }
+
+function asBodyParserError(exception: unknown): BodyParserError | null {
+  if (!(exception instanceof Error)) return null
+  const { type, status } = exception as Partial<BodyParserError>
+  const ours =
+    typeof type === 'string' &&
+    typeof status === 'number' &&
+    Number.isInteger(status) &&
+    status >= HttpStatus.BAD_REQUEST &&
+    status < HttpStatus.INTERNAL_SERVER_ERROR
+  return ours ? (exception as BodyParserError) : null
+}
+
 /**
  * The single place a thrown value becomes a response body.
  *
@@ -39,6 +64,12 @@ export class FieldErrorFilter implements ExceptionFilter {
       return
     }
 
+    const unreadable = asBodyParserError(exception)
+    if (unreadable) {
+      res.status(unreadable.status).json(bodyParserBody(unreadable))
+      return
+    }
+
     this.report(exception)
     res.status(HttpStatus.INTERNAL_SERVER_ERROR).json(INTERNAL_ERROR_BODY)
   }
@@ -52,4 +83,22 @@ export class FieldErrorFilter implements ExceptionFilter {
     // JSON logger then reads off the end.
     this.logger.error('Unhandled exception', stack)
   }
+}
+
+/**
+ * How an unreadable body is reported.
+ *
+ * A body over the limit gets an envelope of its own, because it is the one
+ * failure a client can act on mechanically: a CLI that reads
+ * `payload_too_large` splits its batch and pushes again. Everything else the
+ * parser refuses — malformed JSON above all — carries the framework's envelope,
+ * which is what the contract already documents for a refusal that is about the
+ * request as a whole rather than about a field.
+ */
+function bodyParserBody(error: BodyParserError): object {
+  if (error.status !== HttpStatus.PAYLOAD_TOO_LARGE) {
+    return { statusCode: error.status, message: error.message }
+  }
+  const limit = error.limit === undefined ? '' : ` The limit is ${error.limit} bytes.`
+  return { error: PAYLOAD_TOO_LARGE, message: `Request body is too large.${limit}` }
 }

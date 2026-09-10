@@ -1,5 +1,22 @@
 {
   "$schema": "https://turbo.build/schema.json",
+  "globalPassThroughEnv": [
+    "NODE_ENV",
+    "PORT",
+    "MONGO_URI",
+    "REDIS_URL",
+    "SESSION_SECRET",
+    "BASE_URL",
+    "LOG_LEVEL",
+    "TRUST_PROXY",
+    "AUTH_RATE_LIMIT",
+    "AUTH_RATE_LIMIT_WINDOW_MS",
+    "DELIVERY_RATE_LIMIT",
+    "DELIVERY_RATE_LIMIT_WINDOW_MS",
+    "JSON_BODY_LIMIT",
+    "SHUTDOWN_GRACE_MS",
+    "TEST_REDIS_URL"
+  ],
   "tasks": {
     "build": { "dependsOn": ["^build"], "outputs": ["dist/**"] },
     "test": { "dependsOn": ["^build"], "outputs": [] },

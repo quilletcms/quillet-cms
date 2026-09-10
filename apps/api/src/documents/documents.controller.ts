@@ -148,7 +148,7 @@ export class DocumentsController {
     status: 200,
     response: view('DocumentView'),
     responseDescription: 'The document as it now stands.',
-    errors: ['forbidden', 'notFound', 'conflict', 'validation'],
+    errors: ['forbidden', 'notFound', 'conflict', 'payloadTooLarge', 'validation'],
   })
   async put(
     @Req() req: Request,

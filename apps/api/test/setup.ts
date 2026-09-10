@@ -64,6 +64,8 @@ const HARNESS_ENV = [
   'AUTH_RATE_LIMIT_WINDOW_MS',
   'DELIVERY_RATE_LIMIT',
   'DELIVERY_RATE_LIMIT_WINDOW_MS',
+  'JSON_BODY_LIMIT',
+  'SHUTDOWN_GRACE_MS',
 ]
 
 /**
@@ -101,7 +103,13 @@ export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp
       imports: [AppModule, ...(options.imports ?? [])],
       controllers: options.controllers ?? [],
     }).compile()
-    app = moduleRef.createNestApplication({ logger: options.logger ?? false })
+    // `bodyParser: false` for the same reason `main.ts` passes it: the parser
+    // this application uses is `JsonBodyMiddleware`, and Nest's built-in one
+    // would shadow it with a 100kB limit.
+    app = moduleRef.createNestApplication({
+      logger: options.logger ?? false,
+      bodyParser: false,
+    })
     // The one function `main.ts` also calls: cookie parsing and anything
     // else the process applies, so the suite cannot pass on a setup the
     // deployed API does not have.

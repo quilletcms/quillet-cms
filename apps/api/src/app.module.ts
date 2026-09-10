@@ -1,8 +1,10 @@
 import { Module, RequestMethod, type MiddlewareConsumer, type NestModule } from '@nestjs/common'
 import { APP_FILTER } from '@nestjs/core'
 import { EventEmitterModule } from '@nestjs/event-emitter'
+import { ShutdownService } from './app/lifecycle'
 import { AuthModule } from './auth/auth.module'
 import { FieldErrorFilter } from './common/errors/field-error.filter'
+import { JsonBodyMiddleware } from './common/http/json-body.middleware'
 import { RequestIdMiddleware } from './common/logging/request-id.middleware'
 import { ConfigModule } from './config/config.module'
 import { DeliveryModule } from './delivery/delivery.module'
@@ -35,7 +37,14 @@ import { SyncModule } from './sync/sync.module'
   controllers: [HealthController],
   // Registered here rather than in `main.ts` so the tests get the same error
   // contract the process does, without either copy drifting from the other.
-  providers: [{ provide: APP_FILTER, useClass: FieldErrorFilter }],
+  providers: [
+    { provide: APP_FILTER, useClass: FieldErrorFilter },
+    // In the root module because `HealthController` above reads it and
+    // `configureApp` attaches the HTTP server to it — there is one shutdown
+    // per process, and it is a property of the application rather than of any
+    // feature.
+    ShutdownService,
+  ],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
@@ -44,6 +53,12 @@ export class AppModule implements NestModule {
     // rewriting it, so the named form is spelled out here. It matches every
     // request, probes included: an unidentified request is exactly the one you
     // end up needing to trace.
-    consumer.apply(RequestIdMiddleware).forRoutes({ path: '*path', method: RequestMethod.ALL })
+    //
+    // In this order: the request id has to exist before anything can log under
+    // it, and a body the parser refuses is logged and answered under the id of
+    // the request that sent it.
+    consumer
+      .apply(RequestIdMiddleware, JsonBodyMiddleware)
+      .forRoutes({ path: '*path', method: RequestMethod.ALL })
   }
 }

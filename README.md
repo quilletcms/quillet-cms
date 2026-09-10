@@ -1,0 +1,253 @@
+# Quillet
+
+Quillet is a headless CMS: content is authored per locale, versioned on every
+save, and published explicitly, so what a site serves changes only when someone
+says so. It has two HTTP surfaces — a management API under `/api/v1` for
+authoring, keys and publishing, and a cached public read API under `/d/v1` that
+serves published content with locale fallback and `ETag`-based conditional
+requests.
+
+This repository is the API and its OpenAPI contract. The dashboard, the browser
+SDK and the CLI are separate.
+
+## Prerequisites
+
+- **Node 26.** The version is pinned in `.nvmrc`, so `nvm use` picks it up.
+- **Docker**, for Mongo and Redis.
+
+## Getting started
+
+```bash
+nvm use                      # Node 26
+docker compose up -d         # Mongo (a single-node replica set) and Redis
+npm install
+cp .env.example .env         # then put a real SESSION_SECRET in it
+```
+
+`SESSION_SECRET` has to be at least 32 characters; `openssl rand -base64 48`
+produces something suitable. Nothing loads `.env` for you — the API reads the
+process environment — so export it before starting:
+
+```bash
+set -a && . ./.env && set +a
+npm run dev
+```
+
+The API is then on `http://localhost:3000`:
+
+| Path                  | What it is                                             |
+| --------------------- | ------------------------------------------------------ |
+| `/api/v1/*`           | Management API: auth, projects, keys, content, publish |
+| `/d/v1/:project/:env` | Delivery API: published content, cached                |
+| `/healthz`            | Liveness. 503 once a shutdown has begun                |
+| `/readyz`             | Readiness. 503 while Mongo or Redis is unreachable     |
+| `/api/docs`           | Swagger UI, in development only                        |
+
+Other scripts, all from the repository root:
+
+```bash
+npm test          # every suite (needs `docker compose up -d`)
+npm run lint      # eslint per package, then a repo-wide prettier check
+npm run build     # compile every workspace
+npm run openapi   # regenerate openapi.json from the running route decorators
+npm run format    # apply prettier
+```
+
+`npm test` boots an in-memory Mongo replica set per Jest worker but uses the
+**real Redis** from `docker-compose.yml`, so the containers have to be up.
+
+### A note on Redis and port 6381
+
+`docker-compose.yml` publishes Redis on **6381**, not 6379: the machines this
+was built on already had unrelated containers on 6379 and 6380. `REDIS_URL` in
+`.env.example` matches. Tests take the same default and can be pointed
+elsewhere with `TEST_REDIS_URL`.
+
+## The first project, end to end
+
+Everything below is a real transcript against a fresh `npm run dev`. Each
+request is one `curl`; the only state carried between them is the session
+cookie in `cookies.txt` and the key secrets the API prints once.
+
+**1. Register, and sign in.** Registration creates the user; login sets the
+session cookie the management API authenticates with.
+
+```bash
+curl -s -X POST http://localhost:3000/api/v1/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"ada@example.com","password":"correct horse battery staple","name":"Ada Lovelace"}'
+# {"id":"6aa1ffdd3469a49719765199","email":"ada@example.com","name":"Ada Lovelace"}
+
+curl -s -X POST http://localhost:3000/api/v1/auth/login -c cookies.txt \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"ada@example.com","password":"correct horse battery staple"}'
+# {"id":"6aa1ffdd3469a49719765199","email":"ada@example.com","name":"Ada Lovelace"}
+```
+
+**2. Create a project.** It comes with a `main` environment and the caller as
+its owner.
+
+```bash
+curl -s -X POST http://localhost:3000/api/v1/projects -b cookies.txt \
+  -H 'Content-Type: application/json' \
+  -d '{"slug":"handbook","name":"Handbook","defaultLocale":"en","locales":["en","de"]}'
+# {"id":"...","slug":"handbook","name":"Handbook","defaultLocale":"en","locales":["en","de"],"settings":{},"createdAt":"..."}
+
+curl -s http://localhost:3000/api/v1/projects/handbook/environments -b cookies.txt
+# [{"id":"...","key":"main","name":"Main","isDefault":true,"createdAt":"..."}]
+```
+
+**3. Mint two keys.** A CLI key writes and publishes across environments; a
+delivery key only reads published content, and only from the environment it
+names. The `secret` is in the response and nowhere else — it is stored hashed.
+
+```bash
+curl -s -X POST http://localhost:3000/api/v1/projects/handbook/keys -b cookies.txt \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Laptop CLI","kind":"cli","scopes":["content:read","content:write","content:publish"]}'
+# {"keyId":"qk_dxnoxZsypHTVeNp-", ... ,"secret":"qs_DdrqymOmFr3hCNo_..."}
+
+curl -s -X POST http://localhost:3000/api/v1/projects/handbook/keys -b cookies.txt \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Website","kind":"delivery","scopes":["content:read"],"env":"main"}'
+# {"keyId":"qk_etwgYxH37-__sZ3B", ... ,"env":"main","secret":"qs_2tb5Je0MJerwhg0..."}
+```
+
+Keys authenticate with HTTP Basic — `keyId` as the user, `secret` as the
+password:
+
+```bash
+CLI='qk_dxnoxZsypHTVeNp-:qs_DdrqymOmFr3hCNo_...'
+DELIVERY='qk_etwgYxH37-__sZ3B:qs_2tb5Je0MJerwhg0...'
+```
+
+**4. Save a document.** A save appends a version and moves the draft head. It
+does not publish.
+
+```bash
+curl -s -X PUT \
+  "http://localhost:3000/api/v1/projects/handbook/envs/main/documents/guides/intro?locale=en" \
+  -u "$CLI" -H 'Content-Type: application/json' \
+  -d '{"type":"md","content":"# Introduction\n\nWelcome to the handbook.","title":"Introduction","tags":["guide"]}'
+# {"key":"guides/intro","locale":"en","type":"md","version":1,"publishedVersion":null, ... }
+```
+
+Which is why delivery still has nothing to serve:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' \
+  "http://localhost:3000/d/v1/handbook/main/content/guides/intro" -u "$DELIVERY"
+# 404
+```
+
+**5. Publish, and read it back.** Publishing marks the version live and
+invalidates the delivery cache for that environment.
+
+```bash
+curl -s -X POST "http://localhost:3000/api/v1/projects/handbook/envs/main/publish" \
+  -u "$CLI" -H 'Content-Type: application/json' \
+  -d '{"documents":[{"key":"guides/intro","locale":"en"}]}'
+# {"results":[{"key":"guides/intro","locale":"en","version":1,"publishedAt":"...","status":"published"}]}
+
+curl -s -i "http://localhost:3000/d/v1/handbook/main/content/guides/intro" -u "$DELIVERY"
+# ETag: W/"aace0321bbfceab8..."
+# Vary: Authorization
+# Cache-Control: public, max-age=60, s-maxage=300, stale-while-revalidate=60
+#
+# {"key":"guides/intro","locale":"en","type":"md","content":"# Introduction\n\nWelcome to the handbook.",
+#  "_meta":{"resolvedLocale":"en","fallbackLocale":null,"fallbacks":[],"version":1,"publishedAt":"...","contentHash":"aace0321..."}}
+```
+
+`_meta` reports how the answer was resolved. Asking for a locale with nothing of
+its own comes back with the body that filled the gap, and says so:
+
+```bash
+curl -s ".../d/v1/handbook/main/content/guides/intro?locale=de" -u "$DELIVERY"
+# {"key":"guides/intro","locale":"de", ... ,"content":"# Introduction\n\nWelcome to the handbook.",
+#  "_meta":{"resolvedLocale":"en","fallbackLocale":"en","fallbacks":["*"], ... }}
+```
+
+## Configuration
+
+Every variable is read and validated once at boot by
+`apps/api/src/config/config.schema.ts`; a bad or missing one crashes the process
+with all of the offending names listed, rather than failing on the first
+request. [`.env.example`](.env.example) is the authoritative list — a test keeps
+the two in step.
+
+| Variable                        | Default | What it does                                                                  |
+| ------------------------------- | ------- | ----------------------------------------------------------------------------- |
+| `PORT`                          | `3000`  | Port the API listens on.                                                      |
+| `MONGO_URI`                     | —       | Mongo connection string. Must be a replica set: `sync/bulk` is a transaction. |
+| `REDIS_URL`                     | —       | Sessions, rate limit counters, delivery cache.                                |
+| `SESSION_SECRET`                | —       | Signs the session cookie. At least 32 characters.                             |
+| `BASE_URL`                      | —       | Where this deployment is reachable.                                           |
+| `LOG_LEVEL`                     | `info`  | `debug`, `info`, `warn` or `error`. One JSON object per line on stdout.       |
+| `TRUST_PROXY`                   | `0`     | How many proxies sit in front. A hop count, never `true`.                     |
+| `AUTH_RATE_LIMIT`               | `10`    | Sign-in and registration attempts per address per window.                     |
+| `AUTH_RATE_LIMIT_WINDOW_MS`     | `60000` | Length of that window.                                                        |
+| `DELIVERY_RATE_LIMIT`           | `600`   | Delivery reads per key per window.                                            |
+| `DELIVERY_RATE_LIMIT_WINDOW_MS` | `60000` | Length of that window.                                                        |
+| `JSON_BODY_LIMIT`               | `10mb`  | Largest request body read. Over it is a 413.                                  |
+| `SHUTDOWN_GRACE_MS`             | `10000` | How long a shutdown waits for in-flight requests.                             |
+
+Turbo runs tasks in strict environment mode, so anything the API reads also has
+to appear in `globalPassThroughEnv` in `turbo.json` to survive `npm run dev` at
+the root. A test enforces that too.
+
+## Deployment notes
+
+**Put `TRUST_PROXY=1` behind an ingress.** Rate limiting is per client address,
+and the address is read from `X-Forwarded-For` by counting back exactly this
+many hops. Left at `0` behind a proxy, every request appears to come from the
+proxy and they all share one budget. Set to more than the number of proxies
+actually in front, a caller can prepend an address of its own choosing and get a
+fresh budget per request. It is a hop count and never `true` for that reason.
+
+**Rate limits.** Authentication is limited per address — 10 attempts a minute by
+default — and delivery per key, at 600 reads a minute, because a browser SDK's
+readers all share one key. Both counters live in Redis; if Redis is unreachable
+the request is refused with a 503 rather than admitted uncounted.
+
+**Body limit.** `JSON_BODY_LIMIT` defaults to `10mb`, which is sized for
+`sync/bulk`: one push carries up to 500 documents. A body over the limit comes
+back as `413` with `{"error":"payload_too_large","message":"…"}`, which a client
+should treat as "split the batch and retry" rather than as a failure.
+
+**Graceful shutdown.** On `SIGTERM` or `SIGINT` the process, in order: answers
+`/healthz` with `503` so the load balancer stops choosing it, stops accepting
+new connections, waits up to `SHUTDOWN_GRACE_MS` for the requests already in
+flight, and only then closes Mongo and Redis. Each phase is one JSON log line.
+Keep `SHUTDOWN_GRACE_MS` below the orchestrator's own termination grace period,
+or the `SIGKILL` lands mid-drain. Note that the listening socket closes as soon
+as the drain starts, so a probe opening a _new_ connection after that gets a
+refusal rather than the 503 — on Kubernetes, a `preStop` sleep of a second or
+two is still the way to give the endpoint controller time to notice.
+
+**Behind a CDN.** Delivery responses carry `Cache-Control` with a longer
+`s-maxage` than `max-age`, and `Vary: Authorization` — two projects' keys
+address the same URL shape, so a shared cache that ignored the credential would
+serve one project's content to another's readers. Publishing invalidates
+Quillet's own Redis cache; an edge cache in front expires on its own.
+
+**CORS.** Only `/d/v1` answers cross-origin requests, from any origin, `GET`,
+`HEAD` and `OPTIONS`, with no credentials — that is what lets a browser SDK on a
+customer's domain use a delivery key. The management API deliberately sends no
+CORS headers at all: it authenticates with a cookie the browser attaches by
+itself.
+
+## The OpenAPI contract
+
+`openapi.json` at the root is generated from the route decorators and committed.
+It is what the SDK and CLI generate their types from, so a test compares the
+committed file against a freshly built document byte for byte: change a route
+and `npm run openapi` is part of the change.
+
+## Layout
+
+```
+apps/api            the API
+packages/*          shared eslint and tsconfig
+openapi.json        the generated contract
+docker-compose.yml  Mongo (replica set) and Redis
+```

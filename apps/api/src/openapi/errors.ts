@@ -48,6 +48,12 @@ export const ERROR_SCHEMAS = {
       'Two writers reached the same document at once and this one lost every ' +
       'attempt it was allowed. Nothing is broken: read again and retry.',
   }),
+  PayloadTooLarge: z.object({ error: z.literal('payload_too_large'), message: z.string() }).meta({
+    description:
+      'The request body is bigger than `JSON_BODY_LIMIT`. Mechanically ' +
+      'actionable, which is why it has an envelope of its own: a client that ' +
+      'reads this splits its batch and pushes again.',
+  }),
   RateLimited: z
     .object({ error: z.literal('rate_limited'), message: z.string() })
     .meta({ description: 'The caller has spent its budget for the current window.' }),
@@ -134,6 +140,13 @@ export const ERROR_RESPONSES = {
     status: 422,
     description: 'The request was understood and refused, field by field.',
     schema: errorRef('ValidationError'),
+  },
+  payloadTooLarge: {
+    status: 413,
+    description:
+      'The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, ' +
+      '10MB by default; split the request and send it again.',
+    schema: errorRef('PayloadTooLarge'),
   },
   rateLimited: {
     status: 429,

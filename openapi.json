@@ -1274,6 +1274,16 @@
               }
             }
           },
+          "413": {
+            "description": "The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, 10MB by default; split the request and send it again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayloadTooLarge"
+                }
+              }
+            }
+          },
           "422": {
             "description": "The request was understood and refused, field by field.",
             "content": {
@@ -1585,7 +1595,7 @@
     },
     "/api/v1/projects/{project}/envs/{env}/sync/bulk": {
       "post": {
-        "description": "Up to 500 documents and deletions together, in one transaction. A push produces drafts and never publishes. Note the transport: Nest’s JSON parser accepts 100kB by default, well below what 500 real documents weigh.",
+        "description": "Up to 500 documents and deletions together, in one transaction. A push produces drafts and never publishes. Note the transport: the body ceiling is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as a 413 rather than being truncated.",
         "operationId": "sync.bulk",
         "parameters": [
           {
@@ -1752,6 +1762,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, 10MB by default; split the request and send it again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayloadTooLarge"
                 }
               }
             }
@@ -3206,12 +3226,12 @@
     },
     "/healthz": {
       "get": {
-        "description": "Answers as long as the process is running. It deliberately touches no dependency: a pod whose Redis is briefly unreachable should stop taking traffic, not be killed and restarted.",
+        "description": "Answers as long as the process is taking traffic. It deliberately touches no dependency: a pod whose Redis is briefly unreachable should stop taking traffic, not be killed and restarted. Once a termination signal has arrived it answers 503 while the requests already in flight finish, so a load balancer takes this instance out of rotation before it goes away.",
         "operationId": "health.live",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "The process is up.",
+            "description": "The process is up and taking traffic.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3226,6 +3246,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A shutdown has begun. Stop routing traffic here.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Liveness"
                 }
               }
             }
@@ -3856,7 +3886,8 @@
           "status": {
             "type": "string",
             "enum": [
-              "ok"
+              "ok",
+              "shutting_down"
             ]
           }
         },
@@ -3864,7 +3895,7 @@
           "status"
         ],
         "additionalProperties": false,
-        "description": "The process is up and serving."
+        "description": "Whether the process is still taking traffic."
       },
       "MemberView": {
         "type": "object",
@@ -4008,6 +4039,26 @@
         ],
         "additionalProperties": false,
         "description": "The framework’s default envelope, used where the answer is about the request as a whole rather than about a field: 401, plain 403, and 404."
+      },
+      "PayloadTooLarge": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "payload_too_large"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message"
+        ],
+        "additionalProperties": false,
+        "description": "The request body is bigger than `JSON_BODY_LIMIT`. Mechanically actionable, which is why it has an envelope of its own: a client that reads this splits its batch and pushes again."
       },
       "ProjectView": {
         "type": "object",
