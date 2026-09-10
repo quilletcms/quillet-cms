@@ -1,7 +1,6 @@
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router'
 import { isApiError } from '@/api/errors'
 import { meQuery } from '@/api/hooks/auth'
-import { SignOutButton } from '@/components/sign-out-button'
 
 /**
  * Everything behind the session, and the one place that checks for it.
@@ -36,16 +35,7 @@ export const Route = createFileRoute('/_app')({
       throw error
     }
   },
-  component: AppLayout,
+  // No chrome of its own: the pages below draw their own, because a project
+  // page and the list of projects are not the same shape.
+  component: () => <Outlet />,
 })
-
-function AppLayout() {
-  return (
-    <>
-      <Outlet />
-      {/* Task 5's shell gives this a home in the header; until then it lives
-          here so every signed-in page has a way out. */}
-      <SignOutButton />
-    </>
-  )
-}

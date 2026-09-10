@@ -31,7 +31,7 @@ describe('the session guard', () => {
   it('lets a signed-in person through', async () => {
     const { router } = await renderRoute('/')
     expect(router.state.location.pathname).toBe('/')
-    expect(await screen.findByRole('heading', { name: 'Quillet' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: /Acme/ })).toBeInTheDocument()
   })
 
   // A 401 means "sign in". Anything else means something is broken, and

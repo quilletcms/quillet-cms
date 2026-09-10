@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest'
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { renderRoute } from '../render'
+
+/** The switcher, wherever on the page it happens to be drawn. */
+const switcher = () => screen.getByRole('combobox', { name: 'Environment' })
+
+describe('the environment switcher', () => {
+  it('shows the default environment when the URL does not name one', async () => {
+    await renderRoute('/p/acme/docs')
+    expect(switcher()).toHaveTextContent('Main')
+  })
+
+  // An `?env=` that named an environment which has since been deleted is not an
+  // error page: the project still has a default, and that is what it falls to.
+  it('falls back to the default when the URL names an environment that is gone', async () => {
+    await renderRoute('/p/acme/docs?env=gone')
+    expect(switcher()).toHaveTextContent('Main')
+  })
+
+  it('changes the environment and stays on the page', async () => {
+    const { router } = await renderRoute('/p/acme/docs?env=main')
+    await userEvent.click(switcher())
+    await userEvent.click(await screen.findByRole('option', { name: 'Staging' }))
+
+    await waitFor(() => expect(router.state.location.search).toEqual({ env: 'staging' }))
+    // The point of the whole thing: switching environments on a page keeps you
+    // on that page rather than sending you back to the top of the project.
+    expect(router.state.location.pathname).toBe('/p/acme/docs')
+    await waitFor(() => expect(switcher()).toHaveTextContent('Staging'))
+  })
+})

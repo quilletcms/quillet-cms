@@ -1,0 +1,59 @@
+import { Link } from '@tanstack/react-router'
+import { ChevronLeft } from 'lucide-react'
+import { useMe } from '@/api/hooks/auth'
+import { SignOutButton } from '@/components/sign-out-button'
+import { EnvSwitcher } from './env-switcher'
+import { useShellChrome } from './use-shell-slots'
+import type { components } from '@/api/schema'
+
+type ProjectView = components['schemas']['ProjectView']
+type EnvironmentView = components['schemas']['EnvironmentView']
+
+interface SidebarProps {
+  project: ProjectView
+  environments: EnvironmentView[]
+  env: EnvironmentView
+}
+
+/**
+ * What is being edited, and by whom: the project, the environment it is being
+ * read in, the tree of its documents, and the session at the foot of it.
+ *
+ * The tree is not rendered here — the route that knows which documents to show
+ * mounts it into the slot in the middle. That keeps the shell ignorant of
+ * content, and the middle band the only part of the sidebar that scrolls, so
+ * the project and the way out stay put however deep the tree gets.
+ */
+export function Sidebar({ project, environments, env }: SidebarProps) {
+  const { setSidebar } = useShellChrome()
+  const me = useMe()
+
+  return (
+    <aside aria-label="Project" className="flex min-h-0 flex-col overflow-hidden border-r">
+      <div className="flex flex-col gap-3 border-b p-4">
+        <Link
+          to="/"
+          className="flex w-fit items-center gap-1 rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          <ChevronLeft aria-hidden="true" className="size-3.5" />
+          All projects
+        </Link>
+        <div className="min-w-0">
+          <p className="truncate font-medium">{project.name}</p>
+          <p className="truncate text-xs text-muted-foreground">{project.slug}</p>
+        </div>
+        <EnvSwitcher environments={environments} env={env} />
+      </div>
+
+      <div ref={setSidebar} className="min-h-0 flex-1 overflow-y-auto p-2" />
+
+      <div className="mt-auto flex items-center justify-between gap-2 border-t p-3">
+        <div className="min-w-0">
+          <p className="truncate text-sm">{me.data?.name}</p>
+          <p className="truncate text-xs text-muted-foreground">{me.data?.email}</p>
+        </div>
+        <SignOutButton />
+      </div>
+    </aside>
+  )
+}

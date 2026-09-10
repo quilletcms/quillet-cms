@@ -16,6 +16,20 @@ server.listen({ onUnhandledRequest: 'error' })
 // on every navigation, and a test run has to be readable.
 window.scrollTo = () => {}
 
+// Radix's primitives are written for a browser, and jsdom is not one: it has no
+// pointer capture, no layout and no `ResizeObserver`. A `Select` trigger that
+// cannot capture a pointer never opens, so a dropdown would be untestable
+// without these — they stand in for browser plumbing, not for behaviour.
+Element.prototype.hasPointerCapture = () => false
+Element.prototype.setPointerCapture = () => {}
+Element.prototype.releasePointerCapture = () => {}
+Element.prototype.scrollIntoView = () => {}
+globalThis.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
 afterEach(() => {
   server.resetHandlers()
   // The handlers answer from one mutable world, so a test that published a

@@ -10,6 +10,7 @@ export const copy = {
   signOut: 'Sign out',
   createAccount: 'Create account',
   accountCreated: 'Account created — sign in to continue.',
+  whatAProjectIs: 'A project is one site: its own documents, its own environments, its own keys.',
   somethingWentWrong: 'Something went wrong. Try again in a moment.',
   tryAgain: 'Try again',
   noTranslationYet: (locale: string) => `This document has no ${locale} translation yet.`,
