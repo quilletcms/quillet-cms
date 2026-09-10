@@ -78,6 +78,23 @@ for (const screen of SCREENS) {
 }
 
 /**
+ * One current section, on the screen where it is easiest to get wrong.
+ *
+ * `/settings` is a prefix of `/settings/keys`, so a router matching on prefixes
+ * marks both links as the page you are on. Two `aria-current="page"` in one
+ * navigation is a navigation that has told somebody two different places they
+ * are, and no axe rule says so.
+ */
+test('exactly one settings section is marked as the current page', async ({ page, seed }) => {
+  const sections = page.getByRole('navigation', { name: 'Settings sections' })
+
+  for (const path of ['', '/environments', '/keys', '/members']) {
+    await page.goto(`/p/${seed.full}/settings${path}`)
+    await expect(sections.locator('[aria-current="page"]')).toHaveCount(1)
+  }
+})
+
+/**
  * The tree, and the Save button above it, from the keyboard alone (spec §9.4).
  *
  * Not something axe can answer: a roving `tabIndex` is invisible to a static
@@ -106,8 +123,8 @@ test('the tree is one tab stop, and Save is reachable from it', async ({ page, s
   expect(last.role).toBe('treeitem')
   expect(last.text).toContain('readme')
 
-  // Enter opens it — the row is a link, so this is the browser's own behaviour
-  // rather than a handler pretending to be it.
+  // Enter opens it. The row is the `treeitem` and the link is inside it, so the
+  // tree clicks that link rather than reimplementing where it goes.
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(new RegExp(`/p/${seed.full}/docs/readme`))
   await expect(page.getByRole('textbox', { name: 'Document content' })).toBeVisible()

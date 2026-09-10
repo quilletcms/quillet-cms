@@ -1,4 +1,4 @@
-import { createFileRoute, getRouteApi, Link, Outlet, useLocation } from '@tanstack/react-router'
+import { createFileRoute, getRouteApi, Link, Outlet } from '@tanstack/react-router'
 import { useMyRole } from '@/api/hooks/members'
 import { useBreadcrumb } from '@/components/shell/use-shell-slots'
 
@@ -8,11 +8,16 @@ export const Route = createFileRoute('/_app/p/$project/settings')({
   component: SettingsLayout,
 })
 
-/** Which tab the current address is, as the last segment names it. */
-function tabFor(pathname: string): string {
-  const tail = pathname.split('/').at(-1)
-  return tail === 'environments' || tail === 'keys' || tail === 'members' ? tail : 'project'
-}
+/**
+ * Which section is the one being looked at, and never a section that merely
+ * contains it.
+ *
+ * `exact` matters here and nowhere else in the dashboard: `/settings` is a
+ * prefix of `/settings/keys`, so without it the router marks Project active on
+ * every one of these screens — two `aria-current="page"` in one navigation, and
+ * two lit-up pills to go with them.
+ */
+const HERE = { exact: true } as const
 
 /** What one section looks like, whichever one is being looked at. */
 const TAB =
@@ -43,13 +48,11 @@ function SettingsLayout() {
   const { project } = shell.useLoaderData()
   const { env } = Route.useSearch()
   const { canManage } = useMyRole(project.slug)
-  const active = useLocation({ select: (location) => tabFor(location.pathname) })
 
   useBreadcrumb([{ label: 'Settings' }])
 
   const params = { project: project.slug }
   const search = { env }
-  const current = (tab: string) => (active === tab ? ('page' as const) : undefined)
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
@@ -62,7 +65,7 @@ function SettingsLayout() {
               to="/p/$project/settings"
               params={params}
               search={search}
-              aria-current={current('project')}
+              activeOptions={HERE}
               className={TAB}
             >
               Project
@@ -73,7 +76,7 @@ function SettingsLayout() {
               to="/p/$project/settings/environments"
               params={params}
               search={search}
-              aria-current={current('environments')}
+              activeOptions={HERE}
               className={TAB}
             >
               Environments
@@ -85,7 +88,7 @@ function SettingsLayout() {
                 to="/p/$project/settings/keys"
                 params={params}
                 search={search}
-                aria-current={current('keys')}
+                activeOptions={HERE}
                 className={TAB}
               >
                 Keys
@@ -97,7 +100,7 @@ function SettingsLayout() {
               to="/p/$project/settings/members"
               params={params}
               search={search}
-              aria-current={current('members')}
+              activeOptions={HERE}
               className={TAB}
             >
               Members
