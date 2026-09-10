@@ -2290,5 +2290,10 @@ This plan is complete when, from a clean checkout:
 5. A folder marked `syncSource: "dashboard"` rejects a CLI write.
 6. `openapi.json` matches the running application.
 
-Spec success criteria 1–9 (§14) are covered here. Criteria 10 and 11 belong to Plan 2
-(Dashboard) and criterion 12 to Plan 4 (CLI + deployment).
+Spec success criteria 1 and 4–8 (§14) are covered here in full. Criteria 2, 3 and 9 are
+covered here only on the server side — this plan lands the `sync/bulk`, `sync/diff` and
+delivery endpoints those criteria are stated against, and nothing that satisfies them as
+written: 2 and 3 are `quillet init`, `quillet push` and `quillet diff`, which are Plan 4
+(CLI), and 9 is an external Next.js application reading through `@quillet/sdk`, which is
+Plan 3 (SDK). The three are complete when those plans are. Criteria 10 and 11 belong to
+Plan 2 (Dashboard) and criterion 12 to Plan 4 (CLI + deployment).
