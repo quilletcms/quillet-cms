@@ -18,7 +18,7 @@ export const keyViewSchema = z
     name: z.string(),
     kind: z.enum(KEY_KINDS),
     scopes: z.array(z.enum(SCOPES)),
-    /** The environment's key, not its id, and `null` for a CLI key. */
+    /** The environment's key, not its id, and `null` for a key bound to none. */
     env: z.string().nullable(),
     expiresAt: nullableIsoDateTime,
     lastUsedAt: nullableIsoDateTime,

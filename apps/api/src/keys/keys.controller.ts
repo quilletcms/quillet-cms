@@ -104,8 +104,9 @@ export class KeysController {
     summary: 'Mint an API key',
     description:
       'Owners only, and the only response that ever carries the secret. A ' +
-      '`delivery` key needs an `env` and is confined to `/d/v1`; a `cli` key has ' +
-      'no environment and works against the management API.',
+      '`delivery` key needs an `env` and is confined to `/d/v1`; a `cli` key ' +
+      'works against the management API — across every environment, or bound ' +
+      'to the one named in `env`.',
     auth: [SESSION_AUTH],
     params: ['project'],
     body: createKeySchema,

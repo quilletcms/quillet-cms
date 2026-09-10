@@ -316,7 +316,7 @@ export interface paths {
         put?: never;
         /**
          * Mint an API key
-         * @description Owners only, and the only response that ever carries the secret. A `delivery` key needs an `env` and is confined to `/d/v1`; a `cli` key has no environment and works against the management API.
+         * @description Owners only, and the only response that ever carries the secret. A `delivery` key needs an `env` and is confined to `/d/v1`; a `cli` key works against the management API — across every environment, or bound to the one named in `env`.
          */
         post: operations["keys.create"];
         delete?: never;

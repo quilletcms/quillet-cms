@@ -75,9 +75,9 @@ export class DeliveryKeyGuard implements CanActivate {
     const key = await this.keys.verify(credentials.keyId, credentials.secret)
     if (!key) throw new UnauthorizedException(INVALID_KEY)
 
-    // A CLI key is a person's hands: it spans every environment and it can
-    // write. It is a real credential, so this is a 403 rather than a 401 —
-    // and it is the same 403 as every other mismatch, so nothing about the
+    // A CLI key is a person's hands: it can write, bound to an environment or
+    // not. It is a real credential, so this is a 403 rather than a 401 — and it
+    // is the same 403 as every other mismatch, so nothing about the
     // installation is confirmed by which one you get.
     if (key.kind !== 'delivery') throw new ForbiddenException(NOT_FOR_THIS_SURFACE)
 

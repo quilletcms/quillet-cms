@@ -1,3 +1,5 @@
+import type { KeyKind } from '../keys/scopes'
+
 /**
  * Who a request is being made by, as decided by whichever guard let it through.
  *
@@ -9,7 +11,16 @@
  */
 export type Actor =
   | { kind: 'user'; userId: string }
-  | { kind: 'key'; keyId: string; projectId: string; envId: string | null; scopes: string[] }
+  | {
+      kind: 'key'
+      keyId: string
+      projectId: string
+      /** The environment the key is bound to, or `null` for every environment in the project. */
+      envId: string | null
+      /** `delivery` keys are confined to `/d/v1`; `cli` keys work against the management API. */
+      keyKind: KeyKind
+      scopes: string[]
+    }
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace -- the shape Express's own types are declared in.

@@ -1,4 +1,5 @@
 import {
+  ForbiddenException,
   Injectable,
   NotFoundException,
   type CanActivate,
@@ -18,6 +19,15 @@ declare global {
     }
   }
 }
+
+/**
+ * A key bound to one environment, used against another.
+ *
+ * Its own message rather than the delivery API's refusal: this key belongs on
+ * the management API and only reached past its environment, which is a mistake
+ * worth naming so whoever configured the CI job can point it at the right one.
+ */
+export const KEY_BOUND_TO_OTHER_ENV = 'This key is bound to another environment.'
 
 /**
  * Resolves `:env` to one of the project's environments, or answers 404.
@@ -43,6 +53,18 @@ export class EnvironmentParamGuard implements CanActivate {
     if (typeof key !== 'string' || !key) throw new NotFoundException('No such environment.')
 
     req.environment = await this.environments.byKey(project._id.toString(), key)
+
+    // A key minted for one environment is that environment's hands and no
+    // other's. The project is no secret from it (it is the project's own key),
+    // so this is a 403 that says what is wrong, not a 404 that hides it.
+    const actor = req.actor
+    if (
+      actor?.kind === 'key' &&
+      actor.envId !== null &&
+      actor.envId !== req.environment._id.toString()
+    ) {
+      throw new ForbiddenException(KEY_BOUND_TO_OTHER_ENV)
+    }
     return true
   }
 }

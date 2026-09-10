@@ -68,16 +68,11 @@ export class KeysService {
           COULD_NOT_CREATE,
         )
       }
-    } else if (input.envId) {
-      // A CLI key is the person's hands, and a person works across every
-      // environment in the project. Binding one to a single environment would
-      // be a permission model nobody asked for, so it is refused rather than
-      // silently ignored.
-      throw new FieldValidationException(
-        { env: 'A CLI key works across every environment and cannot be bound to one.' },
-        COULD_NOT_CREATE,
-      )
     }
+    // A CLI key may be bound to one environment — a CI job that deploys `main`
+    // has no business writing to `staging` — or to none, which is every
+    // environment in the project. Either is a real permission model; the
+    // controller has already turned the environment's key into an id.
 
     const keyId = 'qk_' + randomBytes(KEY_ID_BYTES).toString('base64url')
     const secret = 'qs_' + randomBytes(SECRET_BYTES).toString('base64url')

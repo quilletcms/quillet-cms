@@ -71,6 +71,7 @@ export class ApiKeyGuard implements CanActivate {
       keyId: key.keyId,
       projectId: key.projectId.toString(),
       envId: key.envId ? key.envId.toString() : null,
+      keyKind: key.kind,
       scopes: key.scopes,
     }
     req.actor = actor

@@ -14,7 +14,7 @@ export type KeyView = {
   name: string
   kind: KeyKind
   scopes: Scope[]
-  /** The environment's key, not its id, and `null` for a CLI key. */
+  /** The environment's key, not its id, and `null` for a key bound to none. */
   env: string | null
   expiresAt: Date | null
   lastUsedAt: Date | null

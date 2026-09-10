@@ -227,8 +227,9 @@ expiresAt, lastUsedAt, revokedAt, createdBy, createdAt
 
 Secrets are shown once at creation and stored only as a hash. `kind: delivery` keys are
 read-only and environment-scoped. `kind: cli` keys carry explicit scopes
-(`content:read`, `content:write`, `content:publish`). The MCP slice reuses this collection
-with `kind: mcp`.
+(`content:read`, `content:write`, `content:publish`) and are either project-wide
+(`envId: null`) or bound to one environment, in which case the management API refuses them
+on every other environment with 403. The MCP slice reuses this collection with `kind: mcp`.
 
 ### 4.8 Folders
 

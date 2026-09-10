@@ -16,9 +16,9 @@ export class ApiKey {
   projectId!: Types.ObjectId
 
   /**
-   * The environment a delivery key is pinned to, and `null` for a CLI key.
-   * It is also what tells the two apart at request time, which is why the
-   * management API can refuse a delivery key without reading `kind`.
+   * The one environment this key may touch, or `null` for every environment in
+   * the project. A delivery key always names one; a CLI key may. What tells the
+   * two kinds apart is `kind`, never this.
    */
   @Prop({ type: Types.ObjectId, default: null })
   envId!: Types.ObjectId | null

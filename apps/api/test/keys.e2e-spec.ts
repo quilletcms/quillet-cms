@@ -102,6 +102,24 @@ describe('api keys', () => {
     expect(list.body[0]).toMatchObject({ keyId, name: 'CI' })
   })
 
+  it('binds a cli key to one environment when asked', async () => {
+    const res = await http()
+      .post('/api/v1/projects/quillet/keys')
+      .set('Cookie', cookie)
+      .send({ name: 'CI main', kind: 'cli', scopes: ['content:write'], env: 'main' })
+      .expect(201)
+    expect(res.body).toMatchObject({ kind: 'cli', env: 'main' })
+  })
+
+  it('still refuses a cli key bound to an environment the project does not have', async () => {
+    const res = await http()
+      .post('/api/v1/projects/quillet/keys')
+      .set('Cookie', cookie)
+      .send({ name: 'CI nope', kind: 'cli', scopes: ['content:write'], env: 'nope' })
+      .expect(422)
+    expect(res.body.fields).toEqual({ env: 'This project has no environment with that key.' })
+  })
+
   it('authenticates a request with the key and rejects a wrong secret', async () => {
     await http()
       .get('/api/v1/projects/quillet/environments')
@@ -321,6 +339,68 @@ describe('api key authorisation', () => {
         .set('Authorization', asKey(elsewhere))
       expect(other.status).toBe(404)
       expect(other.body).toEqual(missing.body)
+    })
+  })
+
+  describe('an environment-bound cli key', () => {
+    /** Basic auth for a key bound to `main`, and for a project-wide one. */
+    let bound: string
+    let free: string
+
+    beforeAll(async () => {
+      await http()
+        .post('/api/v1/projects/quillet/environments')
+        .set('Cookie', cookie)
+        .send({ key: 'staging', name: 'Staging' })
+        .expect(201)
+      const main = await createKey(ctx.app, cookie, 'quillet', {
+        name: 'main only',
+        scopes: ['content:read', 'content:write'],
+        env: 'main',
+      })
+      const any = await createKey(ctx.app, cookie, 'quillet', {
+        name: 'anywhere',
+        scopes: ['content:read', 'content:write'],
+      })
+      bound = asKey(main)
+      free = asKey(any)
+    })
+
+    it('writes to its own environment', async () => {
+      await http()
+        .put('/api/v1/projects/quillet/envs/main/documents/landing/hero')
+        .set('Authorization', bound)
+        .send({ type: 'json', content: { v: 1 } })
+        .expect(200)
+    })
+
+    it('is refused on every other environment, and says why', async () => {
+      const res = await http()
+        .put('/api/v1/projects/quillet/envs/staging/documents/landing/hero')
+        .set('Authorization', bound)
+        .send({ type: 'json', content: { v: 1 } })
+        .expect(403)
+      expect(res.body).toEqual({
+        error: 'forbidden',
+        message: 'This key is bound to another environment.',
+      })
+    })
+
+    it('a project-wide key still reaches both', async () => {
+      for (const env of ['main', 'staging']) {
+        await http()
+          .put(`/api/v1/projects/quillet/envs/${env}/documents/landing/free`)
+          .set('Authorization', free)
+          .send({ type: 'json', content: { v: 1 } })
+          .expect(200)
+      }
+    })
+
+    it('is still not a delivery key', async () => {
+      await http()
+        .get('/d/v1/quillet/main/content/landing/hero')
+        .set('Authorization', bound)
+        .expect(403)
     })
   })
 
@@ -549,7 +629,6 @@ describe('api key authorisation', () => {
         [{ name: 'K', kind: 'cli', scopes: [] }, 'scopes', /at least one/i],
         [{ name: 'K', kind: 'cli', scopes: ['content:everything'] }, 'scopes.0', /content:read/],
         [{ name: 'K', kind: 'cli', scopes: ['content:read', 'content:read'] }, 'scopes', /once/i],
-        [{ name: 'K', kind: 'cli', scopes: ['content:read'], env: 'main' }, 'env', /environment/i],
         [
           { name: 'K', kind: 'delivery', env: 'no-such-env', scopes: ['content:read'] },
           'env',
