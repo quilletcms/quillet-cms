@@ -22,6 +22,7 @@
     "test": { "dependsOn": ["^build"], "outputs": [] },
     "lint": { "outputs": [] },
     "openapi": { "cache": false, "outputs": [] },
+    "api:types": { "cache": false, "outputs": [] },
     "dev": { "cache": false, "persistent": true }
   }
 }

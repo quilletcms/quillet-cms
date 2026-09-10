@@ -19,6 +19,14 @@
     "format:check": "prettier --check \"**/*.{ts,tsx,md,json}\""
   },
   "packageManager": "npm@11.19.1",
+  "overrides": {
+    "@tanstack/zod-adapter": {
+      "zod": "^4.6.1"
+    },
+    "openapi-typescript": {
+      "typescript": "^6.0.3"
+    }
+  },
   "devDependencies": {
     "prettier": "^3.9.6",
     "turbo": "^2.10.12",
