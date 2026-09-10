@@ -88,25 +88,40 @@ describe('a session that ends while the tab is open', () => {
   // `ensureQueryData` would have made the check run once per tab: a session
   // revoked an hour ago would still walk through every navigation after it.
   it('re-checks the session once the cached answer goes stale', async () => {
-    const { router } = await renderRoute('/')
-    expect(router.state.location.pathname).toBe('/')
+    // Counted rather than inferred from where the person ends up: the page
+    // behind the guard makes requests of its own now, so "the session was not
+    // re-checked" has to be asserted about the session request itself.
+    let sessionChecks = 0
+    const count = ({ request }: { request: Request }) => {
+      if (new URL(request.url).pathname === '/api/v1/auth/me') sessionChecks += 1
+    }
+    server.events.on('request:start', count)
 
-    await act(() => router.navigate({ to: '/register' }))
-    state.me = null
+    try {
+      const { router } = await renderRoute('/')
+      expect(router.state.location.pathname).toBe('/')
+      const checked = sessionChecks
 
-    // Within the minute the cached answer still stands — no request, no bounce.
-    await act(() => router.navigate({ to: '/' }))
-    expect(router.state.location.pathname).toBe('/')
+      // Within the minute the cached answer still stands — no request, no bounce.
+      await act(() => router.navigate({ to: '/register' }))
+      await act(() => router.navigate({ to: '/' }))
+      expect(router.state.location.pathname).toBe('/')
+      expect(sessionChecks).toBe(checked)
 
-    // Past it, the guard asks the server again and gets the truth. Only `Date`
-    // is faked: `waitFor` and friends still need real timers.
-    await act(() => router.navigate({ to: '/register' }))
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(Date.now() + 61_000)
-    await act(() => router.navigate({ to: '/' }))
-    expect(router.state.location.pathname).toBe('/login')
-    // The destination, not the page being left: the guard owns this redirect.
-    expect(router.state.location.search).toEqual({ redirect: '/' })
+      // Past it, the guard asks the server again and gets the truth. Only `Date`
+      // is faked: `waitFor` and friends still need real timers.
+      await act(() => router.navigate({ to: '/register' }))
+      state.me = null
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(Date.now() + 61_000)
+      await act(() => router.navigate({ to: '/' }))
+      expect(sessionChecks).toBe(checked + 1)
+      expect(router.state.location.pathname).toBe('/login')
+      // The destination, not the page being left: the guard owns this redirect.
+      expect(router.state.location.search).toEqual({ redirect: '/' })
+    } finally {
+      server.events.removeListener('request:start', count)
+    }
   })
 
   // The guard only sees the session request it makes itself. Any other query

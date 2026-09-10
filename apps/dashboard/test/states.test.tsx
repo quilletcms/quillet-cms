@@ -70,4 +70,28 @@ describe('Banner', () => {
       'status',
     )
   })
+
+  // Spec §9.4: colour is never the only thing that says which kind of message
+  // this is. Each tone draws a different glyph, and the glyph is hidden from
+  // the screen reader because the sentence beside it already says the same.
+  it('marks every tone with an icon as well as a colour', () => {
+    const iconOf = (text: string) => {
+      const alert = screen.getByText(text).closest('[data-slot=alert]')
+      return alert?.querySelector(':scope > svg')
+    }
+
+    const { rerender } = render(<Banner tone="error">Could not publish.</Banner>)
+    expect(iconOf('Could not publish.')).toHaveAttribute('aria-hidden', 'true')
+    const error = iconOf('Could not publish.')?.getAttribute('class')
+
+    rerender(<Banner tone="info">Nothing to publish.</Banner>)
+    const info = iconOf('Nothing to publish.')?.getAttribute('class')
+
+    rerender(<Banner tone="success">Published.</Banner>)
+    const success = iconOf('Published.')?.getAttribute('class')
+
+    // lucide names its icons in the class list, so three different names is the
+    // machine-checkable form of "these are three different glyphs".
+    expect(new Set([error, info, success]).size).toBe(3)
+  })
 })
