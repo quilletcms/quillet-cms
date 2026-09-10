@@ -8,15 +8,48 @@ import type { TreeItemProps } from './use-tree-keyboard'
 
 /** The one row shape, so a folder and a document line up down the sidebar. */
 const ROW =
-  'flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50'
+  'flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none hover:bg-muted'
+
+interface RowProps {
+  /** What the row is called. Explicit, because its contents are not its name. */
+  label: string
+  /** Present and `false` on a folder; absent on a document, which holds nothing. */
+  expanded?: false
+  item: TreeItemProps
+  children: ReactNode
+}
 
 /**
- * `role="none"` on the wrapper, because a tree's children are treeitems and the
- * row's actions are not one: the `<Link>` is the item, and the buttons beside
- * it are ordinary controls that happen to sit on the same line.
+ * One row of the tree, and the `treeitem` itself.
+ *
+ * The role is on the *row* rather than on the link inside it, because a tree may
+ * own nothing but `treeitem` and `group` — and a row carries a rename and a
+ * delete beside its link. With the role on the link those two buttons became
+ * children of the tree, which is a `aria-required-children` failure and, more to
+ * the point, a structure a screen reader has to guess its way through.
+ *
+ * The name is `aria-label` rather than the row's text for the same reason: a
+ * treeitem named "hero de · en Rename landing/hero Delete landing/hero" is a
+ * treeitem nobody can pick out of a list of forty.
+ *
+ * The link keeps the `href` — it is still what a click follows, what a middle
+ * click opens in a tab and what the status bar shows — but leaves the tab order
+ * to the row, so the tree stays the single tab stop the ARIA pattern asks for.
+ * Enter on the row activates that link; `useTreeKeyboard` does it by clicking
+ * the anchor, so where a row goes is written once, in the `<Link>`.
  */
-function Row({ children }: { children: ReactNode }) {
-  return <div role="none" className="group/row flex items-center gap-1">{children}</div>
+function Row({ label, expanded, item, children }: RowProps) {
+  return (
+    <div
+      role="treeitem"
+      aria-label={label}
+      aria-expanded={expanded}
+      className="group/row flex items-center gap-1 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      {...item}
+    >
+      {children}
+    </div>
+  )
 }
 
 interface FolderRowProps {
@@ -39,15 +72,13 @@ interface FolderRowProps {
  */
 export function FolderRow({ folder, label, slug, env, item }: FolderRowProps) {
   return (
-    <Row>
+    <Row label={label} expanded={false} item={item}>
       <Link
-        role="treeitem"
-        aria-expanded={false}
+        tabIndex={-1}
         to="/p/$project/docs"
         params={{ project: slug }}
         search={{ env, prefix: folder.path }}
         className={cn(ROW, 'font-medium')}
-        {...item}
       >
         <Folder aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <span className="truncate">{label}</span>
@@ -82,17 +113,17 @@ interface DocumentRowProps {
  * instead of folding them back to the root.
  */
 export function DocumentRow({ document, slug, env, item, actions }: DocumentRowProps) {
+  const name = leafName(document.key)
   return (
-    <Row>
+    <Row label={name} item={item}>
       <Link
-        role="treeitem"
+        tabIndex={-1}
         to={documentPath(slug, document.key)}
         search={(current) => ({ ...current, env, prefix: folderOf(document.key) })}
         className={ROW}
-        {...item}
       >
         <FileText aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        <span className="truncate">{leafName(document.key)}</span>
+        <span className="truncate">{name}</span>
         <span className="ml-auto shrink-0 text-xs text-muted-foreground">
           {document.locales.join(' · ')}
         </span>

@@ -34,6 +34,8 @@ beforeEach(() => {
 
 const tree = () => screen.getByRole('tree', { name: 'Documents' })
 const items = () => within(tree()).getAllByRole('treeitem')
+/** The anchor inside a row: the row is the `treeitem`, the link is the address. */
+const linkIn = (row: HTMLElement) => within(row).getByRole('link')
 
 describe('the document tree', () => {
   it('says it is loading before the first page arrives', async () => {
@@ -73,7 +75,8 @@ describe('the document tree', () => {
 
   it('opens a folder by putting it in the URL, and shows what is inside', async () => {
     const { router } = await renderRoute('/p/acme/docs')
-    const folder = await screen.findByRole('treeitem', { name: /Documentation/ })
+    // The row is the `treeitem`; the link inside it is what carries the address.
+    const folder = linkIn(await screen.findByRole('treeitem', { name: /Documentation/ }))
     expect(folder).toHaveAttribute('href', '/p/acme/docs?prefix=docs%2F')
 
     await userEvent.click(folder)
@@ -82,13 +85,13 @@ describe('the document tree', () => {
     expect(await screen.findByRole('treeitem', { name: /guides/ })).toBeInTheDocument()
     // The document link carries the folder it lives in, so opening it does not
     // fold the tree back to the root under the person.
-    const intro = screen.getByRole('treeitem', { name: /intro/ })
+    const intro = linkIn(screen.getByRole('treeitem', { name: /intro/ }))
     expect(intro).toHaveAttribute('href', '/p/acme/docs/docs/intro?prefix=docs%2F')
   })
 
   it('keeps the environment on every hop through the tree', async () => {
     const { router } = await renderRoute('/p/acme/docs?env=staging')
-    const folder = await screen.findByRole('treeitem', { name: /Documentation/ })
+    const folder = linkIn(await screen.findByRole('treeitem', { name: /Documentation/ }))
     expect(folder).toHaveAttribute('href', '/p/acme/docs?env=staging&prefix=docs%2F')
 
     await userEvent.click(folder)
@@ -96,7 +99,7 @@ describe('the document tree', () => {
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ env: 'staging', prefix: 'docs/' }),
     )
-    expect(await screen.findByRole('treeitem', { name: /intro/ })).toHaveAttribute(
+    expect(linkIn(await screen.findByRole('treeitem', { name: /intro/ }))).toHaveAttribute(
       'href',
       '/p/acme/docs/docs/intro?env=staging&prefix=docs%2F',
     )

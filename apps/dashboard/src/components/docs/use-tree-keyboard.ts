@@ -28,9 +28,13 @@ interface Options {
  * makes a sidebar of forty documents forty presses deep on the way to the
  * content.
  *
- * Enter is deliberately absent: every row is a `<Link>`, so Enter already
- * activates it exactly the way it activates any other link, and intercepting it
- * would only be a second, worse implementation of that.
+ * Enter clicks the row's own link rather than navigating itself. The row is the
+ * `treeitem` — it has to be, because a tree may own nothing else and each row
+ * carries a rename and a delete beside its link — so the anchor inside it is no
+ * longer what has focus, and the browser will not activate it on its own. Going
+ * through the anchor keeps the destination written once, in the `<Link>`, and
+ * keeps the modifiers working: Ctrl-Enter opens a new tab exactly as it does on
+ * any other link.
  */
 export function useTreeKeyboard({ count, isFolder, onOpenFolder, onLeave }: Options): {
   active: number
@@ -85,6 +89,13 @@ export function useTreeKeyboard({ count, isFolder, onOpenFolder, onLeave }: Opti
             event.preventDefault()
             onLeave()
             break
+          case 'Enter': {
+            const link = event.currentTarget.querySelector('a')
+            if (!link) break
+            event.preventDefault()
+            link.click()
+            break
+          }
           default:
             break
         }
