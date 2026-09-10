@@ -1629,6 +1629,7 @@
                 "type": "object",
                 "properties": {
                   "scope": {
+                    "minItems": 1,
                     "maxItems": 50,
                     "type": "array",
                     "items": {

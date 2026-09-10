@@ -99,8 +99,15 @@ const deletionSchema = z.object({
 })
 
 export const bulkSchema = z.object({
-  /** Optional: when present, every entry and deletion must fall inside it. */
-  scope: scopeArray.optional(),
+  /**
+   * Optional: when present, every entry and deletion must fall inside it.
+   *
+   * Present-but-empty is refused rather than honoured: it covers nothing, so
+   * every entry of the push would be outside it — a config that claims no
+   * folders is a mistake in `quillet.config.ts`, not an instruction to refuse
+   * the batch key by key.
+   */
+  scope: scopeArray.min(1, 'Name at least one folder, or leave the scope out.').optional(),
   documents: documentBodySchema
     .extend({ key: z.string('Name the document.'), locale: z.string().optional() })
     .array()

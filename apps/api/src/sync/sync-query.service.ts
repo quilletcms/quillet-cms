@@ -56,7 +56,7 @@ export class SyncQueryService {
     // A branch with neither is the whole environment, and then the `$or` is
     // dropped rather than written as a tautology Mongo would scan for.
     const branches = scope.map((entry) => {
-      const branch: Record<string, unknown> = {}
+      const branch: QueryFilter<DocumentDocument> = {}
       if (entry.prefix !== '')
         branch.key = { $gte: entry.prefix, $lt: entry.prefix + ABOVE_EVERY_KEY }
       if (entry.locales) branch.locale = { $in: entry.locales }

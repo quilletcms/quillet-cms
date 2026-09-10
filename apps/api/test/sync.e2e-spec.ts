@@ -379,6 +379,34 @@ describe('cli synchronisation', () => {
       expect(await fx.countVersions('landing/hero', 'de')).toBe(before)
     })
 
+    it('applies an entry the scope covers in both dimensions', async () => {
+      const res = await fx.cli
+        .bulk({
+          scope: [{ prefix: 'landing/', locales: ['en'] }],
+          documents: [
+            { key: 'landing/hero', locale: 'en', type: 'json', content: { v: 2 } },
+            { key: 'landing/banner', locale: 'en', type: 'json', content: { v: 1 } },
+          ],
+        })
+        .expect(200)
+      expect((res.body.results as BulkResult[]).map((r) => r.status)).toEqual([
+        'updated',
+        'created',
+      ])
+    })
+
+    it('refuses an empty scope rather than reading it as "nothing is mine"', async () => {
+      const res = await fx.cli
+        .bulk({
+          scope: [],
+          documents: [{ key: 'landing/hero', locale: 'en', type: 'json', content: { v: 4 } }],
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        scope: 'Name at least one folder, or leave the scope out.',
+      })
+    })
+
     it('a push without a scope is unrestricted, as before', async () => {
       await fx.cli
         .bulk({
