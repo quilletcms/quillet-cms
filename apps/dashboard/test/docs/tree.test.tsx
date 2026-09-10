@@ -147,6 +147,9 @@ describe('the document tree', () => {
     expect(await screen.findByText('No documents yet')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'New document' })).toBeInTheDocument()
     expect(screen.queryByRole('tree')).toBeNull()
+    // No rows, so no F2 and no Delete: a hint about keys that do nothing is
+    // one more thing for a screen reader to read out and act on in vain.
+    expect(screen.queryByText(/Press F2 to rename/)).toBeNull()
   })
 
   it('says what went wrong, and offers to try again', async () => {

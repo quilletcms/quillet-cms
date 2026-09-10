@@ -130,13 +130,6 @@ export function DocumentTree({ project, env, urlEnv, prefix }: DocumentTreeProps
         </Link>
       ) : null}
 
-      {/* Outside `role="tree"`, because a tree may own nothing but treeitems
-          and groups — a stray span in there is the very violation the rows
-          were restructured to fix. */}
-      <span id={hintId} className="sr-only">
-        Press F2 to rename the document, or Delete to delete it.
-      </span>
-
       {rows.length === 0 ? (
         <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed p-4">
           <p className="text-sm text-muted-foreground">No documents yet</p>
@@ -149,7 +142,17 @@ export function DocumentTree({ project, env, urlEnv, prefix }: DocumentTreeProps
           />
         </div>
       ) : (
-        <div role="tree" aria-label="Documents" className="flex flex-col">
+        <>
+          {/* Outside `role="tree"`, because a tree may own nothing but
+              treeitems and groups — a stray span in there is the very
+              violation the rows were restructured to fix. Rendered only
+              beside rows, because with none there is nothing to press F2
+              on and a screen reader would announce keys that do nothing. */}
+          <span id={hintId} className="sr-only">
+            Press F2 to rename the document, or Delete to delete it.
+          </span>
+
+          <div role="tree" aria-label="Documents" className="flex flex-col">
           {rows.map((row, index) =>
             row.kind === 'folder' ? (
               <FolderRow
@@ -182,7 +185,8 @@ export function DocumentTree({ project, env, urlEnv, prefix }: DocumentTreeProps
               />
             ),
           )}
-        </div>
+          </div>
+        </>
       )}
     </div>
   )
