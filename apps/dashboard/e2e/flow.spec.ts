@@ -91,17 +91,11 @@ test('a person registers, publishes a document, and a delivery key reads it back
   await shot(page, 'flow-editor-not-translated')
 
   // --- Start the translation ----------------------------------------------
-  // Structured content is copied across, so the translation opens holding the
-  // English fields. Emptying it is what a translator starting from nothing
-  // does, and it is what puts every field back on the inherited list.
-  await page.getByRole('button', { name: 'Start de translation from en' }).click()
-  // Pretty-printed, because that is how the editor serialises a document it was
-  // handed rather than typed into.
+  // The translation opens empty, which is what puts every field on the
+  // inherited list: nothing has been translated yet, and the panel says so.
+  await page.getByRole('button', { name: 'Start the de translation' }).click()
   const body = page.getByRole('textbox', { name: 'Document content' })
-  await expect(body).toContainText('"title": "Hello"')
-  await expect(body).toContainText('"cta": "Go"')
-
-  await typeIntoEditor(page, '{}')
+  await expect(body).toContainText('{}')
 
   const inherited = page.getByRole('region', { name: 'Inherited fields' })
   await expect(inherited.getByRole('heading', { name: '2 fields inherited from en' })).toBeVisible()

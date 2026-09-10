@@ -30,13 +30,18 @@ interface NotTranslatedProps {
  * served the default. So the screen shows what they are being served, and
  * offers the one thing worth doing about it.
  *
- * Structured content is copied across, prose is not. A `json` document is a set
- * of fields with somewhere to put a translation of each, and starting from the
- * default locale means translating in place instead of retyping the shape. A
- * Markdown or text document copied wholesale is a page that reads as finished,
- * in the wrong language, with a version history that says somebody wrote it —
- * and the reader it hides from is the one the fallback was already serving
- * correctly.
+ * Every type starts empty, whatever its shape. A `json` document starts as `{}`,
+ * which puts every one of its fields on the inherited list until a translator
+ * writes it: that list is the one thing the locale switcher is for (spec §4.9,
+ * §9.1), and it is measured against what this document holds. Seeding the copy
+ * from the default locale would fill in every field, empty `_meta.fallbacks`,
+ * and leave delivery, the inherited panel and `quillet diff` all reporting a
+ * document as translated that nobody has read. Copying is also the irreversible
+ * direction — a translator can delete fields they did not write, but nothing
+ * would tell them which ones those were. For `md` and `text` the same rule
+ * reads as a whole document falling back rather than a set of fields: a page
+ * copied wholesale reads as finished, in the wrong language, with a version
+ * history that says somebody wrote it.
  *
  * Nothing else from the top bar is offered here. There is no draft to save and
  * no metadata to edit until the document exists; the locale switcher stays,
@@ -63,7 +68,7 @@ export function NotTranslated({
         locale,
         body: {
           type: source.type,
-          content: structured ? source.content : '',
+          content: structured ? {} : '',
           // The metadata comes along: an untitled document shows as its key,
           // and the order and tags are about where the document sits rather
           // than about its language. `searchable` only where the document
@@ -88,12 +93,12 @@ export function NotTranslated({
           Readers asking for {locale} are being served the {defaultLocale} document below.
         </p>
         <Button className="mt-1" disabled={put.isPending} onClick={start}>
-          {`Start ${locale} translation from ${defaultLocale}`}
+          {`Start the ${locale} translation`}
         </Button>
         <p className="max-w-prose text-xs text-muted-foreground">
           {structured
-            ? `The ${defaultLocale} fields are copied across, so you can translate them in place.`
-            : `It starts empty: copying the ${defaultLocale} prose would leave a document that looks translated when it is not.`}
+            ? `It starts as {}: every field is shown as inherited from ${defaultLocale} until you write it, so you can see exactly what is untranslated.`
+            : `It starts empty: the whole document falls back to ${defaultLocale} until you write it.`}
         </p>
         {put.isError ? (
           <Banner tone="error" title="Could not start the translation">

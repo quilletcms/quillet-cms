@@ -118,7 +118,7 @@ describe('the locale switcher', () => {
     await waitFor(() => expect(router.state.location.search).toEqual({ env: 'main', locale: 'uk' }))
     expect(router.state.location.pathname).toBe('/p/acme/docs/landing/hero')
     expect(await screen.findByText(copy.noTranslationYet('uk'))).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Start uk translation from en' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Start the uk translation' })).toBeInTheDocument()
     // The one screen where the switcher matters most is the one that has no
     // document to hang it off, so it has to be there too.
     expect(switcher()).toBeInTheDocument()
@@ -128,7 +128,7 @@ describe('the locale switcher', () => {
 })
 
 describe('a translation that does not exist yet', () => {
-  it('starts the structured document from the default locale, and opens it', async () => {
+  it('starts the structured document empty, so every field reads as inherited', async () => {
     await renderRoute('/p/acme/docs/landing/hero?locale=uk')
 
     // The default locale is on screen, so there is something to translate from.
@@ -136,26 +136,26 @@ describe('a translation that does not exist yet', () => {
       /"cta": "Get started"/,
     )
 
-    await userEvent.click(screen.getByRole('button', { name: 'Start uk translation from en' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Start the uk translation' }))
 
     await waitFor(() =>
       expect(state.documents.get(documentId('landing/hero', 'uk'))).toMatchObject({
-        content: EN,
+        content: {},
         type: 'json',
       }),
     )
-    // And the editor takes over from the offer.
-    expect(await screen.findByRole('textbox', { name: 'Document content' })).toHaveTextContent(
-      /"cta": "Get started"/,
-    )
+    // And the editor takes over from the offer, holding nothing: the fields are
+    // all still the default locale's, which is what the inherited panel is for.
+    expect(await screen.findByRole('textbox', { name: 'Document content' })).toHaveTextContent('{}')
+    expect(
+      await screen.findByRole('heading', { name: '3 fields inherited from en' }),
+    ).toBeInTheDocument()
   })
 
   it('starts a Markdown translation empty rather than copying the prose', async () => {
     await renderRoute('/p/acme/docs/docs/intro?locale=de')
 
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'Start de translation from en' }),
-    )
+    await userEvent.click(await screen.findByRole('button', { name: 'Start the de translation' }))
 
     await waitFor(() =>
       expect(state.documents.get(documentId('docs/intro', 'de'))).toMatchObject({
