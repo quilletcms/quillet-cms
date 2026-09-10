@@ -24,11 +24,14 @@ RUN npm run build -w apps/dashboard \
  && npx --workspace apps/api tsc -p tsconfig.scripts.json
 
 # ── prod-deps ────────────────────────────────────────────────────────────────
-# Only what `apps/api` needs at run time. `--omit=dev` over the workspace tree
-# keeps the hoisted layout npm resolved at lock time, so a nested package the
-# API imports is where the lockfile says it is.
+# Only what `apps/api` needs at run time — its own workspace, and neither the
+# root's tooling nor the dashboard's. The dashboard is a build-time dependency
+# of this image and nothing else: what it contributes at run time is the `dist`
+# copied from `build`, and installing React, its router and its icon set beside
+# that would be shipping the pieces the bundle is already made of.
 FROM deps AS prod-deps
-RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --omit=dev -w apps/api --include-workspace-root=false
 # npm hoists everything to the root, so `apps/api/node_modules` does not exist
 # in this tree. Create it empty rather than making the runtime COPY conditional
 # — if a future dependency conflict forces a nested install, it is carried.
