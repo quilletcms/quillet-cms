@@ -153,38 +153,38 @@ export function DocumentTree({ project, env, urlEnv, prefix }: DocumentTreeProps
           </span>
 
           <div role="tree" aria-label="Documents" className="flex flex-col">
-          {rows.map((row, index) =>
-            row.kind === 'folder' ? (
-              <FolderRow
-                key={row.folder.path}
-                folder={row.folder}
-                label={row.label}
-                slug={project.slug}
-                env={urlEnv}
-                item={itemProps(index)}
-              />
-            ) : (
-              <DocumentRow
-                key={row.document.key}
-                document={row.document}
-                slug={project.slug}
-                env={urlEnv}
-                item={itemProps(index)}
-                hintId={hintId}
-                actions={
-                  <>
-                    <RenameDialog
-                      project={project}
-                      env={env}
-                      urlEnv={urlEnv}
-                      document={row.document}
-                    />
-                    <DeleteDocument slug={project.slug} env={env} document={row.document} />
-                  </>
-                }
-              />
-            ),
-          )}
+            {rows.map((row, index) =>
+              row.kind === 'folder' ? (
+                <FolderRow
+                  key={row.folder.path}
+                  folder={row.folder}
+                  label={row.label}
+                  slug={project.slug}
+                  env={urlEnv}
+                  item={itemProps(index)}
+                />
+              ) : (
+                <DocumentRow
+                  key={row.document.key}
+                  document={row.document}
+                  slug={project.slug}
+                  env={urlEnv}
+                  item={itemProps(index)}
+                  hintId={hintId}
+                  actions={
+                    <>
+                      <RenameDialog
+                        project={project}
+                        env={env}
+                        urlEnv={urlEnv}
+                        document={row.document}
+                      />
+                      <DeleteDocument slug={project.slug} env={env} document={row.document} />
+                    </>
+                  }
+                />
+              ),
+            )}
           </div>
         </>
       )}

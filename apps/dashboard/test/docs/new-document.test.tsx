@@ -49,9 +49,7 @@ async function openDialog(path = '/p/acme/docs?prefix=docs%2F') {
  */
 async function openReadyDialog(path?: string) {
   const rendered = await openDialog(path)
-  await waitFor(() =>
-    expect(screen.getByRole('button', { name: 'Create document' })).toBeEnabled(),
-  )
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Create document' })).toBeEnabled())
   return rendered
 }
 

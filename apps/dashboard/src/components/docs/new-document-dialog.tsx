@@ -27,7 +27,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { folderOf, isValidKey, KEY_MESSAGE, KEY_TAKEN_MESSAGE, KEYS_UNCHECKED_MESSAGE } from '@/lib/key'
+import {
+  folderOf,
+  isValidKey,
+  KEY_MESSAGE,
+  KEY_TAKEN_MESSAGE,
+  KEYS_UNCHECKED_MESSAGE,
+} from '@/lib/key'
 import { documentPath, type DocumentSearch } from '@/lib/tree'
 import { TakenKeysNotice } from './taken-keys-notice'
 import { useTakenKeys } from './use-taken-keys'

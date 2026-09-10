@@ -22,7 +22,13 @@ import { Input } from '@/components/ui/input'
 import { copy } from '@/lib/copy'
 import { TakenKeysNotice } from './taken-keys-notice'
 import { useTakenKeys } from './use-taken-keys'
-import { folderOf, isValidKey, KEY_MESSAGE, KEY_TAKEN_MESSAGE, KEYS_UNCHECKED_MESSAGE } from '@/lib/key'
+import {
+  folderOf,
+  isValidKey,
+  KEY_MESSAGE,
+  KEY_TAKEN_MESSAGE,
+  KEYS_UNCHECKED_MESSAGE,
+} from '@/lib/key'
 import { documentPath, type DocumentSearch, type TreeDocument } from '@/lib/tree'
 import type { components } from '@/api/schema'
 

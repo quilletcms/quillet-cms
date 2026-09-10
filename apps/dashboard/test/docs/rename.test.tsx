@@ -141,7 +141,9 @@ describe('renaming a document', () => {
     calls = []
     await userEvent.click(screen.getByRole('button', { name: 'Rename' }))
 
-    await waitFor(() => expect(field).toHaveAccessibleDescription(expect.stringContaining(KEY_TAKEN_MESSAGE)))
+    await waitFor(() =>
+      expect(field).toHaveAccessibleDescription(expect.stringContaining(KEY_TAKEN_MESSAGE)),
+    )
     // Nothing was read, written or removed: a rename onto an occupied key would
     // have replaced that document's head and then deleted the one being moved.
     expect(calls).toEqual([])
@@ -180,7 +182,9 @@ describe('renaming a document', () => {
 
     await userEvent.click(within(banner).getByRole('button', { name: 'Try again' }))
 
-    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Rename' })).toBeEnabled())
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Rename' })).toBeEnabled(),
+    )
     expect(within(dialog).queryByRole('alert')).toBeNull()
   })
 
