@@ -138,13 +138,7 @@ export class PublishingService {
         // A pointer at nothing is corruption rather than a request to fix: it
         // used to publish, moving the live pointer onto a version that is not
         // there and answering 200 with `version: null`.
-        if (!version) {
-          this.logger.error(
-            `Publish refused: ${document.key}@${document.locale} in ${ctx.project.slug}/` +
-              `${ctx.environment.key} points at version ${String(current)}, which does not exist`,
-          )
-          throw new DanglingVersionException()
-        }
+        if (!version) this.refuseDangling(ctx, document, current)
 
         if (document.publishedVersionId?.equals(current)) {
           return {
@@ -407,6 +401,25 @@ export class PublishingService {
   }
 
   /**
+   * The one answer for a document whose `currentVersionId` names nothing.
+   *
+   * Shared by the two places that can notice it, so the log line a person
+   * repairs the row from is written the same way whichever of them got there
+   * first.
+   */
+  private refuseDangling(
+    ctx: ContentContext,
+    document: DocumentDocument,
+    current: Types.ObjectId,
+  ): never {
+    this.logger.error(
+      `Publish refused: ${document.key}@${document.locale} in ${ctx.project.slug}/` +
+        `${ctx.environment.key} points at version ${String(current)}, which does not exist`,
+    )
+    throw new DanglingVersionException()
+  }
+
+  /**
    * Every json document of the batch, checked against the schema that will be
    * serving it once this transaction commits (§3.1).
    *
@@ -497,6 +510,14 @@ export class PublishingService {
     const cache = newSchemaBatchCache()
     for (const [index, document] of documents.entries()) {
       if (document.type !== 'json' || !document.currentVersionId) continue
+      // Before the body is measured, because there is no body: a pointer at a
+      // version that is not there would be validated as `undefined` and could
+      // collect a 422 naming a field nobody can supply — which is the opposite
+      // of what the answer means. `decide` raises the same 500 a step later;
+      // this is the first place that can see it.
+      if (!contentOf.has(String(document.currentVersionId))) {
+        this.refuseDangling(ctx, document, document.currentVersionId)
+      }
       const content = contentOf.get(String(document.currentVersionId))
       // The entry of the *request*, not the position after deduplication.
       const at = `documents.${resolved[index]?.index ?? index}`

@@ -438,6 +438,32 @@ describe('publishing', () => {
       expect(res.body.fields['documents.0.content.title']).toBe('Missing `title`.')
     })
 
+    it('answers the 500 for a dangling pointer before any 422 about its body', async () => {
+      await fx.api
+        .put('landing/corrupt', 'en', { type: 'json', content: { title: 'Hello' } })
+        .expect(200)
+      const documents = app.get<Model<DocumentDocument>>(getModelToken(DocumentSchemaClass.name))
+      const versions = app.get<Model<DocumentVersionDocument>>(
+        getModelToken(DocumentVersionSchemaClass.name),
+      )
+      const row = await documents
+        .findOne({
+          projectId: new Types.ObjectId(fx.projectId),
+          envId: new Types.ObjectId(fx.envId),
+          key: 'landing/corrupt',
+          locale: 'en',
+        })
+        .exec()
+      await versions.deleteOne({ _id: row!.currentVersionId })
+
+      // The document is bound to a schema, so the body would be validated
+      // before the publish decided anything — and a body that is not there
+      // validates as `undefined`, which collects a 422 about a field nobody
+      // can supply. Corruption has one answer, and it is this one.
+      const res = await fx.api.publish([{ key: 'landing/corrupt', locale: 'en' }]).expect(500)
+      expect(res.body).toEqual({ error: 'internal', message: 'Something went wrong.' })
+    })
+
     it('accepts the pair published together', async () => {
       await fx.api
         .publish([
