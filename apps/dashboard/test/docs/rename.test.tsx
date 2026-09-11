@@ -212,25 +212,54 @@ describe('renaming a document something points at', () => {
     )
   }
 
-  it('is refused before it is attempted, with the reason on the button', async () => {
-    seedReferrer()
-    await renderRoute('/p/acme/docs?prefix=landing%2F')
-    const trigger = await screen.findByRole('button', { name: 'Rename landing/hero' })
-
-    await waitFor(() => expect(trigger).toHaveAttribute('aria-disabled', 'true'))
-    expect(trigger).toHaveAttribute('aria-description', 'Used by 1 document')
-
-    await userEvent.click(trigger)
-    expect(screen.queryByRole('dialog')).toBeNull()
-  })
-
-  it('names the referrers when the API refuses the move', async () => {
-    seedReferrer()
+  /** The references route, answering that nothing points anywhere. */
+  function nothingIsReferenced() {
     server.use(
       http.get('/api/v1/projects/:project/envs/:env/references/*', () =>
         HttpResponse.json({ usedBy: [] }),
       ),
     )
+  }
+
+  it('opens with the refusal in it, and will not submit', async () => {
+    seedReferrer()
+    await openDialog()
+
+    expect(await screen.findByText('Used by 1 document: pages/home.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Rename' })).toBeDisabled())
+  })
+
+  it('checks again before it copies anything, and never writes the new key', async () => {
+    seedReferrer()
+    // Stale on the way in and true on the way out: the count the dialog opened
+    // with said nothing, and the reference appeared while it was open. This is
+    // the case that used to leave two keys behind.
+    let stale = true
+    server.use(
+      http.get('/api/v1/projects/:project/envs/:env/references/*', () =>
+        stale ? HttpResponse.json({ usedBy: [] }) : undefined,
+      ),
+    )
+    const { field } = await openReadyDialog()
+    stale = false
+
+    await userEvent.clear(field)
+    await userEvent.type(field, 'landing/hero-2')
+    await userEvent.click(screen.getByRole('button', { name: 'Rename' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This document is referenced by other documents; remove those references first. pages/home.',
+    )
+    // Nothing was copied and nothing was deleted: the document is where it was,
+    // and the new key was never written.
+    expect(calls.filter((call) => call.startsWith('PUT'))).toEqual([])
+    expect(state.documents.has(documentId('landing/hero', 'en'))).toBe(true)
+    expect(state.documents.has(documentId('landing/hero-2', 'en'))).toBe(false)
+  })
+
+  it('names the referrers when the API refuses the move', async () => {
+    seedReferrer()
+    nothingIsReferenced()
     const { field } = await openReadyDialog()
     await userEvent.clear(field)
     await userEvent.type(field, 'landing/hero-2')

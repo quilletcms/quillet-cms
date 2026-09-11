@@ -1,10 +1,13 @@
 import { useMemo, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Pencil } from 'lucide-react'
 import { z } from 'zod'
 import { ApiError, inUseMessage, isApiError } from '@/api/errors'
 import { useRenameDocument } from '@/api/hooks/documents'
+import { referencesQuery } from '@/api/hooks/references'
 import { ApiForm } from '@/components/form/api-form'
+import { Banner } from '@/components/states/banner'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
 import { Button } from '@/components/ui/button'
@@ -21,7 +24,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { copy } from '@/lib/copy'
 import { TakenKeysNotice } from './taken-keys-notice'
-import { useReferrers } from './use-referrers'
+import { IN_USE_MESSAGE, useReferrers } from './use-referrers'
 import { useTakenKeys } from './use-taken-keys'
 import {
   folderOf,
@@ -31,6 +34,7 @@ import {
   KEYS_UNCHECKED_MESSAGE,
 } from '@/lib/key'
 import { documentPath, type DocumentSearch, type TreeDocument } from '@/lib/tree'
+import type { Referrers } from './use-referrers'
 import type { components } from '@/api/schema'
 
 type ProjectView = components['schemas']['ProjectView']
@@ -54,9 +58,12 @@ export function RenameDialog({ project, env, urlEnv, document }: RenameDialogPro
   const [open, setOpen] = useState(false)
   // A rename is a copy and a delete, so a document something points at cannot
   // be renamed either — and the half that would fail is the delete, which is
-  // the worst possible moment to find out. Said on the button instead; the
-  // API's 409 is still what decides (see `useReferrers`).
-  const referrers = useReferrers(project.slug, env, document.key, project.defaultLocale)
+  // the worst possible moment to find out. Asked once this is open, and
+  // remembered afterwards, so a folder of rows costs nothing until somebody
+  // reaches for one.
+  const referrers = useReferrers(project.slug, env, document.key, project.defaultLocale, {
+    enabled: open,
+  })
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -71,15 +78,11 @@ export function RenameDialog({ project, env, urlEnv, document }: RenameDialogPro
           data-row-action="rename"
           aria-label={`Rename ${document.key}`}
           // Focusable and explaining itself rather than unreachable — the same
-          // trade the Form tab makes. Preventing the default is what stops
-          // Radix's trigger from opening the dialog behind it.
+          // trade the Form tab makes — and it still opens, onto a dialog that
+          // says why rather than onto nothing at all. F2 reaches this button.
           aria-disabled={referrers.blocked || undefined}
           aria-description={referrers.reason ?? undefined}
-          title={referrers.reason ?? undefined}
           className={referrers.blocked ? 'opacity-50' : undefined}
-          onClick={(event) => {
-            if (referrers.blocked) event.preventDefault()
-          }}
         >
           <Pencil aria-hidden="true" />
         </Button>
@@ -90,6 +93,7 @@ export function RenameDialog({ project, env, urlEnv, document }: RenameDialogPro
           env={env}
           urlEnv={urlEnv}
           document={document}
+          referrers={referrers}
           onDone={() => setOpen(false)}
         />
       </DialogContent>
@@ -102,9 +106,11 @@ function RenameForm({
   env,
   urlEnv,
   document,
+  referrers,
   onDone,
-}: RenameDialogProps & { onDone: () => void }) {
+}: RenameDialogProps & { referrers: Referrers; onDone: () => void }) {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const rename = useRenameDocument(project.slug, env)
   const renamed = useRef<{ to: string; search: DocumentSearch } | null>(null)
   // The editor opens in the project's default locale where the document has
@@ -143,6 +149,26 @@ function RenameForm({
     schema,
     defaultValues: { key: document.key },
     mutate: async ({ key }) => {
+      // Read again, here, rather than trusting the count this dialog opened
+      // with: the first half of a rename is a `PUT` to the new key, and a
+      // reference that appeared in the meantime would leave that copy behind
+      // with the original still under its old key. A listing that cannot be
+      // read at all stops the rename too — the one thing worse than refusing a
+      // rename that would have worked is making one that should not have.
+      const { usedBy } = await queryClient.fetchQuery({
+        ...referencesQuery(project.slug, env, document.key, project.defaultLocale),
+        staleTime: 0,
+      })
+      if (usedBy.length > 0) {
+        // Through the same dressing the API's own refusal gets, so the sentence
+        // is the same one whichever end of the rename discovered it.
+        throw withProgress(
+          new ApiError(409, 'in_use', IN_USE_MESSAGE, {}, usedBy),
+          [],
+          document.key,
+        )
+      }
+
       const moved: string[] = []
       try {
         await rename.mutateAsync({
@@ -189,6 +215,9 @@ function RenameForm({
       </DialogHeader>
 
       <ApiForm form={form} onSubmit={submit} banner={banner}>
+        {/* `status` rather than `alert`: nothing has been attempted yet. It is
+            the state of the document, said before anybody types a key. */}
+        {referrers.refusal === null ? null : <Banner tone="info">{referrers.refusal}</Banner>}
         <TakenKeysNotice keys={keys} />
         <Field
           control={form.control}
@@ -207,7 +236,7 @@ function RenameForm({
           {/* Not just the mutation: a rename that cannot be checked against the
               environment's keys is the one that overwrites a document and then
               deletes the original. */}
-          <Button type="submit" disabled={pending || !keys.ready}>
+          <Button type="submit" disabled={pending || !keys.ready || referrers.blocked}>
             Rename
           </Button>
         </DialogFooter>
