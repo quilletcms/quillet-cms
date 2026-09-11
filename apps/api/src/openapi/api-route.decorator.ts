@@ -77,7 +77,13 @@ export type RouteDoc = {
   responseDescription: string
   responseHeaders?: HeadersObject
   /** Further answers: a 304, say, which is neither a failure nor the norm. */
-  extraResponses?: readonly { status: number; description: string; response?: ResponseSchema }[]
+  extraResponses?: readonly {
+    status: number
+    description: string
+    response?: ResponseSchema
+    /** A 304 carries no body and three headers that matter; this is where it says so. */
+    headers?: HeadersObject
+  }[]
   /** The failures this route can answer with, beyond the ones added below. */
   errors?: readonly ErrorName[]
 }
@@ -106,11 +112,12 @@ export function ApiRoute(doc: RouteDoc): MethodDecorator & ClassDecorator {
       ...body(doc),
       ...(doc.responseHeaders ? { headers: doc.responseHeaders } : {}),
     }),
-    ...(doc.extraResponses ?? []).map(({ status, description, response }) =>
+    ...(doc.extraResponses ?? []).map(({ status, description, response, headers }) =>
       ApiResponse({
         status,
         description,
         ...(response ? { schema: response } : {}),
+        ...(headers ? { headers } : {}),
       }),
     ),
     ...failures(doc).map((failure) => ApiResponse(failure)),

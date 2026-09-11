@@ -144,6 +144,38 @@ describe('the OpenAPI contract', () => {
   })
 
   /**
+   * A 304 carries no body and the cache headers that matter: the `ETag` the
+   * client will send back, the `Cache-Control` a shared cache acts on, and —
+   * on delivery — the `Vary` that keeps one project's answer out of another's.
+   * A document that named none of them describes a bare status code.
+   *
+   * Checked against the route's own 200 rather than against a fixed list: the
+   * handler sets these headers before it decides which status to answer with,
+   * so "the same as the 200" is exactly the promise, and a route that grew a
+   * fourth header would be held to it too.
+   */
+  it('documents the headers a 304 actually carries, as its own 200 names them', () => {
+    const found: string[] = []
+    for (const [where, operation] of operations()) {
+      const responses = operation.responses as Record<string, ResponseObject>
+      const notModified = responses['304']
+      if (!notModified) continue
+      const ok = Object.keys(responses['200']?.headers ?? {}).sort()
+      expect(ok.length).toBeGreaterThan(0)
+      expect(
+        `${where}: ${Object.keys(notModified.headers ?? {})
+          .sort()
+          .join(',')}`,
+      ).toBe(`${where}: ${ok.join(',')}`)
+      found.push(where)
+    }
+    // The two delivery reads and the types module, so a route that silently
+    // stopped documenting its 304 cannot pass this by having no 304 at all.
+    expect(found).toHaveLength(3)
+    expect(found.filter((where) => where.includes('/d/v1/')).length).toBe(2)
+  })
+
+  /**
    * Byte for byte, which is what the README and `.prettierignore` both claim.
    *
    * The text, not the parsed object: two documents that differ only in key

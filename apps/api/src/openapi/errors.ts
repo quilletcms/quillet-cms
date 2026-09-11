@@ -31,7 +31,9 @@ export const ERROR_SCHEMAS = {
       description:
         'Input the API refused, with one message per offending field. The keys are ' +
         'dotted paths into the request, so a form can place every message under the ' +
-        'input that caused it.',
+        'input that caused it. The one key that is not a path is `_form`: a problem ' +
+        'with the body as a whole — an array that is empty, a scalar where an object ' +
+        'belongs — has no field to sit under and belongs in the banner.',
     }),
   ForbiddenBatch: z
     .object({

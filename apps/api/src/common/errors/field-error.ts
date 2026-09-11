@@ -25,8 +25,20 @@ export class FieldValidationException extends HttpException {
 }
 
 /**
+ * Where an issue with no path goes.
+ *
+ * A body that is an array or a scalar — `sync/bulk`'s `documents`, a publish's
+ * `documents` — fails at the root, and `issue.path` is empty for it. Dropped,
+ * those refusals produced `fields: {}`: a 422 that said something was wrong and
+ * named nothing at all, which a form cannot render and a CLI cannot report.
+ * `_form` is not a field name any request has, so it can never collide with one.
+ */
+export const FORM_FIELD = '_form'
+
+/**
  * Maps a Zod error onto the field map. The full dotted path is the key, so a
- * nested value still addresses exactly one input in the form.
+ * nested value still addresses exactly one input in the form; an issue about
+ * the body as a whole is filed under `_form`.
  *
  * The first issue per path wins: Zod reports checks in declaration order, so
  * this shows the most fundamental problem ("too short") rather than whichever
@@ -35,8 +47,8 @@ export class FieldValidationException extends HttpException {
 export function zodToFields(error: ZodError): FieldErrors {
   const fields: FieldErrors = {}
   for (const issue of error.issues) {
-    const path = issue.path.join('.')
-    if (path && !(path in fields)) fields[path] = issue.message
+    const path = issue.path.join('.') || FORM_FIELD
+    if (!(path in fields)) fields[path] = issue.message
   }
   return fields
 }

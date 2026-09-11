@@ -180,8 +180,11 @@ export class DocumentsController {
     summary: 'Create or update a document',
     description:
       'Appends a version and moves the draft head. It never publishes: what ' +
-      'delivery serves only changes when `publish` says so. Sending content equal ' +
-      'to the head is a no-op rather than an empty version.',
+      'delivery serves only changes when `publish` says so. ' +
+      'Sending content equal to the head is a no-op rather than an empty version, and ' +
+      'a `message` sent with it is discarded along with it: a commit message describes ' +
+      'a version, and a no-op save has no version for it to sit on. Metadata in the ' +
+      'same request is still applied.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: localeQuerySchema,

@@ -1124,7 +1124,7 @@
         ]
       },
       "put": {
-        "description": "Appends a version and moves the draft head. It never publishes: what delivery serves only changes when `publish` says so. Sending content equal to the head is a no-op rather than an empty version.",
+        "description": "Appends a version and moves the draft head. It never publishes: what delivery serves only changes when `publish` says so. Sending content equal to the head is a no-op rather than an empty version, and a `message` sent with it is discarded along with it: a commit message describes a version, and a no-op save has no version for it to sit on. Metadata in the same request is still applied.",
         "operationId": "documents.put",
         "parameters": [
           {
@@ -2470,7 +2470,21 @@
             }
           },
           "304": {
-            "description": "The copy the caller already holds is current."
+            "description": "The copy the caller already holds is current. The `ETag` is the one to send back next time, and `Cache-Control` is the same `no-store` as on a 200 — a 304 that dropped it would invite a cache to hold an answer that follows drafts.",
+            "headers": {
+              "ETag": {
+                "description": "Weak, and over the schema versions the file was generated from.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`, always: the management API serves drafts.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "description": "No credential was sent, or the one that was is not recognised.",
@@ -3544,7 +3558,27 @@
             }
           },
           "304": {
-            "description": "The copy the caller already holds is current."
+            "description": "The copy the caller already holds is current. The `ETag` is the one to send back next time, and `Cache-Control` and `Vary` are the same as on a 200 — a 304 that dropped them would have a shared cache forget how long to hold the copy it is revalidating.",
+            "headers": {
+              "ETag": {
+                "description": "Weak, and taken from the resolved answer — not from where it came from.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "description": "`Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "description": "No credential was sent, or the one that was is not recognised.",
@@ -3742,7 +3776,27 @@
             }
           },
           "304": {
-            "description": "The copy the caller already holds is current."
+            "description": "The copy the caller already holds is current. The `ETag` is the one to send back next time, and `Cache-Control` and `Vary` are the same as on a 200 — a 304 that dropped them would have a shared cache forget how long to hold the copy it is revalidating.",
+            "headers": {
+              "ETag": {
+                "description": "Weak, and taken from the resolved answer — not from where it came from.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "description": "`Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "description": "No credential was sent, or the one that was is not recognised.",
@@ -5244,7 +5298,7 @@
           "fields"
         ],
         "additionalProperties": false,
-        "description": "Input the API refused, with one message per offending field. The keys are dotted paths into the request, so a form can place every message under the input that caused it."
+        "description": "Input the API refused, with one message per offending field. The keys are dotted paths into the request, so a form can place every message under the input that caused it. The one key that is not a path is `_form`: a problem with the body as a whole — an array that is empty, a scalar where an object belongs — has no field to sit under and belongs in the banner."
       },
       "VersionPage": {
         "type": "object",

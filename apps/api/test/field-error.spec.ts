@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { FieldValidationException, zodToFields } from '../src/common/errors/field-error'
+import { FieldValidationException, FORM_FIELD, zodToFields } from '../src/common/errors/field-error'
 
 describe('field-scoped errors', () => {
   it('renders a body the dashboard can attach to inputs', () => {
@@ -28,6 +28,19 @@ describe('field-scoped errors', () => {
     const schema = z.object({ settings: z.object({ defaultLocale: z.string().min(2) }) })
     const result = schema.safeParse({ settings: { defaultLocale: '' } })
     expect(Object.keys(zodToFields(result.error!))).toEqual(['settings.defaultLocale'])
+  })
+
+  it('files a root-level issue under _form rather than dropping it', () => {
+    const schema = z.array(z.string()).min(1, 'Send at least one.')
+    const parsed = schema.safeParse([])
+    expect(parsed.success).toBe(false)
+    expect(zodToFields(parsed.error!)).toEqual({ [FORM_FIELD]: 'Send at least one.' })
+  })
+
+  it('leaves a field-level issue where it is', () => {
+    const schema = z.object({ name: z.string('Enter a name.') })
+    const parsed = schema.safeParse({})
+    expect(zodToFields(parsed.error!)).toEqual({ name: 'Enter a name.' })
   })
 
   it('keeps the first issue for a path, so the message does not flap', () => {

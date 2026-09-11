@@ -108,7 +108,17 @@ export class DeliveryController {
     response: view('ResolvedDocument'),
     responseDescription: 'The document, resolved into the requested locale.',
     responseHeaders: CACHE_HEADERS,
-    extraResponses: [{ status: 304, description: 'The copy the caller already holds is current.' }],
+    extraResponses: [
+      {
+        status: 304,
+        description:
+          'The copy the caller already holds is current. The `ETag` is the one to send ' +
+          'back next time, and `Cache-Control` and `Vary` are the same as on a 200 — a ' +
+          '304 that dropped them would have a shared cache forget how long to hold the ' +
+          'copy it is revalidating.',
+        headers: CACHE_HEADERS,
+      },
+    ],
     errors: ['forbidden', 'notFound', 'validation', 'rateLimited', 'unavailable'],
   })
   async content(
@@ -173,7 +183,17 @@ export class DeliveryController {
     response: view('DeliveryListing'),
     responseDescription: 'What is published under the prefix.',
     responseHeaders: CACHE_HEADERS,
-    extraResponses: [{ status: 304, description: 'The copy the caller already holds is current.' }],
+    extraResponses: [
+      {
+        status: 304,
+        description:
+          'The copy the caller already holds is current. The `ETag` is the one to send ' +
+          'back next time, and `Cache-Control` and `Vary` are the same as on a 200 — a ' +
+          '304 that dropped them would have a shared cache forget how long to hold the ' +
+          'copy it is revalidating.',
+        headers: CACHE_HEADERS,
+      },
+    ],
     errors: ['forbidden', 'notFound', 'validation', 'rateLimited', 'unavailable'],
   })
   async list(

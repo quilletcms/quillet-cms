@@ -31,6 +31,24 @@ export const COULD_NOT_GENERATE = 'Could not generate the types.'
 const TEXT = 'text/plain'
 const TEXT_UTF8 = `${TEXT}; charset=utf-8`
 
+/**
+ * The cache headers this route sets, on the 200 and on the 304 alike.
+ *
+ * One constant for both, because the answer is one answer: a conditional
+ * request that is told nothing has changed still has to be told how long that
+ * holds and which ETag to send next time.
+ */
+const TYPES_CACHE_HEADERS = {
+  ETag: {
+    description: 'Weak, and over the schema versions the file was generated from.',
+    schema: { type: 'string' as const },
+  },
+  'Cache-Control': {
+    description: '`no-store`, always: the management API serves drafts.',
+    schema: { type: 'string' as const },
+  },
+}
+
 const typesQuerySchema = z.object({
   draft: z
     .enum(['1'], 'Ask for the drafts with draft=1, or leave it out.')
@@ -89,17 +107,17 @@ export class TypesController {
     contentType: TEXT,
     response: { type: 'string' },
     responseDescription: 'A TypeScript module declaring a type for every schema.',
-    responseHeaders: {
-      ETag: {
-        description: 'Weak, and over the schema versions the file was generated from.',
-        schema: { type: 'string' },
+    responseHeaders: TYPES_CACHE_HEADERS,
+    extraResponses: [
+      {
+        status: 304,
+        description:
+          'The copy the caller already holds is current. The `ETag` is the one to send ' +
+          'back next time, and `Cache-Control` is the same `no-store` as on a 200 — a ' +
+          '304 that dropped it would invite a cache to hold an answer that follows drafts.',
+        headers: TYPES_CACHE_HEADERS,
       },
-      'Cache-Control': {
-        description: '`no-store`, always: the management API serves drafts.',
-        schema: { type: 'string' },
-      },
-    },
-    extraResponses: [{ status: 304, description: 'The copy the caller already holds is current.' }],
+    ],
     errors: ['forbidden', 'notFound', 'validation'],
   })
   async types(
