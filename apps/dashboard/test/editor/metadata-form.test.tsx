@@ -126,19 +126,40 @@ describe('MetadataForm', () => {
   })
 
   // Clearing a binding is not the same as having none: `null` is what hands the
-  // question back to the folder, and the API resolves it per read.
+  // question back to the folder, and the API resolves it per read. It cannot
+  // say which schema that will be — the document's own answer is the one it
+  // reports — so the option says what choosing it *does*.
   it('hands the binding back to the folder when the document’s own is cleared', async () => {
     const onSave = vi.fn().mockResolvedValue(true)
     renderForm(fx.documentView({ key: 'landing/hero', tags: [], schema: 'cta' }), onSave)
 
     expect(screen.getByRole('combobox', { name: 'Schema' })).toHaveTextContent('cta')
     await userEvent.click(screen.getByRole('combobox', { name: 'Schema' }))
-    await userEvent.click(await screen.findByRole('option', { name: 'None' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Inherit from folder' }))
     await save()
 
     await waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ schema: null })),
     )
+  })
+
+  // Nothing to inherit and nothing bound: the option is the plain absence of a
+  // schema, and promising a folder that has no answer would be a lie.
+  it('offers plain None where no folder has an answer to inherit', () => {
+    renderForm(fx.documentView({ key: 'promo', tags: [] }), vi.fn())
+
+    expect(screen.getByRole('combobox', { name: 'Schema' })).toHaveTextContent('None')
+  })
+
+  // A schema is not a document a schema describes. The API ignores a binding on
+  // one, so the field is absent rather than present and ineffective.
+  it('offers no schema for a schema document', () => {
+    renderForm(
+      fx.documentView({ key: '_schemas/hero', title: null, content: fx.heroSchema }),
+      vi.fn(),
+    )
+
+    expect(screen.queryByRole('combobox', { name: 'Schema' })).not.toBeInTheDocument()
   })
 
   // Only a json body has fields a schema could describe, and the `PUT` says

@@ -13,7 +13,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { INDEX_SEGMENT } from '@/lib/key'
+import { INDEX_SEGMENT, SCHEMAS_SEGMENT } from '@/lib/key'
 import type { components } from '@/api/schema'
 
 type DocumentView = components['schemas']['DocumentView']
@@ -69,14 +69,18 @@ const SCHEMA_HELP = "Validates this document's content. Inherit from the folder,
 /**
  * Whether a document is one a schema can describe.
  *
- * Only a json body has fields to check, and a folder's own settings are not
- * content: `_index` *names* the schema its neighbours inherit, and binding one
- * to the settings themselves would validate the wrong document. The API agrees
- * — it reports no effective schema for either — so the field is absent rather
- * than present and ignored.
+ * Only a json body has fields to check, and the two reserved keys are rules
+ * rather than content: `_index` *names* the schema its neighbours inherit, and
+ * a `_schemas/<name>` body *is* a schema. Binding either to a schema would
+ * validate the wrong document, and the API says so — it reports no effective
+ * schema for a reserved key and ignores a binding written to one — so the field
+ * is absent rather than present and ineffective.
  */
 function bindsSchema(document: DocumentView): boolean {
-  return document.type === 'json' && document.key.split('/').at(-1) !== INDEX_SEGMENT
+  const segments = document.key.split('/')
+  return (
+    document.type === 'json' && segments.at(-1) !== INDEX_SEGMENT && segments[0] !== SCHEMAS_SEGMENT
+  )
 }
 
 /**
@@ -300,14 +304,20 @@ export function MetadataForm({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {/* What keeping the folder's answer actually gets you, named —
-                    and plain "None" where the folder has no answer to keep.
-                    The API says which schema is in force and not which ancestor
-                    supplied it, so the folder is not named here. */}
+                {/* Three labels, because there are three things this option
+                    can mean. Inheriting already: the schema it is getting,
+                    named — the API says which one is in force, though not which
+                    ancestor supplied it, so the folder itself is not named.
+                    Bound to its own: what choosing this *does*, since the
+                    document's own answer is the only one the API reports and
+                    the folder's is unknown until the binding is gone. Neither:
+                    plain absence, with no folder promised that may not exist. */}
                 <SelectItem value={INHERIT}>
                   {document.schemaSource === 'folder'
                     ? `Inherited from folder: ${document.effectiveSchema}`
-                    : 'None'}
+                    : document.schemaSource === 'document'
+                      ? 'Inherit from folder'
+                      : 'None'}
                 </SelectItem>
                 {options.map((name) => (
                   <SelectItem key={name} value={name}>
