@@ -138,6 +138,41 @@ describe('a listing longer than two pages', () => {
     expect(result.current.items.map((item) => item.key)).toEqual(['docs/a', 'docs/b', 'docs/c'])
   })
 
+  // The tree and the new-document dialog's taken-keys check both mount the
+  // root listing, so two effects see every page land at once.
+  it('drains a listing once even when two components are watching it', async () => {
+    const pages: Record<string, DocumentPage> = {
+      '': { items: [fx.documentView({ key: 'docs/a' })], nextCursor: 'after-a' },
+      'after-a': { items: [fx.documentView({ key: 'docs/b' })], nextCursor: 'after-b' },
+      'after-b': { items: [fx.documentView({ key: 'docs/c' })], nextCursor: null },
+    }
+    const requests: string[] = []
+    server.use(
+      http.get('/api/v1/projects/:project/envs/:env/documents', ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get('cursor') ?? ''
+        requests.push(cursor)
+        return HttpResponse.json(pages[cursor])
+      }),
+    )
+    const { result } = renderHookWithProviders(() => ({
+      tree: useAllDocuments('acme', 'main', 'docs/'),
+      dialog: useAllDocuments('acme', 'main', 'docs/'),
+    }))
+
+    await waitFor(() => expect(result.current.tree.isPending).toBe(false))
+    await waitFor(() => expect(result.current.dialog.isPending).toBe(false))
+    expect(result.current.tree.items.map((item) => item.key)).toEqual([
+      'docs/a',
+      'docs/b',
+      'docs/c',
+    ])
+    expect(result.current.dialog.items).toEqual(result.current.tree.items)
+    // One request per page: the second watcher joins the fetch in flight
+    // rather than cancelling it and asking for the same cursor again.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(requests).toEqual(['', 'after-a', 'after-b'])
+  })
+
   it('stops draining and reports the failure when a later page fails', async () => {
     const requests: string[] = []
     server.use(

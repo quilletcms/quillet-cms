@@ -87,15 +87,17 @@ export function useVersions(
     ...versionsQuery(slug, env, key, locale, options.bodies ?? false),
     enabled: options.enabled,
   })
-  const { data, hasNextPage, isFetchingNextPage, isError, fetchNextPage } = query
+  const { data, hasNextPage, isFetching, isError, fetchNextPage } = query
 
-  // Keyed on the data too, and stopped by a failure, for the reasons
-  // `useAllDocuments` gives: a page that resolves between two renders leaves
-  // the flags unchanged, and a later page that fails leaves `hasNextPage`
-  // true over the pages already read.
+  // Keyed on the data too, stopped by a failure, and joining rather than
+  // cancelling a fetch in flight, for the reasons `useAllDocuments` gives: a
+  // page that resolves between two renders leaves the flags unchanged, and a
+  // later page that fails leaves `hasNextPage` true over the pages already
+  // read. Nothing mounts two of these on one key today; the two drains are
+  // one rule so that the day something does, they still agree.
   useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage && !isError) void fetchNextPage()
-  }, [data, hasNextPage, isFetchingNextPage, isError, fetchNextPage])
+    if (hasNextPage && !isFetching && !isError) void fetchNextPage({ cancelRefetch: false })
+  }, [data, hasNextPage, isFetching, isError, fetchNextPage])
 
   const items = useMemo(() => data?.pages.flatMap((page) => page.items) ?? [], [data])
 

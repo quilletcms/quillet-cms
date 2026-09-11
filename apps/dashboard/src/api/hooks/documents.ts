@@ -72,23 +72,35 @@ export function useAllDocuments(
   options: { staleTime?: number } = {},
 ) {
   const query = useInfiniteQuery({ ...documentsQuery(slug, env, { prefix }), ...options })
-  const { data, hasNextPage, isFetchingNextPage, isError, fetchNextPage } = query
+  const { data, hasNextPage, isFetching, isError, fetchNextPage } = query
 
   // Keyed on the data as well as the flags, and that is the whole of the
   // drain: a page that resolves before React renders in between leaves
-  // `isFetchingNextPage` reading false on both sides of it, so an effect
-  // watching only the flags sees nothing change after the second page and
-  // never asks for the third. Every page is a new `data`, so every page is a
-  // fresh look at whether there is another.
+  // `isFetching` reading false on both sides of it, so an effect watching
+  // only the flags sees nothing change after the second page and never asks
+  // for the third. Every page is a new `data`, so every page is a fresh look
+  // at whether there is another.
+  //
+  // `isFetching` rather than `isFetchingNextPage`: a refetch of the listing —
+  // after a save invalidated it — delivers every page it already had, and
+  // asking for the next one on top of that is a request the refetch is about
+  // to make anyway.
   //
   // And it stops on a failure. The pages already read are kept, so
   // `hasNextPage` stays true after a later page 500s — and an effect that kept
   // asking would be a request storm against a server that is down. The
   // consumer's error state has the Try again, and its `refetch` is what starts
   // the drain again.
+  //
+  // `cancelRefetch: false`, because this listing has more than one watcher:
+  // the tree and the new-document dialog's taken-keys check both mount the
+  // root listing, and when a page lands both their effects run in the same
+  // commit off the same snapshot, so a flag cannot tell the second one that
+  // the first has already asked. The default would cancel the request in
+  // flight and issue the same cursor again; this joins it instead.
   useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage && !isError) void fetchNextPage()
-  }, [data, hasNextPage, isFetchingNextPage, isError, fetchNextPage])
+    if (hasNextPage && !isFetching && !isError) void fetchNextPage({ cancelRefetch: false })
+  }, [data, hasNextPage, isFetching, isError, fetchNextPage])
 
   const items = useMemo(() => data?.pages.flatMap((page) => page.items) ?? [], [data])
 
