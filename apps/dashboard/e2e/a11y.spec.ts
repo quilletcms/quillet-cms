@@ -114,19 +114,97 @@ test('exactly one settings section is marked as the current page', async ({ page
  * The row menu open, audited on its own: the menu is a portal the screen
  * audit above never sees, and its trigger is a button that is invisible until
  * the row is hovered — the two things most likely to be wrong in a way only
- * a tool notices.
+ * a tool notices. On the editor, so the open document's row — the one
+ * carrying `aria-current` — is the row the menu is on, and the editor's own
+ * landmarks are in the audit beside it.
  */
-test('the tree with a row menu open has no WCAG A/AA violations', async ({ page, seed }) => {
-  await page.goto(`/p/${seed.full}/docs`)
-  await expect(page.getByRole('tree', { name: 'Documents' })).toBeVisible()
+test('the editor with a row menu open has no WCAG A/AA violations', async ({ page, seed }) => {
+  await page.goto(`/p/${seed.full}/docs/landing/hero`)
+  await expect(page.getByRole('textbox', { name: 'title', exact: true })).toBeVisible()
 
-  const menu = await openRowMenu(page, 'readme')
+  const menu = await openRowMenu(page, 'hero')
   await expect(menu.getByRole('menuitem', { name: 'Rename (F2)' })).toBeVisible()
   // Once it has stopped fading in: axe reads computed colour.
   await settle(menu)
 
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
   expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+})
+
+/**
+ * The new-key form refusing a submit: the one place a message belongs to a
+ * group of controls rather than to one of them, and the state the screen
+ * audit above never reaches because it never presses anything.
+ */
+test('the new-key dialog with a refused submit has no WCAG A/AA violations', async ({
+  page,
+  seed,
+}) => {
+  await page.goto(`/p/${seed.full}/settings/keys`)
+  await page.getByRole('button', { name: 'New key' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New key' })
+  await dialog.getByRole('checkbox', { name: 'content:read' }).uncheck()
+  await dialog.getByRole('button', { name: 'Create key' }).click()
+
+  // The group is what the message describes, and the message is on screen.
+  await expect(dialog.getByRole('group', { name: 'Scopes' })).toHaveAccessibleDescription(
+    'Choose at least one thing this key may do.',
+  )
+  await settle(dialog)
+
+  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+  expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+})
+
+/**
+ * The way past the sidebar (spec §9.4). The link is invisible until it has
+ * focus, so a static audit never sees it; what has to hold is that it is the
+ * first thing Tab reaches, that it can be read once it is there, that it
+ * appears over the page rather than pushing the sidebar down, and that
+ * pressing it puts a keyboard user in the content.
+ */
+test('the first Tab is a skip link, and it lands in the content', async ({ page, seed }) => {
+  await page.goto(`/p/${seed.full}/docs`)
+  await expect(page.getByRole('tree', { name: 'Documents' })).toBeVisible()
+
+  await page.keyboard.press('Tab')
+  const link = page.getByRole('link', { name: 'Skip to content' })
+  await expect(link).toBeFocused()
+  await expect(link).toBeVisible()
+  expect(await link.evaluate((element) => getComputedStyle(element).position)).toBe('absolute')
+  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+  expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+
+  await page.keyboard.press('Enter')
+  expect((await activeElement(page)).tag).toBe('main')
+  await expect(link).not.toBeFocused()
+
+  // And from there the next Tab is the first thing on the page, not the sidebar.
+  await page.keyboard.press('Tab')
+  const next = await activeElement(page)
+  expect(next.inMain, `Tab left the content for ${next.tag} "${next.name}"`).toBe(true)
+})
+
+/**
+ * Following a link to another section moves focus to what arrived: the next
+ * Tab is the new page's first control, and a screen reader reads the page
+ * from its start rather than saying nothing at all. The skip link stays
+ * where it was — out of sight, because nothing focused it.
+ */
+test('focus moves to the content when the section changes', async ({ page, seed }) => {
+  await page.goto(`/p/${seed.full}/docs`)
+  await expect(page.getByRole('tree', { name: 'Documents' })).toBeVisible()
+
+  const sections = page.getByRole('navigation', { name: 'Project sections' })
+  await sections.getByRole('link', { name: 'Schemas' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('table', { name: 'Schemas' })).toBeVisible()
+  await expect(page.getByRole('main')).toBeFocused()
+  await expect(page.getByRole('link', { name: 'Skip to content' })).not.toBeFocused()
+
+  await page.keyboard.press('Tab')
+  const next = await activeElement(page)
+  expect(next.inMain, `Tab left the content for ${next.tag} "${next.name}"`).toBe(true)
 })
 
 /**

@@ -346,6 +346,8 @@ export interface ActiveElement {
   text: string
   /** Whether it is inside the document tree — the thing Tab has to leave. */
   inTree: boolean
+  /** Whether it is inside the content landmark — where a skip link has to land. */
+  inMain: boolean
   /**
    * Whether it is one of a row's own controls — the menu, or the hidden
    * buttons F2 and Delete reach — which Tab must skip.
@@ -362,6 +364,7 @@ export async function activeElement(page: Page): Promise<ActiveElement> {
       tag: active?.tagName.toLowerCase() ?? 'none',
       text: active?.textContent?.trim() ?? '',
       inTree: active?.closest('[role="tree"]') != null,
+      inMain: active?.closest('main') != null,
       isRowAction: active?.hasAttribute('data-row-action') ?? false,
     }
   })
