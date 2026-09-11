@@ -1,4 +1,4 @@
-import { createFileRoute, getRouteApi } from '@tanstack/react-router'
+import { createFileRoute, getRouteApi, Link } from '@tanstack/react-router'
 import { z } from 'zod'
 import { isApiError } from '@/api/errors'
 import { useDocument } from '@/api/hooks/documents'
@@ -6,8 +6,10 @@ import { DocumentEditor } from '@/components/editor/document-editor'
 import { NotTranslated } from '@/components/editor/not-translated'
 import { LocaleSwitcher } from '@/components/shell/locale-switcher'
 import { TopBarActions } from '@/components/shell/slots'
+import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
+import { Button } from '@/components/ui/button'
 import { VersionMode } from '@/components/versions/version-mode'
 import type { components } from '@/api/schema'
 
@@ -56,14 +58,33 @@ function DocumentPage() {
         <LocaleSwitcher project={project} env={env.key} documentKey={key} locale={locale} />
       </TopBarActions>
 
-      <OpenDocument
-        project={project}
-        env={env.key}
-        documentKey={key}
-        locale={locale}
-        defaultLocale={project.defaultLocale}
-        version={version}
-      />
+      {urlLocale !== undefined && !project.locales.includes(urlLocale) ? (
+        // A state rather than a silent redirect: the address is wrong, and
+        // rewriting it would hide a broken link somebody is about to send
+        // again. Before anything is fetched, because a locale the project
+        // does not have is a 404 for every document in it and the answer
+        // would only be a slower way of saying the same thing.
+        <EmptyState
+          title={`This project has no ${urlLocale} locale.`}
+          description={`Its locales are ${project.locales.join(', ')}. Add it in Settings, or open a locale that exists.`}
+          action={
+            <Button asChild variant="outline">
+              <Link to="." search={(previous) => ({ ...previous, locale: undefined })}>
+                {`Open the ${project.defaultLocale} version`}
+              </Link>
+            </Button>
+          }
+        />
+      ) : (
+        <OpenDocument
+          project={project}
+          env={env.key}
+          documentKey={key}
+          locale={locale}
+          defaultLocale={project.defaultLocale}
+          version={version}
+        />
+      )}
     </>
   )
 }

@@ -138,6 +138,27 @@ describe('the locale switcher', () => {
   })
 })
 
+describe('a locale the project does not have', () => {
+  // A state rather than a silent redirect: the address is wrong, and rewriting
+  // it would hide a broken link somebody is about to send again.
+  it('does not open a document in a locale the project does not have', async () => {
+    const { router } = await renderRoute('/p/acme/docs/landing/hero?locale=fr')
+    expect(await screen.findByText('This project has no fr locale.')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Its locales are en, de, uk. Add it in Settings, or open a locale that exists.',
+      ),
+    ).toBeInTheDocument()
+    // Nothing of the document was drawn under the wrong address.
+    expect(screen.queryByRole('textbox', { name: 'Document content' })).toBeNull()
+
+    await userEvent.click(screen.getByRole('link', { name: 'Open the en version' }))
+    await waitFor(() => expect(router.state.location.searchStr).not.toContain('locale=fr'))
+    expect(router.state.location.pathname).toBe('/p/acme/docs/landing/hero')
+    expect(await screen.findByRole('textbox', { name: 'Document content' })).toBeInTheDocument()
+  })
+})
+
 describe('a translation that does not exist yet', () => {
   it('starts the structured document empty, so every field reads as inherited', async () => {
     await renderRoute('/p/acme/docs/landing/hero?locale=uk')
