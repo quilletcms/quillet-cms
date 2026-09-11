@@ -88,7 +88,11 @@ describe('the document editor', () => {
 
     retype(container, '{"title": "Hello",')
 
-    expect(await screen.findByText(/Unexpected end|Expected/)).toBeInTheDocument()
+    expect(
+      await screen.findByText(
+        'The document ends before it is finished — a bracket or brace is still open.',
+      ),
+    ).toBeInTheDocument()
     // Changed *and* broken: dirty is not enough to save.
     expect(saveButton()).toBeDisabled()
   })

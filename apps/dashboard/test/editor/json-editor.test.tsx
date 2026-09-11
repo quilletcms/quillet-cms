@@ -27,7 +27,26 @@ describe('JsonEditor', () => {
 
     await waitFor(() => expect(onValidity).toHaveBeenLastCalledWith(false, undefined))
     expect(screen.getByRole('button', { name: 'Pretty-print' })).toBeDisabled()
-    expect(screen.getByRole('alert')).toHaveTextContent(/Unexpected end|Expected/)
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'The document ends before it is finished — a bracket or brace is still open.',
+    )
+  })
+
+  it('shows the plain-words message rather than the V8 sentence', async () => {
+    const { container } = render(
+      <JsonEditor value={'{"a": 1,}'} onChange={() => {}} onValidity={() => {}} />,
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Line 1, column 9: a property name was expected here.',
+    )
+    expect(screen.queryByText(/JSON\.parse|SyntaxError|position \d+/)).toBeNull()
+    // The marker in the gutter says the same thing, at the same place.
+    await waitFor(() => expect(diagnosticsIn(container)).toHaveLength(1))
+    expect(diagnosticsIn(container)[0]).toEqual({
+      from: 8,
+      to: 8,
+      message: 'Line 1, column 9: a property name was expected here.',
+    })
   })
 
   it('pretty-prints valid JSON with two-space indentation', async () => {

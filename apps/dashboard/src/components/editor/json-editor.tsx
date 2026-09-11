@@ -8,6 +8,7 @@ import { contentLabel, readOnlyExtension } from './content-label'
 import { EditorToolbar } from './editor-toolbar'
 import { Button } from '@/components/ui/button'
 import { locate } from '@/lib/json-locate'
+import { describeJsonError } from '@/lib/json-parse-error'
 import { problemSegments, type Problem } from '@/lib/schema-validate'
 
 /** What the editor can be asked to do from outside it. */
@@ -105,18 +106,21 @@ type Parsed = { ok: true; value: unknown } | { ok: false; message: string; pos: 
 /**
  * `JSON.parse` with its exception turned into an answer.
  *
- * The offset is dug out of the message because that is the only place V8 puts
- * it — there is no structured position on a `SyntaxError`. A message without
- * one (older shapes, and some engines) falls back to the start of the document,
- * which is where a reader has to begin looking anyway.
+ * The sentence and the offset both come from `describeJsonError`, so the
+ * marker in the gutter and the line above the editor can never say two
+ * different things — and neither of them is the engine's own `SyntaxError`,
+ * which was written for a developer reading a stack trace.
  */
 function parse(text: string): Parsed {
   try {
     return { ok: true, value: JSON.parse(text) }
-  } catch (error) {
-    const message = (error as Error).message
-    const at = /position (\d+)/.exec(message)
-    return { ok: false, message, pos: at ? Number(at[1]) : 0 }
+  } catch {
+    // Parsed twice on failure only: the value is what the caller wants and the
+    // sentence is what the person wants, and a parse that failed is cheap. The
+    // fallback cannot happen — the same text just refused to parse — but the
+    // type has to say something, and "not JSON, at the start" is the truth.
+    const error = describeJsonError(text) ?? { message: 'This is not valid JSON.', pos: 0 }
+    return { ok: false, ...error }
   }
 }
 

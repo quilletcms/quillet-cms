@@ -113,7 +113,11 @@ describe('schema problems in the JSON view', () => {
 
     retype(container, '{"subtitle": "Hi",')
 
-    expect(await screen.findByText(/Unexpected end|Expected/)).toBeInTheDocument()
+    expect(
+      await screen.findByText(
+        'The document ends before it is finished — a bracket or brace is still open.',
+      ),
+    ).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: /problem/ })).toBeNull()
   })
 
