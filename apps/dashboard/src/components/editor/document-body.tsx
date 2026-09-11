@@ -1,7 +1,9 @@
 import { lazy, Suspense } from 'react'
 import { TextEditor } from './text-editor'
 import { LoadingState } from '@/components/states/loading-state'
+import type { JsonEditorApi } from './json-editor'
 import type { DocumentType } from '@/api/hooks/documents'
+import type { Problem } from '@/lib/schema-validate'
 
 /**
  * The two editors that carry a language with them, fetched only for a document
@@ -30,6 +32,10 @@ interface DocumentBodyProps {
   readOnly?: boolean
   /** What the surface is called; only worth overriding when it is read-only. */
   label?: string
+  /** JSON only: what its schema says is wrong with it, marked in the text. */
+  diagnostics?: Problem[]
+  /** JSON only: handed the editor's remote control, and `null` on the way out. */
+  onEditorReady?: (api: JsonEditorApi | null) => void
 }
 
 /**
@@ -48,6 +54,8 @@ export function DocumentBody({
   onValidity = IGNORE,
   readOnly,
   label,
+  diagnostics,
+  onEditorReady,
 }: DocumentBodyProps) {
   return (
     <Suspense fallback={<LoadingState label="Loading the editor" rows={4} />}>
@@ -58,6 +66,8 @@ export function DocumentBody({
           onValidity={onValidity}
           readOnly={readOnly}
           label={label}
+          diagnostics={diagnostics}
+          onReady={onEditorReady}
         />
       ) : type === 'md' ? (
         <MarkdownEditor value={value} onChange={onChange} readOnly={readOnly} label={label} />

@@ -1,7 +1,18 @@
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { JsonEditor } from '@/components/editor/json-editor'
+import { forEachDiagnostic } from '@codemirror/lint'
+import { EditorView } from '@codemirror/view'
+import { JsonEditor, type JsonEditorApi } from '@/components/editor/json-editor'
+
+/** Every lint marker the editor is holding, in document order. */
+function diagnosticsIn(container: HTMLElement) {
+  const view = EditorView.findFromDOM(container.querySelector('.cm-editor') as HTMLElement)
+  const found: { from: number; to: number; message: string }[] = []
+  if (view)
+    forEachDiagnostic(view.state, (d, from, to) => found.push({ from, to, message: d.message }))
+  return found
+}
 
 /**
  * jsdom has no layout, so CodeMirror renders its document but never measures
@@ -33,5 +44,76 @@ describe('JsonEditor', () => {
 
     await waitFor(() => expect(onValidity).toHaveBeenLastCalledWith(true, { a: 1 }))
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('marks each schema problem where its field is, without touching the parse marker', async () => {
+    const value = '{\n  "title": 5\n}'
+    const { container } = render(
+      <JsonEditor
+        value={value}
+        onChange={() => {}}
+        onValidity={() => {}}
+        diagnostics={[{ path: 'content.title', message: 'Must be a string.' }]}
+      />,
+    )
+
+    await waitFor(() => expect(diagnosticsIn(container)).toHaveLength(1))
+    const [marker] = diagnosticsIn(container)
+    expect(marker.message).toBe('Must be a string.')
+    // On the field itself rather than at the top of the document.
+    expect(value.slice(marker.from, marker.to)).toBe('"title"')
+  })
+
+  it('marks the object a missing field belongs to, since there is nothing else to point at', async () => {
+    const value = '{\n  "subtitle": "Hi"\n}'
+    const { container } = render(
+      <JsonEditor
+        value={value}
+        onChange={() => {}}
+        onValidity={() => {}}
+        diagnostics={[{ path: 'content.title', message: 'Missing `title`.' }]}
+      />,
+    )
+
+    await waitFor(() => expect(diagnosticsIn(container)).toHaveLength(1))
+    const [marker] = diagnosticsIn(container)
+    expect(value.slice(marker.from, marker.to)).toBe('{')
+  })
+
+  it('takes new diagnostics without being rebuilt', async () => {
+    const props = {
+      value: '{\n  "title": 5\n}',
+      onChange: () => {},
+      onValidity: () => {},
+    }
+    const { container, rerender } = render(<JsonEditor {...props} diagnostics={[]} />)
+    await waitFor(() => expect(diagnosticsIn(container)).toHaveLength(0))
+
+    rerender(
+      <JsonEditor
+        {...props}
+        diagnostics={[{ path: 'content.title', message: 'Must be a string.' }]}
+      />,
+    )
+    await waitFor(() => expect(diagnosticsIn(container)).toHaveLength(1))
+  })
+
+  it('focuses the editor at a position on request', async () => {
+    const ready: JsonEditorApi[] = []
+    const { container } = render(
+      <JsonEditor
+        value={'{\n  "title": 5\n}'}
+        onChange={() => {}}
+        onValidity={() => {}}
+        onReady={(api) => {
+          if (api) ready.push(api)
+        }}
+      />,
+    )
+
+    await waitFor(() => expect(ready).not.toHaveLength(0))
+    ready[0].focusAt(4)
+    const view = EditorView.findFromDOM(container.querySelector('.cm-editor') as HTMLElement)
+    expect(view!.state.selection.main.head).toBe(4)
   })
 })

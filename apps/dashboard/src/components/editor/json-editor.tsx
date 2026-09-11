@@ -1,10 +1,84 @@
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import CodeMirror from '@uiw/react-codemirror'
 import { json } from '@codemirror/lang-json'
-import { linter, type Diagnostic } from '@codemirror/lint'
+import { forceLinting, linter, type Diagnostic } from '@codemirror/lint'
+import { StateEffect, StateField } from '@codemirror/state'
+import { EditorView } from '@codemirror/view'
 import { contentLabel, readOnlyExtension } from './content-label'
 import { EditorToolbar } from './editor-toolbar'
 import { Button } from '@/components/ui/button'
+import { locate } from '@/lib/json-locate'
+import { problemSegments, type Problem } from '@/lib/schema-validate'
+
+/** What the editor can be asked to do from outside it. */
+export interface JsonEditorApi {
+  /** Puts the cursor at an offset, focuses, and scrolls it into view. */
+  focusAt: (from: number) => void
+}
+
+/**
+ * The problems handed in from outside, on their way into the editor's state.
+ *
+ * Through the editor's own state rather than a React ref, because the lint
+ * source runs when CodeMirror decides it runs, not when React renders: a source
+ * that read a ref would be reading whatever the last render left behind, and
+ * the two clocks have no reason to agree. A state effect and a field are how
+ * CodeMirror says "this is part of the document's state now", and the linter
+ * reads them the same way it reads the text.
+ */
+const setProblems = StateEffect.define<Problem[]>()
+
+/** Nothing to mark. A constant, so a re-render is not a new empty array. */
+const NO_PROBLEMS: Problem[] = []
+
+const problemsField = StateField.define<Problem[]>({
+  create: () => NO_PROBLEMS,
+  update(problems, transaction) {
+    for (const effect of transaction.effects) if (effect.is(setProblems)) return effect.value
+    return problems
+  },
+})
+
+/**
+ * The schema's verdict as markers in the text.
+ *
+ * A second lint source rather than one that does both jobs: the parse marker is
+ * about the text and has to survive a schema that is still loading, and the
+ * lint state is the union of every source's answer.
+ *
+ * Built once, at the module level, because it closes over nothing a component
+ * owns — the problems come out of the state above, and where a path *is* in the
+ * text is a question about the text.
+ *
+ * `needsRefresh` is what makes a list that arrives without a keystroke — a save
+ * refused, a schema that finished loading — reach the gutter at all: the linter
+ * otherwise only re-runs its sources when the document changes.
+ */
+const schemaLinter = linter(
+  (view) => {
+    const text = view.state.doc.toString()
+    const end = view.state.doc.length
+    const clamp = (at: number) => Math.max(0, Math.min(at, end))
+    return (
+      view.state.field(problemsField, false)?.map((problem): Diagnostic => {
+        // Nothing found — a path the text does not have at all — starts the
+        // document, which is where a reader has to begin looking anyway.
+        const range = locate(text, problemSegments(problem.path)) ?? { from: 0, to: 0 }
+        return {
+          from: clamp(range.from),
+          to: clamp(range.to),
+          severity: 'error',
+          message: problem.message,
+          source: 'schema',
+        }
+      }) ?? []
+    )
+  },
+  {
+    needsRefresh: (update) =>
+      update.transactions.some((tr) => tr.effects.some((effect) => effect.is(setProblems))),
+  },
+)
 
 /** What `JSON.parse` said, in a shape both the toolbar and the gutter can use. */
 type Parsed = { ok: true; value: unknown } | { ok: false; message: string; pos: number }
@@ -48,6 +122,23 @@ interface JsonEditorProps {
   readOnly?: boolean
   /** What the surface is called; only worth overriding when it is read-only. */
   label?: string
+  /**
+   * What is wrong with the body according to its schema — marked in the gutter
+   * and under the text, beside the parse errors this editor finds itself.
+   *
+   * Advisory and never a verdict: they come from a schema the person editing
+   * did not write, and the server is the one that decides what it will take.
+   */
+  diagnostics?: Problem[]
+  /**
+   * Handed the editor's remote control once there is an editor, and `null` on
+   * the way out. The problem list uses it to go to a marker.
+   *
+   * A callback rather than a ref because this component is loaded lazily and
+   * reached through `DocumentBody`; a callback is one prop passed on, where a
+   * ref would have to be forwarded through it.
+   */
+  onReady?: (api: JsonEditorApi | null) => void
 }
 
 /**
@@ -62,7 +153,16 @@ interface JsonEditorProps {
  * Both the message and the gutter marker come from the same `parse`, so the
  * sentence above the editor and the squiggle inside it can never disagree.
  */
-export function JsonEditor({ value, onChange, onValidity, readOnly, label }: JsonEditorProps) {
+export function JsonEditor({
+  value,
+  onChange,
+  onValidity,
+  readOnly,
+  label,
+  diagnostics = NO_PROBLEMS,
+  onReady,
+}: JsonEditorProps) {
+  const viewRef = useRef<EditorView | null>(null)
   // Derived rather than held: whether the text is JSON is a fact about the
   // text, and state would be a second copy of it that can fall behind.
   const result = useMemo(() => parse(value), [value])
@@ -93,8 +193,38 @@ export function JsonEditor({ value, onChange, onValidity, readOnly, label }: Jso
     [],
   )
 
+  // The list changed: tell the linter, then make it run now rather than after
+  // its idle delay — the problems are already known and the wait would only be
+  // a second in which the editor disagrees with the list under it.
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch({ effects: setProblems.of(diagnostics) })
+    forceLinting(view)
+  }, [diagnostics])
+
+  const focusAt = useCallback((from: number) => {
+    const view = viewRef.current
+    if (!view) return
+    const at = Math.max(0, Math.min(from, view.state.doc.length))
+    view.focus()
+    view.dispatch({ selection: { anchor: at }, scrollIntoView: true })
+  }, [])
+
+  useEffect(() => {
+    onReady?.({ focusAt })
+    return () => onReady?.(null)
+  }, [onReady, focusAt])
+
   const extensions = useMemo(
-    () => [json(), jsonLinter, contentLabel(label), ...(readOnly ? [readOnlyExtension] : [])],
+    () => [
+      json(),
+      jsonLinter,
+      problemsField,
+      schemaLinter,
+      contentLabel(label),
+      ...(readOnly ? [readOnlyExtension] : []),
+    ],
     [jsonLinter, label, readOnly],
   )
 
@@ -125,6 +255,16 @@ export function JsonEditor({ value, onChange, onValidity, readOnly, label }: Jso
       <CodeMirror
         value={value}
         onChange={onChange}
+        onCreateEditor={(view) => {
+          viewRef.current = view
+          // The problems may already be known — a document opened on a body the
+          // server refused a moment ago — and the effect that carries them in
+          // has already run by the time there is an editor to carry them to.
+          if (diagnostics.length > 0) {
+            view.dispatch({ effects: setProblems.of(diagnostics) })
+            forceLinting(view)
+          }
+        }}
         extensions={extensions}
         height="100%"
         className="min-h-0 flex-1 overflow-auto rounded-lg border text-sm"

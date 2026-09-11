@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { isApiError } from '@/api/errors'
+import { documentQuery } from '@/api/hooks/documents'
 import { usePublish, useUnpublish } from '@/api/hooks/publishing'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { TopBarActions } from '@/components/shell/slots'
@@ -8,12 +10,16 @@ import { Button } from '@/components/ui/button'
 import { HistorySheet } from '@/components/versions/history-sheet'
 import { PublishControls } from '@/components/versions/publish-controls'
 import { copy } from '@/lib/copy'
-import { isIndexKey } from '@/lib/key'
+import { locate } from '@/lib/json-locate'
+import { isIndexKey, isSchemaKey, SCHEMAS_SEGMENT } from '@/lib/key'
+import { mergeProblems, problemSegments, schemaProblems } from '@/lib/schema-validate'
 import { DocumentBody } from './document-body'
 import { InheritedPanel } from './inherited-panel'
 import { MetadataForm } from './metadata-form'
+import { SchemaErrors } from './schema-errors'
 import { UnsavedGuard } from './unsaved-guard'
 import { CONFLICT_MESSAGE, useDocumentDraft } from './use-document-draft'
+import type { JsonEditorApi } from './json-editor'
 import type { components } from '@/api/schema'
 
 type DocumentView = components['schemas']['DocumentView']
@@ -83,6 +89,46 @@ export function DocumentEditor({
   // content: nothing here validates it, and it is where the folder says what
   // validates everything beside it.
   const isIndex = isIndexKey(doc.key)
+
+  // Which schema this document answers to, if any — its own or the one its
+  // folder hands it, which is the difference `effectiveSchema` already carries.
+  // Never for the two reserved kinds: an `_index` body is settings and a
+  // `_schemas/…` body *is* a schema, and the API binds neither.
+  const schemaName = doc.effectiveSchema ?? null
+  const checked = doc.type === 'json' && schemaName !== null && !isIndex && !isSchemaKey(doc.key)
+
+  // The schema as it is *now*, in the project's default locale, which is the
+  // version the API validates a save against (`assertBodyValid` there reads
+  // `current`) — a draft schema is what its documents are being written for.
+  // Never awaited and never a state of its own: a schema that is missing, not
+  // yet loaded or not an object simply produces no advice, and the save still
+  // goes to the one authority on whether the body is acceptable.
+  const schemaDocument = useQuery({
+    ...documentQuery(slug, env, `${SCHEMAS_SEGMENT}/${schemaName}`, defaultLocale),
+    enabled: checked,
+  })
+
+  // From the parsed draft rather than the text: while the text is not JSON
+  // there is no body to check, and the parse error the editor already shows is
+  // the only thing worth saying about it.
+  const clientProblems = useMemo(
+    () =>
+      checked && draft.valid && schemaDocument.data
+        ? schemaProblems(schemaDocument.data.content, draft.content)
+        : [],
+    [checked, draft.valid, draft.content, schemaDocument.data],
+  )
+  const problems = useMemo(
+    () => mergeProblems(clientProblems, draft.fieldErrors),
+    [clientProblems, draft.fieldErrors],
+  )
+
+  // The editor's remote control, for the problem list to send somebody to a
+  // marker. A ref because nothing renders differently for having it.
+  const editor = useRef<JsonEditorApi | null>(null)
+  const onEditorReady = useCallback((api: JsonEditorApi | null) => {
+    editor.current = api
+  }, [])
 
   // Ctrl/Cmd+S, on the window rather than on the editor: the person may be in
   // the Title field, and they still mean save the document.
@@ -204,6 +250,21 @@ export function DocumentEditor({
             value={draft.draft}
             onChange={draft.setDraft}
             onValidity={draft.onValidity}
+            diagnostics={problems}
+            onEditorReady={onEditorReady}
+          />
+
+          {/* Under the editor rather than beside it: these are about the text,
+              and a person fixing one is reading the text while they do. */}
+          <SchemaErrors
+            problems={problems}
+            onSelect={(problem) => {
+              // The same walk the markers were placed by, over the same text —
+              // so the row and the marker can never send somebody to two
+              // different places.
+              const range = locate(draft.draft, problemSegments(problem.path))
+              editor.current?.focusAt(range?.from ?? 0)
+            }}
           />
         </div>
 

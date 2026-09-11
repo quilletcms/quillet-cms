@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { isApiError } from '@/api/errors'
+import { ApiError, isApiError } from '@/api/errors'
 import { usePutDocument } from '@/api/hooks/documents'
+import { CONTENT, type Problem } from '@/lib/schema-validate'
 import type { DocumentMetadata } from './metadata-form'
 import type { DocumentType } from '@/api/hooks/documents'
 import type { components } from '@/api/schema'
@@ -12,6 +13,20 @@ const SAVED_FOR = 3000
 
 /** What the API answers when the head moved out from under this edit. */
 const CONFLICT_CODE = 'conflict'
+
+/** The status a body refused by its schema comes back with. */
+const UNPROCESSABLE = 422
+
+/** Nothing refused. A constant, so clearing twice is not two renders. */
+const NO_PROBLEMS: Problem[] = []
+
+/**
+ * Whether a 422 names a place *inside the body* rather than a field of the
+ * metadata form: `content` itself, or anything under it.
+ */
+function aboutTheBody(field: string): boolean {
+  return field === CONTENT || field.startsWith(`${CONTENT}.`)
+}
 
 export const CONFLICT_MESSAGE =
   'Someone else saved this document — reload to see their version, then reapply your change.'
@@ -57,7 +72,7 @@ interface Options {
  * nothing to save, and a flag would keep insisting otherwise.
  */
 export function useDocumentDraft({ slug, env, document, refetch }: Options) {
-  const [draft, setDraft] = useState(() => serialise(document))
+  const [draft, setDraftText] = useState(() => serialise(document))
   // The text the draft is measured against — what was last agreed with the
   // API, not what the API would print. Comparing against `serialise` alone
   // would call a document dirty for ever after its first save: `{"a":1}` and
@@ -72,6 +87,12 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
   // "reapply your change" is something the screen can actually offer rather
   // than an instruction to remember what you had typed.
   const [discarded, setDiscarded] = useState<string | null>(null)
+  // What the API refused this body for, until the body changes again. The
+  // metadata form cannot place these — there is no input called
+  // `content.faq.2.answer` — and a banner could only repeat them out of reach
+  // of the field they are about, so they are held here and listed under the
+  // editor beside the problems the browser found itself.
+  const [serverProblems, setServerProblems] = useState<Problem[]>(NO_PROBLEMS)
   const put = usePutDocument(slug, env)
 
   // What the editor already parsed, so a save never parses the text a second
@@ -83,6 +104,16 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
   // is halfway through typing a comma. Only ever the last text that parsed, so
   // it lags the draft exactly as long as the draft is not JSON.
   const [content, setContent] = useState<unknown>(document.content)
+
+  /**
+   * Every change to the text, and the moment a refusal stops being about what
+   * is on screen: the server refused bytes that no longer exist, so its verdict
+   * goes with them and the browser's own check has the floor again.
+   */
+  const setDraft = useCallback((text: string) => {
+    setDraftText(text)
+    setServerProblems((current) => (current.length > 0 ? NO_PROBLEMS : current))
+  }, [])
 
   const onValidity = useCallback((next: boolean, value?: unknown) => {
     setValid(next)
@@ -127,6 +158,7 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
       // whitespace on the way in.
       setBaseline(draft)
       setSaved(true)
+      setServerProblems(NO_PROBLEMS)
       // Whatever a reload discarded is now two saves old, and offering to put
       // it back over a document that has moved on twice would be a trap.
       setDiscarded(null)
@@ -139,6 +171,21 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
       if (isApiError(error) && error.code === CONFLICT_CODE) {
         setConflict(true)
         return false
+      }
+      // A refusal about the body is not a form error either: it names a path
+      // inside the JSON, and the only screen that can point at one is the
+      // editor. Whatever else the same answer carried — a message about the
+      // title, the schema binding, the note — is thrown on for the form to
+      // place, so a save refused for two different reasons reports both.
+      if (isApiError(error) && error.status === UNPROCESSABLE) {
+        const entries = Object.entries(error.fields)
+        const body = entries.filter(([field]) => aboutTheBody(field))
+        if (body.length > 0) {
+          setServerProblems(body.map(([path, message]) => ({ path, message })))
+          const rest = entries.filter(([field]) => !aboutTheBody(field))
+          if (rest.length === 0) return false
+          throw new ApiError(error.status, error.code, error.message, Object.fromEntries(rest))
+        }
       }
       throw error
     }
@@ -199,12 +246,14 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
       setDraft(JSON.stringify(change(parsed), null, 2))
       return true
     },
-    [draft],
+    [draft, setDraft],
   )
 
   return {
     draft,
     setDraft,
+    /** What the API refused this body for, if it has. */
+    fieldErrors: serverProblems,
     applyJson,
     content,
     onValidity,
