@@ -69,17 +69,34 @@ function nothingIsReferenced() {
 }
 
 describe('deleting a document something points at', () => {
-  it('is refused before it is attempted, with the reason on the button', async () => {
+  it('opens with the refusal in it rather than a confirmation', async () => {
     seedReferrer()
-    await renderRoute('/p/acme/docs?prefix=landing%2F')
-    const trigger = await screen.findByRole('button', { name: 'Delete landing/hero' })
+    const { dialog } = await openDialog()
 
-    await waitFor(() => expect(trigger).toHaveAttribute('aria-disabled', 'true'))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Used by 1 document: pages/home.',
+    )
+    expect(within(dialog).getByRole('button', { name: 'Delete document' })).toBeDisabled()
+    expect(state.documents.has(documentId('landing/hero', 'en'))).toBe(true)
+  })
+
+  it('says so on the button once it knows, and still explains itself when pressed', async () => {
+    seedReferrer()
+    const { dialog } = await openDialog()
+    await within(dialog).findByRole('alert')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    const trigger = screen.getByRole('button', { name: 'Delete landing/hero' })
+    expect(trigger).toHaveAttribute('aria-disabled', 'true')
     expect(trigger).toHaveAttribute('aria-description', 'Used by 1 document')
-    expect(trigger).toHaveAttribute('title', 'Used by 1 document')
 
+    // Pressed again it opens the reason rather than doing nothing at all: a
+    // keyboard user reaches this with the Delete key and gets no hover.
     await userEvent.click(trigger)
-    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(await within(await screen.findByRole('dialog')).findByRole('alert')).toHaveTextContent(
+      'Used by 1 document',
+    )
   })
 
   it('stays available while the referrers are still being counted', async () => {
@@ -90,14 +107,11 @@ describe('deleting a document something points at', () => {
         return undefined
       }),
     )
-    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    const { dialog } = await openDialog()
 
     // The API is the real gate, so a count that has not arrived is not a
     // reason to take the action away.
-    const trigger = await screen.findByRole('button', { name: 'Delete landing/hero' })
-    expect(trigger).not.toHaveAttribute('aria-disabled')
-    await userEvent.click(trigger)
-    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Delete document' })).toBeEnabled()
   })
 
   it('names the referrers when the API refuses, and stays open', async () => {

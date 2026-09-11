@@ -42,6 +42,15 @@ interface ConfirmDialogProps {
    * while there is nothing to report.
    */
   error?: string | null
+  /**
+   * Whether the thing being confirmed cannot be done at all.
+   *
+   * For a refusal that is known *before* the attempt — a document other
+   * documents point at — where the dialog is the explanation rather than the
+   * question: the reason goes in `error`, and the button that would have done
+   * it is unavailable rather than waiting to fail.
+   */
+  confirmDisabled?: boolean
   onConfirm: () => void | Promise<void>
   destructive?: boolean
 }
@@ -63,6 +72,7 @@ export function ConfirmDialog({
   confirmLabel,
   target,
   error = null,
+  confirmDisabled = false,
   onConfirm,
   destructive = false,
 }: ConfirmDialogProps) {
@@ -133,7 +143,7 @@ export function ConfirmDialog({
           </DialogClose>
           <Button
             variant={destructive ? 'destructive' : 'default'}
-            disabled={!targetShown || pending}
+            disabled={!targetShown || pending || confirmDisabled}
             onClick={handleConfirm}
           >
             {confirmLabel}

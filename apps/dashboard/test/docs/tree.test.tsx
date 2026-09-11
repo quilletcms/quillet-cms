@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
@@ -320,5 +320,39 @@ describe('a schema in the tree', () => {
 
     const row = await screen.findByRole('treeitem', { name: 'hero' })
     expect(within(row).queryByRole('img', { name: 'Schema' })).toBeNull()
+  })
+})
+
+describe('the references the tree does not ask about', () => {
+  let asked: string[] = []
+
+  function watch({ request }: { request: Request }) {
+    const { pathname } = new URL(request.url)
+    if (pathname.includes('/references/')) asked.push(pathname)
+  }
+
+  beforeEach(() => {
+    asked = []
+    server.events.on('request:start', watch)
+  })
+  afterEach(() => server.events.removeListener('request:start', watch))
+
+  it('asks nothing while it is only drawing rows', async () => {
+    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await screen.findByRole('button', { name: 'Delete landing/hero' })
+
+    // One GET per row is a folder of forty documents opening forty requests
+    // nobody asked for. The question is asked when somebody reaches for the
+    // action it would refuse.
+    expect(asked).toEqual([])
+  })
+
+  it('asks once, when a row action is opened', async () => {
+    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete landing/hero' }))
+    await screen.findByRole('dialog')
+
+    await waitFor(() => expect(asked).toHaveLength(1))
+    expect(asked[0]).toContain('/references/landing/hero')
   })
 })

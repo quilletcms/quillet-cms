@@ -109,7 +109,12 @@ test('points a page at a hero, and delivery serves the hero inside the page', as
   await expectToFit(page)
   await axeIsClean(page)
 
-  // Chosen from the keyboard, which is the whole reason it is a combobox.
+  // Chosen from the keyboard, which is the whole reason it is a combobox. The
+  // arrow is not decoration: an opened list has nothing active, so Enter alone
+  // writes nothing.
+  await page.keyboard.press('Enter')
+  await expect(picker).toHaveValue('')
+  await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   await expect(picker).toHaveValue('Spring hero')
   await expect(page.getByRole('listbox')).toHaveCount(0)
@@ -170,16 +175,23 @@ test('says who uses a hero, and will not let it be deleted while they do', async
   await expectToFit(page)
   await axeIsClean(page)
 
-  // And the tree refuses to delete it, before asking anybody to confirm
-  // anything: the API would answer 409, and this is that answer said early.
+  // And the tree refuses to delete it: the API would answer 409, and this is
+  // that answer said early — the panel beside it has already asked, so the row
+  // knows without asking again.
   const remove = page.getByRole('button', { name: 'Delete heroes/spring' })
   await expect(remove).toHaveAttribute('aria-disabled', 'true')
   await expect(remove).toHaveAttribute('aria-description', 'Used by 1 document')
-  // Forced, because Playwright will not click an `aria-disabled` control —
-  // which is the point: nothing opens, and the document is still there.
+  // Forced, because Playwright will not click an `aria-disabled` control. It
+  // opens the reason rather than the question: a refusal nobody can see is a
+  // key press that did nothing.
   await remove.click({ force: true })
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const refusal = page.getByRole('dialog')
+  await expect(refusal.getByRole('alert')).toContainText('Used by 1 document: pages/home.')
+  await expect(refusal.getByRole('button', { name: 'Delete document' })).toBeDisabled()
   await shot(page, 'docs-delete-refused')
+  await axeIsClean(page)
+  await page.keyboard.press('Escape')
+  await expect(refusal).toHaveCount(0)
 
   // The rename is refused for the same reason: it is a copy and a delete.
   await expect(page.getByRole('button', { name: 'Rename heroes/spring' })).toHaveAttribute(

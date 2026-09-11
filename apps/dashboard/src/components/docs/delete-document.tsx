@@ -34,17 +34,19 @@ interface DeleteDocumentProps {
  */
 export function DeleteDocument({ slug, env, locale, document }: DeleteDocumentProps) {
   const remove = useDeleteDocument(slug, env)
+  const [open, setOpen] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
-  // Said before the dialog, because a delete that cannot go through is better
-  // stopped at the button than refused after a confirmation. The API is still
-  // the gate — see `useReferrers` — so this only ever removes an action that
-  // was going to fail anyway.
-  const referrers = useReferrers(slug, env, document.key, locale)
+  // Asked only once somebody has opened this, which is what keeps a folder of
+  // forty rows from opening forty requests. The answer outlives the dialog, so
+  // from then on the button can say it without asking again.
+  const referrers = useReferrers(slug, env, document.key, locale, { enabled: open })
 
   const locales = document.locales.join(', ')
 
   return (
     <ConfirmDialog
+      open={open}
+      onOpenChange={setOpen}
       trigger={
         // Out of the tab order, and reachable with Delete instead — see the
         // note on the rename trigger. `data-row-action` is how the tree's
@@ -56,17 +58,13 @@ export function DeleteDocument({ slug, env, locale, document }: DeleteDocumentPr
           data-row-action="delete"
           aria-label={`Delete ${document.key}`}
           // `aria-disabled` rather than `disabled`, as the Form tab is: a
-          // control that cannot be reached can never say why it is there.
-          // `title` is the visible half of the same sentence, and the click is
-          // stopped here — Radix's trigger skips its own handler when the
-          // child's has prevented the default.
+          // control that cannot be reached can never say why it is there. And
+          // it still opens — into the reason rather than into the question, so
+          // that the Delete key on a row answers a keyboard user instead of
+          // doing nothing at all.
           aria-disabled={referrers.blocked || undefined}
           aria-description={referrers.reason ?? undefined}
-          title={referrers.reason ?? undefined}
           className={referrers.blocked ? 'opacity-50' : undefined}
-          onClick={(event) => {
-            if (referrers.blocked) event.preventDefault()
-          }}
         >
           <Trash2 aria-hidden="true" />
         </Button>
@@ -74,7 +72,10 @@ export function DeleteDocument({ slug, env, locale, document }: DeleteDocumentPr
       title="Delete this document?"
       target={document.key}
       description={`Every locale goes: ${locales}. Its history is kept, and writing the key again brings the document back where it left off.`}
-      error={failure}
+      // The API's refusal where there has been one, and otherwise the one this
+      // already knows about: both are the same sentence in the same place.
+      error={failure ?? referrers.refusal}
+      confirmDisabled={referrers.blocked}
       confirmLabel="Delete document"
       destructive
       onConfirm={async () => {

@@ -1,4 +1,16 @@
+import { nameKeys } from '@/api/errors'
 import { useReferences } from '@/api/hooks/references'
+
+/**
+ * The sentence the API answers a refused delete or rename with, spelled here
+ * too so the dashboard can say it before asking.
+ *
+ * The server is still the one that refuses — this is the same courtesy
+ * `lib/key.ts` pays the key grammar — so being told twice is not being told two
+ * different things.
+ */
+export const IN_USE_MESSAGE =
+  'This document is referenced by other documents; remove those references first.'
 
 /** What a row knows about the documents pointing at it. */
 export interface Referrers {
@@ -8,6 +20,8 @@ export interface Referrers {
   blocked: boolean
   /** Why, in the one sentence the button says twice. `null` when it is free. */
   reason: string | null
+  /** The same, with the documents named: what the dialog shows. */
+  refusal: string | null
 }
 
 /**
@@ -23,13 +37,28 @@ export interface Referrers {
  *
  * Documents rather than places, because that is what somebody has to go and
  * open: a page pointing here from three slots is one document to edit.
+ *
+ * `enabled` is not optional in practice: these hooks hang off rows, and a
+ * folder of forty documents that asked on render would open forty requests
+ * nobody had reached for. The caller turns it on when somebody opens the action
+ * it would refuse — and what was learnt then stays in the cache, so the button
+ * can say it from that point on without asking again.
  */
-export function useReferrers(slug: string, env: string, key: string, locale: string): Referrers {
-  const { data } = useReferences(slug, env, key, locale)
-  const count = new Set((data?.usedBy ?? []).map((use) => use.key)).size
+export function useReferrers(
+  slug: string,
+  env: string,
+  key: string,
+  locale: string,
+  options: { enabled?: boolean } = {},
+): Referrers {
+  const { data } = useReferences(slug, env, key, locale, options)
+  const keys = [...new Set((data?.usedBy ?? []).map((use) => use.key))]
+  const count = keys.length
+  const reason = count === 0 ? null : `Used by ${count} document${count === 1 ? '' : 's'}`
   return {
     count,
     blocked: count > 0,
-    reason: count === 0 ? null : `Used by ${count} document${count === 1 ? '' : 's'}`,
+    reason,
+    refusal: reason === null ? null : `${reason}: ${nameKeys(keys)}.`,
   }
 }

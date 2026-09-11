@@ -144,9 +144,19 @@ const NAMED_REFERRERS = 5
 export function inUseMessage(error: unknown): string {
   if (!isApiError(error)) return copy.somethingWentWrong
   if (error.usedBy.length === 0) return error.message
+  return `${error.message} ${nameKeys([...new Set(error.usedBy.map((use) => use.key))])}.`
+}
 
-  const keys = [...new Set(error.usedBy.map((use) => use.key))]
+/**
+ * Some of a list of keys, and a count of the rest.
+ *
+ * Five, then a number. A dialog that listed fifty keys would be a dialog nobody
+ * reads to the end, and the Used-by panel on the document itself is where the
+ * whole list belongs. Shared with the gate on the row actions, so a refusal
+ * reads the same however it was arrived at.
+ */
+export function nameKeys(keys: string[]): string {
   const named = keys.slice(0, NAMED_REFERRERS)
   const rest = keys.length - named.length
-  return `${error.message} ${named.join(', ')}${rest > 0 ? ` and ${rest} more` : ''}.`
+  return `${named.join(', ')}${rest > 0 ? ` and ${rest} more` : ''}`
 }
