@@ -184,6 +184,23 @@ describe('a translation that does not exist yet', () => {
     ).toBeInTheDocument()
   })
 
+  // The per-field badge has no field to sit on when the whole document is
+  // inherited, so the read-only body carries it instead — icon and words,
+  // never colour alone (spec §9.4).
+  it('marks a whole untranslated markdown document as inherited', async () => {
+    await renderRoute('/p/acme/docs/docs/intro?locale=de')
+    await screen.findByRole('button', { name: 'Start the de translation' })
+    const badge = screen.getByText(copy.inheritedFrom('en'))
+    expect(badge).toBeInTheDocument()
+    expect(badge.querySelector('svg')).not.toBeNull()
+  })
+
+  it('leaves the structured screen to the inherited panel', async () => {
+    await renderRoute('/p/acme/docs/landing/hero?locale=uk')
+    await screen.findByRole('button', { name: 'Start the uk translation' })
+    expect(screen.queryByText(copy.inheritedFrom('en'))).toBeNull()
+  })
+
   it('starts a Markdown translation empty rather than copying the prose', async () => {
     await renderRoute('/p/acme/docs/docs/intro?locale=de')
 

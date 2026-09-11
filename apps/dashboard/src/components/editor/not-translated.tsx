@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { copy } from '@/lib/copy'
 import { readOnlyLabel } from './content-label'
 import { DocumentBody } from './document-body'
+import { FallbackBadge } from './fallback-badge'
 import { serialise } from './use-document-draft'
 import type { components } from '@/api/schema'
 
@@ -106,6 +107,18 @@ export function NotTranslated({
           </Banner>
         ) : null}
       </div>
+
+      {/* The per-field badge has no field to sit on when the whole document
+          is what is inherited, so the read-only body carries it instead: the
+          same icon-plus-words marking (spec §9.4) for the same fact. A
+          structured document says it field by field in the inherited panel
+          once the translation is started, and until then the offer above says
+          it in prose. */}
+      {structured ? null : (
+        <div className="flex items-center gap-2">
+          <FallbackBadge locale={locale} defaultLocale={defaultLocale} />
+        </div>
+      )}
 
       <DocumentBody
         type={source.type}
