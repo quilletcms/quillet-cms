@@ -332,23 +332,44 @@ describe('schema documents', () => {
     await api.put('blog/c', 'en', { type: 'md', content: '# C' }).expect(200)
     await api
       .publish([
+        { key: 'landing/_index', locale: 'en' },
         { key: 'landing/a', locale: 'en' },
         { key: 'landing/b', locale: 'en' },
         { key: 'blog/c', locale: 'en' },
       ])
       .expect(200)
 
-    const list = await d.list({ depth: 2 }).expect(200)
-    const byKey = new Map(
-      (list.body.items as { key: string; schema: string | null }[]).map((item) => [
-        item.key,
-        item.schema,
-      ]),
-    )
+    // A different depth each time, so no probe can be answered out of the
+    // listing cache the previous one filled — every one of them has to reach
+    // the query this test is about. All three include `landing/a`.
+    const schemasAt = async (depth: number) => {
+      const list = await d.list({ depth }).expect(200)
+      return new Map(
+        (list.body.items as { key: string; schema: string | null }[]).map((item) => [
+          item.key,
+          item.schema,
+        ]),
+      )
+    }
+
     // The folder's default, the document's own, and none at all.
+    let byKey = await schemasAt(2)
     expect(byKey.get('landing/a')).toBe('hero')
     expect(byKey.get('landing/b')).toBe('hero')
     expect(byKey.get('blog/c')).toBeNull()
+
+    // Saved but not published, so delivery must not see it yet: folder metadata
+    // is published content like anything else on this surface.
+    await api.put('_schemas/promo', 'en', { type: 'json', content: HERO }).expect(200)
+    await api
+      .put('landing/_index', 'en', { type: 'json', content: { defaultSchema: 'promo' } })
+      .expect(200)
+    byKey = await schemasAt(3)
+    expect(byKey.get('landing/a')).toBe('hero')
+
+    await api.publish([{ key: 'landing/_index', locale: 'en' }]).expect(200)
+    byKey = await schemasAt(4)
+    expect(byKey.get('landing/a')).toBe('promo')
   })
 
   it('is hidden from delivery', async () => {

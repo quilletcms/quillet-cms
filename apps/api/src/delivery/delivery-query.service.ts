@@ -103,6 +103,11 @@ export class DeliveryQueryService {
    * rather than derived from the `_index` rows this listing already holds,
    * because those stop at the requested prefix — and a `defaultSchema` set two
    * folders above it binds the documents below just the same.
+   *
+   * `published`, always: nothing on this surface may be answered from a draft,
+   * and an `_index` is content like any other. A pinned read (`at=`) still gets
+   * the settings live *now* rather than the ones live then — that fidelity is
+   * deferred.
    */
   private async effectiveSchemas(
     items: LiveRow[],
@@ -119,6 +124,7 @@ export class DeliveryQueryService {
           ctx.envId,
           inheriting.map((entry) => entry.row.key),
           ctx.defaultLocale,
+          'published',
         )
       : new Map<string, { defaultSchema: string | null }>()
 

@@ -23,6 +23,17 @@ export type IdLike = string | Types.ObjectId
 export type EffectiveFolderSettings = Required<Pick<FolderSettings, 'searchable' | 'syncSource'>> &
   Omit<FolderSettings, 'defaultSchema'> & { defaultSchema: string | null }
 
+/**
+ * Which version of an `_index` a resolution reads.
+ *
+ * `current` is the draft head: a policy takes effect when it is saved, which is
+ * what the management API and every write path want. `published` is what
+ * delivery wants, because nothing on that surface may be answered from a draft
+ * — a `defaultSchema` an editor is still trying out must not change what a
+ * reader is told about the pages already live under it.
+ */
+export type SettingsSource = 'current' | 'published'
+
 /** What a folder gets when no `_index` above it says otherwise. */
 export const FOLDER_DEFAULTS: EffectiveFolderSettings = {
   searchable: true,
@@ -50,9 +61,10 @@ export class FoldersService {
    * writing a German page must be bound by the same `syncSource` as everyone
    * else, and a `de` `_index` must not be able to quietly relax it.
    *
-   * The settings come from the `_index`'s *current* version rather than its
-   * published one, so saving `syncSource: "dashboard"` takes effect at once
-   * instead of only after someone remembers to publish the folder's metadata.
+   * The settings come from the `_index`'s *current* version by default, so
+   * saving `syncSource: "dashboard"` takes effect at once instead of only after
+   * someone remembers to publish the folder's metadata. `source: 'published'`
+   * asks for what is live instead, which is the only thing delivery may read.
    *
    * Two queries regardless of depth — the ancestors are fetched in one `$in`,
    * their versions in a second — because this runs on the write path of every
@@ -63,6 +75,7 @@ export class FoldersService {
     envId: IdLike,
     key: string,
     defaultLocale: string,
+    source: SettingsSource = 'current',
   ): Promise<EffectiveFolderSettings> {
     // Parsed here rather than left to the batch below, which is deliberately
     // forgiving: one caller asking about one key got it from a request, and a
@@ -70,7 +83,7 @@ export class FoldersService {
     // the defaults — a document nobody could ever have written must not be
     // told what it would inherit.
     parseKey(key)
-    const resolved = await this.effectiveSettingsFor(projectId, envId, [key], defaultLocale)
+    const resolved = await this.effectiveSettingsFor(projectId, envId, [key], defaultLocale, source)
     return resolved.get(key) ?? { ...FOLDER_DEFAULTS }
   }
 
@@ -92,6 +105,7 @@ export class FoldersService {
     envId: IdLike,
     keys: string[],
     defaultLocale: string,
+    source: SettingsSource = 'current',
   ): Promise<Map<string, EffectiveFolderSettings>> {
     const foldersByKey = new Map<string, string[]>()
     for (const key of keys) {
@@ -116,14 +130,25 @@ export class FoldersService {
         locale: defaultLocale,
         deletedAt: null,
       })
-      .select({ key: 1, currentVersionId: 1 })
+      .select({ key: 1, currentVersionId: 1, publishedVersionId: 1 })
       .lean()
       .exec()
 
+    // Both pointers are selected and one is chosen, rather than the projection
+    // being built from `source`: one extra id per folder costs nothing, and the
+    // alternative is a dynamic key the types can only be told about by hand.
+    //
+    // A pinned read (`at=`) would want the version live at that instant rather
+    // than the one live now; that fidelity is deferred — a time-travelling
+    // listing reports today's folder settings.
+    const versionIdOf = (doc: (typeof indexes)[number]) =>
+      source === 'published' ? doc.publishedVersionId : doc.currentVersionId
+
     // An `_index` that has never been written past its creation has no current
-    // version; it configures nothing rather than being an error.
+    // version, and one nobody has published has no published one; either way it
+    // configures nothing rather than being an error.
     const versionIds = indexes
-      .map((doc) => doc.currentVersionId)
+      .map(versionIdOf)
       .filter((id): id is Types.ObjectId => id !== null && id !== undefined)
 
     const versions = versionIds.length
@@ -137,9 +162,8 @@ export class FoldersService {
 
     const settingsByKey = new Map<string, FolderSettings>()
     for (const doc of indexes) {
-      const content = doc.currentVersionId
-        ? contentByVersion.get(String(doc.currentVersionId))
-        : undefined
+      const versionId = versionIdOf(doc)
+      const content = versionId ? contentByVersion.get(String(versionId)) : undefined
       // A missing version, or content that is not an object at all (someone
       // saved a Markdown `_index`), is skipped rather than thrown on: malformed
       // folder metadata must never make the documents beneath it unreadable.
