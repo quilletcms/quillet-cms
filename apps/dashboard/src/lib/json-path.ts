@@ -14,11 +14,17 @@
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/** The value at `path`, or `undefined` where nothing on the way there exists. */
+/**
+ * The value at `path`, or `undefined` where nothing on the way there exists.
+ *
+ * Own fields only: `here[segment]` alone would answer `toString` with a
+ * function off `Object.prototype`, and `__proto__` with the prototype itself,
+ * for a document that holds neither.
+ */
 export function getAtPath(value: unknown, path: string): unknown {
   let here = value
   for (const segment of path.split('.')) {
-    if (!isObject(here)) return undefined
+    if (!isObject(here) || !Object.hasOwn(here, segment)) return undefined
     here = here[segment]
   }
   return here
@@ -39,6 +45,18 @@ export function getAtPath(value: unknown, path: string): unknown {
 export function setAtPath(value: unknown, path: string, next: unknown): unknown {
   const [segment, ...rest] = path.split('.')
   const here = isObject(value) ? { ...value } : {}
-  here[segment] = rest.length === 0 ? next : setAtPath(here[segment], rest.join('.'), next)
+  // `defineProperty` rather than `here[segment] = …`, for exactly one key:
+  // `__proto__`. A plain assignment goes through `Object.prototype`'s
+  // accessor, so a literal `"__proto__"` field — which `JSON.parse` accepts
+  // and stores as ordinary data — was silently dropped instead of being
+  // written. Defining the property never consults the prototype chain, so the
+  // field survives as data and nothing is written to `Object.prototype`. The
+  // same rule, in the same words, as the API's `merge.ts`.
+  Object.defineProperty(here, segment, {
+    value: rest.length === 0 ? next : setAtPath(getAtPath(here, segment), rest.join('.'), next),
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  })
   return here
 }

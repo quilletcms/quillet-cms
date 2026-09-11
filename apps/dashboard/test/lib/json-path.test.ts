@@ -10,6 +10,11 @@ describe('getAtPath', () => {
     expect(getAtPath({ hero: {} }, 'hero.sub')).toBeUndefined()
     expect(getAtPath('# md', 'hero.sub')).toBeUndefined()
   })
+
+  it("reads the document's own fields and nothing inherited from Object.prototype", () => {
+    expect(getAtPath({}, 'toString')).toBeUndefined()
+    expect(getAtPath({ hero: {} }, 'hero.__proto__')).toBeUndefined()
+  })
 })
 
 describe('setAtPath', () => {
@@ -27,5 +32,15 @@ describe('setAtPath', () => {
   it('replaces a value that is standing where an object has to go', () => {
     expect(setAtPath({ hero: 'not an object' }, 'hero.sub', 'B')).toEqual({ hero: { sub: 'B' } })
     expect(setAtPath(null, 'a', 1)).toEqual({ a: 1 })
+  })
+
+  // `JSON.parse` accepts a `"__proto__"` key and stores it as ordinary data, so
+  // a document may carry one — and a plain assignment would hand it to
+  // `Object.prototype`'s accessor instead of writing it down.
+  it('stores a literal __proto__ as data and never touches Object.prototype', () => {
+    const next = setAtPath({}, '__proto__', { polluted: true }) as Record<string, unknown>
+    expect(Object.hasOwn(next, '__proto__')).toBe(true)
+    expect(getAtPath(next, '__proto__')).toEqual({ polluted: true })
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
   })
 })
