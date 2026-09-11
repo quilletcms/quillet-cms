@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { act, waitFor } from '@testing-library/react'
-import { useDeleteDocument, usePutDocument } from '@/api/hooks/documents'
+import { http, HttpResponse } from 'msw'
+import { useAllDocuments, useDeleteDocument, usePutDocument } from '@/api/hooks/documents'
+import { useVersions } from '@/api/hooks/publishing'
 import { qk } from '@/api/keys'
 import { renderHookWithProviders } from '../render'
+import { fx, type DocumentPage } from '../msw/fixtures'
+import { server } from '../msw/server'
+import { documentId, state } from '../msw/state'
 
 /**
  * The schemas listing counts documents, so every write to a document is a write
@@ -36,5 +41,74 @@ describe('a write to a document', () => {
     await waitFor(() =>
       expect(queryClient.getQueryState(qk.schemas('acme', 'main'))?.isInvalidated).toBe(true),
     )
+  })
+})
+
+/**
+ * A document's history is read whole, however many pages the API cuts it
+ * into: a list of dates is not a list until it has all of them.
+ */
+describe('a document’s history', () => {
+  const id = documentId('docs/intro', 'en')
+
+  function history(count: number) {
+    state.versions.set(
+      id,
+      Array.from({ length: count }, (_, i) =>
+        fx.versionView({ number: count - i, contentHash: `v${count - i}`, content: '# Intro' }),
+      ),
+    )
+  }
+
+  it('drains every page before it says it has the history', async () => {
+    history(120)
+    const { result } = renderHookWithProviders(() =>
+      useVersions('acme', 'main', 'docs/intro', 'en'),
+    )
+
+    await waitFor(() => expect(result.current.isPending).toBe(false))
+    expect(result.current.items).toHaveLength(120)
+    expect(result.current.items[0].number).toBe(120)
+    expect(result.current.items.at(-1)?.number).toBe(1)
+    // The sheet's variant: numbers and dates, and no bodies to carry.
+    expect(result.current.items[0]).not.toHaveProperty('content')
+  })
+
+  it('carries the bodies only for the caller that asked', async () => {
+    history(3)
+    const { result } = renderHookWithProviders(() =>
+      useVersions('acme', 'main', 'docs/intro', 'en', { bodies: true }),
+    )
+    await waitFor(() => expect(result.current.isPending).toBe(false))
+    expect(result.current.items.map((version) => version.content)).toEqual([
+      '# Intro',
+      '# Intro',
+      '# Intro',
+    ])
+  })
+})
+
+/**
+ * The tree needs every key under a prefix, and the API pages at a hundred: a
+ * listing is drained, not paged through. Staged rather than seeded, because
+ * the double answers a listing in one page — the real API does not, and the
+ * third page is the one a drain keyed on the wrong facts never asks for.
+ */
+describe('a listing longer than two pages', () => {
+  it('drains every page before it says it has the tree', async () => {
+    const pages: Record<string, DocumentPage> = {
+      '': { items: [fx.documentView({ key: 'docs/a' })], nextCursor: 'after-a' },
+      'after-a': { items: [fx.documentView({ key: 'docs/b' })], nextCursor: 'after-b' },
+      'after-b': { items: [fx.documentView({ key: 'docs/c' })], nextCursor: null },
+    }
+    server.use(
+      http.get('/api/v1/projects/:project/envs/:env/documents', ({ request }) =>
+        HttpResponse.json(pages[new URL(request.url).searchParams.get('cursor') ?? '']),
+      ),
+    )
+    const { result } = renderHookWithProviders(() => useAllDocuments('acme', 'main', 'docs/'))
+
+    await waitFor(() => expect(result.current.isPending).toBe(false))
+    expect(result.current.items.map((item) => item.key)).toEqual(['docs/a', 'docs/b', 'docs/c'])
   })
 })

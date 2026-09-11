@@ -89,9 +89,12 @@ export function useVersions(
   })
   const { data, hasNextPage, isFetchingNextPage, fetchNextPage } = query
 
+  // Keyed on the data too, for the reason `useAllDocuments` gives: a page that
+  // resolves between two renders leaves the flags unchanged, and a drain that
+  // watched only the flags stopped after the second page.
   useEffect(() => {
     if (hasNextPage && !isFetchingNextPage) void fetchNextPage()
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage])
+  }, [data, hasNextPage, isFetchingNextPage, fetchNextPage])
 
   const items = useMemo(() => data?.pages.flatMap((page) => page.items) ?? [], [data])
 

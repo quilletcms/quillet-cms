@@ -69,9 +69,15 @@ export function useAllDocuments(slug: string, env: string, prefix: string) {
   const query = useInfiniteQuery(documentsQuery(slug, env, { prefix }))
   const { data, hasNextPage, isFetchingNextPage, fetchNextPage } = query
 
+  // Keyed on the data as well as the flags, and that is the whole of the
+  // drain: a page that resolves before React renders in between leaves
+  // `isFetchingNextPage` reading false on both sides of it, so an effect
+  // watching only the flags sees nothing change after the second page and
+  // never asks for the third. Every page is a new `data`, so every page is a
+  // fresh look at whether there is another.
   useEffect(() => {
     if (hasNextPage && !isFetchingNextPage) void fetchNextPage()
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage])
+  }, [data, hasNextPage, isFetchingNextPage, fetchNextPage])
 
   const items = useMemo(() => data?.pages.flatMap((page) => page.items) ?? [], [data])
 
