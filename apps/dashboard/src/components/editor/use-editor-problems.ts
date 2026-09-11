@@ -72,6 +72,12 @@ export interface EditorProblems {
   loading: boolean
   /** The schema names whose request failed, in the order they were asked for. */
   unreadable: string[]
+  /**
+   * Whether the closure was cut off at `MAX_SCHEMAS`: the schemas past the
+   * bound are never fetched, so the fields they describe are not checked and
+   * no form can be drawn.
+   */
+  truncated: boolean
   /** Asks for the ones that failed again. */
   retry: () => void
 }
@@ -117,6 +123,7 @@ export function useEditorProblems({
     schemas,
     failed: unreadable,
     retry,
+    truncated,
   } = useDocumentSchema({ slug, env, locale: defaultLocale, name: schemaName, enabled: checked })
 
   // The schema this document is checked against, compiled once. The expensive
@@ -180,10 +187,13 @@ export function useEditorProblems({
   // schema composes another" for one round trip and then drew a form would
   // have blamed the schema for the wait.
   const undecided = analysis === null || analysis.simple === null
-  // Undecided because nothing has arrived yet, as opposed to undecided because
-  // there is no schema to wait for or the one there is could not be read. The
-  // editor draws a skeleton over the first and the text over the other two.
-  const loading = checked && undecided && unreadable.length === 0
+  // Undecided because something is still on its way, as opposed to undecided
+  // because there is no schema to wait for, the one there is could not be
+  // read, or the closure was cut off and the missing piece will never be
+  // asked for. The editor draws a skeleton over the first and the text over
+  // the rest: a document nobody can edit is a worse answer than one nobody can
+  // check.
+  const loading = checked && undecided && unreadable.length === 0 && !truncated
 
   const unplaced = useMemo(
     () => (fields === null ? problems : placeProblems(fields, problems).unplaced),
@@ -199,6 +209,7 @@ export function useEditorProblems({
     undecided,
     loading,
     unreadable,
+    truncated,
     retry,
   }
 }

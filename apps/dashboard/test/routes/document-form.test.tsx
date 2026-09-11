@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { EditorView } from '@codemirror/view'
 import { http, HttpResponse } from 'msw'
+import { MAX_SCHEMAS } from '@/components/editor/use-document-schema'
 import { viewStorageKey } from '@/components/editor/use-view-choice'
 import { fx } from '../msw/fixtures'
 import { preferJsonView, renderRoute } from '../render'
@@ -269,6 +270,35 @@ describe('the way into the form view', () => {
     await screen.findByRole('textbox', { name: 'Document content' })
     expect(screen.queryByRole('status', { name: 'Loading the editor' })).toBeNull()
     expect(await screen.findByRole('alert')).toHaveTextContent(/validation is off/)
+  })
+})
+
+describe('a schema that reaches more schemas than the editor will fetch', () => {
+  // Nothing failed and nothing is still coming, so this must not be a
+  // skeleton for ever: the text, a sentence saying why there is no form and
+  // the checking is partial, and a Save that still works.
+  it('falls through to the text, says so, and leaves Save available', async () => {
+    // One schema per property, each a form could draw on its own: the bound
+    // counts `hero`, so the last of them is one the closure never asks for —
+    // and a reference that is neither there nor failed is, to the form's
+    // analysis, one still on its way.
+    const properties: Record<string, unknown> = {}
+    for (let n = 1; n <= MAX_SCHEMAS; n += 1) {
+      properties[`part${n}`] = { $ref: `part-${n}` }
+      schemaNamed(`part-${n}`, { type: 'object', properties: { label: { type: 'string' } } })
+    }
+    bindTo({ type: 'object', properties })
+    const { container } = await renderRoute(HERO)
+
+    await screen.findByRole('textbox', { name: 'Document content' })
+    expect(screen.queryByRole('status', { name: 'Loading the editor' })).toBeNull()
+    expect(screen.queryByRole('tab', { name: 'Form' })).toBeNull()
+    expect(await screen.findByRole('alert')).toHaveTextContent(`more than ${MAX_SCHEMAS} schemas`)
+
+    retype(container, '{"title": "Hi"}')
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save' })).not.toHaveAttribute('aria-disabled'),
+    )
   })
 })
 

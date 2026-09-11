@@ -16,7 +16,7 @@ type DocumentView = components['schemas']['DocumentView']
  * schema graph gone wrong — a generated set, a mistake in a `$ref` — cannot
  * turn opening a document into hundreds of requests.
  */
-const MAX_SCHEMAS = 32
+export const MAX_SCHEMAS = 32
 
 interface Options {
   slug: string
@@ -44,6 +44,14 @@ export interface DocumentSchemas {
   failed: string[]
   /** Asks for the ones that failed again. */
   retry: () => void
+  /**
+   * Whether the closure reached `MAX_SCHEMAS` and a name was left unfetched.
+   *
+   * Reported, because inside `schemas` a name that was never asked for looks
+   * exactly like one still on its way — absent — and a screen waiting for it
+   * would wait for ever.
+   */
+  truncated: boolean
 }
 
 /**
@@ -72,14 +80,20 @@ export function useDocumentSchema({ slug, env, locale, name, enabled }: Options)
   const client = useQueryClient()
 
   const names: string[] = name === null ? [] : [name]
-  for (let at = 0; at < names.length && names.length < MAX_SCHEMAS; at += 1) {
+  let truncated = false
+  // Every name on the list is walked, even once the list is full: a reference
+  // found past the bound is not added, but it is *noticed*, and that notice is
+  // the difference between "still loading" and "never going to".
+  for (let at = 0; at < names.length; at += 1) {
     const key = `${SCHEMAS_SEGMENT}/${names[at]}`
     // Only what has already arrived. Every name read here is asked for below in
     // the same render, so a body that is not in the cache yet is one whose
     // arrival will re-render this and be walked then.
     const loaded = client.getQueryData<DocumentView>(qk.document(slug, env, key, locale))
     for (const ref of bareRefNames(loaded?.content)) {
-      if (!names.includes(ref) && names.length < MAX_SCHEMAS) names.push(ref)
+      if (names.includes(ref)) continue
+      if (names.length >= MAX_SCHEMAS) truncated = true
+      else names.push(ref)
     }
   }
 
@@ -113,5 +127,5 @@ export function useDocumentSchema({ slug, env, locale, name, enabled }: Options)
     }
   }, [client, key, slug, env, locale])
 
-  return { schemas, failed, retry }
+  return { schemas, failed, retry, truncated }
 }

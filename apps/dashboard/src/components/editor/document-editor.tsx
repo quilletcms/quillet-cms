@@ -20,6 +20,7 @@ import { SchemaErrors } from './schema-errors'
 import { UnsavedGuard } from './unsaved-guard'
 import { UsedByPanel } from './used-by-panel'
 import { CONFLICT_MESSAGE, useDocumentDraft } from './use-document-draft'
+import { MAX_SCHEMAS } from './use-document-schema'
 import { useEditorProblems } from './use-editor-problems'
 import { useEditorView } from './use-editor-view'
 import { ViewToggle } from './view-toggle'
@@ -147,6 +148,7 @@ export function DocumentEditor({
     undecided,
     loading,
     unreadable,
+    truncated,
     retry,
   } = useEditorProblems({
     slug,
@@ -347,6 +349,17 @@ export function DocumentEditor({
           {unreadable.includes(schemaName ?? '')
             ? 'validation is off until it loads.'
             : 'the fields it describes are not checked until it loads.'}
+        </Banner>
+      ) : null}
+
+      {/* The other way a closure stays incomplete for good: it reached the
+          bound and a schema past it was never asked for. Said once, here,
+          because on screen it looks like nothing — the text, no toggle — and
+          the person would otherwise be left wondering where the form went. */}
+      {truncated ? (
+        <Banner tone="error">
+          This schema refers to more than {MAX_SCHEMAS} schemas; the fields past that are not
+          checked.
         </Banner>
       ) : null}
 
