@@ -127,8 +127,8 @@ export class DocumentsQueryService {
     const parsed = parseRequestKey(key, COULD_NOT_READ)
     const wanted = resolveLocale(ctx.project, locale, COULD_NOT_READ)
 
-    // No `deletedAt` filter, deliberately: a deleted document still has a
-    // history, and the versions are what a restore would be made of.
+    // Not `documentFilter`, deliberately: this is the one read that wants a
+    // deleted row, for the reason above.
     const document = await this.documents
       .findOne({
         projectId: ctx.project._id,

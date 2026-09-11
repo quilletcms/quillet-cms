@@ -41,6 +41,11 @@ function isUnique(key: Record<string, number>): boolean {
   return UNIQUE.some((unique) => JSON.stringify(unique) === JSON.stringify(key))
 }
 
+/** Index keys in a stable order, so a set can be compared without one. */
+function sortedKeys(keys: Record<string, number>[]): string[] {
+  return keys.map((key) => JSON.stringify(key)).sort()
+}
+
 describe('the index migration', () => {
   let harness: TestApp
   let connection: Connection
@@ -95,6 +100,15 @@ describe('the index migration', () => {
         )
       }
     }
+    // Exactly these on `document_versions`, not merely these: `holds` is a
+    // containment check, so it would stay green if the collection grew an index
+    // nobody meant — a single-field `documentId`, say, which the compound one
+    // already covers and which every append would then have to write. Asserted
+    // for this collection alone because `EXPECTED` is the correctness subset
+    // for `documents`, which carries speed-only indexes besides.
+    expect(sortedKeys(await indexesOf('document_versions'))).toEqual(
+      sortedKeys(EXPECTED.document_versions),
+    )
     // Every model the connection knows, not only the two asserted on above:
     // the migration is the whole schema's, and a model added later must be
     // covered by it without anybody remembering to add it here.
@@ -182,5 +196,17 @@ describe('the compile the image ships', () => {
     ) as { include: string[] }
     const scripts = config.include.filter((entry) => entry.startsWith('scripts/'))
     expect(scripts).toEqual(['scripts/migrate.ts'])
+  })
+
+  /**
+   * The config above only matters if the image is built from it. Pointing the
+   * build stage back at `tsconfig.scripts.json` is the regression this whole
+   * change exists to prevent, and without this assertion nothing but
+   * `scripts/image-smoke.sh` — which needs a built image — would catch it.
+   */
+  it('is the config the Dockerfile build stage names', () => {
+    const dockerfile = readFileSync(join(apiDirectory(), '..', '..', 'Dockerfile'), 'utf8')
+    expect(dockerfile).toContain('tsc -p tsconfig.migrate.json')
+    expect(dockerfile).not.toContain('tsc -p tsconfig.scripts.json')
   })
 })

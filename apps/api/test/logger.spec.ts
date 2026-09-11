@@ -143,8 +143,8 @@ describe('JsonLogger', () => {
   })
 
   it('logs something rather than throwing for a value util.inspect cannot render', () => {
-    const lines: string[] = []
-    const logger = new JsonLogger({ level: 'debug', stream: { write: (line) => lines.push(line) } })
+    const sink = capture()
+    const logger = new JsonLogger({ stream: sink.stream })
     // Inherited from a hostile proxy rather than being one: `inspect` reads a
     // proxy's target without running its traps, so the way to defeat it is to
     // put the traps on the prototype chain every property lookup walks.
@@ -166,7 +166,7 @@ describe('JsonLogger', () => {
     ) as object
 
     expect(() => logger.log(hostile)).not.toThrow()
-    expect(JSON.parse(lines[0]).message).toBe('[unloggable object]')
+    expect(sink.parsed()[0].message).toBe('[unloggable object]')
   })
 
   it('writes to stdout by default', () => {

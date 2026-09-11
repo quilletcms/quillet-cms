@@ -50,8 +50,9 @@ type LiveRow = { row: CandidateRow; version: DocumentVersionDocument }
  *
  * Two queries whatever the folder holds: the candidate rows (both locales, and
  * the `_index` rows of the same subtree) and their published versions in one
- * `$in`. A third — the folder tree — is read only when something on the page
- * inherits its schema from a folder, which `effectiveSchemas` decides.
+ * `$in`. A third and fourth — the folder tree's `_index` rows and their bodies
+ * — are read only when something on the page inherits its schema from a folder,
+ * which `effectiveSchemas` decides.
  */
 @Injectable()
 export class DeliveryQueryService {

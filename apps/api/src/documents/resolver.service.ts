@@ -381,9 +381,10 @@ export class ResolverService {
       .select({ type: 1 })
       .exec()
     // Narrowed here rather than on the schema, which stays `string` because a
-    // write arrives as one. The `enum` on the `@Prop` is what makes this safe:
-    // no other value can be stored, so this is the boundary where the column's
-    // real domain is stated once.
+    // write arrives as one. The `@Prop`'s `enum` and the `z.enum(DOCUMENT_TYPES)`
+    // on the request body are what make this safe, and only because every write
+    // to `type` goes through `create()`: a write that bypassed validation
+    // (`bulkWrite`, an `updateOne` without `runValidators`) would make it a lie.
     return new Map(rows.map((row) => [String(row._id), row.type as DocumentType]))
   }
 }
