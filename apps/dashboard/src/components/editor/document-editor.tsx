@@ -342,8 +342,10 @@ export function DocumentEditor({
       {unreadable.length > 0 ? (
         <Banner tone="error">
           <span className="flex flex-wrap items-center gap-3">
-            Could not load the schema <code className="font-mono">{unreadable[0]}</code>; validation
-            is off until it loads.
+            Could not load the schema <code className="font-mono">{unreadable[0]}</code>;{' '}
+            {unreadable.includes(schemaName ?? '')
+              ? 'validation is off until it loads.'
+              : 'the fields it describes are not checked until it loads.'}
             <Button variant="outline" size="sm" onClick={reloadSchemas}>
               Retry
             </Button>

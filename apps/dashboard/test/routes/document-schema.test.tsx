@@ -237,6 +237,28 @@ describe('a bound schema that cannot be loaded', () => {
     expect(screen.queryByRole('region', { name: /problem/ })).toBeNull()
   })
 
+  it('still checks what it can when only a schema two hops away is unreachable', async () => {
+    aComposedSchema()
+    server.use(
+      http.get('/api/v1/projects/:project/envs/:env/documents/*', ({ request }) => {
+        if (!new URL(request.url).pathname.endsWith('_schemas/icon')) return undefined
+        return HttpResponse.json({ error: 'internal', message: 'Broke.' }, { status: 500 })
+      }),
+    )
+    const { container } = await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    // The bound schema itself arrived, so validation is on and a missing
+    // `title` is still reported; the banner names the one that is missing and
+    // must not claim that nothing is being checked.
+    retype(container, '{"block": {}}')
+    await screen.findByText('Missing `title`.')
+    const banner = await screen.findByRole('alert')
+    expect(banner).toHaveTextContent('icon')
+    expect(banner).toHaveTextContent(/not checked until it loads/i)
+    expect(banner).not.toHaveTextContent(/validation is off/i)
+  })
+
   it('checks the document again once the schema arrives', async () => {
     theSchemaIsUnreachable()
     const { container } = await renderRoute(HERO)
