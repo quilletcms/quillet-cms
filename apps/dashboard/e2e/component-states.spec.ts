@@ -4,11 +4,12 @@ import {
   createProject,
   expect,
   expectBoxToFit,
-  expectToFit,
+  expectFitsWhenNarrow,
   pathIs,
   putDocument,
   SERVER_ERROR,
   serverError,
+  settle,
   shot,
   signIn,
   stall,
@@ -36,6 +37,13 @@ import {
  * screen's own query, exactly as `states.spec.ts` does it. The rest is real: a
  * project per written scenario, because the worker's `seed` is shared and
  * read-only and half of what is below needs a reference saved into a document.
+ *
+ * Every state here is measured at 1024 and audited, with one exception either
+ * way: a screen that is still loading is skeletons and an `aria-busy` region —
+ * furniture `states.spec.ts` already stands in front of on every screen in the
+ * dashboard, and auditing it here would be auditing `LoadingState` for the
+ * eighteenth time. It is still photographed, because a wait is something
+ * somebody sees.
  */
 
 test.beforeEach(async ({ page, seed }) => {
@@ -50,11 +58,6 @@ const referencesTo = (slug: string, key: string) =>
 async function axeIsClean(page: Page): Promise<void> {
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
   expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
-}
-
-/** What every populated screen owes the narrow width: no sideways scrollbar. */
-async function expectFitsWhenNarrow(page: Page): Promise<void> {
-  if (test.info().project.name === 'narrow') await expectToFit(page)
 }
 
 // --- The project every editor screen below is photographed on ---------------
@@ -161,6 +164,7 @@ test.describe('the schemas page', () => {
     await stall(page, schemasIn(seed.full))
     await page.goto(`/p/${seed.full}/schemas`)
     await expect(page.getByRole('status', { name: 'Loading schemas' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
     await shot(page, 'schemas-loading')
   })
 
@@ -172,7 +176,9 @@ test.describe('the schemas page', () => {
     // The empty state carries the action that ends it, and is the only place
     // offering it while there is nothing to list.
     await expect(page.getByRole('button', { name: 'New schema' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
     await shot(page, 'schemas-empty')
+    await axeIsClean(page)
   })
 
   test('error', async ({ page, seed }) => {
@@ -181,7 +187,9 @@ test.describe('the schemas page', () => {
     const alert = page.getByRole('alert')
     await expect(alert).toContainText(SERVER_ERROR.message)
     await expect(alert.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
     await shot(page, 'schemas-error')
+    await axeIsClean(page)
   })
 
   test('populated', async ({ page, seed }) => {
@@ -218,6 +226,7 @@ test('the new-schema dialog, as it opens and with its problems listed', async ({
   // own rather than the sidebar-and-content split the page check is about.
   await expectBoxToFit(page, dialog)
   await shot(page, 'schemas-new')
+  await settle(dialog)
   await axeIsClean(page)
 
   // And with the meta-validation on screen, which is the half of this dialog
@@ -241,6 +250,16 @@ test.describe('the editor', () => {
     // Exact, because the metadata form beside it has a Title of its own.
     await expect(page.getByRole('textbox', { name: 'title', exact: true })).toHaveValue('Home')
     await expect(page.getByRole('tab', { name: 'Form' })).toHaveAttribute('aria-selected', 'true')
+
+    // A checkbox the width of a checkbox. A vertical `Field` stretches every
+    // direct child to its full width, which drew this one as a filled bar
+    // across the whole column with a tick in the middle — a defect no
+    // assertion in the suite could see, because it was still a checkbox, still
+    // checked and still toggling. Measured rather than described, since what
+    // was wrong with it was only ever its size.
+    const box = await page.getByRole('checkbox', { name: 'featured' }).boundingBox()
+    expect(box?.width ?? 0, 'the checkbox is drawn as a bar').toBeLessThanOrEqual(24)
+
     await expectFitsWhenNarrow(page)
     await shot(page, 'editor-form-view')
     await axeIsClean(page)
@@ -312,6 +331,7 @@ test.describe('the used-by panel', () => {
     await stall(page, referencesTo(slug, 'heroes/spring'), 3000)
     await page.goto(`/p/${slug}/docs/heroes/spring`)
     await expect(page.getByRole('status', { name: 'Loading references' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
     await shot(page, 'used-by-loading')
   })
 
@@ -322,6 +342,7 @@ test.describe('the used-by panel', () => {
     await expect(page.getByText('Not referenced.')).toBeVisible()
     await expectFitsWhenNarrow(page)
     await shot(page, 'used-by-empty')
+    await axeIsClean(page)
   })
 
   test('error', async ({ page }) => {
@@ -333,6 +354,7 @@ test.describe('the used-by panel', () => {
     const alert = page.getByRole('region', { name: 'Used by' }).getByRole('alert')
     await expect(alert).toContainText(SERVER_ERROR.message)
     await expect(alert.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
     await shot(page, 'used-by-error')
     await axeIsClean(page)
   })
@@ -369,7 +391,12 @@ test('the reference picker, with candidates and with none', async ({ page }) => 
   // And the other thing the popup can say, which is not an error: a search
   // with nothing under it.
   await picker.fill('zzz')
-  await expect(page.getByText('No documents match.')).toBeVisible()
+  const sentence = page.getByText('No documents match.')
+  await expect(sentence).toBeVisible()
+  // The same absolutely-positioned box as the list above, and the same
+  // question: it is drawn over the column rather than in it.
+  await expectBoxToFit(page, sentence)
+  await expectFitsWhenNarrow(page)
   await shot(page, 'editor-ref-picker-empty')
   await axeIsClean(page)
 })
@@ -393,6 +420,10 @@ test('the delete a reference takes away', async ({ page }) => {
   await expect(refusal.getByRole('alert')).toContainText('Used by 1 document: pages/home.')
   await expectBoxToFit(page, refusal)
   await shot(page, 'docs-delete-refused')
+  // Audited once it has stopped fading in: axe reads computed colour, and a
+  // sentence half-blended into the overlay is a contrast failure about an
+  // animation rather than about the dialog.
+  await settle(refusal)
   await axeIsClean(page)
 })
 
@@ -409,4 +440,8 @@ test('the schemas folder in the tree', async ({ page, seed }) => {
   await expect(tree.getByRole('img', { name: 'Schema' })).toHaveCount(2)
   await expectFitsWhenNarrow(page)
   await shot(page, 'tree-schemas')
+  // The only place the tree is audited with `_schemas/` open: `a11y.spec.ts`
+  // walks addresses without a `?prefix=`, so the icons these rows draw instead
+  // of a file are off screen there.
+  await axeIsClean(page)
 })

@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, pathIs, SERVER_ERROR, serverError, shot, signIn, test } from './helpers'
+import { expect, pathIs, SERVER_ERROR, serverError, settle, shot, signIn, test } from './helpers'
 
 /**
  * What the Schemas page is *for* (spec §6): the report a check produces, the
@@ -128,7 +128,11 @@ test('the sheet and the dialog are clean too', async ({ page, seed }) => {
   await page.goto(`/p/${seed.full}/schemas`)
 
   await page.getByRole('button', { name: 'Validate all hero documents' }).click()
-  await expect(page.getByRole('dialog', { name: 'Validation results' })).toBeVisible()
+  const results = page.getByRole('dialog', { name: 'Validation results' })
+  await expect(results).toBeVisible()
+  // Once it has finished sliding in: axe reads computed colour, and anything
+  // mid-animation is measured half-blended into what is behind it.
+  await settle(results)
   const sheet = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
   expect(sheet.violations, JSON.stringify(sheet.violations, null, 2)).toEqual([])
 
@@ -143,6 +147,7 @@ test('the sheet and the dialog are clean too', async ({ page, seed }) => {
   await page.keyboard.press('ControlOrMeta+a')
   await page.keyboard.type('{"type": "objekt"}')
   await expect(page.getByLabel('Problems')).toBeVisible()
+  await settle(page.getByRole('dialog', { name: 'New schema' }))
   const dialog = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
   expect(dialog.violations, JSON.stringify(dialog.violations, null, 2)).toEqual([])
 })

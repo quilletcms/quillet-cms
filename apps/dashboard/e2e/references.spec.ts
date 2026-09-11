@@ -5,6 +5,7 @@ import {
   expectToFit,
   publishDocuments,
   putDocument,
+  settle,
   signIn,
   test,
   unique,
@@ -189,6 +190,7 @@ test('says who uses a hero, and will not let it be deleted while they do', async
   const refusal = page.getByRole('dialog')
   await expect(refusal.getByRole('alert')).toContainText('Used by 1 document: pages/home.')
   await expect(refusal.getByRole('button', { name: 'Delete document' })).toBeDisabled()
+  await settle(refusal)
   await axeIsClean(page)
   await page.keyboard.press('Escape')
   await expect(refusal).toHaveCount(0)

@@ -187,6 +187,46 @@ export async function expectToFit(page: Page): Promise<void> {
 }
 
 /**
+ * The same question as `expectToFit`, asked only where it can fail.
+ *
+ * 1024 px is the width the fixed sidebar and a table can push each other out
+ * of; at 1280 there is room for both and the assertion would prove nothing —
+ * so it is made against the narrow project and skipped in the wide one. Here
+ * rather than in a spec file because three of them want it.
+ */
+export async function expectFitsWhenNarrow(page: Page): Promise<void> {
+  if (base.info().project.name === 'narrow') await expectToFit(page)
+}
+
+/**
+ * Waits for everything inside an element to stop moving.
+ *
+ * Radix fades a dialog and its overlay in, and axe reads *computed* colour: an
+ * audit that lands mid-fade measures settled text half-blended into whatever is
+ * behind it and reports a contrast failure nobody can see, let alone fix.
+ * `shot` sidesteps the same problem with `animations: 'disabled'`; an audit has
+ * to wait for the animation instead of suppressing it.
+ *
+ * Only the animations that end are waited for. A skeleton pulses for as long as
+ * it is on screen, and `finished` on a loop is a promise that never settles —
+ * which is a hung test rather than a slow one. A cap on top of that, because
+ * the point is to stop auditing a moving target and not to prove anything about
+ * how long a transition takes.
+ */
+export async function settle(locator: Locator): Promise<void> {
+  await locator.evaluate(async (element) => {
+    const ending = element.getAnimations({ subtree: true }).filter((animation) => {
+      const timing = animation.effect?.getComputedTiming()
+      return timing !== undefined && Number.isFinite(timing.endTime ?? Infinity)
+    })
+    await Promise.race([
+      Promise.all(ending.map((animation) => animation.finished)),
+      new Promise((resolve) => setTimeout(resolve, 2000)),
+    ])
+  })
+}
+
+/**
  * The same question as `expectToFit`, asked of one box.
  *
  * A dialog, a sheet or a popup is laid out *over* the page rather than in it:

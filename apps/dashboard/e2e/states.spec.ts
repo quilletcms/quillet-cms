@@ -1,7 +1,7 @@
 import { type Locator, type Page } from '@playwright/test'
 import {
   expect,
-  expectToFit,
+  expectFitsWhenNarrow,
   pathIs,
   registerAccount,
   respondWith,
@@ -62,17 +62,6 @@ async function expectErrorState(page: Page, within?: Locator): Promise<void> {
   // screen that quietly took the fallback would still pass a check for a retry.
   await expect(alert).toContainText(SERVER_ERROR.message)
   await expect(alert.getByRole('button', { name: 'Try again' })).toBeVisible()
-}
-
-/**
- * What every populated screen owes the narrow width: no sideways scrollbar.
- *
- * Only at 1024 px, because that is the width the fixed sidebar and a table can
- * push each other out of — at 1280 there is room for both and the assertion
- * would prove nothing.
- */
-async function expectFitsWhenNarrow(page: Page): Promise<void> {
-  if (test.info().project.name === 'narrow') await expectToFit(page)
 }
 
 // --- The list of projects ---------------------------------------------------
