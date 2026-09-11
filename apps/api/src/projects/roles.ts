@@ -21,8 +21,3 @@ function rank(role: Role): number {
 export function atLeast(held: Role, required: Role): boolean {
   return rank(held) >= rank(required)
 }
-
-/** Narrows an arbitrary string — a database value, say — to a known role. */
-export function isRole(value: unknown): value is Role {
-  return typeof value === 'string' && (ROLES as readonly string[]).includes(value)
-}

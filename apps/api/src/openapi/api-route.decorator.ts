@@ -15,12 +15,7 @@ import { ERROR_RESPONSES, type ErrorName } from './errors'
 import { PATH_PARAMETERS, type PathParameterName } from './parameters'
 import type { SecurityName } from './security'
 import type { Tag } from './tags'
-import {
-  queryParameters,
-  requestSchema,
-  responseSchema,
-  type ResponseSchema,
-} from './zod-to-openapi'
+import { queryParameters, requestSchema, type ResponseSchema } from './zod-to-openapi'
 
 /**
  * What a generated client will call this route.
@@ -115,7 +110,7 @@ export function ApiRoute(doc: RouteDoc): MethodDecorator & ClassDecorator {
       ApiResponse({
         status,
         description,
-        ...(response ? { schema: responseSchema(response) } : {}),
+        ...(response ? { schema: response } : {}),
       }),
     ),
     ...failures(doc).map((failure) => ApiResponse(failure)),
@@ -131,8 +126,9 @@ export function ApiRoute(doc: RouteDoc): MethodDecorator & ClassDecorator {
  */
 function body(doc: RouteDoc) {
   if (!doc.response) return {}
-  const schema = responseSchema(doc.response)
-  return doc.contentType ? { content: { [doc.contentType]: { schema } } } : { schema }
+  return doc.contentType
+    ? { content: { [doc.contentType]: { schema: doc.response } } }
+    : { schema: doc.response }
 }
 
 /**

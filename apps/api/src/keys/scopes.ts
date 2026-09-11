@@ -13,11 +13,6 @@ export const SCOPES = ['content:read', 'content:write', 'content:publish'] as co
 
 export type Scope = (typeof SCOPES)[number]
 
-/** Narrows an arbitrary string — a database value, say — to a known scope. */
-export function isScope(value: unknown): value is Scope {
-  return typeof value === 'string' && (SCOPES as readonly string[]).includes(value)
-}
-
 /**
  * The least project role that satisfies a scope for a *person*.
  *

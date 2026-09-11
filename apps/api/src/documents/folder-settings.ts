@@ -49,8 +49,6 @@ const strictSettings = z.object({
   defaultSchema: z.string().refine(isValidSchemaName),
 })
 
-export const folderSettingsSchema = strictSettings.partial()
-
 /**
  * Reads whatever an `_index` version happens to hold as folder settings.
  *

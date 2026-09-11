@@ -26,21 +26,27 @@ export function requestSchema(schema: ZodType): SchemaObject {
 }
 
 /**
- * What a route may declare as its answer: a zod schema, or a schema object
- * already written — a `$ref` to a named component, or an array of them.
+ * What a route declares as its answer: a schema object already written — a
+ * `$ref` to a named component, or an array of them.
+ *
+ * Never a zod schema. The response shapes live in each module's
+ * `views.schema.ts` and reach the document through `RESPONSE_VIEWS`, converted
+ * together so a nested shape becomes a `$ref` rather than a second copy; a
+ * route converting one inline would produce exactly the anonymous twin
+ * `components.ts` exists to prevent.
  */
-export type ResponseSchema = ZodType | (SchemaObject & Partial<ReferenceObject>)
+export type ResponseSchema = SchemaObject & Partial<ReferenceObject>
 
 /**
- * The JSON Schema for what the API *answers*.
+ * The JSON Schema for one shape the API *answers* with.
  *
- * The response schemas live in each module's `views.schema.ts` and are written
- * against the serialised body — a `Date` on the view is an ISO 8601 string by
- * the time it reaches a client — so there is no transform to unwind here. A
- * plain object passes straight through, which is how a route says `$ref`.
+ * `io: 'output'` and no transform to unwind: these schemas are written against
+ * the serialised body — a `Date` on the view is an ISO 8601 string by the time
+ * it reaches a client. Only the error envelopes come through here; every route
+ * view is converted together by `namedComponents`, which is what makes a
+ * nested shape a `$ref`.
  */
-export function responseSchema(schema: ResponseSchema): SchemaObject & Partial<ReferenceObject> {
-  if (!(schema instanceof z.ZodType)) return schema
+export function responseSchema(schema: ZodType): SchemaObject {
   return z.toJSONSchema(schema, { target: TARGET, io: 'output' }) as SchemaObject
 }
 
