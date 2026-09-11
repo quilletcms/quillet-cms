@@ -168,6 +168,10 @@ export class DocumentsService {
     for (let attempt = 1; ; attempt++) {
       try {
         const outcome = await this.writeOnce(ctx, prepared)
+        // Both after the commit, and both only when the body actually moved: a
+        // save that changed nothing is a schema nobody has to recompile and a
+        // folder policy nobody has to re-read.
+        if (outcome.appended) await announceSchema(this.events, ctx, prepared.parsed.key)
         await announceSettings(this.events, ctx, prepared.parsed.key, outcome.appended)
         return outcome.view
       } catch (err) {
@@ -213,6 +217,7 @@ export class DocumentsService {
       locale: wanted,
     }
     await this.events.emitAsync(PUBLISH_CHANGED, event)
+    await announceSchema(this.events, ctx, parsed.key)
   }
 
   /**
@@ -258,11 +263,10 @@ export class DocumentsService {
 
     document.deletedAt = new Date()
     await document.save({ session: session ?? undefined })
-    // A deleted schema is a schema that changed: whatever is holding a
-    // validator compiled from it — or from something that `$ref`s it — is
-    // holding a rule the environment no longer has. Raised here rather than in
-    // each caller so a `DELETE` and a push's deletions cannot disagree.
-    this.announceSchema(ctx, parsed.key)
+    // A deleted schema is a schema that changed — whatever is holding a
+    // validator compiled from it, or from something that `$ref`s it, is holding
+    // a rule the environment no longer has — but the announcement belongs to
+    // whoever owns the transaction, so both callers raise it after they commit.
     return true
   }
 
@@ -411,9 +415,10 @@ export class DocumentsService {
     if (definesSchema !== null) {
       // Everything this batch had worked out about the environment's schemas
       // was worked out before this write: the name set is a name short, and a
-      // validator compiled from the old body is the old rule.
+      // validator compiled from the old body is the old rule. Batch-local, so
+      // it belongs inside the transaction — unlike the process-wide
+      // announcement, which each caller raises once it has committed.
       forgetSchemaBatchCache(cache)
-      this.announceSchema(ctx, parsed.key)
     }
 
     return {
@@ -733,25 +738,6 @@ export class DocumentsService {
   }
 
   /**
-   * Tells the process that a schema document changed, if this key is one.
-   *
-   * Fire-and-forget, and inside the transaction on purpose: the only listener
-   * drops compiled validators held for this environment, so an aborted write
-   * costs at most one recompile of a schema nobody asked for — where the
-   * opposite mistake is a validator that outlives the rule it was built from.
-   */
-  private announceSchema(ctx: ContentContext, key: string): void {
-    const name = schemaNameOf(key)
-    if (name === null) return
-    const event: SchemaChangedEvent = {
-      projectId: String(ctx.project._id),
-      envId: String(ctx.environment._id),
-      name,
-    }
-    this.events.emit(SCHEMA_CHANGED, event)
-  }
-
-  /**
    * Refuses a schema name that would generate a type name another schema in
    * this environment already generates.
    *
@@ -901,6 +887,36 @@ function applyMetadata(document: DocumentDocument, input: UpsertInput): void {
  * Shared by the single write and the batch, so the two cannot disagree about
  * which keys are folder settings.
  */
+/**
+ * Tells the process that a schema document changed, if this key is one.
+ *
+ * After the commit, and shaped like `announceSettings` for the same reason: the
+ * only listener drops the compiled validators held for this environment, and an
+ * invalidation raised *inside* the transaction is one a concurrent request can
+ * answer. It clears the cache, that request compiles a referrer against the
+ * still-uncommitted — so still old — schema and caches the result under a key
+ * the commit does not move, and the stale validator is then answered with for
+ * as long as the cache holds it.
+ *
+ * `emitAsync`, so the 200 is evidence the process has forgotten rather than a
+ * promise that it is about to. Raised on a delete as well as a save: a schema
+ * that is gone is a rule the environment no longer has.
+ */
+export async function announceSchema(
+  events: EventEmitter2,
+  ctx: ContentContext,
+  key: string,
+): Promise<void> {
+  const name = schemaNameOf(key)
+  if (name === null) return
+  const event: SchemaChangedEvent = {
+    projectId: String(ctx.project._id),
+    envId: String(ctx.environment._id),
+    name,
+  }
+  await events.emitAsync(SCHEMA_CHANGED, event)
+}
+
 export async function announceSettings(
   events: EventEmitter2,
   ctx: ContentContext,

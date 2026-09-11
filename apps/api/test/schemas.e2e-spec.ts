@@ -1,7 +1,16 @@
 import type { INestApplication } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
+import { getModelToken } from '@nestjs/mongoose'
+import { Types, type Model } from 'mongoose'
 import request from 'supertest'
+import {
+  DocumentVersion,
+  type DocumentVersionDocument,
+} from '../src/documents/schemas/document-version.schema'
+import { Document, type DocumentDocument } from '../src/documents/schemas/document.schema'
 import { EnvironmentsService } from '../src/environments/environments.service'
-import { SchemasService } from '../src/schemas/schemas.service'
+import { SCHEMA_CHANGED } from '../src/schemas/schemas.events'
+import { COMPILED_TTL_MS, SchemasService } from '../src/schemas/schemas.service'
 import {
   basicAuth,
   createKey,
@@ -901,6 +910,152 @@ describe('schema documents', () => {
         .post(`/api/v1/projects/${slug}/envs/main/schemas/nowhere/validate`)
         .set('Cookie', cookie)
         .expect(404)
+    })
+  })
+
+  describe('the compiled-validator cache', () => {
+    /**
+     * A project where `page` `$ref`s `cta`, and a document bound to `page`.
+     *
+     * The transitive entry is the one that cannot heal on its own: `page`'s
+     * validator is compiled with `cta` baked into it, and rewriting `cta`
+     * leaves `page`'s own version — and so its cache key — exactly where it was.
+     */
+    async function refChain(): Promise<Fixture> {
+      const it = await fixture()
+      await it.api
+        .put('_schemas/cta', 'en', {
+          type: 'json',
+          content: {
+            type: 'object',
+            properties: { label: { type: 'string' } },
+            additionalProperties: false,
+          },
+        })
+        .expect(200)
+      await it.api
+        .put('_schemas/page', 'en', {
+          type: 'json',
+          content: { type: 'object', properties: { cta: { $ref: 'cta' } } },
+        })
+        .expect(200)
+      // Compiles `page` and caches it, `cta`'s rule and all.
+      await it.api
+        .put('pages/a', 'en', { type: 'json', schema: 'page', content: { cta: { label: 'A' } } })
+        .expect(200)
+      return it
+    }
+
+    /**
+     * Rewrites a stored version's body without appending one.
+     *
+     * The only way to move what a schema *means* while leaving the version id
+     * the cache is keyed on alone — which is the shape a save on another
+     * replica has from this process's point of view.
+     */
+    async function rewriteInPlace(envId: string, key: string, content: unknown): Promise<void> {
+      const documents = app.get<Model<DocumentDocument>>(getModelToken(Document.name))
+      const versions = app.get<Model<DocumentVersionDocument>>(getModelToken(DocumentVersion.name))
+      const row = await documents
+        .findOne({ envId: new Types.ObjectId(envId), key, locale: 'en' })
+        .exec()
+      await versions.updateOne({ _id: row?.currentVersionId }, { $set: { content } }).exec()
+    }
+
+    /** `cta` as a rule the body `{ label: 'B' }` no longer satisfies. */
+    const CTA_NUMERIC = {
+      type: 'object',
+      properties: { label: { type: 'number' } },
+      additionalProperties: false,
+    }
+
+    it('recompiles an entry older than the TTL', async () => {
+      const { api, envId } = await refChain()
+      await rewriteInPlace(envId, '_schemas/cta', CTA_NUMERIC)
+
+      // Only `Date` is faked: the mongo driver and supertest still need real
+      // timers to finish a request.
+      jest.useFakeTimers({
+        doNotFake: [
+          'setTimeout',
+          'clearTimeout',
+          'setInterval',
+          'clearInterval',
+          'setImmediate',
+          'clearImmediate',
+          'queueMicrotask',
+          'nextTick',
+          'performance',
+          'hrtime',
+          'requestAnimationFrame',
+          'cancelAnimationFrame',
+          'requestIdleCallback',
+          'cancelIdleCallback',
+        ],
+        now: Date.now(),
+      })
+      try {
+        jest.setSystemTime(Date.now() + COMPILED_TTL_MS + 1000)
+        // Nothing told this process that `cta` moved — the point of the TTL is
+        // that a save on another replica never will.
+        const res = await api
+          .put('pages/a', 'en', { type: 'json', schema: 'page', content: { cta: { label: 'B' } } })
+          .expect(422)
+        expect(res.body.fields).toEqual({ 'content.cta.label': 'Must be a number.' })
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+
+    it('drops the environment when a schema document is deleted', async () => {
+      const { api, envId } = await refChain()
+      await api
+        .put('_schemas/spare', 'en', { type: 'json', content: { type: 'object' } })
+        .expect(200)
+      await rewriteInPlace(envId, '_schemas/cta', CTA_NUMERIC)
+
+      // A different schema entirely: what is being tested is that a delete
+      // invalidates the environment at all, which it did not before.
+      await api.del('_schemas/spare', 'en').expect(204)
+
+      const res = await api
+        .put('pages/a', 'en', { type: 'json', schema: 'page', content: { cta: { label: 'B' } } })
+        .expect(422)
+      expect(res.body.fields).toEqual({ 'content.cta.label': 'Must be a number.' })
+    })
+
+    it('says nothing about a schema a refused push never wrote', async () => {
+      const { api, cli } = await fixture()
+      await api.put('components/cta', 'en', { type: 'json', content: { label: 'A' } }).expect(200)
+      await api
+        .put('pages/a', 'en', { type: 'json', content: { cta: { $ref: 'components/cta' } } })
+        .expect(200)
+
+      const emitter = app.get(EventEmitter2)
+      // Both: an announcement made from inside the transaction would be a
+      // plain `emit`, and one made after it an `emitAsync`.
+      const events = jest.spyOn(emitter, 'emitAsync')
+      const sync = jest.spyOn(emitter, 'emit')
+      try {
+        // The write lands inside the transaction and the deletion is refused
+        // after it, so the whole push aborts: an invalidation raised while the
+        // transaction was open would have announced a schema that never
+        // existed — and, worse, let a concurrent request cache a referrer
+        // compiled against the body this push was about to replace.
+        await cli
+          .bulk({
+            documents: [{ key: '_schemas/hero', type: 'json', content: { type: 'object' } }],
+            deletions: [{ key: 'components/cta' }],
+          })
+          .expect(409)
+        const announced = [...events.mock.calls, ...sync.mock.calls].filter(
+          ([name]) => name === SCHEMA_CHANGED,
+        )
+        expect(announced).toEqual([])
+      } finally {
+        events.mockRestore()
+        sync.mockRestore()
+      }
     })
   })
 

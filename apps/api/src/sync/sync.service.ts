@@ -7,6 +7,7 @@ import { FieldValidationException, type FieldErrors } from '../common/errors/fie
 import { WriteConflictException } from '../common/errors/write-conflict'
 import type { ContentContext } from '../documents/context'
 import {
+  announceSchema,
   announceSettings,
   DocumentsService,
   isLostRace,
@@ -253,9 +254,11 @@ export class SyncService {
    * opposite: it takes a document out of delivery whether or not it was live,
    * exactly as an unpublish does, and is the one thing here a reader can see.
    *
-   * The one exception is a folder's `_index`. Its `defaultSchema` is read from
-   * the draft on every surface (design §3.1), so pushing one does change what a
-   * delivery listing reports even though nothing was published.
+   * The two exceptions are a folder's `_index` and a schema document. The
+   * `_index`'s `defaultSchema` is read from the draft on every surface (design
+   * §3.1), so pushing one does change what a delivery listing reports even
+   * though nothing was published; a schema written or deleted here is a rule
+   * every compiled validator in this process was built from.
    *
    * After `applyBatch` has returned, so after the transaction has committed —
    * a listener invalidating a cache for an aborted batch would cause a re-read
@@ -266,10 +269,14 @@ export class SyncService {
   private async announce(ctx: ContentContext, results: BulkResult[]): Promise<void> {
     for (const result of results) {
       if (result.status === 'created' || result.status === 'updated') {
+        await announceSchema(this.events, ctx, result.key)
         await announceSettings(this.events, ctx, result.key, true)
         continue
       }
       if (result.status !== 'deleted') continue
+      // A deleted schema is a rule the environment no longer has, exactly as a
+      // written one is a rule it has just gained.
+      await announceSchema(this.events, ctx, result.key)
       const event: PublishChangedEvent = {
         projectId: ctx.project._id.toString(),
         envId: ctx.environment._id.toString(),

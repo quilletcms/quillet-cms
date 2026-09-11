@@ -96,8 +96,29 @@ export type SchemaReadOptions = {
   alsoPublishing?: ReadonlySet<string>
 }
 
+/**
+ * How long a compiled validator may be answered with before it is rebuilt.
+ *
+ * `SCHEMA_CHANGED` is an in-process event and the API runs on more than one
+ * replica, so the pod that did not serve a save never hears about it: without
+ * an age, a validator with another schema `$ref`d into it stays stale until its
+ * own schema is written or the process restarts. Five minutes is long enough
+ * that a push of five hundred documents compiles each schema once and short
+ * enough that "it saves on retry" is not a bug anybody has to reproduce.
+ */
+export const COMPILED_TTL_MS = 5 * 60_000
+
 /** A schema document's body, as stored. */
 type StoredSchema = { versionId: string; content: Record<string, unknown> }
+
+/** One cached validator, with the two things that decide whether it still counts. */
+type CompiledEntry = {
+  compiled: CompiledSchema
+  /** When it was built, for the TTL. */
+  at: number
+  /** The environment's invalidation counter at the moment the read began. */
+  generation: number
+}
 
 /**
  * A copy of a schema with every `$id` taken out of it.
@@ -138,19 +159,43 @@ export class SchemasService {
    *
    * Compiling is ajv generating and evaluating JavaScript, which is far and
    * away the most expensive thing on the write path; the version id in the key
-   * is what makes the entry safe to keep — a schema that changed has a new
-   * version, so a stale entry can never be *answered* with, only left behind.
+   * is what makes the *direct* entry safe to keep — a schema that changed has a
+   * new version, so its own stale entry can never be answered with.
    *
-   * Dropped an environment at a time rather than an entry at a time, because a
-   * validator is compiled with every schema it `$ref`s baked into it: saving
-   * `cta` changes what `page` means, and an invalidation that only forgot `cta`
-   * would leave `page` checking bodies against yesterday's `cta`.
+   * The transitive entry is the hard one, and is why this is invalidated an
+   * environment at a time rather than an entry at a time: a validator is
+   * compiled with every schema it `$ref`s baked into it, so saving `cta`
+   * changes what `page` means while `page`'s own version stands still.
+   *
+   * Process-local, and deliberately so — but that is also its weakness, and the
+   * reason for the two guards below. `SCHEMA_CHANGED` is an in-process event
+   * (unlike the Redis-backed delivery invalidation), so with more than one
+   * replica the pod that did not serve the save never hears about it. `at` is
+   * what heals that: an entry older than `COMPILED_TTL_MS` is a miss wherever
+   * it is, which also stops this map from being a slow leak of compiled
+   * validators for every environment the pod has ever touched.
    */
-  private readonly compiledByEnv = new Map<string, Map<string, CompiledSchema>>()
+  private readonly compiledByEnv = new Map<string, Map<string, CompiledEntry>>()
+
+  /**
+   * How many times each environment's schemas have been announced as changed.
+   *
+   * The second guard, and the one the TTL cannot give: a compile that *started*
+   * before the invalidation would otherwise store its result after it, and the
+   * entry would be answered with for the rest of the TTL. Captured before the
+   * read the compile is built from and compared on the way out, so an entry
+   * built from a picture the environment has since left is never stored as a
+   * current one.
+   */
+  private readonly generationByEnv = new Map<string, number>()
 
   /**
    * A schema in this environment changed, so nothing compiled from it is
    * trustworthy any more.
+   *
+   * Both halves matter. Dropping the map frees the validators now; bumping the
+   * generation is what catches the compile that is already in flight and about
+   * to store an entry the drop cannot reach.
    *
    * The listener holds no state of its own and cannot fail: `@nestjs/event-emitter`
    * wraps every listener in a try/catch, so this must be the kind of work that
@@ -159,6 +204,39 @@ export class SchemasService {
   @OnEvent(SCHEMA_CHANGED)
   onSchemaChanged(event: SchemaChangedEvent): void {
     this.compiledByEnv.delete(event.envId)
+    this.generationByEnv.set(event.envId, this.generationOf(event.envId) + 1)
+  }
+
+  /** This environment's invalidation counter, zero until it first changes. */
+  private generationOf(envId: string): number {
+    return this.generationByEnv.get(envId) ?? 0
+  }
+
+  /**
+   * A cached validator that is still worth answering with, or `undefined`.
+   *
+   * Three ways to be a miss: nothing stored, an entry built before the last
+   * invalidation this process saw, and an entry older than the TTL — which is
+   * the only one that can catch an invalidation raised on another replica.
+   * A rejected entry is dropped rather than left to be rejected again.
+   */
+  private cachedEntry(envId: string, key: string): CompiledSchema | undefined {
+    const forEnv = this.compiledByEnv.get(envId)
+    const entry = forEnv?.get(key)
+    if (!entry) return undefined
+    if (entry.generation === this.generationOf(envId) && Date.now() - entry.at < COMPILED_TTL_MS) {
+      return entry.compiled
+    }
+    forEnv?.delete(key)
+    return undefined
+  }
+
+  /** Stores a freshly built validator, unless the environment moved under it. */
+  private remember(envId: string, key: string, compiled: CompiledSchema, generation: number): void {
+    if (generation !== this.generationOf(envId)) return
+    const forEnv = this.compiledByEnv.get(envId) ?? new Map<string, CompiledEntry>()
+    forEnv.set(key, { compiled, at: Date.now(), generation })
+    this.compiledByEnv.set(envId, forEnv)
   }
 
   /**
@@ -365,21 +443,21 @@ export class SchemasService {
     mode: SchemaMode,
     options: SchemaReadOptions,
   ): Promise<CompiledSchema | null> {
+    const envId = String(ctx.environment._id)
+    // Read before the schema is, so an invalidation that arrives while this
+    // call is compiling is one this entry loses to rather than outlives.
+    const generation = this.generationOf(envId)
     const reading = this.modeFor(name, mode, options)
     const stored = await this.readSchema(ctx, name, mode, options)
     if (!stored) return null
 
     const cacheable = !options.alsoPublishing?.size
-    const envId = String(ctx.environment._id)
     const key = `${reading}:${name}:${stored.versionId}`
-    const cached = cacheable ? this.compiledByEnv.get(envId)?.get(key) : undefined
+    const cached = cacheable ? this.cachedEntry(envId, key) : undefined
     if (cached) return cached
 
     const compiled = await this.compile(ctx, stored.content, mode, options, name)
-    if (!cacheable) return compiled
-    const forEnv = this.compiledByEnv.get(envId) ?? new Map<string, CompiledSchema>()
-    forEnv.set(key, compiled)
-    this.compiledByEnv.set(envId, forEnv)
+    if (cacheable) this.remember(envId, key, compiled, generation)
     return compiled
   }
 
