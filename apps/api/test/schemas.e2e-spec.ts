@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common'
 import request from 'supertest'
 import { EnvironmentsService } from '../src/environments/environments.service'
+import { SchemasService } from '../src/schemas/schemas.service'
 import {
   basicAuth,
   createKey,
@@ -718,6 +719,33 @@ describe('schema documents', () => {
       // one: `landing/b` was valid a moment ago and is not any more.
       const res = await api.publish([{ key: 'landing/b', locale: 'en' }]).expect(422)
       expect(res.body.fields).toEqual({ 'documents.0.content.cta': 'Missing `cta`.' })
+    })
+
+    it('reads and compiles a schema once for the whole publish batch', async () => {
+      const { api } = await bound()
+      for (const key of ['landing/a', 'landing/b', 'landing/c']) {
+        await api.put(key, 'en', { type: 'json', content: { title: key } }).expect(200)
+      }
+
+      // `schemaOf` is the read every compile starts with, and the batch cache
+      // is the only thing that can stop the second and third document from
+      // paying for it again — the process cache is deliberately skipped while a
+      // publish is redirecting names to their drafts.
+      const schemas = app.get(SchemasService)
+      const reads = jest.spyOn(schemas, 'schemaOf')
+      try {
+        await api
+          .publish([
+            { key: '_schemas/hero', locale: 'en' },
+            { key: 'landing/a', locale: 'en' },
+            { key: 'landing/b', locale: 'en' },
+            { key: 'landing/c', locale: 'en' },
+          ])
+          .expect(200)
+        expect(reads.mock.calls.filter(([, name]) => name === 'hero')).toHaveLength(1)
+      } finally {
+        reads.mockRestore()
+      }
     })
 
     it('validates every document of a schema without changing anything', async () => {

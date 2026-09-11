@@ -6,7 +6,7 @@ import { FieldValidationException, type FieldErrors } from '../common/errors/fie
 import { brokenSchema, publishSchemaFirst, schemaNameOf } from '../schemas/schema-key'
 import { bareRefsIn } from '../schemas/schema-walk'
 import { SCHEMA_CHANGED, type SchemaChangedEvent } from '../schemas/schemas.events'
-import { SchemasService } from '../schemas/schemas.service'
+import { newSchemaBatchCache, SchemasService } from '../schemas/schemas.service'
 import type { ContentContext } from './context'
 import { FoldersService, type IdLike } from './folders.service'
 import { parseRequestKey, resolveLocale } from './inputs'
@@ -416,6 +416,14 @@ export class PublishingService {
 
     const fields: FieldErrors = {}
     const live = new Map<string, boolean>()
+    // One cache for the batch, exactly as a push has: a release of two hundred
+    // pages in one folder is two hundred documents bound to *one* schema, and
+    // without it each of them costs two reads and — because `alsoPublishing`
+    // deliberately skips the process cache — an ajv compile, all inside the
+    // transaction. The key is `${mode}:${name}`, which is well defined here:
+    // every read happens in this session, and `alsoPublishing` is the same set
+    // throughout.
+    const cache = newSchemaBatchCache()
     for (const [index, document] of documents.entries()) {
       if (document.type !== 'json' || !document.currentVersionId) continue
       const content = contentOf.get(String(document.currentVersionId))
@@ -445,6 +453,7 @@ export class PublishingService {
 
       const check = await this.schemas.check(ctx, effectiveSchema, 'published', content, {
         session,
+        cache,
         alsoPublishing,
       })
       switch (check.outcome) {
