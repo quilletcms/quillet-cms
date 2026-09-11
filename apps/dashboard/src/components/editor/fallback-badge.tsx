@@ -8,6 +8,12 @@ interface FallbackBadgeProps {
   locale: string
   /** The locale a reader gets instead, which is the project's default. */
   defaultLocale: string
+  /**
+   * What is inherited: one field of a structured document, or the whole of a
+   * Markdown or text one. The badge reads the same either way (spec §9.4);
+   * only the tooltip's consequence is worded for the thing it is about.
+   */
+  scope?: 'field' | 'document'
   className?: string
 }
 
@@ -23,7 +29,12 @@ interface FallbackBadgeProps {
  * the part somebody would otherwise have to infer: not "this field is marked",
  * but "until you write one, this is what your readers see".
  */
-export function FallbackBadge({ locale, defaultLocale, className }: FallbackBadgeProps) {
+export function FallbackBadge({
+  locale,
+  defaultLocale,
+  scope = 'field',
+  className,
+}: FallbackBadgeProps) {
   return (
     <TooltipProvider>
       <Tooltip>
@@ -37,7 +48,9 @@ export function FallbackBadge({ locale, defaultLocale, className }: FallbackBadg
           </Badge>
         </TooltipTrigger>
         <TooltipContent>
-          This field has no {locale} value; readers get the {defaultLocale} value until you add one.
+          {scope === 'document'
+            ? `This document has no ${locale} version; readers get the ${defaultLocale} one until you write it.`
+            : `This field has no ${locale} value; readers get the ${defaultLocale} value until you add one.`}
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>

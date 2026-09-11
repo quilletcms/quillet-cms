@@ -209,6 +209,11 @@ describe('a translation that does not exist yet', () => {
     const badge = screen.getByText(copy.inheritedFrom('en'))
     expect(badge).toBeInTheDocument()
     expect(badge.querySelector('svg')).not.toBeNull()
+    // The consequence, worded for a whole document rather than a field.
+    await userEvent.hover(badge)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'This document has no de version; readers get the en one until you write it.',
+    )
   })
 
   it('leaves the structured screen to the inherited panel', async () => {

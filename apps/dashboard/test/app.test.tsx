@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
@@ -45,7 +45,14 @@ describe('signing out', () => {
         HttpResponse.json({ error: 'internal', message: 'No.' }, { status: 500 }),
       ),
     )
+    // The contract is the call: the cache is cleared on settle, whatever the
+    // answer was. Whether the projects entry is *still* absent a moment later
+    // depends on nothing re-rendering the page, which is not the fact under
+    // test.
+    const clear = vi.spyOn(queryClient, 'clear')
     await userEvent.click(screen.getByRole('button', { name: copy.signOut }))
+    await screen.findByRole('alert')
+    expect(clear).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(queryClient.getQueryData(qk.projects())).toBeUndefined())
   })
 })

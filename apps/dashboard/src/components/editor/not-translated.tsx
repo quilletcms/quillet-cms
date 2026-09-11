@@ -116,7 +116,7 @@ export function NotTranslated({
           it in prose. */}
       {structured ? null : (
         <div className="flex items-center gap-2">
-          <FallbackBadge locale={locale} defaultLocale={defaultLocale} />
+          <FallbackBadge locale={locale} defaultLocale={defaultLocale} scope="document" />
         </div>
       )}
 

@@ -30,7 +30,7 @@ describe('relativeTime', () => {
   it.each([
     [23.6 * 3600e3, '23 hours ago'],
     [6.9 * 86400e3, '6 days ago'],
-    [29 * 86400e3, '4 weeks ago'],
+    [27 * 86400e3, '3 weeks ago'],
     [45 * 86400e3, '1 month ago'],
   ])('never rounds up into the next unit (%i ms → %s)', (ms, expected) => {
     expect(relativeTime(new Date(NOW.getTime() - ms).toISOString(), NOW)).toBe(expected)

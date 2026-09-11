@@ -172,7 +172,9 @@ describe('publishing from the top bar', () => {
     // Answered once, in the dialog. A second copy behind the modal is a
     // message nobody can read, and one that would outlive the dialog.
     expect(screen.queryByText('Could not change what is published')).toBeNull()
-    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    // `hidden: true`, because the modal marks the page behind it aria-hidden
+    // and a default query would not count a banner there.
+    expect(screen.queryAllByRole('alert', { hidden: true })).toHaveLength(1)
   })
 
   it('puts a refusal in a page-level banner and leaves the pill telling the truth', async () => {
