@@ -51,6 +51,14 @@ describe('ConfirmDialog', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  // The button is armed by the target being on screen, and a target of spaces
+  // is on screen and says nothing: a confirmation that names nothing is a
+  // reflex, not a decision.
+  it('will not confirm against a target that is only whitespace', () => {
+    render(<ConfirmDialog open title="t" target="   " confirmLabel="Delete" onConfirm={() => {}} />)
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled()
+  })
+
   it('names the exact thing being destroyed', async () => {
     renderDialog(vi.fn())
     await open()

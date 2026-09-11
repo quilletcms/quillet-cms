@@ -66,9 +66,10 @@ interface ConfirmDialogProps {
  * The last stop before something irreversible.
  *
  * A confirmation that does not name its target is a reflex, not a decision — so
- * the button stays disabled until `target` is actually on screen. The guard is
- * a ref rather than the `pending` flag because a second click can land in the
- * same tick as the first, before any state has re-rendered the button.
+ * the button stays disabled until `target` is actually on screen, and a target
+ * of nothing but whitespace is on screen and names nothing. The guard is a ref
+ * rather than the `pending` flag because a second click can land in the same
+ * tick as the first, before any state has re-rendered the button.
  */
 export function ConfirmDialog({
   trigger,
@@ -128,7 +129,7 @@ export function ConfirmDialog({
             <strong
               className="font-medium text-foreground"
               ref={(node) => {
-                setTargetShown(node !== null)
+                setTargetShown(node !== null && target.trim().length > 0)
               }}
             >
               {target}
