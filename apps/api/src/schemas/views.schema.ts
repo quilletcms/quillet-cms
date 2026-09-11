@@ -12,7 +12,12 @@ export const validateResultSchema = z
      */
     fields: z.record(z.string(), z.string()),
   })
-  .meta({ description: 'One document checked against a schema, and why it failed.' })
+  .meta({
+    description:
+      'One document checked against a schema, and why it failed. For a locale other ' +
+      'than the project’s default, `fields` describes the resolved body — this locale ' +
+      'merged over the default’s — because that is what a reader receives.',
+  })
 
 /** `SchemaSummary`: one schema of an environment, as a listing describes it. */
 export const schemaSummarySchema = z

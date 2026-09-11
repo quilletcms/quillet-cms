@@ -906,6 +906,27 @@ describe('schema documents', () => {
       expect(res.body.results.map((result: { key: string }) => result.key)).toEqual(['landing/a'])
     })
 
+    it('reports a translation against its resolved body, not its own', async () => {
+      const { api, cookie, slug } = await bound()
+      await api.put('landing/hero', 'en', { type: 'json', content: { title: 'A' } }).expect(200)
+      await api.put('landing/hero', 'de', { type: 'json', content: {} }).expect(200)
+
+      const res = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${slug}/envs/main/schemas/hero/validate`)
+        .set('Cookie', cookie)
+        .expect(200)
+
+      const byIdentity = new Map(
+        (res.body.results as { key: string; locale: string }[]).map((result) => [
+          `${result.key}@${result.locale}`,
+          result,
+        ]),
+      )
+      expect(byIdentity.get('landing/hero@en')).toMatchObject({ valid: true })
+      // Empty, and valid: every field of it falls back to `en`.
+      expect(byIdentity.get('landing/hero@de')).toMatchObject({ valid: true, fields: {} })
+    })
+
     it('answers 404 for a schema this environment does not have', async () => {
       const { cookie, slug } = await bound()
       await request(app.getHttpServer())

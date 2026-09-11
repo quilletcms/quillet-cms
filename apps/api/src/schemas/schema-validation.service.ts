@@ -4,6 +4,7 @@ import type { Model, Types } from 'mongoose'
 import { FieldValidationException } from '../common/errors/field-error'
 import type { ContentContext } from '../documents/context'
 import { FoldersService } from '../documents/folders.service'
+import { deepMergeWithFallbacks } from '../documents/merge'
 import {
   DocumentVersion,
   type DocumentVersionDocument,
@@ -111,6 +112,12 @@ export class SchemaValidationService {
 
     const bound = await this.boundTo(ctx, name)
     const contents = await this.contentsOf(bound, mode)
+    const defaultLocale = ctx.project.defaultLocale
+    const bases = await this.basesOf(
+      ctx,
+      [...new Set(bound.filter((row) => row.locale !== defaultLocale).map((row) => row.key))],
+      mode,
+    )
 
     const results: ValidateResult[] = []
     for (const document of bound) {
@@ -119,7 +126,15 @@ export class SchemaValidationService {
       // Nothing live to check: a draft nobody has published is not something
       // `published` mode has an opinion about.
       if (!versionId) continue
-      const fields = validateBody(compiled.validate, contents.get(String(versionId)))
+      const content = contents.get(String(versionId))
+      // The body a reader would be served, exactly as a save and a publish
+      // measure it (§4.9): the default locale's own, and any other locale's
+      // merged over it.
+      const body =
+        document.locale === defaultLocale
+          ? content
+          : deepMergeWithFallbacks(bases.get(document.key), content).merged
+      const fields = validateBody(compiled.validate, body)
       results.push({
         key: document.key,
         locale: document.locale,
@@ -128,6 +143,54 @@ export class SchemaValidationService {
       })
     }
     return { results }
+  }
+
+  /**
+   * The default locale's body for each key, in the mode being reported on.
+   *
+   * The same resolution a save and a publish use, because this action exists to
+   * tell an author what those two would say: a report that measured a
+   * translation on its own would list every translation of every document as
+   * broken the moment a schema gained a required field.
+   */
+  private async basesOf(
+    ctx: ContentContext,
+    keys: string[],
+    mode: SchemaMode,
+  ): Promise<Map<string, unknown>> {
+    if (keys.length === 0) return new Map()
+
+    const rows = await this.documents
+      .find({
+        projectId: ctx.project._id,
+        envId: ctx.environment._id,
+        deletedAt: null,
+        type: 'json',
+        key: { $in: keys },
+        locale: ctx.project.defaultLocale,
+      })
+      .select({ key: 1, currentVersionId: 1, publishedVersionId: 1 })
+      .lean<{ key: string; currentVersionId?: IdOrNull; publishedVersionId?: IdOrNull }[]>()
+      .exec()
+
+    const idOf = (row: { currentVersionId?: IdOrNull; publishedVersionId?: IdOrNull }) =>
+      mode === 'published' ? row.publishedVersionId : row.currentVersionId
+    const ids = rows.map(idOf).filter((id): id is Types.ObjectId => id !== null && id !== undefined)
+    const versions = ids.length
+      ? await this.versions
+          .find({ _id: { $in: ids } })
+          .select({ content: 1 })
+          .lean<{ _id: Types.ObjectId; content?: unknown }[]>()
+          .exec()
+      : []
+    const contentById = new Map(versions.map((version) => [String(version._id), version.content]))
+
+    const bases = new Map<string, unknown>()
+    for (const row of rows) {
+      const id = idOf(row)
+      if (id) bases.set(row.key, contentById.get(String(id)))
+    }
+    return bases
   }
 
   /**

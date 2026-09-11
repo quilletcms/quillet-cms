@@ -185,7 +185,11 @@ export class DocumentsController {
       'a `message` sent with it is discarded along with it: a commit message describes ' +
       'a version, and a no-op save has no version for it to sit on. Metadata in the ' +
       'same request is still applied. Send `If-Match: W/"<contentHash>"` to make the ' +
-      'save conditional on the version you were editing.',
+      'save conditional on the version you were editing. ' +
+      'A translation is measured against the body a reader will get: this locale’s ' +
+      'fields merged over the default locale’s current draft, which is how delivery ' +
+      'resolves it. So an empty translation of a page with a required field is ' +
+      'accepted, and one that sets that field to the wrong type is not.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: localeQuerySchema,

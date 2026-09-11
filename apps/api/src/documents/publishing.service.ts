@@ -18,6 +18,7 @@ import type { ContentContext } from './context'
 import { FoldersService, type IdLike } from './folders.service'
 import { parseRequestKey, resolveLocale } from './inputs'
 import { identityOf, type ParsedKey } from './key.util'
+import { deepMergeWithFallbacks } from './merge'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from './publishing.events'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
@@ -422,6 +423,13 @@ export class PublishingService {
    * reason nobody could see. Only the schema *version* is a question about what
    * is live.
    *
+   * A document in a locale other than the project's default is measured
+   * against the body a reader will be served — its own over the default
+   * locale's *published* one (§4.9) — because publishing a translation over a
+   * default locale that is still a draft would put a hole live exactly where
+   * the fallback was meant to be. A default locale being made live in the same
+   * batch is that base, for the reason `alsoPublishing` exists.
+   *
    * Every failure in the batch is collected before any of them is raised, for
    * the reason `load` gives about missing keys: a release is a list somebody
    * assembled, and being told about its problems one round trip at a time is
@@ -465,6 +473,16 @@ export class PublishingService {
         .filter((name): name is string => name !== null),
     )
 
+    const bases = await this.publishedBases(ctx, publishable, session)
+    // The batch's own documents by identity, so a page and its translation
+    // published together are one decision: the base is the body this very call
+    // is about to make live, exactly as `alsoPublishing` treats the schemas it
+    // is publishing. Without it, publishing the pair in one action would be
+    // refused for a field the same action was supplying.
+    const batchByIdentity = new Map(
+      documents.map((document) => [identityOf(document.key, document.locale), document]),
+    )
+
     const fields: FieldErrors = {}
     const needed: NeededTarget[] = []
     const live = new Map<string, boolean>()
@@ -504,7 +522,19 @@ export class PublishingService {
       )
       if (effectiveSchema === null) continue
 
-      const check = await this.schemas.check(ctx, effectiveSchema, 'published', content, {
+      // What a reader will be served: the default locale's body with this
+      // locale's over it (§4.9). The default locale is its own body.
+      const inBatch = batchByIdentity.get(identityOf(document.key, ctx.project.defaultLocale))
+      const base =
+        inBatch?.currentVersionId !== null && inBatch?.currentVersionId !== undefined
+          ? contentOf.get(String(inBatch.currentVersionId))
+          : bases.get(document.key)
+      const body =
+        document.locale === ctx.project.defaultLocale
+          ? content
+          : deepMergeWithFallbacks(base, content).merged
+
+      const check = await this.schemas.check(ctx, effectiveSchema, 'published', body, {
         session,
         cache,
         alsoPublishing,
@@ -532,7 +562,9 @@ export class PublishingService {
         alsoPublishing,
       })
       if (properties.length === 0) continue
-      for (const reference of collectReferences(content)) {
+      // The same body: a reference a translation inherits is one delivery will
+      // inline, so it has to have a live target too.
+      for (const reference of collectReferences(body)) {
         if (referenceNameAt(properties, reference.path) === null) continue
         needed.push({
           at: `${at}.${referenceField(reference.path)}`,
@@ -548,6 +580,61 @@ export class PublishingService {
     await this.assertTargetsLive(ctx, needed, documents, session, fields)
 
     if (Object.keys(fields).length > 0) throw new FieldValidationException(fields, message)
+  }
+
+  /**
+   * The default locale's *published* body for every translated document in the
+   * batch, by key.
+   *
+   * What is live, because that is what a reader merging over it will get: a
+   * translation published over an unpublished default locale would go live with
+   * a hole exactly where the fallback was supposed to be. One query for the
+   * whole batch, like every other read here — a release of two hundred
+   * translations must not be two hundred round trips inside the transaction.
+   */
+  private async publishedBases(
+    ctx: ContentContext,
+    documents: DocumentDocument[],
+    session: ClientSession,
+  ): Promise<Map<string, unknown>> {
+    const defaultLocale = ctx.project.defaultLocale
+    const keys = [
+      ...new Set(documents.filter((doc) => doc.locale !== defaultLocale).map((doc) => doc.key)),
+    ]
+    if (keys.length === 0) return new Map()
+
+    const rows = await this.documents
+      .find({
+        projectId: ctx.project._id,
+        envId: ctx.environment._id,
+        deletedAt: null,
+        key: { $in: keys },
+        locale: defaultLocale,
+      })
+      .select({ key: 1, publishedVersionId: 1 })
+      .session(session)
+      .lean<{ key: string; publishedVersionId?: Types.ObjectId | null }[]>()
+      .exec()
+
+    const ids = rows
+      .map((row) => row.publishedVersionId)
+      .filter((id): id is Types.ObjectId => id !== null && id !== undefined)
+    const versions = ids.length
+      ? await this.versions
+          .find({ _id: { $in: ids } })
+          .select({ content: 1 })
+          .session(session)
+          .lean<{ _id: Types.ObjectId; content?: unknown }[]>()
+          .exec()
+      : []
+    const contentById = new Map(versions.map((version) => [String(version._id), version.content]))
+
+    const bases = new Map<string, unknown>()
+    for (const row of rows) {
+      if (!row.publishedVersionId) continue
+      bases.set(row.key, contentById.get(String(row.publishedVersionId)))
+    }
+    return bases
   }
 
   /**

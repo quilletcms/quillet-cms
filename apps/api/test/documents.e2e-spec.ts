@@ -679,6 +679,66 @@ describe('documents', () => {
     })
   })
 
+  /**
+   * A translation is served merged over the default locale (§4.9), so the merge
+   * is what the schema has to accept — measured on its own, an empty
+   * translation of a page with a required field is refused for a hole no reader
+   * could ever see.
+   */
+  describe('a translation measured against what a reader will get', () => {
+    let fx: Fixture
+    beforeAll(async () => {
+      fx = await fixture()
+      await fx.api
+        .put('_schemas/hero', 'en', { type: 'json', content: { ...HERO, required: ['title'] } })
+        .expect(200)
+      // On the folder, so both locales of every page under it are bound: a
+      // `schema` on the row would bind the one locale that was written with it.
+      await fx.api
+        .put('landing/_index', 'en', { type: 'json', content: { defaultSchema: 'hero' } })
+        .expect(200)
+      await fx.api
+        .put('landing/hero', 'en', { type: 'json', content: { title: 'Hello' } })
+        .expect(200)
+    })
+
+    it('accepts an empty translation under a schema with a required field', async () => {
+      // Starting a translation is an empty body, and every field falls back.
+      await fx.api.put('landing/hero', 'de', { type: 'json', content: {} }).expect(200)
+    })
+
+    it('still refuses a translation that sets the field to the wrong type', async () => {
+      const res = await fx.api
+        .put('landing/hero', 'de', { type: 'json', content: { title: 7 } })
+        .expect(422)
+      // The path names the translation's own field, not where the merge got it.
+      expect(res.body.fields['content.title']).toEqual(expect.any(String))
+    })
+
+    it('still refuses the default locale for a field it is missing', async () => {
+      const res = await fx.api.put('landing/other', 'en', { type: 'json', content: {} }).expect(422)
+      expect(res.body.fields['content.title']).toEqual(expect.any(String))
+    })
+
+    it('refuses a translation of a key whose default locale does not exist either', async () => {
+      // Nothing to merge over, so the translation is measured on its own —
+      // which is right: there is no fallback for a reader to receive either.
+      const res = await fx.api
+        .put('landing/orphan', 'de', { type: 'json', content: {} })
+        .expect(422)
+      expect(res.body.error).toBe('validation_failed')
+    })
+
+    it('measures a translation against the default locale draft, not what is live', async () => {
+      // A page and its translation move together in one push, so a save is
+      // measured against drafts throughout (§3.1).
+      await fx.api
+        .put('landing/fresh', 'en', { type: 'json', content: { title: 'New' } })
+        .expect(200)
+      await fx.api.put('landing/fresh', 'de', { type: 'json', content: {} }).expect(200)
+    })
+  })
+
   describe('listing', () => {
     let fx: Fixture
     beforeAll(async () => {

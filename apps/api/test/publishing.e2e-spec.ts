@@ -381,6 +381,66 @@ describe('publishing', () => {
     })
   })
 
+  /**
+   * A publish asks the same question a save does, against what is live: a
+   * translation is served merged over the default locale's *published* body
+   * (§4.9), so that is what its schema has to accept.
+   */
+  describe('a translation published over its default locale', () => {
+    let fx: Fixture
+    beforeAll(async () => {
+      fx = await fixture()
+      await fx.api
+        .put('_schemas/hero', 'en', {
+          type: 'json',
+          content: {
+            type: 'object',
+            required: ['title'],
+            properties: { title: { type: 'string' } },
+            additionalProperties: false,
+          },
+        })
+        .expect(200)
+      await fx.api
+        .put('landing/_index', 'en', { type: 'json', content: { defaultSchema: 'hero' } })
+        .expect(200)
+      await fx.api.publish([{ key: '_schemas/hero', locale: 'en' }]).expect(200)
+      // `en` holds a draft with `title` and has never been published; `de` is
+      // empty and inherits it.
+      await fx.api
+        .put('landing/hero', 'en', { type: 'json', content: { title: 'Hello' } })
+        .expect(200)
+      await fx.api.put('landing/hero', 'de', { type: 'json', content: {} }).expect(200)
+    })
+
+    it('refuses a translation whose default locale has not published the field it inherits', async () => {
+      // Merged against the draft it is fine; merged against what is live it has
+      // no `title` at all, which is what a reader would get.
+      const res = await fx.api.publish([{ key: 'landing/hero', locale: 'de' }]).expect(422)
+      expect(res.body.fields['documents.0.content.title']).toEqual(expect.any(String))
+      expect(await fx.liveAt('landing/hero', null, 'de')).toBeNull()
+    })
+
+    it('accepts the pair published together', async () => {
+      await fx.api
+        .publish([
+          { key: 'landing/hero', locale: 'en' },
+          { key: 'landing/hero', locale: 'de' },
+        ])
+        .expect(200)
+      expect(await fx.liveAt('landing/hero', null, 'de')).toMatchObject({ content: {} })
+    })
+
+    it('accepts a translation once the default locale is live', async () => {
+      await fx.api
+        .put('landing/second', 'en', { type: 'json', content: { title: 'Two' } })
+        .expect(200)
+      await fx.api.put('landing/second', 'de', { type: 'json', content: {} }).expect(200)
+      await fx.api.publish([{ key: 'landing/second', locale: 'en' }]).expect(200)
+      await fx.api.publish([{ key: 'landing/second', locale: 'de' }]).expect(200)
+    })
+  })
+
   describe('the publish.changed event', () => {
     let fx: Fixture
     let seen: PublishChangedEvent[]

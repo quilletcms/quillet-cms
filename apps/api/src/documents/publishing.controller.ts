@@ -92,7 +92,11 @@ export class PublishingController {
       'nothing, while a body a schema refuses is keyed by the entry that sent it ' +
       '(`documents.3.content.title`), because that one is about a position in the batch. ' +
       'A document whose current version has gone missing is refused with a 500 rather ' +
-      'than published as an empty page: that is corruption, and the key is named in the log.',
+      'than published as an empty page: that is corruption, and the key is named in the log. ' +
+      'A translation is measured against its resolved body — this locale’s fields over ' +
+      'the default locale’s *published* ones — so publishing a translation over an ' +
+      'unpublished default locale is refused rather than serving a hole. Publishing the ' +
+      'pair in one call is one decision and is accepted.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     body: publishSchema,

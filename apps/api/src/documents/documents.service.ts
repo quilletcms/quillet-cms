@@ -53,6 +53,7 @@ import {
   resolveLocale,
 } from './inputs'
 import { identityOf, indexFolderOf, type ParsedKey } from './key.util'
+import { deepMergeWithFallbacks } from './merge'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from './publishing.events'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
@@ -418,7 +419,11 @@ export class DocumentsService {
     // After the policy and before the hash, so a body nobody may write is
     // refused for that reason rather than for its contents, and a body that is
     // refused costs no version.
-    await this.assertBodyValid(session, ctx, input, { definesSchema, effectiveSchema, cache })
+    await this.assertBodyValid(session, ctx, parsed, locale, input, {
+      definesSchema,
+      effectiveSchema,
+      cache,
+    })
 
     // After the schema has accepted the shape and still before the hash: a
     // reference is checked against the property the schema marked, so the two
@@ -571,6 +576,59 @@ export class DocumentsService {
   }
 
   /**
+   * The body a schema has to accept for this write: its own for the default
+   * locale, and its own merged over the default locale's for any other.
+   *
+   * The same rule delivery resolves with (§4.9), through the same function, for
+   * the reason `effectiveSchemaOf` is shared: what a reader is served is the
+   * merge, so the merge is the thing that either satisfies the schema or does
+   * not. Measured on its own, a translation that omits a required field is
+   * refused for a hole nobody could ever see — starting a translation is an
+   * empty body, and a schema with one `required` field made that impossible —
+   * while a translation that *sets* the field to a number is refused either
+   * way, because the override is what wins in a merge.
+   *
+   * The default locale's *current draft*, because this is a save and a save is
+   * measured against drafts throughout (§3.1 of the components spec): the two
+   * locales of a page move together in one push, and against the published body
+   * a translation of an unpublished page could never be saved at all. Publishing
+   * asks the same question against what is live.
+   *
+   * In the caller's session, like every other read this write depends on: the
+   * default locale's draft is part of the condition being checked, and read
+   * outside the transaction it could change between the check and the write.
+   *
+   * A key with no default-locale document at all merges over nothing, so the
+   * translation is measured on its own — which is right: there is no fallback
+   * for a reader to receive either.
+   */
+  private async resolvedBody(
+    session: ClientSession,
+    ctx: ContentContext,
+    key: string,
+    locale: string,
+    content: unknown,
+  ): Promise<unknown> {
+    if (locale === ctx.project.defaultLocale) return content
+
+    const base = await this.documents
+      .findOne(documentFilter(ctx, key, ctx.project.defaultLocale))
+      .select({ currentVersionId: 1 })
+      .session(session)
+      .exec()
+    if (!base?.currentVersionId) return content
+
+    const version = await this.versions
+      .findById(base.currentVersionId)
+      .select({ content: 1 })
+      .session(session)
+      .exec()
+    if (!version) return content
+
+    return deepMergeWithFallbacks(version.content, content).merged
+  }
+
+  /**
    * The body itself, checked against the schema in force for it.
    *
    * Two different checks wear one name here, because a document is one of two
@@ -584,16 +642,26 @@ export class DocumentsService {
    * Inside the transaction, and reading in the session, for the reason
    * `assertSchemaBindable` gives: a schema written moments earlier in the same
    * push is the one this body has to satisfy.
+   *
+   * What is measured is `resolvedBody`, not the request's own: for a locale
+   * other than the project's default the body a reader receives is the merge,
+   * so the merge is what has to satisfy the schema. The paths of a refusal are
+   * unchanged by that — a merge has the shape of the bodies that went into it,
+   * so `content.title` still names the translation's own field.
    */
   private async assertBodyValid(
     session: ClientSession,
     ctx: ContentContext,
+    parsed: ParsedKey,
+    locale: string,
     input: UpsertInput,
     binding: WriteBinding,
   ): Promise<void> {
     if (input.type !== 'json') return
 
     if (binding.definesSchema !== null) {
+      // A schema document is checked by compiling it, and a schema lives in the
+      // default locale and nowhere else (§2.1), so there is nothing to resolve.
       const compiled = await this.schemas.compileDraft(
         ctx,
         binding.definesSchema,
@@ -612,7 +680,8 @@ export class DocumentsService {
     const effectiveSchema = binding.effectiveSchema
     if (effectiveSchema === null) return
 
-    const check = await this.schemas.check(ctx, effectiveSchema, 'current', input.content, {
+    const body = await this.resolvedBody(session, ctx, parsed.key, locale, input.content)
+    const check = await this.schemas.check(ctx, effectiveSchema, 'current', body, {
       session,
       cache: binding.cache,
     })
@@ -651,6 +720,10 @@ export class DocumentsService {
    * A schema document is skipped entirely. Its `$ref`s name *schemas* — that is
    * what `bareRefsIn` reads them as — and collecting them here would have a
    * schema guard the deletion of whatever document happened to share the name.
+   *
+   * The body as written, not the merge a translation resolves to: a refusal
+   * here names a `$ref` the author put there, and an inherited one was checked
+   * when the default locale was saved.
    */
   private async assertReferences(
     session: ClientSession,

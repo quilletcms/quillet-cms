@@ -95,7 +95,9 @@ export class SchemasController {
       'in key order. A folder-inherited binding cannot be expressed as a query, so the ' +
       'documents are found by scanning the first 2000 json keys of the environment and ' +
       'resolving each one’s folder settings: an environment larger than that may not be ' +
-      'reported in full.',
+      'reported in full. ' +
+      'A translation is reported against its resolved body, exactly as a save and a ' +
+      'publish measure it, so an untranslated field is not a failure.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'name'],
     query: validateQuerySchema,
