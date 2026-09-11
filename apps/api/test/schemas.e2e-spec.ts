@@ -6,8 +6,10 @@ import {
   delivery,
   docs,
   registerAndLogin,
+  sync,
   type DeliveryClient,
   type DocumentsClient,
+  type SyncClient,
 } from './helpers/factory'
 import { withTestApp, type TestApp } from './setup'
 
@@ -25,6 +27,7 @@ const HERO = {
 /** One test's project, so no test can see another's schemas. */
 type Fixture = {
   api: DocumentsClient
+  cli: SyncClient
   d: DeliveryClient
 }
 
@@ -51,6 +54,7 @@ describe('schema documents', () => {
     })
     return {
       api: docs(app, cookie, project.slug, 'main'),
+      cli: sync(app, cookie, project.slug, 'main'),
       d: delivery(app, project.slug, 'main', basicAuth(key.keyId, key.secret)),
     }
   }
@@ -179,6 +183,86 @@ describe('schema documents', () => {
       })
       .expect(422)
     expect(Object.keys(res.body.fields)).toEqual(['content.properties.body.x-quillet.widget'])
+  })
+
+  it('accepts the 2020-12 dialect and refuses any other, rather than throwing', async () => {
+    const { api, cli } = await fixture()
+    await api
+      .put('_schemas/hero', 'en', {
+        type: 'json',
+        content: { $schema: 'https://json-schema.org/draft/2020-12/schema', ...HERO },
+      })
+      .expect(200)
+
+    const res = await api
+      .put('_schemas/old', 'en', {
+        type: 'json',
+        content: { $schema: 'http://json-schema.org/draft-07/schema#', ...HERO },
+      })
+      .expect(422)
+    expect(res.body.fields).toEqual({
+      'content.$schema':
+        'Use JSON Schema 2020-12: leave $schema out or set it to https://json-schema.org/draft/2020-12/schema.',
+    })
+
+    // The same entry through the CLI: one bad schema is that entry's 422, not a
+    // 500 that takes the whole push with it.
+    const bulk = await cli
+      .bulk({
+        scope: [{ prefix: '' }],
+        documents: [
+          {
+            key: '_schemas/old',
+            locale: 'en',
+            type: 'json',
+            content: { $schema: 'http://json-schema.org/draft-07/schema#', ...HERO },
+          },
+        ],
+      })
+      .expect(422)
+    expect(bulk.body.fields).toEqual({
+      'documents.0.content.$schema':
+        'Use JSON Schema 2020-12: leave $schema out or set it to https://json-schema.org/draft/2020-12/schema.',
+    })
+  })
+
+  it('checks a subschema whose property name happens to be a keyword', async () => {
+    const { api } = await fixture()
+    let res = await api
+      .put('_schemas/bad', 'en', {
+        type: 'json',
+        content: {
+          type: 'object',
+          properties: { enum: { type: 'string', pattern: 'a'.repeat(300) } },
+        },
+      })
+      .expect(422)
+    expect(res.body.fields).toEqual({
+      'content.properties.enum.pattern': 'Use at most 256 characters in a pattern.',
+    })
+
+    res = await api
+      .put('_schemas/bad', 'en', {
+        type: 'json',
+        content: {
+          type: 'object',
+          properties: { const: { $ref: 'https://example.com/x.json' } },
+        },
+      })
+      .expect(422)
+    expect(res.body.fields).toEqual({
+      'content.properties.const.$ref': 'Reference another schema by name, such as "cta".',
+    })
+  })
+
+  it('reads a property called x-quillet as a property, not as the keyword', async () => {
+    const { api } = await fixture()
+    await api
+      .put('_schemas/page', 'en', {
+        type: 'json',
+        content: { type: 'object', properties: { 'x-quillet': { type: 'string' } } },
+      })
+      .expect(200)
   })
 
   it('refuses a name whose type name collides with another schema', async () => {
