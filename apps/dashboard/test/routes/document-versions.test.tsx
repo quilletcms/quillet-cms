@@ -125,6 +125,24 @@ describe('publishing from the top bar', () => {
     expect(actions).toHaveFocus()
   })
 
+  // Confirming takes the menu away with the thing it was about: nothing is
+  // live, so there is no Unpublish, and focus handed to a trigger that is
+  // about to unmount falls to `<body>`. Publish is always there.
+  it('hands focus to Publish once an unpublish has gone through', async () => {
+    await renderRoute(INTRO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    await userEvent.click(within(topBar()).getByRole('button', { name: 'Publishing actions' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Unpublish' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Unpublish' }))
+
+    expect(await within(topBar()).findByText('Draft')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.body).not.toHaveFocus()
+    expect(within(topBar()).getByRole('button', { name: 'Publish' })).toHaveFocus()
+  })
+
   it('asks before taking a document out of delivery, and names it', async () => {
     await renderRoute(INTRO)
     await screen.findByRole('textbox', { name: 'Document content' })

@@ -67,8 +67,14 @@ export function PublishControls({
   const hintId = useId()
   // Where focus goes when the confirmation closes. Left to Radix it would go
   // to whatever had focus when the dialog opened — the menu item, which
-  // closed with the menu — and a keyboard user would land on `<body>`.
+  // closed with the menu — and a keyboard user would land on `<body>`. Back
+  // to the menu after a Cancel or an Escape; after an unpublish that went
+  // through, to Publish, because the menu is about to go with the thing it
+  // was about — nothing is live any more — and focus on an element that
+  // unmounts falls to `<body>` just the same.
   const menuTrigger = useRef<HTMLButtonElement>(null)
+  const publishButton = useRef<HTMLButtonElement>(null)
+  const unpublished = useRef(false)
 
   const published = document.publishedVersion
   const live = published !== null
@@ -99,6 +105,7 @@ export function PublishControls({
       </span>
 
       <Button
+        ref={publishButton}
         size="sm"
         disabled={blocked !== null}
         title={blocked ?? undefined}
@@ -148,7 +155,9 @@ export function PublishControls({
             }}
             onCloseAutoFocus={(event) => {
               event.preventDefault()
-              menuTrigger.current?.focus()
+              const done = unpublished.current
+              unpublished.current = false
+              ;(done ? publishButton.current : menuTrigger.current)?.focus()
             }}
             error={unpublishError}
             title="Unpublish this document?"
@@ -160,7 +169,10 @@ export function PublishControls({
             }
             confirmLabel="Unpublish"
             destructive
-            onConfirm={onUnpublish}
+            onConfirm={async () => {
+              await onUnpublish()
+              unpublished.current = true
+            }}
           />
         </>
       ) : null}
