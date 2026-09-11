@@ -1,3 +1,5 @@
+import type { FieldErrors } from '../common/errors/field-error'
+
 /**
  * What a merge produced, and which of its fields did not come from the
  * override.
@@ -97,4 +99,84 @@ export function deepMergeWithFallbacks(base: unknown, override: unknown, path = 
     fallbacks.push(...child.fallbacks)
   }
   return { merged, fallbacks }
+}
+
+/**
+ * The same field map, with every failure the override did not cause worded so
+ * it says where the value would have come from.
+ *
+ * A translation is measured against the merge a reader receives, so a schema
+ * can refuse it for a field the translator has no input for: `required` names a
+ * property that is in neither body, and a field only the default locale carries
+ * fails on the default locale's content. "Missing `title`." under an editor
+ * showing no `title` is the shape of a support ticket — and the fix is in
+ * another locale, which is the one thing the message has to say.
+ *
+ * `fallbacks` is what the merge already recorded, and a path absent from the
+ * override is the case it cannot record: the merge only reports fields it saw,
+ * and a property neither body holds was never walked. Both mean the same thing
+ * to a reader, so both are attributed.
+ *
+ * `null` fallbacks means nothing was resolved — the default locale's own save —
+ * and the map is returned untouched. Only `content.…` keys are reworded: a
+ * root-level refusal (`content`, `_form`) is about the body as a whole and has
+ * no field to attribute.
+ */
+export function attributeFallbacks(
+  fields: FieldErrors,
+  override: unknown,
+  fallbacks: readonly string[] | null,
+  defaultLocale: string,
+): FieldErrors {
+  if (fallbacks === null) return fields
+
+  const attributed: FieldErrors = {}
+  for (const [field, message] of Object.entries(fields)) {
+    const path = bodyPathOf(field)
+    attributed[field] =
+      path === null || (!coveredBy(fallbacks, path) && presentIn(override, path))
+        ? message
+        : `Inherited from ${defaultLocale}: ${message}`
+  }
+  return attributed
+}
+
+/** A `content.faq.2.answer` key as the path into the body, or `null` for the root. */
+function bodyPathOf(field: string): string | null {
+  return field.startsWith(CONTENT_PREFIX) ? field.slice(CONTENT_PREFIX.length) : null
+}
+
+const CONTENT_PREFIX = 'content.'
+
+/**
+ * Whether a fallback path covers this one.
+ *
+ * A prefix counts: an object the override omits entirely is reported as one
+ * path (`hero`), so every failure inside it — `hero.title` — is inherited too.
+ */
+function coveredBy(fallbacks: readonly string[], path: string): boolean {
+  return fallbacks.some((fallback) => path === fallback || path.startsWith(`${fallback}.`))
+}
+
+/**
+ * Whether the override actually holds this path.
+ *
+ * `Object.hasOwn` rather than a truthiness test, for the reason the merge gives:
+ * a field the translator deliberately blanked to `''` or `null` is theirs, and
+ * attributing its failure to another locale would send them to the wrong
+ * editor.
+ */
+function presentIn(override: unknown, path: string): boolean {
+  let node = override
+  for (const segment of path.split('.')) {
+    if (Array.isArray(node)) {
+      const index = Number(segment)
+      if (!Number.isInteger(index) || index < 0 || index >= node.length) return false
+      node = node[index]
+      continue
+    }
+    if (!isPlainObject(node) || !Object.hasOwn(node, segment)) return false
+    node = node[segment]
+  }
+  return true
 }

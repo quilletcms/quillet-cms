@@ -711,8 +711,9 @@ describe('documents', () => {
       const res = await fx.api
         .put('landing/hero', 'de', { type: 'json', content: { title: 7 } })
         .expect(422)
-      // The path names the translation's own field, not where the merge got it.
-      expect(res.body.fields['content.title']).toEqual(expect.any(String))
+      // The path names the translation's own field, and the message is not
+      // attributed anywhere else: the translator wrote this value.
+      expect(res.body.fields).toEqual({ 'content.title': 'Must be a string.' })
     })
 
     it('still refuses the default locale for a field it is missing', async () => {
@@ -736,6 +737,28 @@ describe('documents', () => {
         .put('landing/fresh', 'en', { type: 'json', content: { title: 'New' } })
         .expect(200)
       await fx.api.put('landing/fresh', 'de', { type: 'json', content: {} }).expect(200)
+    })
+
+    it('says which locale a failure the translator cannot fix comes from', async () => {
+      // The schema gained a required field after `en` was written, so the body
+      // `de` falls back to no longer supplies it. `cta` is in neither body: the
+      // translator's editor shows no such input, and the fix is in `en`.
+      await fx.api
+        .put('_schemas/hero', 'en', {
+          type: 'json',
+          content: {
+            type: 'object',
+            required: ['title', 'cta'],
+            properties: { title: { type: 'string' }, cta: { type: 'string' } },
+            additionalProperties: false,
+          },
+        })
+        .expect(200)
+
+      const res = await fx.api
+        .put('landing/hero', 'de', { type: 'json', content: { title: 'Hallo' } })
+        .expect(422)
+      expect(res.body.fields).toEqual({ 'content.cta': 'Inherited from en: Missing `cta`.' })
     })
   })
 

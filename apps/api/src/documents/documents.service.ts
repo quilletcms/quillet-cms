@@ -53,7 +53,7 @@ import {
   resolveLocale,
 } from './inputs'
 import { identityOf, indexFolderOf, type ParsedKey } from './key.util'
-import { deepMergeWithFallbacks } from './merge'
+import { attributeFallbacks, deepMergeWithFallbacks } from './merge'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from './publishing.events'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
@@ -199,6 +199,27 @@ function assertIfMatchReadable(header: string | undefined): void {
  * resolving the binding a second time would be a way for the two halves of one
  * answer to disagree about which schema they were talking about.
  */
+/**
+ * The default locale's current body for each key of a batch.
+ *
+ * A push applies its entries one at a time in one transaction, and every
+ * translated entry needs the same handful of default-locale bodies to resolve
+ * against — so they are read once, up front and in the session, and the writes
+ * of the push keep the map current as they land. A key the environment has no
+ * default-locale document for is simply absent, which merges over nothing.
+ */
+export type LocaleBases = Map<string, unknown>
+
+/** A body to measure, and which of its fields were not the author's own. */
+type ResolvedBody = {
+  body: unknown
+  /**
+   * The merge's fallback paths, or `null` when nothing was resolved — the
+   * default locale's own save, which is measured exactly as written.
+   */
+  fallbacks: string[] | null
+}
+
 type WriteBinding = {
   /** The schema this write *defines*, when the document is a schema document. */
   definesSchema: string | null
@@ -379,6 +400,7 @@ export class DocumentsService {
     { parsed, locale, input }: PreparedWrite,
     checked?: EffectiveFolderSettings,
     cache?: SchemaBatchCache,
+    bases?: LocaleBases,
   ): Promise<WriteOutcome> {
     const projectId = ctx.project._id
     const envId = ctx.environment._id
@@ -419,11 +441,15 @@ export class DocumentsService {
     // After the policy and before the hash, so a body nobody may write is
     // refused for that reason rather than for its contents, and a body that is
     // refused costs no version.
-    await this.assertBodyValid(session, ctx, parsed, locale, input, {
-      definesSchema,
-      effectiveSchema,
-      cache,
-    })
+    await this.assertBodyValid(
+      session,
+      ctx,
+      parsed,
+      locale,
+      input,
+      { definesSchema, effectiveSchema, cache },
+      bases,
+    )
 
     // After the schema has accepted the shape and still before the hash: a
     // reference is checked against the property the schema marked, so the two
@@ -513,6 +539,11 @@ export class DocumentsService {
     document.deletedAt = null
     await document.save({ session })
 
+    // The batch's view of the default locale, kept current by the batch's own
+    // writes: a translation later in this push falls back to the body this
+    // entry has just established, not to the one the push started from.
+    if (bases && locale === ctx.project.defaultLocale) bases.set(parsed.key, input.content)
+
     if (definesSchema !== null) {
       // Everything this batch had worked out about the environment's schemas
       // was worked out before this write: the name set is a name short, and a
@@ -594,13 +625,21 @@ export class DocumentsService {
    * a translation of an unpublished page could never be saved at all. Publishing
    * asks the same question against what is live.
    *
-   * In the caller's session, like every other read this write depends on: the
-   * default locale's draft is part of the condition being checked, and read
-   * outside the transaction it could change between the check and the write.
+   * In the caller's session, like every other read this write depends on. That
+   * buys a consistent snapshot rather than exclusion — this transaction never
+   * writes the default locale's row, so a concurrent change to it does not
+   * conflict and can commit in between — but it is what makes the body this
+   * write was measured against the one this transaction saw, and it is what
+   * lets a push measure a translation against the default locale the same push
+   * is writing.
    *
    * A key with no default-locale document at all merges over nothing, so the
    * translation is measured on its own — which is right: there is no fallback
    * for a reader to receive either.
+   *
+   * `fallbacks` travels back with the body because a refusal has to be able to
+   * say so: a failure at a path the translation does not supply is one the
+   * translator cannot fix, and `attributeFallbacks` words it that way.
    */
   private async resolvedBody(
     session: ClientSession,
@@ -608,24 +647,96 @@ export class DocumentsService {
     key: string,
     locale: string,
     content: unknown,
-  ): Promise<unknown> {
-    if (locale === ctx.project.defaultLocale) return content
+    bases?: LocaleBases,
+  ): Promise<ResolvedBody> {
+    if (locale === ctx.project.defaultLocale) return { body: content, fallbacks: null }
 
-    const base = await this.documents
+    // A batch has read every base it needs in one query and keeps the map
+    // current as it writes, so an entry of a push costs nothing here; a single
+    // `PUT` pays the two reads for the one key it is about.
+    const base = bases ? bases.get(key) : await this.currentBase(session, ctx, key)
+    const merged = deepMergeWithFallbacks(base, content)
+    return { body: merged.merged, fallbacks: merged.fallbacks }
+  }
+
+  /** One key's default-locale draft body, or `undefined` when it has none. */
+  private async currentBase(
+    session: ClientSession,
+    ctx: ContentContext,
+    key: string,
+  ): Promise<unknown> {
+    const row = await this.documents
       .findOne(documentFilter(ctx, key, ctx.project.defaultLocale))
       .select({ currentVersionId: 1 })
       .session(session)
+      .lean<{ currentVersionId?: Types.ObjectId | null } | null>()
       .exec()
-    if (!base?.currentVersionId) return content
+    if (!row?.currentVersionId) return undefined
 
     const version = await this.versions
-      .findById(base.currentVersionId)
+      .findById(row.currentVersionId)
       .select({ content: 1 })
       .session(session)
+      .lean<{ content?: unknown } | null>()
       .exec()
-    if (!version) return content
+    return version?.content
+  }
 
-    return deepMergeWithFallbacks(version.content, content).merged
+  /**
+   * The same answer for a whole batch: the default locale's current body for
+   * each of `keys`, in two queries.
+   *
+   * Public because a push builds it once and hands it back down through
+   * `writeInSession`, exactly as it does the folder settings and the schema
+   * cache. Without it a push of five hundred translations would issue a
+   * thousand reads inside the transaction — the cost `publishedBases` refuses
+   * on the publish side, on the surface with the largest batch cap in the
+   * system. A long transaction is also the one most likely to lose a write
+   * conflict and run the whole callback again, which doubles the bill.
+   *
+   * In the session, for the reason every other read of a push is: the entries
+   * this batch has already applied are part of the answer.
+   */
+  async currentBases(
+    session: ClientSession,
+    ctx: ContentContext,
+    keys: string[],
+  ): Promise<LocaleBases> {
+    const bases: LocaleBases = new Map()
+    if (keys.length === 0) return bases
+
+    const rows = await this.documents
+      .find({
+        projectId: ctx.project._id,
+        envId: ctx.environment._id,
+        deletedAt: null,
+        type: 'json',
+        key: { $in: [...new Set(keys)] },
+        locale: ctx.project.defaultLocale,
+      })
+      .select({ key: 1, currentVersionId: 1 })
+      .session(session)
+      .lean<{ key: string; currentVersionId?: Types.ObjectId | null }[]>()
+      .exec()
+
+    const ids = rows
+      .map((row) => row.currentVersionId)
+      .filter((id): id is Types.ObjectId => id !== null && id !== undefined)
+    const versions = ids.length
+      ? await this.versions
+          .find({ _id: { $in: ids } })
+          .select({ content: 1 })
+          .session(session)
+          .lean<{ _id: Types.ObjectId; content?: unknown }[]>()
+          .exec()
+      : []
+    const contentById = new Map(versions.map((version) => [String(version._id), version.content]))
+
+    for (const row of rows) {
+      if (!row.currentVersionId) continue
+      bases.set(row.key, contentById.get(String(row.currentVersionId)))
+    }
+    return bases
   }
 
   /**
@@ -645,9 +756,11 @@ export class DocumentsService {
    *
    * What is measured is `resolvedBody`, not the request's own: for a locale
    * other than the project's default the body a reader receives is the merge,
-   * so the merge is what has to satisfy the schema. The paths of a refusal are
-   * unchanged by that — a merge has the shape of the bodies that went into it,
-   * so `content.title` still names the translation's own field.
+   * so the merge is what has to satisfy the schema. A refusal is keyed by the
+   * merged body's path, which is the translation's own field when the
+   * translation set it and an inherited one otherwise — and `required` names a
+   * property that is in neither body. `attributeFallbacks` is what keeps the
+   * second kind from reading as the translator's mistake.
    */
   private async assertBodyValid(
     session: ClientSession,
@@ -656,6 +769,7 @@ export class DocumentsService {
     locale: string,
     input: UpsertInput,
     binding: WriteBinding,
+    bases?: LocaleBases,
   ): Promise<void> {
     if (input.type !== 'json') return
 
@@ -680,8 +794,8 @@ export class DocumentsService {
     const effectiveSchema = binding.effectiveSchema
     if (effectiveSchema === null) return
 
-    const body = await this.resolvedBody(session, ctx, parsed.key, locale, input.content)
-    const check = await this.schemas.check(ctx, effectiveSchema, 'current', body, {
+    const resolved = await this.resolvedBody(session, ctx, parsed.key, locale, input.content, bases)
+    const check = await this.schemas.check(ctx, effectiveSchema, 'current', resolved.body, {
       session,
       cache: binding.cache,
     })
@@ -701,7 +815,15 @@ export class DocumentsService {
           COULD_NOT_SAVE,
         )
       case 'invalid':
-        throw new FieldValidationException(check.fields, COULD_NOT_SAVE)
+        throw new FieldValidationException(
+          attributeFallbacks(
+            check.fields,
+            input.content,
+            resolved.fallbacks,
+            ctx.project.defaultLocale,
+          ),
+          COULD_NOT_SAVE,
+        )
     }
   }
 

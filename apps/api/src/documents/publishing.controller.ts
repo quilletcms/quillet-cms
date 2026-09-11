@@ -96,7 +96,10 @@ export class PublishingController {
       'A translation is measured against its resolved body — this locale’s fields over ' +
       'the default locale’s *published* ones — so publishing a translation over an ' +
       'unpublished default locale is refused rather than serving a hole. Publishing the ' +
-      'pair in one call is one decision and is accepted.',
+      'pair in one call is one decision and is accepted. The check is one-directional: ' +
+      'only the documents of the batch are measured, so publishing a change to the default ' +
+      'locale alone is not re-checked against the translations already live that inherit ' +
+      'from it.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     body: publishSchema,

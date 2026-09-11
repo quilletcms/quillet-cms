@@ -18,7 +18,7 @@ import type { ContentContext } from './context'
 import { FoldersService, type IdLike } from './folders.service'
 import { parseRequestKey, resolveLocale } from './inputs'
 import { identityOf, type ParsedKey } from './key.util'
-import { deepMergeWithFallbacks } from './merge'
+import { attributeFallbacks, deepMergeWithFallbacks } from './merge'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from './publishing.events'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
@@ -529,10 +529,9 @@ export class PublishingService {
         inBatch?.currentVersionId !== null && inBatch?.currentVersionId !== undefined
           ? contentOf.get(String(inBatch.currentVersionId))
           : bases.get(document.key)
-      const body =
-        document.locale === ctx.project.defaultLocale
-          ? content
-          : deepMergeWithFallbacks(base, content).merged
+      const merged =
+        document.locale === ctx.project.defaultLocale ? null : deepMergeWithFallbacks(base, content)
+      const body = merged ? merged.merged : content
 
       const check = await this.schemas.check(ctx, effectiveSchema, 'published', body, {
         session,
@@ -549,7 +548,19 @@ export class PublishingService {
           fields[`${at}.schema`] = brokenSchema(effectiveSchema)
           break
         case 'invalid':
-          for (const [field, text] of Object.entries(check.fields)) fields[`${at}.${field}`] = text
+          // Attributed before the entry prefix goes on: a translation refused
+          // for a field only the default locale can supply says so, rather than
+          // naming an input the release's author does not have.
+          for (const [field, text] of Object.entries(
+            attributeFallbacks(
+              check.fields,
+              content,
+              merged?.fallbacks ?? null,
+              ctx.project.defaultLocale,
+            ),
+          )) {
+            fields[`${at}.${field}`] = text
+          }
           break
       }
 
@@ -608,6 +619,10 @@ export class PublishingService {
         projectId: ctx.project._id,
         envId: ctx.environment._id,
         deletedAt: null,
+        // The locales of a key share a type, so this only ever narrows to what
+        // was going to be read anyway — but it keeps the three helpers that ask
+        // "the default locale's row" asking it the same way.
+        type: 'json',
         key: { $in: keys },
         locale: defaultLocale,
       })

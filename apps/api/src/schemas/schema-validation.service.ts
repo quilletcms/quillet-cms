@@ -4,7 +4,7 @@ import type { Model, Types } from 'mongoose'
 import { FieldValidationException } from '../common/errors/field-error'
 import type { ContentContext } from '../documents/context'
 import { FoldersService } from '../documents/folders.service'
-import { deepMergeWithFallbacks } from '../documents/merge'
+import { attributeFallbacks, deepMergeWithFallbacks } from '../documents/merge'
 import {
   DocumentVersion,
   type DocumentVersionDocument,
@@ -130,16 +130,21 @@ export class SchemaValidationService {
       // The body a reader would be served, exactly as a save and a publish
       // measure it (§4.9): the default locale's own, and any other locale's
       // merged over it.
-      const body =
+      const merged =
         document.locale === defaultLocale
-          ? content
-          : deepMergeWithFallbacks(bases.get(document.key), content).merged
-      const fields = validateBody(compiled.validate, body)
+          ? null
+          : deepMergeWithFallbacks(bases.get(document.key), content)
+      const fields = validateBody(compiled.validate, merged ? merged.merged : content)
       results.push({
         key: document.key,
         locale: document.locale,
         valid: fields === null,
-        fields: fields ?? {},
+        // Worded exactly as a save and a publish would word it, for the reason
+        // this action exists: a translation listed as broken for a field it
+        // does not hold should say which locale to go and fix.
+        fields: fields
+          ? attributeFallbacks(fields, content, merged?.fallbacks ?? null, defaultLocale)
+          : {},
       })
     }
     return { results }

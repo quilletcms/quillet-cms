@@ -417,7 +417,9 @@ describe('publishing', () => {
       // Merged against the draft it is fine; merged against what is live it has
       // no `title` at all, which is what a reader would get.
       const res = await fx.api.publish([{ key: 'landing/hero', locale: 'de' }]).expect(422)
-      expect(res.body.fields['documents.0.content.title']).toEqual(expect.any(String))
+      expect(res.body.fields['documents.0.content.title']).toBe(
+        'Inherited from en: Missing `title`.',
+      )
       expect(await fx.liveAt('landing/hero', null, 'de')).toBeNull()
     })
 

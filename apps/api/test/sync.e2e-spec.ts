@@ -1,8 +1,12 @@
 import type { INestApplication } from '@nestjs/common'
-import { getConnectionToken } from '@nestjs/mongoose'
-import type { ClientSession, Connection } from 'mongoose'
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose'
+import type { ClientSession, Connection, Model } from 'mongoose'
 import { createHash } from 'node:crypto'
-import { MAX_ATTEMPTS } from '../src/documents/documents.service'
+import { DocumentsService, MAX_ATTEMPTS } from '../src/documents/documents.service'
+import {
+  DocumentVersion,
+  type DocumentVersionDocument,
+} from '../src/documents/schemas/document-version.schema'
 import { EnvironmentsService } from '../src/environments/environments.service'
 import {
   basicAuth,
@@ -664,6 +668,105 @@ describe('cli synchronisation', () => {
         })
         .expect(422)
       expect(res.body.fields.documents).toBeDefined()
+    })
+  })
+
+  /**
+   * A push is one decision (§3.1), and a translation is measured against the
+   * body a reader will get (§4.9) — so the two have to agree: the body a
+   * translation falls back to is the one this very push is establishing,
+   * whichever order its entries arrived in.
+   */
+  describe('a push carrying a page and its translation', () => {
+    let fx: Fixture
+    beforeAll(async () => {
+      fx = await fixture()
+      await fx.api
+        .put('_schemas/hero', 'en', {
+          type: 'json',
+          content: {
+            type: 'object',
+            required: ['title'],
+            properties: { title: { type: 'string' } },
+            additionalProperties: false,
+          },
+        })
+        .expect(200)
+      await fx.api
+        .put('landing/_index', 'en', { type: 'json', content: { defaultSchema: 'hero' } })
+        .expect(200)
+    })
+
+    it('measures a translation against the default locale the same push writes', async () => {
+      // `de` first, which is the order a caller walking `content/<locale>/`
+      // alphabetically sends: the entry that supplies the field comes second.
+      const res = await fx.cli
+        .bulk({
+          documents: [
+            { key: 'landing/a', locale: 'de', type: 'json', content: {} },
+            { key: 'landing/a', locale: 'en', type: 'json', content: { title: 'A' } },
+          ],
+        })
+        .expect(200)
+      // The results are still reported in the order the caller sent them.
+      expect((res.body.results as BulkResult[]).map((result) => result.locale)).toEqual([
+        'de',
+        'en',
+      ])
+    })
+
+    it('still refuses the pair when the pushed default locale has no such field', async () => {
+      const res = await fx.cli
+        .bulk({
+          documents: [
+            { key: 'landing/b', locale: 'de', type: 'json', content: {} },
+            { key: 'landing/b', locale: 'en', type: 'json', content: {} },
+          ],
+        })
+        .expect(422)
+      expect(res.body.fields['documents.1.content.title']).toBe('Missing `title`.')
+    })
+
+    it('reads the default locale bodies once however many translations a push carries', async () => {
+      const service = app.get(DocumentsService)
+      const versions = app.get<Model<DocumentVersionDocument>>(getModelToken(DocumentVersion.name))
+
+      /** A push of `count` pages, each in both locales, with the reads it cost. */
+      const push = async (prefix: string, count: number) => {
+        const bases = jest.spyOn(service, 'currentBases')
+        const byId = jest.spyOn(versions, 'findById')
+        try {
+          await fx.cli
+            .bulk({
+              documents: Array.from({ length: count }, (_, n) => [
+                {
+                  key: `landing/${prefix}${n}`,
+                  locale: 'en',
+                  type: 'json' as const,
+                  content: { title: `${prefix}${n}` },
+                },
+                { key: `landing/${prefix}${n}`, locale: 'de', type: 'json' as const, content: {} },
+              ]).flat(),
+            })
+            .expect(200)
+          return { bases: bases.mock.calls.length, byId: byId.mock.calls.length }
+        } finally {
+          bases.mockRestore()
+          byId.mockRestore()
+        }
+      }
+
+      const one = await push('one', 1)
+      const many = await push('many', 5)
+
+      // One read of the default-locale bodies per push, not per entry...
+      expect(one.bases).toBe(1)
+      expect(many.bases).toBe(1)
+      // ...and nothing behind it grows with the translations either: five times
+      // the content costs the same version reads as one. A 500-entry push of
+      // translations used to be a thousand extra round trips inside the
+      // transaction.
+      expect(many.byId).toBe(one.byId)
     })
   })
 

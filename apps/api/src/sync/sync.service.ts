@@ -13,6 +13,7 @@ import {
   isLostRace,
   MAX_ATTEMPTS,
   prepareWrite,
+  type LocaleBases,
   type PreparedWrite,
 } from '../documents/documents.service'
 import {
@@ -334,6 +335,19 @@ export class SyncService {
         const indexes = writes.filter((write) => write.parsed.isIndex)
         const rest = writes.filter((write) => !write.parsed.isIndex)
 
+        // The default locale before every locale that falls back to it, for the
+        // same reason the `_index` entries go first. A translation is measured
+        // against the body a reader will get — this locale's fields over the
+        // default locale's (§4.9) — and that read happens in the session, so
+        // arrival order would otherwise decide whether `landing/hero@de` merged
+        // over the `en` this push is establishing or the one it started from. A
+        // caller walking `content/<locale>/` alphabetically sends `de` first,
+        // which is exactly the order that would refuse a valid push.
+        const ordered = [
+          ...rest.filter((write) => write.locale === ctx.project.defaultLocale),
+          ...rest.filter((write) => write.locale !== ctx.project.defaultLocale),
+        ]
+
         // Filled by request index, so applying them out of order does not
         // reorder what the caller is told.
         const written = new Array<BulkResult>(writes.length)
@@ -348,8 +362,20 @@ export class SyncService {
         const binding =
           indexes.length > 0 ? await this.bindingSettings(session, ctx, rest, deletions) : settings
 
-        for (const write of rest) {
-          written[write.index] = await this.applyWrite(session, ctx, write, binding, schemas)
+        // Every default-locale body a translation of this push could fall back
+        // to, read once. The writes above have not run yet, so the map starts
+        // as the environment stands and `writeInSession` keeps it current as
+        // each default-locale entry lands.
+        const bases = await this.documents.currentBases(
+          session,
+          ctx,
+          ordered
+            .filter((write) => write.locale !== ctx.project.defaultLocale)
+            .map((write) => write.parsed.key),
+        )
+
+        for (const write of ordered) {
+          written[write.index] = await this.applyWrite(session, ctx, write, binding, schemas, bases)
         }
         results.push(...written)
         // Every deletion of the batch, guarded together and before any of them
@@ -458,6 +484,7 @@ export class SyncService {
     write: BatchWrite,
     settings: FolderSettingsByKey,
     schemas: SchemaBatchCache,
+    bases?: LocaleBases,
   ): Promise<BulkResult> {
     try {
       const outcome = await this.documents.writeInSession(
@@ -466,6 +493,7 @@ export class SyncService {
         write,
         settings.get(write.parsed.key) ?? FOLDER_DEFAULTS,
         schemas,
+        bases,
       )
       return {
         key: write.parsed.key,
