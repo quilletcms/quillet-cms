@@ -200,6 +200,11 @@ export interface DocumentTarget {
  * contains it — the document itself, and its history, which a write appends a
  * version to and a delete removes entirely.
  *
+ * And every references query in this environment, because a body is where a
+ * reference lives: a save can add one, remove one or move it, and the document
+ * that was pointed at is not the document being written — so there is no
+ * narrower key than the environment that is honest.
+ *
  * And the schemas listing, whose `documents` column counts exactly this: a
  * document that names a `schema`, one that stops naming one and falls back to
  * its folder, an `_index` that changes the folder's `defaultSchema`, and a
@@ -214,6 +219,7 @@ function invalidateDocument(
   void queryClient.invalidateQueries({ queryKey: ['documents', slug, env] })
   void queryClient.invalidateQueries({ queryKey: qk.document(slug, env, key, locale) })
   void queryClient.invalidateQueries({ queryKey: qk.versions(slug, env, key, locale) })
+  void queryClient.invalidateQueries({ queryKey: ['references', slug, env] })
   void queryClient.invalidateQueries({ queryKey: qk.schemas(slug, env) })
 }
 

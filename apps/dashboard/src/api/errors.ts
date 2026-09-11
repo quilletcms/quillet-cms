@@ -16,6 +16,13 @@ export class ApiError extends Error {
     readonly code: string,
     message: string,
     readonly fields: Record<string, string>,
+    /**
+     * The documents that made this refusal necessary: the referrers of a
+     * document the API would not delete or rename (`in_use`, 409), capped at
+     * fifty by the API. Empty on every other failure, so a call site can name
+     * them without first asking which envelope arrived.
+     */
+    readonly usedBy: { key: string; locale: string }[] = [],
   ) {
     super(message)
     this.name = 'ApiError'
@@ -51,6 +58,25 @@ function readFields(value: unknown): Record<string, string> {
 }
 
 /**
+ * `usedBy` as we are willing to render it: pairs of strings, and nothing else.
+ *
+ * The same rule as `readFields` above, for the same reason: the only thing the
+ * dashboard does with a referrer is put its key in a sentence, and a body that
+ * disagrees with the contract must produce a shorter list rather than
+ * `[object Object]` in the middle of a refusal.
+ */
+function readUsedBy(value: unknown): { key: string; locale: string }[] {
+  if (!Array.isArray(value)) return []
+  const usedBy: { key: string; locale: string }[] = []
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null) continue
+    const { key, locale } = entry as { key?: unknown; locale?: unknown }
+    if (typeof key === 'string' && typeof locale === 'string') usedBy.push({ key, locale })
+  }
+  return usedBy
+}
+
+/**
  * Turns a failed `Response` into an `ApiError`. Never throws, and never
  * rejects: it is called from the one place that turns a response into an
  * exception, so a second failure there would replace a 502 the caller can
@@ -68,11 +94,22 @@ export async function toApiError(res: Response): Promise<ApiError> {
     // Missing, empty, or not JSON — an HTML error page from a proxy, say. There
     // is nothing to read, and the status below still says everything we know.
   }
-  const envelope = (body ?? {}) as { error?: unknown; message?: unknown; fields?: unknown }
+  const envelope = (body ?? {}) as {
+    error?: unknown
+    message?: unknown
+    fields?: unknown
+    usedBy?: unknown
+  }
   const code = typeof envelope.error === 'string' ? envelope.error : `http_${res.status}`
   const message =
     typeof envelope.message === 'string' ? envelope.message : `The server answered ${res.status}.`
-  return new ApiError(res.status, code, message, readFields(envelope.fields))
+  return new ApiError(
+    res.status,
+    code,
+    message,
+    readFields(envelope.fields),
+    readUsedBy(envelope.usedBy),
+  )
 }
 
 /**
@@ -87,4 +124,29 @@ export async function toApiError(res: Response): Promise<ApiError> {
 export function errorMessage(err: unknown): string {
   if (!isApiError(err)) return copy.somethingWentWrong
   return err.hasFieldErrors ? Object.values(err.fields).join(' ') : err.message
+}
+
+/** How many referrers a refusal names before it starts counting them. */
+const NAMED_REFERRERS = 5
+
+/**
+ * A refusal that carries referrers, as one sentence.
+ *
+ * The API's own message says what happened — "remove those references first" —
+ * and says nothing about *where*, which is the only part somebody can act on.
+ * So the keys follow it, by document rather than by place: the same page
+ * pointing at this document from three slots is one document to go and edit.
+ *
+ * Five, then a count. A dialog that listed fifty keys would be a dialog nobody
+ * reads to the end, and the Used-by panel on the document itself is where the
+ * whole list belongs.
+ */
+export function inUseMessage(error: unknown): string {
+  if (!isApiError(error)) return copy.somethingWentWrong
+  if (error.usedBy.length === 0) return error.message
+
+  const keys = [...new Set(error.usedBy.map((use) => use.key))]
+  const named = keys.slice(0, NAMED_REFERRERS)
+  const rest = keys.length - named.length
+  return `${error.message} ${named.join(', ')}${rest > 0 ? ` and ${rest} more` : ''}.`
 }

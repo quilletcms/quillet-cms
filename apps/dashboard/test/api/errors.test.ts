@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { ApiError, isApiError, toApiError } from '@/api/errors'
+import { ApiError, inUseMessage, isApiError, toApiError } from '@/api/errors'
+import { copy } from '@/lib/copy'
 
 describe('toApiError', () => {
   it('reads the snake-case envelope the API serves', async () => {
@@ -63,5 +64,79 @@ describe('toApiError', () => {
     expect(isApiError(new ApiError(404, 'not_found', 'Nope', {}))).toBe(true)
     expect(isApiError(new Error('x'))).toBe(false)
     expect(isApiError(null)).toBe(false)
+  })
+})
+
+/**
+ * The one refusal that carries a list rather than a sentence: a delete or a
+ * rename the API will not do because other documents point at this one.
+ */
+describe('an in-use refusal', () => {
+  const inUse = (usedBy: unknown) =>
+    new Response(JSON.stringify({ error: 'in_use', message: 'Referenced.', usedBy }), {
+      status: 409,
+      headers: { 'content-type': 'application/json' },
+    })
+
+  it('carries the referrers the API named', async () => {
+    const err = await toApiError(
+      inUse([
+        { key: 'pages/home', locale: 'en' },
+        { key: 'pages/about', locale: 'de' },
+      ]),
+    )
+    expect(err.code).toBe('in_use')
+    expect(err.usedBy).toEqual([
+      { key: 'pages/home', locale: 'en' },
+      { key: 'pages/about', locale: 'de' },
+    ])
+  })
+
+  it('keeps only the entries shaped like a referrer', async () => {
+    const err = await toApiError(
+      inUse([{ key: 'pages/home', locale: 'en' }, 'pages/about', null, { key: 1 }]),
+    )
+    expect(err.usedBy).toEqual([{ key: 'pages/home', locale: 'en' }])
+  })
+
+  it('is an empty list on every other failure', async () => {
+    expect((await toApiError(inUse('all of them'))).usedBy).toEqual([])
+    expect((await toApiError(new Response(null, { status: 500 }))).usedBy).toEqual([])
+    expect(new ApiError(404, 'not_found', 'Nope', {}).usedBy).toEqual([])
+  })
+})
+
+describe('inUseMessage', () => {
+  const refusal = (keys: string[]) =>
+    new ApiError(
+      409,
+      'in_use',
+      'This document is referenced by other documents; remove those references first.',
+      {},
+      keys.map((key) => ({ key, locale: 'en' })),
+    )
+
+  it('names the referrers after the API’s own sentence', () => {
+    expect(inUseMessage(refusal(['pages/home', 'pages/about']))).toBe(
+      'This document is referenced by other documents; remove those references first. pages/home, pages/about.',
+    )
+  })
+
+  it('names five and counts the rest', () => {
+    const keys = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
+    expect(inUseMessage(refusal(keys))).toContain('a, b, c, d, e and 2 more.')
+  })
+
+  it('names a document once, however many locales point from it', () => {
+    const error = new ApiError(409, 'in_use', 'Referenced.', {}, [
+      { key: 'pages/home', locale: 'en' },
+      { key: 'pages/home', locale: 'de' },
+    ])
+    expect(inUseMessage(error)).toBe('Referenced. pages/home.')
+  })
+
+  it('is the plain message for a failure with no referrers', () => {
+    expect(inUseMessage(new ApiError(500, 'internal', 'Broke.', {}))).toBe('Broke.')
+    expect(inUseMessage(new Error('x'))).toBe(copy.somethingWentWrong)
   })
 })
