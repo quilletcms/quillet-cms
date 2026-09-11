@@ -25,9 +25,10 @@ import {
 } from '../schemas/schemas.service'
 import { contentHash } from './content-hash'
 import type { ContentContext } from './context'
+import { FOLDER_SETTINGS_CHANGED, type FolderSettingsChangedEvent } from './folders.events'
 import { FoldersService, type EffectiveFolderSettings } from './folders.service'
 import { assertSchemaDocument, COULD_NOT_SAVE, parseRequestKey, resolveLocale } from './inputs'
-import type { ParsedKey } from './key.util'
+import { indexFolderOf, type ParsedKey } from './key.util'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from './publishing.events'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
@@ -139,7 +140,9 @@ export class DocumentsService {
 
     for (let attempt = 1; ; attempt++) {
       try {
-        return (await this.writeOnce(ctx, prepared)).view
+        const outcome = await this.writeOnce(ctx, prepared)
+        await announceSettings(this.events, ctx, prepared.parsed.key, outcome.appended)
+        return outcome.view
       } catch (err) {
         if (!isLostRace(err)) throw err
         // A lost race, not a bad request: re-read and append after whoever won.
@@ -643,6 +646,36 @@ function applyMetadata(document: DocumentDocument, input: UpsertInput): void {
   if (input.searchable !== undefined) document.searchable = input.searchable
   // `schemaName` on the row, `schema` on the wire — see `Document.schemaName`.
   if (input.schema !== undefined) document.schemaName = input.schema
+}
+
+/**
+ * Tells the rest of the process that a folder's settings moved, if this write
+ * was one.
+ *
+ * After the transaction and awaited, exactly as a publish announces itself: the
+ * 200 is the caller's evidence that the change is in force, and `emit` would
+ * let it beat the cache invalidation to the wire. Only when the body actually
+ * changed — a `PUT` that re-sent the same `_index` changed nothing for anyone
+ * to forget.
+ *
+ * Shared by the single write and the batch, so the two cannot disagree about
+ * which keys are folder settings.
+ */
+export async function announceSettings(
+  events: EventEmitter2,
+  ctx: ContentContext,
+  key: string,
+  appended: boolean,
+): Promise<void> {
+  if (!appended) return
+  const path = indexFolderOf(key)
+  if (path === null) return
+  const event: FolderSettingsChangedEvent = {
+    projectId: ctx.project._id.toString(),
+    envId: ctx.environment._id.toString(),
+    path,
+  }
+  await events.emitAsync(FOLDER_SETTINGS_CHANGED, event)
 }
 
 /** Mongo's "another transaction touched this first" code. */

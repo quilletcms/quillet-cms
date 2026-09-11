@@ -7,6 +7,7 @@ import { FieldValidationException, type FieldErrors } from '../common/errors/fie
 import { WriteConflictException } from '../common/errors/write-conflict'
 import type { ContentContext } from '../documents/context'
 import {
+  announceSettings,
   DocumentsService,
   isLostRace,
   MAX_ATTEMPTS,
@@ -252,6 +253,10 @@ export class SyncService {
    * opposite: it takes a document out of delivery whether or not it was live,
    * exactly as an unpublish does, and is the one thing here a reader can see.
    *
+   * The one exception is a folder's `_index`. Its `defaultSchema` is read from
+   * the draft on every surface (design §3.1), so pushing one does change what a
+   * delivery listing reports even though nothing was published.
+   *
    * After `applyBatch` has returned, so after the transaction has committed —
    * a listener invalidating a cache for an aborted batch would cause a re-read
    * of content that never changed, and one that *wrote* would be acting on a
@@ -260,6 +265,10 @@ export class SyncService {
    */
   private async announce(ctx: ContentContext, results: BulkResult[]): Promise<void> {
     for (const result of results) {
+      if (result.status === 'created' || result.status === 'updated') {
+        await announceSettings(this.events, ctx, result.key, true)
+        continue
+      }
       if (result.status !== 'deleted') continue
       const event: PublishChangedEvent = {
         projectId: ctx.project._id.toString(),

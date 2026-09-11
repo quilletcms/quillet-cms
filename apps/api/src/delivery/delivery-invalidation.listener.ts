@@ -1,5 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { OnEvent } from '@nestjs/event-emitter'
+import {
+  FOLDER_SETTINGS_CHANGED,
+  type FolderSettingsChangedEvent,
+} from '../documents/folders.events'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from '../documents/publishing.events'
 import {
   PROJECT_LOCALES_CHANGED,
@@ -23,6 +27,12 @@ import { DeliveryCacheService } from './delivery-cache.service'
  * the one change no key can name: locale fallback is resolved against the
  * project, so moving the default locale changes the answer for every key in
  * every environment at once.
+ *
+ * A folder's settings are the third, and the only one raised by a *save* rather
+ * than by a publish: a listing item reports the schema in force for it, and
+ * that is read from the current `_index` (design §3.1) — so an editor changing
+ * a folder's `defaultSchema` changes what every listing under it says without
+ * publishing anything.
  */
 @Injectable()
 export class DeliveryInvalidationListener {
@@ -39,6 +49,18 @@ export class DeliveryInvalidationListener {
       await this.cache.invalidate(event.projectId, event.envId, event.key)
     } catch (err) {
       this.report(`${event.key} in environment ${event.envId}`, err)
+    }
+  }
+
+  @OnEvent(FOLDER_SETTINGS_CHANGED)
+  async onFolderSettingsChanged(event: FolderSettingsChangedEvent): Promise<void> {
+    try {
+      // The generation, not a per-key purge: a folder's settings are inherited
+      // by everything beneath it, at every depth and under every filter, which
+      // is the shape a listing key already has no way to address.
+      await this.cache.bumpGeneration(event.envId)
+    } catch (err) {
+      this.report(`listings under ${event.path || '/'} in environment ${event.envId}`, err)
     }
   }
 

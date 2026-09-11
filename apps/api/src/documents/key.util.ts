@@ -145,6 +145,20 @@ export function parseKey(raw: string): ParsedKey {
 }
 
 /**
+ * The folder an `_index` key configures, or `null` for any other key.
+ *
+ * Slash-terminated, and `''` for the project root's own settings — the same
+ * shape `ParsedKey.folder` has, so a caller holding either can say the same
+ * thing. Here rather than at the two call sites because a write and a push both
+ * announce a settings change and must not disagree about which keys are one.
+ */
+export function indexFolderOf(key: string): string | null {
+  if (key === INDEX_SEGMENT) return ''
+  const suffix = `/${INDEX_SEGMENT}`
+  return key.endsWith(suffix) ? key.slice(0, -INDEX_SEGMENT.length) : null
+}
+
+/**
  * Whether `raw` is a key `parseKey` would accept. For the places that only need
  * the answer — a filter that skips unusable rows, a CLI pre-check — and must
  * not be written as a try/catch at every call site.

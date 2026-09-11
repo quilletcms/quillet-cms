@@ -45,13 +45,16 @@ Out of scope here: component *presentation* (no rendering, no "slots"); schema m
 | `publish` of a schema document | every bare `$ref` it names is published | 422 `content.<path>` |
 | Reference targets (§4) | after ajv, per `x-quillet.ref` property | 422 `content.<path>` "No published `hero` at `components/…`." — see §4.2 for which version is checked |
 
-Which schema is in force is read from the **current** folder settings on both surfaces, publishing
-included: `effectiveSchema` is what the dashboard shows beside a document and what its last save was
-measured against, so a publish that used a different binding would refuse — or accept — a body for a
-reason nobody could see. Only the schema *version* follows the surface. A publish is one decision, so
-a batch that publishes a schema and the documents under it measures those documents against the
-schema it is about to serve, and a schema whose bare `$ref` names another schema in the same batch is
-accepted.
+Which schema is in force is read from the **current** folder settings on *every* surface —
+management, publishing and delivery alike. `effectiveSchema` is what the dashboard shows beside a
+document, what its last save was measured against, and what a publish refuses it for; a surface
+reading a different binding would report one nothing else in the system uses. Only the schema
+*version* follows the surface (drafts against the draft, publishing against what is live). This is
+metadata *about* a document rather than the document, so delivery still serves no draft content;
+saving an `_index` raises `FOLDER_SETTINGS_CHANGED`, which retires the environment's cached listings
+(§4.4). A publish is one decision, so a batch that publishes a schema and the documents under it
+measures those documents against the schema it is about to serve, and a schema whose bare `$ref`
+names another schema in the same batch is accepted.
 
 Changing a schema does **not** retro-validate existing documents (no scan on schema save). The dashboard's schema page shows "N documents use this schema" and a "Validate all" action that reports, never mutates (`POST …/schemas/<name>/validate` → `{ results: [{ key, locale, valid, fields }] }`, capped at 500).
 
@@ -84,7 +87,7 @@ Changing a schema does **not** retro-validate existing documents (no scan on sch
 - `GET /d/v1/…/content/{key}?locale=&at=&refs=<depth>`: after locale fallback, every reference object in the resolved content is replaced by the target's resolved content (published version live at the same `at`, same locale-fallback rules), recursively, to a depth (default 3, max 5, `refs=0` returns references as-is). A missing/unpublished target becomes `null`. A cycle is cut by the depth limit.
 - `_meta.refs`: `[{ path, key, resolvedLocale, version } | { path, key, missing: true }]` for every reference reached within the depth (paths from the root document).
 - ETag/cache: the resolved page is cached as today under its own key; a publish/unpublish/delete of key K also invalidates the content cache of every document in the environment whose `refs` include K (all locales) — an indexed query on `(projectId, envId, refs)` — and any document that references *those* (one more hop, then the generation counter covers lists). The `_meta.contentHash` (and so the ETag) is computed over the inlined body, so a changed component changes the page's ETag.
-- `list` is unchanged (items carry no bodies); items gain `schema: string | null` (effective) so a navigation can filter by schema.
+- `list` is unchanged (items carry no bodies); items gain `schema: string | null` — the **current** effective schema, per §3.1, so every surface names one binding. Saving a folder's `_index` (dashboard `PUT` or `sync/bulk`, any locale) raises `FOLDER_SETTINGS_CHANGED { projectId, envId, path }`; the invalidation listener bumps the environment's listing generation, so a changed `defaultSchema` is reflected by the next listing rather than sitting behind a cached one. A *deleted* `_index` needs no event of its own — it already raises `PUBLISH_CHANGED`.
 
 ## 5. Types
 

@@ -425,6 +425,10 @@ q:gen:{envId}                                             integer generation cou
   and is always correct.
 - Any publish, unpublish, or delete `INCR`s `q:gen:{envId}`, which orphans every cached
   list for that environment in one operation instead of a `SCAN`. Orphans expire by TTL.
+- So does **saving a folder's `_index`** (`folder.settings.changed`), even though nothing was
+  published: a list item names the schema in force for each document, and that is read from the
+  current `_index` rather than the published one. No content entry is affected — only the
+  metadata a listing reports.
 - All cache entries carry a TTL as a backstop against missed invalidation.
 
 **Time-travel reads (`?at=`) bypass the cache entirely.** They are rare, they are

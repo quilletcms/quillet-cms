@@ -105,10 +105,19 @@ export class DeliveryQueryService {
    * because those stop at the requested prefix — and a `defaultSchema` set two
    * folders above it binds the documents below just the same.
    *
-   * `published`, always: nothing on this surface may be answered from a draft,
-   * and an `_index` is content like any other. A pinned read (`at=`) still gets
-   * the settings live *now* rather than the ones live then — that fidelity is
-   * deferred.
+   * The *current* `_index`, not the published one. Which schema is in force is
+   * read from the current folder settings on every surface (design §3.1): it is
+   * what the dashboard shows beside a document, what its last save was measured
+   * against, and what a publish refuses it for — so a listing reporting a
+   * different one would be reporting a binding nothing else in the system uses.
+   * This is metadata *about* a document rather than the document, so it does not
+   * cross the line the rest of this surface holds: no draft *content* is served.
+   * A save of an `_index` retires the environment's listings
+   * (`FOLDER_SETTINGS_CHANGED`), so the answer does not sit in the cache behind
+   * the change.
+   *
+   * A pinned read (`at=`) still gets the settings as they are now rather than
+   * the ones live then — that fidelity is deferred.
    */
   private async effectiveSchemas(
     items: LiveRow[],
@@ -126,7 +135,6 @@ export class DeliveryQueryService {
           ctx.envId,
           inheriting.map((entry) => entry.row.key),
           ctx.defaultLocale,
-          'published',
         )
       : null
 

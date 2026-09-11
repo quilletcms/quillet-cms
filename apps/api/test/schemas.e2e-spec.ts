@@ -343,7 +343,7 @@ describe('schema documents', () => {
   })
 
   it('names the effective schema on a delivery listing item', async () => {
-    const { api, d } = await fixture()
+    const { api, cli, d } = await fixture()
     await api.put('_schemas/hero', 'en', { type: 'json', content: HERO }).expect(200)
     await api
       .put('landing/_index', 'en', { type: 'json', content: { defaultSchema: 'hero' } })
@@ -365,11 +365,12 @@ describe('schema documents', () => {
       ])
       .expect(200)
 
-    // A different depth each time, so no probe can be answered out of the
-    // listing cache the previous one filled — every one of them has to reach
-    // the query this test is about. All three include `landing/a`.
-    const schemasAt = async (depth: number) => {
-      const list = await d.list({ depth }).expect(200)
+    // The same depth every time. A folder's settings are read from the draft,
+    // so a save of one retires the environment's listings — and this asserts
+    // that it does: two identical requests either side of a change must not
+    // give the same answer.
+    const schemas = async () => {
+      const list = await d.list({ depth: 2 }).expect(200)
       return new Map(
         (list.body.items as { key: string; schema: string | null }[]).map((item) => [
           item.key,
@@ -379,28 +380,40 @@ describe('schema documents', () => {
     }
 
     // The folder's default, the document's own, and none at all.
-    let byKey = await schemasAt(2)
+    let byKey = await schemas()
     expect(byKey.get('landing/a')).toBe('hero')
     expect(byKey.get('landing/b')).toBe('hero')
     expect(byKey.get('blog/c')).toBeNull()
 
-    // Saved but not published, so delivery must not see it yet: folder metadata
-    // is published content like anything else on this surface.
+    // Saved and not published: which schema is in force is read from the
+    // current `_index` on every surface, so the listing reports the new one at
+    // once. Nothing about it is draft *content* — `landing/a` still serves
+    // exactly what was published.
     await api.put('_schemas/promo', 'en', { type: 'json', content: HERO }).expect(200)
     await api
       .put('landing/_index', 'en', { type: 'json', content: { defaultSchema: 'promo' } })
       .expect(200)
-    byKey = await schemasAt(3)
-    expect(byKey.get('landing/a')).toBe('hero')
-
-    await api
-      .publish([
-        { key: '_schemas/promo', locale: 'en' },
-        { key: 'landing/_index', locale: 'en' },
-      ])
-      .expect(200)
-    byKey = await schemasAt(4)
+    byKey = await schemas()
     expect(byKey.get('landing/a')).toBe('promo')
+    expect(byKey.get('landing/b')).toBe('hero')
+
+    // And through the CLI, which writes the same `_index` by a different route:
+    // a push that changed a folder's settings has to retire the listings too.
+    await cli
+      .bulk({
+        scope: [{ prefix: '' }],
+        documents: [
+          {
+            key: 'landing/_index',
+            locale: 'en',
+            type: 'json',
+            content: { defaultSchema: 'hero' },
+          },
+        ],
+      })
+      .expect(200)
+    byKey = await schemas()
+    expect(byKey.get('landing/a')).toBe('hero')
   })
 
   it('is hidden from delivery', async () => {
