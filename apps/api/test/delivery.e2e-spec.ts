@@ -1,11 +1,18 @@
 import type { INestApplication } from '@nestjs/common'
+import { getModelToken } from '@nestjs/mongoose'
 import type Redis from 'ioredis'
+import { Types, type Model } from 'mongoose'
 import request from 'supertest'
 import { DeliveryCacheService } from '../src/delivery/delivery-cache.service'
 import { INVALID_KEY } from '../src/keys/guards/api-key.guard'
 import { PublishingService } from '../src/documents/publishing.service'
 import { MAX_INLINED_REFS } from '../src/documents/resolved'
 import { ResolverService } from '../src/documents/resolver.service'
+import {
+  DocumentVersion,
+  type DocumentVersionDocument,
+} from '../src/documents/schemas/document-version.schema'
+import { Document, type DocumentDocument } from '../src/documents/schemas/document.schema'
 import { EnvironmentsService } from '../src/environments/environments.service'
 import {
   basicAuth,
@@ -684,6 +691,8 @@ describe('the delivery api', () => {
     const WIDE = Array.from({ length: MAX_INLINED_REFS + 10 }, (_, i) => i)
     /** One numbered slot pointing at the same component as every other. */
     const slot = (index: number) => [`s${index}`, { $ref: 'components/hero-a' }] as const
+    /** An instant between the two published versions of `components/pinned`. */
+    let pinnedBefore: string
 
     /** What `components/bound` is checked against, so a listing has a schema to name. */
     const HERO = {
@@ -729,6 +738,35 @@ describe('the delivery api', () => {
 
       await live('_schemas/hero', 'en', HERO)
       await live('components/bound', 'en', { title: 'Bound' }, { schema: 'hero' })
+
+      // A reference loop, which is legal to write: neither document names
+      // itself, and only resolution has to survive it.
+      await live('pages/cycle-a', 'en', { next: { $ref: 'components/cycle-b' } })
+      await live('components/cycle-b', 'en', { back: { $ref: 'pages/cycle-a' } })
+
+      // A document pointing at itself, which is *not* legal to write — the
+      // save refuses it — so it is written underneath the API, which is the
+      // only way a row saved before that rule existed could look.
+      await live('pages/selfie', 'en', { me: null })
+      const row = await app
+        .get<Model<DocumentDocument>>(getModelToken(Document.name))
+        .findOne({ envId: new Types.ObjectId(fx.envId), key: 'pages/selfie', locale: 'en' })
+        .exec()
+      await app
+        .get<Model<DocumentVersionDocument>>(getModelToken(DocumentVersion.name))
+        .updateOne(
+          { _id: row?.publishedVersionId },
+          { $set: { content: { me: { $ref: 'pages/selfie' } } } },
+        )
+        .exec()
+
+      // A component with two published versions, and an instant between them.
+      await live('components/pinned', 'en', { title: 'V1' })
+      await live('pages/pinned', 'en', { hero: { $ref: 'components/pinned' } })
+      await tick()
+      pinnedBefore = new Date().toISOString()
+      await tick()
+      await live('components/pinned', 'en', { title: 'V2' })
 
       // One component in five slots, and a page with more references than one
       // answer will carry.
@@ -898,6 +936,41 @@ describe('the delivery api', () => {
     it('says nothing about truncation when nothing was truncated', async () => {
       const res = await fx.d.content('pages/home').expect(200)
       expect(res.body._meta.refsTruncated).toBeUndefined()
+    })
+
+    it('terminates on a reference loop, and on a document pointing at itself', async () => {
+      const cycle = await fx.d.content('pages/cycle-a').expect(200)
+      // Four levels of body for three levels of inlining, and then the
+      // reference the depth stopped at, exactly as written.
+      expect(cycle.body.content).toEqual({
+        next: { back: { next: { back: { $ref: 'pages/cycle-a' } } } },
+      })
+      expect(cycle.body._meta.refs).toEqual([
+        { path: 'next', key: 'components/cycle-b', resolvedLocale: 'en', version: 1 },
+        { path: 'next.back', key: 'pages/cycle-a', resolvedLocale: 'en', version: 1 },
+        { path: 'next.back.next', key: 'components/cycle-b', resolvedLocale: 'en', version: 1 },
+      ])
+
+      // A self-reference never gets as far as the depth: it is refused where
+      // it is written, so meeting one is a row from before that rule and is
+      // answered the way any other unreachable target is.
+      const self = await fx.d.content('pages/selfie').expect(200)
+      expect(self.body.content).toEqual({ me: null })
+      expect(self.body._meta.refs).toEqual([{ path: 'me', key: 'pages/selfie', missing: true }])
+    })
+
+    it('inlines the component version that was live at a pinned instant', async () => {
+      const then = await fx.d.content('pages/pinned', { at: pinnedBefore }).expect(200)
+      // The page never changed; the component did. A pinned read that inlined
+      // the current component would describe a page that never existed.
+      expect(then.body.content).toEqual({ hero: { title: 'V1' } })
+      expect(then.body._meta.refs).toEqual([
+        { path: 'hero', key: 'components/pinned', resolvedLocale: 'en', version: 1 },
+      ])
+
+      const now = await fx.d.content('pages/pinned').expect(200)
+      expect(now.body.content).toEqual({ hero: { title: 'V2' } })
+      expect(now.body._meta.refs[0].version).toBe(2)
     })
 
     it('list items carry the effective schema', async () => {

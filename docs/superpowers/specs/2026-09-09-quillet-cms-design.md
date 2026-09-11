@@ -474,11 +474,18 @@ bodies for one document, and sharing an entry would serve whichever was read fir
   indexed `distinct('key')` on `(projectId, envId, refs)` for the live documents whose
   current version names it, and one more hop for the documents that name *those*. A page
   holds a copy of its components' bodies under a cache key that names the page and not the
-  component, so without this a republished component would be invisible until the TTL. Two
-  hops rather than the whole closure: following it would make one publish a walk over the
-  environment on the hot path of the publish itself. Deeper chains fall back to the TTL.
-  No generation bump — a listing carries no bodies, and the publish has already retired
-  them anyway.
+  component, so without this a republished component would be invisible until the TTL. The
+  entries are then **named** rather than scanned for — one per referrer per project locale
+  per inline depth (0…5), deleted with chunked `UNLINK`s — because a `SCAN` walks a keyspace
+  this cache shares with every live session. Two hops rather than the whole closure:
+  following it would make one publish a walk over the environment on the hot path of the
+  publish itself. Deeper chains fall back to the TTL. No generation bump — a listing carries
+  no bodies, and the publish has already retired them anyway.
+- **Known bound:** `refs[]` records the *current* version's references, not the published
+  one. A draft that removes a reference removes it from `refs[]` while the page it was
+  removed from is still published with the component inlined — so that page is no longer
+  reachable from the component and stays cached until its TTL. Recording the published
+  version's references in a field of their own is the fix, and is a follow-up.
 - Any publish, unpublish, or delete `INCR`s `q:gen:{envId}`, which orphans every cached
   list for that environment in one operation instead of a `SCAN`. Orphans expire by TTL.
 - So does **saving a folder's `_index`** (`folder.settings.changed`), even though nothing was
