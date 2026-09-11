@@ -7,6 +7,7 @@ import { isDuplicateKeyOn } from '../db/duplicate-key'
 import { EnvironmentsService } from '../environments/environments.service'
 import { MembershipsService } from './memberships.service'
 import { PROJECT_LOCALES_CHANGED, type ProjectLocalesChangedEvent } from './projects.events'
+import { type Role } from './roles'
 import { Project, type ProjectDocument } from './schemas/project.schema'
 
 /** What `POST /projects` accepts, once the controller has parsed it. */
@@ -104,11 +105,28 @@ export class ProjectsService {
     return this.projects.findOne({ slug: slug.trim().toLowerCase() }).exec()
   }
 
-  /** The projects the caller is a member of. Membership is the only visibility. */
-  async listFor(userId: string): Promise<ProjectDocument[]> {
-    const ids = await this.memberships.projectIdsFor(userId)
-    if (ids.length === 0) return []
-    return this.projects.find({ _id: { $in: ids } }).exec()
+  /**
+   * Every project this person belongs to, with the role they hold in each,
+   * oldest membership first. Membership is the only visibility.
+   *
+   * The membership rows are the list — the projects are looked up from them —
+   * so the order is the one the docblock has always claimed (a `$in` returns
+   * index order, not membership order), and the role travels with the project
+   * rather than costing a second request per row.
+   */
+  async listFor(userId: string): Promise<{ project: ProjectDocument; role: Role }[]> {
+    const memberships = await this.memberships.forUser(userId)
+    if (memberships.length === 0) return []
+    const projects = await this.projects
+      .find({ _id: { $in: memberships.map((row) => row.projectId) } })
+      .exec()
+    const byId = new Map(projects.map((project) => [String(project._id), project]))
+    // `flatMap` rather than `map`: a membership whose project has been removed
+    // is a row this list cannot describe, and `undefined` is not a project.
+    return memberships.flatMap((row) => {
+      const project = byId.get(String(row.projectId))
+      return project ? [{ project, role: row.role }] : []
+    })
   }
 
   async update(project: ProjectDocument, input: UpdateProjectInput): Promise<ProjectDocument> {

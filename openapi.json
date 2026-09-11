@@ -397,7 +397,7 @@
         ]
       },
       "get": {
-        "description": "Only the caller’s own: membership is the only way to see a project.",
+        "description": "Only the caller’s own: membership is the only way to see a project. `role` is the caller’s own membership — `null` for an API key, which holds scopes and no role — so a client can decide what to offer without a second request.",
         "operationId": "projects.list",
         "parameters": [],
         "responses": {
@@ -448,7 +448,7 @@
     },
     "/api/v1/projects/{project}": {
       "get": {
-        "description": "A project the caller is not a member of answers 404, not 403: slugs are global and guessable, and a 403 would confirm which ones exist.",
+        "description": "A project the caller is not a member of answers 404, not 403: slugs are global and guessable, and a 403 would confirm which ones exist. `role` is the caller’s own membership — `null` for an API key, which holds scopes and no role — so a client can decide what to offer without a second request.",
         "operationId": "projects.get",
         "parameters": [
           {
@@ -4871,6 +4871,15 @@
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
             "example": "2026-01-31T12:00:00.000Z"
+          },
+          "role": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "viewer",
+              "editor",
+              "owner"
+            ]
           }
         },
         "required": [
@@ -4880,10 +4889,11 @@
           "defaultLocale",
           "locales",
           "settings",
-          "createdAt"
+          "createdAt",
+          "role"
         ],
         "additionalProperties": false,
-        "description": "A project: its slug, its locales and its settings."
+        "description": "A project: its slug, its locales and its settings. `role` is the caller’s own membership rather than a fact about the project — `null` for an API key, which holds scopes and no role."
       },
       "PublishResponse": {
         "type": "object",

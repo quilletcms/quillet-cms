@@ -45,14 +45,21 @@ export class MembershipsService {
       .exec()
   }
 
-  /** The projects this person can see, oldest membership first. */
-  async projectIdsFor(userId: string): Promise<Types.ObjectId[]> {
+  /**
+   * This person's memberships, oldest first.
+   *
+   * The rows rather than the project ids they point at: the role is on the row,
+   * and a caller that had only the ids would have to ask again for the one fact
+   * it was missing.
+   */
+  async forUser(userId: string): Promise<MembershipDocument[]> {
+    // A path segment reaches here as an arbitrary string, and Mongoose throws a
+    // `CastError` — a 500 — on anything that is not a valid id.
     if (!Types.ObjectId.isValid(userId)) return []
-    const rows = await this.memberships
+    return this.memberships
       .find({ userId: new Types.ObjectId(userId) })
       .sort({ createdAt: 1 })
       .exec()
-    return rows.map((row) => row.projectId)
   }
 
   /**

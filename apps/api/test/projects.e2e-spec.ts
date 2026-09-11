@@ -4,7 +4,7 @@ import request from 'supertest'
 import { MAX_SETTINGS_BYTES } from '../src/projects/projects.controller'
 import { Membership } from '../src/projects/schemas/membership.schema'
 import { Project } from '../src/projects/schemas/project.schema'
-import { createProject, registerAndLogin } from './helpers/factory'
+import { basicAuth, createKey, createProject, registerAndLogin } from './helpers/factory'
 import { withTestApp } from './setup'
 
 describe('projects', () => {
@@ -47,6 +47,7 @@ describe('projects', () => {
       'id',
       'locales',
       'name',
+      'role',
       'settings',
       'slug',
     ])
@@ -385,6 +386,70 @@ describe('project members and roles', () => {
       .set('Cookie', owner.cookie)
       .expect(422)
     expect(res.body.fields.userId).toMatch(/owner/i)
+  })
+
+  /**
+   * The role the *caller* holds, on every route that answers a project.
+   *
+   * All three, rather than the one the dashboard happens to read first: they
+   * build the view by three different paths — a creation that grants the
+   * membership, a list that joins it, and a read that takes it off the guard —
+   * and one of the three quietly answering `undefined` is exactly the bug a
+   * client would only meet in production.
+   */
+  it('tells each caller the role they hold, on every project route', async () => {
+    const created = await http()
+      .post('/api/v1/projects')
+      .set('Cookie', owner.cookie)
+      .send({ slug: 'roles-own', name: 'Roles', defaultLocale: 'en', locales: ['en'] })
+      .expect(201)
+    expect(created.body.role).toBe('owner')
+
+    const read = await http()
+      .get('/api/v1/projects/roles-own')
+      .set('Cookie', owner.cookie)
+      .expect(200)
+    expect(read.body.role).toBe('owner')
+
+    const listed = await http().get('/api/v1/projects').set('Cookie', owner.cookie).expect(200)
+    expect(
+      (listed.body as { slug: string; role: string }[]).find((p) => p.slug === 'roles-own')?.role,
+    ).toBe('owner')
+
+    const updated = await http()
+      .patch('/api/v1/projects/roles-own')
+      .set('Cookie', owner.cookie)
+      .send({ name: 'Roles renamed' })
+      .expect(200)
+    expect(updated.body.role).toBe('owner')
+  })
+
+  it('reports a viewer as a viewer, not as an owner', async () => {
+    const onlooker = await registerAndLogin(ctx.app, { name: 'Onlooker' })
+    await http()
+      .post('/api/v1/projects/acme/members')
+      .set('Cookie', owner.cookie)
+      .send({ email: onlooker.user.email, role: 'viewer' })
+      .expect(201)
+
+    const read = await http()
+      .get('/api/v1/projects/acme')
+      .set('Cookie', onlooker.cookie)
+      .expect(200)
+    expect(read.body.role).toBe('viewer')
+  })
+
+  /** A key holds scopes and no role at all, so it is told so rather than guessed at. */
+  it('answers a null role for an API key', async () => {
+    const minted = await createKey(ctx.app, owner.cookie, 'acme', {
+      name: 'cli',
+      scopes: ['content:read'],
+    })
+    const read = await http()
+      .get('/api/v1/projects/acme')
+      .set('Authorization', basicAuth(minted.keyId, minted.secret))
+      .expect(200)
+    expect(read.body.role).toBeNull()
   })
 })
 

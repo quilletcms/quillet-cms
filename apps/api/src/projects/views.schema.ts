@@ -19,8 +19,15 @@ export const projectViewSchema = z
     /** Opaque to the API: a place for a client to keep its own configuration. */
     settings: z.record(z.string(), z.unknown()),
     createdAt: isoDateTime,
+    /** The caller's own role, or null for an API key, which holds scopes instead. */
+    role: z.enum(ROLES).nullable(),
   })
-  .meta({ description: 'A project: its slug, its locales and its settings.' })
+  .meta({
+    description:
+      'A project: its slug, its locales and its settings. `role` is the caller’s own ' +
+      'membership rather than a fact about the project — `null` for an API key, which ' +
+      'holds scopes and no role.',
+  })
 
 /** `MemberView`: one row of the member list, joined with the person it names. */
 export const memberViewSchema = z

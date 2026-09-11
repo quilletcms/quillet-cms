@@ -121,7 +121,9 @@ export class ProjectsController {
       throw new FieldValidationException(zodToFields(parsed.error), 'Could not create the project.')
     }
     const project = await this.projects.create(userIdOf(req), parsed.data)
-    return toProjectView(project)
+    // The creator is its owner: that is what `create` grants, in the same
+    // transaction that makes the project.
+    return toProjectView(project, 'owner')
   }
 
   /** Only the caller's own projects: membership is the only way to see one. */
@@ -130,15 +132,18 @@ export class ProjectsController {
   @ApiRoute({
     id: 'projects.list',
     summary: 'List your projects',
-    description: 'Only the caller’s own: membership is the only way to see a project.',
+    description:
+      'Only the caller’s own: membership is the only way to see a project. `role` is ' +
+      'the caller’s own membership — `null` for an API key, which holds scopes and no ' +
+      'role — so a client can decide what to offer without a second request.',
     auth: [SESSION_AUTH],
     status: 200,
     response: viewArray('ProjectView'),
     responseDescription: 'Every project the caller belongs to.',
   })
   async list(@Req() req: Request): Promise<ProjectView[]> {
-    const projects = await this.projects.listFor(userIdOf(req))
-    return projects.map(toProjectView)
+    const rows = await this.projects.listFor(userIdOf(req))
+    return rows.map(({ project, role }) => toProjectView(project, role))
   }
 
   @Get(':project')
@@ -149,7 +154,9 @@ export class ProjectsController {
     summary: 'Read a project',
     description:
       'A project the caller is not a member of answers 404, not 403: slugs are ' +
-      'global and guessable, and a 403 would confirm which ones exist.',
+      'global and guessable, and a 403 would confirm which ones exist. `role` is ' +
+      'the caller’s own membership — `null` for an API key, which holds scopes and no ' +
+      'role — so a client can decide what to offer without a second request.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project'],
     status: 200,
@@ -158,8 +165,9 @@ export class ProjectsController {
     errors: ['forbidden', 'notFound'],
   })
   read(@Req() req: Request): ProjectView {
-    // Already loaded by the guard, which had to fetch it to authorise at all.
-    return toProjectView(projectOf(req))
+    // Both already loaded by the guard, which had to fetch them to authorise at
+    // all. `req.membership` is null for a key, which is the answer.
+    return toProjectView(projectOf(req), req.membership?.role ?? null)
   }
 
   @Patch(':project')
@@ -187,7 +195,9 @@ export class ProjectsController {
       throw new FieldValidationException(zodToFields(parsed.error), 'Could not update the project.')
     }
     const project = await this.projects.update(projectOf(req), parsed.data)
-    return toProjectView(project)
+    // Only an owner reaches this route, and the guard loaded the membership
+    // that says so.
+    return toProjectView(project, req.membership?.role ?? null)
   }
 }
 

@@ -156,7 +156,8 @@ _id, userId, projectId, role: owner | editor | viewer, createdAt
 ```
 
 `owner` manages members, keys, and settings. `editor` reads and writes content and
-publishes. `viewer` reads only.
+publishes. `viewer` reads only. The caller's own role travels on `ProjectView.role`
+(`null` for an API key), so a client never needs `GET /members` to decide what to offer.
 
 ### 4.4 `environments`
 
