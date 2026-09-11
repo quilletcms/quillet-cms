@@ -5,6 +5,7 @@ import {
   fx,
   hash,
   INDEX_KEY,
+  NOW,
   schemaBindingOf,
   SCHEMAS_PREFIX,
   type DocumentPage,
@@ -48,6 +49,7 @@ const LAST_OWNER = 'A project must keep at least one owner. Add another owner fi
 const COULD_NOT_CHANGE_MEMBERS = 'Could not change the project members.'
 const COULD_NOT_SAVE = 'Could not save the document.'
 const COULD_NOT_READ = 'Could not read the document.'
+const COULD_NOT_LIST = 'Could not list the documents.'
 const BAD_CURSOR = 'Use the cursor from the previous page, or leave it out to start again.'
 const COULD_NOT_CREATE_PROJECT = 'Could not create the project.'
 const COULD_NOT_UPDATE_PROJECT = 'Could not update the project.'
@@ -132,16 +134,31 @@ function localeOf(request: Request): string {
 }
 
 /**
+ * Where the key starts in `/api/v1/projects/:project/envs/:env/<resource>/…`:
+ * the eighth segment, counting the empty one before the leading slash.
+ */
+const KEY_SEGMENT = 8
+
+/**
  * The document key from the tail of the path.
  *
  * Read off the URL rather than from a route parameter because a key is a slash
  * path — `docs/guides/intro` is one key and three segments — and a parameter
  * only ever holds one segment. Decoding here is what proves the client encoded
  * it the way the API expects.
+ *
+ * By position rather than by searching for `/documents/`: a project called
+ * `documents` puts that word before the key and a key like
+ * `docs/documents/intro` puts it inside, so neither the first occurrence nor
+ * the last is the route's own. `resource` is checked rather than searched for,
+ * so a handler mounted on the wrong pattern fails loudly here.
  */
-function keyOf(request: Request, after: string): string {
-  const { pathname } = new URL(request.url)
-  return decodeKey(pathname.slice(pathname.indexOf(after) + after.length))
+function keyOf(request: Request, resource: 'documents' | 'versions' | 'references'): string {
+  const segments = new URL(request.url).pathname.split('/')
+  if (segments[KEY_SEGMENT - 1] !== resource) {
+    throw new Error(`Expected /${resource}/ before the key in ${request.url}`)
+  }
+  return decodeKey(segments.slice(KEY_SEGMENT).join('/'))
 }
 
 /**
@@ -237,9 +254,65 @@ function rememberFolderDefault(key: string, content: unknown): void {
   }
 }
 
-/** The API's own bounds on a page of history. */
+/** The API's own bounds on a page of documents, and on a page of history. */
+const DEFAULT_DOCUMENTS = 100
+const MAX_DOCUMENTS = 500
 const DEFAULT_VERSIONS = 50
 const MAX_VERSIONS = 100
+
+/** Base64url, as every cursor this API mints travels in a query string. */
+function base64url(text: string): string {
+  let binary = ''
+  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte)
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+/** The inverse, or `undefined` for bytes that were never base64url at all. */
+function fromBase64url(raw: string): string | undefined {
+  try {
+    const binary = atob(raw.replace(/-/g, '+').replace(/_/g, '/'))
+    return new TextDecoder().decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)))
+  } catch {
+    return undefined
+  }
+}
+
+/** Where a page of the listing stopped: the last row's key *and* locale. */
+type ListCursor = { key: string; locale: string }
+
+/**
+ * A listing cursor as `encodeCursor` in `apps/api/src/documents/inputs.ts`
+ * mints one: the pair as a JSON array, base64url-encoded. Both halves, because
+ * one key holds every translation of a document, and a cursor that remembered
+ * only the key would skip whichever locales of it fell past the page boundary.
+ */
+function encodeListCursor(cursor: ListCursor): string {
+  return base64url(JSON.stringify([cursor.key, cursor.locale]))
+}
+
+/**
+ * The inverse: `null` for no cursor at all, `undefined` for one this API
+ * never handed out — which is a refusal, not a fresh start.
+ */
+function decodeListCursor(raw: string | null): ListCursor | null | undefined {
+  if (raw === null || raw === '') return null
+  const text = fromBase64url(raw)
+  if (text === undefined) return undefined
+  try {
+    const parsed: unknown = JSON.parse(text)
+    if (
+      Array.isArray(parsed) &&
+      parsed.length === 2 &&
+      typeof parsed[0] === 'string' &&
+      typeof parsed[1] === 'string'
+    ) {
+      return { key: parsed[0], locale: parsed[1] }
+    }
+  } catch {
+    // Not JSON: not a cursor either.
+  }
+  return undefined
+}
 
 /** The one spelling a version cursor decodes to: a bare decimal number. */
 const VERSION_CURSOR = /^[1-9][0-9]{0,15}$/
@@ -250,21 +323,26 @@ const VERSION_CURSOR = /^[1-9][0-9]{0,15}$/
  * something the contract never promised.
  */
 function encodeVersionCursor(number: number): string {
-  return btoa(String(number)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  return base64url(String(number))
+}
+
+/** As above: `null` for no cursor, `undefined` for one this API never issued. */
+function decodeVersionCursor(raw: string | null): number | null | undefined {
+  if (raw === null || raw === '') return null
+  const decoded = fromBase64url(raw)
+  return decoded !== undefined && VERSION_CURSOR.test(decoded) ? Number(decoded) : undefined
 }
 
 /**
- * The inverse: `null` for no cursor at all, `undefined` for one this API
- * never handed out — which is a refusal, not a fresh start.
+ * Key then locale, in *byte* order: the listing pages a Mongo index, and an
+ * index compares code units rather than letters — `Z` before `a`, `-` before
+ * `_`. `localeCompare` would hand back the dictionary order a person expects,
+ * which is not the order the cursor has to agree with.
  */
-function decodeVersionCursor(raw: string | null): number | null | undefined {
-  if (raw === null || raw === '') return null
-  try {
-    const decoded = atob(raw.replace(/-/g, '+').replace(/_/g, '/'))
-    return VERSION_CURSOR.test(decoded) ? Number(decoded) : undefined
-  } catch {
-    return undefined
-  }
+function byKeyThenLocale(a: DocumentView, b: DocumentView): number {
+  if (a.key !== b.key) return a.key < b.key ? -1 : 1
+  if (a.locale !== b.locale) return a.locale < b.locale ? -1 : 1
+  return 0
 }
 
 /**
@@ -398,7 +476,7 @@ export const handlers: RequestHandler[] = [
       defaultLocale,
       locales,
       settings: body.settings ?? {},
-      createdAt: fx.project.createdAt,
+      createdAt: NOW,
       // Whoever creates a project owns it.
       role: 'owner',
     }
@@ -458,7 +536,7 @@ export const handlers: RequestHandler[] = [
       key: body.key ?? '',
       name: body.name ?? '',
       isDefault: false,
-      createdAt: fx.project.createdAt,
+      createdAt: NOW,
     }
     state.environments.push(environment)
     return HttpResponse.json(environment, { status: 201 })
@@ -471,30 +549,53 @@ export const handlers: RequestHandler[] = [
     const denied = refuse(String(params.project), 'viewer')
     if (denied) return denied
     const query = new URL(request.url).searchParams
+    // The query before the rows, as the API's pipe parses it before the route
+    // runs. Absent is the default; present and empty is not a number.
+    const limit = query.get('limit') ?? String(DEFAULT_DOCUMENTS)
+    if (!/^[0-9]+$/.test(limit) || Number(limit) < 1 || Number(limit) > MAX_DOCUMENTS) {
+      return invalid({ limit: `Ask for between 1 and ${MAX_DOCUMENTS} documents.` }, COULD_NOT_LIST)
+    }
+    const after = decodeListCursor(query.get('cursor'))
+    if (after === undefined) return invalid({ cursor: BAD_CURSOR }, COULD_NOT_LIST)
+
     const prefix = query.get('prefix')
     const locale = query.get('locale')
     const type = query.get('type')
-    const items = [...state.documents.values()]
+    const rows = [...state.documents.values()]
       // A folder's own settings document is not content and never appears in a
       // listing; the API filters it out in the query itself.
       .filter((document) => !INDEX_KEY.test(document.key))
       .filter((document) => !prefix || document.key.startsWith(prefix))
       .filter((document) => !locale || document.locale === locale)
       .filter((document) => !type || document.type === type)
+      // Keyset, as the API pages: strictly after the pair the cursor names.
+      .filter(
+        (document) =>
+          after === null ||
+          document.key > after.key ||
+          (document.key === after.key && document.locale > after.locale),
+      )
       // Key then locale, which is the index the API pages through. `order` is a
       // hint for a tree to render with, not the order rows arrive in.
-      .sort((a, b) => a.key.localeCompare(b.key) || a.locale.localeCompare(b.locale))
-      .map(withoutContent)
-    const page: DocumentPage = { items, nextCursor: null }
+      .sort(byKeyThenLocale)
+    // One page, and whether there is another: a cursor is handed out only
+    // when a row is known to be waiting behind it.
+    const items = rows.slice(0, Number(limit)).map(withoutContent)
+    const last = items.at(-1)
+    const page: DocumentPage = {
+      items,
+      nextCursor:
+        rows.length > items.length && last
+          ? encodeListCursor({ key: last.key, locale: last.locale })
+          : null,
+    }
     return HttpResponse.json(page)
   }),
 
   http.get('/api/v1/projects/:project/envs/:env/documents/*', ({ params, request }) => {
     const denied = refuse(String(params.project), 'viewer')
     if (denied) return denied
-    const document = state.documents.get(
-      documentId(keyOf(request, '/documents/'), localeOf(request)),
-    )
+    const document = state.documents.get(documentId(keyOf(request, 'documents'), localeOf(request)))
     if (!document) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
     return HttpResponse.json(viewOf(document))
   }),
@@ -502,7 +603,7 @@ export const handlers: RequestHandler[] = [
   http.put('/api/v1/projects/:project/envs/:env/documents/*', async ({ params, request }) => {
     const denied = refuse(String(params.project), 'editor')
     if (denied) return denied
-    const key = keyOf(request, '/documents/')
+    const key = keyOf(request, 'documents')
     const locale = localeOf(request)
     const id = documentId(key, locale)
     const raw: unknown = await request.json()
@@ -572,7 +673,7 @@ export const handlers: RequestHandler[] = [
       contentHash,
       publishedVersion: existing?.publishedVersion ?? null,
       content: body.content,
-      updatedAt: fx.project.createdAt,
+      updatedAt: NOW,
     }
     state.documents.set(id, saved)
     // A folder's settings are a document like any other, and writing one is how
@@ -596,7 +697,7 @@ export const handlers: RequestHandler[] = [
   http.delete('/api/v1/projects/:project/envs/:env/documents/*', ({ params, request }) => {
     const denied = refuse(String(params.project), 'editor')
     if (denied) return denied
-    const key = keyOf(request, '/documents/')
+    const key = keyOf(request, 'documents')
     const id = documentId(key, localeOf(request))
     if (!state.documents.has(id)) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
 
@@ -637,7 +738,7 @@ export const handlers: RequestHandler[] = [
     const after = decodeVersionCursor(query.get('cursor'))
     if (after === undefined) return invalid({ cursor: BAD_CURSOR }, COULD_NOT_READ)
 
-    const id = documentId(keyOf(request, '/versions/'), localeOf(request))
+    const id = documentId(keyOf(request, 'versions'), localeOf(request))
     if (!state.documents.has(id)) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
 
     // Newest first and strictly below the cursor, which names the last entry
@@ -725,7 +826,7 @@ export const handlers: RequestHandler[] = [
         COULD_NOT_LIST_REFERENCES,
       )
     }
-    const key = keyOf(request, '/references/')
+    const key = keyOf(request, 'references')
     const usedBy: ReferencesView['usedBy'] = []
     for (const document of rowsInKeyOrder()) {
       for (const reference of referencesIn(document)) {
@@ -795,7 +896,7 @@ export const handlers: RequestHandler[] = [
     const key = state.keys.find((row) => row.keyId === String(params.keyId))
     if (!key) return envelope(404, 'not_found', NO_SUCH_KEY)
     // Idempotent: revoking twice keeps the moment it first stopped working.
-    key.revokedAt ??= fx.project.createdAt
+    key.revokedAt ??= NOW
     return new HttpResponse(null, { status: 204 })
   }),
 
@@ -969,9 +1070,7 @@ const SCHEMA_NAME = /^[a-z0-9][a-z0-9-]*$/
 
 /** Every stored document in the order the API's indexes hand them over. */
 function rowsInKeyOrder(): DocumentView[] {
-  return [...state.documents.values()].sort(
-    (a, b) => a.key.localeCompare(b.key) || a.locale.localeCompare(b.locale),
-  )
+  return [...state.documents.values()].sort(byKeyThenLocale)
 }
 
 /**

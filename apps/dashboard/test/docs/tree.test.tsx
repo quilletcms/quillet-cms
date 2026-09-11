@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
@@ -68,13 +68,14 @@ describe('the document tree', () => {
     await screen.findByRole('treeitem', { name: /Documentation/ })
 
     // `docs/` is named by its `_index`; `landing/`'s names no title of its own
-    // and so keeps its key, and `_schemas/` has none at all. `docs/` comes
-    // first because it asked for `order: 1`; the other two say nothing about
-    // their order and so sort after everything that does.
+    // and so keeps its key, and `_schemas/` and `notes/` have none at all.
+    // `docs/` comes first because it asked for `order: 1`; the other three say
+    // nothing about their order and so sort after everything that does.
     expect(items().map((item) => item.textContent)).toEqual([
       'Documentation2',
       '_schemas2',
       'landing1',
+      'notes2',
     ])
     // Every top-level key lives in a folder, so nothing is a document here.
     expect(items().every((item) => item.getAttribute('aria-expanded') === 'false')).toBe(true)
@@ -157,6 +158,52 @@ describe('the document tree', () => {
 
     expect(await screen.findByRole('treeitem', { name: /beta/ })).toBeInTheDocument()
     expect(items().map((item) => item.textContent)).toEqual(['alphaen', 'betaen'])
+  })
+
+  it('drains a listing the double really pages: 150 documents, two pages', async () => {
+    // Against the double's own paging rather than a handler written for the
+    // test: the API pages at a hundred, and so does the double, so the drain
+    // is exercised on the cursor the real thing would hand out.
+    for (let i = 0; i < 150; i++) {
+      const key = `bulk/item-${String(i).padStart(3, '0')}`
+      state.documents.set(
+        documentId(key, 'en'),
+        fx.documentView({ key, type: 'text', content: key }),
+      )
+    }
+    const cursors: (string | null)[] = []
+    const record = ({ request }: { request: Request }) => {
+      const url = new URL(request.url)
+      if (url.pathname.endsWith('/documents')) cursors.push(url.searchParams.get('cursor'))
+    }
+    server.events.on('request:start', record)
+
+    await renderRoute('/p/acme/docs?prefix=bulk%2F')
+    expect(await screen.findByRole('treeitem', { name: /item-149/ })).toBeInTheDocument()
+    expect(items()).toHaveLength(150)
+
+    // Two requests: the first without a cursor, the second following the one
+    // the first page answered with.
+    server.events.removeListener('request:start', record)
+    expect(cursors).toHaveLength(2)
+    expect(cursors[0]).toBeNull()
+    expect(cursors[1]).not.toBeNull()
+  })
+
+  it('hides only a folder’s own `_index`, not a key with the word in it', async () => {
+    // The seed carries `notes/old_index` and `notes/re_indexing` beside
+    // `landing/_index`: a filter that matched the substring rather than the
+    // final segment would hide the first two along with the third.
+    await renderRoute('/p/acme/docs?prefix=notes%2F')
+    expect(await screen.findByRole('treeitem', { name: 'old_index' })).toBeInTheDocument()
+    expect(screen.getByRole('treeitem', { name: 're_indexing' })).toBeInTheDocument()
+    expect(items()).toHaveLength(2)
+
+    // And the settings document itself is still nowhere in its own folder.
+    cleanup()
+    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    expect(await screen.findByRole('treeitem', { name: 'hero' })).toBeInTheDocument()
+    expect(items()).toHaveLength(1)
   })
 
   it('offers somewhere to start when the project has no documents', async () => {

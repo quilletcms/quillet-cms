@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { api } from '@/api/client'
 import { isApiError } from '@/api/errors'
-import { fx } from '../msw/fixtures'
+import { fx, NOW } from '../msw/fixtures'
 import { PASSWORD } from '../msw/handlers'
-import { resetFixtures, state } from '../msw/state'
+import { documentId, resetFixtures, state } from '../msw/state'
 
 const acme = { project: 'acme', env: 'main' }
 
@@ -26,6 +26,49 @@ describe('resetFixtures', () => {
     // seeding by reference would have let the revoke above outlive this test.
     expect(state.keys[0].revokedAt).toBeNull()
     expect(fx.keyView.revokedAt).toBeNull()
+  })
+
+  it('copies every fixture deeply, so a nested write cannot reach it either', () => {
+    // The rows the handlers write through are not the fixtures — and neither
+    // are the arrays and objects inside them, which a spread would have shared.
+    expect(state.me).not.toBe(fx.user)
+    expect(state.projects[0]).not.toBe(fx.project)
+    expect(state.projects[0].locales).not.toBe(fx.project.locales)
+    expect(state.projects[0].settings).not.toBe(fx.project.settings)
+    expect(state.environments[0]).not.toBe(fx.environments[0])
+    expect(state.keys[0]).not.toBe(fx.keyView)
+    expect(state.keys[0].scopes).not.toBe(fx.keyView.scopes)
+    expect(state.members[0]).not.toBe(fx.member)
+    expect(state.members[1]).not.toBe(fx.editor)
+    expect(state.accounts[0]).not.toBe(fx.user)
+
+    state.projects[0].locales.push('fr')
+    state.keys[0].scopes.length = 0
+    expect(fx.project.locales).toEqual(['en', 'de'])
+    expect(fx.keyView.scopes).toEqual(['content:read', 'content:write'])
+  })
+
+  it('stamps a write with the suite’s clock, not the seeded project’s birthday', async () => {
+    // `fx.project.createdAt` happens to equal `NOW`; a handler that read the
+    // one when it meant the other would only show once they differ.
+    const was = fx.project.createdAt
+    fx.project.createdAt = '1999-12-31T00:00:00.000Z'
+    try {
+      const { data: project } = await api.POST('/api/v1/projects', {
+        body: { slug: 'beta', name: 'Beta', defaultLocale: 'en', locales: ['en'] },
+      })
+      expect(project?.createdAt).toBe(NOW)
+      const { data: document } = await api.PUT(
+        '/api/v1/projects/{project}/envs/{env}/documents/{key}',
+        {
+          params: { path: { ...acme, key: 'docs/intro' }, query: { locale: 'en' } },
+          body: { type: 'md', content: '# Later' },
+        },
+      )
+      expect(document?.updatedAt).toBe(NOW)
+    } finally {
+      fx.project.createdAt = was
+    }
   })
 
   it('starts again from the seed', async () => {
@@ -216,15 +259,138 @@ describe('document handlers', () => {
       params: { path: acme, query: { locale: 'en' } },
     })
     // The schemas are documents like any other and are listed like any other;
-    // only a folder's `_index` is kept out.
+    // only a folder's `_index` is kept out — the *segment*, so a key with the
+    // word inside it is still content.
     expect(all?.items.map((item) => item.key)).toEqual([
       '_schemas/cta',
       '_schemas/hero',
       'alpha/first',
       'docs/intro',
       'landing/hero',
+      'notes/old_index',
+      'notes/re_indexing',
       'zeta/last',
     ])
+  })
+
+  it('pages at a hundred by default, and the cursor carries the locale', async () => {
+    // A hundred and twenty keys in one locale and one of them in a second, so
+    // the page boundary can fall *between* the locales of a key: a cursor that
+    // remembered only the key would skip the far side of it.
+    state.documents.clear()
+    for (let i = 0; i < 120; i++) {
+      const key = `bulk/${String(i).padStart(3, '0')}`
+      state.documents.set(
+        documentId(key, 'en'),
+        fx.documentView({ key, type: 'text', content: key }),
+      )
+    }
+    state.documents.set(
+      documentId('bulk/099', 'fr'),
+      fx.documentView({ key: 'bulk/099', locale: 'fr', type: 'text', content: 'fr' }),
+    )
+
+    const first = (
+      await api.GET('/api/v1/projects/{project}/envs/{env}/documents', {
+        params: { path: acme, query: { prefix: 'bulk/' } },
+      })
+    ).data!
+    expect(first.items).toHaveLength(100)
+    expect(first.items.at(-1)).toMatchObject({ key: 'bulk/099', locale: 'en' })
+    expect(first.nextCursor).not.toBeNull()
+
+    const second = (
+      await api.GET('/api/v1/projects/{project}/envs/{env}/documents', {
+        params: { path: acme, query: { prefix: 'bulk/', cursor: first.nextCursor! } },
+      })
+    ).data!
+    expect(second.items[0]).toMatchObject({ key: 'bulk/099', locale: 'fr' })
+    expect(second.items).toHaveLength(21)
+    // The last page says so, rather than handing out a cursor to an empty one.
+    expect(second.nextCursor).toBeNull()
+
+    // And the cursor is the API's own spelling: the pair, as JSON, base64url.
+    expect(JSON.parse(atob(first.nextCursor!.replace(/-/g, '+').replace(/_/g, '/')))).toEqual([
+      'bulk/099',
+      'en',
+    ])
+  })
+
+  it('honours a smaller limit, and refuses a cursor or a limit it never issued', async () => {
+    const one = (
+      await api.GET('/api/v1/projects/{project}/envs/{env}/documents', {
+        params: { path: acme, query: { locale: 'en', limit: '1' } },
+      })
+    ).data!
+    expect(one.items.map((item) => item.key)).toEqual(['_schemas/cta'])
+    expect(one.nextCursor).not.toBeNull()
+
+    const bad = api.GET('/api/v1/projects/{project}/envs/{env}/documents', {
+      params: { path: acme, query: { cursor: 'nope' } },
+    })
+    await expect(bad).rejects.toMatchObject({
+      status: 422,
+      message: 'Could not list the documents.',
+    })
+    await bad.catch((err: unknown) => {
+      expect(isApiError(err) && err.fields.cursor).toBe(
+        'Use the cursor from the previous page, or leave it out to start again.',
+      )
+    })
+    for (const limit of ['0', '501', '']) {
+      const call = api.GET('/api/v1/projects/{project}/envs/{env}/documents', {
+        params: { path: acme, query: { limit } },
+      })
+      await expect(call).rejects.toMatchObject({ status: 422 })
+      await call.catch((err: unknown) => {
+        expect(isApiError(err) && err.fields.limit).toBe('Ask for between 1 and 500 documents.')
+      })
+    }
+  })
+
+  it('lists in byte order, as the index the API pages does', async () => {
+    // `-` is 0x2D and `_` is 0x5F, so the index puts `a-b` first; a dictionary
+    // collation puts `a_b` first — and a cursor minted in one order would skip
+    // rows in the other.
+    for (const key of ['sort/a_b', 'sort/a-b', 'sort/a.b', 'sort/a1']) {
+      await api.PUT(path, {
+        params: { path: { ...acme, key }, query: { locale: 'en' } },
+        body: { type: 'text', content: key },
+      })
+    }
+    const { data } = await api.GET('/api/v1/projects/{project}/envs/{env}/documents', {
+      params: { path: acme, query: { prefix: 'sort/' } },
+    })
+    expect(data?.items.map((item) => item.key)).toEqual([
+      'sort/a-b',
+      'sort/a.b',
+      'sort/a1',
+      'sort/a_b',
+    ])
+  })
+
+  it('reads the key by position, whatever else in the path says `documents`', async () => {
+    // Inside the key: the first `/documents/` is the route's own, the second
+    // is the key's. Searched from the end, the key would be `intro`.
+    await api.PUT(path, {
+      params: { path: { ...acme, key: 'docs/documents/intro' }, query: { locale: 'en' } },
+      body: { type: 'md', content: '# Nested' },
+    })
+    expect(state.documents.get('docs/documents/intro@en')?.content).toBe('# Nested')
+    const { data } = await api.GET(path, {
+      params: { path: { ...acme, key: 'docs/documents/intro' }, query: { locale: 'en' } },
+    })
+    expect(data?.content).toBe('# Nested')
+
+    // Before the key: a project called `documents` puts the word ahead of the
+    // route's own. Searched from the start, the key would be
+    // `envs/main/documents/docs/intro`.
+    state.projects.push({ ...fx.project, id: 'p2', slug: 'documents' })
+    await api.PUT(path, {
+      params: { path: { project: 'documents', env: 'main', key: 'docs/intro' } },
+      body: { type: 'md', content: '# In the documents project' },
+    })
+    expect(state.documents.get('docs/intro@en')?.content).toBe('# In the documents project')
   })
 
   it('keeps a folder’s `_index` out of the listing but readable on its own', async () => {

@@ -22,7 +22,11 @@ export type ReferencesView = Schemas['ReferencesView']
 export type ReferenceUse = Schemas['ReferenceUse']
 export type InUse = Schemas['InUse']
 
-/** One fixed instant, so a snapshot of a rendered date never depends on today. */
+/**
+ * One fixed instant, so a snapshot of a rendered date never depends on today —
+ * and the clock every handler stamps a write with. One project's `createdAt`
+ * happens to be the same instant, and is nothing more than that.
+ */
 export const NOW = '2026-09-10T00:00:00.000Z'
 
 /**

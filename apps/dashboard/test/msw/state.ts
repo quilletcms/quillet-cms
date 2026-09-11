@@ -119,24 +119,42 @@ function seed(): HandlerState {
     // A draft nobody has published: `published` mode has nothing to say about
     // it, and the types file does not describe it.
     fx.documentView({ key: '_schemas/cta', title: null, content: structuredClone(fx.ctaSchema) }),
+    // Two keys with `_index` *in* them that are not a folder's settings: a
+    // listing or a tree that matched the substring rather than the final
+    // segment would hide both. Spelled as keys the API accepts — a segment may
+    // carry an underscore but not start with one — so the double is not
+    // holding a document the real thing would have refused. In a folder of
+    // their own, so the schema-bound `landing/` keeps the two documents every
+    // count and validation report above says it has.
+    fx.documentView({ key: 'notes/old_index', title: 'Old index', content: { title: 'Old' } }),
+    fx.documentView({
+      key: 'notes/re_indexing',
+      type: 'md',
+      title: 'Reindexing',
+      content: '# Reindexing',
+    }),
   ]
   const ids = documents.map((document) => documentId(document.key, document.locale))
 
-  // Every row is copied out of `fx`, never referenced. The handlers write
-  // through the objects they are given — revoking a key sets `revokedAt` on the
-  // row it found — so seeding from the fixture itself would let one test edit
-  // the fixture, and `resetFixtures()` would then hand the edited object to
-  // every test after it. The document factories already mint fresh objects.
+  // Every row is copied out of `fx`, never referenced — and copied *deeply*.
+  // The handlers write through the objects they are given — revoking a key
+  // sets `revokedAt` on the row it found, a project PATCH replaces `locales` —
+  // so seeding from the fixture itself would let one test edit the fixture,
+  // and `resetFixtures()` would then hand the edited object to every test
+  // after it. A spread would stop that one level down and no further: the
+  // project's `locales` and `settings`, a key's `scopes`, are nested, and a
+  // handler that pushed into one would be pushing into `fx`. The document
+  // factories already mint fresh objects.
   return {
-    me: { ...fx.user },
+    me: structuredClone(fx.user),
     role: 'owner',
-    projects: [{ ...fx.project }],
-    environments: fx.environments.map((environment) => ({ ...environment })),
+    projects: [structuredClone(fx.project)],
+    environments: structuredClone(fx.environments),
     documents: new Map(documents.map((document, i) => [ids[i], document])),
     versions: new Map(documents.map((document, i) => [ids[i], versionsFor(document)])),
-    keys: [{ ...fx.keyView }],
-    members: [{ ...fx.member }, { ...fx.editor }],
-    accounts: [{ ...fx.user }, { id: 'u2', email: 'dana@example.com', name: 'Dana' }],
+    keys: [structuredClone(fx.keyView)],
+    members: [structuredClone(fx.member), structuredClone(fx.editor)],
+    accounts: [structuredClone(fx.user), { id: 'u2', email: 'dana@example.com', name: 'Dana' }],
     // The map itself, not a copy: `fx.documentView` reads that object, and two
     // of them would let a test arrange a folder default the fixtures never see.
     folderDefaults,

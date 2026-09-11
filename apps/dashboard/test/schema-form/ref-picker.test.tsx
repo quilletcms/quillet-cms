@@ -150,9 +150,11 @@ describe('the reference picker', () => {
 
     const options = within(screen.getByRole('listbox')).getAllByRole('option')
     // Folder settings, schemas and anything that is not json are not documents
-    // a reference can resolve; an untitled one is offered as its key.
+    // a reference can resolve; an untitled one is offered as its key. A key
+    // with `_index` merely *in* it is content like any other.
     expect(options.map((option) => option.textContent)).toEqual([
       'Herolanding/hero',
+      'Old indexnotes/old_index',
       'Spring promopromos/spring',
       'promos/summerpromos/summer',
     ])
