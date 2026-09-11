@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express'
+import { ifNoneMatches } from '../common/http/if-none-match'
 
 /**
  * What a shared cache — a CDN, a reverse proxy, a browser — may do with an
@@ -47,36 +48,9 @@ export function withCacheHeaders(
   res.setHeader('Cache-Control', at ? PINNED : LIVE)
 
   const header = req.headers['if-none-match']
-  if (!matches(typeof header === 'string' ? header : undefined, etag)) {
+  if (!ifNoneMatches(typeof header === 'string' ? header : undefined, etag)) {
     return { notModified: false }
   }
   res.status(304)
   return { notModified: true }
-}
-
-/**
- * Whether an `If-None-Match` header names this entity.
- *
- * A list, because a client holding several copies sends all of them, and `*`
- * because it means "any copy at all" — which a client uses to ask "has this
- * changed since *whatever* I have". The comparison is weak, per RFC 9110: `W/`
- * marks an ETag that promises semantic rather than byte equality, and it is
- * exactly the right promise here — the same content hash is the same document
- * however it was serialised.
- */
-function matches(header: string | undefined, etag: string): boolean {
-  if (!header) return false
-  const candidates = header
-    .split(',')
-    .map((value) => value.trim())
-    .filter((value) => value !== '')
-  if (candidates.includes('*')) return true
-
-  const target = weak(etag)
-  return candidates.some((candidate) => weak(candidate) === target)
-}
-
-/** An ETag with its weakness marker dropped, for a weak comparison. */
-function weak(etag: string): string {
-  return etag.startsWith('W/') ? etag.slice(2) : etag
 }
