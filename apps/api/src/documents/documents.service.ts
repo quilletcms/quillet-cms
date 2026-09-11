@@ -3,7 +3,8 @@ import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import type { ClientSession, Connection, Model } from 'mongoose'
 import { actorRef } from '../auth/actor'
-import { FieldValidationException } from '../common/errors/field-error'
+import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
+import { InUseException, MAX_USED_BY, type InUseReferrer } from '../common/errors/in-use'
 import { WriteConflictException } from '../common/errors/write-conflict'
 import { isDuplicateKeyOn } from '../db/duplicate-key'
 import {
@@ -17,6 +18,16 @@ import {
   typeNameKeyOf,
   typeNameOf,
 } from '../schemas/schema-key'
+import {
+  collectReferences,
+  noDocumentAt,
+  notJson,
+  notOfSchema,
+  referenceNameAt,
+  refKeysOf,
+  refusedReference,
+  type ContentReference,
+} from '../schemas/references'
 import { SCHEMA_CHANGED, type SchemaChangedEvent } from '../schemas/schemas.events'
 import {
   forgetSchemaBatchCache,
@@ -113,6 +124,21 @@ export const MAX_ATTEMPTS = 3
 
 /** What a caller is told when a save lost the race every time it tried. */
 export const SAVE_RACE_LOST = 'Another writer changed this document; try again.'
+
+/**
+ * The schema in force for one write, settled once and asked twice.
+ *
+ * The body is checked against it and then the references in that body are, so
+ * resolving the binding a second time would be a way for the two halves of one
+ * answer to disagree about which schema they were talking about.
+ */
+type WriteBinding = {
+  /** The schema this write *defines*, when the document is a schema document. */
+  definesSchema: string | null
+  /** The schema its body is measured against, folder default included. */
+  effectiveSchema: string | null
+  cache?: SchemaBatchCache
+}
 
 @Injectable()
 export class DocumentsService {
@@ -220,7 +246,14 @@ export class DocumentsService {
       .exec()
     if (!document) return false
 
-    if (!checked) await assertMayWrite(this.folders, ctx, parsed)
+    if (!checked) {
+      await assertMayWrite(this.folders, ctx, parsed)
+      // Only for a single `DELETE`. A batch checks its whole set of deletions
+      // up front — `checked` is the caller saying it has — so that a push is
+      // refused once, with every referrer named, rather than at whichever
+      // deletion happened to be reached first.
+      await this.assertKeysFree(session, ctx, [parsed.key])
+    }
 
     document.deletedAt = new Date()
     await document.save({ session: session ?? undefined })
@@ -297,15 +330,28 @@ export class DocumentsService {
 
     const effective = checked ?? (await assertMayWrite(this.folders, ctx, parsed))
 
+    // What the row will hold once this write lands: `schema` absent leaves
+    // whatever is there, which is what `applyMetadata` does further down.
+    const { effectiveSchema } = effectiveSchemaOf(
+      {
+        type: input.type,
+        schemaName: input.schema !== undefined ? input.schema : (document?.schemaName ?? null),
+      },
+      effective.defaultSchema,
+    )
+
     // After the policy and before the hash, so a body nobody may write is
     // refused for that reason rather than for its contents, and a body that is
     // refused costs no version.
-    await this.assertBodyValid(session, ctx, input, {
+    await this.assertBodyValid(session, ctx, input, { definesSchema, effectiveSchema, cache })
+
+    // After the schema has accepted the shape and still before the hash: a
+    // reference is checked against the property the schema marked, so the two
+    // answers cannot contradict each other, and a body refused for either
+    // reason costs no version.
+    const refs = await this.assertReferences(session, ctx, parsed, locale, input, {
       definesSchema,
-      // What the row will hold once this write lands: `schema` absent leaves
-      // whatever is there, which is what `applyMetadata` does further down.
-      schemaName: input.schema !== undefined ? input.schema : (document?.schemaName ?? null),
-      folderDefaultSchema: effective.defaultSchema,
+      effectiveSchema,
       cache,
     })
 
@@ -353,6 +399,9 @@ export class DocumentsService {
     }
 
     applyMetadata(document, input)
+    // Derived from the body rather than from the request: `refs` is what this
+    // version points at, so it moves with the content and with nothing else.
+    document.refs = refs
     // A write to a deleted key revives it: the caller asked for this
     // content to exist at this key, which is exactly what undelete means.
     document.deletedAt = null
@@ -437,12 +486,7 @@ export class DocumentsService {
     session: ClientSession,
     ctx: ContentContext,
     input: UpsertInput,
-    binding: {
-      definesSchema: string | null
-      schemaName: string | null
-      folderDefaultSchema: string | null
-      cache?: SchemaBatchCache
-    },
+    binding: WriteBinding,
   ): Promise<void> {
     if (input.type !== 'json') return
 
@@ -462,10 +506,7 @@ export class DocumentsService {
       return
     }
 
-    const { effectiveSchema } = effectiveSchemaOf(
-      { type: input.type, schemaName: binding.schemaName },
-      binding.folderDefaultSchema,
-    )
+    const effectiveSchema = binding.effectiveSchema
     if (effectiveSchema === null) return
 
     const check = await this.schemas.check(ctx, effectiveSchema, 'current', input.content, {
@@ -490,6 +531,204 @@ export class DocumentsService {
       case 'invalid':
         throw new FieldValidationException(check.fields, COULD_NOT_SAVE)
     }
+  }
+
+  /**
+   * The references in a body: refused where they may not point, checked where
+   * the schema says what they must point at, and returned for `refs[]`.
+   *
+   * Three passes over one list, in this order. The refusals come first because
+   * they are about the *key* — itself, a folder index, a schema — and need
+   * nothing read to be certain of; a caller who wrote both kinds of mistake
+   * hears about the one no lookup could excuse. The typed checks come second
+   * and are the only ones that cost queries. Everything found is extracted
+   * either way (§4.1): a `{ "$ref": … }` the schema never marked is still what
+   * delivery inlines and still what a deletion is guarded by.
+   *
+   * A schema document is skipped entirely. Its `$ref`s name *schemas* — that is
+   * what `bareRefsIn` reads them as — and collecting them here would have a
+   * schema guard the deletion of whatever document happened to share the name.
+   */
+  private async assertReferences(
+    session: ClientSession,
+    ctx: ContentContext,
+    parsed: ParsedKey,
+    locale: string,
+    input: UpsertInput,
+    binding: WriteBinding,
+  ): Promise<string[]> {
+    if (input.type !== 'json' || binding.definesSchema !== null) return []
+
+    const references = collectReferences(input.content)
+    if (references.length === 0) return []
+
+    const refused: FieldErrors = {}
+    for (const reference of references) {
+      const reason = refusedReference(reference.key, parsed.key)
+      if (reason) refused[`content.${reference.path}`] ??= reason
+    }
+    if (Object.keys(refused).length > 0) {
+      throw new FieldValidationException(refused, COULD_NOT_SAVE)
+    }
+
+    if (binding.effectiveSchema !== null) {
+      const properties = await this.schemas.referenceProperties(
+        ctx,
+        binding.effectiveSchema,
+        'current',
+        { session, cache: binding.cache },
+      )
+      await this.assertTargets(session, ctx, locale, references, properties)
+    }
+    return refKeysOf(references)
+  }
+
+  /**
+   * Every reference the schema typed, checked against the document it names.
+   *
+   * One query for the whole body, in the session, because a push may have
+   * written the target moments earlier and a read outside the transaction
+   * would not see it. Locale is not a per-reference decision (§4.1): the target
+   * is read in the requesting document's locale and, failing that, in the
+   * project's default — which is what delivery's fallback will do when it
+   * resolves the same reference.
+   */
+  private async assertTargets(
+    session: ClientSession,
+    ctx: ContentContext,
+    locale: string,
+    references: ContentReference[],
+    properties: Awaited<ReturnType<SchemasService['referenceProperties']>>,
+  ): Promise<void> {
+    if (properties.length === 0) return
+    const typed = references
+      .map((reference) => ({ ...reference, ref: referenceNameAt(properties, reference.path) }))
+      .filter(
+        (reference): reference is ContentReference & { ref: string } => reference.ref !== null,
+      )
+    if (typed.length === 0) return
+
+    const defaultLocale = ctx.project.defaultLocale
+    const rows = await this.documents
+      .find({
+        projectId: ctx.project._id,
+        envId: ctx.environment._id,
+        key: { $in: [...new Set(typed.map((reference) => reference.key))] },
+        locale: { $in: [...new Set([locale, defaultLocale])] },
+        deletedAt: null,
+      })
+      .select({ key: 1, locale: 1, type: 1, schemaName: 1 })
+      .session(session)
+      .lean<{ key: string; locale: string; type: string; schemaName?: string | null }[]>()
+      .exec()
+
+    const byKey = new Map<string, (typeof rows)[number]>()
+    for (const row of rows) {
+      // The requesting locale wins where both exist; the default fills the gap.
+      if (!byKey.has(row.key) || row.locale === locale) byKey.set(row.key, row)
+    }
+    // The target's *own* binding, resolved the way its own view reports it —
+    // a component in a folder whose `_index` names `hero` is a hero, even
+    // though nothing on the row says so.
+    const settings = await this.folders.effectiveSettingsFor(
+      ctx.project._id,
+      ctx.environment._id,
+      [...byKey.keys()],
+      defaultLocale,
+    )
+
+    const fields: FieldErrors = {}
+    for (const reference of typed) {
+      const at = `content.${reference.path}`
+      const target = byKey.get(reference.key)
+      if (!target) {
+        fields[at] ??= noDocumentAt(reference.key)
+        continue
+      }
+      // `"*"` accepts any document, so the only thing left to ask is whether it
+      // has a body a reference could stand in for at all.
+      if (reference.ref === '*') {
+        if (target.type !== 'json') fields[at] ??= notJson(reference.key)
+        continue
+      }
+      const { effectiveSchema } = effectiveSchemaOf(
+        { type: target.type, schemaName: target.schemaName ?? null },
+        settings.get(target.key)?.defaultSchema ?? null,
+      )
+      if (effectiveSchema !== reference.ref) {
+        fields[at] ??= notOfSchema(reference.key, reference.ref)
+      }
+    }
+    if (Object.keys(fields).length > 0) throw new FieldValidationException(fields, COULD_NOT_SAVE)
+  }
+
+  /**
+   * Refuses the call when live content still points at any of these keys.
+   *
+   * A key rather than a key and a locale: a reference carries no locale of its
+   * own (§4.1), so a referrer resolves to whichever translation exists — and
+   * deleting the one it was resolving to would break the page just as surely as
+   * deleting all of them.
+   *
+   * `going` is what the same call is about to remove. A push that deletes a
+   * section of a site deletes the pages and the components they are built from
+   * together, and a referrer that will not be there either is not a reason to
+   * refuse.
+   */
+  private async assertKeysFree(
+    session: ClientSession | null,
+    ctx: ContentContext,
+    keys: string[],
+    going: { key: string; locale: string }[] = [],
+  ): Promise<void> {
+    if (keys.length === 0) return
+    const usedBy = await this.documents
+      .find({
+        projectId: ctx.project._id,
+        envId: ctx.environment._id,
+        refs: { $in: keys },
+        deletedAt: null,
+        ...(going.length > 0
+          ? { $nor: going.map((target) => ({ key: target.key, locale: target.locale })) }
+          : {}),
+      })
+      .select({ key: 1, locale: 1 })
+      .sort({ key: 1, locale: 1 })
+      .limit(MAX_USED_BY)
+      .session(session)
+      .lean<InUseReferrer[]>()
+      .exec()
+    if (usedBy.length === 0) return
+    throw new InUseException(usedBy.map((row) => ({ key: row.key, locale: row.locale })))
+  }
+
+  /**
+   * The same guard for a whole batch of deletions, as one answer.
+   *
+   * Only the entries that will actually remove something are guarded: a push
+   * re-sending a deletion it already applied answers `not-found`, and being
+   * refused for a key that is not there — because some body still names it —
+   * would make the second run of an idempotent push fail where the first
+   * succeeded.
+   */
+  async assertDeletableAll(
+    session: ClientSession,
+    ctx: ContentContext,
+    targets: { key: string; locale: string }[],
+  ): Promise<void> {
+    if (targets.length === 0) return
+    const live = await this.documents
+      .find({
+        projectId: ctx.project._id,
+        envId: ctx.environment._id,
+        deletedAt: null,
+        $or: targets.map((target) => ({ key: target.key, locale: target.locale })),
+      })
+      .select({ key: 1 })
+      .session(session)
+      .lean<{ key: string }[]>()
+      .exec()
+    await this.assertKeysFree(session, ctx, [...new Set(live.map((row) => row.key))], targets)
   }
 
   /**

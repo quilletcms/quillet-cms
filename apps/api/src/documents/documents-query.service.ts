@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
-import type { Model, QueryFilter } from 'mongoose'
+import type { Model, QueryFilter, Types } from 'mongoose'
+import { collectReferences } from '../schemas/references'
 import type { ContentContext } from './context'
 import { FoldersService } from './folders.service'
 import { decodeCursor, encodeCursor, parsePrefix, parseRequestKey, resolveLocale } from './inputs'
@@ -14,6 +15,7 @@ import {
   withContent,
   type DocumentView,
   type DocumentVersionView,
+  type ReferencesView,
 } from './views'
 
 /** What `GET /documents` was asked for, before any of it has been checked. */
@@ -35,6 +37,17 @@ export type DocumentPage = {
 
 const COULD_NOT_LIST = 'Could not list the documents.'
 const COULD_NOT_READ = 'Could not read the document.'
+const COULD_NOT_LIST_REFERENCES = 'Could not list the references.'
+
+/**
+ * How many places one answer names.
+ *
+ * Four times the cap on the 409 (§4.3): this is the panel somebody opens to go
+ * and fix them, so it can afford to be longer than the sentence that refused a
+ * delete. It is still a cap — "used by two thousand pages" is a number, not a
+ * list anybody reads.
+ */
+export const MAX_REFERENCES = 200
 
 /**
  * A folder's settings document, at any depth. `parseKey` allows `_index` only
@@ -138,6 +151,65 @@ export class DocumentsQueryService {
       .sort({ number: -1 })
       .exec()
     return versions.map(toVersionView)
+  }
+
+  /**
+   * Everything in this environment that points at `key`, and where it does.
+   *
+   * An answer rather than a 404 for a key that holds nothing: the question is
+   * about the *referrers*, and a dangling reference — a component deleted
+   * before this rule existed, an untyped `$ref` typed by hand — is exactly the
+   * case somebody opens this panel to find. The `locale` is validated and then
+   * not used as a filter, because a reference carries no locale of its own
+   * (§4.1): every translation that names the key is a place it is used.
+   *
+   * The paths come from walking each referrer's *current* version, the same
+   * body `refs[]` was extracted from — so the index says which documents to
+   * read and the bodies say where, and neither has to be trusted alone.
+   */
+  async references(
+    ctx: ContentContext,
+    key: string,
+    locale: string | undefined,
+  ): Promise<ReferencesView> {
+    const parsed = parseRequestKey(key, COULD_NOT_LIST_REFERENCES)
+    resolveLocale(ctx.project, locale, COULD_NOT_LIST_REFERENCES)
+
+    const rows = await this.documents
+      .find({
+        projectId: ctx.project._id,
+        envId: ctx.environment._id,
+        refs: parsed.key,
+        deletedAt: null,
+      })
+      .select({ key: 1, locale: 1, currentVersionId: 1 })
+      .sort({ key: 1, locale: 1 })
+      .limit(MAX_REFERENCES)
+      .lean<{ key: string; locale: string; currentVersionId?: Types.ObjectId | null }[]>()
+      .exec()
+
+    const versionIds = rows
+      .map((row) => row.currentVersionId)
+      .filter((id): id is Types.ObjectId => id !== null && id !== undefined)
+    const versions = versionIds.length
+      ? await this.versions
+          .find({ _id: { $in: versionIds } })
+          .select({ content: 1 })
+          .lean<{ _id: Types.ObjectId; content?: unknown }[]>()
+          .exec()
+      : []
+    const contentOf = new Map(versions.map((version) => [String(version._id), version.content]))
+
+    const usedBy: ReferencesView['usedBy'] = []
+    for (const row of rows) {
+      const content = row.currentVersionId ? contentOf.get(String(row.currentVersionId)) : undefined
+      for (const reference of collectReferences(content)) {
+        if (reference.key !== parsed.key) continue
+        if (usedBy.length >= MAX_REFERENCES) return { usedBy }
+        usedBy.push({ key: row.key, locale: row.locale, path: reference.path })
+      }
+    }
+    return { usedBy }
   }
 
   /**

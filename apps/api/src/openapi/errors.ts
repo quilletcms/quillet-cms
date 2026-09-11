@@ -71,6 +71,18 @@ export const ERROR_SCHEMAS = {
         'Nothing was applied. `conflicts` lists each one with the head it has now; ' +
         'pull, resolve, and push again.',
     }),
+  InUse: z
+    .object({
+      error: z.literal('in_use'),
+      message: z.string(),
+      usedBy: z.array(z.object({ key: z.string(), locale: z.string() })),
+    })
+    .meta({
+      description:
+        'The document is still referenced by live content, so it was not deleted and ' +
+        'a batch containing the deletion applied nothing. `usedBy` names the first 50 ' +
+        'referrers; the references route lists them in full, with the path of each.',
+    }),
   PayloadTooLarge: z.object({ error: z.literal('payload_too_large'), message: z.string() }).meta({
     description:
       'The request body is bigger than `JSON_BODY_LIMIT`. Mechanically ' +
@@ -162,12 +174,22 @@ export const ERROR_RESPONSES = {
     description: 'Another writer changed the same document first. Read again and retry.',
     schema: errorRef('Conflict'),
   },
+  inUse: {
+    status: 409,
+    description:
+      'Either a lost race (`conflict` — retry as you are) or a document that live ' +
+      'content still references (`in_use` — remove those references first); the body ' +
+      'says which.',
+    schema: { oneOf: [errorRef('Conflict'), errorRef('InUse')] },
+  },
   baseMismatch: {
     status: 409,
     description:
-      'Either a lost race (`conflict` — retry as you are) or a stale base ' +
-      '(`base_mismatch` — pull first); the body says which.',
-    schema: { oneOf: [errorRef('Conflict'), errorRef('BaseMismatch')] },
+      'A lost race (`conflict` — retry as you are), a stale base (`base_mismatch` — ' +
+      'pull first), or a deletion of something still referenced (`in_use` — nothing ' +
+      'was applied); the body says which. One key rather than three, because a route ' +
+      'documents one body per status and these three share 409.',
+    schema: { oneOf: [errorRef('Conflict'), errorRef('BaseMismatch'), errorRef('InUse')] },
   },
   validation: {
     status: 422,

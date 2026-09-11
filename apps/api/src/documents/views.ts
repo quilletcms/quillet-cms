@@ -149,6 +149,23 @@ export function withContent(view: DocumentView, content: unknown): DocumentView 
   return { ...view, content }
 }
 
+/** One place one document points at another. */
+export type ReferenceUse = {
+  key: string
+  locale: string
+  /** Dotted and root-relative, into the referrer's current body: `blocks.2`. */
+  path: string
+}
+
+/**
+ * What `GET …/documents/{key}/references` answers.
+ *
+ * A wrapper rather than a bare array, as every other collection this API
+ * serves: the answer will one day have to say it was truncated, and an array
+ * has nowhere to put that.
+ */
+export type ReferencesView = { usedBy: ReferenceUse[] }
+
 /** One entry of a document's history. Immutable, so there is nothing to hide. */
 export type DocumentVersionView = {
   number: number

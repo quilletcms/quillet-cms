@@ -91,7 +91,8 @@ export class SyncController {
       'whole batch with 409 `base_mismatch`. On a deletion the same three states ' +
       'read as: a hash deletes only that head, `null` asserts there is nothing to ' +
       'delete and so is a no-op answering `not-found`, and leaving it out deletes ' +
-      'whatever is there. Note the transport: the body ceiling ' +
+      'whatever is there. A deletion of a document live content still references ' +
+      'refuses the whole batch with 409 `in_use`. Note the transport: the body ceiling ' +
       'is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as ' +
       'a 413 rather than being truncated.',
     auth: [SESSION_AUTH, KEY_AUTH],
@@ -100,8 +101,8 @@ export class SyncController {
     status: 200,
     response: view('BulkResponse'),
     responseDescription: 'One entry per document and per deletion asked for.',
-    // `baseMismatch` rather than `conflict`: one key per status, and this
-    // route's 409 is either envelope — the key documents both.
+    // `baseMismatch` rather than `conflict` or `inUse`: one key per status, and
+    // this route's 409 is any of the three envelopes — the key documents all.
     errors: ['forbiddenBatch', 'notFound', 'baseMismatch', 'payloadTooLarge', 'validation'],
   })
   async bulk(@Req() req: Request, @Body() body: unknown): Promise<BulkResponse> {

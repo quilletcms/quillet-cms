@@ -158,7 +158,7 @@ model already supports it because environment is a first-class axis on every doc
 
 ```
 _id, projectId, envId, key, locale, type: json | md | text,
-title, order, tags[], searchable, schemaName,
+title, order, tags[], searchable, schemaName, refs[],
 currentVersionId, publishedVersionId,
 createdBy, createdAt, updatedAt, deletedAt
 ```
@@ -174,6 +174,15 @@ document view serves three fields from it: `schema` (what the document itself na
 `effectiveSchema` (the one in force, folder default included) and `schemaSource`
 (`document` | `folder` | `null`). Binding by name rather than by id is what lets a schema and
 the documents that use it arrive in the same push.
+
+`refs` is the set of keys this document's **current** version points at with `{ "$ref": "<key>" }`
+— distinct and sorted, extracted on every save and never settable by a caller. It is the body read
+a second way, and it exists so two questions can be answered by an index rather than by a scan of
+every body in the environment: *may this document be deleted* (`DELETE` and `sync/bulk` refuse with
+409 `in_use` while anything live still names the key) and *where is this component used* (the
+references route below). A schema document is excluded: its `$ref`s name other **schemas**, not
+documents. See the components spec §4 for extraction, the target checks and the delivery inlining
+that also reads this field.
 
 `key` is a slash-separated path, arbitrary depth, no leading slash:
 
@@ -192,6 +201,8 @@ Indexes:
 - `(projectId, envId, key)` — locale set lookup for fallback resolution
 - `(projectId, envId, key)` prefix scans serve `list` queries
 - `(projectId, envId, tags)` — tag queries (used later for blog-style listing)
+- `(projectId, envId, refs)` — who points at a key: the deletion guard, the references route, and
+  the cache invalidation that has to follow a publish through a reference
 
 ### 4.6 `document_versions`
 
@@ -349,6 +360,8 @@ DELETE /projects/:project/keys/:keyId       → revoke
 
 GET    /projects/:project/envs/:env/documents?prefix=&locale=&type=&limit=&cursor=
 GET    /projects/:project/envs/:env/documents/*key?locale=
+GET    /projects/:project/envs/:env/documents/*key/references?locale=
+                                            → { usedBy: [{ key, locale, path }] }, capped at 200
 PUT    /projects/:project/envs/:env/documents/*key?locale=   → creates a new version
 DELETE /projects/:project/envs/:env/documents/*key?locale=
 GET    /projects/:project/envs/:env/versions/*key?locale=
@@ -377,6 +390,14 @@ transaction, returning per-document results. Each entry may carry `baseHash`; a 
 refuses the whole batch with 409 `base_mismatch` listing the conflicts, so the three-way
 diff's verdict is enforced at the moment of writing, not only at the moment of comparing.
 Both exist so the CLI makes a bounded number of requests regardless of content size.
+
+`documents/*key/references` answers what `refs` (§4.5) indexes: every live document in the
+environment whose current version points at the key, once per place it does. It is what the
+dashboard's "Used by" panel reads and what makes a 409 `in_use` actionable — a delete, and any
+`sync/bulk` deletion, is refused while the list is non-empty, and a push is refused entire with
+nothing applied, exactly as a stale base is. The route carries a suffix after the wildcard key, so
+it is registered before the plain `documents/*key` read; the cost is that a document keyed
+`…/references` is not addressable through the management API.
 
 Every write endpoint enforces the folder's inherited `syncSource` (§4.8): a CLI key is
 rejected on a folder marked `dashboard`, and a dashboard session is rejected on a folder

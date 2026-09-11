@@ -60,6 +60,19 @@ export class Document {
   @Prop({ type: String, default: null })
   schemaName!: string | null
 
+  /**
+   * The keys this document's *current* version points at with
+   * `{ "$ref": … }`, distinct and sorted.
+   *
+   * Derived on every save rather than settable: it is the body, read a second
+   * way. Two questions need it as an index instead of a scan — "may this
+   * document be deleted" and "what does the dashboard show under Used by" —
+   * and both are asked about a key nobody can enumerate the referrers of
+   * without one.
+   */
+  @Prop({ type: [String], default: [] })
+  refs!: string[]
+
   /** The draft head — the version an editor sees. */
   @Prop({ type: Types.ObjectId, default: null })
   currentVersionId!: Types.ObjectId | null
@@ -98,3 +111,6 @@ DocumentSchema.index({ projectId: 1, envId: 1, key: 1, locale: 1 }, { unique: tr
 DocumentSchema.index({ projectId: 1, envId: 1, key: 1 })
 // Tag filters in the dashboard and in delivery.
 DocumentSchema.index({ projectId: 1, envId: 1, tags: 1 })
+// Who points at a key: the deletion guard, the references endpoint, and the
+// cache invalidation that has to follow a publish through a reference.
+DocumentSchema.index({ projectId: 1, envId: 1, refs: 1 })

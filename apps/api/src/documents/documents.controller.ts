@@ -26,7 +26,7 @@ import { DocumentsService } from './documents.service'
 import { EnvironmentParamGuard } from './environment-param'
 import { DOCUMENT_TYPES } from './folder-settings'
 import { COULD_NOT_SAVE, documentBodySchema, joinKey } from './inputs'
-import type { DocumentVersionView, DocumentView } from './views'
+import type { DocumentVersionView, DocumentView, ReferencesView } from './views'
 
 const MAX_LIMIT = 500
 const DEFAULT_LIMIT = 100
@@ -108,6 +108,41 @@ export class DocumentsController {
     return this.queries.list(contextOf(req), parsed.data)
   }
 
+  /**
+   * Declared before `documents/*key`, and it has to be: the wildcard would
+   * otherwise swallow the suffix and read this as a request for the document
+   * `…/references`. The cost of the suffix is that a document actually keyed
+   * `<something>/references` cannot be read through this controller — the
+   * design (§4.3) puts the route here anyway, because "where is this used" is a
+   * question about a document and belongs beside it.
+   */
+  @Get('documents/*key/references')
+  @RequireRole('viewer')
+  @RequireScope('content:read')
+  @ApiRoute({
+    id: 'documents.references',
+    summary: 'List what references a document',
+    description:
+      'Every live document in the environment whose current version points at this ' +
+      'key, once per place it does. This is what the dashboard’s “Used by” panel ' +
+      'reads, and what makes a refused delete actionable. A key that holds nothing ' +
+      'still answers: the question is about the referrers.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'env', 'key'],
+    query: localeQuerySchema,
+    status: 200,
+    response: view('ReferencesView'),
+    responseDescription: 'Every place the document is referenced from, capped at 200.',
+    errors: ['forbidden', 'notFound', 'validation'],
+  })
+  async references(
+    @Req() req: Request,
+    @Param('key') key: unknown,
+    @Query('locale') locale?: string,
+  ): Promise<ReferencesView> {
+    return this.queries.references(contextOf(req), joinKey(key), locale)
+  }
+
   @Get('documents/*key')
   @RequireRole('viewer')
   @RequireScope('content:read')
@@ -176,13 +211,16 @@ export class DocumentsController {
     summary: 'Delete a document',
     description:
       'Soft: the document stops being served, its history stays, and a later write ' +
-      'to the same key brings it back where it left off.',
+      'to the same key brings it back where it left off. Refused with 409 `in_use` ' +
+      'while live content still references the key — the references route says what.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: localeQuerySchema,
     status: 204,
     responseDescription: 'The document is no longer served.',
-    errors: ['forbidden', 'notFound', 'conflict', 'validation'],
+    // `inUse` rather than `conflict`: one key per status, and this route's 409
+    // is either envelope — the key documents both.
+    errors: ['forbidden', 'notFound', 'inUse', 'validation'],
   })
   async remove(
     @Req() req: Request,

@@ -1,0 +1,170 @@
+import {
+  collectReferences,
+  isReference,
+  matchesPattern,
+  referenceNameAt,
+  referencePropertiesOf,
+  refKeysOf,
+  type SchemaResolver,
+} from '../src/schemas/references'
+
+/** A resolver over a fixed set of schemas, for the walker's `$ref` cases. */
+function resolver(schemas: Record<string, Record<string, unknown>>): SchemaResolver {
+  return async (name) => schemas[name] ?? null
+}
+
+describe('what counts as a reference', () => {
+  it('is exactly one string `$ref` and nothing else', () => {
+    expect(isReference({ $ref: 'components/hero' })).toBe(true)
+    expect(isReference({ $ref: 'a', extra: 1 })).toBe(false)
+    expect(isReference({ $ref: 1 })).toBe(false)
+    expect(isReference({})).toBe(false)
+    expect(isReference(null)).toBe(false)
+    expect(isReference(['$ref'])).toBe(false)
+    expect(isReference('components/hero')).toBe(false)
+  })
+})
+
+describe('collecting the references in a body', () => {
+  it('walks nested objects and arrays, reporting a dotted path for each', () => {
+    expect(
+      collectReferences({
+        hero: { $ref: 'components/hero-a' },
+        blocks: [{ $ref: 'components/cta' }, { inner: { $ref: 'components/faq' } }],
+        title: 'Home',
+      }),
+    ).toEqual([
+      { path: 'hero', key: 'components/hero-a' },
+      { path: 'blocks.0', key: 'components/cta' },
+      { path: 'blocks.1.inner', key: 'components/faq' },
+    ])
+  })
+
+  it('reports every path a key is used at, and dedupes only `refs`', () => {
+    const found = collectReferences({
+      a: { $ref: 'components/hero' },
+      b: { $ref: 'components/hero' },
+      c: { $ref: 'components/cta' },
+    })
+    expect(found.map((reference) => reference.path)).toEqual(['a', 'b', 'c'])
+    expect(refKeysOf(found)).toEqual(['components/cta', 'components/hero'])
+  })
+
+  it('ignores a `$ref` that is not a lone string, and keeps walking past it', () => {
+    expect(collectReferences({ a: { $ref: 1 }, b: { $ref: 'x', extra: { $ref: 'y' } } })).toEqual([
+      { path: 'b.extra', key: 'y' },
+    ])
+    expect(collectReferences('a string')).toEqual([])
+    expect(collectReferences(null)).toEqual([])
+  })
+})
+
+describe('matching a content path against a property pattern', () => {
+  it('takes `*` for an array index and nothing else', () => {
+    expect(matchesPattern('hero', 'hero')).toBe(true)
+    expect(matchesPattern('hero', 'cta')).toBe(false)
+    expect(matchesPattern('blocks.0', 'blocks.*')).toBe(true)
+    expect(matchesPattern('blocks.0.cta', 'blocks.*.cta')).toBe(true)
+    expect(matchesPattern('blocks.0', 'blocks')).toBe(false)
+    expect(matchesPattern('blocks', 'blocks.*')).toBe(false)
+    expect(matchesPattern('blocks.0.1', 'blocks.*.*')).toBe(true)
+  })
+
+  it('names the schema a path is typed with, or nothing at all', () => {
+    const properties = [
+      { path: 'hero', ref: 'hero' },
+      { path: 'blocks.*', ref: 'cta' },
+    ]
+    expect(referenceNameAt(properties, 'hero')).toBe('hero')
+    expect(referenceNameAt(properties, 'blocks.3')).toBe('cta')
+    expect(referenceNameAt(properties, 'anything')).toBeNull()
+  })
+})
+
+describe('finding the reference properties of a schema', () => {
+  const resolve = resolver({})
+
+  it('reports a property marked with `x-quillet.ref`', async () => {
+    expect(
+      await referencePropertiesOf(
+        {
+          type: 'object',
+          properties: {
+            title: { type: 'string' },
+            hero: { type: 'object', 'x-quillet': { ref: 'hero' } },
+            any: { type: 'object', 'x-quillet': { ref: '*' } },
+          },
+        },
+        resolve,
+      ),
+    ).toEqual([
+      { path: 'hero', ref: 'hero' },
+      { path: 'any', ref: '*' },
+    ])
+  })
+
+  it('descends into nested objects and array items', async () => {
+    expect(
+      await referencePropertiesOf(
+        {
+          type: 'object',
+          properties: {
+            footer: {
+              type: 'object',
+              properties: { cta: { type: 'object', 'x-quillet': { ref: 'cta' } } },
+            },
+            blocks: {
+              type: 'array',
+              items: { type: 'object', 'x-quillet': { ref: 'block' } },
+            },
+            rows: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: { hero: { type: 'object', 'x-quillet': { ref: 'hero' } } },
+              },
+            },
+          },
+        },
+        resolve,
+      ),
+    ).toEqual([
+      { path: 'footer.cta', ref: 'cta' },
+      { path: 'blocks.*', ref: 'block' },
+      { path: 'rows.*.hero', ref: 'hero' },
+    ])
+  })
+
+  it('follows a bare `$ref` through the resolver it is given', async () => {
+    const resolved = await referencePropertiesOf(
+      { type: 'object', properties: { footer: { $ref: 'footer' } } },
+      resolver({
+        footer: {
+          type: 'object',
+          properties: { cta: { type: 'object', 'x-quillet': { ref: 'cta' } } },
+        },
+      }),
+    )
+    expect(resolved).toEqual([{ path: 'footer.cta', ref: 'cta' }])
+  })
+
+  it('survives a schema that references itself, and one that is missing', async () => {
+    const page: Record<string, unknown> = {
+      type: 'object',
+      properties: {
+        hero: { type: 'object', 'x-quillet': { ref: 'hero' } },
+        child: { $ref: 'page' },
+        gone: { $ref: 'nowhere' },
+      },
+    }
+    expect(await referencePropertiesOf(page, resolver({ page }))).toEqual([
+      { path: 'hero', ref: 'hero' },
+      { path: 'child.hero', ref: 'hero' },
+    ])
+  })
+
+  it('is empty for a schema with nothing marked, and for one that is not an object', async () => {
+    expect(await referencePropertiesOf({ type: 'object', properties: {} }, resolve)).toEqual([])
+    expect(await referencePropertiesOf({ type: 'string' }, resolve)).toEqual([])
+  })
+})

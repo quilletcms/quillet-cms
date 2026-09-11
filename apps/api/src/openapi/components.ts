@@ -14,6 +14,8 @@ import {
   documentViewSchema,
   publishResponseSchema,
   publishResultSchema,
+  referencesViewSchema,
+  referenceUseSchema,
 } from '../documents/views.schema'
 import { environmentViewSchema } from '../environments/views.schema'
 import { livenessSchema, readinessSchema } from '../health/views.schema'
@@ -60,6 +62,8 @@ export const RESPONSE_VIEWS = {
   PublishResponse: publishResponseSchema,
   PublishResult: publishResultSchema,
   Readiness: readinessSchema,
+  ReferenceUse: referenceUseSchema,
+  ReferencesView: referencesViewSchema,
   ResolvedDocument: resolvedDocumentSchema,
   ResolvedMeta: resolvedMetaSchema,
   UserView: userViewSchema,

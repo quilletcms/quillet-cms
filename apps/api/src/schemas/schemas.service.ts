@@ -12,6 +12,7 @@ import {
 } from '../documents/schemas/document-version.schema'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
 import { createAjv } from './ajv'
+import { referencePropertiesOf, type ReferenceProperty } from './references'
 import { SCHEMAS_PREFIX, schemaNameOf } from './schema-key'
 import { bareRefsIn } from './schema-walk'
 import { SCHEMA_CHANGED, type SchemaChangedEvent } from './schemas.events'
@@ -61,17 +62,22 @@ export type SchemaCheck =
  */
 export type SchemaBatchCache = {
   names?: Set<string>
+  /** The bodies themselves, so two questions about one schema are one read. */
+  stored: Map<string, StoredSchema | null>
   compiled: Map<string, CompiledSchema | null>
+  references: Map<string, ReferenceProperty[]>
 }
 
 export function newSchemaBatchCache(): SchemaBatchCache {
-  return { compiled: new Map() }
+  return { stored: new Map(), compiled: new Map(), references: new Map() }
 }
 
 export function forgetSchemaBatchCache(cache: SchemaBatchCache | undefined): void {
   if (!cache) return
   cache.names = undefined
+  cache.stored.clear()
   cache.compiled.clear()
+  cache.references.clear()
 }
 
 /** How a caller says which session to read in, and what it already knows. */
@@ -263,6 +269,40 @@ export class SchemasService {
   }
 
   /**
+   * Where a schema says a body carries references, and what each must point at.
+   *
+   * Read in the same mode as the validator that just ran, and through the same
+   * `$ref` resolution: the properties of a draft schema describe a draft body,
+   * and measuring one against the other is the whole reason both are read in
+   * the caller's session.
+   *
+   * Cached per batch beside the compiled validators rather than per process. It
+   * is two cheap reads and a walk of a body-less object, where compiling is
+   * code generation — and a push of five hundred pages in one folder is the
+   * only place the repetition is worth anything.
+   */
+  async referenceProperties(
+    ctx: ContentContext,
+    name: string,
+    mode: SchemaMode,
+    options: SchemaReadOptions = {},
+  ): Promise<ReferenceProperty[]> {
+    const batchKey = `${mode}:${name}`
+    const known = options.cache?.references.get(batchKey)
+    if (known) return known
+
+    const stored = await this.readSchema(ctx, name, mode, options)
+    const properties = stored
+      ? await referencePropertiesOf(stored.content, async (other) => {
+          const resolved = await this.readSchema(ctx, other, mode, options)
+          return resolved?.content ?? null
+        })
+      : []
+    options.cache?.references.set(batchKey, properties)
+    return properties
+  }
+
+  /**
    * A schema document's *own* body, compiled the way it will be used.
    *
    * Called on the save of a schema rather than on the save of whatever
@@ -299,7 +339,7 @@ export class SchemasService {
     options: SchemaReadOptions,
   ): Promise<CompiledSchema | null> {
     const reading = this.modeFor(name, mode, options)
-    const stored = await this.schemaOf(ctx, name, reading, options.session)
+    const stored = await this.readSchema(ctx, name, mode, options)
     if (!stored) return null
 
     const cacheable = !options.alsoPublishing?.size
@@ -314,6 +354,32 @@ export class SchemasService {
     forEnv.set(key, compiled)
     this.compiledByEnv.set(envId, forEnv)
     return compiled
+  }
+
+  /**
+   * `schemaOf`, remembered for the batch that asked.
+   *
+   * Two different questions are asked of the same body — what it compiles to,
+   * and where it says references go — and a push asks both of every document it
+   * writes. Caching the *read* rather than only its answers is what keeps that
+   * one round trip instead of two, and the entry is keyed by the version being
+   * read, so a schema written mid-batch drops it the way it drops everything
+   * else (`forgetSchemaBatchCache`).
+   */
+  private async readSchema(
+    ctx: ContentContext,
+    name: string,
+    mode: SchemaMode,
+    options: SchemaReadOptions,
+  ): Promise<StoredSchema | null> {
+    const reading = this.modeFor(name, mode, options)
+    const key = `${reading}:${name}`
+    const known = options.cache?.stored.get(key)
+    if (known !== undefined) return known
+
+    const stored = await this.schemaOf(ctx, name, reading, options.session)
+    options.cache?.stored.set(key, stored)
+    return stored
   }
 
   /** Which version of `name` this call should read — see `alsoPublishing`. */
@@ -382,12 +448,7 @@ export class SchemasService {
       for (const name of frontier) {
         if (seen.has(name)) continue
         seen.add(name)
-        const stored = await this.schemaOf(
-          ctx,
-          name,
-          this.modeFor(name, mode, options),
-          options.session,
-        )
+        const stored = await this.readSchema(ctx, name, mode, options)
         // Missing: registered as "anything" so the compile still succeeds.
         resolved.set(name, stored?.content ?? {})
         if (stored) next.push(...bareRefsIn(stored.content).map((ref) => ref.name))

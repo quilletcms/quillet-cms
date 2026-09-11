@@ -310,6 +310,18 @@ export class SyncService {
         for (const [index, write] of writes.entries()) {
           results.push(await this.applyWrite(session, ctx, write, settings, schemas, index))
         }
+        // Every deletion of the batch, guarded together and before any of them
+        // is applied: a push is one decision, so a component still in use
+        // refuses the whole thing with every referrer named — the shape a
+        // stale base already has. After the writes rather than beside
+        // `assertBases`, and reading in the session, because the ordinary way
+        // to remove a component is to stop using it in the same push: the
+        // edits above are what the guard has to be looking at.
+        await this.documents.assertDeletableAll(
+          session,
+          ctx,
+          deletions.map((deletion) => ({ key: deletion.parsed.key, locale: deletion.locale })),
+        )
         for (const deletion of deletions) {
           results.push(await this.applyDeletion(session, ctx, deletion, settings))
         }

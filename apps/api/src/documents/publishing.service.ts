@@ -3,6 +3,12 @@ import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
 import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
+import {
+  collectReferences,
+  noDocumentAt,
+  publishTargetFirst,
+  referenceNameAt,
+} from '../schemas/references'
 import { brokenSchema, publishSchemaFirst, schemaNameOf } from '../schemas/schema-key'
 import { bareRefsIn } from '../schemas/schema-walk'
 import { SCHEMA_CHANGED, type SchemaChangedEvent } from '../schemas/schemas.events'
@@ -432,6 +438,7 @@ export class PublishingService {
     )
 
     const fields: FieldErrors = {}
+    const needed: NeededTarget[] = []
     const live = new Map<string, boolean>()
     // One cache for the batch, exactly as a push has: a release of two hundred
     // pages in one folder is two hundred documents bound to *one* schema, and
@@ -487,9 +494,86 @@ export class PublishingService {
           for (const [field, text] of Object.entries(check.fields)) fields[`${at}.${field}`] = text
           break
       }
+
+      // Where the schema marked a reference, what it points at has to be
+      // something delivery can reach: a page published over a component that
+      // is still a draft would serve a hole where the component goes.
+      const properties = await this.schemas.referenceProperties(ctx, effectiveSchema, 'published', {
+        session,
+        cache,
+        alsoPublishing,
+      })
+      if (properties.length === 0) continue
+      for (const reference of collectReferences(content)) {
+        if (referenceNameAt(properties, reference.path) === null) continue
+        needed.push({
+          at: `${at}.content.${reference.path}`,
+          key: reference.key,
+          locale: document.locale,
+        })
+      }
     }
 
+    // One query for every reference in the batch, after the loop rather than
+    // inside it: a release of two hundred pages pointing at the same handful of
+    // components must not be two hundred round trips inside the transaction.
+    await this.assertTargetsLive(ctx, needed, documents, session, fields)
+
     if (Object.keys(fields).length > 0) throw new FieldValidationException(fields, message)
+  }
+
+  /**
+   * Every typed reference of the batch, checked against what will be live once
+   * this transaction commits.
+   *
+   * Batch-aware for the reason `alsoPublishing` is: a release is one decision,
+   * so a page and the component it points at may go live together, and a check
+   * that only looked at `publishedVersionId` would force two publishes in a
+   * fixed order for what an editor did in one action.
+   *
+   * The target is resolved exactly as a save resolved it — the referrer's
+   * locale, then the project's default — so a reference accepted on Tuesday is
+   * not refused on Wednesday for reading a different row.
+   */
+  private async assertTargetsLive(
+    ctx: ContentContext,
+    needed: NeededTarget[],
+    batch: DocumentDocument[],
+    session: ClientSession,
+    fields: FieldErrors,
+  ): Promise<void> {
+    if (needed.length === 0) return
+    const defaultLocale = ctx.project.defaultLocale
+    const rows = await this.documents
+      .find({
+        projectId: ctx.project._id,
+        envId: ctx.environment._id,
+        deletedAt: null,
+        key: { $in: [...new Set(needed.map((entry) => entry.key))] },
+        locale: { $in: [...new Set([defaultLocale, ...needed.map((entry) => entry.locale)])] },
+      })
+      .select({ key: 1, locale: 1, publishedVersionId: 1 })
+      .session(session)
+      .lean<{ key: string; locale: string; publishedVersionId?: Types.ObjectId | null }[]>()
+      .exec()
+
+    const byIdentity = new Map(rows.map((row) => [identityOf(row.key, row.locale), row]))
+    const publishing = new Set(batch.map((document) => identityOf(document.key, document.locale)))
+
+    for (const entry of needed) {
+      const target =
+        byIdentity.get(identityOf(entry.key, entry.locale)) ??
+        byIdentity.get(identityOf(entry.key, defaultLocale))
+      // Deleted since the save that accepted it: the same sentence that save
+      // would have used, because it is the same problem.
+      if (!target) {
+        fields[entry.at] ??= noDocumentAt(entry.key)
+        continue
+      }
+      if (target.publishedVersionId) continue
+      if (publishing.has(identityOf(target.key, target.locale))) continue
+      fields[entry.at] ??= publishTargetFirst(entry.key)
+    }
   }
 
   /**
@@ -542,6 +626,15 @@ export class PublishingService {
 
     return { documents, versionOf: (id) => byId.get(String(id)) ?? null }
   }
+}
+
+/** One reference a batch has to find a live target for, and where to say so. */
+type NeededTarget = {
+  /** The field path the refusal is reported at, entry of the request included. */
+  at: string
+  key: string
+  /** The referrer's locale, which is where the fallback starts. */
+  locale: string
 }
 
 /** The current version of a document in the batch, looked up by id. */

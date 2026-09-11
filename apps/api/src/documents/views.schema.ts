@@ -63,6 +63,25 @@ export const documentVersionViewSchema = z
   })
   .meta({ description: 'One immutable version of a document.' })
 
+/** `ReferenceUse`: one place a document is pointed at from. */
+export const referenceUseSchema = z
+  .strictObject({
+    key: z.string(),
+    locale: z.string(),
+    /** Dotted, root-relative, into the referrer's current body. */
+    path: z.string(),
+  })
+  .meta({ description: 'One reference to a document, and where in the referrer it sits.' })
+
+/** `ReferencesView`: everything in the environment that points at a document. */
+export const referencesViewSchema = z.strictObject({ usedBy: z.array(referenceUseSchema) }).meta({
+  description:
+    'Every live document in the environment whose current version references this ' +
+    'key, once per place it does. Capped at 200. A key that holds nothing still ' +
+    'answers: the question is about the referrers, and a reference left dangling is ' +
+    'exactly what somebody opens this to find.',
+})
+
 /** `PublishResult`: the state of one document after a publish or an unpublish. */
 export const publishResultSchema = z
   .strictObject({
