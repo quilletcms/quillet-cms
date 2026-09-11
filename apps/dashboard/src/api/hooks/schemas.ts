@@ -98,9 +98,13 @@ export interface DownloadTypesArgs {
  *
  * The anchor is created, clicked and removed rather than kept: it exists for
  * the one gesture, and a stray `<a download>` left in the page is a thing
- * keyboard navigation would have to walk past. The object URL is revoked in the
- * same breath — it holds the blob in memory until it is, and the click has
- * already handed the bytes over.
+ * keyboard navigation would have to walk past.
+ *
+ * The object URL has to be revoked — it holds the blob in memory until it is —
+ * but never in the same tick as the click: Firefox and Safari start the
+ * download from the URL *after* the event handler returns, and a URL already
+ * revoked by then cancels it. A timeout of zero is the whole fix: the next turn
+ * of the event loop is long after the browser has taken the bytes.
  */
 export function useDownloadTypes() {
   return useMutation({
@@ -122,7 +126,7 @@ export function useDownloadTypes() {
         anchor.click()
         anchor.remove()
       } finally {
-        URL.revokeObjectURL(url)
+        setTimeout(() => URL.revokeObjectURL(url), 0)
       }
     },
   })

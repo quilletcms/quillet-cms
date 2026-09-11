@@ -111,11 +111,14 @@ function seed(): HandlerState {
       title: null,
       version: 2,
       publishedVersion: 1,
-      content: fx.heroSchema,
+      // Copied, like every other row the seed builds: a handler that wrote
+      // through this body would otherwise edit the fixture itself, and the
+      // next `resetFixtures()` would hand the edited one to every test after.
+      content: structuredClone(fx.heroSchema),
     }),
     // A draft nobody has published: `published` mode has nothing to say about
     // it, and the types file does not describe it.
-    fx.documentView({ key: '_schemas/cta', title: null, content: fx.ctaSchema }),
+    fx.documentView({ key: '_schemas/cta', title: null, content: structuredClone(fx.ctaSchema) }),
   ]
   const ids = documents.map((document) => documentId(document.key, document.locale))
 

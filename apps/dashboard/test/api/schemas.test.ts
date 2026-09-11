@@ -67,6 +67,20 @@ describe('the schema handlers', () => {
     })
   })
 
+  it('names a field the schema does not allow', async () => {
+    state.documents.set(
+      documentId('landing/hero', 'en'),
+      fx.documentView({ content: { title: 'Hello', tagline: 'Extra' } }),
+    )
+    const { data } = await api.POST(VALIDATE, { params: { path: { ...acme, name: 'hero' } } })
+    expect(data?.results.find((result) => result.locale === 'en')).toEqual({
+      key: 'landing/hero',
+      locale: 'en',
+      valid: false,
+      fields: { 'content.tagline': 'Unknown field `tagline`.' },
+    })
+  })
+
   it('skips what was never published when asked about what is live', async () => {
     const empty = await api.POST(VALIDATE, {
       params: { path: { ...acme, name: 'hero' }, query: { mode: 'published' } },
@@ -156,6 +170,24 @@ describe('the schema handlers', () => {
     expect(data).toMatchObject({ effectiveSchema: 'cta', schemaSource: 'folder' })
   })
 
+  it('keeps the folder default when a translation of its `_index` is deleted', async () => {
+    // A folder's settings live in the default locale; deleting some other
+    // locale's copy of the document says nothing about what the folder wants.
+    state.documents.set(
+      documentId('landing/_index', 'de'),
+      fx.documentView({ key: 'landing/_index', locale: 'de', title: null, content: {} }),
+    )
+    await api.DELETE(DOCUMENT, {
+      params: { path: { ...acme, key: 'landing/_index' }, query: { locale: 'de' } },
+    })
+    expect(state.folderDefaults.get('landing/')).toBe('hero')
+
+    await api.DELETE(DOCUMENT, {
+      params: { path: { ...acme, key: 'landing/_index' }, query: { locale: 'en' } },
+    })
+    expect(state.folderDefaults.has('landing/')).toBe(false)
+  })
+
   it('reports no effective schema for a folder’s own settings', async () => {
     const { data } = await api.GET(DOCUMENT, {
       params: { path: { ...acme, key: 'landing/_index' }, query: { locale: 'en' } },
@@ -175,6 +207,14 @@ describe('resetFixtures, on the schema world', () => {
     // And the fixtures read the same map, so a document minted after the reset
     // inherits again.
     expect(fx.documentView()).toMatchObject({ effectiveSchema: 'hero', schemaSource: 'folder' })
+  })
+
+  it('seeds a schema document from a copy of the fixture body', async () => {
+    const hero = state.documents.get(documentId('_schemas/hero', 'en'))!
+    // Same schema, its own object: a handler that wrote through this body would
+    // otherwise edit the fixture every later test is seeded from.
+    expect(hero.content).toEqual(fx.heroSchema)
+    expect(hero.content).not.toBe(fx.heroSchema)
   })
 })
 
@@ -232,16 +272,18 @@ describe('downloading the types', () => {
 
   it('hands the file to the browser as a blob URL on an anchor', async () => {
     const blobs: Blob[] = []
+    const order: string[] = []
     URL.createObjectURL = vi.fn((blob: Blob) => {
       blobs.push(blob)
       return 'blob:types'
     })
-    URL.revokeObjectURL = vi.fn()
+    URL.revokeObjectURL = vi.fn(() => order.push('revoke'))
 
     const clicked: { href: string; download: string; attached: boolean }[] = []
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
       this: HTMLAnchorElement,
     ) {
+      order.push('click')
       clicked.push({
         href: this.getAttribute('href') ?? '',
         download: this.download,
@@ -256,9 +298,12 @@ describe('downloading the types', () => {
     expect(clicked).toEqual([
       { href: 'blob:types', download: 'quillet-acme-main.draft.d.ts', attached: true },
     ])
-    // Handed over and let go of: the URL holds the blob alive until it is not.
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:types')
     expect(document.querySelector('a[download]')).toBeNull()
+    // Handed over and then let go of — the URL holds the blob alive until it
+    // is — but not in the same tick as the click, which cancels the download in
+    // Firefox and Safari. `waitFor` because that makes it a later turn.
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:types'))
+    expect(order).toEqual(['click', 'revoke'])
   })
 
   it('raises a failure rather than downloading an error page', async () => {

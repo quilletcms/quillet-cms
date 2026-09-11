@@ -4,6 +4,7 @@ import { INDEX_SEGMENT } from '@/lib/key'
 import {
   fx,
   hash,
+  INDEX_KEY,
   schemaBindingOf,
   SCHEMAS_PREFIX,
   type DocumentPage,
@@ -30,9 +31,6 @@ export const PASSWORD = 'correct horse battery'
 
 const RANK: Record<Role, number> = { viewer: 0, editor: 1, owner: 2 }
 
-/** The reserved final segment that holds a folder's settings, as the API spells it. */
-const INDEX_KEY = /(^|\/)_index$/
-
 /** The API's own sentences, so a test asserting on one asserts on the real text. */
 const NOT_SIGNED_IN = 'Sign in to continue.'
 const BAD_CREDENTIALS = 'That email and password do not match.'
@@ -41,6 +39,7 @@ const NO_SUCH_DOCUMENT = 'No such document.'
 const NO_SUCH_KEY = 'No such API key.'
 const NO_SUCH_SCHEMA = 'No such schema.'
 const COULD_NOT_VALIDATE = 'Could not validate the documents.'
+const COULD_NOT_LIST_REFERENCES = 'Could not list the references.'
 const IN_USE = 'This document is referenced by other documents; remove those references first.'
 const LAST_OWNER = 'A project must keep at least one owner. Add another owner first.'
 const COULD_NOT_CHANGE_MEMBERS = 'Could not change the project members.'
@@ -444,7 +443,11 @@ export const handlers: RequestHandler[] = [
 
     state.documents.delete(id)
     state.versions.delete(id)
-    if (INDEX_KEY.test(key)) rememberFolderDefault(key, null)
+    // The same guard the write has: a folder's settings live in the default
+    // locale, so deleting some other locale's copy says nothing about them.
+    if (INDEX_KEY.test(key) && localeOf(request) === fx.project.defaultLocale) {
+      rememberFolderDefault(key, null)
+    }
     return new HttpResponse(null, { status: 204 })
   }),
 
@@ -515,6 +518,16 @@ export const handlers: RequestHandler[] = [
   http.get('/api/v1/projects/:project/envs/:env/references/*', ({ params, request }) => {
     const denied = refuse(String(params.project), 'viewer')
     if (denied) return denied
+    // Validated and then not filtered by, exactly as `documents-query.service`
+    // does it: a reference carries no locale, so the referrers come back in
+    // every locale they exist in whatever this said.
+    const locale = new URL(request.url).searchParams.get('locale')
+    if (locale !== null && locale !== '' && !fx.project.locales.includes(locale)) {
+      return invalid(
+        { locale: `This project does not have a ${locale} locale.` },
+        COULD_NOT_LIST_REFERENCES,
+      )
+    }
     const key = keyOf(request, '/references/')
     const usedBy: ReferencesView['usedBy'] = []
     for (const document of rowsInKeyOrder()) {
@@ -727,6 +740,24 @@ async function publish(slug: string, request: Request, live: boolean): Promise<R
 //    `Ref<T>` the API declares, one interface per schema and the `Schemas` map.
 //    The bodies are an index signature rather than the schema's own properties,
 //    because nothing in the dashboard reads the file — it downloads it.
+//
+// The rest of the gaps, so that a screen test never mistakes silence here for a
+// rule the API does not have either:
+//
+//  - A `PUT` takes `schema` on any document — a schema document, an `_index`, an
+//    md page, a name this environment has never held. The API answers 422 on all
+//    four (`SCHEMA_HAS_NO_SCHEMA`, `SCHEMA_NEEDS_JSON`, `noSuchSchema`); the
+//    double stores it, and `schemaBindingOf` simply reports `null` for any
+//    reserved key or non-json type rather than refusing the write.
+//  - A `PUT` never checks the body against the schema in force, so no save here
+//    answers the 422 `content.<path>` a real one would. The validate route is
+//    where the double reports on a body at all.
+//  - Nothing checks a reference's target: the API refuses a `$ref` to itself, to
+//    a reserved key, to a missing document or to one of the wrong schema. Here
+//    every `{ $ref }` is stored and reported as written.
+//  - A schema's own meta-validation (the 2020-12 meta-schema, the pattern guard,
+//    `$id`, the reserved names) is not mirrored at all: a `_schemas/<name>` body
+//    is stored exactly as it arrives.
 
 /** The API's own bounds: the scan, what one validate reports, what one key names. */
 const MAX_SCANNED = 2000
@@ -814,8 +845,8 @@ function contentIn(
 }
 
 /**
- * One body against one schema: `required`, then the `type` of each top-level
- * property the body actually carries.
+ * One body against one schema: `required`, then `additionalProperties: false`,
+ * then the `type` of each top-level property the body actually carries.
  *
  * Keyed and worded as `fieldOf`/`humanise` do it in
  * `apps/api/src/schemas/humanise.ts`, because the field key is the contract a
@@ -827,6 +858,7 @@ function checkAgainst(schema: unknown, content: unknown): Record<string, string>
     type?: unknown
     required?: unknown
     properties?: unknown
+    additionalProperties?: unknown
   }
 
   if (typeof content !== 'object' || content === null || Array.isArray(content)) {
@@ -844,6 +876,18 @@ function checkAgainst(schema: unknown, content: unknown): Record<string, string>
   const properties = (
     typeof rules.properties === 'object' && rules.properties !== null ? rules.properties : {}
   ) as Record<string, { type?: unknown }>
+
+  // A schema that closes itself refuses what it did not name. Filed under the
+  // offending field rather than under its parent, which is what `fieldOf` does
+  // with `additionalProperties` so that a form has somewhere to put it.
+  if (rules.additionalProperties === false) {
+    for (const name of Object.keys(body)) {
+      if (Object.keys(fields).length >= MAX_FIELDS) break
+      if (name in properties || `content.${name}` in fields) continue
+      fields[`content.${name}`] = `Unknown field \`${name}\`.`
+    }
+  }
+
   for (const [name, property] of Object.entries(properties)) {
     if (Object.keys(fields).length >= MAX_FIELDS) break
     const value = body[name]

@@ -84,6 +84,18 @@ describe('the references handler', () => {
       'pages/home@en',
     ])
   })
+
+  it('refuses a locale the project does not have', async () => {
+    await expect(
+      api.GET(REFERENCES, {
+        params: { path: { ...acme, key: 'landing/hero' }, query: { locale: 'fr' } },
+      }),
+    ).rejects.toMatchObject({
+      status: 422,
+      message: 'Could not list the references.',
+      fields: { locale: 'This project does not have a fr locale.' },
+    })
+  })
 })
 
 describe('deleting a document something points at', () => {
