@@ -172,6 +172,218 @@ curl -s ".../d/v1/handbook/main/content/guides/intro?locale=de" -u "$DELIVERY"
 #  "_meta":{"resolvedLocale":"en","fallbackLocale":"en","fallbacks":["*"], ... }}
 ```
 
+## Schemas and references
+
+A **schema** says what a JSON document's body must look like. A **reference** lets
+one document point at another, which the delivery API then inlines — so a page
+holds a component rather than a copy of it. Both are ordinary documents: a schema
+lives at `_schemas/<name>`, is versioned and published like everything else, and
+is pushed by the CLI with no new machinery.
+
+This section continues the transcript above, in the same project and with the
+same two keys. One more variable, because every management request below is
+addressed to the same environment:
+
+```bash
+E=http://localhost:3000/api/v1/projects/handbook/envs/main
+```
+
+**1. Write two schemas.** Draft 2020-12, saved as `json` documents. `page` gives
+its `hero` property an `x-quillet.ref`: the property holds a reference, and the
+target must be a `hero`.
+
+```bash
+curl -s -X PUT "$E/documents/_schemas/hero?locale=en" \
+  -u "$CLI" -H 'Content-Type: application/json' \
+  -d '{"type":"json","title":"Hero","content":{"type":"object","required":["headline"],
+       "additionalProperties":false,"properties":{
+         "headline":{"type":"string","minLength":3},
+         "blurb":{"type":"string","x-quillet":{"widget":"textarea"}}}}}'
+# {"key":"_schemas/hero","locale":"en","type":"json","title":"Hero", ... ,"version":1,"publishedVersion":null, ... }
+
+curl -s -X PUT "$E/documents/_schemas/page?locale=en" \
+  -u "$CLI" -H 'Content-Type: application/json' \
+  -d '{"type":"json","title":"Page","content":{"type":"object","required":["title"],
+       "additionalProperties":false,"properties":{
+         "title":{"type":"string"},
+         "hero":{"type":"object","x-quillet":{"ref":"hero"}}}}}'
+# {"key":"_schemas/page", ... ,"version":1,"publishedVersion":null, ... }
+```
+
+`_schemas/` is reserved the way `_index` is: it is on the management API and in
+the dashboard tree, and delivery neither serves it nor lists it.
+
+**2. Bind a folder.** A document can name its own schema, but a folder can name
+one for everything under it. `defaultSchema` in `landing/_index` binds every
+`json` document in `landing/` that does not say otherwise.
+
+```bash
+curl -s -X PUT "$E/documents/landing/_index?locale=en" \
+  -u "$CLI" -H 'Content-Type: application/json' \
+  -d '{"type":"json","content":{"title":"Landing","defaultSchema":"page"}}'
+# {"key":"landing/_index", ... ,"schema":null,"effectiveSchema":null,"schemaSource":null, ... }
+```
+
+The `_index` itself stays unbound — it is the settings carrying the default, not
+a body the default describes.
+
+**3. Save something that does not fit.** The save is refused, with one message
+per failing field, keyed by the path in the request that caused it. Every failure
+is reported at once, not just the first.
+
+```bash
+curl -s -i -X PUT "$E/documents/landing/spring?locale=en" \
+  -u "$CLI" -H 'Content-Type: application/json' \
+  -d '{"type":"json","content":{"hero":null}}'
+# HTTP/1.1 422 Unprocessable Entity
+#
+# {"error":"validation_failed","message":"Could not save the document.",
+#  "fields":{"content.title":"Missing `title`.","content.hero":"Must be an object."}}
+```
+
+Nothing was written: there is no version 1 of `landing/spring` yet.
+
+**4. Create the component, then the page that references it.** The component
+names its schema directly. The page inherits `page` from the folder, and its
+`hero` is a reference — checked at save time against what the schema demands.
+
+```bash
+curl -s -X PUT "$E/documents/components/heroes/spring-sale?locale=en" \
+  -u "$CLI" -H 'Content-Type: application/json' \
+  -d '{"type":"json","schema":"hero","title":"Spring sale","content":{
+       "headline":"Spring sale","blurb":"Everything in the shop, 20% off until April."}}'
+# {"key":"components/heroes/spring-sale", ... ,"schema":"hero","effectiveSchema":"hero","schemaSource":"document", ... }
+
+curl -s -X PUT "$E/documents/landing/spring?locale=en" \
+  -u "$CLI" -H 'Content-Type: application/json' \
+  -d '{"type":"json","title":"Spring","content":{
+       "title":"Spring at Quillet","hero":{"$ref":"components/heroes/spring-sale"}}}'
+# {"key":"landing/spring", ... ,"schema":null,"effectiveSchema":"page","schemaSource":"folder","version":1, ... ,
+#  "content":{"title":"Spring at Quillet","hero":{"$ref":"components/heroes/spring-sale"}}}
+```
+
+`effectiveSchema` is the schema in force and `schemaSource` says who decided it —
+the document itself, or the folder.
+
+**5. Publish the four of them.** A publish is one decision, so a batch that
+publishes a schema and the documents measured against it is accepted.
+
+```bash
+curl -s -X POST "$E/publish" -u "$CLI" -H 'Content-Type: application/json' \
+  -d '{"documents":[{"key":"_schemas/hero","locale":"en"},{"key":"_schemas/page","locale":"en"},
+       {"key":"components/heroes/spring-sale","locale":"en"},{"key":"landing/spring","locale":"en"}]}'
+# {"results":[{"key":"_schemas/hero","locale":"en","version":1,"publishedAt":"...","status":"published"},
+#             {"key":"_schemas/page", ... },
+#             {"key":"components/heroes/spring-sale","locale":"en","version":1, ... },
+#             {"key":"landing/spring","locale":"en","version":1, ... }]}
+```
+
+**6. Read the page.** Delivery replaces each `{"$ref": ...}` with the published
+body of the document it names, resolved into the same locale under the same
+fallback rules, and `_meta.refs` reports what was reached.
+
+```bash
+curl -s -i "http://localhost:3000/d/v1/handbook/main/content/landing/spring" -u "$DELIVERY"
+# ETag: W/"62903f5ebebb587df2236b89832948693f323894b0bbb80eb0d4988b2c02ea11"
+#
+# {"key":"landing/spring","locale":"en","type":"json",
+#  "content":{"title":"Spring at Quillet",
+#             "hero":{"headline":"Spring sale","blurb":"Everything in the shop, 20% off until April."}},
+#  "_meta":{"resolvedLocale":"en","fallbackLocale":null,"fallbacks":[],"version":1,"publishedAt":"...",
+#           "contentHash":"62903f5ebebb587df2236b89832948693f323894b0bbb80eb0d4988b2c02ea11",
+#           "refs":[{"path":"hero","key":"components/heroes/spring-sale","resolvedLocale":"en","version":1}]}}
+```
+
+`?refs=` chooses how deep to follow, 0 to 5, 3 by default; `refs=0` leaves every
+reference exactly as written.
+
+**7. Republish the component.** The page is not touched — no save, no publish —
+but the body it serves is, and so is its `ETag`. The hash is taken over the
+inlined body, which is what makes that work.
+
+```bash
+curl -s -X PUT "$E/documents/components/heroes/spring-sale?locale=en" \
+  -u "$CLI" -H 'Content-Type: application/json' \
+  -d '{"type":"json","schema":"hero","title":"Spring sale","content":{
+       "headline":"Spring sale, extended","blurb":"Everything in the shop, 20% off until May."}}' > /dev/null
+curl -s -X POST "$E/publish" -u "$CLI" -H 'Content-Type: application/json' \
+  -d '{"documents":[{"key":"components/heroes/spring-sale","locale":"en"}]}'
+# {"results":[{"key":"components/heroes/spring-sale","locale":"en","version":2, ... ,"status":"published"}]}
+
+curl -s -i "http://localhost:3000/d/v1/handbook/main/content/landing/spring" -u "$DELIVERY"
+# ETag: W/"5a8fe4ab38688c63a9c85edc7f2938e4674e40319a25cc817af7072d7d232a74"
+#
+# {"key":"landing/spring", ... ,
+#  "content":{"title":"Spring at Quillet",
+#             "hero":{"headline":"Spring sale, extended","blurb":"Everything in the shop, 20% off until May."}},
+#  "_meta":{ ... ,"version":1,"contentHash":"5a8fe4ab...",
+#           "refs":[{"path":"hero","key":"components/heroes/spring-sale","resolvedLocale":"en","version":2}]}}
+```
+
+`_meta.version` is still 1 — that is the page's own version, and the page did not
+change. `_meta.refs[].version` is the component's, and it moved.
+
+**8. Try to delete the component.** Ask first who is using it, then delete it
+anyway and watch the API refuse.
+
+```bash
+curl -s "$E/references/components/heroes/spring-sale" -u "$CLI"
+# {"usedBy":[{"key":"landing/spring","locale":"en","path":"hero"}]}
+
+curl -s -i -X DELETE "$E/documents/components/heroes/spring-sale?locale=en" -u "$CLI"
+# HTTP/1.1 409 Conflict
+#
+# {"error":"in_use","message":"This document is referenced by other documents; remove those references first.",
+#  "usedBy":[{"key":"landing/spring","locale":"en"}]}
+```
+
+The same refusal applies to a `sync/bulk` deletion, and it fails the whole push
+rather than part of it. A rename is a write plus a delete, so it is guarded by
+the same rule.
+
+**9. Take the types.** One `.d.ts` for the whole environment, generated from the
+published schemas — `?draft=1` generates from the drafts instead. The `ETag` is
+taken from the versions it read, so a build that already has the file pays a 304.
+
+```bash
+curl -s -i "$E/types" -u "$CLI"
+# Cache-Control: no-store
+# ETag: W/"00ca6dd7c2f5f764..."
+# Content-Type: text/plain; charset=utf-8
+#
+# /** Generated by Quillet from project `handbook`, environment `main`. Do not edit. */
+#
+# export type Ref<T> = { $ref: string } | T
+#
+# export interface Hero {
+#   headline: string
+#   blurb?: string
+# }
+# export interface Page {
+#   title: string
+#   hero?: Ref<Hero>
+# }
+#
+# export interface Schemas {
+#   hero: Hero
+#   page: Page
+# }
+```
+
+A reference property is a `Ref<T>`: `{ $ref: string }` before delivery inlines
+it, and the target afterwards. `Schemas` names every schema in the environment,
+so a consumer can index it by name.
+
+Finally, `list` reports the binding too, so a consumer can tell what shape an
+item's body has without reading it:
+
+```bash
+curl -s "http://localhost:3000/d/v1/handbook/main/list?prefix=landing/" -u "$DELIVERY"
+# {"prefix":"landing/","locale":"en","folders":[],
+#  "items":[{"key":"landing/spring","locale":"en","type":"json","title":"Spring","order":0,"tags":[],
+#            "schema":"page","version":1,"publishedAt":"...","contentHash":"c5a8bbe5..."}]}
+```
+
 ## Browser verification
 
 The dashboard's screens are checked in a real browser, at two widths, against a
