@@ -1157,19 +1157,6 @@ function applyMetadata(document: DocumentDocument, input: UpsertInput): void {
 }
 
 /**
- * Tells the rest of the process that a folder's settings moved, if this write
- * was one.
- *
- * After the transaction and awaited, exactly as a publish announces itself: the
- * 200 is the caller's evidence that the change is in force, and `emit` would
- * let it beat the cache invalidation to the wire. Only when the body actually
- * changed — a `PUT` that re-sent the same `_index` changed nothing for anyone
- * to forget.
- *
- * Shared by the single write and the batch, so the two cannot disagree about
- * which keys are folder settings.
- */
-/**
  * Tells the process that a schema document changed, if this key is one.
  *
  * After the commit, and shaped like `announceSettings` for the same reason: the
@@ -1199,6 +1186,19 @@ export async function announceSchema(
   await events.emitAsync(SCHEMA_CHANGED, event)
 }
 
+/**
+ * Tells the rest of the process that a folder's settings moved, if this write
+ * was one.
+ *
+ * After the transaction and awaited, exactly as a publish announces itself: the
+ * 200 is the caller's evidence that the change is in force, and `emit` would
+ * let it beat the cache invalidation to the wire. Only when the body actually
+ * changed — a `PUT` that re-sent the same `_index` changed nothing for anyone
+ * to forget.
+ *
+ * Shared by the single write and the batch, so the two cannot disagree about
+ * which keys are folder settings.
+ */
 export async function announceSettings(
   events: EventEmitter2,
   ctx: ContentContext,

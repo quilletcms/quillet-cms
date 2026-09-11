@@ -185,6 +185,13 @@ export class PublishingService {
    * The version keeps its `publishedAt` and gains an `unpublishedAt`, so a read
    * at a past instant still finds what was live then — unpublishing is a
    * statement about now, not a claim that the content was never served.
+   *
+   * Nothing is measured on the way down, which is the same accepted limitation
+   * as the publish check being one-directional: taking a default locale out of
+   * delivery can leave translations live over nothing, and they will serve a
+   * hole where the fallback was. Checking it would mean reading every locale of
+   * every key of the batch to refuse an action whose whole purpose is to take
+   * content down — so the route description says so instead.
    */
   async unpublish(ctx: ContentContext, targets: PublishTarget[]): Promise<PublishResult[]> {
     return this.apply(ctx, targets, COULD_NOT_UNPUBLISH, (state) => {

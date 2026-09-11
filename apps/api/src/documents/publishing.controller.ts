@@ -129,7 +129,11 @@ export class PublishingController {
       'reported two ways on purpose — a bad key is a 422 keyed by `key` when the ' +
       'grammar rejects it and by the key itself (`landing/typo`) when it names ' +
       'nothing, while a body a schema refuses is keyed by the entry that sent it ' +
-      '(`documents.3.content.title`), because that one is about a position in the batch.',
+      '(`documents.3.content.title`), because that one is about a position in the batch. ' +
+      'Nothing is measured on the way down: unpublishing a default locale can take the ' +
+      'base out from under translations that stay live and inherit from it, and those ' +
+      'will serve a hole where the fallback was. Unpublish the locales of a page ' +
+      'together when that matters.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     body: publishSchema,
