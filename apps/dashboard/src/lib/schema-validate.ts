@@ -135,38 +135,55 @@ export function fieldOf({
 }
 
 /**
- * Everything wrong with `content` under `schema`, in the API's words.
+ * A schema, compiled and ready to be run against as many bodies as somebody
+ * types.
  *
- * `@cfworker/json-schema` rather than ajv, which is what the API validates
- * with, for the reason `meta-schema.ts` gives: ajv compiles a schema into
- * JavaScript it builds at runtime, and the dashboard is served under a
- * Content-Security-Policy with no `unsafe-eval`.
- *
- * `refs` is every schema this one reaches by bare `$ref`, by name — what
- * `resolveRefs` gathers on the server (`apps/api/src/schemas/schemas.service.ts`)
- * before it compiles. Without them the validator throws the moment the walk
- * *reaches* the reference, which would make the whole list appear and disappear
- * as somebody fills in a component slot. Anything that is not an object —
- * missing, still loading, a body that is not a schema — is registered as `{}`,
- * "anything", exactly as the API registers a reference it cannot find: the rest
- * of the document is still worth checking, and publishing is where a missing
- * half is refused.
- *
- * Never throws and never explains itself: this is advice offered while somebody
- * types, so a schema that is not an object, one the library refuses to compile,
- * and a body it cannot walk all produce *no* problems rather than a problem
- * about the schema. The person editing a document did not write the schema and
- * cannot fix it from here, and the server remains the authority on what it will
- * accept.
+ * Opaque on purpose: the pair — the library's validator and the schema the
+ * sentences are read back out of — travels together or not at all, and nothing
+ * outside this module has any business with either half.
  */
-export function schemaProblems(
-  schema: unknown,
-  content: unknown,
-  refs: Record<string, unknown> = {},
-): Problem[] {
-  if (!isObject(schema)) return []
+export interface CompiledSchema {
+  readonly validator: Validator | null
+  readonly schema: Record<string, unknown> | null
+}
 
-  let errors: OutputUnit[]
+/** What a schema that could not be compiled, or was never one, validates to. */
+const NOTHING_TO_CHECK: CompiledSchema = { validator: null, schema: null }
+
+/**
+ * The last validator built for a schema, and the closure it was built with.
+ *
+ * A `WeakMap` keyed on the schema body, which is the object out of the query
+ * cache: it is the same object for as long as the document is open, and it goes
+ * away with the cache entry rather than being held alive by this. One entry per
+ * schema rather than a map of closures, because a document is edited against
+ * one closure at a time and a second entry would only ever hold the previous
+ * render's.
+ */
+const compiled = new WeakMap<object, { refs: Record<string, unknown>; value: CompiledSchema }>()
+
+/**
+ * A schema and its closure, built into something a keystroke can be checked
+ * against.
+ *
+ * This is the expensive half and it is the half that does not change while
+ * somebody types: a `structuredClone` and an `$id`-stripping walk of the bound
+ * schema *and* of every schema it composes, then the library's own compile. It
+ * depends on `(schema, refs)` only, so it is cached on exactly those — by
+ * identity, which is what React Query's structural sharing already gives both
+ * of them.
+ *
+ * Never throws, for the reason `schemaProblems` never throws: this is advice
+ * offered while somebody types, and a schema the library refuses to compile
+ * produces *no* problems rather than a problem about the schema. The person
+ * editing a document did not write it and cannot fix it from here.
+ */
+export function compileSchema(schema: unknown, refs: Record<string, unknown> = {}): CompiledSchema {
+  if (!isObject(schema)) return NOTHING_TO_CHECK
+  const cached = compiled.get(schema)
+  if (cached && cached.refs === refs) return cached.value
+
+  let value: CompiledSchema
   try {
     // `shortCircuit: false`: a body with three mistakes in it should list three
     // mistakes, which is what the API's `allErrors` gives and what an editor
@@ -181,6 +198,31 @@ export function schemaProblems(
     // moment the walk reaches it, and a body would go from a list of problems
     // to no list at all for want of one component.
     for (const name of unresolved(schema, refs)) validator.addSchema({} as Schema, name)
+    value = { validator, schema }
+  } catch {
+    value = NOTHING_TO_CHECK
+  }
+
+  compiled.set(schema, { refs, value })
+  return value
+}
+
+/**
+ * Everything wrong with `content` under a compiled schema, in the API's words.
+ *
+ * The cheap half, and the one that runs per keystroke: one `validate` call and
+ * a walk of what it reported.
+ *
+ * Never throws and never explains itself, for the same reason `compileSchema`
+ * does not: a body the library cannot walk produces *no* problems rather than a
+ * problem about the schema, and the server remains the authority on what it
+ * will accept.
+ */
+export function validate({ validator, schema }: CompiledSchema, content: unknown): Problem[] {
+  if (validator === null || schema === null) return []
+
+  let errors: OutputUnit[]
+  try {
     const result = validator.validate(content)
     if (result.valid) return []
     errors = result.errors
@@ -202,6 +244,33 @@ export function schemaProblems(
   // A body refused with nothing to say is the one answer a list cannot render.
   if (problems.length === 0) problems.push({ path: CONTENT, message: DOES_NOT_MATCH })
   return problems
+}
+
+/**
+ * Everything wrong with `content` under `schema`, compiling as it goes.
+ *
+ * `@cfworker/json-schema` rather than ajv, which is what the API validates
+ * with, for the reason `meta-schema.ts` gives: ajv compiles a schema into
+ * JavaScript it builds at runtime, and the dashboard is served under a
+ * Content-Security-Policy with no `unsafe-eval`.
+ *
+ * `refs` is every schema this one reaches by bare `$ref`, by name — what
+ * `resolveRefs` gathers on the server (`apps/api/src/schemas/schemas.service.ts`)
+ * before it compiles. Anything that is not an object — missing, still loading, a
+ * body that is not a schema — is registered as `{}`, "anything", exactly as the
+ * API registers a reference it cannot find: the rest of the document is still
+ * worth checking, and publishing is where a missing half is refused.
+ *
+ * The convenience form of the two functions above, for a caller with one body
+ * to check. A screen that re-checks as somebody types should hold the compiled
+ * schema itself, because that is the half worth not paying for twice.
+ */
+export function schemaProblems(
+  schema: unknown,
+  content: unknown,
+  refs: Record<string, unknown> = {},
+): Problem[] {
+  return validate(compileSchema(schema, refs), content)
 }
 
 /**

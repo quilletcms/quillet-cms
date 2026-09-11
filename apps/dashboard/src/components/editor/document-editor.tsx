@@ -14,7 +14,7 @@ import { isObject } from '@/lib/json-schema-problems'
 import { isIndexKey, isSchemaKey } from '@/lib/key'
 import { placeProblems } from '@/lib/schema-form/field-problems'
 import { analyseSchema } from '@/lib/schema-form/simple-schema'
-import { mergeProblems, problemSegments, schemaProblems } from '@/lib/schema-validate'
+import { compileSchema, mergeProblems, problemSegments, validate } from '@/lib/schema-validate'
 import { DocumentBody } from './document-body'
 import { InheritedPanel } from './inherited-panel'
 import { MetadataForm } from './metadata-form'
@@ -133,15 +133,21 @@ export function DocumentEditor({
     enabled: checked,
   })
 
+  // The schema this document is checked against, compiled once. The expensive
+  // half — a clone and an `$id`-stripping walk of the bound schema and of every
+  // schema it composes, then the library's compile — depends on the closure and
+  // not on the body, and this list is re-derived on every keystroke.
+  const compiled = useMemo(
+    () => (checked && schemaName !== null ? compileSchema(schemas[schemaName], schemas) : null),
+    [checked, schemaName, schemas],
+  )
+
   // From the parsed draft rather than the text: while the text is not JSON
   // there is no body to check, and the parse error the editor already shows is
   // the only thing worth saying about it.
   const clientProblems = useMemo(
-    () =>
-      checked && draft.valid && schemaName !== null
-        ? schemaProblems(schemas[schemaName], draft.content, schemas)
-        : [],
-    [checked, draft.valid, draft.content, schemaName, schemas],
+    () => (compiled !== null && draft.valid ? validate(compiled, draft.content) : []),
+    [compiled, draft.valid, draft.content],
   )
   const problems = useMemo(
     () => mergeProblems(clientProblems, draft.fieldErrors),
