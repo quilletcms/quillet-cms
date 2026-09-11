@@ -158,13 +158,22 @@ model already supports it because environment is a first-class axis on every doc
 
 ```
 _id, projectId, envId, key, locale, type: json | md | text,
-title, order, tags[], searchable,
+title, order, tags[], searchable, schemaName,
 currentVersionId, publishedVersionId,
 createdBy, createdAt, updatedAt, deletedAt
 ```
 
 **Identity is the tuple `(projectId, envId, key, locale)`** — unique index. A document is
 one locale of one content item in one environment.
+
+`schemaName` is the schema this document's body is checked against, by name (`_schemas/<name>`,
+see the components spec), and `null` to inherit the folder's `defaultSchema`. Only `json`
+documents may carry one. The API calls it **`schema`** on the wire — `schemaName` is the stored
+path because a Mongoose path called `schema` shadows the document's own compiled schema. A
+document view serves three fields from it: `schema` (what the document itself names),
+`effectiveSchema` (the one in force, folder default included) and `schemaSource`
+(`document` | `folder` | `null`). Binding by name rather than by id is what lets a schema and
+the documents that use it arrive in the same push.
 
 `key` is a slash-separated path, arbitrary depth, no leading slash:
 
@@ -259,6 +268,7 @@ Recognised `_index` settings, all optional:
 | `defaultType` | Document type pre-selected when creating a document here |
 | `searchable` | Whether descendants are indexed for external search (consumed by the search slice) |
 | `syncSource` | `cli`, `dashboard`, or `any` (default). Server-side guard on which channel may write here — see §7.1 |
+| `defaultSchema` | Schema name bound to every `json` document in the folder that does not name its own. Not checked for existence when the `_index` is saved: the schema it names may arrive in the same push. Ignored under `_schemas/` — a schema is not content |
 
 Settings **inherit down the tree**: the effective value for a document is the nearest
 ancestor `_index` that defines the field, with a per-document override winning over all of

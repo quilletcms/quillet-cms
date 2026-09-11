@@ -7,8 +7,13 @@ export const SCHEMAS_PREFIX = `${SCHEMAS_SEGMENT}/`
  * A schema's name. The key-segment grammar minus the dots and underscores: a
  * name also becomes a TypeScript type name (`typeNameOf`) and a file name in
  * the generated types, and neither survives a leading `_` or a dot.
+ *
+ * Exported because three surfaces have to agree about it: the key a schema is
+ * saved at, a document's `schema`, and a folder's `defaultSchema`. A second
+ * copy of the pattern would eventually accept a name nothing could be stored
+ * under.
  */
-const NAME = /^[a-z0-9][a-z0-9-]*$/
+export const SCHEMA_NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/
 
 /** Whether `key` lives under the reserved folder, valid name or not. */
 export function isSchemaKey(key: string): boolean {
@@ -23,7 +28,7 @@ export function isSchemaKey(key: string): boolean {
 export function schemaNameOf(key: string): string | null {
   if (!isSchemaKey(key)) return null
   const name = key.slice(SCHEMAS_PREFIX.length)
-  return NAME.test(name) ? name : null
+  return SCHEMA_NAME_PATTERN.test(name) ? name : null
 }
 
 /** `faq-item` → `FaqItem`; a leading digit gets an `N` so the identifier is legal. */
@@ -72,6 +77,19 @@ export const SCHEMA_IS_JSON = 'A schema is a json document.'
 /** What a schema saved in a translation is told. */
 export const SCHEMA_DEFAULT_LOCALE_ONLY = 'A schema exists only in the default locale.'
 
+/** What a `schema` that is not a schema name is told, wherever it is rejected. */
+export const BAD_SCHEMA_NAME =
+  'Use lowercase letters, numbers and hyphens, starting with a letter or number.'
+
+/** What a document that is not json is told when it names a schema. */
+export const SCHEMA_NEEDS_JSON = 'Only json documents can have a schema.'
+
+/** What a schema document is told when it names a schema of its own. */
+export const SCHEMA_HAS_NO_SCHEMA = 'A schema document has no schema.'
+
+/** What a document naming a schema this environment does not hold is told. */
+export const noSuchSchema = (name: string): string => `This project has no schema named "${name}".`
+
 /** Whether `name` is a schema name the key grammar would also accept. */
 export const isValidSchemaName = (name: string): boolean =>
-  NAME.test(name) && isValidKey(SCHEMAS_PREFIX + name)
+  SCHEMA_NAME_PATTERN.test(name) && isValidKey(SCHEMAS_PREFIX + name)

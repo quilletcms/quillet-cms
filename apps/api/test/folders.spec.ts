@@ -74,11 +74,16 @@ describe('folder settings inheritance', () => {
       defaultType: 'md',
       syncSource: 'cli',
       title: 'Docs',
+      defaultSchema: null,
     })
   })
 
   it('defaults to searchable and syncSource any when no _index exists', async () => {
-    expect(await settings('orphan/page')).toEqual({ searchable: true, syncSource: 'any' })
+    expect(await settings('orphan/page')).toEqual({
+      searchable: true,
+      syncSource: 'any',
+      defaultSchema: null,
+    })
   })
 
   it('applies a root _index to everything, however deep', async () => {
@@ -107,12 +112,48 @@ describe('folder settings inheritance', () => {
     await seed('blog/', { syncSource: 'cli' }, 'en')
     await seed('blog/', { syncSource: 'any', searchable: false }, 'de')
 
-    expect(await settings('blog/post')).toEqual({ syncSource: 'cli', searchable: true })
+    expect(await settings('blog/post')).toEqual({
+      syncSource: 'cli',
+      searchable: true,
+      defaultSchema: null,
+    })
   })
 
   it('does not let one folder inherit from a sibling', async () => {
     await seed('docs/', { defaultType: 'md' })
-    expect(await settings('blog/post')).toEqual({ searchable: true, syncSource: 'any' })
+    expect(await settings('blog/post')).toEqual({
+      searchable: true,
+      syncSource: 'any',
+      defaultSchema: null,
+    })
+  })
+
+  it('inherits defaultSchema down the tree and lets a child _index override it', async () => {
+    await seed('', { defaultSchema: 'page' })
+    await seed('landing/', { defaultSchema: 'hero' })
+
+    expect(await settings('about')).toMatchObject({ defaultSchema: 'page' })
+    expect(await settings('landing/a')).toMatchObject({ defaultSchema: 'hero' })
+    // Still the child's, however deep below it the document sits.
+    expect(await settings('landing/promo/spring/a')).toMatchObject({ defaultSchema: 'hero' })
+  })
+
+  it('drops a defaultSchema that is not a schema name', async () => {
+    await seed('landing/', { defaultSchema: 'Hero Banner', title: 'Landing' })
+    // Unusable, so it inherits — and the valid `title` beside it still applies.
+    expect(await settings('landing/a')).toMatchObject({ defaultSchema: null, title: 'Landing' })
+  })
+
+  it('never hands a defaultSchema to a schema document', async () => {
+    // `_schemas/_index` configures the folder like any other, but a schema is
+    // not content: binding one to a schema is not a thing.
+    await seed('', { defaultSchema: 'page' })
+    await seed('_schemas/', { defaultSchema: 'hero', title: 'Schemas' })
+
+    expect(await settings('_schemas/hero')).toMatchObject({
+      defaultSchema: null,
+      title: 'Schemas',
+    })
   })
 
   it('applies a folder _index to the folder itself, not only to its children', async () => {
@@ -134,6 +175,7 @@ describe('folder settings inheritance', () => {
       searchable: true,
       syncSource: 'any',
       defaultType: 'md',
+      defaultSchema: null,
     })
   })
 
@@ -147,6 +189,7 @@ describe('folder settings inheritance', () => {
       defaultType: 'md',
       searchable: true,
       syncSource: 'dashboard',
+      defaultSchema: null,
     })
   })
 
@@ -156,12 +199,17 @@ describe('folder settings inheritance', () => {
       searchable: true,
       syncSource: 'any',
       defaultType: 'md',
+      defaultSchema: null,
     })
   })
 
   it('ignores an _index whose value is not one of the allowed choices', async () => {
     await seed('docs/', { syncSource: 'ftp', defaultType: 'yaml' })
-    expect(await settings('docs/page')).toEqual({ searchable: true, syncSource: 'any' })
+    expect(await settings('docs/page')).toEqual({
+      searchable: true,
+      syncSource: 'any',
+      defaultSchema: null,
+    })
   })
 
   it('ignores a soft-deleted _index', async () => {
@@ -169,7 +217,11 @@ describe('folder settings inheritance', () => {
     const { documents } = models()
     await documents.updateOne({ _id: documentId }, { $set: { deletedAt: new Date() } })
 
-    expect(await settings('docs/page')).toEqual({ searchable: true, syncSource: 'any' })
+    expect(await settings('docs/page')).toEqual({
+      searchable: true,
+      syncSource: 'any',
+      defaultSchema: null,
+    })
   })
 
   it('ignores an _index with no current version', async () => {
@@ -177,7 +229,11 @@ describe('folder settings inheritance', () => {
     const { documents } = models()
     await documents.updateOne({ _id: documentId }, { $set: { currentVersionId: null } })
 
-    expect(await settings('docs/page')).toEqual({ searchable: true, syncSource: 'any' })
+    expect(await settings('docs/page')).toEqual({
+      searchable: true,
+      syncSource: 'any',
+      defaultSchema: null,
+    })
   })
 
   it('reads the current version, not the published one', async () => {
@@ -210,7 +266,7 @@ describe('folder settings inheritance', () => {
       'docs/page',
       'en',
     )
-    expect(inOther).toEqual({ searchable: true, syncSource: 'any' })
+    expect(inOther).toEqual({ searchable: true, syncSource: 'any', defaultSchema: null })
   })
 
   it('rejects an invalid key rather than resolving settings for it', async () => {

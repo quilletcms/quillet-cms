@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { content, isoDateTime, nullableIsoDateTime } from '../openapi/wire'
 import { DOCUMENT_TYPES } from './folder-settings'
 import { PUBLISH_STATUSES } from './publishing.service'
-import { SEARCHABLE_SOURCES } from './views'
+import { SCHEMA_SOURCES, SEARCHABLE_SOURCES } from './views'
 
 /**
  * `DocumentView`, as it arrives on the wire.
@@ -22,6 +22,12 @@ export const documentViewSchema = z
     /** Already resolved against the folder: never null, whatever was stored. */
     searchable: z.boolean(),
     searchableSource: z.enum(SEARCHABLE_SOURCES),
+    /** What the document names itself; null when it inherits its folder's. */
+    schema: z.string().nullable(),
+    /** The one in force, folder default included. Null for md and text. */
+    effectiveSchema: z.string().nullable(),
+    /** Null exactly when `effectiveSchema` is. */
+    schemaSource: z.enum(SCHEMA_SOURCES).nullable(),
     /** The draft head — what the dashboard edits — or null before the first write. */
     version: z.number().nullable(),
     contentHash: z.string().nullable(),

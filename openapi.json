@@ -1210,6 +1210,11 @@
                     "nullable": true,
                     "type": "boolean"
                   },
+                  "schema": {
+                    "nullable": true,
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]*$"
+                  },
                   "message": {
                     "type": "string",
                     "maxLength": 500
@@ -1689,6 +1694,11 @@
                         "searchable": {
                           "nullable": true,
                           "type": "boolean"
+                        },
+                        "schema": {
+                          "nullable": true,
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9-]*$"
                         },
                         "message": {
                           "type": "string",
@@ -3613,6 +3623,10 @@
               "type": "string"
             }
           },
+          "schema": {
+            "nullable": true,
+            "type": "string"
+          },
           "version": {
             "type": "number"
           },
@@ -3633,6 +3647,7 @@
           "title",
           "order",
           "tags",
+          "schema",
           "version",
           "publishedAt",
           "contentHash"
@@ -3787,6 +3802,22 @@
               "folder"
             ]
           },
+          "schema": {
+            "nullable": true,
+            "type": "string"
+          },
+          "effectiveSchema": {
+            "nullable": true,
+            "type": "string"
+          },
+          "schemaSource": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "document",
+              "folder"
+            ]
+          },
           "version": {
             "nullable": true,
             "type": "number"
@@ -3825,6 +3856,9 @@
           "tags",
           "searchable",
           "searchableSource",
+          "schema",
+          "effectiveSchema",
+          "schemaSource",
           "version",
           "contentHash",
           "publishedVersion",

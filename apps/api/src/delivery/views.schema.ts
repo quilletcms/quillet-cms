@@ -60,6 +60,8 @@ export const deliveryItemSchema = z
     title: z.string().nullable(),
     order: z.number(),
     tags: z.array(z.string()),
+    /** The schema in force for this item, folder default included. */
+    schema: z.string().nullable(),
     version: z.number(),
     publishedAt: isoDateTime,
     contentHash: z.string(),

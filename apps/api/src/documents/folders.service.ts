@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
+import { isSchemaKey } from '../schemas/schema-key'
 import { parseFolderSettings, type FolderSettings } from './folder-settings'
 import { INDEX_SEGMENT, ancestorFolders, parseKey } from './key.util'
 import { Document, type DocumentDocument } from './schemas/document.schema'
@@ -10,17 +11,24 @@ import { DocumentVersion, type DocumentVersionDocument } from './schemas/documen
 export type IdLike = string | Types.ObjectId
 
 /**
- * Folder settings with the two the rest of the system may never see absent.
+ * Folder settings with the three the rest of the system may never see absent.
  *
  * `searchable` and `syncSource` are decisions every write and every index pass
- * has to make, so they are resolved here once rather than defaulted again at
- * each call site — where the two copies would eventually disagree.
+ * has to make, and `defaultSchema` is one every document view reports, so they
+ * are resolved here once rather than defaulted again at each call site — where
+ * the copies would eventually disagree. `defaultSchema` is `string | null`
+ * rather than optional because "no folder names one" is an answer a view
+ * serves, not an absence a caller has to interpret.
  */
 export type EffectiveFolderSettings = Required<Pick<FolderSettings, 'searchable' | 'syncSource'>> &
-  FolderSettings
+  Omit<FolderSettings, 'defaultSchema'> & { defaultSchema: string | null }
 
 /** What a folder gets when no `_index` above it says otherwise. */
-export const FOLDER_DEFAULTS: EffectiveFolderSettings = { searchable: true, syncSource: 'any' }
+export const FOLDER_DEFAULTS: EffectiveFolderSettings = {
+  searchable: true,
+  syncSource: 'any',
+  defaultSchema: null,
+}
 
 @Injectable()
 export class FoldersService {
@@ -148,6 +156,10 @@ export class FoldersService {
         const settings = settingsByKey.get(folder + INDEX_SEGMENT)
         if (settings) Object.assign(resolved, settings)
       }
+      // A schema is not content: `_schemas/_index` configures its folder like
+      // any other, but a `defaultSchema` there would bind the schemas
+      // themselves to a schema, which is not a thing one can mean.
+      if (isSchemaKey(key)) resolved.defaultSchema = null
       byKey.set(key, resolved)
     }
     return byKey

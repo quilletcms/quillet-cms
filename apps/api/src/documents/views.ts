@@ -5,6 +5,11 @@ export const SEARCHABLE_SOURCES = ['document', 'folder'] as const
 
 export type SearchableSource = (typeof SEARCHABLE_SOURCES)[number]
 
+/** Whether the schema in force was named by the document or by its folder. */
+export const SCHEMA_SOURCES = ['document', 'folder'] as const
+
+export type SchemaSource = (typeof SCHEMA_SOURCES)[number]
+
 /**
  * Everything a client may see of a document, and nothing else.
  *
@@ -26,6 +31,12 @@ export type DocumentView = {
   /** Already resolved: never `null`, whatever the document itself stored. */
   searchable: boolean
   searchableSource: SearchableSource
+  /** What the document itself names, or `null` when it inherits. */
+  schema: string | null
+  /** The one actually in force, folder default included. `null` for none. */
+  effectiveSchema: string | null
+  /** `null` exactly when `effectiveSchema` is. */
+  schemaSource: SchemaSource | null
   version: number | null
   contentHash: string | null
   publishedVersion: number | null
@@ -50,6 +61,8 @@ export type DocumentRow = {
   order: number
   tags: string[]
   searchable: boolean | null
+  /** Named as it is stored; the view calls it `schema`. */
+  schemaName: string | null
   createdBy: string
   createdAt: Date
   updatedAt: Date
@@ -63,6 +76,8 @@ export type DocumentViewParts = {
   published: Pick<DocumentVersion, 'number'> | null
   /** The folder's `searchable`, used only when the document inherits. */
   folderSearchable: boolean
+  /** The folder's `defaultSchema`, used only when the document names none. */
+  folderDefaultSchema: string | null
 }
 
 /**
@@ -71,6 +86,13 @@ export type DocumentViewParts = {
  * to the client, and the leak would be silent.
  */
 export function toDocumentView(row: DocumentRow, parts: DocumentViewParts): DocumentView {
+  // `?? null` rather than the stored value: a row written before this field
+  // existed carries no `schema` at all, and a view may never serve `undefined`.
+  const schema = row.schemaName ?? null
+  // A folder's `defaultSchema` binds its json documents only: there is no body
+  // to check in an md or text page, so one inherits nothing.
+  const effectiveSchema = row.type === 'json' ? (schema ?? parts.folderDefaultSchema) : null
+
   return {
     key: row.key,
     locale: row.locale,
@@ -82,6 +104,9 @@ export function toDocumentView(row: DocumentRow, parts: DocumentViewParts): Docu
     // about this document, and a folder saying `true` must not overturn it.
     searchable: row.searchable ?? parts.folderSearchable,
     searchableSource: row.searchable === null ? 'folder' : 'document',
+    schema,
+    effectiveSchema,
+    schemaSource: effectiveSchema === null ? null : schema === null ? 'folder' : 'document',
     version: parts.current?.number ?? null,
     contentHash: parts.current?.contentHash ?? null,
     publishedVersion: parts.published?.number ?? null,

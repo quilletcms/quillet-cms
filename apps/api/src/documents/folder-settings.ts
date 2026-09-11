@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { SCHEMA_NAME_PATTERN } from '../schemas/schema-key'
 
 /** The document types a folder may hand to a new document as its default. */
 export const DOCUMENT_TYPES = ['json', 'md', 'text'] as const
@@ -21,6 +22,8 @@ export type FolderSettings = {
   defaultType?: (typeof DOCUMENT_TYPES)[number]
   searchable?: boolean
   syncSource?: (typeof SYNC_SOURCES)[number]
+  /** The schema every json document in the folder is bound to unless it says otherwise. */
+  defaultSchema?: string
 }
 
 /**
@@ -39,6 +42,11 @@ const strictSettings = z.object({
   defaultType: z.enum(DOCUMENT_TYPES),
   searchable: z.boolean(),
   syncSource: z.enum(SYNC_SOURCES),
+  // A name, not a reference: the schema it points at may not exist yet — an
+  // `_index` and the schema it names arrive in the same push often enough —
+  // and a name that could never be a schema key is dropped like any other
+  // unusable setting.
+  defaultSchema: z.string().regex(SCHEMA_NAME_PATTERN),
 })
 
 export const folderSettingsSchema = strictSettings.partial()

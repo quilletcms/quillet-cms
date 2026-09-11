@@ -46,6 +46,20 @@ export class Document {
   @Prop({ type: Boolean, default: null })
   searchable!: boolean | null
 
+  /**
+   * The schema this document's body is checked against, or `null` to inherit
+   * the folder's `defaultSchema`. A name rather than an id: a schema is a
+   * document of its own, and binding by name is what lets the two arrive in
+   * the same push. Only `json` documents may carry one.
+   *
+   * Stored as `schemaName` although the API calls it `schema`: a Mongoose path
+   * of that name shadows `Document.prototype.schema`, and every internal that
+   * reaches for a document's own schema — applying defaults included — then
+   * reads the string instead.
+   */
+  @Prop({ type: String, default: null })
+  schemaName!: string | null
+
   /** The draft head — the version an editor sees. */
   @Prop({ type: Types.ObjectId, default: null })
   currentVersionId!: Types.ObjectId | null

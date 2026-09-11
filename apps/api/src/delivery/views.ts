@@ -17,6 +17,11 @@ export type DeliveryItemView = {
   title: string | null
   order: number
   tags: string[]
+  /**
+   * The schema this item's body conforms to — the document's own or the one its
+   * folder defaults to — and `null` when nothing binds it.
+   */
+  schema: string | null
   version: number
   /** ISO 8601, so a cached listing and a fresh one are byte-identical. */
   publishedAt: string
@@ -66,7 +71,11 @@ export type ItemVersion = {
  * `_id`, `projectId`, `envId` and anything a later migration adds straight out
  * to the public web, and the leak would be silent.
  */
-export function toItemView(row: ItemRow, version: ItemVersion): DeliveryItemView {
+export function toItemView(
+  row: ItemRow,
+  version: ItemVersion,
+  schema: string | null,
+): DeliveryItemView {
   return {
     key: row.key,
     locale: row.locale,
@@ -74,6 +83,7 @@ export function toItemView(row: ItemRow, version: ItemVersion): DeliveryItemView
     title: row.title,
     order: row.order,
     tags: row.tags,
+    schema,
     version: version.number,
     // Only ever a published version reaches here, so the right-hand side is
     // unreachable; it is here so the type is honest without an assertion that

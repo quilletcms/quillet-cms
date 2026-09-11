@@ -319,6 +319,38 @@ describe('schema documents', () => {
       .expect(200)
   })
 
+  it('names the effective schema on a delivery listing item', async () => {
+    const { api, d } = await fixture()
+    await api.put('_schemas/hero', 'en', { type: 'json', content: HERO }).expect(200)
+    await api
+      .put('landing/_index', 'en', { type: 'json', content: { defaultSchema: 'hero' } })
+      .expect(200)
+    await api.put('landing/a', 'en', { type: 'json', content: { title: 'A' } }).expect(200)
+    await api
+      .put('landing/b', 'en', { type: 'json', content: { title: 'B' }, schema: 'hero' })
+      .expect(200)
+    await api.put('blog/c', 'en', { type: 'md', content: '# C' }).expect(200)
+    await api
+      .publish([
+        { key: 'landing/a', locale: 'en' },
+        { key: 'landing/b', locale: 'en' },
+        { key: 'blog/c', locale: 'en' },
+      ])
+      .expect(200)
+
+    const list = await d.list({ depth: 2 }).expect(200)
+    const byKey = new Map(
+      (list.body.items as { key: string; schema: string | null }[]).map((item) => [
+        item.key,
+        item.schema,
+      ]),
+    )
+    // The folder's default, the document's own, and none at all.
+    expect(byKey.get('landing/a')).toBe('hero')
+    expect(byKey.get('landing/b')).toBe('hero')
+    expect(byKey.get('blog/c')).toBeNull()
+  })
+
   it('is hidden from delivery', async () => {
     const { api, d } = await fixture()
     await api.put('_schemas/hero', 'en', { type: 'json', content: HERO }).expect(200)

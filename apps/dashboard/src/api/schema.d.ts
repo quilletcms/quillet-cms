@@ -524,6 +524,7 @@ export interface components {
             title: string | null;
             order: number;
             tags: string[];
+            schema: string | null;
             version: number;
             /**
              * Format: date-time
@@ -569,6 +570,10 @@ export interface components {
             searchable: boolean;
             /** @enum {string} */
             searchableSource: "document" | "folder";
+            schema: string | null;
+            effectiveSchema: string | null;
+            /** @enum {string|null} */
+            schemaSource: "document" | "folder" | null;
             version: number | null;
             contentHash: string | null;
             publishedVersion: number | null;
@@ -1577,6 +1582,7 @@ export interface operations {
                     order?: number;
                     tags?: string[];
                     searchable?: boolean | null;
+                    schema?: string | null;
                     message?: string;
                 };
             };
@@ -1853,6 +1859,7 @@ export interface operations {
                         order?: number;
                         tags?: string[];
                         searchable?: boolean | null;
+                        schema?: string | null;
                         message?: string;
                         key: string;
                         locale?: string;

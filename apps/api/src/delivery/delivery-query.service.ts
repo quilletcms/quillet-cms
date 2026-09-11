@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import { Types, type Model, type QueryFilter } from 'mongoose'
 import { parseFolderSettings, type FolderSettings } from '../documents/folder-settings'
+import { FoldersService } from '../documents/folders.service'
 import { INDEX_SEGMENT } from '../documents/key.util'
 import type { ResolveContext } from '../documents/resolver.service'
 import {
@@ -16,7 +17,6 @@ import {
   toFolderView,
   toItemView,
   type DeliveryFolderView,
-  type DeliveryItemView,
   type DeliveryListView,
 } from './views'
 
@@ -42,6 +42,7 @@ type CandidateRow = {
   title: string | null
   order: number
   tags: string[]
+  schemaName: string | null
   publishedVersionId: Types.ObjectId | null
 }
 
@@ -69,6 +70,7 @@ export class DeliveryQueryService {
     @InjectModel(Document.name) private readonly documents: Model<DocumentDocument>,
     @InjectModel(DocumentVersion.name)
     private readonly versions: Model<DocumentVersionDocument>,
+    private readonly folders: FoldersService,
   ) {}
 
   async list(ctx: ResolveContext, query: ListQuery): Promise<DeliveryListView> {
@@ -81,10 +83,51 @@ export class DeliveryQueryService {
     const content = live.filter(
       (entry) => !INDEX_KEY.test(entry.row.key) && !isSchemaKey(entry.row.key),
     )
-    const items = this.collapseLocales(content, ctx.defaultLocale, query)
+    const chosen = this.collapseLocales(content, ctx.defaultLocale, query)
+    const schemas = await this.effectiveSchemas(chosen, ctx)
+    const items = chosen.map((entry) =>
+      toItemView(entry.row, entry.version, schemas.get(entry.row.key) ?? null),
+    )
     const folders = this.foldersOf(content, live, ctx.defaultLocale, query)
 
     return { prefix: query.prefix, locale: query.locale, folders, items }
+  }
+
+  /**
+   * The schema in force for each item: its own, or the one its folder defaults
+   * to — the same rule `toDocumentView` applies on the management side.
+   *
+   * The folder tree is resolved for the whole page in one pass, and not at all
+   * when nothing on it inherits: every listing of md pages, and every listing
+   * whose documents all name their own. It is read through `FoldersService`
+   * rather than derived from the `_index` rows this listing already holds,
+   * because those stop at the requested prefix — and a `defaultSchema` set two
+   * folders above it binds the documents below just the same.
+   */
+  private async effectiveSchemas(
+    items: LiveRow[],
+    ctx: ResolveContext,
+  ): Promise<Map<string, string | null>> {
+    // Only json documents carry one: there is no body to check in an md or text
+    // page, so neither its own name nor a folder's default means anything.
+    const json = items.filter((entry) => entry.row.type === 'json')
+    const inheriting = json.filter((entry) => (entry.row.schemaName ?? null) === null)
+
+    const settings = inheriting.length
+      ? await this.folders.effectiveSettingsFor(
+          ctx.projectId,
+          ctx.envId,
+          inheriting.map((entry) => entry.row.key),
+          ctx.defaultLocale,
+        )
+      : new Map<string, { defaultSchema: string | null }>()
+
+    return new Map(
+      json.map((entry) => [
+        entry.row.key,
+        entry.row.schemaName ?? settings.get(entry.row.key)?.defaultSchema ?? null,
+      ]),
+    )
   }
 
   /**
@@ -129,7 +172,16 @@ export class DeliveryQueryService {
 
     return this.documents
       .find({ $and: conditions })
-      .select({ key: 1, locale: 1, type: 1, title: 1, order: 1, tags: 1, publishedVersionId: 1 })
+      .select({
+        key: 1,
+        locale: 1,
+        type: 1,
+        title: 1,
+        order: 1,
+        tags: 1,
+        schemaName: 1,
+        publishedVersionId: 1,
+      })
       .lean<CandidateRow[]>()
       .exec()
   }
@@ -182,11 +234,7 @@ export class DeliveryQueryService {
    * does — otherwise a menu would list only the pages that happen to be
    * translated, and a half-translated site would have half a navigation.
    */
-  private collapseLocales(
-    live: LiveRow[],
-    defaultLocale: string,
-    query: ListQuery,
-  ): DeliveryItemView[] {
+  private collapseLocales(live: LiveRow[], defaultLocale: string, query: ListQuery): LiveRow[] {
     const byKey = new Map<string, LiveRow>()
     for (const entry of live) {
       if (relativeDepth(entry.row.key, query.prefix) > query.depth) continue
@@ -196,14 +244,12 @@ export class DeliveryQueryService {
         byKey.set(entry.row.key, entry)
       }
     }
-    return [...byKey.values()]
-      .map((entry) => toItemView(entry.row, entry.version))
-      .sort(
-        byOrderThen(
-          (item) => item.order,
-          (item) => item.key,
-        ),
-      )
+    return [...byKey.values()].sort(
+      byOrderThen(
+        (entry) => entry.row.order,
+        (entry) => entry.row.key,
+      ),
+    )
   }
 
   /**

@@ -64,6 +64,13 @@ type Fixture = {
   key: (...scopes: string[]) => Promise<string>
 }
 
+/** A schema for the binding tests to name. Its contents are beside the point. */
+const HERO = {
+  type: 'object',
+  properties: { title: { type: 'string' } },
+  additionalProperties: false,
+}
+
 describe('documents', () => {
   let harness: TestApp
   let app: INestApplication
@@ -408,6 +415,166 @@ describe('documents', () => {
     })
   })
 
+  describe('schema binding', () => {
+    let fx: Fixture
+    beforeAll(async () => {
+      fx = await fixture()
+      await fx.api.put('_schemas/hero', 'en', { type: 'json', content: HERO }).expect(200)
+      await fx.api
+        .put('landing/_index', 'en', { type: 'json', content: { defaultSchema: 'hero' } })
+        .expect(200)
+    })
+
+    it('binds a json document to a schema directly or through its folder', async () => {
+      let res = await fx.api
+        .put('landing/a', 'en', { type: 'json', content: { title: 'A' } })
+        .expect(200)
+      expect(res.body).toMatchObject({
+        schema: null,
+        effectiveSchema: 'hero',
+        schemaSource: 'folder',
+      })
+
+      res = await fx.api
+        .put('landing/b', 'en', { type: 'json', content: { title: 'B' }, schema: 'hero' })
+        .expect(200)
+      expect(res.body).toMatchObject({
+        schema: 'hero',
+        effectiveSchema: 'hero',
+        schemaSource: 'document',
+      })
+
+      res = await fx.api.put('blog/c', 'en', { type: 'json', content: {} }).expect(200)
+      expect(res.body).toMatchObject({
+        schema: null,
+        effectiveSchema: null,
+        schemaSource: null,
+      })
+    })
+
+    it('refuses a schema on md/text documents and an unknown schema name', async () => {
+      let res = await fx.api
+        .put('blog/post', 'en', { type: 'md', content: '# x', schema: 'hero' })
+        .expect(422)
+      expect(res.body.fields).toEqual({ schema: 'Only json documents can have a schema.' })
+
+      res = await fx.api
+        .put('landing/x', 'en', { type: 'json', content: {}, schema: 'nope' })
+        .expect(422)
+      expect(res.body.fields).toEqual({ schema: 'This project has no schema named "nope".' })
+    })
+
+    it('clears a document schema with null and falls back to the folder', async () => {
+      const res = await fx.api
+        .put('landing/b', 'en', { type: 'json', content: { title: 'B' }, schema: null })
+        .expect(200)
+      expect(res.body).toMatchObject({
+        schema: null,
+        effectiveSchema: 'hero',
+        schemaSource: 'folder',
+      })
+    })
+
+    it('leaves the binding alone when a write says nothing about it', async () => {
+      await fx.api
+        .put('landing/kept', 'en', { type: 'json', content: {}, schema: 'hero' })
+        .expect(200)
+      const again = await fx.api
+        .put('landing/kept', 'en', { type: 'json', content: { title: 'Kept' } })
+        .expect(200)
+      expect(again.body).toMatchObject({ schema: 'hero', schemaSource: 'document' })
+
+      const read = await fx.api.get('landing/kept', 'en').expect(200)
+      expect(read.body).toMatchObject({
+        schema: 'hero',
+        effectiveSchema: 'hero',
+        schemaSource: 'document',
+      })
+    })
+
+    it('rejects a name the schema grammar would never accept', async () => {
+      const res = await fx.api
+        .put('landing/bad', 'en', { type: 'json', content: {}, schema: 'Hero Banner' })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        schema: 'Use lowercase letters, numbers and hyphens, starting with a letter or number.',
+      })
+    })
+
+    it('refuses a schema on a schema document, and ignores a defaultSchema on _schemas/', async () => {
+      const res = await fx.api
+        .put('_schemas/other', 'en', { type: 'json', content: HERO, schema: 'hero' })
+        .expect(422)
+      expect(res.body.fields).toEqual({ schema: 'A schema document has no schema.' })
+
+      await fx.api
+        .put('_schemas/_index', 'en', { type: 'json', content: { defaultSchema: 'hero' } })
+        .expect(200)
+      const written = await fx.api
+        .put('_schemas/plain', 'en', { type: 'json', content: HERO })
+        .expect(200)
+      expect(written.body).toMatchObject({
+        schema: null,
+        effectiveSchema: null,
+        schemaSource: null,
+      })
+    })
+
+    it('does not hand a folder default to an md document under the same folder', async () => {
+      const res = await fx.api
+        .put('landing/notes', 'en', { type: 'md', content: '# Notes' })
+        .expect(200)
+      expect(res.body).toMatchObject({
+        schema: null,
+        effectiveSchema: null,
+        schemaSource: null,
+      })
+    })
+
+    it('accepts a folder default naming a schema that does not exist yet', async () => {
+      // The `_index` and the schema can arrive in the same push, so the name is
+      // reported rather than refused; validating the body is Task 3's job.
+      await fx.api
+        .put('later/_index', 'en', { type: 'json', content: { defaultSchema: 'not-yet' } })
+        .expect(200)
+      const res = await fx.api.put('later/page', 'en', { type: 'json', content: {} }).expect(200)
+      expect(res.body).toMatchObject({
+        schema: null,
+        effectiveSchema: 'not-yet',
+        schemaSource: 'folder',
+      })
+    })
+
+    it('resolves the effective schema in the listing too', async () => {
+      const list = await fx.api.list({ prefix: 'landing/' }).expect(200)
+      const byKey = new Map(
+        (
+          list.body.items as {
+            key: string
+            schema: string | null
+            effectiveSchema: string | null
+            schemaSource: string | null
+          }[]
+        ).map((item) => [item.key, item]),
+      )
+      expect(byKey.get('landing/a')).toMatchObject({
+        schema: null,
+        effectiveSchema: 'hero',
+        schemaSource: 'folder',
+      })
+      expect(byKey.get('landing/kept')).toMatchObject({
+        schema: 'hero',
+        effectiveSchema: 'hero',
+        schemaSource: 'document',
+      })
+      expect(byKey.get('landing/notes')).toMatchObject({
+        schema: null,
+        effectiveSchema: null,
+        schemaSource: null,
+      })
+    })
+  })
+
   describe('listing', () => {
     let fx: Fixture
     beforeAll(async () => {
@@ -438,10 +605,13 @@ describe('documents', () => {
         'contentHash',
         'createdAt',
         'createdBy',
+        'effectiveSchema',
         'key',
         'locale',
         'order',
         'publishedVersion',
+        'schema',
+        'schemaSource',
         'searchable',
         'searchableSource',
         'tags',

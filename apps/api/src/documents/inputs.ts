@@ -4,6 +4,8 @@ import type { ProjectDocument } from '../projects/schemas/project.schema'
 import { validateSchemaDocument } from '../schemas/meta-validation'
 import {
   BAD_SCHEMA_KEY,
+  BAD_SCHEMA_NAME,
+  SCHEMA_NAME_PATTERN,
   SCHEMA_DEFAULT_LOCALE_ONLY,
   SCHEMAS_PREFIX,
   RESERVED_SCHEMA_NAMES,
@@ -228,5 +230,14 @@ export const documentBodySchema = z.object({
   // `null` is a value here, not an absence: it means "go back to inheriting
   // from the folder", which is a different instruction from saying nothing.
   searchable: z.boolean('Choose yes or no.').nullable().optional(),
+  // The grammar only. Whether this project has a schema by that name, and
+  // whether this document may have one at all, are questions for the service:
+  // one needs the environment and the other needs the document's stored type.
+  schema: z
+    .string(BAD_SCHEMA_NAME)
+    .trim()
+    .regex(SCHEMA_NAME_PATTERN, BAD_SCHEMA_NAME)
+    .nullable()
+    .optional(),
   message: z.string().trim().max(500, 'Use at most 500 characters.').optional(),
 })

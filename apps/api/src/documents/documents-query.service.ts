@@ -101,6 +101,7 @@ export class DocumentsQueryService {
           ? (byId.get(String(document.publishedVersionId)) ?? null)
           : null,
         folderSearchable: effective.searchable,
+        folderDefaultSchema: effective.defaultSchema,
       }),
       current?.content,
     )
@@ -225,6 +226,7 @@ export class DocumentsQueryService {
           ? (versionById.get(String(row.publishedVersionId)) ?? null)
           : null,
         folderSearchable: settings.get(row.key)?.searchable ?? true,
+        folderDefaultSchema: settings.get(row.key)?.defaultSchema ?? null,
       }),
     )
     const last = page[page.length - 1]

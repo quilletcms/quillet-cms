@@ -6,7 +6,15 @@ import { actorRef } from '../auth/actor'
 import { FieldValidationException } from '../common/errors/field-error'
 import { WriteConflictException } from '../common/errors/write-conflict'
 import { isDuplicateKeyOn } from '../db/duplicate-key'
-import { schemaNameOf, typeNameKeyOf, typeNameOf } from '../schemas/schema-key'
+import {
+  isSchemaKey,
+  noSuchSchema,
+  SCHEMA_HAS_NO_SCHEMA,
+  SCHEMA_NEEDS_JSON,
+  schemaNameOf,
+  typeNameKeyOf,
+  typeNameOf,
+} from '../schemas/schema-key'
 import { SCHEMA_CHANGED, type SchemaChangedEvent } from '../schemas/schemas.events'
 import { SchemasService } from '../schemas/schemas.service'
 import { contentHash } from './content-hash'
@@ -33,6 +41,8 @@ export type UpsertInput = {
   tags?: string[]
   /** Absent means "leave as it is"; `null` goes back to inheriting. */
   searchable?: boolean | null
+  /** The schema to bind to. Absent leaves it; `null` goes back to the folder. */
+  schema?: string | null
   message?: string
 }
 
@@ -268,6 +278,8 @@ export class DocumentsService {
     const schemaName = schemaNameOf(parsed.key)
     if (schemaName !== null) await this.assertTypeNameFree(session, ctx, schemaName)
 
+    await this.assertSchemaBindable(session, ctx, parsed, input)
+
     const effective = checked ?? (await assertMayWrite(this.folders, ctx, parsed))
 
     const hash = contentHash(input.content)
@@ -341,11 +353,45 @@ export class DocumentsService {
           // what tells the editor their change is a draft.
           published: await this.publishedVersion(document, latest, session),
           folderSearchable: effective.searchable,
+          folderDefaultSchema: effective.defaultSchema,
         }),
         current?.content,
       ),
       created,
       appended,
+    }
+  }
+
+  /**
+   * Refuses a `schema` the document could not honour.
+   *
+   * Inside the transaction because the last of the three questions is about the
+   * environment as it stands *in this push*: a schema written moments earlier
+   * in the same batch is one this document may name, and a read outside the
+   * session would not see it. A folder's `defaultSchema` gets no such check —
+   * the `_index` and the schema it names arrive together often enough that
+   * refusing it would break the ordinary push; a name that turns out to be
+   * missing surfaces when the body is validated instead.
+   */
+  private async assertSchemaBindable(
+    session: ClientSession,
+    ctx: ContentContext,
+    parsed: ParsedKey,
+    input: UpsertInput,
+  ): Promise<void> {
+    const name = input.schema
+    if (name === undefined || name === null) return
+
+    if (isSchemaKey(parsed.key)) {
+      throw new FieldValidationException({ schema: SCHEMA_HAS_NO_SCHEMA }, COULD_NOT_SAVE)
+    }
+    // Before the existence check, so a Markdown page naming a schema is told
+    // the thing it can actually act on rather than which names are free.
+    if (input.type !== 'json') {
+      throw new FieldValidationException({ schema: SCHEMA_NEEDS_JSON }, COULD_NOT_SAVE)
+    }
+    if (!(await this.schemas.namesIn(ctx, session)).has(name)) {
+      throw new FieldValidationException({ schema: noSuchSchema(name) }, COULD_NOT_SAVE)
     }
   }
 
@@ -481,6 +527,8 @@ function applyMetadata(document: DocumentDocument, input: UpsertInput): void {
   if (input.order !== undefined) document.order = input.order
   if (input.tags !== undefined) document.tags = input.tags
   if (input.searchable !== undefined) document.searchable = input.searchable
+  // `schemaName` on the row, `schema` on the wire — see `Document.schemaName`.
+  if (input.schema !== undefined) document.schemaName = input.schema
 }
 
 /** Mongo's "another transaction touched this first" code. */
