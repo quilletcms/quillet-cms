@@ -44,6 +44,7 @@ const documentAt = (slug: string, key: string) =>
   pathIs(`/api/v1/projects/${slug}/envs/main/documents/${key}`)
 const versionsOf = (slug: string, key: string) =>
   pathIs(`/api/v1/projects/${slug}/envs/main/versions/${key}`)
+const projectOf = (slug: string) => pathIs(`/api/v1/projects/${slug}`)
 const membersOf = (slug: string) => pathIs(`/api/v1/projects/${slug}/members`)
 const keysOf = (slug: string) => pathIs(`/api/v1/projects/${slug}/keys`)
 const environmentsOf = (slug: string) => pathIs(`/api/v1/projects/${slug}/environments`)
@@ -266,12 +267,16 @@ test.describe('the history sheet', () => {
 // --- Settings: the project itself ------------------------------------------
 
 test.describe('settings, general', () => {
+  // The role rides on the project, which the shell's own loader reads before
+  // any page under it renders — so, as with the environments below, the screen
+  // is never the thing that is loading or failing: the route is. These two are
+  // therefore of the route's states, which is what a person actually sees.
   test('loading', async ({ page, seed }) => {
-    // The role is read off the member list, so that is the request this screen
-    // is waiting on.
-    await stall(page, membersOf(seed.full))
+    // Longer than the others: the router waits a second before drawing a
+    // pending component at all, so that a fast loader never flashes one.
+    await stall(page, projectOf(seed.full), 2500)
     await page.goto(`/p/${seed.full}/settings`)
-    await expect(page.getByRole('status', { name: 'Loading the project settings' })).toBeVisible()
+    await expect(page.getByRole('status', { name: 'Loading the project' })).toBeVisible()
     await shot(page, 'settings-general-loading')
   })
 
@@ -285,7 +290,7 @@ test.describe('settings, general', () => {
   })
 
   test('error', async ({ page, seed }) => {
-    await serverError(page, membersOf(seed.full))
+    await serverError(page, projectOf(seed.full))
     await page.goto(`/p/${seed.full}/settings`)
     await expectErrorState(page)
     await shot(page, 'settings-general-error')

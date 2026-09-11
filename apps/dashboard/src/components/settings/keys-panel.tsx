@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { errorMessage } from '@/api/errors'
 import { useKeys, useRevokeKey } from '@/api/hooks/keys'
+import type { Role } from '@/api/hooks/members'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
@@ -17,17 +18,44 @@ type KeyView = components['schemas']['KeyView']
 interface KeysPanelProps {
   slug: string
   environments: EnvironmentView[]
+  /**
+   * The caller's role, when the project has said. Keys are owner-only, so a
+   * known non-owner is told which role this needs rather than shown a listing
+   * the API is about to refuse.
+   */
+  role: Role | undefined
 }
 
 /**
  * The credentials that reach this project without a person behind them
  * (spec §9.1).
  *
+ * A known non-owner is answered here, before the listing is asked for: the
+ * API's own 403 stays as the backstop for a role the client could not work
+ * out, but a refusal that is knowable up front is not a failure to load and
+ * must not be dressed as one — no alert, and no Try again, which is precisely
+ * what would not help.
+ */
+export function KeysPanel({ slug, environments, role }: KeysPanelProps) {
+  if (role !== undefined && role !== 'owner') {
+    return (
+      <EmptyState
+        title="You can't manage API keys"
+        description="You need the owner role to manage API keys."
+      />
+    )
+  }
+  return <KeysTable slug={slug} environments={environments} />
+}
+
+/**
+ * The listing itself, for an owner or for a role nobody could work out.
+ *
  * Revoked keys stay in the table with a badge rather than disappearing: "this
  * key existed, and stopped working then" is the whole question somebody is
  * asking when they come here after a leak.
  */
-export function KeysPanel({ slug, environments }: KeysPanelProps) {
+function KeysTable({ slug, environments }: Omit<KeysPanelProps, 'role'>) {
   const keys = useKeys(slug)
 
   if (keys.isPending) return <LoadingState label="Loading API keys" />

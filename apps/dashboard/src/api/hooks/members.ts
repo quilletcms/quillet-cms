@@ -1,8 +1,7 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../client'
-import { isApiError } from '../errors'
 import { qk } from '../keys'
-import { useMe } from './auth'
+import { projectQuery } from './projects'
 import type { components, operations } from '../schema'
 
 type MemberView = components['schemas']['MemberView']
@@ -38,26 +37,21 @@ export const useMembers = (slug: string) => useQuery(membersQuery(slug))
  * An object rather than a bare role, because "not an owner" and "we could not
  * find out" are different facts and only one of them may be said out loud. A
  * screen that collapses them tells an owner they are not one the moment the
- * members request times out.
+ * project read fails.
  */
 export interface MyRole {
   /** The role, once it is known — `undefined` while it is not. */
   role: Role | undefined
   isPending: boolean
-  /** The listing failed for a reason that is not about permission. */
+  /** The project could not be read at all. */
   isError: boolean
   error: unknown
-  /**
-   * The listing was refused. Editors and above may read it, so a 403 is itself
-   * an answer: this person is below editor, and certainly not an owner.
-   */
-  refused: boolean
   /**
    * Whether to *offer* owner-only controls.
    *
    * True when the person is known to be an owner, and true when the role could
    * not be determined by a failure: the API is the authority on what is
-   * allowed, and hiding an owner's own controls because a listing 500'd is a
+   * allowed, and hiding an owner's own controls because a read 500'd is a
    * worse mistake than showing a button that answers with the server's refusal.
    * False while the answer is still on its way, which is not a denial — it is a
    * control that has not appeared yet.
@@ -70,37 +64,30 @@ export interface MyRole {
 /**
  * The role the signed-in person holds in this project.
  *
- * The API never says. Every response is written for the caller it already
- * authorised, so there is no `role` on the session and none on the project —
- * which leaves the members list, where the caller is one of the rows. Reading
- * it back is the only honest answer available to the client.
+ * Read off the project: `ProjectView.role` is the caller's own membership,
+ * written there so a client can decide what to offer without a second request.
+ * The shell's loader has already read the project before any settings screen
+ * renders, so this costs nothing on the wire — and it never touches the member
+ * list, which a viewer may not read and which said nothing a viewer could use.
+ *
+ * `null` is what an API key gets, which holds scopes and no role; the dashboard
+ * always has a session, so it is treated as "not known" rather than as a role.
  *
  * The API stays the authority — this decides what to offer, never what to
  * allow.
  */
 export function useMyRole(slug: string): MyRole {
-  const me = useMe()
-  const members = useMembers(slug)
-  const refetch = () => void members.refetch()
-
-  // A 403 is not a failure to answer, it is the answer: the listing is
-  // editor-and-above, so being refused places this person below that.
-  const refused = isApiError(members.error) && members.error.status === 403
-  const isError = (members.isError && !refused) || me.isError
-  const isPending = !isError && !refused && (me.isPending || members.isPending)
-
-  const id = me.data?.id
-  const role =
-    id === undefined ? undefined : members.data?.find((member) => member.userId === id)?.role
-
+  const project = useQuery(projectQuery(slug))
+  const role = project.data?.role ?? undefined
   return {
     role,
-    isPending,
-    isError,
-    error: members.error ?? me.error,
-    refused,
-    canManage: role === 'owner' || isError,
-    refetch,
+    isPending: project.isPending,
+    isError: project.isError,
+    error: project.error,
+    // A project that could not be read at all leaves the controls up, so a
+    // failed read never hides an owner's own buttons.
+    canManage: role === 'owner' || project.isError,
+    refetch: () => void project.refetch(),
   }
 }
 

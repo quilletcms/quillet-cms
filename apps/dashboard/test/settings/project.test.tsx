@@ -63,24 +63,37 @@ describe('/settings (the project itself)', () => {
   })
 
   it('says the role could not be worked out, rather than that you are not an owner', async () => {
-    // The caller's role is derived from the members listing, so a listing that
-    // fails is a fact nobody knows — not a fact about the person reading it.
+    // The caller's role arrives on the project itself, which the shell reads
+    // before any page under it renders — so a project that cannot be read is
+    // the route's failure, said by the route, and never a verdict about the
+    // person reading it.
     server.use(
-      http.get('/api/v1/projects/:project/members', () =>
+      http.get('/api/v1/projects/:project', () =>
         HttpResponse.json(
-          { error: 'internal', message: 'The member store is unreachable.' },
+          { error: 'internal', message: 'The project store is unreachable.' },
           { status: 500 },
         ),
       ),
     )
     await renderRoute('/p/acme/settings')
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('The member store is unreachable.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('The project store is unreachable.')
     expect(screen.getByRole('button', { name: copy.tryAgain })).toBeInTheDocument()
     expect(screen.queryByText('Only an owner can change this')).toBeNull()
-    // And the owner-only section stays: the API is the authority on what is
-    // allowed, and it has not refused anything.
-    expect(screen.getByRole('link', { name: 'Keys' })).toBeInTheDocument()
+  })
+
+  it('never asks for the member list to find out who is reading', async () => {
+    const requests: string[] = []
+    const record = ({ request }: { request: Request }) =>
+      requests.push(new URL(request.url).pathname)
+    server.events.on('request:start', record)
+    try {
+      await renderRoute('/p/acme/settings')
+      await screen.findByLabelText('Name')
+      expect(requests.some((path) => path.endsWith('/members'))).toBe(false)
+    } finally {
+      server.events.removeListener('request:start', record)
+    }
   })
 
   it('shows nothing to change to somebody who is not an owner', async () => {

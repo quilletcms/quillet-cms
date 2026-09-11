@@ -22,13 +22,22 @@ export const Route = createFileRoute('/_app/p/$project/settings/')({
  * the point: "only an owner can change this" is a statement of fact about the
  * person reading it, so it may only be drawn once the role is actually known.
  * A failure to work it out is a failure, and says so — with a way to try again.
+ *
+ * The role rides on the project the shell has already loaded, so in practice
+ * the pending and error branches are the route's own — a project that cannot
+ * be read never renders this screen at all. They stay because the hook's
+ * contract has them, and because a role that *is* known outranks a refetch
+ * that failed afterwards: the answer on screen must be the last one the API
+ * actually gave.
  */
 function ProjectSettings() {
   const { project } = shell.useLoaderData()
   const { role, isPending, isError, error, refetch } = useMyRole(project.slug)
 
-  if (isPending) return <LoadingState label="Loading the project settings" />
-  if (isError) return <ErrorState error={error} onRetry={refetch} />
+  if (role === undefined) {
+    if (isError) return <ErrorState error={error} onRetry={refetch} />
+    if (isPending) return <LoadingState label="Loading the project settings" />
+  }
 
   if (role !== 'owner') {
     return (

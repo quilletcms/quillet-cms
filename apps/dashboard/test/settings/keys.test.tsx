@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { renderRoute } from '../render'
 import { fx } from '../msw/fixtures'
 import { state } from '../msw/state'
+import { copy } from '@/lib/copy'
 
 /**
  * jsdom has no clipboard at all — `navigator.clipboard` is simply absent — so
@@ -140,6 +141,27 @@ describe('/settings/keys', () => {
 })
 
 describe('the keys tab and who may see it', () => {
+  it('tells a viewer which role the keys screen needs, with nothing to retry', async () => {
+    state.role = 'viewer'
+    await renderRoute(`/p/${fx.project.slug}/settings/keys`)
+    expect(
+      await screen.findByText('You need the owner role to manage API keys.'),
+    ).toBeInTheDocument()
+    // Not a failure: no alert, and no Try again, which is exactly what would
+    // not help.
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('button', { name: copy.tryAgain })).toBeNull()
+  })
+
+  it('says the same to an editor, who may read the members but not the keys', async () => {
+    state.role = 'editor'
+    await renderRoute(`/p/${fx.project.slug}/settings/keys`)
+    expect(
+      await screen.findByText('You need the owner role to manage API keys.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'New key' })).toBeNull()
+  })
+
   it('is not offered to somebody who is not an owner', async () => {
     // Signed in as the member the fixtures give the editor role, so what the
     // members list says about the caller and what the handlers enforce agree.

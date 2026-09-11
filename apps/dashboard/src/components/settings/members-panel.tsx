@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Plus } from 'lucide-react'
 import { z } from 'zod'
 import { errorMessage, isApiError } from '@/api/errors'
-import { ROLES, useAddMember, useMembers, useRemoveMember } from '@/api/hooks/members'
+import { ROLES, useAddMember, useMembers, useRemoveMember, type Role } from '@/api/hooks/members'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
@@ -42,6 +42,12 @@ const schema = z.object({
 
 interface MembersPanelProps {
   slug: string
+  /**
+   * The caller's role, when the project has said. The listing is editor-and-
+   * above, so a known viewer is told which role it needs instead of being sent
+   * a request the API is about to refuse.
+   */
+  role: Role | undefined
   /** Whether the person may add and remove. Owners may; everybody else reads. */
   canManage: boolean
 }
@@ -50,10 +56,24 @@ interface MembersPanelProps {
  * Who is on the project, and what each of them may do (spec §9.1).
  *
  * Session-only on the API's side — an API key can never read this list, let
- * alone change it — which is also why a viewer sees the tab and an error rather
- * than a list: the refusal is the honest answer, and it comes from the server.
+ * alone change it. A viewer is answered before the request: the project has
+ * already said what they are, and the API's own 403 below stays only as the
+ * backstop for a role the client could not work out.
  */
-export function MembersPanel({ slug, canManage }: MembersPanelProps) {
+export function MembersPanel({ slug, role, canManage }: MembersPanelProps) {
+  if (role === 'viewer') {
+    return (
+      <EmptyState
+        title="You can't see the member list"
+        description="You need the editor role to see who is on this project."
+      />
+    )
+  }
+  return <MembersList slug={slug} canManage={canManage} />
+}
+
+/** The list itself, for anybody the project did not already rule out. */
+function MembersList({ slug, canManage }: Omit<MembersPanelProps, 'role'>) {
   const members = useMembers(slug)
 
   if (members.isPending) return <LoadingState label="Loading members" />

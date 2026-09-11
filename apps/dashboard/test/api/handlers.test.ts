@@ -177,6 +177,16 @@ describe('document handlers', () => {
 })
 
 describe('project handlers', () => {
+  it('reports the caller role on every project view', async () => {
+    state.role = 'editor'
+    const { data: project } = await api.GET('/api/v1/projects/{project}', {
+      params: { path: { project: fx.project.slug } },
+    })
+    expect(project?.role).toBe('editor')
+    const { data: projects } = await api.GET('/api/v1/projects')
+    expect(projects?.map((row) => row.role)).toEqual(['editor'])
+  })
+
   it('refuses a default locale that is not one of the project’s, on create', async () => {
     const call = api.POST('/api/v1/projects', {
       body: { slug: 'beta', name: 'Beta', defaultLocale: 'fr', locales: ['en', 'de'] },

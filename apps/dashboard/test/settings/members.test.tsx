@@ -97,6 +97,27 @@ describe('/settings/members', () => {
     expect(screen.queryByRole('button', { name: copy.tryAgain })).toBeNull()
   })
 
+  it('reads the role off the project rather than the member list', async () => {
+    state.role = 'viewer'
+    const requests: string[] = []
+    const record = ({ request }: { request: Request }) =>
+      requests.push(new URL(request.url).pathname)
+    server.events.on('request:start', record)
+    try {
+      await renderRoute(`/p/${fx.project.slug}/settings/members`)
+      expect(
+        await screen.findByText('You need the editor role to see who is on this project.'),
+      ).toBeInTheDocument()
+      // The project already said what this person is, so the listing the API
+      // would refuse is never asked for — the 403 branch is a backstop, not
+      // the way this screen finds out.
+      expect(requests.some((path) => path.endsWith('/members'))).toBe(false)
+      expect(screen.queryByRole('button', { name: copy.tryAgain })).toBeNull()
+    } finally {
+      server.events.removeListener('request:start', record)
+    }
+  })
+
   it('offers nothing to change to somebody who is not an owner', async () => {
     state.me = { id: fx.editor.userId, email: fx.editor.email, name: fx.editor.name }
     state.role = 'editor'
