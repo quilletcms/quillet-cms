@@ -20,7 +20,8 @@ import {
 } from '@/components/ui/dialog'
 import { FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { schemaProblems, type SchemaProblem } from '@/lib/meta-schema'
+import { type Problem } from '@/lib/json-schema-problems'
+import { metaProblems } from '@/lib/meta-schema'
 import { documentPath } from '@/lib/tree'
 import type { components } from '@/api/schema'
 
@@ -131,7 +132,7 @@ function NewSchemaForm({
   // What the server said about the body, kept until the body changes. The
   // client's own problems are derived; these are not, because nothing here can
   // work out again what a server refused.
-  const [refused, setRefused] = useState<SchemaProblem[]>([])
+  const [refused, setRefused] = useState<Problem[]>([])
 
   // Stable, and it has to be: the editor reports the parse from an effect keyed
   // on the callback it was given, so a fresh closure every render would be a
@@ -148,7 +149,7 @@ function NewSchemaForm({
   }, [])
 
   const problems = useMemo(
-    () => (parsed.valid ? [...schemaProblems(parsed.value), ...refused] : []),
+    () => (parsed.valid ? [...metaProblems(parsed.value), ...refused] : []),
     [parsed, refused],
   )
 
@@ -189,7 +190,7 @@ function NewSchemaForm({
       // under any input, so it is taken out and listed there. `key` is about
       // the name: the API knows this document by its key and the person typed
       // a name, and a message under a field they never saw is a message lost.
-      const listed: SchemaProblem[] = []
+      const listed: Problem[] = []
       const rest: Record<string, string> = {}
       for (const [path, message] of Object.entries(fields)) {
         if (path.startsWith(CONTENT)) listed.push({ path: path.slice(CONTENT.length), message })
@@ -268,7 +269,7 @@ function NewSchemaForm({
  * somebody is typing a schema, and a live region that interrupts each time
  * would make the editor unusable with a screen reader on.
  */
-function ProblemList({ problems }: { problems: SchemaProblem[] }) {
+function ProblemList({ problems }: { problems: Problem[] }) {
   return (
     <div role="status" aria-live="polite" aria-label="Problems" className="flex flex-col gap-1">
       <p className="text-sm font-medium text-destructive">

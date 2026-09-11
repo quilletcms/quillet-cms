@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { humanise, schemaProblems } from '@/lib/meta-schema'
+import { humaniseMeta, metaProblems } from '@/lib/meta-schema'
 
 /** The body the New schema dialog starts every schema from. */
 const STARTING_POINT = { type: 'object', properties: {}, additionalProperties: false }
 
 describe('schemaProblems', () => {
   it('accepts the schemas somebody is meant to write', () => {
-    expect(schemaProblems(STARTING_POINT)).toEqual([])
+    expect(metaProblems(STARTING_POINT)).toEqual([])
     expect(
-      schemaProblems({
+      metaProblems({
         type: 'object',
         properties: {
           title: { type: 'string' },
@@ -27,24 +27,24 @@ describe('schemaProblems', () => {
    * the rewrite every one of these came back clean.
    */
   it('looks inside the schema, not only at its root', () => {
-    expect(schemaProblems({ type: 'object', properties: { a: { type: 'strng' } } })).toEqual([
+    expect(metaProblems({ type: 'object', properties: { a: { type: 'strng' } } })).toEqual([
       {
         path: 'properties.a.type',
         message: 'Use one of: array, boolean, integer, null, number, object, string.',
       },
     ])
 
-    expect(schemaProblems({ type: 'object', properties: { a: 5 } })).toEqual([
+    expect(metaProblems({ type: 'object', properties: { a: 5 } })).toEqual([
       { path: 'properties.a', message: 'Must be an object or a boolean.' },
     ])
 
     expect(
-      schemaProblems({ type: 'object', properties: { a: { type: 'array', items: 5 } } }),
+      metaProblems({ type: 'object', properties: { a: { type: 'array', items: 5 } } }),
     ).toEqual([{ path: 'properties.a.items', message: 'Must be an object or a boolean.' }])
 
     // Two levels down, which is as deep as a *simple* schema ever goes.
     expect(
-      schemaProblems({
+      metaProblems({
         type: 'object',
         properties: { a: { type: 'object', properties: { b: { type: 'nope' } } } },
       }),
@@ -57,7 +57,7 @@ describe('schemaProblems', () => {
   })
 
   it('reports the root too, and one problem per place', () => {
-    expect(schemaProblems({ type: 'objekt', properties: { a: { type: 'strng' } } })).toEqual([
+    expect(metaProblems({ type: 'objekt', properties: { a: { type: 'strng' } } })).toEqual([
       {
         path: 'properties.a.type',
         message: 'Use one of: array, boolean, integer, null, number, object, string.',
@@ -73,22 +73,22 @@ describe('schemaProblems', () => {
     // `"type": "objekt"` fails both halves of the meta-schema's `anyOf` — it is
     // neither a type name nor an array of them — under four levels of `allOf`
     // and `$ref`. One sentence, about the thing that was written.
-    expect(schemaProblems({ type: 'objekt' })).toHaveLength(1)
-    expect(schemaProblems({ type: 'object', required: 'title' })).toEqual([
+    expect(metaProblems({ type: 'objekt' })).toHaveLength(1)
+    expect(metaProblems({ type: 'object', required: 'title' })).toEqual([
       { path: 'required', message: 'Must be an array.' },
     ])
-    expect(schemaProblems({ type: 'object', properties: { a: { enum: 'x' } } })).toEqual([
+    expect(metaProblems({ type: 'object', properties: { a: { enum: 'x' } } })).toEqual([
       { path: 'properties.a.enum', message: 'Must be an array.' },
     ])
     expect(
-      schemaProblems({ type: 'object', properties: { a: { type: 'string', minLength: -1 } } }),
+      metaProblems({ type: 'object', properties: { a: { type: 'string', minLength: -1 } } }),
     ).toEqual([{ path: 'properties.a.minLength', message: '-1 is less than 0.' }])
   })
 
   it('says nothing at all about a schema that is not an object or a boolean', () => {
     // The meta-schema's own root type: a schema is an object or `true`/`false`.
-    expect(schemaProblems(5)).toEqual([{ path: '', message: 'Must be an object or a boolean.' }])
-    expect(schemaProblems(true)).toEqual([])
+    expect(metaProblems(5)).toEqual([{ path: '', message: 'Must be an object or a boolean.' }])
+    expect(metaProblems(true)).toEqual([])
   })
 })
 
@@ -150,15 +150,15 @@ describe('humanise', () => {
 
   for (const [name, error, expected] of cases) {
     it(`reads ${name} as a sentence`, () => {
-      expect(humanise(error)).toBe(expected)
+      expect(humaniseMeta(error)).toBe(expected)
     })
   }
 
   it('falls back to the library’s own words when it cannot read the message', () => {
-    expect(humanise({ keyword: 'enum', error: 'Something unexpected' })).toBe(
+    expect(humaniseMeta({ keyword: 'enum', error: 'Something unexpected' })).toBe(
       'Something unexpected.',
     )
-    expect(humanise({ keyword: 'type', error: 'Something unexpected' })).toBe(
+    expect(humaniseMeta({ keyword: 'type', error: 'Something unexpected' })).toBe(
       'Something unexpected.',
     )
   })

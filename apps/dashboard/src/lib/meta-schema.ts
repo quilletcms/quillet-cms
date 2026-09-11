@@ -1,16 +1,6 @@
 import { Validator, type OutputUnit, type Schema } from '@cfworker/json-schema'
 import { META_SCHEMA, META_VOCABULARIES } from './json-schema-2020-12'
-
-/** One thing wrong with a schema: where it is, and what is wrong with it. */
-export interface SchemaProblem {
-  /**
-   * The dotted path inside the schema, `''` for the schema itself. The same
-   * spelling the API's 422 `content.<path>` uses, minus the prefix, so a
-   * client-side problem and a server-side one can be listed together.
-   */
-  path: string
-  message: string
-}
+import { article, listIn, quotedIn, withoutRollups, type Problem } from './json-schema-problems'
 
 /** The meta-schema's own id, which every part of it refers back to. */
 const META_ID = 'https://json-schema.org/draft/2020-12/schema'
@@ -99,28 +89,6 @@ function dotted(instanceLocation: string): string {
     .join('.')
 }
 
-/** `["a","b"]` out of the tail of a message, or `null` if it is not there. */
-function listIn(message: string): string[] | null {
-  const found = /\[.*\]/.exec(message)
-  if (!found) return null
-  try {
-    const parsed: unknown = JSON.parse(found[0])
-    return Array.isArray(parsed) ? parsed.map((value) => String(value)) : null
-  } catch {
-    return null
-  }
-}
-
-/** `"object", "boolean"` → `['object', 'boolean']`. */
-function quotedIn(message: string): string[] {
-  return [...message.matchAll(/"([^"]*)"/g)].map((match) => match[1])
-}
-
-/** `object` → `an object`, so a sentence reads as one. */
-function article(word: string): string {
-  return `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`
-}
-
 /** `a, b or c`, which is how a person lists alternatives. */
 function orList(words: string[]): string {
   if (words.length <= 1) return words[0] ?? ''
@@ -138,12 +106,18 @@ function orList(words: string[]): string {
  * (`apps/api/src/schemas/humanise.ts`) so a client-side problem and a 422 in
  * the same list do not read as two different systems.
  *
+ * Named apart from `humanise` in `schema-validate.ts`, which reads the same
+ * library's output about a *body* rather than about a schema and answers
+ * differently for the same keyword — `Unknown keyword \`x\`.` here, `Unknown
+ * field \`x\`.` there. Two vocabularies, and an import that cannot pick the
+ * wrong one by accident.
+ *
  * Exported so the table can be tested as a table. Going through
- * `schemaProblems` for each row would mean inventing a schema that fails on
+ * `metaProblems` for each row would mean inventing a schema that fails on
  * each keyword, and two of them — `required`, `additionalProperties` — the
  * meta-schema cannot be made to raise at all.
  */
-export function humanise({ keyword, error }: Pick<OutputUnit, 'keyword' | 'error'>): string {
+export function humaniseMeta({ keyword, error }: Pick<OutputUnit, 'keyword' | 'error'>): string {
   switch (keyword) {
     case 'enum': {
       const values = listIn(error)
@@ -183,29 +157,6 @@ function sentence(message: string): string {
 }
 
 /**
- * Whether `outer` is an error the validator raised only because `inner` failed.
- *
- * The output is a tree flattened into a list: an `allOf` that failed reports
- * itself, then the `$ref` under it, then the `properties` under that, then the
- * keyword that actually disagreed with the value — four entries for one
- * mistake, three of which say "a subschema had errors". A roll-up is exactly an
- * entry whose keyword location is a prefix of a deeper one about the same part
- * of the schema, so that is what gets dropped.
- *
- * The instance location has to match too, and by whole segments: two different
- * properties can fail under the same keyword location and neither is the
- * other's summary, and `#/properties/a` is not an ancestor of
- * `#/properties/ab`.
- */
-function summarises(outer: OutputUnit, inner: OutputUnit): boolean {
-  return (
-    inner.keywordLocation.startsWith(`${outer.keywordLocation}/`) &&
-    (inner.instanceLocation === outer.instanceLocation ||
-      inner.instanceLocation.startsWith(`${outer.instanceLocation}/`))
-  )
-}
-
-/**
  * What is wrong with this schema, as sentences under the paths they are about.
  *
  * One problem per place, not per failed branch: `"type": "objekt"` fails both
@@ -218,22 +169,21 @@ function summarises(outer: OutputUnit, inner: OutputUnit): boolean {
  * is *useful*: the server is still the authority on what Quillet will accept,
  * and this only stops somebody sending it something that is not a schema at all.
  */
-export function schemaProblems(schema: unknown): SchemaProblem[] {
+export function metaProblems(schema: unknown): Problem[] {
   const { valid, errors } = metaValidator().validate(schema)
   if (valid) return []
 
-  const problems: SchemaProblem[] = []
+  const problems: Problem[] = []
   const seen = new Set<string>()
-  for (const error of errors) {
-    if (errors.some((other) => summarises(error, other))) continue
+  for (const error of withoutRollups(errors)) {
     if (seen.has(error.instanceLocation)) continue
     seen.add(error.instanceLocation)
-    problems.push({ path: dotted(error.instanceLocation), message: humanise(error) })
+    problems.push({ path: dotted(error.instanceLocation), message: humaniseMeta(error) })
   }
   // Every error was a roll-up of something — impossible for output this library
   // produces, and not worth an empty list that would read as "no problems".
   if (problems.length === 0 && errors.length > 0) {
-    problems.push({ path: dotted(errors[0].instanceLocation), message: humanise(errors[0]) })
+    problems.push({ path: dotted(errors[0].instanceLocation), message: humaniseMeta(errors[0]) })
   }
   return problems
 }
