@@ -108,10 +108,12 @@ export function DocumentTree({ project, env, urlEnv, prefix, openKey }: Document
   // the level they opened rather than on `<body>`. Not on a left arrow at the
   // root, which goes nowhere: a claim with no hop behind it would wait for the
   // next pointer navigation and steal focus then.
-  const { itemProps, active, focusFirst } = useTreeKeyboard({
+  const { itemProps, active, focusFirst, claimRow } = useTreeKeyboard({
     level: prefix,
     count: rows.length,
+    ready: !documents.isPending && !documents.isError,
     isFolder: (index) => rows[index]?.kind === 'folder',
+    indexOf: (key) => rows.findIndex((row) => row.kind === 'document' && row.document.key === key),
     onOpenFolder: (index) => {
       const row = rows[index]
       if (row?.kind !== 'folder') return
@@ -134,10 +136,16 @@ export function DocumentTree({ project, env, urlEnv, prefix, openKey }: Document
       new Map(
         leaves.map((document) => [
           document.key,
-          <DocumentActions project={project} env={env} urlEnv={urlEnv} document={document} />,
+          <DocumentActions
+            project={project}
+            env={env}
+            urlEnv={urlEnv}
+            document={document}
+            claimRow={claimRow}
+          />,
         ]),
       ),
-    [leaves, project, env, urlEnv],
+    [leaves, project, env, urlEnv, claimRow],
   )
 
   if (documents.isPending) return <LoadingState label="Loading documents" />
@@ -179,7 +187,8 @@ export function DocumentTree({ project, env, urlEnv, prefix, openKey }: Document
               beside rows, because with none there is nothing to press F2
               on and a screen reader would announce keys that do nothing. */}
           <span id={hintId} className="sr-only">
-            Press F2 to rename the document, or Delete to delete it.
+            Press F2 to rename the document, Delete to delete it, or Shift+F10 or the Menu key to
+            open its menu.
           </span>
 
           <div role="tree" aria-label="Documents" className="flex flex-col">
@@ -220,6 +229,8 @@ interface DocumentActionsProps {
   env: string
   urlEnv: string | undefined
   document: TreeDocument
+  /** The tree's promise of focus to a row once this one is gone. */
+  claimRow: (claim: { gone: string; want?: string }) => void
 }
 
 /**
@@ -244,9 +255,13 @@ interface DocumentActionsProps {
  * opened — by way of the menu, an item that no longer exists — or to the
  * menu's trigger, a button inside the row that no key is meant to land on.
  * The hidden rename button is the anchor the row is found from: it is always
- * in the DOM, which the menu's content, a portal, is not.
+ * in the DOM, which the menu's content, a portal, is not. Except after a
+ * delete or a rename, when this row is about to go: then the tree is asked
+ * to land on whatever stands in its place once the listing says so, and the
+ * row is left alone — focusing it now would be a focus the tree read as the
+ * person choosing a row, and the promise would be dropped.
  */
-function DocumentActions({ project, env, urlEnv, document }: DocumentActionsProps) {
+function DocumentActions({ project, env, urlEnv, document, claimRow }: DocumentActionsProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -254,9 +269,22 @@ function DocumentActions({ project, env, urlEnv, document }: DocumentActionsProp
   const referrers = useReferrers(project.slug, env, document.key, project.defaultLocale, {
     enabled: menuOpen || renaming || deleting,
   })
+  const leaving = useRef(false)
   const focusRow = useCallback(() => {
+    if (leaving.current) return
     anchor.current?.closest<HTMLElement>('[role="treeitem"]')?.focus()
   }, [])
+  const onDeleted = useCallback(() => {
+    leaving.current = true
+    claimRow({ gone: document.key })
+  }, [claimRow, document.key])
+  const onRenamed = useCallback(
+    (to: string) => {
+      leaving.current = true
+      claimRow({ gone: document.key, want: to })
+    },
+    [claimRow, document.key],
+  )
   const returnFocus = useCallback(
     (event: Event) => {
       event.preventDefault()
@@ -301,6 +329,7 @@ function DocumentActions({ project, env, urlEnv, document }: DocumentActionsProp
         open={renaming}
         onOpenChange={setRenaming}
         onCloseAutoFocus={returnFocus}
+        onRenamed={onRenamed}
       />
       <DeleteDocument
         slug={project.slug}
@@ -310,6 +339,7 @@ function DocumentActions({ project, env, urlEnv, document }: DocumentActionsProp
         open={deleting}
         onOpenChange={setDeleting}
         onCloseAutoFocus={returnFocus}
+        onDeleted={onDeleted}
       />
     </>
   )

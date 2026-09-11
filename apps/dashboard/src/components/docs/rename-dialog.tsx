@@ -55,6 +55,8 @@ interface RenameDialogProps {
   onOpenChange: (open: boolean) => void
   /** Where focus goes when the dialog closes — the row, as the tree decides. */
   onCloseAutoFocus?: (event: Event) => void
+  /** The rename went through, to `to`; said before the editor is sent there. */
+  onRenamed?: (to: string) => void
 }
 
 /**
@@ -77,6 +79,7 @@ export function RenameDialog({
   open,
   onOpenChange,
   onCloseAutoFocus,
+  onRenamed,
 }: RenameDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -88,6 +91,7 @@ export function RenameDialog({
           document={document}
           referrers={referrers}
           onDone={() => onOpenChange(false)}
+          onRenamed={onRenamed}
         />
       </DialogContent>
     </Dialog>
@@ -101,13 +105,17 @@ function RenameForm({
   document,
   referrers,
   onDone,
-}: Pick<RenameDialogProps, 'project' | 'env' | 'urlEnv' | 'document' | 'referrers'> & {
+  onRenamed,
+}: Pick<
+  RenameDialogProps,
+  'project' | 'env' | 'urlEnv' | 'document' | 'referrers' | 'onRenamed'
+> & {
   onDone: () => void
 }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const rename = useRenameDocument(project.slug, env)
-  const renamed = useRef<{ to: string; search: DocumentSearch } | null>(null)
+  const renamed = useRef<{ key: string; to: string; search: DocumentSearch } | null>(null)
   // The editor opens in the project's default locale where the document has
   // one, because that is the copy everything else falls back to.
   const openIn = document.locales.includes(project.defaultLocale)
@@ -182,11 +190,13 @@ function RenameForm({
       // renamed document to be on screen — a rename that moves a document into
       // another folder moves the tree with it.
       renamed.current = {
+        key,
         to: documentPath(project.slug, key),
         search: { env: urlEnv, locale: openIn, prefix: folderOf(key) },
       }
     },
     onSuccess: () => {
+      if (renamed.current) onRenamed?.(renamed.current.key)
       onDone()
       if (renamed.current) void navigate(renamed.current)
     },

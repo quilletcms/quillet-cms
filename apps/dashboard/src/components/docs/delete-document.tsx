@@ -21,6 +21,8 @@ interface DeleteDocumentProps {
   onOpenChange: (open: boolean) => void
   /** Where focus goes when the dialog closes — the row, as the tree decides. */
   onCloseAutoFocus?: (event: Event) => void
+  /** Every locale is gone; said before the dialog closes on it. */
+  onDeleted?: () => void
 }
 
 /**
@@ -46,6 +48,7 @@ export function DeleteDocument({
   open,
   onOpenChange,
   onCloseAutoFocus,
+  onDeleted,
 }: DeleteDocumentProps) {
   const remove = useDeleteDocument(slug, env)
   const [failure, setFailure] = useState<string | null>(null)
@@ -74,6 +77,7 @@ export function DeleteDocument({
             await remove.mutateAsync({ key: document.key, locale })
             deleted.push(locale)
           }
+          onDeleted?.()
         } catch (error) {
           // The referrers by name, where the API named them: "remove those
           // references first" is not actionable until you know from where.

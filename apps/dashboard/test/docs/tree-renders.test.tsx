@@ -20,6 +20,8 @@ vi.mock('@/components/docs/tree-node', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/docs/tree-node')>()
   // `memo(fn)` is an object whose `type` is the plain component, so the twin
   // can draw the same body while being the thing whose renders are counted.
+  // That shape is React's own rather than a public API — true on 19; if an
+  // upgrade breaks this file, this is where to look.
   const count = (label: string) => renders.set(label, (renders.get(label) ?? 0) + 1)
   return {
     ...actual,

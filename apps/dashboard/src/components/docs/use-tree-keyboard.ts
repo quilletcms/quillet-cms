@@ -29,6 +29,13 @@ interface Options {
   level: string
   /** How many rows there are, folders and documents together. */
   count: number
+  /**
+   * Whether `count` is the level's answer rather than its absence: false while
+   * the listing is loading or failed, when the rows are not on screen at all.
+   */
+  ready: boolean
+  /** Where the document with this key is drawn, or -1 when it is not. */
+  indexOf: (key: string) => number
   /** Whether the row at this index is a folder, and so has somewhere to open. */
   isFolder: (index: number) => boolean
   /** Right arrow on a folder: the tree opens it by navigating into it. */
@@ -74,12 +81,27 @@ interface Options {
  * with them — which would drop a keyboard user onto `<body>`, at the top of
  * the page, for every folder they open. `focusFirst` is the tree's way of
  * saying "I am about to navigate": the claim is honoured once the level has
- * actually changed and its first row is on screen, and dropped if the person
- * puts focus on a row themselves before then.
+ * actually changed and its first row is on screen. A delete or a rename
+ * removes a row the same way, and `claimRow` is the same promise for that:
+ * once the key it names is gone from the level, focus goes to the row now
+ * standing where it stood — the next one, else the last — or, for a rename,
+ * to the row of the new key wherever the listing put it. Either claim is
+ * dropped if focus lands on a row by any other means first; `onFocus`
+ * bubbles, so a click on a row's link or menu counts as that too.
  */
+/** A row claim: the key that is leaving, the key to land on if it exists, and where the first stood. */
+interface RowClaim {
+  gone: string
+  want?: string
+  index: number
+}
+
+type Claim = { kind: 'level'; from: string } | ({ kind: 'row' } & RowClaim)
+
 export function useTreeKeyboard(options: Options): {
   active: number
   focusFirst: () => void
+  claimRow: (claim: Omit<RowClaim, 'index'>) => void
   itemProps: (index: number) => TreeItemProps
 } {
   const [active, setActive] = useState(0)
@@ -90,11 +112,8 @@ export function useTreeKeyboard(options: Options): {
   // effect — before any event can fire against the committed rows — rather
   // than during render, which the compiler's rules forbid.
   const latest = useRef(options)
-  useLayoutEffect(() => {
-    latest.current = options
-  })
-  // The level a hop was made *from*, while it is still pending.
-  const claim = useRef<string | null>(null)
+  // What was promised focus and has not had it yet.
+  const claim = useRef<Claim | null>(null)
 
   // During render rather than in an effect: the rows below belong to the new
   // level already, and a tab stop clamped from the old one would be a frame of
@@ -108,19 +127,47 @@ export function useTreeKeyboard(options: Options): {
   // reading it should not throw the tab stop back to the top, and an index past
   // the end would leave the tree with no tabbable row at all.
   const current = options.count === 0 ? 0 : Math.min(active, options.count - 1)
+  const activeRef = useRef(current)
+  useLayoutEffect(() => {
+    latest.current = options
+    activeRef.current = current
+  })
 
   // After every commit, because the moment that matters — the new level's
-  // rows arriving — is a mount, not a change in anything this hook is told.
+  // rows arriving, or the listing without the deleted row — is a mount or a
+  // refetch, not a change in anything this hook is told.
   useEffect(() => {
-    if (claim.current === null || claim.current === options.level) return
-    const first = rows.current[0]
-    if (!first) return
+    const pending = claim.current
+    if (pending === null) return
+    let target: HTMLElement | null | undefined
+    if (pending.kind === 'level') {
+      if (pending.from === options.level) return
+      target = rows.current[0]
+    } else {
+      // Still there means the listing has not caught up yet. An empty level
+      // once it has means there is no row to land on: the claim is spent.
+      if (!options.ready || options.indexOf(pending.gone) !== -1) return
+      if (options.count === 0) {
+        claim.current = null
+        return
+      }
+      const wanted = pending.want === undefined ? -1 : options.indexOf(pending.want)
+      target = rows.current[wanted >= 0 ? wanted : Math.min(pending.index, options.count - 1)]
+    }
+    if (!target) return
     claim.current = null
-    first.focus()
+    target.focus()
   })
 
   const focusFirst = useCallback(() => {
-    claim.current = latest.current.level
+    claim.current = { kind: 'level', from: latest.current.level }
+  }, [])
+
+  // Made while the row is still on screen, so its place is known; the tab
+  // stop is the fallback when it is somehow already gone.
+  const claimRow = useCallback(({ gone, want }: Omit<RowClaim, 'index'>) => {
+    const at = latest.current.indexOf(gone)
+    claim.current = { kind: 'row', gone, want, index: at >= 0 ? at : activeRef.current }
   }, [])
 
   const move = useCallback((index: number) => {
@@ -217,5 +264,5 @@ export function useTreeKeyboard(options: Options): {
     [move],
   )
 
-  return { active: current, focusFirst, itemProps }
+  return { active: current, focusFirst, claimRow, itemProps }
 }

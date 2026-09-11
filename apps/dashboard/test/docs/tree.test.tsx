@@ -271,7 +271,9 @@ describe('the document tree keyboard', () => {
     // Which is only honest if it is said out loud, so the row is described by
     // the hint rather than leaving F2 and Delete to be guessed at.
     const hint = document.getElementById(hero.getAttribute('aria-describedby') ?? '')
-    expect(hint).toHaveTextContent('Press F2 to rename the document, or Delete to delete it.')
+    expect(hint).toHaveTextContent(
+      'Press F2 to rename the document, Delete to delete it, or Shift+F10 or the Menu key to open its menu.',
+    )
   })
 
   it('opens the rename dialog with F2', async () => {
@@ -470,6 +472,24 @@ describe('the open document in the tree', () => {
     ).toHaveLength(1)
   })
 
+  it('moves to the row opened next, and never marks two', async () => {
+    const { router } = await renderRoute('/p/acme/docs/_schemas/hero?prefix=_schemas%2F')
+    const hero = await screen.findByRole('treeitem', { name: 'hero' })
+    expect(hero).toHaveAttribute('aria-current', 'page')
+
+    // The other row of the level, opened the way a keyboard opens it.
+    const cta = screen.getByRole('treeitem', { name: 'cta' })
+    cta.focus()
+    await userEvent.keyboard('{Enter}')
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs/_schemas/cta'))
+    await waitFor(() => expect(cta).toHaveAttribute('aria-current', 'page'))
+    expect(hero).not.toHaveAttribute('aria-current')
+    expect(
+      screen.getAllByRole('treeitem').filter((r) => r.hasAttribute('aria-current')),
+    ).toHaveLength(1)
+  })
+
   it('marks nothing when the content area is the folder summary', async () => {
     await renderRoute('/p/acme/docs?prefix=landing%2F')
     await screen.findByRole('treeitem', { name: 'hero' })
@@ -528,5 +548,60 @@ describe('the references the tree does not ask about', () => {
 
     await waitFor(() => expect(asked).toHaveLength(1))
     expect(asked[0]).toContain('/references/landing/hero')
+  })
+})
+
+describe('where focus goes when a row is gone', () => {
+  /** A second document beside `landing/hero`, so the level has a neighbour. */
+  beforeEach(() => {
+    seed(fx.documentView({ key: 'landing/promo', title: 'Promo', content: { a: 1 } }))
+  })
+
+  const confirmDelete = async () => {
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete document' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  }
+
+  it('lands on the next row after a delete', async () => {
+    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    const hero = await screen.findByRole('treeitem', { name: 'hero' })
+    hero.focus()
+    await userEvent.keyboard('{Delete}')
+    await confirmDelete()
+
+    // The row that had focus is gone with the document. Its neighbour is the
+    // nearest thing to where the person was; `<body>` is the top of the page.
+    await waitFor(() => expect(screen.queryByRole('treeitem', { name: 'hero' })).toBeNull())
+    await waitFor(() => expect(screen.getByRole('treeitem', { name: 'promo' })).toHaveFocus())
+  })
+
+  it('lands on the previous row when the last one was deleted', async () => {
+    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    const promo = await screen.findByRole('treeitem', { name: 'promo' })
+    promo.focus()
+    await userEvent.keyboard('{Delete}')
+    await confirmDelete()
+
+    await waitFor(() => expect(screen.queryByRole('treeitem', { name: 'promo' })).toBeNull())
+    await waitFor(() => expect(screen.getByRole('treeitem', { name: 'hero' })).toHaveFocus())
+  })
+
+  it('lands on the renamed row after a rename', async () => {
+    const { router } = await renderRoute('/p/acme/docs?prefix=landing%2F')
+    const hero = await screen.findByRole('treeitem', { name: 'hero' })
+    hero.focus()
+    await userEvent.keyboard('{F2}')
+    const field = await screen.findByLabelText('New key')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Rename' })).toBeEnabled())
+    await userEvent.clear(field)
+    await userEvent.type(field, 'landing/hero-2')
+    await userEvent.click(screen.getByRole('button', { name: 'Rename' }))
+
+    // The document the person was on, under its new name and open in the
+    // editor — the row that now carries `aria-current`.
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs/landing/hero-2'))
+    await waitFor(() => expect(screen.getByRole('treeitem', { name: 'hero-2' })).toHaveFocus())
+    expect(screen.getByRole('treeitem', { name: 'hero-2' })).toHaveAttribute('aria-current', 'page')
   })
 })

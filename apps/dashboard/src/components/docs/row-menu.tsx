@@ -66,6 +66,9 @@ export function RowMenu({
     picked.current = true
     action()
   }
+  // A pointer pressed elsewhere is on its way to that somewhere; Radix leaves
+  // focus alone then, and so does this.
+  const outside = useRef(false)
   // `aria-disabled` rather than `disabled`, the trade the Form tab makes: a
   // control that cannot be reached can never say why it is there. Both still
   // open — onto the reason rather than onto the question.
@@ -91,10 +94,16 @@ export function RowMenu({
       <DropdownMenuContent
         align="end"
         className="min-w-40"
+        onInteractOutside={() => {
+          outside.current = true
+        }}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
-          if (picked.current) picked.current = false
-          else onDismiss()
+          const wasPicked = picked.current
+          const wasOutside = outside.current
+          picked.current = false
+          outside.current = false
+          if (!wasPicked && !wasOutside) onDismiss()
         }}
       >
         <DropdownMenuItem onSelect={pick(onRename)} {...refused}>

@@ -215,16 +215,21 @@ export async function expectFitsWhenNarrow(page: Page): Promise<void> {
  */
 export async function settle(locator: Locator): Promise<void> {
   await locator.evaluate(async (element) => {
-    const ending = element.getAnimations({ subtree: true }).filter((animation) => {
-      const timing = animation.effect?.getComputedTiming()
-      return timing !== undefined && Number.isFinite(timing.endTime ?? Infinity)
-    })
+    const ending = () =>
+      element.getAnimations({ subtree: true }).filter((animation) => {
+        const timing = animation.effect?.getComputedTiming()
+        return timing !== undefined && Number.isFinite(timing.endTime ?? Infinity)
+      })
     // A cancelled animation rejects `finished` — and is just as still as one
-    // that ran out, which is all this is waiting for.
-    await Promise.race([
-      Promise.all(ending.map((animation) => animation.finished.catch(() => undefined))),
-      new Promise((resolve) => setTimeout(resolve, 2000)),
-    ])
+    // that ran out, which is all this is waiting for. Twice, because a
+    // cancelled transition is usually cancelled by the one replacing it.
+    const still = (animations: Animation[]) =>
+      Promise.race([
+        Promise.all(animations.map((animation) => animation.finished.catch(() => undefined))),
+        new Promise((resolve) => setTimeout(resolve, 2000)),
+      ])
+    await still(ending())
+    await still(ending())
   })
 }
 

@@ -211,9 +211,9 @@ test('the tree is one tab stop, and its rows are fully operable from it', async 
   await expect(page).toHaveURL(new RegExp(`/p/${seed.full}/docs/readme`))
   await expect(page.getByRole('textbox', { name: 'Document content' })).toBeVisible()
 
-  // Save is disabled until there is something to save, and a disabled button is
-  // not in the tab order at all — so the document is made dirty first, which is
-  // the only state in which the question "can I reach Save?" means anything.
+  // Save is `aria-disabled` until there is something to save — reachable, and
+  // saying so — but the question worth asking is whether a Save that can do
+  // something is reachable, so the document is made dirty first.
   await page.getByLabel('Title').fill('Read me first, please')
   const save = page.getByRole('button', { name: 'Save' })
   await expect(save).toBeEnabled()

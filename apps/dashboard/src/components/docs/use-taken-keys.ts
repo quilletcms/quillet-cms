@@ -12,7 +12,7 @@ import { useAllDocuments } from '@/api/hooks/documents'
  * than waving it through with an empty set behind them.
  *
  * An infinite query refetches *every* page when it goes stale, so a zero
- * `staleTime` made each open of this dialog a full drain of the environment.
+ * `staleTime` made each open of the dialogs a full drain of the environment.
  * Thirty seconds is long enough that opening, closing and reopening costs
  * nothing, and short enough that a key created in another tab is refused
  * rather than waved through.
