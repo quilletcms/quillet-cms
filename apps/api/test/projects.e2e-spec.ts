@@ -437,6 +437,14 @@ describe('project members and roles', () => {
       .set('Cookie', onlooker.cookie)
       .expect(200)
     expect(read.body.role).toBe('viewer')
+
+    // The list builds the role by the other path entirely — the membership row
+    // joined in `listFor`, rather than the one the guard left on the request —
+    // and every other assertion on it is made as an owner.
+    const listed = await http().get('/api/v1/projects').set('Cookie', onlooker.cookie).expect(200)
+    expect(
+      (listed.body as { slug: string; role: string }[]).find((p) => p.slug === 'acme')?.role,
+    ).toBe('viewer')
   })
 
   /** A key holds scopes and no role at all, so it is told so rather than guessed at. */
