@@ -302,11 +302,17 @@ describe('documents', () => {
       expect(res.body.fields.bodies).toEqual(expect.any(String))
     })
 
-    it('refuses a cursor it did not hand out', async () => {
-      const bad = await fx.api
-        .versions('landing/history', 'en', { cursor: 'not-a-cursor' })
-        .expect(422)
-      expect(bad.body.fields.cursor).toEqual(expect.any(String))
+    it('refuses a cursor it did not hand out, however plausibly it decodes', async () => {
+      // Every one of these decodes to a number JavaScript is happy to parse, and
+      // not one is a spelling this API ever minted. The cursor is opaque, so the
+      // only cursor it accepts is its own.
+      const forged = ['not-a-cursor', '1e3', ' 5 ', '0x10', '+5', '5.0', '0', '-1'].map((raw) =>
+        Buffer.from(raw).toString('base64url'),
+      )
+      for (const cursor of ['not-a-cursor', ...forged]) {
+        const res = await fx.api.versions('landing/history', 'en', { cursor }).expect(422)
+        expect(res.body.fields.cursor).toEqual(expect.any(String))
+      }
     })
   })
 

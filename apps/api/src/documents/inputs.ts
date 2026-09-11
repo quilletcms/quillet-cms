@@ -255,11 +255,24 @@ export function encodeVersionCursor(number: number): string {
   return Buffer.from(String(number)).toString('base64url')
 }
 
+/**
+ * The one spelling `encodeVersionCursor` emits: a version number, in decimal,
+ * with no sign, no exponent, no padding and no surrounding space.
+ *
+ * The decoded *string* is tested rather than the number it parses to, because
+ * both `Buffer.from(…, 'base64url')` and `Number()` are lenient: `1e3`, `" 5 "`,
+ * `0x10` and `+5` all become perfectly good integers, and not one of them is a
+ * cursor this API ever handed out. Sixteen digits is far past any version
+ * number and comfortably inside `Number.MAX_SAFE_INTEGER`, so a decoded cursor
+ * is always a number that can be compared.
+ */
+const VERSION_CURSOR = /^[1-9][0-9]{0,15}$/
+
 /** The inverse, refusing anything this API did not hand out. */
 export function decodeVersionCursor(raw: string | undefined, message: string): number | null {
   if (raw === undefined || raw === '') return null
-  const decoded = Number(Buffer.from(raw, 'base64url').toString('utf8'))
-  if (Number.isInteger(decoded) && decoded > 0) return decoded
+  const decoded = Buffer.from(raw, 'base64url').toString('utf8')
+  if (VERSION_CURSOR.test(decoded)) return Number(decoded)
   throw new FieldValidationException(
     { cursor: 'Use the cursor from the previous page, or leave it out to start again.' },
     message,
