@@ -134,8 +134,8 @@ describe('documents', () => {
       expect(res.body.content).toEqual({})
       const read = await fx.api.get('landing/empty', 'en').expect(200)
       expect(read.body.content).toEqual({})
-      const versions = await fx.api.versions('landing/empty', 'en').expect(200)
-      expect(versions.body[0].content).toEqual({})
+      const versions = await fx.api.versions('landing/empty', 'en', { bodies: 1 }).expect(200)
+      expect(versions.body.items[0].content).toEqual({})
       // Nested, too: `minimize` reaches all the way down a body.
       const nested = await fx.api
         .put('landing/empty', 'en', { type: 'json', content: { seo: {} } })
@@ -147,16 +147,16 @@ describe('documents', () => {
       await fx.api
         .put('landing/hero', 'en', { type: 'json', content: { title: 'Hello' } })
         .expect(200)
-      const versions = await fx.api.versions('landing/hero', 'en').expect(200)
-      expect(versions.body.map((v: { number: number }) => v.number)).toEqual([2, 1])
+      const versions = await fx.api.versions('landing/hero', 'en', { bodies: 1 }).expect(200)
+      expect(versions.body.items.map((v: { number: number }) => v.number)).toEqual([2, 1])
       // The proof that a version is immutable: v1 still holds what it held.
-      expect(versions.body[1].content).toEqual({ title: 'Hi' })
-      expect(versions.body[0].content).toEqual({ title: 'Hello' })
+      expect(versions.body.items[1].content).toEqual({ title: 'Hi' })
+      expect(versions.body.items[0].content).toEqual({ title: 'Hello' })
     })
 
     it('shows the whole version view, and nothing internal', async () => {
-      const versions = await fx.api.versions('landing/hero', 'en').expect(200)
-      expect(Object.keys(versions.body[0]).sort()).toEqual([
+      const versions = await fx.api.versions('landing/hero', 'en', { bodies: 1 }).expect(200)
+      expect(Object.keys(versions.body.items[0]).sort()).toEqual([
         'content',
         'contentHash',
         'createdAt',
@@ -166,7 +166,7 @@ describe('documents', () => {
         'publishedAt',
         'unpublishedAt',
       ])
-      expect(versions.body[0].createdBy).toMatch(/^user:[0-9a-f]{24}$/)
+      expect(versions.body.items[0].createdBy).toMatch(/^user:[0-9a-f]{24}$/)
     })
 
     it('does not create a version when the content is byte-identical', async () => {
@@ -174,7 +174,7 @@ describe('documents', () => {
         .put('landing/hero', 'en', { type: 'json', content: { title: 'Hello' } })
         .expect(200)
       const versions = await fx.api.versions('landing/hero', 'en').expect(200)
-      expect(versions.body).toHaveLength(2)
+      expect(versions.body.items).toHaveLength(2)
     })
 
     it('does not create a version when only the key order changed', async () => {
@@ -201,7 +201,7 @@ describe('documents', () => {
       expect(res.body.version).toBe(2)
 
       const versions = await fx.api.versions('landing/hero', 'en').expect(200)
-      expect(versions.body).toHaveLength(2)
+      expect(versions.body.items).toHaveLength(2)
     })
 
     it('records the commit message on the version it belongs to', async () => {
@@ -213,8 +213,8 @@ describe('documents', () => {
         })
         .expect(200)
       const versions = await fx.api.versions('landing/hero', 'en').expect(200)
-      expect(versions.body[0]).toMatchObject({ number: 3, message: 'Reworded the hero' })
-      expect(versions.body[1].message).toBeNull()
+      expect(versions.body.items[0]).toMatchObject({ number: 3, message: 'Reworded the hero' })
+      expect(versions.body.items[1].message).toBeNull()
     })
 
     it('keeps locales of the same key independent', async () => {
@@ -248,6 +248,46 @@ describe('documents', () => {
     it('answers 404 for a document that was never written', async () => {
       await fx.api.get('landing/nothing', 'en').expect(404)
       await fx.api.versions('landing/nothing', 'en').expect(404)
+    })
+  })
+
+  describe('a paginated history', () => {
+    let fx: Fixture
+
+    beforeAll(async () => {
+      fx = await fixture()
+      for (const n of [1, 2, 3, 4]) {
+        await fx.api.put('landing/history', 'en', { type: 'json', content: { n } }).expect(200)
+      }
+    })
+
+    it('answers newest first, without bodies, and says where to resume', async () => {
+      const first = await fx.api.versions('landing/history', 'en', { limit: 2 }).expect(200)
+      expect(first.body.items.map((v: { number: number }) => v.number)).toEqual([4, 3])
+      expect(first.body.items[0]).not.toHaveProperty('content')
+      expect(first.body.nextCursor).toEqual(expect.any(String))
+
+      const second = await fx.api
+        .versions('landing/history', 'en', { limit: 2, cursor: first.body.nextCursor as string })
+        .expect(200)
+      expect(second.body.items.map((v: { number: number }) => v.number)).toEqual([2, 1])
+      expect(second.body.nextCursor).toBeNull()
+    })
+
+    it('carries the bodies only when asked', async () => {
+      const res = await fx.api
+        .versions('landing/history', 'en', { limit: 1, bodies: 1 })
+        .expect(200)
+      expect(res.body.items[0].content).toEqual({ n: 4 })
+    })
+
+    it('refuses a limit outside 1..100 and a cursor it did not hand out', async () => {
+      const big = await fx.api.versions('landing/history', 'en', { limit: 101 }).expect(422)
+      expect(big.body.fields).toEqual({ limit: 'Ask for between 1 and 100 versions.' })
+      const bad = await fx.api
+        .versions('landing/history', 'en', { cursor: 'not-a-cursor' })
+        .expect(422)
+      expect(bad.body.fields.cursor).toEqual(expect.any(String))
     })
   })
 
@@ -732,7 +772,7 @@ describe('documents', () => {
       expect(list.body.items.find((i: { locale: string }) => i.locale === 'de')).toBeUndefined()
       // Versions are never deleted, so the history route still answers.
       const versions = await fx.api.versions('landing/hero', 'de').expect(200)
-      expect(versions.body.map((v: { number: number }) => v.number)).toEqual([2, 1])
+      expect(versions.body.items.map((v: { number: number }) => v.number)).toEqual([2, 1])
     })
 
     it('answers 404 for a second delete, and for a key that was never there', async () => {
@@ -746,7 +786,7 @@ describe('documents', () => {
         .expect(200)
       expect(revived.body.version).toBe(3)
       const versions = await fx.api.versions('landing/hero', 'de').expect(200)
-      expect(versions.body.map((v: { number: number }) => v.number)).toEqual([3, 2, 1])
+      expect(versions.body.items.map((v: { number: number }) => v.number)).toEqual([3, 2, 1])
       await fx.api.get('landing/hero', 'de').expect(200)
     })
 
@@ -854,7 +894,7 @@ describe('documents', () => {
       const res = await fx.as(cli).get('shared/page', 'en').expect(200)
       expect(res.body.createdBy).toMatch(/^user:[0-9a-f]{24}$/)
       const versions = await fx.as(cli).versions('shared/page', 'en').expect(200)
-      expect(versions.body[0].createdBy).toMatch(/^key:qk_/)
+      expect(versions.body.items[0].createdBy).toMatch(/^key:qk_/)
     })
   })
 
@@ -924,12 +964,12 @@ describe('documents', () => {
       ])
       expect([first.status, second.status]).toEqual([200, 200])
 
-      const versions = await fx.api.versions('race/one', 'en').expect(200)
-      expect(versions.body.map((v: { number: number }) => v.number)).toEqual([2, 1])
+      const versions = await fx.api.versions('race/one', 'en', { bodies: 1 }).expect(200)
+      expect(versions.body.items.map((v: { number: number }) => v.number)).toEqual([2, 1])
       // And the hashes are of the two bodies that were sent, in some order.
-      expect(new Set(versions.body.map((v: { content: { n: number } }) => v.content.n))).toEqual(
-        new Set([1, 2]),
-      )
+      expect(
+        new Set(versions.body.items.map((v: { content: { n: number } }) => v.content.n)),
+      ).toEqual(new Set([1, 2]))
     })
 
     it('keeps a single version when both writers send the same body', async () => {
@@ -940,7 +980,7 @@ describe('documents', () => {
       expect(results.map((r) => r.status)).toEqual([200, 200])
 
       const versions = await fx.api.versions('race/same', 'en').expect(200)
-      expect(versions.body.map((v: { number: number }) => v.number)).toEqual([1])
+      expect(versions.body.items.map((v: { number: number }) => v.number)).toEqual([1])
     })
 
     it('answers 409 when a save has lost the race as often as it may', async () => {

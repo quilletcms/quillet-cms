@@ -118,7 +118,7 @@ describe('cli synchronisation', () => {
       },
       countVersions: async (key, locale = locales[0]) => {
         const res = await api.versions(key, locale).expect(200)
-        return (res.body as unknown[]).length
+        return (res.body.items as unknown[]).length
       },
     }
   }
@@ -824,7 +824,7 @@ describe('cli synchronisation', () => {
         // Two versions, numbered without a gap and without a fork: the loser
         // re-read and appended after the winner instead of failing the push.
         expect(
-          (versions.body as { number: number }[])
+          (versions.body.items as { number: number }[])
             .map((version) => version.number)
             .sort((a, b) => a - b),
         ).toEqual([1, 2])

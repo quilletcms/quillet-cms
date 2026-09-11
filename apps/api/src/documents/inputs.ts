@@ -243,6 +243,30 @@ export function decodeCursor(raw: string | undefined, message: string): ListCurs
 }
 
 /**
+ * Where a page of a history left off: the version number it stopped at.
+ *
+ * Its own pair rather than `encodeCursor`'s, which carries a key and a locale:
+ * a history is one document's, already narrowed by both, and keyset on
+ * `number` descending is the whole of its ordering. Base64url because it
+ * travels in a query string, and opaque because a client that parsed it would
+ * be depending on an ordering we may yet change.
+ */
+export function encodeVersionCursor(number: number): string {
+  return Buffer.from(String(number)).toString('base64url')
+}
+
+/** The inverse, refusing anything this API did not hand out. */
+export function decodeVersionCursor(raw: string | undefined, message: string): number | null {
+  if (raw === undefined || raw === '') return null
+  const decoded = Number(Buffer.from(raw, 'base64url').toString('utf8'))
+  if (Number.isInteger(decoded) && decoded > 0) return decoded
+  throw new FieldValidationException(
+    { cursor: 'Use the cursor from the previous page, or leave it out to start again.' },
+    message,
+  )
+}
+
+/**
  * Everything a request may say about a document's body and its metadata.
  *
  * One schema for both surfaces: `PUT /documents/*key` takes it as the whole

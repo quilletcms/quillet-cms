@@ -2685,18 +2685,9 @@
     },
     "/api/v1/projects/{project}/envs/{env}/versions/{key}": {
       "get": {
-        "description": "Under `versions/` rather than `documents/{key}/versions`, because a suffix would be ambiguous with the perfectly legal key `docs/versions`. Newest first.",
+        "description": "Under `versions/` rather than `documents/{key}/versions`, because a suffix would be ambiguous with the perfectly legal key `docs/versions`. Newest first, paged with `cursor` — opaque, and keyed on the version number — and without bodies unless `bodies=1`: a document edited daily for a year would otherwise answer a year of bodies to draw a list of dates. A deleted document still has a history; the versions are what a restore would be made of.",
         "operationId": "documents.versions",
         "parameters": [
-          {
-            "name": "locale",
-            "required": false,
-            "in": "query",
-            "description": "One of the project’s locales. Defaults to the project’s default.",
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "name": "project",
             "required": true,
@@ -2730,18 +2721,55 @@
               "type": "string",
               "example": "docs/guides/intro"
             }
+          },
+          {
+            "name": "locale",
+            "required": false,
+            "in": "query",
+            "description": "One of the project’s locales. Defaults to the project’s default.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "How many versions to return: 1 to 100. Defaults to 50.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "The `nextCursor` of the previous page. Opaque.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "bodies",
+            "required": false,
+            "in": "query",
+            "description": "`1` includes each version’s body. Omitted by default.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1"
+              ]
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Every version of the document, in this locale.",
+            "description": "One page of the document’s history, in this locale.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/VersionView"
-                  }
+                  "$ref": "#/components/schemas/VersionPage"
                 }
               }
             }
@@ -5183,6 +5211,27 @@
         "additionalProperties": false,
         "description": "Input the API refused, with one message per offending field. The keys are dotted paths into the request, so a form can place every message under the input that caused it."
       },
+      "VersionPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VersionView"
+            }
+          },
+          "nextCursor": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "additionalProperties": false,
+        "description": "A page of a document history, newest first."
+      },
       "VersionView": {
         "type": "object",
         "properties": {
@@ -5228,8 +5277,7 @@
           "createdBy",
           "createdAt",
           "publishedAt",
-          "unpublishedAt",
-          "content"
+          "unpublishedAt"
         ],
         "additionalProperties": false,
         "description": "One immutable version of a document."

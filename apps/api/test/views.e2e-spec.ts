@@ -5,9 +5,9 @@ import { userViewSchema } from '../src/auth/views.schema'
 import { deliveryListViewSchema, resolvedDocumentSchema } from '../src/delivery/views.schema'
 import {
   documentPageSchema,
-  documentVersionViewSchema,
   documentViewSchema,
   publishResponseSchema,
+  versionPageSchema,
 } from '../src/documents/views.schema'
 import { environmentViewSchema } from '../src/environments/views.schema'
 import { livenessSchema, readinessSchema } from '../src/health/views.schema'
@@ -172,7 +172,7 @@ describe('the documented response shapes', () => {
 
     const history = await content.versions('docs/guides/intro', 'en')
     expect(history.status).toBe(200)
-    expectMatches(z.array(documentVersionViewSchema), history.body)
+    expectMatches(versionPageSchema, history.body)
   })
 
   it('answers publishing routes as `PublishResponse` describes', async () => {

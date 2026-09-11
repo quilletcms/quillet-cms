@@ -15,21 +15,35 @@ import { z } from 'zod'
 import { ActorGuard } from '../auth/guards/actor.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
-import { view, viewArray } from '../openapi/components'
+import { view } from '../openapi/components'
 import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
 import { RequireScope } from '../projects/guards/require-scope.decorator'
 import { contextOf } from './context'
-import { DocumentsQueryService, type DocumentPage } from './documents-query.service'
+import {
+  DocumentsQueryService,
+  type DocumentPage,
+  type VersionPage,
+} from './documents-query.service'
 import { DocumentsService } from './documents.service'
 import { EnvironmentParamGuard } from './environment-param'
 import { DOCUMENT_TYPES } from './folder-settings'
 import { COULD_NOT_SAVE, documentBodySchema, joinKey } from './inputs'
-import type { DocumentVersionView, DocumentView, ReferencesView } from './views'
+import type { DocumentView, ReferencesView } from './views'
 
 const MAX_LIMIT = 500
 const DEFAULT_LIMIT = 100
+
+/**
+ * How many versions one page may carry.
+ *
+ * Smaller than a document listing's 500 because every entry may carry a body:
+ * `bodies=1` over a hundred versions of a long page is already a large
+ * response, and the panel that reads this shows a dozen at a time.
+ */
+const MAX_VERSIONS = 100
+const DEFAULT_VERSIONS = 50
 
 const listQuerySchema = z.object({
   prefix: z.string().optional(),
@@ -44,6 +58,32 @@ const listQuerySchema = z.object({
       `Ask for between 1 and ${MAX_LIMIT} documents.`,
     ),
   cursor: z.string().optional(),
+})
+
+const versionsQuerySchema = z.object({
+  locale: z
+    .string()
+    .optional()
+    .meta({ description: 'One of the project’s locales. Defaults to the project’s default.' }),
+  limit: z
+    .string()
+    .optional()
+    .transform((value) => (value === undefined || value === '' ? DEFAULT_VERSIONS : Number(value)))
+    .refine(
+      (value) => Number.isInteger(value) && value >= 1 && value <= MAX_VERSIONS,
+      `Ask for between 1 and ${MAX_VERSIONS} versions.`,
+    )
+    .meta({
+      description: `How many versions to return: 1 to ${MAX_VERSIONS}. Defaults to ${DEFAULT_VERSIONS}.`,
+    }),
+  cursor: z
+    .string()
+    .optional()
+    .meta({ description: 'The `nextCursor` of the previous page. Opaque.' }),
+  bodies: z
+    .enum(['0', '1'])
+    .optional()
+    .meta({ description: '`1` includes each version’s body. Omitted by default.' }),
 })
 
 /**
@@ -234,20 +274,31 @@ export class DocumentsController {
     summary: 'Read a document’s history',
     description:
       'Under `versions/` rather than `documents/{key}/versions`, because a suffix ' +
-      'would be ambiguous with the perfectly legal key `docs/versions`. Newest first.',
+      'would be ambiguous with the perfectly legal key `docs/versions`. Newest first, ' +
+      'paged with `cursor` — opaque, and keyed on the version number — and without ' +
+      'bodies unless `bodies=1`: a document edited daily for a year would otherwise ' +
+      'answer a year of bodies to draw a list of dates. A deleted document still has ' +
+      'a history; the versions are what a restore would be made of.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
-    query: localeQuerySchema,
+    query: versionsQuerySchema,
     status: 200,
-    response: viewArray('VersionView'),
-    responseDescription: 'Every version of the document, in this locale.',
+    response: view('VersionPage'),
+    responseDescription: 'One page of the document’s history, in this locale.',
     errors: ['forbidden', 'notFound', 'validation'],
   })
   async versions(
     @Req() req: Request,
     @Param('key') key: unknown,
-    @Query('locale') locale?: string,
-  ): Promise<DocumentVersionView[]> {
-    return this.queries.history(contextOf(req), joinKey(key), locale)
+    @Query() query: unknown,
+  ): Promise<VersionPage> {
+    const parsed = versionsQuerySchema.safeParse(query)
+    if (!parsed.success) {
+      throw new FieldValidationException(zodToFields(parsed.error), 'Could not read the document.')
+    }
+    return this.queries.history(contextOf(req), joinKey(key), {
+      ...parsed.data,
+      bodies: parsed.data.bodies === '1',
+    })
   }
 }

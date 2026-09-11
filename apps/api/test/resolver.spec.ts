@@ -58,7 +58,7 @@ describe('locale fallback resolution', () => {
         resolver.resolve(ctx, key, locale, at, DEFAULT_REF_DEPTH),
       publishedAt: async (key, locale, version) => {
         const history = await api.versions(key, locale).expect(200)
-        const entry = (history.body as { number: number; publishedAt: string }[]).find(
+        const entry = (history.body.items as { number: number; publishedAt: string }[]).find(
           (row) => row.number === version,
         )
         if (!entry?.publishedAt) throw new Error(`${key}@${locale} v${version} is not published`)

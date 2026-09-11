@@ -142,7 +142,7 @@ describe('publishing', () => {
       await fx.api.publish([{ key: 'landing/hero', locale: 'en' }]).expect(200)
 
       const versions = await fx.api.versions('landing/hero', 'en').expect(200)
-      const [v2, v1] = versions.body
+      const [v2, v1] = versions.body.items
       expect(v1.unpublishedAt).toBe(v2.publishedAt) // no gap, no overlap
       expect(v2.unpublishedAt).toBeNull()
     })
@@ -162,7 +162,7 @@ describe('publishing', () => {
 
     it('resolves the version that was live at a past instant', async () => {
       const versions = await fx.api.versions('landing/hero', 'en').expect(200)
-      const [, v2, v1] = versions.body
+      const [, v2, v1] = versions.body.items
 
       const justBefore = new Date(Date.parse(v2.publishedAt) - 1)
       expect(await fx.liveAt('landing/hero', justBefore)).toMatchObject({ content: { v: 1 } })
@@ -183,7 +183,7 @@ describe('publishing', () => {
       await fx.api.put('landing/retired', 'en', { type: 'json', content: { v: 1 } }).expect(200)
       await fx.api.publish([{ key: 'landing/retired', locale: 'en' }]).expect(200)
       const published = new Date(
-        (await fx.api.versions('landing/retired', 'en').expect(200)).body[0].publishedAt,
+        (await fx.api.versions('landing/retired', 'en').expect(200)).body.items[0].publishedAt,
       )
       await fx.api.del('landing/retired', 'en').expect(204)
 
@@ -206,13 +206,13 @@ describe('publishing', () => {
       expect(again.body.results[0]).toMatchObject({ version: 1, status: 'unchanged' })
 
       const after = await fx.api.versions('landing/steady', 'en').expect(200)
-      expect(after.body[0].publishedAt).toBe(before.body[0].publishedAt)
-      expect(after.body[0].unpublishedAt).toBeNull()
+      expect(after.body.items[0].publishedAt).toBe(before.body.items[0].publishedAt)
+      expect(after.body.items[0].unpublishedAt).toBeNull()
     })
 
     it('never touches the content of a version it publishes', async () => {
-      const versions = await fx.api.versions('landing/hero', 'en').expect(200)
-      expect(versions.body.map((v: { content: unknown }) => v.content)).toEqual([
+      const versions = await fx.api.versions('landing/hero', 'en', { bodies: 1 }).expect(200)
+      expect(versions.body.items.map((v: { content: unknown }) => v.content)).toEqual([
         { v: 3 },
         { v: 2 },
         { v: 1 },
@@ -244,12 +244,12 @@ describe('publishing', () => {
       const doc = await fx.api.get('landing/hero', 'en').expect(200)
       expect(doc.body.publishedVersion).toBeNull()
       const versions = await fx.api.versions('landing/hero', 'en').expect(200)
-      expect(versions.body[0].unpublishedAt).toEqual(expect.any(String))
+      expect(versions.body.items[0].unpublishedAt).toEqual(expect.any(String))
     })
 
     it('closes the interval, so a past read still finds what was live then', async () => {
       const versions = await fx.api.versions('landing/hero', 'en').expect(200)
-      const [v1] = versions.body
+      const [v1] = versions.body.items
       const whileLive = new Date(Date.parse(v1.unpublishedAt) - 1)
       expect(await fx.liveAt('landing/hero', whileLive)).toMatchObject({ content: { v: 1 } })
       expect(await fx.liveAt('landing/hero', new Date(v1.unpublishedAt))).toBeNull()
@@ -265,7 +265,7 @@ describe('publishing', () => {
       expect(res.body.results[0]).toMatchObject({ version: 1, status: 'published' })
 
       const versions = await fx.api.versions('landing/hero', 'en').expect(200)
-      expect(versions.body[0].unpublishedAt).toBeNull()
+      expect(versions.body.items[0].unpublishedAt).toBeNull()
       expect(await fx.liveAt('landing/hero', null)).toMatchObject({ content: { v: 1 } })
     })
   })

@@ -59,9 +59,19 @@ export const documentVersionViewSchema = z
     createdAt: isoDateTime,
     publishedAt: nullableIsoDateTime,
     unpublishedAt: nullableIsoDateTime,
-    content,
+    /** Present only when the request asked for it with `bodies=1`. */
+    content: content.optional(),
   })
   .meta({ description: 'One immutable version of a document.' })
+
+/** `VersionPage`: one page of a document's history, and where to resume. */
+export const versionPageSchema = z
+  .strictObject({
+    items: z.array(documentVersionViewSchema),
+    /** Opaque, and `null` when this page was the last one. */
+    nextCursor: z.string().nullable(),
+  })
+  .meta({ description: 'A page of a document history, newest first.' })
 
 /** `ReferenceUse`: one place a document is pointed at from. */
 export const referenceUseSchema = z

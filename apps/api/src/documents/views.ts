@@ -179,11 +179,16 @@ export type DocumentVersionView = {
   createdAt: Date
   publishedAt: Date | null
   unpublishedAt: Date | null
-  content: unknown
+  /**
+   * Present only when the request asked for bodies. A history of two hundred
+   * versions of a long page is two hundred bodies to draw a list of dates, and
+   * a list of dates is what a version panel opens with.
+   */
+  content?: unknown
 }
 
 /** As above: field by field, so no internal id can reach a response. */
-export function toVersionView(version: DocumentVersion): DocumentVersionView {
+export function toVersionView(version: DocumentVersion, withBody: boolean): DocumentVersionView {
   return {
     number: version.number,
     contentHash: version.contentHash,
@@ -192,6 +197,6 @@ export function toVersionView(version: DocumentVersion): DocumentVersionView {
     createdAt: version.createdAt,
     publishedAt: version.publishedAt,
     unpublishedAt: version.unpublishedAt,
-    content: version.content,
+    ...(withBody ? { content: version.content } : {}),
   }
 }

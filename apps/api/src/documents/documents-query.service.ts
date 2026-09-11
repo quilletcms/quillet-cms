@@ -6,7 +6,9 @@ import { documentFilter, type ContentContext } from './context'
 import { FoldersService } from './folders.service'
 import {
   decodeCursor,
+  decodeVersionCursor,
   encodeCursor,
+  encodeVersionCursor,
   NO_SUCH_DOCUMENT,
   parsePrefix,
   parseRequestKey,
@@ -37,6 +39,23 @@ export type ListQuery = {
 /** One page of a listing, and where the next one starts. */
 export type DocumentPage = {
   items: DocumentView[]
+  /** `null` when this page was the last one. */
+  nextCursor: string | null
+}
+
+/** What `GET /versions/{key}` was asked for, already bounded by the controller. */
+export type HistoryQuery = {
+  locale?: string
+  /** 1 to `MAX_VERSIONS`. */
+  limit: number
+  cursor?: string
+  /** Whether each entry carries its body. */
+  bodies: boolean
+}
+
+/** One page of a history, and where the next one starts. */
+export type VersionPage = {
+  items: DocumentVersionView[]
   /** `null` when this page was the last one. */
   nextCursor: string | null
 }
@@ -113,23 +132,26 @@ export class DocumentsQueryService {
   }
 
   /**
-   * The document's history, newest first, bodies included.
+   * A page of the document's history, newest first.
    *
-   * A deleted document still has one: deleting is a statement about what the
-   * key serves now, not a claim that the content never existed, and the
+   * Paginated and bodiless by default, because it was neither: a document
+   * edited daily for a year answered with a year of bodies, in one response, to
+   * draw a list of dates. Keyset on `number` descending rather than `skip` —
+   * versions are append-only, so a write between two pages would shift a
+   * counted offset by one and hide an entry.
+   *
+   * A deleted document still has a history: deleting is a statement about what
+   * the key serves now, not a claim that the content never existed, and the
    * versions are what a restore would be made of.
    */
-  async history(
-    ctx: ContentContext,
-    key: string,
-    locale: string | undefined,
-  ): Promise<DocumentVersionView[]> {
+  async history(ctx: ContentContext, key: string, query: HistoryQuery): Promise<VersionPage> {
     const parsed = parseRequestKey(key, COULD_NOT_READ)
-    const wanted = resolveLocale(ctx.project, locale, COULD_NOT_READ)
+    const wanted = resolveLocale(ctx.project, query.locale, COULD_NOT_READ)
+    const after = decodeVersionCursor(query.cursor, COULD_NOT_READ)
 
-    // Not `documentFilter`, deliberately: this is the one read that wants a
-    // deleted row, for the reason above.
     const document = await this.documents
+      // Not `documentFilter`, deliberately: this is the one read that wants a
+      // deleted row, for the reason above.
       .findOne({
         projectId: ctx.project._id,
         envId: ctx.environment._id,
@@ -140,11 +162,25 @@ export class DocumentsQueryService {
       .exec()
     if (!document) throw new NotFoundException(NO_SUCH_DOCUMENT)
 
-    const versions = await this.versions
-      .find({ documentId: document._id })
+    const filter: QueryFilter<DocumentVersionDocument> = { documentId: document._id }
+    // Strictly below: the cursor names the last entry of the previous page, and
+    // resuming at it would repeat it.
+    if (after !== null) filter.number = { $lt: after }
+
+    // One more than asked for, purely to learn whether there is a next page.
+    const found = this.versions
+      .find(filter)
       .sort({ number: -1 })
-      .exec()
-    return versions.map(toVersionView)
+      .limit(query.limit + 1)
+    if (!query.bodies) found.select({ content: 0 })
+    const rows = await found.exec()
+
+    const page = rows.slice(0, query.limit)
+    const last = page[page.length - 1]
+    return {
+      items: page.map((version) => toVersionView(version, query.bodies)),
+      nextCursor: rows.length > query.limit && last ? encodeVersionCursor(last.number) : null,
+    }
   }
 
   /**

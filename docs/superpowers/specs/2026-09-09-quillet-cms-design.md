@@ -382,7 +382,10 @@ GET    /projects/:project/envs/:env/documents?prefix=&locale=&type=&limit=&curso
 GET    /projects/:project/envs/:env/documents/*key?locale=
 PUT    /projects/:project/envs/:env/documents/*key?locale=   → creates a new version
 DELETE /projects/:project/envs/:env/documents/*key?locale=
-GET    /projects/:project/envs/:env/versions/*key?locale=
+GET    /projects/:project/envs/:env/versions/*key?locale=&limit=&cursor=&bodies=
+                                            → { items, nextCursor }, keyset on the version
+                                              number descending, limit 1-100 (default 50);
+                                              bodies omitted unless bodies=1
 GET    /projects/:project/envs/:env/references/*key?locale=
                                             → { usedBy: [{ key, locale, path }] }, capped at 200
 

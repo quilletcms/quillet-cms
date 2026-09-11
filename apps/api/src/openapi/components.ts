@@ -17,6 +17,7 @@ import {
   publishResultSchema,
   referencesViewSchema,
   referenceUseSchema,
+  versionPageSchema,
 } from '../documents/views.schema'
 import { environmentViewSchema } from '../environments/views.schema'
 import { livenessSchema, readinessSchema } from '../health/views.schema'
@@ -78,6 +79,7 @@ export const RESPONSE_VIEWS = {
   UserView: userViewSchema,
   ValidateResponse: validateResponseSchema,
   ValidateResult: validateResultSchema,
+  VersionPage: versionPageSchema,
   VersionView: documentVersionViewSchema,
 } as const satisfies Record<string, ZodType>
 

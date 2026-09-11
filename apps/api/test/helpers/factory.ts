@@ -362,6 +362,14 @@ export type ListDocumentsQuery = {
   cursor?: string
 }
 
+/** The parameters `GET /versions/{key}` understands, beyond the locale. */
+export type VersionsQuery = {
+  limit?: number
+  cursor?: string
+  /** `1` asks for the bodies; the route leaves them out otherwise. */
+  bodies?: number
+}
+
 /** One entry of a publish batch. `locale` omitted means the project default. */
 export type PublishEntry = { key: string; locale?: string }
 
@@ -371,7 +379,7 @@ export type DocumentsClient = {
   put: (key: string, locale: string | undefined, body: PutDocumentBody) => request.Test
   del: (key: string, locale?: string) => request.Test
   list: (params?: ListDocumentsQuery) => request.Test
-  versions: (key: string, locale?: string) => request.Test
+  versions: (key: string, locale?: string, params?: VersionsQuery) => request.Test
   publish: (entries: PublishEntry[]) => request.Test
   unpublish: (entries: PublishEntry[]) => request.Test
 }
@@ -403,7 +411,8 @@ export function docs(
     put: (key, locale, body) => putDocument(app, auth, projectSlug, envKey, key, locale, body),
     del: (key, locale) => send('delete', `${base}/documents/${key}${query({ locale })}`),
     list: (params = {}) => send('get', `${base}/documents${query({ ...params })}`),
-    versions: (key, locale) => send('get', `${base}/versions/${key}${query({ locale })}`),
+    versions: (key, locale, params = {}) =>
+      send('get', `${base}/versions/${key}${query({ locale, ...params })}`),
     publish: (entries) => post(`${base}/publish`, { documents: entries }),
     unpublish: (entries) => post(`${base}/unpublish`, { documents: entries }),
   }
