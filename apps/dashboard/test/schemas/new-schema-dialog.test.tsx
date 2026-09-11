@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
+import { forEachDiagnostic } from '@codemirror/lint'
 import { EditorView } from '@codemirror/view'
 import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
@@ -34,6 +35,21 @@ async function openDialog() {
   const dialog = await screen.findByRole('dialog', { name: 'New schema' })
   await within(dialog).findByRole('textbox', { name: 'Schema' })
   return { ...rendered, dialog }
+}
+
+/**
+ * Every lint marker the dialog's editor is holding.
+ *
+ * Out of the editor's own state rather than the DOM: jsdom lays nothing out, so
+ * the decorations a marker draws have no boxes to be found by.
+ */
+function markersInTheDialog() {
+  const view = EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement)!
+  const found: { from: number; to: number; message: string }[] = []
+  forEachDiagnostic(view.state, (diagnostic, from, to) =>
+    found.push({ from, to, message: diagnostic.message }),
+  )
+  return found.filter((marker) => marker.message !== '')
 }
 
 const nameField = () => screen.getByLabelText('Name')
@@ -94,6 +110,21 @@ describe('creating a schema', () => {
       'Use one of: array, boolean, integer, null, number, object, string.',
     )
     await waitFor(() => expect(createButton()).toBeDisabled())
+  })
+
+  it('marks the problem in the text as well as listing it under the editor', async () => {
+    await openDialog()
+
+    retype('{"type": "object", "properties": {"a": {"type": "strng"}}}')
+
+    // The list names a path; the marker is what makes it findable in sixteen
+    // rems of text somebody is halfway through typing.
+    await waitFor(() => expect(markersInTheDialog()).toHaveLength(1))
+    const [marker] = markersInTheDialog()
+    expect(marker.message).toBe('Use one of: array, boolean, integer, null, number, object, string.')
+    // On the keyword it is about, which is the inner `"type"` rather than the
+    // one at the root.
+    expect(marker.from).toBeGreaterThan(1)
   })
 
   it('marks a property whose value is not a schema at all', async () => {

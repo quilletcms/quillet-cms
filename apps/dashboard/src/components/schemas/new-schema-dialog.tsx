@@ -240,6 +240,12 @@ function NewSchemaForm({
             label="Schema"
             onChange={onChange}
             onValidity={onValidity}
+            // Marked as well as listed (plan Task 2). The editor here is a
+            // quarter of the dialog and the paths are dotted and unprefixed —
+            // exactly what `locate` walks — so a list on its own would leave
+            // somebody hunting for `properties.a.type` by eye in text they are
+            // halfway through typing.
+            diagnostics={problems}
           />
         </div>
         {problems.length > 0 ? <ProblemList problems={problems} /> : null}

@@ -140,6 +140,9 @@ test.describe('writing a new schema', () => {
     await page.keyboard.press('ControlOrMeta+a')
     await page.keyboard.type('{"type": "object", "properties": {"a": {"type": "strng"}}}')
     await expect(dialog.getByLabel('Problems')).toContainText('properties.a.type')
+    // And marked in the text as well as listed under it: the editor is 16rem
+    // tall and the path is somewhere in the middle of what is being typed.
+    await expect(dialog.locator('.cm-lintRange').first()).toBeVisible()
     await expect(dialog.getByRole('button', { name: 'Create schema' })).toBeDisabled()
 
     // And once it is one again, it is written and opened.
