@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { useEffect } from 'react'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { UseFormReturn } from 'react-hook-form'
@@ -35,7 +36,12 @@ function Harness({
     onSuccess,
     fields,
   })
-  expose?.(submit)
+  // From an effect, never from the render body: React 19's strict mode renders
+  // twice and discards one, and a side effect in the body runs for the copy
+  // that is thrown away too.
+  useEffect(() => {
+    expose?.(submit)
+  }, [expose, submit])
   return (
     <ApiForm form={form} onSubmit={submit} banner={banner}>
       <Field control={form.control} name="email" label="Email">

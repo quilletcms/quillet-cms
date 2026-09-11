@@ -22,6 +22,10 @@ vi.mock('@cfworker/json-schema', async (importOriginal) => {
   return { ...actual, Validator: Counted }
 })
 
+// The setup file has already imported the validator module once, to warm the
+// lazy chunk for every other test — through the real constructor, before the
+// mock above existed. Reset, so this file's import is its own and counts.
+vi.resetModules()
 const { compileSchema, schemaProblems, validate } = await import('@/lib/schema-validate')
 
 /**

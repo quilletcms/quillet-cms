@@ -13,8 +13,14 @@ server.listen({ onUnhandledRequest: 'error' })
 
 // jsdom has no layout, so `window.scrollTo` is not a no-op there — it is a
 // "Not implemented" error printed straight to the console. The router calls it
-// on every navigation, and a test run has to be readable.
-window.scrollTo = () => {}
+// on every navigation, and a test run has to be readable. Defined as a plain
+// writable, configurable property, so a test about scrolling can `vi.spyOn`
+// it and `restoreAllMocks` can put this back.
+Object.defineProperty(window, 'scrollTo', {
+  value: () => {},
+  writable: true,
+  configurable: true,
+})
 
 // Radix's primitives are written for a browser, and jsdom is not one: it has no
 // pointer capture, no layout and no `ResizeObserver`. A `Select` trigger that
@@ -72,6 +78,23 @@ if (typeof globalThis.reportError !== 'function') {
     configurable: true,
   })
 }
+
+// The editors are lazy chunks (`document-body.tsx`), and so are the schema
+// validator and the meta-schema. On a cold run the first test to mount one
+// pays for the import — the transform of CodeMirror, the validator and their
+// dependencies — inside its own timeout, which is what made ten timing-shaped
+// tests fail on a first run and pass on a second. Imported once here, before
+// any test in the file runs, so a test measures the dashboard and not the
+// module graph. The rejections are swallowed on purpose: a chunk that fails to
+// load is a failure the test that needs it will report, in its own terms.
+await Promise.all(
+  [
+    import('@/components/editor/json-editor'),
+    import('@/components/editor/markdown-editor'),
+    import('@/lib/schema-validate'),
+    import('@/lib/meta-schema'),
+  ].map((chunk) => chunk.catch(() => undefined)),
+)
 
 afterEach(() => {
   server.resetHandlers()
