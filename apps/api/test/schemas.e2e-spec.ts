@@ -157,6 +157,26 @@ describe('schema documents', () => {
     expect(res.body.fields).toEqual({ content: 'A schema is at most 64 KB.' })
   })
 
+  it('refuses an $id inside a schema, and ignores one on the root', async () => {
+    const { api } = await fixture()
+    const res = await api
+      .put('_schemas/bad', 'en', {
+        type: 'json',
+        content: { ...HERO, properties: { x: { type: 'object', $id: 'cta' } } },
+      })
+      .expect(422)
+    expect(res.body.fields).toEqual({
+      'content.properties.x.$id':
+        'Do not set $id inside a schema; Quillet names schemas by their key.',
+    })
+
+    // On the root it is merely redundant — the key already names the schema —
+    // and schemas saved before this rule existed still have to be readable.
+    await api
+      .put('_schemas/hero', 'en', { type: 'json', content: { ...HERO, $id: 'hero' } })
+      .expect(200)
+  })
+
   it('accepts a bare-name $ref and the x-quillet keyword; refuses unknown x-quillet shapes', async () => {
     const { api } = await fixture()
     await api

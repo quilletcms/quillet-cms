@@ -33,6 +33,21 @@ export const PATTERN_TOO_LONG = 'Use at most 256 characters in a pattern.'
 export const PATTERN_WILL_NOT_COMPILE = 'This pattern does not compile.'
 
 /**
+ * What a schema carrying an `$id` below its root is told.
+ *
+ * A schema is addressed by its key here and by nothing else, so an inner `$id`
+ * buys an author nothing — and costs them a name. The generated types put every
+ * schema of an environment in one module, where the tool names each declaration
+ * after `title`, then `$id`, then the key: a subschema announcing itself as
+ * `cta` takes `Cta` from the schema of that name, and one announcing itself as
+ * `ref` takes `Ref` from the generated file's own reference type. The generator
+ * strips them as well, because a schema stored before this rule existed still
+ * has to generate; this is where the author finds out. A root `$id` is left
+ * alone, being merely redundant.
+ */
+export const NESTED_ID = 'Do not set $id inside a schema; Quillet names schemas by their key.'
+
+/**
  * One validator for the meta-schema, built once.
  *
  * Safe to share, unlike the per-environment instances `createAjv` exists for:
@@ -130,6 +145,12 @@ function sentence(message: string | undefined): string {
  */
 function checkEverySchemaNode(content: unknown, fields: FieldErrors): void {
   forEachSchemaNode(content, (object, path) => {
+    // The root's own `$id` is ignored rather than refused: it names the schema
+    // the key already names, and that is redundant rather than harmful.
+    if (path.length > 0 && object.$id !== undefined) {
+      at(fields, [...path, '$id'], NESTED_ID)
+    }
+
     const ref = object.$ref
     if (typeof ref === 'string' && !isLocalRef(ref) && !SCHEMA_NAME_PATTERN.test(ref)) {
       at(fields, [...path, '$ref'], BAD_REF)
