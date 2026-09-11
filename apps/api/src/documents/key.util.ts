@@ -50,6 +50,21 @@ export const ABOVE_EVERY_KEY = '\uffff'
 export const INDEX_KEY = new RegExp(`(^|/)${INDEX_SEGMENT}$`)
 
 /**
+ * `key@locale`, which is what makes a document unique inside an environment.
+ *
+ * One home, for the reason the two constants above have one: it is the key of
+ * every `Map` and `Set` this codebase uses to line documents up against each
+ * other — a publish batch against the rows it read, a push against its own
+ * entries, `headsOf`'s answer against the entries that asked. Those maps cross
+ * module boundaries, and nothing in the type system says two spellings of the
+ * format agree; a drift would not crash, it would miss, and a miss reads as
+ * "no such document".
+ */
+export function identityOf(key: string, locale: string): string {
+  return `${key}@${locale}`
+}
+
+/**
  * The longest key we will store. Keys become file paths in the CLI's working
  * copy, and most filesystems stop somewhere near 1024 bytes for a full path —
  * half of that leaves room for the checkout root and a locale suffix.

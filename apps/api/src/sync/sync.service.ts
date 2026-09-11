@@ -21,7 +21,7 @@ import {
   type EffectiveFolderSettings,
 } from '../documents/folders.service'
 import { parseRequestKey, resolveLocale } from '../documents/inputs'
-import type { ParsedKey } from '../documents/key.util'
+import { identityOf, type ParsedKey } from '../documents/key.util'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from '../documents/publishing.events'
 import { checkMayWriteAll } from '../documents/sync-source'
 import { newSchemaBatchCache, type SchemaBatchCache } from '../schemas/schemas.service'
@@ -121,11 +121,6 @@ const REFUSED = 'Some of these documents are in folders this actor may not chang
 
 /** What a caller is told when a push lost the race every time it tried. */
 const PUSH_RACE_LOST = 'Another writer changed these documents; retry the push.'
-
-/** `key@locale`, which is what makes a document unique inside an environment. */
-function identityOf(key: string, locale: string): string {
-  return `${key}@${locale}`
-}
 
 /**
  * The two things the CLI needs that the dashboard does not: a comparison, and a

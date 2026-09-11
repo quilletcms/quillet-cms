@@ -47,7 +47,7 @@ import {
   parseRequestKey,
   resolveLocale,
 } from './inputs'
-import { indexFolderOf, type ParsedKey } from './key.util'
+import { identityOf, indexFolderOf, type ParsedKey } from './key.util'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from './publishing.events'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
@@ -769,7 +769,9 @@ export class DocumentsService {
   /**
    * The current version of each live document named, as a client would have
    * recorded it: the number and hash `sync/diff` reports as
-   * `remoteVersion`/`remoteHash`, keyed `key@locale`.
+   * `remoteVersion`/`remoteHash`, keyed by `identityOf` — the same symbol the
+   * caller reads the map back through, so the two ends cannot spell it
+   * differently.
    *
    * Absent from the map covers the three ways of holding nothing a caller could
    * have based a write on: no such document, a deleted one, and one with no
@@ -817,7 +819,7 @@ export class DocumentsService {
     for (const row of rows) {
       const version = row.currentVersionId ? byId.get(String(row.currentVersionId)) : undefined
       if (version) {
-        heads.set(`${row.key}@${row.locale}`, {
+        heads.set(identityOf(row.key, row.locale), {
           version: version.number,
           hash: version.contentHash,
         })

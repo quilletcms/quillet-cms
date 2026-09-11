@@ -17,7 +17,7 @@ import { newSchemaBatchCache, SchemasService } from '../schemas/schemas.service'
 import type { ContentContext } from './context'
 import { FoldersService, type IdLike } from './folders.service'
 import { parseRequestKey, resolveLocale } from './inputs'
-import type { ParsedKey } from './key.util'
+import { identityOf, type ParsedKey } from './key.util'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from './publishing.events'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
@@ -657,11 +657,6 @@ type Transition = {
   /** Whether this document's `publish.changed` event should go out. */
   changed: boolean
   write?: () => Promise<void>
-}
-
-/** `key@locale`, which is what makes a document unique inside an environment. */
-function identityOf(key: string, locale: string): string {
-  return `${key}@${locale}`
 }
 
 /**
