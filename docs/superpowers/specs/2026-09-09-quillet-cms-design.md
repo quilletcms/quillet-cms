@@ -336,7 +336,9 @@ default locale's current draft (drafts move together in one push) and a publish 
 published body (that is what a reader will actually be served); `POST …/schemas/{name}/validate`
 reports each locale the same way, in the mode it was asked for. Without this, a schema with a
 single `required` field made translating impossible: starting a translation is an empty
-body, and every field of it falls back.
+body, and every field of it falls back. A failure at a field the requested locale does not
+itself supply is worded `Inherited from <defaultLocale>: …`, since the fix is in the locale it
+came from.
 
 The response carries the resolution outcome:
 

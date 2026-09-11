@@ -66,7 +66,13 @@ transaction opens, so a batch the actor may not apply changes nothing at all. A 
 measures those documents against the schema it is about to serve, and a schema whose bare `$ref`
 names another schema in the same batch is accepted. A translation is validated against its
 resolved body for the same reason the binding is read from the current folder settings on every
-surface — the thing the schema describes is the thing a reader receives.
+surface — the thing the schema describes is the thing a reader receives. `sync/bulk` therefore
+applies its default-locale entries before the locales that fall back to them, the same hoist
+`_index` gets: a push carrying `landing/hero` in `en` and `de` measures `de` against the `en` this
+push is establishing, whichever order the entries arrived in. A failure at a path the requested
+locale does not supply — an inherited field, or one `required` names that is in neither body —
+is reported under the same `content.<path>` key worded `Inherited from <defaultLocale>: <message>`,
+because the input the author is looking at does not hold it and the fix is in another locale.
 
 Changing a schema does **not** retro-validate existing documents (no scan on schema save). The dashboard's schema page shows "N documents use this schema" and a "Validate all" action that reports, never mutates (`POST …/schemas/<name>/validate` → `{ results: [{ key, locale, valid, fields }] }`, capped at 500; each locale reported against its resolved body, in the mode asked for).
 
