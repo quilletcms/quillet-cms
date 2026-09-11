@@ -367,21 +367,38 @@ export class SyncService {
         // reverse matters as much: a push that *removes* a `defaultSchema` and
         // rewrites the documents under it would otherwise be refused by a
         // schema it has just taken away.
-        const indexes = writes.filter((write) => write.parsed.isIndex)
-        const rest = writes.filter((write) => !write.parsed.isIndex)
-
-        // The default locale before every locale that falls back to it, for the
-        // same reason the `_index` entries go first. A translation is measured
+        //
+        // The default locale before every locale that falls back to it, and
+        // *within each group*, for the same reason. A translation is measured
         // against the body a reader will get — this locale's fields over the
         // default locale's (§4.9) — and that read happens in the session, so
         // arrival order would otherwise decide whether `landing/hero@de` merged
         // over the `en` this push is establishing or the one it started from. A
         // caller walking `content/<locale>/` alphabetically sends `de` first,
-        // which is exactly the order that would refuse a valid push.
-        const ordered = [
-          ...rest.filter((write) => write.locale === ctx.project.defaultLocale),
-          ...rest.filter((write) => write.locale !== ctx.project.defaultLocale),
+        // which is exactly the order that would refuse a valid push. The
+        // `_index` entries need it as much as anything else does: a folder's
+        // `defaultSchema` is deliberately not inherited by the `_index` itself
+        // (`folders.service.ts`), so a translated `_index` naming its own
+        // schema is measured against a merge like every other translation.
+        const defaultFirst = (group: BatchWrite[]): BatchWrite[] => [
+          ...group.filter((write) => write.locale === ctx.project.defaultLocale),
+          ...group.filter((write) => write.locale !== ctx.project.defaultLocale),
         ]
+        const indexes = defaultFirst(writes.filter((write) => write.parsed.isIndex))
+        const rest = defaultFirst(writes.filter((write) => !write.parsed.isIndex))
+
+        // Every default-locale body a translation of this push could fall back
+        // to, read once and before any of it is applied: the map starts as the
+        // environment stands, and `writeInSession` keeps it current as each
+        // default-locale entry lands — which is what makes the ordering above
+        // do anything.
+        const bases = await this.documents.currentBases(
+          session,
+          ctx,
+          [...indexes, ...rest]
+            .filter((write) => write.locale !== ctx.project.defaultLocale)
+            .map((write) => write.parsed.key),
+        )
 
         // Filled by request index, so applying them out of order does not
         // reorder what the caller is told.
@@ -392,7 +409,7 @@ export class SyncService {
           if (applied.revived) revived.add(identityOf(write.parsed.key, write.locale))
         }
         for (const write of indexes) {
-          record(write, await this.applyWrite(session, ctx, write, settings, schemas))
+          record(write, await this.applyWrite(session, ctx, write, settings, schemas, bases))
         }
 
         // Re-read *inside* the transaction, and only when this batch has
@@ -402,19 +419,7 @@ export class SyncService {
         const binding =
           indexes.length > 0 ? await this.bindingSettings(session, ctx, rest, deletions) : settings
 
-        // Every default-locale body a translation of this push could fall back
-        // to, read once. The writes above have not run yet, so the map starts
-        // as the environment stands and `writeInSession` keeps it current as
-        // each default-locale entry lands.
-        const bases = await this.documents.currentBases(
-          session,
-          ctx,
-          ordered
-            .filter((write) => write.locale !== ctx.project.defaultLocale)
-            .map((write) => write.parsed.key),
-        )
-
-        for (const write of ordered) {
+        for (const write of rest) {
           record(write, await this.applyWrite(session, ctx, write, binding, schemas, bases))
         }
         results.push(...written)
@@ -615,7 +620,7 @@ export class SyncService {
       // is applied after every write.
       const identity = identityOf(prepared.parsed.key, prepared.locale)
       if (writeSeen.has(identity)) {
-        fields[`${at}.key`] = DUPLICATE_ENTRY
+        fields[`${at}.key`] ??= DUPLICATE_ENTRY
         return
       }
       writeSeen.add(identity)
@@ -633,7 +638,7 @@ export class SyncService {
       if (this.outsideScope(fields, at, scope, prepared)) return
       const identity = identityOf(prepared.parsed.key, prepared.locale)
       if (deletionSeen.has(identity)) {
-        fields[`${at}.key`] = DUPLICATE_ENTRY
+        fields[`${at}.key`] ??= DUPLICATE_ENTRY
         return
       }
       deletionSeen.add(identity)

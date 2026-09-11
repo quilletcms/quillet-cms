@@ -727,6 +727,37 @@ describe('cli synchronisation', () => {
       expect(res.body.fields['documents.1.content.title']).toBe('Missing `title`.')
     })
 
+    it('measures a translated _index against the default locale too', async () => {
+      // The `_index` entries are applied before everything else, and used to be
+      // applied in arrival order inside that group — so the one document a
+      // folder's `defaultSchema` deliberately does not bind (`_index` names its
+      // own schema or none) was the one the hoist missed.
+      const res = await fx.cli
+        .bulk({
+          documents: [
+            {
+              key: 'landing/nested/_index',
+              locale: 'de',
+              type: 'json',
+              content: {},
+              schema: 'hero',
+            },
+            {
+              key: 'landing/nested/_index',
+              locale: 'en',
+              type: 'json',
+              content: { title: 'Nested' },
+              schema: 'hero',
+            },
+          ],
+        })
+        .expect(200)
+      expect((res.body.results as BulkResult[]).map((result) => result.locale)).toEqual([
+        'de',
+        'en',
+      ])
+    })
+
     it('reads the default locale bodies once however many translations a push carries', async () => {
       const service = app.get(DocumentsService)
       const versions = app.get<Model<DocumentVersionDocument>>(getModelToken(DocumentVersion.name))
