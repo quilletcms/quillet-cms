@@ -1,4 +1,5 @@
 import { useNavigate } from '@tanstack/react-router'
+import { errorMessage } from '@/api/errors'
 import { useLogout } from '@/api/hooks/auth'
 import { Button } from '@/components/ui/button'
 import { copy } from '@/lib/copy'
@@ -9,7 +10,9 @@ import { copy } from '@/lib/copy'
  * Only on success. A logout that the server refused leaves the cookie alive,
  * and showing the sign-in page over a session that still works would be a lie
  * the person only discovers on their next click — so the failure is said out
- * loud instead, and they stay where they are.
+ * loud instead, and they stay where they are. In the API's own words where it
+ * has them: "the session store is unreachable" tells somebody more than a
+ * sentence written before anything had gone wrong.
  *
  * `mutate` with a callback rather than `await mutateAsync()`: the promise from
  * `mutateAsync` rejects on failure, and an unhandled rejection out of a click
@@ -36,7 +39,7 @@ export function SignOutButton() {
       </Button>
       {logout.isError ? (
         <p role="alert" className="text-destructive text-sm">
-          {copy.somethingWentWrong}
+          {errorMessage(logout.error)}
         </p>
       ) : null}
     </>

@@ -63,6 +63,12 @@ export function useRegister() {
  * session that just ended, and leaving any of it behind means the next person
  * at this browser sees a flash of somebody else's content before the guard
  * catches up.
+ *
+ * On settle rather than on success. A logout the server refused may still have
+ * destroyed the session — a 500 from the session store is exactly that case —
+ * so keeping another person's projects in the cache is a risk taken for no
+ * benefit. The button still refuses to navigate; that is what `onSuccess` is
+ * for.
  */
 export function useLogout() {
   const queryClient = useQueryClient()
@@ -70,6 +76,6 @@ export function useLogout() {
     mutationFn: async () => {
       await api.POST('/api/v1/auth/logout')
     },
-    onSuccess: () => queryClient.clear(),
+    onSettled: () => queryClient.clear(),
   })
 }
