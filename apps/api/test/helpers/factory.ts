@@ -364,10 +364,11 @@ export type ListDocumentsQuery = {
 
 /** The parameters `GET /versions/{key}` understands, beyond the locale. */
 export type VersionsQuery = {
-  limit?: number
+  /** Widened to a string so a suite can send what the route has to refuse. */
+  limit?: number | string
   cursor?: string
   /** `1` asks for the bodies; the route leaves them out otherwise. */
-  bodies?: number
+  bodies?: number | string
 }
 
 /** One entry of a publish batch. `locale` omitted means the project default. */

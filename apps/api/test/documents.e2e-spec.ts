@@ -281,9 +281,28 @@ describe('documents', () => {
       expect(res.body.items[0].content).toEqual({ n: 4 })
     })
 
-    it('refuses a limit outside 1..100 and a cursor it did not hand out', async () => {
-      const big = await fx.api.versions('landing/history', 'en', { limit: 101 }).expect(422)
-      expect(big.body.fields).toEqual({ limit: 'Ask for between 1 and 100 versions.' })
+    it('refuses a limit outside 1..100, whichever way it is outside', async () => {
+      // Over the ceiling, under the floor, and not a whole number at all: one
+      // message for all three, because the caller's fix is the same each time.
+      for (const limit of [0, 101, 1.5, 'abc']) {
+        const res = await fx.api.versions('landing/history', 'en', { limit }).expect(422)
+        expect(res.body.fields).toEqual({ limit: 'Ask for between 1 and 100 versions.' })
+      }
+    })
+
+    it('treats bodies=0 as the absence it is, and refuses anything else', async () => {
+      const off = await fx.api
+        .versions('landing/history', 'en', { limit: 1, bodies: 0 })
+        .expect(200)
+      expect(off.body.items[0]).not.toHaveProperty('content')
+
+      // `1` and `0` are the whole vocabulary: a client sending `true` has read a
+      // different API, and being told so is better than being quietly ignored.
+      const res = await fx.api.versions('landing/history', 'en', { bodies: 'true' }).expect(422)
+      expect(res.body.fields.bodies).toEqual(expect.any(String))
+    })
+
+    it('refuses a cursor it did not hand out', async () => {
       const bad = await fx.api
         .versions('landing/history', 'en', { cursor: 'not-a-cursor' })
         .expect(422)

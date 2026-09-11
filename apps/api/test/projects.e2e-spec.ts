@@ -1,6 +1,7 @@
 import { getModelToken } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
 import request from 'supertest'
+import { MAX_SETTINGS_BYTES } from '../src/projects/projects.controller'
 import { Membership } from '../src/projects/schemas/membership.schema'
 import { Project } from '../src/projects/schemas/project.schema'
 import { createProject, registerAndLogin } from './helpers/factory'
@@ -148,6 +149,24 @@ describe('projects', () => {
       .set('Cookie', cookie)
       .send({ settings: { blob: 'x'.repeat(1000) } })
       .expect(200)
+  })
+
+  it('measures the cap on the serialised bytes, and admits exactly that many', async () => {
+    // `{"blob":"…"}` is eleven bytes of envelope around the value, so this
+    // serialises to the cap itself — the one byte where `<=` and `<` differ.
+    const exact = { blob: 'x'.repeat(MAX_SETTINGS_BYTES - 11) }
+    expect(JSON.stringify(exact).length).toBe(MAX_SETTINGS_BYTES)
+    await http()
+      .patch('/api/v1/projects/quillet')
+      .set('Cookie', cookie)
+      .send({ settings: exact })
+      .expect(200)
+
+    await http()
+      .patch('/api/v1/projects/quillet')
+      .set('Cookie', cookie)
+      .send({ settings: { blob: 'x'.repeat(MAX_SETTINGS_BYTES - 10) } })
+      .expect(422)
   })
 
   it('creates an additional environment', async () => {
