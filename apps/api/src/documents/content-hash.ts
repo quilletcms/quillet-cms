@@ -39,3 +39,13 @@ function canonical(value: unknown): string {
 export function contentHash(content: unknown): string {
   return createHash('sha256').update(canonical(content)).digest('hex')
 }
+
+/**
+ * What `contentHash` produces, as a pattern: 64 lowercase hex characters.
+ *
+ * Beside the function that mints them, for the reason its own docblock gives
+ * about the function: every surface that has to recognise one of these strings
+ * without recomputing it — a push's `baseHash`, a compare's `hash`, a save's
+ * `If-Match` — asks this, so there is nothing for a second copy to drift from.
+ */
+export const CONTENT_HASH_PATTERN = /^[0-9a-f]{64}$/

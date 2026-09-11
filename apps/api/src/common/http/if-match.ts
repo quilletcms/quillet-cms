@@ -1,5 +1,4 @@
-/** A content hash as this API mints them: sha256 over canonical JSON, lowercase hex. */
-const HASH = /^[0-9a-f]{64}$/
+import { CONTENT_HASH_PATTERN } from '../../documents/content-hash'
 
 /**
  * The content hash inside an `If-Match` header, or `null` when there is not one.
@@ -9,6 +8,11 @@ const HASH = /^[0-9a-f]{64}$/
  * comparison is semantic either way: the hash is of the canonical JSON, so it
  * is already a weak validator whatever marker precedes it. That is the same
  * reading `ifNoneMatches` beside this file applies, for the same reason.
+ *
+ * `W/` is matched case-sensitively, and `w/"<hash>"` is therefore not a header
+ * this API issued. Deliberate: RFC 9110 defines the weak marker as the two
+ * characters `W/`, so a lowercase one is a client inventing a spelling, and the
+ * one thing worse than refusing it is accepting it here and nowhere else.
  *
  * `null` for a header this API could not have issued, `*` included. That is not
  * the same as an absent header, and the caller must not treat it as one: a
@@ -23,7 +27,9 @@ export function ifMatchHash(header: string | undefined): string | null {
   if (!header) return null
   const trimmed = header.trim()
   const quoted = trimmed.startsWith('W/') ? trimmed.slice(2) : trimmed
-  if (!quoted.startsWith('"') || !quoted.endsWith('"') || quoted.length < 3) return null
+  if (!quoted.startsWith('"') || !quoted.endsWith('"')) return null
+  // `'"'` alone clears both checks above and slices to `''`, which the pattern
+  // refuses like every other string that is not 64 hex characters.
   const hash = quoted.slice(1, -1)
-  return HASH.test(hash) ? hash : null
+  return CONTENT_HASH_PATTERN.test(hash) ? hash : null
 }

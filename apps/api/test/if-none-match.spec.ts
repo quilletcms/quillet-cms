@@ -57,6 +57,8 @@ describe('ifMatchHash', () => {
       `W/"${'A'.repeat(64)}"`,
       'W/"abc"',
       `"${'a'.repeat(63)}"`,
+      // The weak marker is case-sensitive per RFC 9110, so `w/` is not one.
+      `w/"${'a'.repeat(64)}"`,
       // A list is legal per RFC 9110 and is still not a question a save asks.
       `W/"${'a'.repeat(64)}", W/"${'b'.repeat(64)}"`,
     ]) {

@@ -4,6 +4,7 @@ import {
   type FieldErrorBody,
   type FieldErrors,
 } from '../common/errors/field-error'
+import { CONTENT_HASH_PATTERN } from '../documents/content-hash'
 import { BAD_PREFIX, documentBodySchema, isFolderPrefix } from '../documents/inputs'
 import type { ProjectDocument } from '../projects/schemas/project.schema'
 
@@ -50,19 +51,17 @@ export const MAX_DIFF_DOCUMENTS = 5000
  */
 export const MAX_BATCH_ENTRIES = 500
 
-/**
- * A content hash as this API mints them: sha256 over the canonical JSON, in
- * lowercase hex. One pattern for the three fields that carry one — a compare's
- * `hash` and `lockHash`, and a push's `baseHash` — because all three are
- * compared against the same stored value, and a string that could never equal
- * one is a broken client rather than a document that differs.
- */
-const HASH_PATTERN = /^[0-9a-f]{64}$/
-
 /** What an entry whose hash is not one of ours is told. */
 const BAD_HASH = 'Send the 64-character hash from the lock file.'
 
-const hashSchema = z.string(BAD_HASH).regex(HASH_PATTERN, BAD_HASH)
+/**
+ * One pattern for the three fields that carry a content hash — a compare's
+ * `hash` and `lockHash`, and a push's `baseHash` — and it is the one
+ * `contentHash` itself publishes, because all three are compared against a
+ * value that function produced: a string that could never equal one is a broken
+ * client rather than a document that differs.
+ */
+const hashSchema = z.string(BAD_HASH).regex(CONTENT_HASH_PATTERN, BAD_HASH)
 
 const localEntrySchema = z.object({
   // Every key here is checked against the key grammar in the service, which is
