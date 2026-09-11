@@ -187,7 +187,7 @@ test.describe('the schemas page', () => {
     await page.goto(`/p/${seed.full}/schemas`)
     const alert = page.getByRole('alert')
     await expect(alert).toContainText(SERVER_ERROR.message)
-    await expect(alert.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
     await expectFitsWhenNarrow(page)
     await shot(page, 'schemas-error')
     await axeIsClean(page)
@@ -352,9 +352,9 @@ test.describe('the used-by panel', () => {
     await page.goto(`/p/${slug}/docs/heroes/spring`)
     // Scoped to the panel: the editor around it loaded perfectly well, and an
     // unscoped `getByRole` could not say which half had failed.
-    const alert = page.getByRole('region', { name: 'Used by' }).getByRole('alert')
-    await expect(alert).toContainText(SERVER_ERROR.message)
-    await expect(alert.getByRole('button', { name: 'Try again' })).toBeVisible()
+    const panel = page.getByRole('region', { name: 'Used by' })
+    await expect(panel.getByRole('alert')).toContainText(SERVER_ERROR.message)
+    await expect(panel.getByRole('button', { name: 'Try again' })).toBeVisible()
     await expectFitsWhenNarrow(page)
     await shot(page, 'used-by-error')
     await axeIsClean(page)

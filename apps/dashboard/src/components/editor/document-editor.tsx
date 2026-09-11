@@ -374,13 +374,14 @@ export function DocumentEditor({
       />
 
       {draft.conflict ? (
-        <Banner tone="error" title="This document moved on">
-          <span className="flex flex-wrap items-center gap-3">
-            {CONFLICT_MESSAGE}
-            {/* Reloading is how you see their version, and it is also how you
-                lose yours — so with anything unsaved it asks first, naming the
-                document (spec §9.2). With nothing to lose there is nothing to
-                confirm, and a dialog would just be in the way. */}
+        <Banner
+          tone="error"
+          title="This document moved on"
+          // Reloading is how you see their version, and it is also how you
+          // lose yours — so with anything unsaved it asks first, naming the
+          // document (spec §9.2). With nothing to lose there is nothing to
+          // confirm, and a dialog would just be in the way.
+          action={
             <Button
               variant="outline"
               size="sm"
@@ -388,7 +389,9 @@ export function DocumentEditor({
             >
               Reload
             </Button>
-          </span>
+          }
+        >
+          {CONFLICT_MESSAGE}
         </Banner>
       ) : null}
 
@@ -404,13 +407,15 @@ export function DocumentEditor({
       />
 
       {draft.discarded === null ? null : (
-        <Banner tone="info">
-          <span className="flex flex-wrap items-center gap-3">
-            Your previous edits were discarded —
+        <Banner
+          tone="info"
+          action={
             <Button variant="outline" size="sm" onClick={draft.restore}>
               Restore them
             </Button>
-          </span>
+          }
+        >
+          Your previous edits were discarded.
         </Banner>
       )}
 
@@ -442,16 +447,18 @@ export function DocumentEditor({
           authority on the body either way, and a document nobody can save is a
           worse answer than one nobody can check. */}
       {unreadable.length > 0 ? (
-        <Banner tone="error">
-          <span className="flex flex-wrap items-center gap-3">
-            Could not load the schema <code className="font-mono">{unreadable[0]}</code>;{' '}
-            {unreadable.includes(schemaName ?? '')
-              ? 'validation is off until it loads.'
-              : 'the fields it describes are not checked until it loads.'}
+        <Banner
+          tone="error"
+          action={
             <Button variant="outline" size="sm" onClick={reloadSchemas}>
               Retry
             </Button>
-          </span>
+          }
+        >
+          Could not load the schema <code className="font-mono">{unreadable[0]}</code>;{' '}
+          {unreadable.includes(schemaName ?? '')
+            ? 'validation is off until it loads.'
+            : 'the fields it describes are not checked until it loads.'}
         </Banner>
       ) : null}
 

@@ -24,6 +24,14 @@ interface BannerProps extends Omit<ComponentProps<'div'>, 'title'> {
   tone?: BannerTone
   title?: ReactNode
   children: ReactNode
+  /**
+   * Something to do about it — Reload, Retry, Restore them — drawn beside the
+   * message rather than inside it. A live region is read out whole each time
+   * it appears, so a button inside one is announced as part of the news every
+   * time; beside it, the sentence is what interrupts and the button is reached
+   * the ordinary way (spec §9.4).
+   */
+  action?: ReactNode
 }
 
 /**
@@ -34,9 +42,16 @@ interface BannerProps extends Omit<ComponentProps<'div'>, 'title'> {
  * their turn: `role="status"` is announced politely, after whatever the screen
  * reader was already saying.
  */
-export function Banner({ tone = 'info', title, children, className, ...props }: BannerProps) {
+export function Banner({
+  tone = 'info',
+  title,
+  children,
+  action,
+  className,
+  ...props
+}: BannerProps) {
   const Icon = ICONS[tone]
-  return (
+  const alert = (
     <Alert
       role={tone === 'error' ? 'alert' : 'status'}
       variant={tone === 'error' ? 'destructive' : 'default'}
@@ -48,5 +63,12 @@ export function Banner({ tone = 'info', title, children, className, ...props }: 
       {title ? <AlertTitle>{title}</AlertTitle> : null}
       <AlertDescription>{children}</AlertDescription>
     </Alert>
+  )
+  if (!action) return alert
+  return (
+    <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+      {alert}
+      <div className="flex shrink-0 items-center gap-2">{action}</div>
+    </div>
   )
 }

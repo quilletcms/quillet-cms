@@ -269,10 +269,13 @@ describe('a bound schema that cannot be loaded', () => {
     const { container } = await renderRoute(HERO)
     await screen.findByRole('textbox', { name: 'Document content' })
     const banner = await screen.findByRole('alert')
+    // Beside the live region rather than inside it: an alert that held the
+    // button would announce "Retry" every time it mounted.
+    expect(within(banner).queryByRole('button')).toBeNull()
 
     // The seeded schema, once the failure is out of the way.
     server.resetHandlers()
-    await userEvent.click(within(banner).getByRole('button', { name: 'Retry' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
 
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
     retype(container, '{"subtitle": "Hi"}')

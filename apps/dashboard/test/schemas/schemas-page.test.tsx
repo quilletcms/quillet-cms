@@ -48,7 +48,9 @@ describe('the schemas page', () => {
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(BROKE)
-    expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    // Beside the alert rather than in it: the live region is the sentence.
+    expect(within(alert).queryByRole('button')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 
   it('lists every schema with its two versions and what uses it', async () => {
@@ -139,7 +141,7 @@ describe('validating every document a schema is in force for', () => {
     const results = await screen.findByRole('dialog', { name: 'Validation results' })
     const alert = await within(results).findByRole('alert')
     expect(alert).toHaveTextContent(BROKE)
-    expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(within(results).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 })
 

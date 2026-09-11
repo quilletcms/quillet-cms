@@ -57,12 +57,14 @@ const environmentsOf = (slug: string) => pathIs(`/api/v1/projects/${slug}/enviro
  * unscoped `getByRole` could not say which one it had found.
  */
 async function expectErrorState(page: Page, within?: Locator): Promise<void> {
-  const alert = (within ?? page).getByRole('alert')
+  const scope = within ?? page
+  const alert = scope.getByRole('alert')
   // The sentence, not just the button: `ErrorState` shows an `ApiError`'s own
   // `message` verbatim and falls back to generic copy for anything else, and a
   // screen that quietly took the fallback would still pass a check for a retry.
   await expect(alert).toContainText(SERVER_ERROR.message)
-  await expect(alert.getByRole('button', { name: 'Try again' })).toBeVisible()
+  // Beside the alert rather than in it: the live region is the sentence alone.
+  await expect(scope.getByRole('button', { name: 'Try again' })).toBeVisible()
 }
 
 // --- The list of projects ---------------------------------------------------

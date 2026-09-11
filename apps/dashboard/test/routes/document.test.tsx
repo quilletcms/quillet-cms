@@ -261,6 +261,11 @@ describe('the document editor', () => {
     await userEvent.click(saveButton())
 
     expect(await screen.findByText(CONFLICT)).toBeInTheDocument()
+    // The live region is the sentence; Reload sits beside it, so the alert
+    // announces what happened and not a button.
+    const conflict = screen.getByText(CONFLICT).closest('[role="alert"]')
+    expect(conflict).not.toBeNull()
+    expect(within(conflict as HTMLElement).queryByRole('button')).toBeNull()
 
     // Reloading throws the unsaved edit away, so it is a decision, and the
     // decision names the document it is about.

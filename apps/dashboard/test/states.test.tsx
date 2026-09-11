@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ApiError } from '@/api/errors'
 import { Banner } from '@/components/states/banner'
@@ -48,6 +48,24 @@ describe('ErrorState', () => {
     expect(onRetry).toHaveBeenCalledTimes(1)
   })
 
+  // The live region is the sentence and nothing else: an alert that held its
+  // own buttons would read them out every time the state mounted.
+  it('keeps the alert region to the message alone', () => {
+    render(
+      <ErrorState
+        error={new ApiError(500, 'internal', 'No.', {})}
+        onRetry={vi.fn()}
+        action={<a href="/">Home</a>}
+      />,
+    )
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent('No.')
+    expect(within(alert).queryByRole('button')).toBeNull()
+    expect(within(alert).queryByRole('link')).toBeNull()
+    expect(screen.getByRole('button', { name: copy.tryAgain })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Home' })).toBeInTheDocument()
+  })
+
   // Retrying a project that does not exist changes nothing, so a screen whose
   // only offer is that button is a dead end.
   it('can offer somewhere else to go beside trying again', () => {
@@ -83,6 +101,20 @@ describe('Banner', () => {
       'role',
       'status',
     )
+  })
+
+  // A banner that offers something to do keeps the doing beside the live
+  // region rather than inside it, for the same reason `ErrorState` does.
+  it('keeps its action out of the live region', () => {
+    render(
+      <Banner tone="error" action={<Button>Retry</Button>}>
+        Could not load the schema.
+      </Banner>,
+    )
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent('Could not load the schema.')
+    expect(within(alert).queryByRole('button')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
   })
 
   // Spec §9.4: colour is never the only thing that says which kind of message
