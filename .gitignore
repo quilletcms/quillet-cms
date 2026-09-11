@@ -21,3 +21,6 @@ apps/dashboard/blob-report/
 
 # Helm subchart tarballs: fetched by `helm dependency build`, pinned by Chart.lock.
 charts/quillet/charts/
+
+# Agent worktrees
+.claude/worktrees/
