@@ -28,8 +28,11 @@ interface Options<TIn extends FieldValues, TOut, TResult> {
    * response, and a freshly minted key's secret exists nowhere else at all. A
    * callback that could not see it would leave every such form stashing the
    * response in a ref on the way past.
+   *
+   * May be async: it is awaited, so a rejection is caught and reported the
+   * same way a throw is, rather than escaping as an unhandled rejection.
    */
-  onSuccess?: (result: TResult) => void
+  onSuccess?: (result: TResult) => void | Promise<void>
   /**
    * A chance to rewrite a 422's field messages before they are placed.
    *
@@ -99,9 +102,10 @@ export function useApiForm<TIn extends FieldValues, TOut, TResult = unknown>({
     // the way out would otherwise be an unhandled rejection off a `<form
     // onSubmit>` nobody awaits — and it is still a bug, so it is handed to
     // `reportError`, which is how the console and `window.onerror` hear of a
-    // failure that must not become a rejection.
+    // failure that must not become a rejection. Awaited, so an async callback
+    // that rejects is the same case and not a way around it.
     try {
-      onSuccess?.(result)
+      await onSuccess?.(result)
     } catch (error) {
       reportError(error)
     }

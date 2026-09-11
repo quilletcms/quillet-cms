@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { UseFormReturn } from 'react-hook-form'
@@ -12,6 +12,10 @@ import { Button } from '@/components/ui/button'
 import { copy } from '@/lib/copy'
 
 const schema = z.object({ email: z.string().min(1, 'Enter your email.') })
+
+// The `reportError` spy below must not outlive its test: a no-op left in place
+// would swallow the report the setup shim exists to surface.
+afterEach(() => vi.restoreAllMocks())
 
 function Harness({
   mutate,
@@ -195,7 +199,28 @@ describe('useApiForm', () => {
     expect(mutate).toHaveBeenCalledTimes(1)
     expect(screen.queryByTestId('form-banner')).toBeNull()
     expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled()
-    report.mockRestore()
+  })
+
+  // The same for an `onSuccess` that is async: a rejected promise is the throw
+  // of the day this is first written, and nothing else would catch it.
+  it('reports a rejecting onSuccess the same way, and the submit still resolves', async () => {
+    const report = vi.spyOn(globalThis, 'reportError').mockImplementation(() => {})
+    const onSuccess = vi.fn().mockRejectedValue(new Error('invalidation exploded'))
+    let submit!: () => Promise<void>
+    render(
+      <Harness
+        mutate={vi.fn().mockResolvedValue(undefined)}
+        onSuccess={onSuccess}
+        expose={(s) => {
+          submit = s
+        }}
+      />,
+    )
+    await act(() => submit())
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'invalidation exploded' }),
+    )
+    expect(screen.queryByTestId('form-banner')).toBeNull()
   })
 
   // A network blip is not an `ApiError`, so there is no message written for a
