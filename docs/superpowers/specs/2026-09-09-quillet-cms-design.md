@@ -360,11 +360,11 @@ DELETE /projects/:project/keys/:keyId       → revoke
 
 GET    /projects/:project/envs/:env/documents?prefix=&locale=&type=&limit=&cursor=
 GET    /projects/:project/envs/:env/documents/*key?locale=
-GET    /projects/:project/envs/:env/documents/*key/references?locale=
-                                            → { usedBy: [{ key, locale, path }] }, capped at 200
 PUT    /projects/:project/envs/:env/documents/*key?locale=   → creates a new version
 DELETE /projects/:project/envs/:env/documents/*key?locale=
 GET    /projects/:project/envs/:env/versions/*key?locale=
+GET    /projects/:project/envs/:env/references/*key?locale=
+                                            → { usedBy: [{ key, locale, path }] }, capped at 200
 
 POST   /projects/:project/envs/:env/schemas/:name/validate?mode=current|published
                                             → report every document bound to the schema
@@ -375,11 +375,11 @@ POST   /projects/:project/envs/:env/publish            → publish a set
 POST   /projects/:project/envs/:env/unpublish          → unpublish a set
 ```
 
-Two of those moved from the shapes this design first wrote them in. Express 5
+Some of those moved from the shapes this design first wrote them in. Express 5
 (path-to-regexp v8) reads a `:` in a path as the start of a parameter name, so
-`documents:diff` cannot be registered at all; and a `/versions` *suffix* on a
-wildcard key collides with the legal key `docs/versions`, so the segment leads
-instead.
+`documents:diff` cannot be registered at all; and a `/versions` or `/references`
+*suffix* on a wildcard key collides with the legal keys `docs/versions` and
+`docs/references`, so the segment leads instead.
 
 `sync/diff` receives `{ scope: [{ prefix, locales? }], documents: [{ key, locale, hash,
 lockHash?, lockVersion? }] }` and returns a per-document status computed against current
@@ -391,13 +391,12 @@ refuses the whole batch with 409 `base_mismatch` listing the conflicts, so the t
 diff's verdict is enforced at the moment of writing, not only at the moment of comparing.
 Both exist so the CLI makes a bounded number of requests regardless of content size.
 
-`documents/*key/references` answers what `refs` (§4.5) indexes: every live document in the
+`references/*key` answers what `refs` (§4.5) indexes: every live document in the
 environment whose current version points at the key, once per place it does. It is what the
 dashboard's "Used by" panel reads and what makes a 409 `in_use` actionable — a delete, and any
 `sync/bulk` deletion, is refused while the list is non-empty, and a push is refused entire with
-nothing applied, exactly as a stale base is. The route carries a suffix after the wildcard key, so
-it is registered before the plain `documents/*key` read; the cost is that a document keyed
-`…/references` is not addressable through the management API.
+nothing applied, exactly as a stale base is. The segment leads for the same reason `versions/` does:
+a suffix after a wildcard key would be ambiguous with the perfectly legal key `docs/references`.
 
 Every write endpoint enforces the folder's inherited `syncSource` (§4.8): a CLI key is
 rejected on a folder marked `dashboard`, and a dashboard session is rejected on a folder

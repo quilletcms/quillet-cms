@@ -48,7 +48,7 @@ apps/api/src/documents/
   folder-settings.ts             + defaultSchema
   folders.service.ts             EffectiveFolderSettings + defaultSchema (nullable)
   documents.service.ts           writeInSession: schema rules → validate → refs; removeInSession: in_use guard; headOf unchanged
-  documents.controller.ts        + GET documents/*key/references
+  documents.controller.ts        + GET references/*key
   inputs.ts                      documentBodySchema + schema; reserved-folder rules
   views.ts / views.schema.ts     + schema, effectiveSchema, schemaSource
   publishing.service.ts          publish validates against published schemas; in_use on unpublish? (no — unpublish is allowed; delivery answers null for the ref)
@@ -398,11 +398,11 @@ And in `folders.spec.ts` a unit case that `defaultSchema` inherits down and a ch
 
 **Files:**
 - Create: `apps/api/src/schemas/references.ts`, `apps/api/src/common/errors/in-use.ts`
-- Modify: `document.schema.ts` (+`refs: string[]`, index `{ projectId: 1, envId: 1, refs: 1 }`), `documents.service.ts` (`writeInSession` fills `refs`; target checks for `x-quillet.ref` properties; `removeInSession` guard), `documents.controller.ts` (+`GET documents/*key/references`), `sync.service.ts` (deletions guarded as one refusal), `openapi/errors.ts` (+`InUse`), spec
+- Modify: `document.schema.ts` (+`refs: string[]`, index `{ projectId: 1, envId: 1, refs: 1 }`), `documents.service.ts` (`writeInSession` fills `refs`; target checks for `x-quillet.ref` properties; `removeInSession` guard), `documents.controller.ts` (+`GET references/*key`), `sync.service.ts` (deletions guarded as one refusal), `openapi/errors.ts` (+`InUse`), spec
 - Test: `apps/api/test/references.e2e-spec.ts`, `references.spec.ts` (unit walker)
 
 **Interfaces:**
-- Produces: `isReference(v): v is { $ref: string }` (exactly one key `$ref`, string); `collectReferences(content): { path: string; key: string }[]` (paths dotted, root-relative, no `content.` prefix); `InUseException(usedBy: { key; locale }[])` → 409 `{ error: 'in_use', message: 'This document is referenced by other documents; remove those references first.', usedBy }`; `GET …/documents/{key}/references?locale=` → `{ usedBy: [{ key, locale, path }] }`.
+- Produces: `isReference(v): v is { $ref: string }` (exactly one key `$ref`, string); `collectReferences(content): { path: string; key: string }[]` (paths dotted, root-relative, no `content.` prefix); `InUseException(usedBy: { key; locale }[])` → 409 `{ error: 'in_use', message: 'This document is referenced by other documents; remove those references first.', usedBy }`; `GET …/references/{key}?locale=` → `{ usedBy: [{ key, locale, path }] }`.
 
 - [ ] **Step 1: Failing tests**
 `references.spec.ts`: walker over nested objects/arrays; `{ $ref: 'a', extra: 1 }` is not a reference; duplicates deduped in `refs[]` but every path reported; `$ref` non-string ignored.

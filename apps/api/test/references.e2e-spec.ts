@@ -74,7 +74,7 @@ describe('document references', () => {
   function references(it: Fixture, key: string, locale?: string): request.Test {
     const query = locale ? `?locale=${locale}` : ''
     return request(app.getHttpServer())
-      .get(`/api/v1/projects/${it.slug}/envs/main/documents/${key}/references${query}`)
+      .get(`/api/v1/projects/${it.slug}/envs/main/references/${key}${query}`)
       .set('Cookie', it.cookie)
   }
 

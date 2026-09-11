@@ -158,7 +158,7 @@ export type ReferenceUse = {
 }
 
 /**
- * What `GET …/documents/{key}/references` answers.
+ * What `GET …/references/{key}` answers.
  *
  * A wrapper rather than a bare array, as every other collection this API
  * serves: the answer will one day have to say it was truncated, and an array

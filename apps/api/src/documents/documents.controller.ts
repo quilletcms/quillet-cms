@@ -65,8 +65,9 @@ const localeQuerySchema = z.object({
  *
  * The key is a wildcard because it is a path — `docs/guides/intro` is one key
  * and not three segments to be walked. History lives under `/versions/*key`
- * rather than `/documents/*key/versions` for the same reason: a suffix would
- * be ambiguous with the perfectly legal key `docs/versions`.
+ * rather than `/documents/*key/versions` for the same reason, and the
+ * references of a document under `/references/*key`: a suffix would be
+ * ambiguous with the perfectly legal keys `docs/versions` and `docs/references`.
  *
  * Reads need `content:read` and a viewer's role; writes need `content:write`
  * and an editor's. `EnvironmentParamGuard` runs last of the three, so a caller
@@ -106,41 +107,6 @@ export class DocumentsController {
       throw new FieldValidationException(zodToFields(parsed.error), 'Could not list the documents.')
     }
     return this.queries.list(contextOf(req), parsed.data)
-  }
-
-  /**
-   * Declared before `documents/*key`, and it has to be: the wildcard would
-   * otherwise swallow the suffix and read this as a request for the document
-   * `…/references`. The cost of the suffix is that a document actually keyed
-   * `<something>/references` cannot be read through this controller — the
-   * design (§4.3) puts the route here anyway, because "where is this used" is a
-   * question about a document and belongs beside it.
-   */
-  @Get('documents/*key/references')
-  @RequireRole('viewer')
-  @RequireScope('content:read')
-  @ApiRoute({
-    id: 'documents.references',
-    summary: 'List what references a document',
-    description:
-      'Every live document in the environment whose current version points at this ' +
-      'key, once per place it does. This is what the dashboard’s “Used by” panel ' +
-      'reads, and what makes a refused delete actionable. A key that holds nothing ' +
-      'still answers: the question is about the referrers.',
-    auth: [SESSION_AUTH, KEY_AUTH],
-    params: ['project', 'env', 'key'],
-    query: localeQuerySchema,
-    status: 200,
-    response: view('ReferencesView'),
-    responseDescription: 'Every place the document is referenced from, capped at 200.',
-    errors: ['forbidden', 'notFound', 'validation'],
-  })
-  async references(
-    @Req() req: Request,
-    @Param('key') key: unknown,
-    @Query('locale') locale?: string,
-  ): Promise<ReferencesView> {
-    return this.queries.references(contextOf(req), joinKey(key), locale)
   }
 
   @Get('documents/*key')
@@ -228,6 +194,36 @@ export class DocumentsController {
     @Query('locale') locale?: string,
   ): Promise<void> {
     await this.documents.remove(contextOf(req), joinKey(key), locale)
+  }
+
+  @Get('references/*key')
+  @RequireRole('viewer')
+  @RequireScope('content:read')
+  @ApiRoute({
+    id: 'documents.references',
+    summary: 'List what references a document',
+    description:
+      'Every live document in the environment whose current version points at this ' +
+      'key, once per place it does. This is what the dashboard’s “Used by” panel ' +
+      'reads, and what makes a refused delete actionable. A key that holds nothing ' +
+      'still answers: the question is about the referrers. Under `references/` ' +
+      'rather than `documents/{key}/references`, for the reason `versions/` is: a ' +
+      'suffix after a wildcard key is ambiguous with the perfectly legal key ' +
+      '`docs/references`.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'env', 'key'],
+    query: localeQuerySchema,
+    status: 200,
+    response: view('ReferencesView'),
+    responseDescription: 'Every place the document is referenced from, capped at 200.',
+    errors: ['forbidden', 'notFound', 'validation'],
+  })
+  async references(
+    @Req() req: Request,
+    @Param('key') key: unknown,
+    @Query('locale') locale?: string,
+  ): Promise<ReferencesView> {
+    return this.queries.references(contextOf(req), joinKey(key), locale)
   }
 
   @Get('versions/*key')

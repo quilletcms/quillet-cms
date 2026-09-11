@@ -80,7 +80,7 @@ Changing a schema does **not** retro-validate existing documents (no scan on sch
 ### 4.3 Deletion and rename
 
 - `DELETE`, `sync/bulk` deletions and `publish`-time checks refuse removing a document that some **live** document in the same environment references: 409 `{ error: 'in_use', message, usedBy: [{ key, locale }] }` (first 50, sorted by key). The dashboard's rename is a PUT + DELETE, so it shows "Used by N documents" and disables rename/delete while `usedBy` is non-empty; `sync/bulk` reports the refusal for the whole batch (nothing applied), listing the entries, consistent with `base_mismatch`.
-- `GET /api/v1/projects/:p/envs/:e/documents/{key}/references?locale=` → `{ usedBy: [{ key, locale, path }] }` (path = the JSON path of the reference in the referrer's current version; capped 200). Session or cli key with `content:read`.
+- `GET /api/v1/projects/:p/envs/:e/references/{key}?locale=` → `{ usedBy: [{ key, locale, path }] }` (path = the JSON path of the reference in the referrer's current version; capped 200). Session or cli key with `content:read`.
 
 ### 4.4 Delivery
 

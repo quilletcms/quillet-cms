@@ -201,26 +201,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{project}/envs/{env}/documents/{key}/references": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List what references a document
-         * @description Every live document in the environment whose current version points at this key, once per place it does. This is what the dashboard’s “Used by” panel reads, and what makes a refused delete actionable. A key that holds nothing still answers: the question is about the referrers.
-         */
-        get: operations["documents.references"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/projects/{project}/envs/{env}/publish": {
         parameters: {
             query?: never;
@@ -235,6 +215,26 @@ export interface paths {
          * @description Moves the pointer delivery reads, for up to 200 documents in one transaction, at one instant — so "what was live at T" has a single answer for the whole set. Needs `content:publish`, which a key can hold without ever being allowed to change a byte of content. 200 rather than 201: nothing was created.
          */
         post: operations["publishing.publish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project}/envs/{env}/references/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what references a document
+         * @description Every live document in the environment whose current version points at this key, once per place it does. This is what the dashboard’s “Used by” panel reads, and what makes a refused delete actionable. A key that holds nothing still answers: the question is about the referrers. Under `references/` rather than `documents/{key}/references`, for the reason `versions/` is: a suffix after a wildcard key is ambiguous with the perfectly legal key `docs/references`.
+         */
+        get: operations["documents.references"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1817,81 +1817,6 @@ export interface operations {
             };
         };
     };
-    "documents.references": {
-        parameters: {
-            query?: {
-                /** @description One of the project’s locales. Defaults to the project’s default. */
-                locale?: string;
-            };
-            header?: never;
-            path: {
-                /** @description The project’s slug, as it was created — never its id. */
-                project: string;
-                /** @description The environment’s key within the project. */
-                env: string;
-                /** @description The document key: a slash-separated path, substituted into the URL as written. Lowercase letters, digits, hyphens and underscores per segment. */
-                key: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Every place the document is referenced from, capped at 200. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReferencesView"];
-                };
-            };
-            /** @description No credential was sent, or the one that was is not recognised. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description The credential is real but is not allowed to do this. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description No such resource, or none this credential is allowed to know about. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description The request was understood and refused, field by field. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ValidationError"];
-                };
-            };
-            /** @description Something went wrong on our side. */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Internal"];
-                };
-            };
-        };
-    };
     "publishing.publish": {
         parameters: {
             query?: never;
@@ -1958,6 +1883,81 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Conflict"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "documents.references": {
+        parameters: {
+            query?: {
+                /** @description One of the project’s locales. Defaults to the project’s default. */
+                locale?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
+                /** @description The document key: a slash-separated path, substituted into the URL as written. Lowercase letters, digits, hyphens and underscores per segment. */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every place the document is referenced from, capped at 200. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferencesView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             /** @description The request was understood and refused, field by field. */
