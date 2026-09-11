@@ -371,9 +371,11 @@ The response carries the resolution outcome:
 }
 ```
 
-`_meta.fallbacks` is what the dashboard's "differences against the default locale" view
-renders, and what `quillet diff` reports for untranslated fields. It is the same
-information serving three features, computed in one place.
+`_meta.fallbacks` is delivery's answer about *published* content: what a consuming
+application reads, and what `quillet diff` reports for untranslated fields. The
+dashboard's editor marks inherited fields on the *drafts* it is holding, so it computes
+the same rule client-side over the two drafts rather than reading `_meta.fallbacks`
+(§9.1); the e2e suite proves the two agree.
 
 ## 5. API surface
 
