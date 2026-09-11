@@ -274,6 +274,38 @@ describe('schema documents', () => {
     })
   })
 
+  it('lists, scopes and serves the reserved folder as a folder path', async () => {
+    const { api, cli, d } = await fixture()
+    await api.put('_schemas/hero', 'en', { type: 'json', content: HERO }).expect(200)
+
+    // The management listing: the folder is a folder like any other here.
+    const listed = await api.list({ prefix: '_schemas/' }).expect(200)
+    expect(listed.body.items.map((item: { key: string }) => item.key)).toEqual(['_schemas/hero'])
+
+    // A working copy that manages only the schemas names it as its scope.
+    const diff = await cli
+      .diff({
+        scope: [{ prefix: '_schemas/' }],
+        documents: [{ key: '_schemas/hero', locale: 'en', hash: 'stale' }],
+      })
+      .expect(200)
+    expect(diff.body.results).toHaveLength(1)
+
+    const pushed = await cli
+      .bulk({
+        scope: [{ prefix: '_schemas/' }],
+        documents: [{ key: '_schemas/cta', locale: 'en', type: 'json', content: HERO }],
+      })
+      .expect(200)
+    expect(pushed.body.results).toHaveLength(1)
+
+    // Delivery accepts the prefix and answers with nothing, rather than 422ing
+    // on a folder path it refuses to parse.
+    const served = await d.list({ prefix: '_schemas/', depth: 3 }).expect(200)
+    expect(served.body.items).toEqual([])
+    expect(served.body.folders).toEqual([])
+  })
+
   it('keeps the folder itself writable, so _schemas/ can carry a title', async () => {
     const { api } = await fixture()
     await api

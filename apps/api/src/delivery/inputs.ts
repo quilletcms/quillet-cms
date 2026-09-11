@@ -1,8 +1,14 @@
 import { NotFoundException } from '@nestjs/common'
 import { z } from 'zod'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
-import { BAD_TAG, MAX_TAG_LENGTH, TAG_PATTERN, resolveLocale } from '../documents/inputs'
-import { InvalidKeyError, isValidKey, parseKey } from '../documents/key.util'
+import {
+  BAD_TAG,
+  MAX_TAG_LENGTH,
+  TAG_PATTERN,
+  isFolderPrefix,
+  resolveLocale,
+} from '../documents/inputs'
+import { InvalidKeyError, parseKey } from '../documents/key.util'
 import { isSchemaKey } from '../schemas/schema-key'
 import type { ProjectDocument } from '../projects/schemas/project.schema'
 
@@ -154,15 +160,16 @@ export function parseDeliveryKey(raw: string): string {
 /**
  * A listing prefix: a slash-terminated folder path, or `''` for everything.
  *
- * Validated through the key grammar, so a prefix can only ever name a folder a
- * key could actually live in and the range scan built from it cannot be steered
- * outside the environment. A 404 rather than the management API's 422, for the
- * reason `NOT_FOUND` gives.
+ * The management API's rule, shared rather than restated: a prefix can only
+ * ever name a folder a key could actually live in, so the range scan built from
+ * it cannot be steered outside the environment, and the two surfaces cannot
+ * drift about which folders exist. Only the answer differs — a 404 rather than
+ * a 422, for the reason `NOT_FOUND` gives. `_schemas/` parses here and lists as
+ * empty: what hides it is `DeliveryQueryService`, not the grammar.
  */
 function parsePrefix(raw: string | undefined): string {
   const prefix = raw ?? ''
-  if (prefix === '') return ''
-  if (prefix.endsWith('/') && isValidKey(prefix.slice(0, -1))) return prefix
+  if (isFolderPrefix(prefix)) return prefix
   throw new NotFoundException(NOT_FOUND)
 }
 

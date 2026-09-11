@@ -5,6 +5,7 @@ import { validateSchemaDocument } from '../schemas/meta-validation'
 import {
   BAD_SCHEMA_KEY,
   SCHEMA_DEFAULT_LOCALE_ONLY,
+  SCHEMAS_PREFIX,
   SCHEMA_IS_JSON,
   isSchemaKey,
   schemaNameOf,
@@ -131,8 +132,15 @@ export const BAD_PREFIX = 'Use a folder path ending in a slash, such as docs/gui
  * Validated through the key grammar rather than pattern-matched here, so a
  * prefix can only ever name a folder a key could actually live in — and the
  * `$gte`/`$lt` range built from it cannot be steered outside the environment.
+ *
+ * `_schemas/` is the one folder that has to be named rather than derived: the
+ * grammar refuses a bare `_schemas` on purpose, so that nothing can be stored
+ * *at* it, and that is exactly what stops the folder from being spellable as a
+ * prefix. It is a real folder with real documents in it, so a listing, a sync
+ * scope and a delivery listing must all be able to say so.
  */
 export function isFolderPrefix(raw: string): boolean {
+  if (raw === SCHEMAS_PREFIX) return true
   return raw === '' || (raw.endsWith('/') && isValidKey(raw.slice(0, -1)))
 }
 
