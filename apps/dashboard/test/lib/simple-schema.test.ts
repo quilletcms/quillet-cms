@@ -13,7 +13,7 @@ function withProperty(property: unknown, required = false) {
 /** The fields of a schema the analysis accepted; it fails loudly if it did not. */
 function fieldsOf(schema: unknown, refs: Record<string, unknown> = {}): FieldSpec[] {
   const analysis = analyseSchema(schema, refs)
-  if (!analysis.simple) throw new Error(`expected a simple schema, got: ${analysis.reason}`)
+  if (analysis.simple !== true) throw new Error('expected a simple schema')
   return analysis.fields
 }
 
@@ -25,7 +25,7 @@ function fieldOf(property: unknown, required = false): FieldSpec {
 /** Why the analysis refused, or `null` if it did not refuse at all. */
 function reasonFor(schema: unknown, refs: Record<string, unknown> = {}): string | null {
   const analysis = analyseSchema(schema, refs)
-  return analysis.simple ? null : analysis.reason
+  return analysis.simple === false ? analysis.reason : null
 }
 
 describe('the kinds a form can edit', () => {
@@ -154,6 +154,23 @@ describe('what a field is called, and what is said under it', () => {
   })
 })
 
+describe('a schema whose closure has not arrived', () => {
+  it('is not decided either way, because the answer is in a body still in flight', () => {
+    // A name nobody has fetched yet, and a name whose fetch is still out — the
+    // two shapes `useDocumentSchema` passes on its way to the whole closure.
+    expect(analyseSchema(withProperty({ $ref: 'hero' }), {})).toEqual({ simple: null })
+    expect(analyseSchema(withProperty({ $ref: 'hero' }), { hero: undefined })).toEqual({
+      simple: null,
+    })
+  })
+
+  it('is refused once the body has arrived and is not a schema a form can draw', () => {
+    expect(reasonFor(withProperty({ $ref: 'hero' }), { hero: 'not a schema' })).toBe(
+      REASONS.composed,
+    )
+  })
+})
+
 describe('the schemas a form cannot edit, and what it says about each', () => {
   it('refuses a root that is not an object with properties', () => {
     expect(reasonFor({ type: 'string' })).toBe(REASONS.root)
@@ -184,6 +201,62 @@ describe('the schemas a form cannot edit, and what it says about each', () => {
     }
   })
 
+  it('refuses them at the root too, where a form would draw only half a document', () => {
+    // `allOf` at the root is the ordinary way a schema adds properties and
+    // conditional `required`: a form generated from `properties` alone would
+    // quietly leave every field the other branch contributes off the screen.
+    for (const keyword of ['oneOf', 'anyOf', 'allOf']) {
+      expect(
+        reasonFor({
+          type: 'object',
+          properties: { a: { type: 'string' } },
+          [keyword]: [{ required: ['a'] }],
+        }),
+      ).toBe(REASONS.composition)
+    }
+  })
+
+  it('refuses const and if/then at the root as well', () => {
+    expect(reasonFor({ type: 'object', properties: {}, const: 1 })).toBe(REASONS.conditional)
+    expect(reasonFor({ type: 'object', properties: {}, if: { required: ['a'] }, then: {} })).toBe(
+      REASONS.conditional,
+    )
+  })
+
+  it('refuses a group one level down that composes', () => {
+    expect(
+      reasonFor(
+        withProperty({
+          type: 'object',
+          properties: { a: { type: 'string' } },
+          allOf: [{ required: ['a'] }],
+        }),
+      ),
+    ).toBe(REASONS.composition)
+  })
+
+  it('refuses a referenced schema that composes at its own root', () => {
+    expect(
+      reasonFor(withProperty({ $ref: 'hero' }), {
+        hero: {
+          type: 'object',
+          properties: { title: { type: 'string' } },
+          allOf: [{ required: ['title'] }],
+        },
+      }),
+    ).toBe(REASONS.composed)
+  })
+
+  it('refuses a closed list on anything but a string, which no control here can hold', () => {
+    expect(reasonFor(withProperty({ type: 'number', enum: [1, 2] }))).toBe(REASONS.unsupported)
+    expect(reasonFor(withProperty({ type: 'integer', enum: [1, 2] }))).toBe(REASONS.unsupported)
+    expect(reasonFor(withProperty({ type: 'boolean', enum: [true] }))).toBe(REASONS.unsupported)
+    // And in a list, where the chips would be typed rather than chosen.
+    expect(reasonFor(withProperty({ type: 'array', items: { type: 'number', enum: [1] } }))).toBe(
+      REASONS.unsupported,
+    )
+  })
+
   it('refuses pattern properties and additional properties that are open', () => {
     expect(reasonFor({ type: 'object', properties: {}, patternProperties: { '^a': {} } })).toBe(
       REASONS.openProperties,
@@ -204,8 +277,6 @@ describe('the schemas a form cannot edit, and what it says about each', () => {
   })
 
   it('refuses a reference to a schema that is not itself one level of object', () => {
-    // Nothing to resolve it with.
-    expect(reasonFor(withProperty({ $ref: 'hero' }))).toBe(REASONS.composed)
     // Resolved, and two levels deep once it is inlined.
     expect(
       reasonFor(withProperty({ $ref: 'hero' }), {

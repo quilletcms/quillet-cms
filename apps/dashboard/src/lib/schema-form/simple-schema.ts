@@ -1,4 +1,5 @@
 import { isObject } from '../json-schema-problems'
+import { bareRefNames } from '../schema-validate'
 
 /**
  * Which schemas a generated form can edit, and what it should draw for each.
@@ -62,7 +63,16 @@ export type ObjectSpec = Named & { kind: 'object'; fields: LeafSpec[] }
 
 export type FieldSpec = LeafSpec | ObjectSpec
 
-export type Analysis = { simple: true; fields: FieldSpec[] } | { simple: false; reason: string }
+/**
+ * What the analysis can say, which is three things rather than two.
+ *
+ * `null` is "not decided yet": a bare `$ref` this schema is made of has not
+ * been fetched, so whether a form can be drawn is a question about a body that
+ * is still in flight. Answering "no" there would put a sentence on screen
+ * blaming the schema for a round trip, and then take it back.
+ */
+export type Analysis =
+  { simple: true; fields: FieldSpec[] } | { simple: false; reason: string } | { simple: null }
 
 /**
  * The one way out of the walk below, carrying the sentence to show for it.
@@ -78,6 +88,9 @@ class NotSimple extends Error {
   }
 }
 
+/** The other way out: the closure is not complete, so there is no answer yet. */
+class Pending extends Error {}
+
 /**
  * Whether a form can be generated from this schema, and what it should hold.
  *
@@ -91,6 +104,7 @@ export function analyseSchema(schema: unknown, refs: Record<string, unknown> = {
   try {
     return { simple: true, fields: readObject(schema, refs, 0) }
   } catch (error) {
+    if (error instanceof Pending) return { simple: null }
     if (error instanceof NotSimple) return { simple: false, reason: error.reason }
     throw error
   }
@@ -110,6 +124,7 @@ function readObject(schema: unknown, refs: Record<string, unknown>, depth: numbe
     // schema that is the wrong shape, and below it one property that is.
     throw new NotSimple(depth === 0 ? REASONS.root : REASONS.unsupported)
   }
+  refuseComposition(schema)
   refuseOpenProperties(schema)
   const required = new Set(Array.isArray(schema.required) ? schema.required.map(String) : [])
 
@@ -164,12 +179,24 @@ function readField(
  * either way, which is to use the JSON view.
  */
 function inline(ref: unknown, refs: Record<string, unknown>, depth: number): LeafSpec[] {
-  if (typeof ref !== 'string' || depth > 0) throw new NotSimple(REASONS.composed)
-  const target = refs[ref]
+  if (depth > 0) throw new NotSimple(REASONS.composed)
+  // Through `bareRefNames` rather than a pattern of its own, so "a name the
+  // closure will supply" means exactly what it means to the hook that fetches
+  // the closure. A pointer — `#/$defs/…` — is not one, and never will be.
+  const name = bareRefNames({ $ref: ref })[0]
+  if (name === undefined) throw new NotSimple(REASONS.composed)
+  // Not there at all, or there and still loading — the two shapes the closure
+  // passes through on its way to being whole (`useDocumentSchema` adds the key
+  // the moment it discovers the name, with the body `undefined` until it
+  // lands). Neither is a verdict about the schema.
+  if (!(name in refs) || refs[name] === undefined) throw new Pending()
+  const target = refs[name]
   if (!isObject(target)) throw new NotSimple(REASONS.composed)
   try {
     return leaves(readObject(target, refs, depth + 1))
-  } catch {
+  } catch (error) {
+    // A reference of its own that has not arrived is still not an answer.
+    if (error instanceof Pending) throw error
     // Whatever the referenced schema's own trouble was, from here it is one
     // fact: this schema is made of another one that a form cannot draw.
     throw new NotSimple(REASONS.composed)
@@ -192,6 +219,10 @@ function readItems(items: unknown): PrimitiveSpec {
 
 /** A string, a number or a boolean, with the bounds a control can honour. */
 function readPrimitive(schema: Record<string, unknown>): PrimitiveSpec {
+  // A closed list is a select, and only a string field has one here. Dropping
+  // it silently would draw a free box for a constraint the schema will refuse,
+  // which is the one failure mode the whole rule exists to prevent.
+  if ('enum' in schema && schema.type !== 'string') throw new NotSimple(REASONS.unsupported)
   if (schema.type === 'string') {
     return {
       kind: 'string',

@@ -37,20 +37,14 @@ type Content = Record<string, unknown>
  */
 function renderForm(schema: unknown, content: Content = {}, problems: Problem[] = []) {
   const analysis = analyseSchema(schema, {})
-  if (!analysis.simple) throw new Error(`not a simple schema: ${analysis.reason}`)
+  if (analysis.simple !== true) throw new Error('not a simple schema')
+  const fields = analysis.fields
   const seen = { content }
 
   function Harness() {
     const [value, setValue] = useState<Content>(content)
     seen.content = value
-    return (
-      <SchemaForm
-        fields={analysis.simple ? analysis.fields : []}
-        value={value}
-        onChange={setValue}
-        problems={problems}
-      />
-    )
+    return <SchemaForm fields={fields} value={value} onChange={setValue} problems={problems} />
   }
 
   return { seen, ...render(<Harness />) }
