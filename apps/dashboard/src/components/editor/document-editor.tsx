@@ -4,6 +4,7 @@ import { usePublish, useUnpublish } from '@/api/hooks/publishing'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { TopBarActions } from '@/components/shell/slots'
 import { Banner } from '@/components/states/banner'
+import { LoadingState } from '@/components/states/loading-state'
 import { Button } from '@/components/ui/button'
 import { HistorySheet } from '@/components/versions/history-sheet'
 import { PublishControls } from '@/components/versions/publish-controls'
@@ -137,18 +138,27 @@ export function DocumentEditor({
   // a `{ "$ref" }` in them.
   const referable = doc.type === 'json' && !isIndex && !isSchemaKey(doc.key)
 
-  const { schemaName, problems, unplaced, fields, analysis, undecided, unreadable, retry } =
-    useEditorProblems({
-      slug,
-      env,
-      doc,
-      defaultLocale,
-      defaultContent,
-      defaultUnknown,
-      content: draft.content,
-      valid: draft.valid,
-      serverProblems: draft.fieldErrors,
-    })
+  const {
+    schemaName,
+    problems,
+    unplaced,
+    fields,
+    analysis,
+    undecided,
+    loading,
+    unreadable,
+    retry,
+  } = useEditorProblems({
+    slug,
+    env,
+    doc,
+    defaultLocale,
+    defaultContent,
+    defaultUnknown,
+    content: draft.content,
+    valid: draft.valid,
+    serverProblems: draft.fieldErrors,
+  })
   const { view, choose, show, unavailable, panelIds } = useEditorView({
     slug,
     env,
@@ -363,7 +373,14 @@ export function DocumentEditor({
             </p>
           ) : null}
 
-          {undecided ? (
+          {/* One skeleton on the way in, the same one `DocumentBody` draws
+              while an editor's chunk loads: which view this document opens in
+              is the schema's to say, and drawing the text before it has said
+              would mount the JSON editor, fetch its chunk and throw it away
+              for every document that opens as a form. */}
+          {loading ? (
+            <LoadingState label="Loading the editor" rows={4} />
+          ) : undecided ? (
             body
           ) : (
             <>

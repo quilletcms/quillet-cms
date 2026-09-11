@@ -215,7 +215,7 @@ describe('a schema made of another schema', () => {
     const release = holdBack('base')
 
     await renderRoute(HERO)
-    await screen.findByRole('textbox', { name: 'Document content' })
+    await screen.findByRole('status', { name: 'Loading the editor' })
 
     // The closure is still in flight, so there is no verdict to show — and in
     // particular not the one about composing, which would be wrong twice: it
@@ -228,6 +228,47 @@ describe('a schema made of another schema', () => {
     // And once it lands, the form it was always going to be.
     const group = await screen.findByRole('group', { name: 'block' })
     expect(within(group).getByRole('textbox', { name: 'label' })).toBeInTheDocument()
+  })
+})
+
+describe('the way into the form view', () => {
+  // The body used to be on screen while the schema that decides the view was
+  // still in flight — so a document that opens as a form mounted the JSON
+  // editor first, fetched its chunk, drew it and threw it away. One skeleton,
+  // and the editor the document actually opens in.
+  it('draws one skeleton while the schema is in flight, and no editor it will throw away', async () => {
+    const release = holdBack('hero')
+    const { container } = await renderRoute(HERO)
+
+    await screen.findByRole('status', { name: 'Loading the editor' })
+    // A negative wait: long enough for the editor's chunk to have arrived and
+    // been drawn, which is what used to happen here.
+    await expect(
+      screen.findByRole('textbox', { name: 'Document content' }, { timeout: 300 }),
+    ).rejects.toThrow()
+    expect(container.querySelector('.cm-editor')).toBeNull()
+
+    act(() => release())
+
+    expect(await screen.findByRole('textbox', { name: 'title' })).toHaveValue('Hello')
+    expect(screen.queryByRole('status', { name: 'Loading the editor' })).toBeNull()
+    expect(container.querySelector('.cm-editor')).toBeNull()
+  })
+
+  // A schema nobody can read is not one still on its way: the text is what the
+  // person came to edit, and it is there, with the banner beside it.
+  it('gives up the skeleton for the text the moment the schema fails to load', async () => {
+    server.use(
+      http.get('/api/v1/projects/:project/envs/:env/documents/*', ({ request }) => {
+        if (!new URL(request.url).pathname.endsWith('_schemas/hero')) return undefined
+        return HttpResponse.json({ error: 'internal', message: 'Broke.' }, { status: 500 })
+      }),
+    )
+    await renderRoute(HERO)
+
+    await screen.findByRole('textbox', { name: 'Document content' })
+    expect(screen.queryByRole('status', { name: 'Loading the editor' })).toBeNull()
+    expect(await screen.findByRole('alert')).toHaveTextContent(/validation is off/)
   })
 })
 

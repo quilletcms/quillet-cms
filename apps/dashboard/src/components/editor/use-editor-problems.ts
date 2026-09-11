@@ -64,6 +64,12 @@ export interface EditorProblems {
    * has not arrived, or one it is made of has not.
    */
   undecided: boolean
+  /**
+   * The closure is still on its way, so which view this document opens in is
+   * not known yet. Only while it is *on its way*: a schema whose request
+   * failed is an answer, and the text is what to show over it.
+   */
+  loading: boolean
   /** The schema names whose request failed, in the order they were asked for. */
   unreadable: string[]
   /** Asks for the ones that failed again. */
@@ -174,11 +180,25 @@ export function useEditorProblems({
   // schema composes another" for one round trip and then drew a form would
   // have blamed the schema for the wait.
   const undecided = analysis === null || analysis.simple === null
+  // Undecided because nothing has arrived yet, as opposed to undecided because
+  // there is no schema to wait for or the one there is could not be read. The
+  // editor draws a skeleton over the first and the text over the other two.
+  const loading = checked && undecided && unreadable.length === 0
 
   const unplaced = useMemo(
     () => (fields === null ? problems : placeProblems(fields, problems).unplaced),
     [fields, problems],
   )
 
-  return { schemaName, problems, unplaced, fields, analysis, undecided, unreadable, retry }
+  return {
+    schemaName,
+    problems,
+    unplaced,
+    fields,
+    analysis,
+    undecided,
+    loading,
+    unreadable,
+    retry,
+  }
 }
