@@ -394,16 +394,20 @@ export class SyncService {
     writes: BatchWrite[],
     deletions: PreparedDeletion[],
   ): Promise<void> {
-    const conflicts: BaseConflict[] = []
     const entries = [
       ...writes.map((write) => ({ key: write.parsed.key, locale: write.locale, base: write.base })),
       ...deletions.map((del) => ({ key: del.parsed.key, locale: del.locale, base: del.base })),
-    ]
-    for (const entry of entries) {
       // No base is a push that made no claim about the server — `--force`, or a
-      // client with no lock file — and there is nothing to be stale about.
-      if (entry.base === undefined) continue
-      const head = await this.documents.headOf(session, ctx, entry.key, entry.locale)
+      // client with no lock file — and there is nothing to be stale about, so
+      // those entries are not even read.
+    ].filter((entry) => entry.base !== undefined)
+    if (entries.length === 0) return
+
+    const heads = await this.documents.headsOf(session, ctx, entries)
+
+    const conflicts: BaseConflict[] = []
+    for (const entry of entries) {
+      const head = heads.get(identityOf(entry.key, entry.locale)) ?? null
       const matches = entry.base === null ? head === null : head?.hash === entry.base
       if (matches) continue
       conflicts.push({

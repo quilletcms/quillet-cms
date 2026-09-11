@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
-import type { ClientSession, Connection, Model } from 'mongoose'
+import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
 import { actorRef } from '../auth/actor'
 import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
 import { InUseException, MAX_USED_BY, type InUseReferrer } from '../common/errors/in-use'
@@ -767,35 +767,63 @@ export class DocumentsService {
   }
 
   /**
-   * The current version of a live document, as a client would have recorded it:
-   * the number and hash a `sync/diff` reports as `remoteVersion`/`remoteHash`.
+   * The current version of each live document named, as a client would have
+   * recorded it: the number and hash `sync/diff` reports as
+   * `remoteVersion`/`remoteHash`, keyed `key@locale`.
    *
-   * `null` for no such document, a deleted one, or one with no version yet —
-   * the three ways of holding nothing a caller could have based a write on.
+   * Absent from the map covers the three ways of holding nothing a caller could
+   * have based a write on: no such document, a deleted one, and one with no
+   * version yet.
    *
-   * Takes the session rather than opening one, because its only caller checks
-   * bases inside the transaction that is about to write: read outside it, the
-   * head could move between the check and the write it is checking.
+   * Two queries for the whole batch rather than two per entry — the rows in one
+   * `$or`, their current versions in one `$in`. The caller checks bases inside
+   * the transaction that is about to write, so this runs holding that
+   * transaction's locks; five hundred entries at two round trips each is the
+   * difference between a push and an outage.
    */
-  async headOf(
+  async headsOf(
     session: ClientSession,
     ctx: ContentContext,
-    key: string,
-    locale: string,
-  ): Promise<{ version: number; hash: string } | null> {
-    const document = await this.documents
-      .findOne(documentFilter(ctx, key, locale))
-      .select({ currentVersionId: 1 })
-      .session(session)
-      .exec()
-    if (!document?.currentVersionId) return null
+    targets: { key: string; locale: string }[],
+  ): Promise<Map<string, { version: number; hash: string }>> {
+    const heads = new Map<string, { version: number; hash: string }>()
+    if (targets.length === 0) return heads
 
-    const version = await this.versions
-      .findById(document.currentVersionId)
-      .select({ number: 1, contentHash: 1 })
+    const rows = await this.documents
+      .find({
+        projectId: ctx.project._id,
+        envId: ctx.environment._id,
+        deletedAt: null,
+        $or: targets.map((target) => ({ key: target.key, locale: target.locale })),
+      })
+      .select({ key: 1, locale: 1, currentVersionId: 1 })
       .session(session)
+      .lean<{ key: string; locale: string; currentVersionId?: Types.ObjectId | null }[]>()
       .exec()
-    return version ? { version: version.number, hash: version.contentHash } : null
+
+    const ids = rows
+      .map((row) => row.currentVersionId)
+      .filter((id): id is Types.ObjectId => id !== null && id !== undefined)
+    const versions = ids.length
+      ? await this.versions
+          .find({ _id: { $in: ids } })
+          .select({ number: 1, contentHash: 1 })
+          .session(session)
+          .lean<{ _id: Types.ObjectId; number: number; contentHash: string }[]>()
+          .exec()
+      : []
+    const byId = new Map(versions.map((version) => [String(version._id), version]))
+
+    for (const row of rows) {
+      const version = row.currentVersionId ? byId.get(String(row.currentVersionId)) : undefined
+      if (version) {
+        heads.set(`${row.key}@${row.locale}`, {
+          version: version.number,
+          hash: version.contentHash,
+        })
+      }
+    }
+    return heads
   }
 
   /** One attempt at the transactional part of a single write. */
