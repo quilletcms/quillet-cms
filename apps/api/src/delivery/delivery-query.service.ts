@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose'
 import { Types, type Model, type QueryFilter } from 'mongoose'
 import { parseFolderSettings, type FolderSettings } from '../documents/folder-settings'
 import { FoldersService } from '../documents/folders.service'
+import { effectiveSchemaOf } from '../documents/views'
 import { INDEX_SEGMENT } from '../documents/key.util'
 import type { ResolveContext } from '../documents/resolver.service'
 import {
@@ -94,8 +95,8 @@ export class DeliveryQueryService {
   }
 
   /**
-   * The schema in force for each item: its own, or the one its folder defaults
-   * to — the same rule `toDocumentView` applies on the management side.
+   * The schema in force for each item, through the one `effectiveSchemaOf` the
+   * management view is also built from.
    *
    * The folder tree is resolved for the whole page in one pass, and not at all
    * when nothing on it inherits: every listing of md pages, and every listing
@@ -113,10 +114,11 @@ export class DeliveryQueryService {
     items: LiveRow[],
     ctx: ResolveContext,
   ): Promise<Map<string, string | null>> {
-    // Only json documents carry one: there is no body to check in an md or text
-    // page, so neither its own name nor a folder's default means anything.
-    const json = items.filter((entry) => entry.row.type === 'json')
-    const inheriting = json.filter((entry) => (entry.row.schemaName ?? null) === null)
+    // Only a json document with no name of its own needs the folder tree at
+    // all; `effectiveSchemaOf` decides the rest from the row.
+    const inheriting = items.filter(
+      (entry) => entry.row.type === 'json' && (entry.row.schemaName ?? null) === null,
+    )
 
     const settings = inheriting.length
       ? await this.folders.effectiveSettingsFor(
@@ -126,12 +128,13 @@ export class DeliveryQueryService {
           ctx.defaultLocale,
           'published',
         )
-      : new Map<string, { defaultSchema: string | null }>()
+      : null
 
     return new Map(
-      json.map((entry) => [
+      items.map((entry) => [
         entry.row.key,
-        entry.row.schemaName ?? settings.get(entry.row.key)?.defaultSchema ?? null,
+        effectiveSchemaOf(entry.row, settings?.get(entry.row.key)?.defaultSchema ?? null)
+          .effectiveSchema,
       ]),
     )
   }

@@ -390,8 +390,11 @@ GET /list?prefix=&locale=&depth=&at=&tags=
 ```
 
 `list` returns the folder tree with document metadata (key, type, title, order, tags,
-publishedAt) and folder metadata resolved from `_index` documents, sorted by `order` then
-`key`. It does not return document bodies. This is what the documentation site's
+`schema`, publishedAt) and folder metadata resolved from `_index` documents, sorted by
+`order` then `key`. `schema` is the effective schema — the document's own, else the
+folder's `defaultSchema` — and `null` for anything that is not a bound `json` document.
+Folder settings are read from the **published** `_index`, like everything else on this
+surface. It does not return document bodies. This is what the documentation site's
 navigation and the blog's index are built from.
 
 **Why the split.** The delivery path has no route that can reach an unpublished version, a

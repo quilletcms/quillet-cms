@@ -144,6 +144,11 @@ describe('folder settings inheritance', () => {
     expect(await settings('landing/a')).toMatchObject({ defaultSchema: null, title: 'Landing' })
   })
 
+  it('drops a defaultSchema too long to be a schema key', async () => {
+    await seed('landing/', { defaultSchema: 'a'.repeat(600) })
+    expect(await settings('landing/a')).toMatchObject({ defaultSchema: null })
+  })
+
   it("never hands a defaultSchema to a folder's own _index", async () => {
     // An `_index` holds the folder's settings, not a body a schema could
     // describe — and a folder that inherited its own default would report it

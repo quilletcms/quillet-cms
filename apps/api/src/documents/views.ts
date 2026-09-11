@@ -10,6 +10,39 @@ export const SCHEMA_SOURCES = ['document', 'folder'] as const
 
 export type SchemaSource = (typeof SCHEMA_SOURCES)[number]
 
+/** The two halves of a schema binding, decided together because they must agree. */
+export type SchemaBinding = {
+  effectiveSchema: string | null
+  /** `null` exactly when `effectiveSchema` is. */
+  schemaSource: SchemaSource | null
+}
+
+/**
+ * The schema in force for a document, and where it came from.
+ *
+ * The one place the rule lives: a document's own name wins, a folder's
+ * `defaultSchema` fills the gap, and `schemaSource` says which of the two
+ * answered. Both the management view and the delivery listing item are built
+ * from it, and a second copy would let the two surfaces disagree about what a
+ * body was checked against.
+ */
+export function effectiveSchemaOf(
+  document: { type: string; schemaName: string | null },
+  folderDefaultSchema: string | null,
+): SchemaBinding {
+  // `?? null` rather than the stored value: a row written before this field
+  // existed carries no `schemaName` at all, and a view may never serve
+  // `undefined`.
+  const schema = document.schemaName ?? null
+  // A folder's `defaultSchema` binds its json documents only: there is no body
+  // to check in an md or text page, so one inherits nothing.
+  const effectiveSchema = document.type === 'json' ? (schema ?? folderDefaultSchema) : null
+  return {
+    effectiveSchema,
+    schemaSource: effectiveSchema === null ? null : schema === null ? 'folder' : 'document',
+  }
+}
+
 /**
  * Everything a client may see of a document, and nothing else.
  *
@@ -86,12 +119,7 @@ export type DocumentViewParts = {
  * to the client, and the leak would be silent.
  */
 export function toDocumentView(row: DocumentRow, parts: DocumentViewParts): DocumentView {
-  // `?? null` rather than the stored value: a row written before this field
-  // existed carries no `schema` at all, and a view may never serve `undefined`.
-  const schema = row.schemaName ?? null
-  // A folder's `defaultSchema` binds its json documents only: there is no body
-  // to check in an md or text page, so one inherits nothing.
-  const effectiveSchema = row.type === 'json' ? (schema ?? parts.folderDefaultSchema) : null
+  const binding = effectiveSchemaOf(row, parts.folderDefaultSchema)
 
   return {
     key: row.key,
@@ -104,9 +132,9 @@ export function toDocumentView(row: DocumentRow, parts: DocumentViewParts): Docu
     // about this document, and a folder saying `true` must not overturn it.
     searchable: row.searchable ?? parts.folderSearchable,
     searchableSource: row.searchable === null ? 'folder' : 'document',
-    schema,
-    effectiveSchema,
-    schemaSource: effectiveSchema === null ? null : schema === null ? 'folder' : 'document',
+    schema: row.schemaName ?? null,
+    effectiveSchema: binding.effectiveSchema,
+    schemaSource: binding.schemaSource,
     version: parts.current?.number ?? null,
     contentHash: parts.current?.contentHash ?? null,
     publishedVersion: parts.published?.number ?? null,

@@ -8,10 +8,10 @@ export const SCHEMAS_PREFIX = `${SCHEMAS_SEGMENT}/`
  * name also becomes a TypeScript type name (`typeNameOf`) and a file name in
  * the generated types, and neither survives a leading `_` or a dot.
  *
- * Exported because three surfaces have to agree about it: the key a schema is
- * saved at, a document's `schema`, and a folder's `defaultSchema`. A second
- * copy of the pattern would eventually accept a name nothing could be stored
- * under.
+ * Exported only so a request schema can publish the shape it accepts — an
+ * OpenAPI `pattern` a client can check against before it sends. What the API
+ * itself asks is `isValidSchemaName`: the pattern alone would take a name no
+ * key could ever be long enough to hold.
  */
 export const SCHEMA_NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/
 
@@ -90,6 +90,13 @@ export const SCHEMA_HAS_NO_SCHEMA = 'A schema document has no schema.'
 /** What a document naming a schema this environment does not hold is told. */
 export const noSuchSchema = (name: string): string => `This project has no schema named "${name}".`
 
-/** Whether `name` is a schema name the key grammar would also accept. */
+/**
+ * Whether `name` is a schema name the key grammar would also accept.
+ *
+ * The single answer three surfaces have to agree on: the key a schema is saved
+ * at, a document's `schema`, and a folder's `defaultSchema`. The length check
+ * rides along with `isValidKey`, so a name too long to address `_schemas/<name>`
+ * is refused where it is written rather than where it would be looked up.
+ */
 export const isValidSchemaName = (name: string): boolean =>
   SCHEMA_NAME_PATTERN.test(name) && isValidKey(SCHEMAS_PREFIX + name)

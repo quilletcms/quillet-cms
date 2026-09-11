@@ -506,12 +506,20 @@ describe('documents', () => {
     })
 
     it('rejects a name the schema grammar would never accept', async () => {
-      const res = await fx.api
+      const badName =
+        'Use lowercase letters, numbers and hyphens, starting with a letter or number.'
+
+      let res = await fx.api
         .put('landing/bad', 'en', { type: 'json', content: {}, schema: 'Hero Banner' })
         .expect(422)
-      expect(res.body.fields).toEqual({
-        schema: 'Use lowercase letters, numbers and hyphens, starting with a letter or number.',
-      })
+      expect(res.body.fields).toEqual({ schema: badName })
+
+      // Refused here rather than at the `_schemas/<name>` it could never
+      // address: no key is 600 characters long.
+      res = await fx.api
+        .put('landing/bad', 'en', { type: 'json', content: {}, schema: 'a'.repeat(600) })
+        .expect(422)
+      expect(res.body.fields).toEqual({ schema: badName })
     })
 
     it('refuses a schema on a schema document, and ignores a defaultSchema on _schemas/', async () => {

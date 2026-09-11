@@ -275,8 +275,8 @@ export class DocumentsService {
     // Before anything is written and after the key has been settled: two
     // schemas whose names differ only by a hyphen would generate one type name,
     // and the second of them is a rename rather than a save.
-    const schemaName = schemaNameOf(parsed.key)
-    if (schemaName !== null) await this.assertTypeNameFree(session, ctx, schemaName)
+    const definesSchema = schemaNameOf(parsed.key)
+    if (definesSchema !== null) await this.assertTypeNameFree(session, ctx, definesSchema)
 
     await this.assertSchemaBindable(session, ctx, parsed, input)
 
@@ -331,7 +331,7 @@ export class DocumentsService {
     document.deletedAt = null
     await document.save({ session })
 
-    if (schemaName !== null) {
+    if (definesSchema !== null) {
       // Fire-and-forget, and inside the transaction on purpose: the only
       // listener drops a compiled validator held under the version id that is
       // being replaced, so an aborted write costs at most one recompile of a
@@ -339,7 +339,7 @@ export class DocumentsService {
       const event: SchemaChangedEvent = {
         projectId: String(projectId),
         envId: String(envId),
-        name: schemaName,
+        name: definesSchema,
       }
       this.events.emit(SCHEMA_CHANGED, event)
     }
