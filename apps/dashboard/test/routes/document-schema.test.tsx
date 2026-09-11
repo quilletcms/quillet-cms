@@ -288,10 +288,17 @@ describe('a refusal that has been dealt with', () => {
       expect(screen.getByRole('region', { name: '1 problem' })).toHaveTextContent(SERVER_SAYS),
     )
 
-    // The same body, saved again and taken this time: the refusal was about a
-    // save that has since happened, and nothing on screen is refused any more.
+    // The same body, saved again and taken this time — because the rule moved
+    // in between: somebody dropped `required` from the schema, which is the
+    // one way an unchanged body gets accepted by a server that measures every
+    // save. The refusal was about a save that has since happened, and the
+    // server's sentence is not on screen any more.
+    state.documents.get(documentId('_schemas/hero', 'en'))!.content = {
+      ...structuredClone(fx.heroSchema),
+      required: [],
+    }
     await userEvent.click(saveButton())
     await screen.findByText('Saved.')
-    expect(screen.getByRole('region', { name: '1 problem' })).not.toHaveTextContent(SERVER_SAYS)
+    expect(screen.queryByText(SERVER_SAYS)).toBeNull()
   })
 })

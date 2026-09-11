@@ -140,7 +140,8 @@ describe('the schema handlers', () => {
   it('takes a schema on a write and answers with the binding it made', async () => {
     const named = await api.PUT(DOCUMENT, {
       params: { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en' } },
-      body: { type: 'json', content: { title: 'Hi' }, schema: 'cta' },
+      // A body `cta` accepts: the binding is measured on the same write.
+      body: { type: 'json', content: { label: 'Hi' }, schema: 'cta' },
     })
     expect(named.data).toMatchObject({
       schema: 'cta',

@@ -135,9 +135,12 @@ describe('the document editor', () => {
   // The binding goes up in the same `PUT` as everything else: metadata and
   // content are one document and one write (spec §9.2).
   it('binds the document to a schema and sends it with the save', async () => {
-    await renderRoute(HERO)
+    const { container } = await renderRoute(HERO)
     await screen.findByRole('textbox', { name: 'Document content' })
 
+    // A body the new schema accepts, because the binding is measured on the
+    // same write: `cta` wants `label` and knows nothing of `title`.
+    retype(container, '{"label": "Go"}')
     await userEvent.click(screen.getByRole('combobox', { name: 'Schema' }))
     await userEvent.click(await screen.findByRole('option', { name: 'cta' }))
     await waitFor(() => expect(saveButton()).toBeEnabled())
@@ -146,7 +149,7 @@ describe('the document editor', () => {
     await waitFor(() => {
       const saved = state.documents.get(documentId('landing/hero', 'en'))
       // Stored as the document's own, so it now wins over the folder's default.
-      expect(saved).toMatchObject({ schema: 'cta' })
+      expect(saved).toMatchObject({ schema: 'cta', content: { label: 'Go' } })
     })
   })
 

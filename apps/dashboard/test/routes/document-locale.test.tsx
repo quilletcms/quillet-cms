@@ -23,6 +23,11 @@ const HERO_DE = '/p/acme/docs/landing/hero?env=main&locale=de'
  */
 beforeEach(() => {
   state.projects[0].locales = ['en', 'de', 'uk']
+  // Shaped for fallback, not for the folder's schema: `hero` refuses `cta` and
+  // `hero`, and a save the double now measures would refuse them too. Every
+  // test here is about what a translation inherits, so the folder's binding
+  // is released rather than the bodies bent to it.
+  state.folderDefaults.delete('landing/')
   state.documents.set(documentId('landing/hero', 'en'), fx.documentView({ content: EN }))
   state.documents.set(
     documentId('landing/hero', 'de'),

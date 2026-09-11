@@ -191,6 +191,26 @@ describe('the history sheet', () => {
     expect(within(rows[1]).getByText('key qk_deadbeef')).toBeInTheDocument()
   })
 
+  it('lists a history longer than one page, in full', async () => {
+    // Sixty: past the fifty the API pages at, so the second page is real.
+    state.versions.set(
+      documentId('docs/intro', 'en'),
+      Array.from({ length: 60 }, (_, i) =>
+        fx.versionView({ number: 60 - i, contentHash: `v${60 - i}`, content: '# Intro' }),
+      ),
+    )
+    await renderRoute(INTRO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    await userEvent.click(within(topBar()).getByRole('button', { name: 'History' }))
+
+    const sheet = await screen.findByRole('dialog')
+    await waitFor(() => expect(within(sheet).getAllByRole('listitem')).toHaveLength(60))
+    const rows = within(sheet).getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent('v60')
+    expect(rows[59]).toHaveTextContent('v1')
+  })
+
   it('says so rather than showing a blank panel when there is no history', async () => {
     state.versions.set(documentId('docs/intro', 'en'), [])
     await renderRoute(INTRO)

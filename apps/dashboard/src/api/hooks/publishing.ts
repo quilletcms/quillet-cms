@@ -51,6 +51,9 @@ export const versionsQuery = (
             path: { project: slug, env, key },
             query: {
               locale,
+              // The API's own default, said out loud: the number of requests a
+              // history costs is a contract the drain below depends on.
+              limit: '50',
               ...(bodies ? { bodies: '1' as const } : {}),
               ...(pageParam ? { cursor: pageParam } : {}),
             },

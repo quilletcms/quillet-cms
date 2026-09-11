@@ -252,6 +252,149 @@ describe('document handlers', () => {
   })
 })
 
+describe('version handlers', () => {
+  const versions = '/api/v1/projects/{project}/envs/{env}/versions/{key}' as const
+  const intro = { path: { ...acme, key: 'docs/intro' } }
+
+  it('pages newest first, and never sends bodies unless asked', async () => {
+    const first = (
+      await api.GET(versions, { params: { ...intro, query: { locale: 'en', limit: '1' } } })
+    ).data!
+    expect(first.items.map((item) => item.number)).toEqual([2])
+    expect(first.items[0]).not.toHaveProperty('content')
+    expect(first.nextCursor).not.toBeNull()
+
+    const second = (
+      await api.GET(versions, {
+        params: { ...intro, query: { locale: 'en', limit: '1', cursor: first.nextCursor! } },
+      })
+    ).data!
+    expect(second.items.map((item) => item.number)).toEqual([1])
+    // The last page says so, rather than handing out a cursor to an empty one.
+    expect(second.nextCursor).toBeNull()
+  })
+
+  it('includes the bodies with bodies=1', async () => {
+    const { data } = await api.GET(versions, {
+      params: { ...intro, query: { locale: 'en', bodies: '1' } },
+    })
+    expect(data?.items.map((item) => item.content)).toEqual(['# Intro', '# Intro'])
+  })
+
+  it('refuses a cursor it did not hand out, and a limit outside 1..100', async () => {
+    const bad = api.GET(versions, { params: { ...intro, query: { locale: 'en', cursor: 'nope' } } })
+    await expect(bad).rejects.toMatchObject({ status: 422 })
+    await bad.catch((err: unknown) => {
+      expect(isApiError(err) && err.fields.cursor).toBe(
+        'Use the cursor from the previous page, or leave it out to start again.',
+      )
+    })
+    for (const limit of ['0', '101']) {
+      const call = api.GET(versions, { params: { ...intro, query: { locale: 'en', limit } } })
+      await expect(call).rejects.toMatchObject({ status: 422 })
+      await call.catch((err: unknown) => {
+        expect(isApiError(err) && err.fields.limit).toBe('Ask for between 1 and 100 versions.')
+      })
+    }
+  })
+
+  it('pages at fifty by default', async () => {
+    const id = 'docs/intro@en'
+    state.versions.set(
+      id,
+      Array.from({ length: 120 }, (_, i) =>
+        fx.versionView({ number: 120 - i, contentHash: `v${120 - i}`, content: '# Intro' }),
+      ),
+    )
+    const page = (await api.GET(versions, { params: { ...intro, query: { locale: 'en' } } })).data!
+    expect(page.items).toHaveLength(50)
+    expect(page.items[0].number).toBe(120)
+    expect(page.items[49].number).toBe(71)
+    const next = (
+      await api.GET(versions, {
+        params: { ...intro, query: { locale: 'en', cursor: page.nextCursor! } },
+      })
+    ).data!
+    expect(next.items[0].number).toBe(70)
+  })
+})
+
+describe('a PUT measured against the schema in force', () => {
+  const path = '/api/v1/projects/{project}/envs/{env}/documents/{key}' as const
+  const hero = (locale: string) => ({ path: { ...acme, key: 'landing/hero' }, query: { locale } })
+  const fieldsOf = async (call: Promise<unknown>) => {
+    await expect(call).rejects.toMatchObject({ status: 422, code: 'validation_failed' })
+    return call.catch((err: unknown) => (isApiError(err) ? err.fields : {}))
+  }
+
+  it('refuses the default locale on its raw body', async () => {
+    const fields = await fieldsOf(
+      api.PUT(path, { params: hero('en'), body: { type: 'json', content: { title: 5 } } }),
+    )
+    expect(fields).toEqual({ 'content.title': 'Must be a string.' })
+    expect(state.documents.get('landing/hero@en')?.version).toBe(1)
+  })
+
+  it('accepts an empty translation of a page whose default locale is whole', async () => {
+    const { data } = await api.PUT(path, {
+      params: hero('de'),
+      body: { type: 'json', content: {} },
+    })
+    expect(data?.version).toBe(2)
+  })
+
+  it('refuses a translation for the fields it inherits, and says so', async () => {
+    // The default locale is broken in two ways nothing in the translation can
+    // fix: a required field neither body has, and a field of the wrong type
+    // the translation does not override.
+    state.documents.get('landing/hero@en')!.content = { subtitle: 7 }
+    const fields = await fieldsOf(
+      api.PUT(path, { params: hero('de'), body: { type: 'json', content: {} } }),
+    )
+    expect(fields).toEqual({
+      'content.title': 'Inherited from en: Missing `title`.',
+      'content.subtitle': 'Inherited from en: Must be a string.',
+    })
+  })
+
+  it('leaves the translation’s own mistakes unattributed', async () => {
+    const fields = await fieldsOf(
+      api.PUT(path, {
+        params: hero('de'),
+        body: { type: 'json', content: { title: 5, extra: true } },
+      }),
+    )
+    expect(fields).toEqual({
+      'content.title': 'Must be a string.',
+      'content.extra': 'Unknown field `extra`.',
+    })
+  })
+
+  it('measures a translation that overrides the broken field as fixed', async () => {
+    state.documents.get('landing/hero@en')!.content = { title: 12 }
+    const { data } = await api.PUT(path, {
+      params: hero('de'),
+      body: { type: 'json', content: { title: 'Hallo!' } },
+    })
+    expect(data?.version).toBe(2)
+  })
+
+  it('applies the document’s own binding before the folder’s', async () => {
+    // `cta` wants `label` and refuses `title`; the folder's `hero` is the
+    // other way round. Binding the document decides which one measures it.
+    const fields = await fieldsOf(
+      api.PUT(path, {
+        params: hero('en'),
+        body: { type: 'json', content: { title: 'Hello' }, schema: 'cta' },
+      }),
+    )
+    expect(fields).toEqual({
+      'content.label': 'Missing `label`.',
+      'content.title': 'Unknown field `title`.',
+    })
+  })
+})
+
 describe('project handlers', () => {
   it('reports the caller role on every project view', async () => {
     state.role = 'editor'

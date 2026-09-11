@@ -24,7 +24,9 @@ import {
   type ValidateResult,
   type VersionPage,
   type VersionView,
+  withoutBodies,
 } from './fixtures'
+import { deepMerge, presentIn } from './merge'
 import { documentId, state, type DocumentId, type Role } from './state'
 
 /** The one password `POST /auth/login` accepts. */
@@ -45,6 +47,8 @@ const IN_USE = 'This document is referenced by other documents; remove those ref
 const LAST_OWNER = 'A project must keep at least one owner. Add another owner first.'
 const COULD_NOT_CHANGE_MEMBERS = 'Could not change the project members.'
 const COULD_NOT_SAVE = 'Could not save the document.'
+const COULD_NOT_READ = 'Could not read the document.'
+const BAD_CURSOR = 'Use the cursor from the previous page, or leave it out to start again.'
 const COULD_NOT_CREATE_PROJECT = 'Could not create the project.'
 const COULD_NOT_UPDATE_PROJECT = 'Could not update the project.'
 const DEFAULT_NOT_LISTED = 'Choose one of the project locales as the default.'
@@ -222,6 +226,88 @@ function rememberFolderDefault(key: string, content: unknown): void {
   } else {
     state.folderDefaults.delete(folder)
   }
+}
+
+/** The API's own bounds on a page of history. */
+const DEFAULT_VERSIONS = 50
+const MAX_VERSIONS = 100
+
+/** The one spelling a version cursor decodes to: a bare decimal number. */
+const VERSION_CURSOR = /^[1-9][0-9]{0,15}$/
+
+/**
+ * A version cursor as the API mints one: the number, base64url-encoded, so it
+ * is opaque on the wire and a client that parsed it would be relying on
+ * something the contract never promised.
+ */
+function encodeVersionCursor(number: number): string {
+  return btoa(String(number)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+/**
+ * The inverse: `null` for no cursor at all, `undefined` for one this API
+ * never handed out — which is a refusal, not a fresh start.
+ */
+function decodeVersionCursor(raw: string | null): number | null | undefined {
+  if (raw === null || raw === '') return null
+  try {
+    const decoded = atob(raw.replace(/-/g, '+').replace(/_/g, '/'))
+    return VERSION_CURSOR.test(decoded) ? Number(decoded) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * What `DocumentsService.assertBodyValid` would refuse this write for, or
+ * `null` when nothing would.
+ *
+ * Only a json body bound to a schema this environment holds is measured; a
+ * schema document, a folder's `_index` and an md page have no binding
+ * (`schemaBindingOf`). The document's own `schema` — the one in this request,
+ * or the one already stored — wins over the folder's default, exactly as the
+ * binding does for a read.
+ *
+ * A translation is measured on the merge over the default locale's *current*
+ * draft (§4.9): the two locales of a page move together, and a required field
+ * the default locale carries is not something a translator has to repeat. So
+ * an empty translation of a whole page is accepted, and a refusal of a field
+ * the translation did not set is worded `Inherited from <default>: …` — the
+ * fix is in another editor, and that is the one thing the sentence has to say.
+ */
+function measure(
+  key: string,
+  locale: string,
+  body: PutBody,
+  existing: DocumentView | undefined,
+): Record<string, string> | null {
+  const type = body.type ?? existing?.type ?? 'json'
+  const schema = body.schema !== undefined ? body.schema : (existing?.schema ?? null)
+  const { effectiveSchema } = schemaBindingOf({ key, type, schema })
+  if (effectiveSchema === null) return null
+  // A name this environment has never held is stored rather than refused, as
+  // the gap below says; there is nothing to measure against.
+  const rules = schemaDocumentOf(effectiveSchema)
+  if (!rules) return null
+
+  const base =
+    locale === fx.project.defaultLocale
+      ? undefined
+      : state.documents.get(documentId(key, fx.project.defaultLocale))
+  const measured = base ? deepMerge(base.content, body.content) : body.content
+  const fields = checkAgainst(rules.content, measured)
+  if (Object.keys(fields).length === 0) return null
+  if (!base) return fields
+
+  const attributed: Record<string, string> = {}
+  for (const [field, message] of Object.entries(fields)) {
+    const path = field.startsWith('content.') ? field.slice('content.'.length) : null
+    attributed[field] =
+      path === null || presentIn(body.content, path)
+        ? message
+        : `Inherited from ${fx.project.defaultLocale}: ${message}`
+  }
+  return attributed
 }
 
 type Target = { key: string; locale?: string }
@@ -443,6 +529,12 @@ export const handlers: RequestHandler[] = [
       )
     }
 
+    // The body against the schema in force, resolved the way a reader will get
+    // it: a translation is measured over the default locale's current draft,
+    // and a refusal of a field it did not set is worded as inherited.
+    const refused = measure(key, locale, body, existing)
+    if (refused) return invalid(refused, COULD_NOT_SAVE)
+
     // After every 422 and before any write, as the API checks it inside the
     // transaction: the header asserts that a particular version is *there*, so
     // a document that does not exist is never the head, and any header at all
@@ -525,14 +617,33 @@ export const handlers: RequestHandler[] = [
   http.get('/api/v1/projects/:project/envs/:env/versions/*', ({ params, request }) => {
     const denied = refuse(String(params.project), 'viewer')
     if (denied) return denied
+    const query = new URL(request.url).searchParams
+    // The query before the document, as the API's pipe parses it before the
+    // route runs: a limit or a cursor this API never handed out is refused
+    // whether or not the key names anything.
+    const limit = query.get('limit') || String(DEFAULT_VERSIONS)
+    if (!/^[0-9]+$/.test(limit) || Number(limit) < 1 || Number(limit) > MAX_VERSIONS) {
+      return invalid({ limit: `Ask for between 1 and ${MAX_VERSIONS} versions.` }, COULD_NOT_READ)
+    }
+    const after = decodeVersionCursor(query.get('cursor'))
+    if (after === undefined) return invalid({ cursor: BAD_CURSOR }, COULD_NOT_READ)
+
     const id = documentId(keyOf(request, '/versions/'), localeOf(request))
     if (!state.documents.has(id)) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
-    // One page, always: no fixture has more versions than a page holds, and
-    // `nextCursor: null` is the honest answer for a history that fits. Bodies
-    // are included whether or not `bodies=1` asked for them — a double that
-    // returns more than the route would is a double the screens still work
-    // against, and the faithful version is Plan B's.
-    const page: VersionPage = { items: state.versions.get(id) ?? [], nextCursor: null }
+
+    // Newest first and strictly below the cursor, which names the last entry
+    // of the previous page. One more than the page is read, so the answer
+    // knows whether there is a next page without handing out a cursor to an
+    // empty one.
+    const rows = (state.versions.get(id) ?? []).filter(
+      (version) => after === null || version.number < after,
+    )
+    const items = rows.slice(0, Number(limit))
+    const last = items.at(-1)
+    const page: VersionPage = {
+      items: query.get('bodies') === '1' ? items : withoutBodies(items),
+      nextCursor: rows.length > items.length && last ? encodeVersionCursor(last.number) : null,
+    }
     return HttpResponse.json(page)
   }),
 
@@ -826,9 +937,11 @@ async function publish(slug: string, request: Request, live: boolean): Promise<R
 //    four (`SCHEMA_HAS_NO_SCHEMA`, `SCHEMA_NEEDS_JSON`, `noSuchSchema`); the
 //    double stores it, and `schemaBindingOf` simply reports `null` for any
 //    reserved key or non-json type rather than refusing the write.
-//  - A `PUT` never checks the body against the schema in force, so no save here
-//    answers the 422 `content.<path>` a real one would. The validate route is
-//    where the double reports on a body at all.
+//  - A `PUT` checks the body against the schema in force with the same small
+//    checker the validate route uses — top-level `required`, `type` and
+//    `additionalProperties`, resolved over the default locale for a
+//    translation — so a save answers the 422 `content.<path>` a real one
+//    would for those, and silence for anything nested.
 //  - Nothing checks a reference's target: the API refuses a `$ref` to itself, to
 //    a reserved key, to a missing document or to one of the wrong schema. Here
 //    every `{ $ref }` is stored and reported as written.

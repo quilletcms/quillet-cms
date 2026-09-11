@@ -40,6 +40,18 @@ export function hash(content: unknown): string {
   return h.toString(16)
 }
 
+/**
+ * A page of history as the API sends it unless `bodies=1` asked: the numbers,
+ * the authors and the dates, and not a year of bodies to draw a list of them.
+ */
+export function withoutBodies(versions: VersionView[]): VersionView[] {
+  return versions.map((version) => {
+    const row = { ...version }
+    delete row.content
+    return row
+  })
+}
+
 /** The reserved folder every schema document lives directly inside. */
 export const SCHEMAS_PREFIX = '_schemas/'
 
