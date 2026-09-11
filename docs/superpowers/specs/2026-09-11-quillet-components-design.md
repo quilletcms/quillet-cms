@@ -45,6 +45,14 @@ Out of scope here: component *presentation* (no rendering, no "slots"); schema m
 | `publish` of a schema document | every bare `$ref` it names is published | 422 `content.<path>` |
 | Reference targets (§4) | after ajv, per `x-quillet.ref` property | 422 `content.<path>` "No published `hero` at `components/…`." — see §4.2 for which version is checked |
 
+Which schema is in force is read from the **current** folder settings on both surfaces, publishing
+included: `effectiveSchema` is what the dashboard shows beside a document and what its last save was
+measured against, so a publish that used a different binding would refuse — or accept — a body for a
+reason nobody could see. Only the schema *version* follows the surface. A publish is one decision, so
+a batch that publishes a schema and the documents under it measures those documents against the
+schema it is about to serve, and a schema whose bare `$ref` names another schema in the same batch is
+accepted.
+
 Changing a schema does **not** retro-validate existing documents (no scan on schema save). The dashboard's schema page shows "N documents use this schema" and a "Validate all" action that reports, never mutates (`POST …/schemas/<name>/validate` → `{ results: [{ key, locale, valid, fields }] }`, capped at 500).
 
 ### 3.2 Engine

@@ -1598,6 +1598,134 @@
         ]
       }
     },
+    "/api/v1/projects/{project}/envs/{env}/schemas/{name}/validate": {
+      "post": {
+        "description": "Reports, never writes. Changing a schema does not retro-check the documents under it — only a save refuses a body — so this is how an author sees what a change would cost before anybody tries to publish it. At most 500 documents, in key order.",
+        "operationId": "schemas.validate",
+        "parameters": [
+          {
+            "name": "name",
+            "required": true,
+            "in": "path",
+            "description": "A schema’s name — the segment after `_schemas/`, never the whole key.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "hero"
+            }
+          },
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug, as it was created — never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          },
+          {
+            "name": "env",
+            "required": true,
+            "in": "path",
+            "description": "The environment’s key within the project.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "main"
+            }
+          },
+          {
+            "name": "mode",
+            "required": false,
+            "in": "query",
+            "description": "Which version of the schema *and* of each document to read. `current` reports on the drafts an editor is working on; `published` reports on what delivery is serving. Defaults to `current`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "current",
+                "published"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One entry per document the schema is in force for.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidateResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "basic": []
+          }
+        ],
+        "summary": "Check every document against a schema",
+        "tags": [
+          "schemas"
+        ]
+      }
+    },
     "/api/v1/projects/{project}/envs/{env}/sync/bulk": {
       "post": {
         "description": "Up to 500 documents and deletions together, in one transaction. A push produces drafts and never publishes. An optional `scope` makes the server refuse any entry outside it, so a mis-configured checkout cannot push past its own config. Any entry may carry `baseHash` — the head the lock file recorded, or `null` for \"must not exist yet\"; one stale base refuses the whole batch with 409 `base_mismatch`. On a deletion the same three states read as: a hash deletes only that head, `null` asserts there is nothing to delete and so is a no-op answering `not-found`, and leaving it out deletes whatever is there. Note the transport: the body ceiling is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as a 413 rather than being truncated.",
@@ -3397,6 +3525,10 @@
       "description": "Reading and writing content, and its version history."
     },
     {
+      "name": "schemas",
+      "description": "The JSON Schemas content is written against."
+    },
+    {
       "name": "publishing",
       "description": "Deciding what the delivery API serves."
     },
@@ -4437,6 +4569,50 @@
         ],
         "additionalProperties": false,
         "description": "A person, as they may be shown to a client."
+      },
+      "ValidateResponse": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidateResult"
+            }
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "additionalProperties": false,
+        "description": "Every document the schema is in force for, checked and reported. Nothing is written: a schema that has moved on from its content is a report somebody acts on, not a migration the API performs."
+      },
+      "ValidateResult": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "key",
+          "locale",
+          "valid",
+          "fields"
+        ],
+        "additionalProperties": false,
+        "description": "One document checked against a schema, and why it failed."
       },
       "ValidationError": {
         "type": "object",

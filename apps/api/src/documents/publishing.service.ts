@@ -2,7 +2,11 @@ import { Injectable } from '@nestjs/common'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
-import { FieldValidationException } from '../common/errors/field-error'
+import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
+import { brokenSchema, publishSchemaFirst, schemaNameOf } from '../schemas/schema-key'
+import { bareRefsIn } from '../schemas/schema-walk'
+import { SCHEMA_CHANGED, type SchemaChangedEvent } from '../schemas/schemas.events'
+import { SchemasService } from '../schemas/schemas.service'
 import type { ContentContext } from './context'
 import { FoldersService, type IdLike } from './folders.service'
 import { parseRequestKey, resolveLocale } from './inputs'
@@ -11,6 +15,7 @@ import { PUBLISH_CHANGED, type PublishChangedEvent } from './publishing.events'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
 import { assertMayWriteAll } from './sync-source'
+import { effectiveSchemaOf } from './views'
 
 /** One document a caller asked to publish. `locale` defaults to the project's. */
 export type PublishTarget = { key: string; locale?: string }
@@ -64,6 +69,7 @@ export class PublishingService {
     @InjectModel(DocumentVersion.name)
     private readonly versions: Model<DocumentVersionDocument>,
     private readonly folders: FoldersService,
+    private readonly schemas: SchemasService,
     private readonly events: EventEmitter2,
   ) {}
 
@@ -76,49 +82,61 @@ export class PublishingService {
    * opens, and "what was live at T" has one answer for the whole set.
    */
   async publish(ctx: ContentContext, targets: PublishTarget[]): Promise<PublishResult[]> {
-    return this.apply(ctx, targets, COULD_NOT_PUBLISH, (state) => {
-      const { document, now, session } = state
-      const current = document.currentVersionId
-      // A document exists before its first version only if a write failed
-      // halfway; publishing nothing would clear what is live, so it answers.
-      if (!current) {
-        throw new FieldValidationException({ [document.key]: NOTHING_TO_PUBLISH }, state.message)
-      }
-
-      const version = state.versionOf(current)
-      if (document.publishedVersionId?.equals(current)) {
-        return {
-          result: this.stateOf(
-            document,
-            version?.number ?? null,
-            version?.publishedAt ?? null,
-            'unchanged',
-          ),
-          changed: false,
+    return this.apply(
+      ctx,
+      targets,
+      COULD_NOT_PUBLISH,
+      (state) => {
+        const { document, now, session } = state
+        const current = document.currentVersionId
+        // A document exists before its first version only if a write failed
+        // halfway; publishing nothing would clear what is live, so it answers.
+        if (!current) {
+          throw new FieldValidationException({ [document.key]: NOTHING_TO_PUBLISH }, state.message)
         }
-      }
 
-      return {
-        result: this.stateOf(document, version?.number ?? null, now, 'published'),
-        changed: true,
-        write: async () => {
-          if (document.publishedVersionId) {
-            await this.versions
-              .updateOne({ _id: document.publishedVersionId }, { unpublishedAt: now }, { session })
-              .exec()
+        const version = state.versionOf(current)
+        if (document.publishedVersionId?.equals(current)) {
+          return {
+            result: this.stateOf(
+              document,
+              version?.number ?? null,
+              version?.publishedAt ?? null,
+              'unchanged',
+            ),
+            changed: false,
           }
-          // A version published, unpublished and published again reopens here:
-          // the marks describe the interval that is current, not every interval
-          // there has ever been.
-          await this.versions
-            .updateOne({ _id: current }, { publishedAt: now, unpublishedAt: null }, { session })
-            .exec()
-          await this.documents
-            .updateOne({ _id: document._id }, { publishedVersionId: current }, { session })
-            .exec()
-        },
-      }
-    })
+        }
+
+        return {
+          result: this.stateOf(document, version?.number ?? null, now, 'published'),
+          changed: true,
+          write: async () => {
+            if (document.publishedVersionId) {
+              await this.versions
+                .updateOne(
+                  { _id: document.publishedVersionId },
+                  { unpublishedAt: now },
+                  { session },
+                )
+                .exec()
+            }
+            // A version published, unpublished and published again reopens here:
+            // the marks describe the interval that is current, not every interval
+            // there has ever been.
+            await this.versions
+              .updateOne({ _id: current }, { publishedAt: now, unpublishedAt: null }, { session })
+              .exec()
+            await this.documents
+              .updateOne({ _id: document._id }, { publishedVersionId: current }, { session })
+              .exec()
+          },
+        }
+      },
+      // The one thing a publish checks that an unpublish does not: content
+      // about to be served has to match the schema that will be serving it.
+      (documents, session) => this.assertPublishable(ctx, documents, session, COULD_NOT_PUBLISH),
+    )
   }
 
   /**
@@ -265,6 +283,7 @@ export class PublishingService {
     targets: PublishTarget[],
     message: string,
     decide: (state: TransitionState) => Transition,
+    check?: (documents: DocumentDocument[], session: ClientSession) => Promise<void>,
   ): Promise<PublishResult[]> {
     const resolved = resolveTargets(ctx, targets, message)
     await assertMayWriteAll(
@@ -277,6 +296,7 @@ export class PublishingService {
     const session = await this.connection.startSession()
     let results: PublishResult[] = []
     let changed: PublishChangedEvent[] = []
+    let schemas: SchemaChangedEvent[] = []
 
     try {
       await session.withTransaction(async () => {
@@ -285,8 +305,13 @@ export class PublishingService {
         // first one's results twice.
         results = []
         changed = []
+        schemas = []
 
         const { documents, versionOf } = await this.load(ctx, resolved, message, session)
+        // Inside the transaction and before the first write: every document is
+        // checked against the batch as a whole, so a release is refused entire
+        // rather than applied up to the first problem.
+        await check?.(documents, session)
         for (const document of documents) {
           const transition = decide({ document, now, session, versionOf, message })
           await transition.write?.()
@@ -298,6 +323,14 @@ export class PublishingService {
               key: document.key,
               locale: document.locale,
             })
+            const name = schemaNameOf(document.key)
+            if (name !== null) {
+              schemas.push({
+                projectId: ctx.project._id.toString(),
+                envId: ctx.environment._id.toString(),
+                name,
+              })
+            }
           }
         }
       })
@@ -313,7 +346,123 @@ export class PublishingService {
     // listener in a try/catch, so a broken subscriber logs and is skipped
     // rather than rejecting a transaction that has already committed.
     for (const event of changed) await this.events.emitAsync(PUBLISH_CHANGED, event)
+    // Alongside, and after the commit for the same reason: what a schema means
+    // in `published` mode has just changed, and every validator compiled from
+    // it — or from something that `$ref`s it — is a rule this environment no
+    // longer has.
+    for (const event of schemas) await this.events.emitAsync(SCHEMA_CHANGED, event)
     return results
+  }
+
+  /**
+   * Every json document of the batch, checked against the schema that will be
+   * serving it once this transaction commits (§3.1).
+   *
+   * Two different checks, because a json document is one of two things. A
+   * schema document is checked for its *references*: §2.1 accepts a schema
+   * naming one that does not exist yet, because the two often arrive in one
+   * push, and this is the moment that stops becoming permanent — delivery must
+   * never be able to reach an unresolvable schema. Everything else is checked
+   * against the published version of the schema it is bound to.
+   *
+   * The binding itself is read from the *current* folder settings, not the
+   * published ones: `effectiveSchema` is what the dashboard shows beside the
+   * document and what its last save was measured against, and a publish that
+   * quietly used a different binding would refuse — or accept — a body for a
+   * reason nobody could see. Only the schema *version* is a question about what
+   * is live.
+   *
+   * Every failure in the batch is collected before any of them is raised, for
+   * the reason `load` gives about missing keys: a release is a list somebody
+   * assembled, and being told about its problems one round trip at a time is
+   * the slowest possible way to fix them.
+   */
+  private async assertPublishable(
+    ctx: ContentContext,
+    documents: DocumentDocument[],
+    session: ClientSession,
+    message: string,
+  ): Promise<void> {
+    const publishable = documents.filter((document) => document.type === 'json')
+    if (publishable.length === 0) return
+
+    const versionIds = publishable
+      .map((document) => document.currentVersionId)
+      .filter((id): id is Types.ObjectId => id !== null && id !== undefined)
+    const versions = versionIds.length
+      ? await this.versions
+          .find({ _id: { $in: versionIds } })
+          .select({ content: 1 })
+          .session(session)
+          .lean<{ _id: Types.ObjectId; content?: unknown }[]>()
+          .exec()
+      : []
+    const contentOf = new Map(versions.map((version) => [String(version._id), version.content]))
+
+    const settings = await this.folders.effectiveSettingsFor(
+      ctx.project._id,
+      ctx.environment._id,
+      publishable.map((document) => document.key),
+      ctx.project.defaultLocale,
+    )
+    // The schemas this very call is making live, so a batch that publishes a
+    // schema and the pages under it measures those pages against the schema it
+    // is about to serve rather than the one it is replacing.
+    const alsoPublishing = new Set(
+      documents
+        .map((document) => schemaNameOf(document.key))
+        .filter((name): name is string => name !== null),
+    )
+
+    const fields: FieldErrors = {}
+    const live = new Map<string, boolean>()
+    for (const [index, document] of documents.entries()) {
+      if (document.type !== 'json' || !document.currentVersionId) continue
+      const content = contentOf.get(String(document.currentVersionId))
+      const at = `documents.${index}`
+
+      const defines = schemaNameOf(document.key)
+      if (defines !== null) {
+        for (const ref of bareRefsIn(content)) {
+          if (alsoPublishing.has(ref.name)) continue
+          if (!live.has(ref.name)) {
+            live.set(
+              ref.name,
+              (await this.schemas.schemaOf(ctx, ref.name, 'published', session)) !== null,
+            )
+          }
+          if (live.get(ref.name)) continue
+          fields[`${at}.content.${ref.path.join('.')}`] ??= publishSchemaFirst(ref.name)
+        }
+        continue
+      }
+
+      const { effectiveSchema } = effectiveSchemaOf(
+        { type: document.type, schemaName: document.schemaName ?? null },
+        settings.get(document.key)?.defaultSchema ?? null,
+      )
+      if (effectiveSchema === null) continue
+
+      const check = await this.schemas.check(ctx, effectiveSchema, 'published', content, {
+        session,
+        alsoPublishing,
+      })
+      switch (check.outcome) {
+        case 'ok':
+          break
+        case 'missing':
+          fields[`${at}.schema`] = publishSchemaFirst(effectiveSchema)
+          break
+        case 'broken':
+          fields[`${at}.schema`] = brokenSchema(effectiveSchema)
+          break
+        case 'invalid':
+          for (const [field, text] of Object.entries(check.fields)) fields[`${at}.${field}`] = text
+          break
+      }
+    }
+
+    if (Object.keys(fields).length > 0) throw new FieldValidationException(fields, message)
   }
 
   /**

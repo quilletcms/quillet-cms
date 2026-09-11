@@ -91,6 +91,25 @@ export const SCHEMA_HAS_NO_SCHEMA = 'A schema document has no schema.'
 export const noSuchSchema = (name: string): string => `This project has no schema named "${name}".`
 
 /**
+ * What a schema that ajv will not build is told, on the schema itself.
+ *
+ * ajv's own words, and the one place they are shown: §7 says an untrusted
+ * schema that will not compile is a 422 on the schema rather than a 500 on
+ * whoever referenced it, and the reader here is the schema's author — the
+ * message names the keyword and the path, which is precisely what they need and
+ * exactly what a content editor must never be shown.
+ */
+export const schemaWillNotCompile = (reason: string): string =>
+  `This schema does not compile: ${reason}.`
+
+/** What a document bound to a schema nobody can build is told instead. */
+export const brokenSchema = (name: string): string =>
+  `The schema "${name}" does not compile; fix it first.`
+
+/** What a publish naming a schema that is not live yet is told. */
+export const publishSchemaFirst = (name: string): string => `Publish the schema "${name}" first.`
+
+/**
  * Whether `name` is a schema name the key grammar would also accept.
  *
  * The single answer three surfaces have to agree on: the key a schema is saved

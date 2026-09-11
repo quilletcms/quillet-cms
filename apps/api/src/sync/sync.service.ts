@@ -22,6 +22,7 @@ import { parseRequestKey, resolveLocale } from '../documents/inputs'
 import type { ParsedKey } from '../documents/key.util'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from '../documents/publishing.events'
 import { checkMayWriteAll } from '../documents/sync-source'
+import { newSchemaBatchCache, type SchemaBatchCache } from '../schemas/schemas.service'
 import { classify, type DiffStatus, type LocalEntry, type RemoteEntry } from './classify'
 import {
   assertBatchSize,
@@ -222,7 +223,16 @@ export class SyncService {
     // one of five hundred documents must not turn the whole batch into a 500.
     for (let attempt = 1; ; attempt++) {
       try {
-        const results = await this.applyBatch(ctx, writes, deletions, settings)
+        // One cache per attempt, not per batch: a retry re-runs the whole
+        // transaction against a tree somebody else has moved, so it has to ask
+        // the questions again.
+        const results = await this.applyBatch(
+          ctx,
+          writes,
+          deletions,
+          settings,
+          newSchemaBatchCache(),
+        )
         await this.announce(ctx, results)
         return results
       } catch (err) {
@@ -267,12 +277,17 @@ export class SyncService {
    * A new session per attempt rather than a reused one, exactly as a single
    * write does — a session that has already ended a transaction is not the
    * thing to start the next one with.
+   *
+   * `schemas` is to the schema questions what `settings` is to the folder ones:
+   * a push of five hundred documents in one folder asks which schema names
+   * exist, and what `hero` compiles to, once rather than five hundred times.
    */
   private async applyBatch(
     ctx: ContentContext,
     writes: BatchWrite[],
     deletions: PreparedDeletion[],
     settings: FolderSettingsByKey,
+    schemas: SchemaBatchCache,
   ): Promise<BulkResult[]> {
     const session = await this.connection.startSession()
     let results: BulkResult[] = []
@@ -284,7 +299,7 @@ export class SyncService {
         results = []
         await this.assertBases(session, ctx, writes, deletions)
         for (const [index, write] of writes.entries()) {
-          results.push(await this.applyWrite(session, ctx, write, settings, index))
+          results.push(await this.applyWrite(session, ctx, write, settings, schemas, index))
         }
         for (const deletion of deletions) {
           results.push(await this.applyDeletion(session, ctx, deletion, settings))
@@ -341,6 +356,7 @@ export class SyncService {
     ctx: ContentContext,
     write: PreparedWrite,
     settings: FolderSettingsByKey,
+    schemas: SchemaBatchCache,
     index: number,
   ): Promise<BulkResult> {
     try {
@@ -349,6 +365,7 @@ export class SyncService {
         ctx,
         write,
         settings.get(write.parsed.key) ?? FOLDER_DEFAULTS,
+        schemas,
       )
       return {
         key: write.parsed.key,

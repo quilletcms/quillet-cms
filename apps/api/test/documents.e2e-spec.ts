@@ -554,9 +554,21 @@ describe('documents', () => {
 
     it('accepts a folder default naming a schema that does not exist yet', async () => {
       // The `_index` and the schema can arrive in the same push, so the name is
-      // reported rather than refused; validating the body is Task 3's job.
+      // recorded rather than refused. A document written under it before the
+      // schema exists is where the missing name surfaces — there is nothing to
+      // check its body against.
       await fx.api
         .put('later/_index', 'en', { type: 'json', content: { defaultSchema: 'not-yet' } })
+        .expect(200)
+      const refused = await fx.api
+        .put('later/page', 'en', { type: 'json', content: {} })
+        .expect(422)
+      expect(refused.body.fields).toEqual({
+        schema: 'This project has no schema named "not-yet".',
+      })
+
+      await fx.api
+        .put('_schemas/not-yet', 'en', { type: 'json', content: { type: 'object' } })
         .expect(200)
       const res = await fx.api.put('later/page', 'en', { type: 'json', content: {} }).expect(200)
       expect(res.body).toMatchObject({

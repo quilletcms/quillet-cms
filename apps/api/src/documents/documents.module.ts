@@ -4,6 +4,8 @@ import type { Model } from 'mongoose'
 import { AuthModule } from '../auth/auth.module'
 import { KeysModule } from '../keys/keys.module'
 import { ProjectsModule } from '../projects/projects.module'
+import { SchemaValidationService } from '../schemas/schema-validation.service'
+import { SchemasController } from '../schemas/schemas.controller'
 import { SchemasModule } from '../schemas/schemas.module'
 import { DocumentsController } from './documents.controller'
 import { DocumentsQueryService } from './documents-query.service'
@@ -37,20 +39,27 @@ import { Document, DocumentSchema, type DocumentDocument } from './schemas/docum
     AuthModule,
     KeysModule,
     ProjectsModule,
-    // The write path asks it which schema names an environment already holds.
+    // The write path asks it which schema names an environment already holds,
+    // and what each of them compiles to.
     SchemasModule,
     MongooseModule.forFeature([
       { name: Document.name, schema: DocumentSchema },
       { name: DocumentVersion.name, schema: DocumentVersionSchema },
     ]),
   ],
-  controllers: [DocumentsController, PublishingController],
+  // `SchemasController` and the service behind it live in `schemas/` and are
+  // declared here, because the validate action resolves a folder-inherited
+  // binding and so needs `FoldersService`. The import between the two modules
+  // already runs this way; declaring them there instead would need a
+  // `forwardRef`, which is a cycle with a decorator on it.
+  controllers: [DocumentsController, PublishingController, SchemasController],
   providers: [
     FoldersService,
     DocumentsService,
     DocumentsQueryService,
     PublishingService,
     ResolverService,
+    SchemaValidationService,
     EnvironmentParamGuard,
   ],
   exports: [

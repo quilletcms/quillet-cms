@@ -1,15 +1,135 @@
 import { Injectable } from '@nestjs/common'
+import { OnEvent } from '@nestjs/event-emitter'
 import { InjectModel } from '@nestjs/mongoose'
-import type { ClientSession, Model } from 'mongoose'
+import type { ValidateFunction } from 'ajv'
+import type { ClientSession, Model, Types } from 'mongoose'
+import type { FieldErrors } from '../common/errors/field-error'
 import type { ContentContext } from '../documents/context'
 import { ABOVE_EVERY_KEY } from '../documents/key.util'
+import {
+  DocumentVersion,
+  type DocumentVersionDocument,
+} from '../documents/schemas/document-version.schema'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
+import { createAjv } from './ajv'
 import { SCHEMAS_PREFIX, schemaNameOf } from './schema-key'
+import { bareRefsIn } from './schema-walk'
+import { SCHEMA_CHANGED, type SchemaChangedEvent } from './schemas.events'
+import { validateBody } from './validate'
+
+/**
+ * Which version of a schema a check reads.
+ *
+ * `current` is the draft head, so a schema and the content it describes can
+ * change together in one push; `published` is what is live, which is the only
+ * thing publishing may measure against — see §3.1.
+ */
+export type SchemaMode = 'current' | 'published'
+
+/** A schema ready to check a body with, or the reason it is not. */
+export type CompiledSchema =
+  | { ok: true; validate: ValidateFunction }
+  /** ajv's own words, for the schema author — never shown to a content editor. */
+  | { ok: false; reason: string }
+
+/**
+ * What checking one body against one named schema came to.
+ *
+ * Four answers rather than a field map and a null, because the three failures
+ * are reported in three different places: `invalid` is about the body and lands
+ * on `content.*`, while `missing` and `broken` are about the *binding* and land
+ * on `schema` — and each caller words them differently (a save says the schema
+ * does not exist, a publish says to publish it first).
+ */
+export type SchemaCheck =
+  | { outcome: 'ok' }
+  | { outcome: 'missing' }
+  | { outcome: 'broken' }
+  | { outcome: 'invalid'; fields: FieldErrors }
+
+/**
+ * What one batch has already worked out about its environment's schemas.
+ *
+ * A push of five hundred documents in one folder asks the same two questions
+ * five hundred times — which names exist, and what does `hero` compile to — and
+ * both answers are reads inside the transaction. Threaded through the write the
+ * way `checked` folder settings are, for the same reason.
+ *
+ * `forget` is what keeps it honest: a batch may *write* a schema, and every
+ * answer taken before that is about the environment as it was. It is the same
+ * reaction `SCHEMA_CHANGED` causes in the process-wide cache.
+ */
+export type SchemaBatchCache = {
+  names?: Set<string>
+  compiled: Map<string, CompiledSchema | null>
+}
+
+export function newSchemaBatchCache(): SchemaBatchCache {
+  return { compiled: new Map() }
+}
+
+export function forgetSchemaBatchCache(cache: SchemaBatchCache | undefined): void {
+  if (!cache) return
+  cache.names = undefined
+  cache.compiled.clear()
+}
+
+/** How a caller says which session to read in, and what it already knows. */
+export type SchemaReadOptions = {
+  session?: ClientSession | null
+  cache?: SchemaBatchCache
+  /**
+   * Schema names this very call is making live.
+   *
+   * A publish is one decision: a batch that publishes `hero` and the pages
+   * under it must measure those pages against the `hero` it is about to serve,
+   * not the one it is replacing. For those names — and only inside that call —
+   * `published` reads the current version, because that is the version the
+   * transaction is committing.
+   */
+  alsoPublishing?: ReadonlySet<string>
+}
+
+/** A schema document's body, as stored. */
+type StoredSchema = { versionId: string; content: Record<string, unknown> }
 
 /** Everything the rest of the API asks about the schemas of an environment. */
 @Injectable()
 export class SchemasService {
-  constructor(@InjectModel(Document.name) private readonly documents: Model<DocumentDocument>) {}
+  constructor(
+    @InjectModel(Document.name) private readonly documents: Model<DocumentDocument>,
+    @InjectModel(DocumentVersion.name)
+    private readonly versions: Model<DocumentVersionDocument>,
+  ) {}
+
+  /**
+   * Compiled validators, by environment and then by
+   * `${mode}:${name}:${versionId}`.
+   *
+   * Compiling is ajv generating and evaluating JavaScript, which is far and
+   * away the most expensive thing on the write path; the version id in the key
+   * is what makes the entry safe to keep — a schema that changed has a new
+   * version, so a stale entry can never be *answered* with, only left behind.
+   *
+   * Dropped an environment at a time rather than an entry at a time, because a
+   * validator is compiled with every schema it `$ref`s baked into it: saving
+   * `cta` changes what `page` means, and an invalidation that only forgot `cta`
+   * would leave `page` checking bodies against yesterday's `cta`.
+   */
+  private readonly compiledByEnv = new Map<string, Map<string, CompiledSchema>>()
+
+  /**
+   * A schema in this environment changed, so nothing compiled from it is
+   * trustworthy any more.
+   *
+   * The listener holds no state of its own and cannot fail: `@nestjs/event-emitter`
+   * wraps every listener in a try/catch, so this must be the kind of work that
+   * has nothing to report — forgetting is exactly that.
+   */
+  @OnEvent(SCHEMA_CHANGED)
+  onSchemaChanged(event: SchemaChangedEvent): void {
+    this.compiledByEnv.delete(event.envId)
+  }
 
   /**
    * The names of the schemas that exist in this environment.
@@ -22,7 +142,13 @@ export class SchemasService {
    * the name about to be written is free — read outside it, a schema written
    * moments earlier in the same push would be invisible.
    */
-  async namesIn(ctx: ContentContext, session?: ClientSession | null): Promise<Set<string>> {
+  async namesIn(
+    ctx: ContentContext,
+    session?: ClientSession | null,
+    cache?: SchemaBatchCache,
+  ): Promise<Set<string>> {
+    if (cache?.names) return cache.names
+
     const rows = await this.documents
       .find({
         projectId: ctx.project._id,
@@ -42,6 +168,232 @@ export class SchemasService {
       const name = schemaNameOf(row.key)
       if (name !== null) names.add(name)
     }
+    if (cache) cache.names = names
     return names
+  }
+
+  /**
+   * One schema's body in the mode asked for, or `null` when it has none there.
+   *
+   * `null` covers three things that are one thing to every caller: no such
+   * schema, a deleted one, and — in `published` mode — one that exists as a
+   * draft and has never been made live.
+   */
+  async schemaOf(
+    ctx: ContentContext,
+    name: string,
+    mode: SchemaMode,
+    session?: ClientSession | null,
+  ): Promise<StoredSchema | null> {
+    const document = await this.documents
+      .findOne({
+        projectId: ctx.project._id,
+        envId: ctx.environment._id,
+        key: SCHEMAS_PREFIX + name,
+        // A schema lives in the default locale and nowhere else (§2.1), so this
+        // is the whole document rather than one translation of it.
+        locale: ctx.project.defaultLocale,
+        deletedAt: null,
+      })
+      .select({ currentVersionId: 1, publishedVersionId: 1 })
+      .session(session ?? null)
+      .lean<{
+        currentVersionId?: Types.ObjectId | null
+        publishedVersionId?: Types.ObjectId | null
+      }>()
+      .exec()
+    if (!document) return null
+
+    const versionId = mode === 'published' ? document.publishedVersionId : document.currentVersionId
+    if (!versionId) return null
+
+    const version = await this.versions
+      .findById(versionId)
+      .select({ content: 1 })
+      .session(session ?? null)
+      .lean<{ content?: unknown }>()
+      .exec()
+    const content = version?.content
+    if (content === null || typeof content !== 'object' || Array.isArray(content)) return null
+    return { versionId: String(versionId), content: content as Record<string, unknown> }
+  }
+
+  /**
+   * The compiled validator for a schema, or `null` when there is no such schema
+   * in this mode.
+   *
+   * Cached per version, because compiling is the expensive half and a schema
+   * changes far less often than the documents under it.
+   */
+  async compiled(
+    ctx: ContentContext,
+    name: string,
+    mode: SchemaMode,
+    options: SchemaReadOptions = {},
+  ): Promise<CompiledSchema | null> {
+    const batchKey = `${mode}:${name}`
+    const known = options.cache?.compiled.get(batchKey)
+    if (known !== undefined) return known
+
+    const compiled = await this.compileNamed(ctx, name, mode, options)
+    options.cache?.compiled.set(batchKey, compiled)
+    return compiled
+  }
+
+  /**
+   * A body checked against the schema `name` names, in the mode given.
+   *
+   * The one entry point the write path and the publish path share, so a draft
+   * and the release of it are refused by the same code with the same messages —
+   * only the mode, and so the version of the schema, differs.
+   */
+  async check(
+    ctx: ContentContext,
+    name: string,
+    mode: SchemaMode,
+    content: unknown,
+    options: SchemaReadOptions = {},
+  ): Promise<SchemaCheck> {
+    const compiled = await this.compiled(ctx, name, mode, options)
+    if (!compiled) return { outcome: 'missing' }
+    if (!compiled.ok) return { outcome: 'broken' }
+
+    const fields = validateBody(compiled.validate, content)
+    return fields ? { outcome: 'invalid', fields } : { outcome: 'ok' }
+  }
+
+  /**
+   * A schema document's *own* body, compiled the way it will be used.
+   *
+   * Called on the save of a schema rather than on the save of whatever
+   * references it, which is the whole point: §7 says an untrusted schema that
+   * will not compile is a 422 on the schema, never a 500 on the referrer, and
+   * the only moment the person who can fix it is holding it is this one.
+   *
+   * The content is the one being written, not the one stored — there is nothing
+   * stored yet — while its references are resolved from the session, so a push
+   * that writes a schema and the schema it points at is compiled against itself.
+   */
+  async compileDraft(
+    ctx: ContentContext,
+    name: string,
+    content: unknown,
+    session: ClientSession,
+  ): Promise<CompiledSchema> {
+    return this.compile(ctx, content, 'current', { session }, name)
+  }
+
+  /**
+   * `compiled`, without the batch cache: the read, then the build.
+   *
+   * The process-wide cache is skipped entirely while a publish is redirecting
+   * some names to their drafts. Its key is `(mode, name, versionId)`, which says
+   * nothing about *which other* schemas were read as drafts to build it — so an
+   * entry stored during such a call would be handed to the next ordinary one.
+   * Publishes are rare and compiling is the cheap half of them.
+   */
+  private async compileNamed(
+    ctx: ContentContext,
+    name: string,
+    mode: SchemaMode,
+    options: SchemaReadOptions,
+  ): Promise<CompiledSchema | null> {
+    const reading = this.modeFor(name, mode, options)
+    const stored = await this.schemaOf(ctx, name, reading, options.session)
+    if (!stored) return null
+
+    const cacheable = !options.alsoPublishing?.size
+    const envId = String(ctx.environment._id)
+    const key = `${reading}:${name}:${stored.versionId}`
+    const cached = cacheable ? this.compiledByEnv.get(envId)?.get(key) : undefined
+    if (cached) return cached
+
+    const compiled = await this.compile(ctx, stored.content, mode, options, name)
+    if (!cacheable) return compiled
+    const forEnv = this.compiledByEnv.get(envId) ?? new Map<string, CompiledSchema>()
+    forEnv.set(key, compiled)
+    this.compiledByEnv.set(envId, forEnv)
+    return compiled
+  }
+
+  /** Which version of `name` this call should read — see `alsoPublishing`. */
+  private modeFor(name: string, mode: SchemaMode, options: SchemaReadOptions): SchemaMode {
+    return mode === 'published' && options.alsoPublishing?.has(name) ? 'current' : mode
+  }
+
+  /**
+   * One ajv instance, the schemas this one names loaded into it, and a compile.
+   *
+   * An instance per schema rather than one per environment: schemas are
+   * addressed by *name*, and `hero`'s draft and `hero`'s published version would
+   * be two different bodies under one key in a shared registry. Building a fresh
+   * `Ajv` is cheap next to compiling, and the result is what gets cached.
+   *
+   * A bare `$ref` to a schema that does not exist yet is registered as `{}` —
+   * "anything" — rather than left to fail. §2.1 accepts such a schema on save
+   * because the two halves often arrive in the same push, and a validator that
+   * refused to build would make the order of the files in that push matter.
+   * Publishing is where the missing half is refused.
+   *
+   * `self` is the name the schema being compiled is known by, registered
+   * alongside the rest so a recursive schema can name itself — and registered
+   * from the body in hand rather than from the database, which on a save is a
+   * version behind.
+   */
+  private async compile(
+    ctx: ContentContext,
+    content: unknown,
+    mode: SchemaMode,
+    options: SchemaReadOptions,
+    self?: string,
+  ): Promise<CompiledSchema> {
+    const referenced = await this.resolveRefs(ctx, content, mode, options, self)
+    const ajv = createAjv()
+    try {
+      for (const [name, body] of referenced) ajv.addSchema(body, name)
+      if (self) ajv.addSchema(content as object, self)
+      return { ok: true, validate: ajv.compile(content as object) }
+    } catch (err) {
+      return { ok: false, reason: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  /**
+   * Every schema reachable from this one by bare `$ref`, by name.
+   *
+   * Transitive and cycle-safe: `page` may point at `cta`, `cta` at `icon`, and
+   * `icon` back at `page`, which ajv resolves perfectly well once all three are
+   * registered. Read in the same mode throughout — a draft is checked against
+   * draft references, and what is live against what is live.
+   */
+  private async resolveRefs(
+    ctx: ContentContext,
+    content: unknown,
+    mode: SchemaMode,
+    options: SchemaReadOptions,
+    self?: string,
+  ): Promise<Map<string, Record<string, unknown>>> {
+    const resolved = new Map<string, Record<string, unknown>>()
+    const seen = new Set<string>(self ? [self] : [])
+    let frontier = bareRefsIn(content).map((ref) => ref.name)
+
+    while (frontier.length > 0) {
+      const next: string[] = []
+      for (const name of frontier) {
+        if (seen.has(name)) continue
+        seen.add(name)
+        const stored = await this.schemaOf(
+          ctx,
+          name,
+          this.modeFor(name, mode, options),
+          options.session,
+        )
+        // Missing: registered as "anything" so the compile still succeeds.
+        resolved.set(name, stored?.content ?? {})
+        if (stored) next.push(...bareRefsIn(stored.content).map((ref) => ref.name))
+      }
+      frontier = next
+    }
+    return resolved
   }
 }

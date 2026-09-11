@@ -7,16 +7,22 @@ import { FieldValidationException } from '../common/errors/field-error'
 import { WriteConflictException } from '../common/errors/write-conflict'
 import { isDuplicateKeyOn } from '../db/duplicate-key'
 import {
+  brokenSchema,
   isSchemaKey,
   noSuchSchema,
   SCHEMA_HAS_NO_SCHEMA,
   SCHEMA_NEEDS_JSON,
   schemaNameOf,
+  schemaWillNotCompile,
   typeNameKeyOf,
   typeNameOf,
 } from '../schemas/schema-key'
 import { SCHEMA_CHANGED, type SchemaChangedEvent } from '../schemas/schemas.events'
-import { SchemasService } from '../schemas/schemas.service'
+import {
+  forgetSchemaBatchCache,
+  SchemasService,
+  type SchemaBatchCache,
+} from '../schemas/schemas.service'
 import { contentHash } from './content-hash'
 import type { ContentContext } from './context'
 import { FoldersService, type EffectiveFolderSettings } from './folders.service'
@@ -26,7 +32,7 @@ import { PUBLISH_CHANGED, type PublishChangedEvent } from './publishing.events'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
 import { assertMayWrite } from './sync-source'
-import { toDocumentView, withContent, type DocumentView } from './views'
+import { effectiveSchemaOf, toDocumentView, withContent, type DocumentView } from './views'
 
 /** What a `PUT` asks for, once the controller has parsed the body. */
 export type UpsertInput = {
@@ -215,6 +221,11 @@ export class DocumentsService {
 
     document.deletedAt = new Date()
     await document.save({ session: session ?? undefined })
+    // A deleted schema is a schema that changed: whatever is holding a
+    // validator compiled from it — or from something that `$ref`s it — is
+    // holding a rule the environment no longer has. Raised here rather than in
+    // each caller so a `DELETE` and a push's deletions cannot disagree.
+    this.announceSchema(ctx, parsed.key)
     return true
   }
 
@@ -255,6 +266,7 @@ export class DocumentsService {
     ctx: ContentContext,
     { parsed, locale, input }: PreparedWrite,
     checked?: EffectiveFolderSettings,
+    cache?: SchemaBatchCache,
   ): Promise<WriteOutcome> {
     const projectId = ctx.project._id
     const envId = ctx.environment._id
@@ -276,11 +288,23 @@ export class DocumentsService {
     // schemas whose names differ only by a hyphen would generate one type name,
     // and the second of them is a rename rather than a save.
     const definesSchema = schemaNameOf(parsed.key)
-    if (definesSchema !== null) await this.assertTypeNameFree(session, ctx, definesSchema)
+    if (definesSchema !== null) await this.assertTypeNameFree(session, ctx, definesSchema, cache)
 
-    await this.assertSchemaBindable(session, ctx, parsed, input)
+    await this.assertSchemaBindable(session, ctx, parsed, input, cache)
 
     const effective = checked ?? (await assertMayWrite(this.folders, ctx, parsed))
+
+    // After the policy and before the hash, so a body nobody may write is
+    // refused for that reason rather than for its contents, and a body that is
+    // refused costs no version.
+    await this.assertBodyValid(session, ctx, input, {
+      definesSchema,
+      // What the row will hold once this write lands: `schema` absent leaves
+      // whatever is there, which is what `applyMetadata` does further down.
+      schemaName: input.schema !== undefined ? input.schema : (document?.schemaName ?? null),
+      folderDefaultSchema: effective.defaultSchema,
+      cache,
+    })
 
     const hash = contentHash(input.content)
     // The latest version *is* the current one: versions are only appended,
@@ -332,16 +356,11 @@ export class DocumentsService {
     await document.save({ session })
 
     if (definesSchema !== null) {
-      // Fire-and-forget, and inside the transaction on purpose: the only
-      // listener drops a compiled validator held under the version id that is
-      // being replaced, so an aborted write costs at most one recompile of a
-      // schema nobody asked for.
-      const event: SchemaChangedEvent = {
-        projectId: String(projectId),
-        envId: String(envId),
-        name: definesSchema,
-      }
-      this.events.emit(SCHEMA_CHANGED, event)
+      // Everything this batch had worked out about the environment's schemas
+      // was worked out before this write: the name set is a name short, and a
+      // validator compiled from the old body is the old rule.
+      forgetSchemaBatchCache(cache)
+      this.announceSchema(ctx, parsed.key)
     }
 
     return {
@@ -378,6 +397,7 @@ export class DocumentsService {
     ctx: ContentContext,
     parsed: ParsedKey,
     input: UpsertInput,
+    cache?: SchemaBatchCache,
   ): Promise<void> {
     const name = input.schema
     if (name === undefined || name === null) return
@@ -390,9 +410,102 @@ export class DocumentsService {
     if (input.type !== 'json') {
       throw new FieldValidationException({ schema: SCHEMA_NEEDS_JSON }, COULD_NOT_SAVE)
     }
-    if (!(await this.schemas.namesIn(ctx, session)).has(name)) {
+    if (!(await this.schemas.namesIn(ctx, session, cache)).has(name)) {
       throw new FieldValidationException({ schema: noSuchSchema(name) }, COULD_NOT_SAVE)
     }
+  }
+
+  /**
+   * The body itself, checked against the schema in force for it.
+   *
+   * Two different checks wear one name here, because a document is one of two
+   * things. A schema document is checked by *compiling* it: §7 says an
+   * untrusted schema that ajv will not build is a 422 on the schema and never a
+   * 500 on whoever referenced it, and this is the last moment the person who
+   * can fix it is holding it. Everything else is checked against the schema it
+   * is bound to, in `current` mode — a draft is measured against the draft of
+   * its schema, so the two can move together in one push (§3.1).
+   *
+   * Inside the transaction, and reading in the session, for the reason
+   * `assertSchemaBindable` gives: a schema written moments earlier in the same
+   * push is the one this body has to satisfy.
+   */
+  private async assertBodyValid(
+    session: ClientSession,
+    ctx: ContentContext,
+    input: UpsertInput,
+    binding: {
+      definesSchema: string | null
+      schemaName: string | null
+      folderDefaultSchema: string | null
+      cache?: SchemaBatchCache
+    },
+  ): Promise<void> {
+    if (input.type !== 'json') return
+
+    if (binding.definesSchema !== null) {
+      const compiled = await this.schemas.compileDraft(
+        ctx,
+        binding.definesSchema,
+        input.content,
+        session,
+      )
+      if (!compiled.ok) {
+        throw new FieldValidationException(
+          { content: schemaWillNotCompile(compiled.reason) },
+          COULD_NOT_SAVE,
+        )
+      }
+      return
+    }
+
+    const { effectiveSchema } = effectiveSchemaOf(
+      { type: input.type, schemaName: binding.schemaName },
+      binding.folderDefaultSchema,
+    )
+    if (effectiveSchema === null) return
+
+    const check = await this.schemas.check(ctx, effectiveSchema, 'current', input.content, {
+      session,
+      cache: binding.cache,
+    })
+    switch (check.outcome) {
+      case 'ok':
+        return
+      // Only a folder default can be missing here: a document's own `schema` is
+      // refused by `assertSchemaBindable` before this runs.
+      case 'missing':
+        throw new FieldValidationException(
+          { schema: noSuchSchema(effectiveSchema) },
+          COULD_NOT_SAVE,
+        )
+      case 'broken':
+        throw new FieldValidationException(
+          { schema: brokenSchema(effectiveSchema) },
+          COULD_NOT_SAVE,
+        )
+      case 'invalid':
+        throw new FieldValidationException(check.fields, COULD_NOT_SAVE)
+    }
+  }
+
+  /**
+   * Tells the process that a schema document changed, if this key is one.
+   *
+   * Fire-and-forget, and inside the transaction on purpose: the only listener
+   * drops compiled validators held for this environment, so an aborted write
+   * costs at most one recompile of a schema nobody asked for — where the
+   * opposite mistake is a validator that outlives the rule it was built from.
+   */
+  private announceSchema(ctx: ContentContext, key: string): void {
+    const name = schemaNameOf(key)
+    if (name === null) return
+    const event: SchemaChangedEvent = {
+      projectId: String(ctx.project._id),
+      envId: String(ctx.environment._id),
+      name,
+    }
+    this.events.emit(SCHEMA_CHANGED, event)
   }
 
   /**
@@ -408,9 +521,10 @@ export class DocumentsService {
     session: ClientSession,
     ctx: ContentContext,
     name: string,
+    cache?: SchemaBatchCache,
   ): Promise<void> {
     const taken = typeNameKeyOf(name)
-    for (const existing of await this.schemas.namesIn(ctx, session)) {
+    for (const existing of await this.schemas.namesIn(ctx, session, cache)) {
       if (existing === name || typeNameKeyOf(existing) !== taken) continue
       throw new FieldValidationException(
         {

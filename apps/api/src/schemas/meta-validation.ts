@@ -1,6 +1,8 @@
 import type Ajv2020 from 'ajv/dist/2020'
 import type { FieldErrors } from '../common/errors/field-error'
 import { createAjv } from './ajv'
+import { SCHEMA_NAME_PATTERN } from './schema-key'
+import { forEachSchemaNode } from './schema-walk'
 import { REF_NEEDS_OBJECT, xQuilletSchema } from './x-quillet'
 
 /**
@@ -29,40 +31,6 @@ export const ROOT_MUST_BE_OBJECT = 'The root of a schema must be an object.'
 export const BAD_REF = 'Reference another schema by name, such as "cta".'
 export const PATTERN_TOO_LONG = 'Use at most 256 characters in a pattern.'
 export const PATTERN_WILL_NOT_COMPILE = 'This pattern does not compile.'
-
-/** A bare schema name, which is how one schema refers to another. */
-const NAME = /^[a-z0-9][a-z0-9-]*$/
-
-/**
- * The keywords whose values are *data*, not subschemas.
- *
- * The walk below recognises `$ref`, `pattern` and `x-quillet` at every schema
- * node, which is what keeps it working for keywords ajv gains later. That only
- * holds while it stays out of the places a schema quotes a literal value: a
- * reference property's `default` really is `{ "$ref": "landing/hero" }`, and
- * reading it as a schema reference would refuse a perfectly good schema.
- *
- * Skipped in *keyword* position only — see `SCHEMA_MAPS`.
- */
-const DATA_KEYWORDS = new Set(['default', 'const', 'enum', 'examples'])
-
-/**
- * The keywords whose value is a map from a name the *author* chose to a
- * subschema.
- *
- * The distinction is the whole reason the walk tracks position. Inside
- * `properties`, `enum` and `const` are the names of two fields and `x-quillet`
- * is the name of a third — none of them is the keyword it is spelled like, and
- * a walk that could not tell the difference would both skip a subschema called
- * `enum` and refuse a property called `x-quillet`.
- */
-const SCHEMA_MAPS = new Set([
-  'properties',
-  'patternProperties',
-  '$defs',
-  'definitions',
-  'dependentSchemas',
-])
 
 /**
  * One validator for the meta-schema, built once.
@@ -131,7 +99,7 @@ export function validateSchemaDocument(content: unknown): FieldErrors | null {
   }
 
   const fields: FieldErrors = {}
-  walkSchema(content, [], fields)
+  checkEverySchemaNode(content, fields)
   return Object.keys(fields).length > 0 ? fields : null
 }
 
@@ -154,72 +122,35 @@ function sentence(message: string | undefined): string {
 }
 
 /**
- * The rules the meta-schema cannot express, at one schema node and everything
- * below it.
+ * The rules the meta-schema cannot express, at every schema node of a document.
  *
- * Structural rather than keyword-driven: a subschema can hang off `properties`,
- * `items`, `$defs`, `allOf`, a keyword ajv adds next year, or one of our own —
- * and a walk that enumerated the applicator keywords would let anything it had
- * not been told about through unchecked. These are safety rules, so the default
- * has to be "checked".
- *
- * The one thing it does have to know is whether it is looking at a schema or at
- * a map of them, because that is what decides whether a key is a keyword or a
- * name the author chose. `SCHEMA_MAPS` is that list; `walkMap` is the other
- * half.
+ * The walk itself lives in `schema-walk`, because "which of these keys is a
+ * keyword and which is a name the author chose" is the same question the
+ * reference reader has to answer, and two copies of it would drift.
  */
-function walkSchema(node: unknown, path: string[], fields: FieldErrors): void {
-  if (Array.isArray(node)) {
-    // `allOf`, `anyOf`, `oneOf`, `prefixItems`: a list of subschemas.
-    node.forEach((item, index) => walkSchema(item, [...path, String(index)], fields))
-    return
-  }
-  if (node === null || typeof node !== 'object') return
-  const object = node as Record<string, unknown>
-
-  const ref = object.$ref
-  if (typeof ref === 'string' && !isLocalRef(ref) && !NAME.test(ref)) {
-    at(fields, [...path, '$ref'], BAD_REF)
-  }
-
-  if (typeof object.pattern === 'string') {
-    checkPattern(object.pattern, [...path, 'pattern'], fields)
-  }
-  // The keys of `patternProperties` are regular expressions too, and ajv
-  // compiles them the same way it compiles a `pattern`.
-  const patternProperties = object.patternProperties
-  if (patternProperties !== null && typeof patternProperties === 'object') {
-    for (const pattern of Object.keys(patternProperties)) {
-      checkPattern(pattern, [...path, 'patternProperties', pattern], fields)
+function checkEverySchemaNode(content: unknown, fields: FieldErrors): void {
+  forEachSchemaNode(content, (object, path) => {
+    const ref = object.$ref
+    if (typeof ref === 'string' && !isLocalRef(ref) && !SCHEMA_NAME_PATTERN.test(ref)) {
+      at(fields, [...path, '$ref'], BAD_REF)
     }
-  }
 
-  if (object['x-quillet'] !== undefined) {
-    checkXQuillet(object['x-quillet'], object.type, [...path, 'x-quillet'], fields)
-  }
-
-  for (const [keyword, value] of Object.entries(object)) {
-    if (DATA_KEYWORDS.has(keyword)) continue
-    if (SCHEMA_MAPS.has(keyword)) {
-      walkMap(value, [...path, keyword], fields)
-      continue
+    if (typeof object.pattern === 'string') {
+      checkPattern(object.pattern, [...path, 'pattern'], fields)
     }
-    walkSchema(value, [...path, keyword], fields)
-  }
-}
+    // The keys of `patternProperties` are regular expressions too, and ajv
+    // compiles them the same way it compiles a `pattern`.
+    const patternProperties = object.patternProperties
+    if (patternProperties !== null && typeof patternProperties === 'object') {
+      for (const pattern of Object.keys(patternProperties)) {
+        checkPattern(pattern, [...path, 'patternProperties', pattern], fields)
+      }
+    }
 
-/**
- * A name-keyed map of subschemas: every key is a name, every value is a schema.
- *
- * Nothing is checked at this level, because nothing here is a keyword — the map
- * exists only to put the walk back into schema position one level down with the
- * author's name in the path.
- */
-function walkMap(node: unknown, path: string[], fields: FieldErrors): void {
-  if (node === null || typeof node !== 'object' || Array.isArray(node)) return
-  for (const [name, value] of Object.entries(node as Record<string, unknown>)) {
-    walkSchema(value, [...path, name], fields)
-  }
+    if (object['x-quillet'] !== undefined) {
+      checkXQuillet(object['x-quillet'], object.type, [...path, 'x-quillet'], fields)
+    }
+  })
 }
 
 /** A reference within this schema, which needs no name to resolve. */

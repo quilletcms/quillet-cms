@@ -40,6 +40,12 @@ export const PATH_PARAMETERS = {
     allowReserved: true,
     schema: { type: 'string', example: 'docs/guides/intro' },
   },
+  name: {
+    name: 'name',
+    required: true,
+    description: 'A schema’s name — the segment after `_schemas/`, never the whole key.',
+    schema: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]*$', example: 'hero' },
+  },
   userId: {
     name: 'userId',
     required: true,

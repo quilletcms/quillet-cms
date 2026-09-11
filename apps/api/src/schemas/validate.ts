@@ -1,0 +1,100 @@
+import type { ErrorObject, ValidateFunction } from 'ajv'
+import type { FieldErrors } from '../common/errors/field-error'
+import { fieldOf, humanise } from './humanise'
+
+/**
+ * How many failing paths one answer names.
+ *
+ * `allErrors` is on because an editor fixing a form wants every field named at
+ * once, but a body of a thousand wrong fields would otherwise produce a
+ * thousand-entry error map nobody reads and every proxy has to carry. Fifty is
+ * a form nobody could fill in wrongly by accident.
+ */
+export const MAX_FIELDS = 50
+
+/**
+ * The longest string a body may hold, anywhere in it.
+ *
+ * This is a ReDoS budget, not a content rule. A schema author may write any
+ * `pattern` that compiles (`meta-validation` bounds its *length* and insists it
+ * builds under `unicodeRegExp`, which is as far as static analysis can honestly
+ * go), and Node has no way to time a regular expression out: once
+ * `RegExp.prototype.test` is running on a catastrophically backtracking pattern,
+ * the event loop is gone until it returns. The two things that are actually
+ * boundable are how much input reaches it — this — and how much of it arrives at
+ * all, which `JSON_BODY_LIMIT` already caps.
+ *
+ * 64 KB is a long article's worth of prose in one field and some eight hundred
+ * times the input any realistic `pattern` needs to be pathological on.
+ */
+export const MAX_STRING_LENGTH = 64 * 1024
+
+/** What a string over the budget is told, wherever it is found. */
+export const STRING_TOO_LONG = `Use at most ${MAX_STRING_LENGTH} characters.`
+
+/**
+ * A body checked against one compiled schema, or `null` when it is sound.
+ *
+ * The budget runs *before* ajv rather than as one more keyword, because the
+ * whole point of it is that ajv must never be handed the string: a `pattern`
+ * check on a 10 MB field is the failure being prevented, not one to report
+ * afterwards.
+ */
+export function validateBody(validator: ValidateFunction, content: unknown): FieldErrors | null {
+  const oversized = oversizedStrings(content)
+  if (oversized) return oversized
+  if (validator(content)) return null
+  return fieldsFrom(validator.errors)
+}
+
+/**
+ * Every string in the body that is past the budget, keyed by its path, or
+ * `null` when none is.
+ *
+ * All of them rather than the first, for the same reason `allErrors` is on: a
+ * push whose every body carries one oversized field should say so once.
+ */
+export function oversizedStrings(content: unknown): FieldErrors | null {
+  const fields: FieldErrors = {}
+  walk(content, ['content'], fields)
+  return Object.keys(fields).length > 0 ? fields : null
+}
+
+/** The walk itself: depth-first, stopping once the cap is reached. */
+function walk(node: unknown, path: string[], fields: FieldErrors): void {
+  if (Object.keys(fields).length >= MAX_FIELDS) return
+  if (typeof node === 'string') {
+    if (node.length > MAX_STRING_LENGTH) fields[path.join('.')] = STRING_TOO_LONG
+    return
+  }
+  if (Array.isArray(node)) {
+    node.forEach((item, index) => walk(item, [...path, String(index)], fields))
+    return
+  }
+  if (node === null || typeof node !== 'object') return
+  for (const [name, value] of Object.entries(node as Record<string, unknown>)) {
+    walk(value, [...path, name], fields)
+  }
+}
+
+/**
+ * ajv's errors as the field map the dashboard renders.
+ *
+ * First message per path wins and the rest are dropped: a single mistake inside
+ * an `anyOf` arrives as one specific error and one wrapper saying the branch
+ * failed, and the specific one is always first.
+ */
+export function fieldsFrom(errors: ErrorObject[] | null | undefined): FieldErrors {
+  const fields: FieldErrors = {}
+  for (const error of errors ?? []) {
+    const field = fieldOf(error)
+    if (field in fields) continue
+    if (Object.keys(fields).length >= MAX_FIELDS) break
+    fields[field] = humanise(error)
+  }
+  // A validator that answered `false` with nothing to say is not something ajv
+  // does, but a body refused without a reason is the one answer a form cannot
+  // render at all.
+  if (Object.keys(fields).length === 0) fields.content = 'This body does not match its schema.'
+  return fields
+}

@@ -203,6 +203,61 @@ export function basicAuth(keyId: string, secret: string): string {
   return 'Basic ' + Buffer.from(`${keyId}:${secret}`).toString('base64')
 }
 
+export type SeedDocumentOptions = {
+  projectId: string
+  envId: string
+  key: string
+  /** Whatever the body should hold, valid or not — see `seedDocument`. */
+  content: unknown
+  type?: string
+  /** Defaults to `en`, which is what `createProject` gives a project. */
+  locale?: string
+}
+
+/**
+ * Writes a document and its first version straight through the models.
+ *
+ * Deliberately past every rule the write path enforces, which is the only
+ * reason it exists: a suite proving that a schema the API could not have stored
+ * is refused *as a 422 on whoever uses it* rather than as a 500 has to be able
+ * to store one. Everything a real client could write goes through HTTP.
+ */
+export async function seedDocument(
+  app: INestApplication,
+  { projectId, envId, key, content, type = 'json', locale = 'en' }: SeedDocumentOptions,
+): Promise<{ documentId: string; versionId: string }> {
+  const documents = app.get<Model<DocumentDocument>>(getModelToken(DocumentSchemaClass.name))
+  const versions = app.get<Model<DocumentVersionDocument>>(
+    getModelToken(DocumentVersionSchemaClass.name),
+  )
+
+  const created = await documents.create({
+    projectId: new Types.ObjectId(projectId),
+    envId: new Types.ObjectId(envId),
+    key,
+    locale,
+    type,
+    createdBy: 'user:000000000000000000000000',
+  })
+
+  const version = await versions.create({
+    documentId: created._id,
+    projectId: created.projectId,
+    envId: created.envId,
+    number: 1,
+    content,
+    contentHash: createHash('sha256')
+      .update(JSON.stringify(content) ?? 'undefined')
+      .digest('hex'),
+    createdBy: created.createdBy,
+  })
+
+  created.currentVersionId = version._id
+  await created.save()
+
+  return { documentId: created._id.toString(), versionId: version._id.toString() }
+}
+
 export type SeedIndexOptions = {
   projectId: string
   envId: string
@@ -231,36 +286,13 @@ export async function seedIndex(
   app: INestApplication,
   { projectId, envId, folder, settings, locale = 'en' }: SeedIndexOptions,
 ): Promise<{ documentId: string; versionId: string }> {
-  const documents = app.get<Model<DocumentDocument>>(getModelToken(DocumentSchemaClass.name))
-  const versions = app.get<Model<DocumentVersionDocument>>(
-    getModelToken(DocumentVersionSchemaClass.name),
-  )
-
-  const created = await documents.create({
-    projectId: new Types.ObjectId(projectId),
-    envId: new Types.ObjectId(envId),
+  return seedDocument(app, {
+    projectId,
+    envId,
     key: `${folder}${INDEX_SEGMENT}`,
-    locale,
-    type: 'json',
-    createdBy: 'user:000000000000000000000000',
-  })
-
-  const version = await versions.create({
-    documentId: created._id,
-    projectId: created.projectId,
-    envId: created.envId,
-    number: 1,
     content: settings,
-    contentHash: createHash('sha256')
-      .update(JSON.stringify(settings) ?? 'undefined')
-      .digest('hex'),
-    createdBy: created.createdBy,
+    locale,
   })
-
-  created.currentVersionId = version._id
-  await created.save()
-
-  return { documentId: created._id.toString(), versionId: version._id.toString() }
 }
 
 /**
@@ -296,6 +328,8 @@ export type PutDocumentBody = {
   order?: number
   tags?: string[]
   searchable?: boolean | null
+  /** The schema name to bind to; `null` goes back to inheriting the folder's. */
+  schema?: string | null
   message?: string
 }
 

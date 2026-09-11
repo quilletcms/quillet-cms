@@ -221,6 +221,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project}/envs/{env}/schemas/{name}/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check every document against a schema
+         * @description Reports, never writes. Changing a schema does not retro-check the documents under it — only a save refuses a body — so this is how an author sees what a change would cost before anybody tries to publish it. At most 500 documents, in key order.
+         */
+        post: operations["schemas.validate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project}/envs/{env}/sync/bulk": {
         parameters: {
             query?: never;
@@ -778,6 +798,19 @@ export interface components {
             id: string;
             email: string;
             name: string;
+        };
+        /** @description Every document the schema is in force for, checked and reported. Nothing is written: a schema that has moved on from its content is a report somebody acts on, not a migration the API performs. */
+        ValidateResponse: {
+            results: components["schemas"]["ValidateResult"][];
+        };
+        /** @description One document checked against a schema, and why it failed. */
+        ValidateResult: {
+            key: string;
+            locale: string;
+            valid: boolean;
+            fields: {
+                [key: string]: string;
+            };
         };
         /** @description Input the API refused, with one message per offending field. The keys are dotted paths into the request, so a form can place every message under the input that caused it. */
         ValidationError: {
@@ -1810,6 +1843,81 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Conflict"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "schemas.validate": {
+        parameters: {
+            query?: {
+                /** @description Which version of the schema *and* of each document to read. `current` reports on the drafts an editor is working on; `published` reports on what delivery is serving. Defaults to `current`. */
+                mode?: "current" | "published";
+            };
+            header?: never;
+            path: {
+                /** @description A schema’s name — the segment after `_schemas/`, never the whole key. */
+                name: string;
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One entry per document the schema is in force for. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidateResponse"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             /** @description The request was understood and refused, field by field. */

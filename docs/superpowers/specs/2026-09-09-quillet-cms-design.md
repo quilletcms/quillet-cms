@@ -353,6 +353,9 @@ PUT    /projects/:project/envs/:env/documents/*key?locale=   → creates a new v
 DELETE /projects/:project/envs/:env/documents/*key?locale=
 GET    /projects/:project/envs/:env/versions/*key?locale=
 
+POST   /projects/:project/envs/:env/schemas/:name/validate?mode=current|published
+                                            → report every document bound to the schema
+
 POST   /projects/:project/envs/:env/sync/diff          → CLI three-way diff
 POST   /projects/:project/envs/:env/sync/bulk          → CLI batched push
 POST   /projects/:project/envs/:env/publish            → publish a set
