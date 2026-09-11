@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import type { APIRequestContext } from '@playwright/test'
 import { createProject, expect, putDocument, signIn, test, typeIntoEditor, unique } from './helpers'
+import { bindLandingSchema } from './seeders'
 
 /**
  * A document refused by its schema, both ways round (spec §5.4): what the
@@ -31,12 +32,7 @@ const STRICT = {
 async function aProjectThatValidates(request: APIRequestContext): Promise<string> {
   const slug = await createProject(request, { slug: `strict-${unique()}`, name: 'Strict' })
   await putDocument(request, { slug, key: '_schemas/page', type: 'json', content: STRICT })
-  await putDocument(request, {
-    slug,
-    key: 'landing/_index',
-    type: 'json',
-    content: { defaultSchema: 'page' },
-  })
+  await bindLandingSchema(request, slug, 'page')
   await putDocument(request, {
     slug,
     key: 'landing/hero',

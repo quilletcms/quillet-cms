@@ -74,9 +74,10 @@ async function expectErrorState(page: Page, within?: Locator): Promise<void> {
 
 test.describe('the project list', () => {
   test('loading', async ({ page }) => {
-    await stall(page, pathIs('/api/v1/projects'))
+    const loading = page.getByRole('status', { name: 'Loading projects' })
+    await stall(page, pathIs('/api/v1/projects'), { loading })
     await page.goto('/')
-    await expect(page.getByRole('status', { name: 'Loading projects' })).toBeVisible()
+    await expect(loading).toBeVisible()
     await shot(page, 'projects-loading')
   })
 
@@ -109,9 +110,10 @@ test.describe('the project list', () => {
 
 test.describe('the document tree', () => {
   test('loading', async ({ page, seed }) => {
-    await stall(page, documentsIn(seed.full))
+    const loading = page.getByRole('status', { name: 'Loading documents' })
+    await stall(page, documentsIn(seed.full), { loading })
     await page.goto(`/p/${seed.full}/docs`)
-    await expect(page.getByRole('status', { name: 'Loading documents' })).toBeVisible()
+    await expect(loading).toBeVisible()
     await shot(page, 'tree-loading')
   })
 
@@ -166,16 +168,13 @@ interface EditorCase {
 
 const EDITORS: EditorCase[] = [
   {
+    // Bound to nothing, so the document opens in the JSON view this case is
+    // about; the form view is `form-view.spec.ts`'s, on a project it binds.
     name: 'editor-json',
     full: 'landing/hero',
     blank: 'blank/structured',
     surface: 'div',
     prettyPrint: true,
-    // Bound to a simple schema, so the document opens as a form: the editor
-    // this case is about is the other of its two views.
-    open: async (page) => {
-      await page.getByRole('tab', { name: 'JSON' }).click()
-    },
   },
   {
     name: 'editor-md',
@@ -196,9 +195,10 @@ const EDITORS: EditorCase[] = [
 for (const editor of EDITORS) {
   test.describe(editor.name, () => {
     test('loading', async ({ page, seed }) => {
-      await stall(page, documentAt(seed.full, editor.full))
+      const loading = page.getByRole('status', { name: 'Loading the document' })
+      await stall(page, documentAt(seed.full, editor.full), { loading })
       await page.goto(`/p/${seed.full}/docs/${editor.full}`)
-      await expect(page.getByRole('status', { name: 'Loading the document' })).toBeVisible()
+      await expect(loading).toBeVisible()
       await shot(page, `${editor.name}-loading`)
     })
 
@@ -266,9 +266,10 @@ test.describe('the history sheet', () => {
   }
 
   test('loading', async ({ page, seed }) => {
-    await stall(page, versionsOf(seed.full, 'landing/hero'))
+    const loading = page.getByRole('status', { name: 'Loading the history' })
+    await stall(page, versionsOf(seed.full, 'landing/hero'), { loading })
     await openHistory(page, seed.full, 'landing/hero')
-    await expect(page.getByRole('status', { name: 'Loading the history' })).toBeVisible()
+    await expect(loading).toBeVisible()
     await shot(page, 'history-loading')
   })
 
@@ -307,9 +308,10 @@ test.describe('settings, general', () => {
   test('loading', async ({ page, seed }) => {
     // Longer than the others: the router waits a second before drawing a
     // pending component at all, so that a fast loader never flashes one.
-    await stall(page, projectOf(seed.full), 2500)
+    const loading = page.getByRole('status', { name: 'Loading the project' })
+    await stall(page, projectOf(seed.full), { ms: 2500, loading })
     await page.goto(`/p/${seed.full}/settings`)
-    await expect(page.getByRole('status', { name: 'Loading the project' })).toBeVisible()
+    await expect(loading).toBeVisible()
     await shot(page, 'settings-general-loading')
   })
 
@@ -347,9 +349,10 @@ test.describe('settings, environments', () => {
   test('loading', async ({ page, seed }) => {
     // Longer than the others: the router waits a second before drawing a
     // pending component at all, so that a fast loader never flashes one.
-    await stall(page, environmentsOf(seed.full), 2500)
+    const loading = page.getByRole('status', { name: 'Loading the project' })
+    await stall(page, environmentsOf(seed.full), { ms: 2500, loading })
     await page.goto(`/p/${seed.full}/settings/environments`)
-    await expect(page.getByRole('status', { name: 'Loading the project' })).toBeVisible()
+    await expect(loading).toBeVisible()
     await shot(page, 'settings-environments-loading')
   })
 
@@ -381,9 +384,10 @@ test.describe('settings, environments', () => {
 
 test.describe('settings, keys', () => {
   test('loading', async ({ page, seed }) => {
-    await stall(page, keysOf(seed.full))
+    const loading = page.getByRole('status', { name: 'Loading API keys' })
+    await stall(page, keysOf(seed.full), { loading })
     await page.goto(`/p/${seed.full}/settings/keys`)
-    await expect(page.getByRole('status', { name: 'Loading API keys' })).toBeVisible()
+    await expect(loading).toBeVisible()
     await shot(page, 'settings-keys-loading')
   })
 
@@ -412,9 +416,10 @@ test.describe('settings, keys', () => {
 
 test.describe('settings, members', () => {
   test('loading', async ({ page, seed }) => {
-    await stall(page, membersOf(seed.full))
+    const loading = page.getByRole('status', { name: 'Loading members' })
+    await stall(page, membersOf(seed.full), { loading })
     await page.goto(`/p/${seed.full}/settings/members`)
-    await expect(page.getByRole('status', { name: 'Loading members' })).toBeVisible()
+    await expect(loading).toBeVisible()
     await shot(page, 'settings-members-loading')
   })
 

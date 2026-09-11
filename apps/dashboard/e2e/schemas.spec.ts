@@ -13,6 +13,7 @@ import {
   unique,
 } from './helpers'
 import type { APIRequestContext } from '@playwright/test'
+import { bindLandingSchema } from './seeders'
 
 /**
  * What the Schemas page is *for* (spec §6): the report a check produces, the
@@ -43,21 +44,49 @@ test('opens a schema in the ordinary document editor', async ({ page, seed }) =>
   )
 })
 
+/**
+ * A schema with a document in force for it, on a project of this file's own.
+ *
+ * The worker's seed holds the schema and the document and binds nothing — a
+ * folder default changes what every document under it is, for every spec on
+ * the worker — so the report with a row in it is arranged here, by the one
+ * file that reads it.
+ */
+async function aProjectWithHeroInForce(request: APIRequestContext): Promise<string> {
+  const slug = await createProject(request, { slug: `inforce-${unique()}`, name: 'In force' })
+  await putDocument(request, {
+    slug,
+    key: '_schemas/hero',
+    type: 'json',
+    content: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] },
+  })
+  await bindLandingSchema(request, slug)
+  await putDocument(request, {
+    slug,
+    key: 'landing/hero',
+    type: 'json',
+    content: { title: 'Hello' },
+    title: 'Hero',
+  })
+  return slug
+}
+
 test.describe('validating every document a schema is in force for', () => {
-  test('reports each one in a sheet, with a way to go and fix it', async ({ page, seed }) => {
-    await page.goto(`/p/${seed.full}/schemas`)
+  test('reports each one in a sheet, with a way to go and fix it', async ({ page }) => {
+    const slug = await aProjectWithHeroInForce(page.request)
+    await page.goto(`/p/${slug}/schemas`)
     await page.getByRole('button', { name: 'Validate all hero documents' }).click()
 
     const results = page.getByRole('dialog', { name: 'Validation results' })
     await expect(results).toBeVisible()
     const row = results.getByRole('link', { name: `landing/hero (en)` })
     await expect(row).toBeVisible()
-    // The seeded document satisfies the seeded schema, so the report is clean.
+    // The document satisfies the schema, so the report is clean.
     await expect(results).toContainText('Valid')
     await shot(page, 'schemas-validate')
 
     await row.click()
-    await expect(page).toHaveURL(new RegExp(`/p/${seed.full}/docs/landing/hero`))
+    await expect(page).toHaveURL(new RegExp(`/p/${slug}/docs/landing/hero`))
   })
 
   test('says so when nothing is bound to the schema', async ({ page, seed }) => {
@@ -161,8 +190,10 @@ test.describe('writing a new schema', () => {
  * `a11y.spec.ts`: what a sheet and a dialog do to a page is not visible on the
  * page they open over, and neither is audited by walking the addresses.
  */
-test('the sheet and the dialog are clean too', async ({ page, seed }) => {
-  await page.goto(`/p/${seed.full}/schemas`)
+test('the sheet and the dialog are clean too', async ({ page }) => {
+  // With a row in the report: the empty sheet is the half with nothing in it.
+  const slug = await aProjectWithHeroInForce(page.request)
+  await page.goto(`/p/${slug}/schemas`)
 
   await page.getByRole('button', { name: 'Validate all hero documents' }).click()
   const results = page.getByRole('dialog', { name: 'Validation results' })

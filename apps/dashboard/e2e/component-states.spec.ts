@@ -162,9 +162,10 @@ async function aProjectWithEverything(request: APIRequestContext): Promise<strin
 
 test.describe('the schemas page', () => {
   test('loading', async ({ page, seed }) => {
-    await stall(page, schemasIn(seed.full))
+    const loading = page.getByRole('status', { name: 'Loading schemas' })
+    await stall(page, schemasIn(seed.full), { loading })
     await page.goto(`/p/${seed.full}/schemas`)
-    await expect(page.getByRole('status', { name: 'Loading schemas' })).toBeVisible()
+    await expect(loading).toBeVisible()
     await expectFitsWhenNarrow(page)
     await shot(page, 'schemas-loading')
   })
@@ -197,8 +198,7 @@ test.describe('the schemas page', () => {
     await page.goto(`/p/${seed.full}/schemas`)
     const table = page.getByRole('table', { name: 'Schemas' })
 
-    // Published once and edited since: a draft over a live version, in force
-    // for the one document `landing/` hands it to.
+    // Published once and edited since: a draft over a live version.
     const hero = table.getByRole('row', { name: /^hero/ })
     await expect(hero.getByRole('link', { name: 'hero' })).toBeVisible()
     await expect(hero).toContainText('v2')
@@ -329,9 +329,10 @@ test.describe('the used-by panel', () => {
     // Long enough that the skeletons are still on screen while the shot is
     // taken: the document itself arrives first, so the wait being photographed
     // is the panel's alone.
-    await stall(page, referencesTo(slug, 'heroes/spring'), 3000)
+    const loading = page.getByRole('status', { name: 'Loading references' })
+    await stall(page, referencesTo(slug, 'heroes/spring'), { ms: 3000, loading })
     await page.goto(`/p/${slug}/docs/heroes/spring`)
-    await expect(page.getByRole('status', { name: 'Loading references' })).toBeVisible()
+    await expect(loading).toBeVisible()
     await expectFitsWhenNarrow(page)
     await shot(page, 'used-by-loading')
   })

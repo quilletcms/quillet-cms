@@ -5,7 +5,12 @@
     // `node:path`, `node:fs`, `Buffer`, `import.meta.dirname`. `DOM` still
     // comes from the base config, because every `page.evaluate` callback is
     // compiled as browser code.
-    "types": ["node"]
+    "types": ["node"],
+    // The same alias the app compiles with, so an e2e helper can share a
+    // constant with the code it drives — `INDEX_SEGMENT` in `seeders.ts` —
+    // rather than spell it a second time. Playwright reads it too, through the
+    // `tsconfig` in `playwright.config.ts`.
+    "paths": { "@/*": ["./src/*"] }
   },
   "include": ["e2e", "playwright.config.ts"]
 }

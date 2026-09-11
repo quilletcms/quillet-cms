@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import type { APIRequestContext } from '@playwright/test'
 import { createProject, expect, putDocument, signIn, test, typeIntoEditor, unique } from './helpers'
+import { bindLandingSchema } from './seeders'
 
 /**
  * A structured document edited as a form (design §6): the two views over one
@@ -44,12 +45,7 @@ async function aProjectWithBothKinds(request: APIRequestContext): Promise<string
   const slug = await createProject(request, { slug: `form-${unique()}`, name: 'Form' })
   await putDocument(request, { slug, key: '_schemas/page', type: 'json', content: SIMPLE })
   await putDocument(request, { slug, key: '_schemas/table', type: 'json', content: ROWS })
-  await putDocument(request, {
-    slug,
-    key: 'landing/_index',
-    type: 'json',
-    content: { defaultSchema: 'page' },
-  })
+  await bindLandingSchema(request, slug, 'page')
   await putDocument(request, {
     slug,
     key: 'landing/hero',

@@ -16,8 +16,13 @@ import {
  */
 const SCREENSHOTS = path.resolve(import.meta.dirname, '../screenshots')
 
-/** Long enough that the loading state is on screen while the shot is taken. */
-const STALL_MS = 800
+/**
+ * How long a stalled request is held once its loading state is on screen. Two
+ * seconds rather than the 800 ms it was: that was counted from the request,
+ * and a dev server still compiling the route on a machine with four other
+ * workers ate the whole of it before the shot was taken.
+ */
+const STALL_MS = 2_000
 
 /** Every seeded account's password. Twelve characters is the API's floor. */
 export const PASSWORD = 'correct horse battery staple'
@@ -265,13 +270,22 @@ export function pathIs(pathname: string): (url: URL) => boolean {
  * Delayed rather than never answered: a route that hangs forever leaves the
  * page in a state the application would never reach on its own, and the
  * screenshot has to be of a screen that is genuinely still loading.
+ *
+ * `loading` is the state the caller is about to photograph. The hold is
+ * counted from the moment it is on screen rather than from the request, so
+ * whatever the page spends getting there — a route still compiling, a slow
+ * worker — is not taken out of the time the shot has. A caller that only wants
+ * the state and not a picture of it leaves it out and gets the plain delay.
  */
 export async function stall(
   page: Page,
   match: (url: URL) => boolean,
-  ms = STALL_MS,
+  { ms = STALL_MS, loading }: { ms?: number; loading?: Locator } = {},
 ): Promise<void> {
   await page.route(match, async (route: Route) => {
+    // Bounded, and never a failure of its own: a state that did not show up
+    // is the caller's assertion to fail, in its own words.
+    if (loading) await loading.waitFor({ state: 'visible', timeout: ms }).catch(() => undefined)
     await new Promise((resolve) => setTimeout(resolve, ms))
     await route.continue()
   })
@@ -408,8 +422,12 @@ export interface Seed {
  */
 export const test = base.extend<object, { seed: Seed }>({
   seed: [
-    async ({ playwright }, use) => {
-      const request = await playwright.request.newContext({ baseURL: 'http://localhost:5173' })
+    async ({ playwright }, use, workerInfo) => {
+      // The project's own `baseURL`, so the seed is written to whatever the
+      // tests are pointed at and the address lives in one place.
+      const baseURL = workerInfo.project.use.baseURL
+      if (!baseURL) throw new Error('The Playwright project declares no baseURL to seed against.')
+      const request = await playwright.request.newContext({ baseURL })
       const owner = await registerAccount(request, 'Ada Lovelace')
       const editor = await registerAccount(request, 'Grace Hopper')
       await signIn(request, owner)
@@ -439,8 +457,11 @@ export const test = base.extend<object, { seed: Seed }>({
 
       // A schema, published once and edited since: the Schemas page needs a
       // row with a live version *and* a draft above it. Permissive on purpose
-      // — it describes `landing/hero` as it already is, so binding the folder
-      // to it below does not make the seeded content invalid.
+      // — it describes `landing/hero` as it already is, so a spec that binds
+      // the folder to it (`bindLandingSchema` in `seeders.ts`) does not make
+      // the seeded content invalid. Nothing here binds it: a folder default
+      // changes what every document under it is, and the specs that are about
+      // that opt in on a project of their own.
       await putDocument(request, {
         slug: full,
         key: '_schemas/hero',
@@ -479,15 +500,6 @@ export const test = base.extend<object, { seed: Seed }>({
           required: ['label'],
         },
       })
-      // What makes the Documents column count anything: the folder hands its
-      // documents the schema, so `landing/hero` is in force for it.
-      await putDocument(request, {
-        slug: full,
-        key: 'landing/_index',
-        type: 'json',
-        content: { defaultSchema: 'hero' },
-      })
-
       await putDocument(request, {
         slug: full,
         key: 'guides/intro',

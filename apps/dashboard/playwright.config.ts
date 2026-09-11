@@ -34,6 +34,9 @@ export default defineConfig({
   // than about the dashboard.
   expect: { timeout: 10_000 },
   globalSetup: './e2e/global-setup.ts',
+  // The e2e files' own tsconfig, so the `@/*` alias resolves the same way for
+  // Playwright's loader as it does for `tsc -p tsconfig.e2e.json`.
+  tsconfig: './tsconfig.e2e.json',
   reporter: [['list']],
   use: {
     baseURL: 'http://localhost:5173',
