@@ -1,5 +1,18 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, pathIs, SERVER_ERROR, serverError, settle, shot, signIn, test } from './helpers'
+import {
+  createProject,
+  expect,
+  pathIs,
+  putDocument,
+  SERVER_ERROR,
+  serverError,
+  settle,
+  shot,
+  signIn,
+  test,
+  unique,
+} from './helpers'
+import type { APIRequestContext } from '@playwright/test'
 
 /**
  * What the Schemas page is *for* (spec §6): the report a check produces, the
@@ -78,12 +91,33 @@ test.describe('the generated types', () => {
   })
 })
 
+/**
+ * A project of its own for the one test here that *writes*.
+ *
+ * The worker's seed is shared and read-only: a schema written into it is a
+ * schema every other spec assigned to that worker then sees — and
+ * `component-states.spec.ts` counts the icons in exactly that tree, so the two
+ * files would pass or fail on which of them Playwright happened to run first.
+ * One schema, so the page opens with its table and its header buttons rather
+ * than the empty state.
+ */
+async function aProjectWithOneSchema(request: APIRequestContext): Promise<string> {
+  const slug = await createProject(request, { slug: `schemas-${unique()}`, name: 'Schemas' })
+  await putDocument(request, {
+    slug,
+    key: '_schemas/hero',
+    type: 'json',
+    content: { type: 'object', properties: { title: { type: 'string' } } },
+  })
+  return slug
+}
+
 test.describe('writing a new schema', () => {
   test('starts from a minimal schema, refuses one that is not, and opens what it made', async ({
     page,
-    seed,
   }) => {
-    await page.goto(`/p/${seed.full}/schemas`)
+    const slug = await aProjectWithOneSchema(page.request)
+    await page.goto(`/p/${slug}/schemas`)
     await page.getByRole('button', { name: 'New schema' }).click()
 
     const dialog = page.getByRole('dialog', { name: 'New schema' })
@@ -115,7 +149,7 @@ test.describe('writing a new schema', () => {
     await dialog.getByLabel('Name').fill('faq')
     await dialog.getByRole('button', { name: 'Create schema' }).click()
 
-    await expect(page).toHaveURL(new RegExp(`/p/${seed.full}/docs/_schemas/faq`))
+    await expect(page).toHaveURL(new RegExp(`/p/${slug}/docs/_schemas/faq`))
   })
 })
 
