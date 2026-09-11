@@ -91,6 +91,28 @@ describe('request ids and structured logging', () => {
     expect(res.headers['x-request-id']).toMatch(UUID)
   })
 
+  it('mints its own id rather than echoing one too long or oddly shaped', async () => {
+    const tooLong = await request(app.getHttpServer())
+      .get('/probe/log')
+      .set('x-request-id', 'a'.repeat(129))
+      .expect(200)
+    expect(tooLong.headers['x-request-id']).toMatch(UUID)
+
+    const hostile = await request(app.getHttpServer())
+      .get('/probe/log')
+      .set('x-request-id', 'abc <script>')
+      .expect(200)
+    expect(hostile.headers['x-request-id']).toMatch(UUID)
+  })
+
+  it('still adopts one that fits the grammar', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/probe/log')
+      .set('x-request-id', 'trace-01.abc_DEF')
+      .expect(200)
+    expect(res.headers['x-request-id']).toBe('trace-01.abc_DEF')
+  })
+
   it('stamps every line logged during a request with that request id', async () => {
     await request(app.getHttpServer()).get('/probe/log').set('x-request-id', 'trace-me').expect(200)
 
