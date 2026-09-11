@@ -114,12 +114,11 @@ type Parsed = { ok: true; value: unknown } | { ok: false; message: string; pos: 
 function parse(text: string): Parsed {
   try {
     return { ok: true, value: JSON.parse(text) }
-  } catch {
-    // Parsed twice on failure only: the value is what the caller wants and the
-    // sentence is what the person wants, and a parse that failed is cheap. The
+  } catch (thrown) {
+    // The exception is handed on so the text is not parsed a second time. The
     // fallback cannot happen — the same text just refused to parse — but the
     // type has to say something, and "not JSON, at the start" is the truth.
-    const error = describeJsonError(text) ?? { message: 'This is not valid JSON.', pos: 0 }
+    const error = describeJsonError(text, thrown) ?? { message: 'This is not valid JSON.', pos: 0 }
     return { ok: false, ...error }
   }
 }
