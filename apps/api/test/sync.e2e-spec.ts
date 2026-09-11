@@ -779,6 +779,32 @@ describe('cli synchronisation', () => {
       })
     })
 
+    it('refuses a deletion that names one key and locale twice', async () => {
+      const res = await fx.cli
+        .bulk({
+          deletions: [
+            { key: 'landing/gone', locale: 'en' },
+            { key: 'landing/gone', locale: 'en' },
+          ],
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'deletions.1.key': 'This document is already in this push; send it once.',
+      })
+    })
+
+    // What makes the two sets separate a decision rather than an accident: one
+    // shared set would refuse this, and it is a legal push.
+    it('allows a key written and then deleted in the same push, deletion last', async () => {
+      await fx.cli
+        .bulk({
+          documents: [{ key: 'landing/ephemeral', locale: 'en', type: 'json', content: { v: 1 } }],
+          deletions: [{ key: 'landing/ephemeral', locale: 'en' }],
+        })
+        .expect(200)
+      await fx.api.get('landing/ephemeral', 'en').expect(404)
+    })
+
     it('reads every base in one round trip, and still refuses both stale ones', async () => {
       await fx.cli
         .bulk({
