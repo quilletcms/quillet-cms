@@ -57,6 +57,9 @@ window.matchMedia = (query: string) =>
 
 afterEach(() => {
   server.resetHandlers()
+  // The editor remembers which view each document was last opened in, and a
+  // choice left behind by one test would decide what the next one is looking at.
+  window.localStorage.clear()
   // The handlers answer from one mutable world, so a test that published a
   // document or removed a member has to hand the next one an untouched copy.
   resetFixtures()

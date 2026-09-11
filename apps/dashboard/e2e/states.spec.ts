@@ -159,13 +159,28 @@ test.describe('the document tree', () => {
  * which the Markdown preview does not: it is a pane at one width and a tab at
  * the other.
  */
-const EDITORS = [
+interface EditorCase {
+  name: string
+  full: string
+  blank: string
+  surface: string
+  prettyPrint: boolean
+  /** Anything needed to get to this editor once the document is on screen. */
+  open?: (page: Page) => Promise<void>
+}
+
+const EDITORS: EditorCase[] = [
   {
     name: 'editor-json',
     full: 'landing/hero',
     blank: 'blank/structured',
     surface: 'div',
     prettyPrint: true,
+    // Bound to a simple schema, so the document opens as a form: the editor
+    // this case is about is the other of its two views.
+    open: async (page) => {
+      await page.getByRole('tab', { name: 'JSON' }).click()
+    },
   },
   {
     name: 'editor-md',
@@ -181,7 +196,7 @@ const EDITORS = [
     surface: 'textarea',
     prettyPrint: false,
   },
-] as const
+]
 
 for (const editor of EDITORS) {
   test.describe(editor.name, () => {
@@ -207,6 +222,7 @@ for (const editor of EDITORS) {
 
     test('populated', async ({ page, seed }) => {
       await page.goto(`/p/${seed.full}/docs/${editor.full}`)
+      await editor.open?.(page)
       // The editor the type calls for, and not one of the other two.
       await expect(page.locator(`${editor.surface}[aria-label="Document content"]`)).toBeVisible()
       await expect(page.getByRole('button', { name: 'Pretty-print' })).toHaveCount(

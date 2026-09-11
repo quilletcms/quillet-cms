@@ -55,6 +55,10 @@ async function aProjectThatValidates(request: APIRequestContext): Promise<string
 test('says what the schema is missing, before and after the save is refused', async ({ page }) => {
   const slug = await aProjectThatValidates(page.request)
   await page.goto(`/p/${slug}/docs/landing/hero`)
+  // `STRICT` is a schema a form can be generated from, so the editor opens as
+  // one — and this test is about the other view. One click, which is how
+  // somebody who wants the text gets there too.
+  await page.getByRole('tab', { name: 'JSON' }).click()
   await expect(page.getByRole('textbox', { name: 'Document content' })).toContainText('"title"')
 
   // The required field, gone: nothing has been sent anywhere, and the editor

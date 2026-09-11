@@ -7,9 +7,13 @@ import { Banner } from '@/components/states/banner'
 import { Button } from '@/components/ui/button'
 import { HistorySheet } from '@/components/versions/history-sheet'
 import { PublishControls } from '@/components/versions/publish-controls'
+import { SchemaForm } from '@/components/schema-form/schema-form'
 import { copy } from '@/lib/copy'
 import { locate } from '@/lib/json-locate'
+import { isObject } from '@/lib/json-schema-problems'
 import { isIndexKey, isSchemaKey } from '@/lib/key'
+import { placeProblems } from '@/lib/schema-form/field-problems'
+import { analyseSchema } from '@/lib/schema-form/simple-schema'
 import { mergeProblems, problemSegments, schemaProblems } from '@/lib/schema-validate'
 import { DocumentBody } from './document-body'
 import { InheritedPanel } from './inherited-panel'
@@ -18,6 +22,8 @@ import { SchemaErrors } from './schema-errors'
 import { UnsavedGuard } from './unsaved-guard'
 import { CONFLICT_MESSAGE, useDocumentDraft } from './use-document-draft'
 import { useDocumentSchema } from './use-document-schema'
+import { FIX_THE_JSON, useViewChoice, viewStorageKey, type View } from './use-view-choice'
+import { ViewToggle } from './view-toggle'
 import type { JsonEditorApi } from './json-editor'
 import type { components } from '@/api/schema'
 
@@ -28,6 +34,15 @@ type DocumentView = components['schemas']['DocumentView']
  * belonging to a form in the content area (spec §9.2).
  */
 const METADATA_FORM = 'document-metadata'
+
+/**
+ * The two panels the Form/JSON tabs control.
+ *
+ * Fixed ids rather than generated ones because each tab's own id is derived
+ * from them, and a tab that named a panel nobody could find would be a tablist
+ * that says nothing to a screen reader.
+ */
+const PANELS: Record<View, string> = { form: 'document-form', json: 'document-json' }
 
 /**
  * A failure as a sentence for the person reading it. The API writes its own —
@@ -127,6 +142,46 @@ export function DocumentEditor({
     [clientProblems, draft.fieldErrors],
   )
 
+  // Whether this schema is one a form can be generated from, and what that form
+  // holds. `null` until the schema itself has arrived: a document whose binding
+  // is still loading has no answer yet, and guessing "no" would put a toggle on
+  // screen with the wrong sentence under it.
+  //
+  // From the same bodies the validation above uses, which is the point — the
+  // closure is fetched once and both the checking and the drawing read it.
+  const schemaBody = schemaName === null ? undefined : schemas[schemaName]
+  const analysis = useMemo(
+    () => (checked && isObject(schemaBody) ? analyseSchema(schemaBody, schemas) : null),
+    [checked, schemaBody, schemas],
+  )
+  const fields = analysis?.simple === true ? analysis.fields : null
+
+  // Why the form cannot be used, in the order the person can act on: text that
+  // is not JSON is theirs to fix, and a schema a form cannot draw is not.
+  const unavailable = !draft.valid
+    ? FIX_THE_JSON
+    : analysis?.simple === false
+      ? analysis.reason
+      : null
+
+  // Form for a document whose schema allows it, and the choice is remembered
+  // per document — the JSON view is where somebody goes to do something the
+  // form cannot, and having to go there again on every visit is the whole
+  // difference between an escape hatch and a detour.
+  const { view: preferred, choose } = useViewChoice(
+    viewStorageKey(slug, env, doc.key),
+    fields === null ? 'json' : 'form',
+  )
+  const view: View = unavailable === null ? preferred : 'json'
+
+  // The problems the form has nowhere to put: a body refused as a whole, a path
+  // into a property the schema never named. In the JSON view every problem is
+  // one of these, because the text has no fields.
+  const unplaced = useMemo(
+    () => (fields === null ? problems : placeProblems(fields, problems).unplaced),
+    [fields, problems],
+  )
+
   // The editor's remote control, for the problem list to send somebody to a
   // marker. A ref because nothing renders differently for having it.
   const editor = useRef<JsonEditorApi | null>(null)
@@ -149,6 +204,20 @@ export function DocumentEditor({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [canSave])
+
+  // The document in the editor its type calls for. Named rather than written
+  // twice: it is the whole of a Markdown or plain-text screen, and one of the
+  // two panels of a structured one.
+  const body = (
+    <DocumentBody
+      type={doc.type}
+      value={draft.draft}
+      onChange={draft.setDraft}
+      onValidity={draft.onValidity}
+      diagnostics={problems}
+      onEditorReady={onEditorReady}
+    />
+  )
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4">
@@ -249,24 +318,67 @@ export function DocumentEditor({
             </p>
           ) : null}
 
-          <DocumentBody
-            type={doc.type}
-            value={draft.draft}
-            onChange={draft.setDraft}
-            onValidity={draft.onValidity}
-            diagnostics={problems}
-            onEditorReady={onEditorReady}
-          />
+          {analysis === null ? (
+            body
+          ) : (
+            <>
+              <ViewToggle
+                view={view}
+                onChange={choose}
+                unavailable={unavailable}
+                panelIds={PANELS}
+              />
+              {/* Both panels always exist, and only the one on screen has
+                  anything in it: a tab pointing at an element that is not there
+                  controls nothing, and an editor built inside a hidden box has
+                  no width to lay its text out in. */}
+              <div
+                id={PANELS.form}
+                role="tabpanel"
+                aria-labelledby={`${PANELS.form}-tab`}
+                hidden={view !== 'form'}
+                className={view === 'form' ? 'min-h-0 flex-1 overflow-auto pr-1' : undefined}
+              >
+                {view === 'form' && fields !== null ? (
+                  <SchemaForm
+                    fields={fields}
+                    value={draft.content}
+                    problems={problems}
+                    // Back through the draft, which is the one place a document
+                    // becomes text: the form never holds a body of its own.
+                    onChange={(next) => void draft.applyJson(() => next)}
+                  />
+                ) : null}
+              </div>
+              <div
+                id={PANELS.json}
+                role="tabpanel"
+                aria-labelledby={`${PANELS.json}-tab`}
+                hidden={view !== 'json'}
+                className={view === 'json' ? 'flex min-h-0 flex-1 flex-col' : undefined}
+              >
+                {view === 'json' ? body : null}
+              </div>
+            </>
+          )}
 
           {/* Under the editor rather than beside it: these are about the text,
               and a person fixing one is reading the text while they do. Only
               where there is a body a schema describes: nothing else can produce
               a path, and a row under a Markdown editor would have nowhere to
               send anybody — which is also why `save` only takes a refusal out
-              of the form's hands for a json body. */}
+              of the form's hands for a json body. In the form view only what no
+              field could hold, because everything else is already under the
+              control it is about. */}
           <SchemaErrors
-            problems={doc.type === 'json' ? problems : []}
+            problems={doc.type === 'json' ? (view === 'form' ? unplaced : problems) : []}
             onSelect={(problem) => {
+              // From the form there is no text to point at, so the row does the
+              // one thing that helps: it opens the view that has one.
+              if (view === 'form') {
+                choose('json')
+                return
+              }
               // The same walk the markers were placed by, over the same text —
               // so the row and the marker can never send somebody to two
               // different places.

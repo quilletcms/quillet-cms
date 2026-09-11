@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { EditorView } from '@codemirror/view'
 import { http, HttpResponse } from 'msw'
-import { renderRoute } from '../render'
+import { preferJsonView, renderRoute } from '../render'
 import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 import { copy } from '@/lib/copy'
@@ -48,6 +48,12 @@ function retype(container: HTMLElement, text: string) {
 const saveButton = () => screen.getByRole('button', { name: 'Save' })
 const editor = () => screen.getByRole('textbox', { name: 'Document content' })
 const topBar = () => screen.getByRole('banner')
+
+/**
+ * Every test here is about the text, the parse or the draft, and
+ * `landing/hero` is bound to a simple schema — so it would open as a form.
+ */
+beforeEach(() => preferJsonView('landing/hero'))
 
 describe('the document editor', () => {
   it('opens the document in the editor for its type, with nothing to save yet', async () => {

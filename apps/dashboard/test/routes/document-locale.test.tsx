@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { EditorView } from '@codemirror/view'
-import { renderRoute } from '../render'
+import { preferJsonView, renderRoute } from '../render'
 import { fx } from '../msw/fixtures'
 import { documentId, state } from '../msw/state'
 import { copy } from '@/lib/copy'
@@ -46,6 +46,12 @@ async function chooseLocale(name: string) {
   await userEvent.click(switcher())
   await userEvent.click(await screen.findByRole('option', { name }))
 }
+
+/**
+ * Every test here is about the text, the parse or the draft, and
+ * `landing/hero` is bound to a simple schema — so it would open as a form.
+ */
+beforeEach(() => preferJsonView('landing/hero'))
 
 describe('a document open in a locale that is not the default', () => {
   it('marks the fields it is inheriting from the default locale', async () => {

@@ -1,0 +1,176 @@
+import { describe, expect, it } from 'vitest'
+import { act, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { EditorView } from '@codemirror/view'
+import { http, HttpResponse } from 'msw'
+import { fx } from '../msw/fixtures'
+import { preferJsonView, renderRoute } from '../render'
+import { server } from '../msw/server'
+import { documentId, state } from '../msw/state'
+
+/** `landing/hero`, which the folder binds to the simple `hero` schema. */
+const HERO = '/p/acme/docs/landing/hero?locale=en'
+
+/** A schema a form cannot be generated from: a list of objects. */
+const NOT_SIMPLE = {
+  type: 'object',
+  properties: { rows: { type: 'array', items: { type: 'object', properties: {} } } },
+}
+
+const REASON = 'Arrays of objects are not editable as a form yet.'
+
+/** Replaces the schema `landing/hero` answers to, keeping the binding. */
+function bindTo(content: unknown) {
+  const key = '_schemas/hero'
+  const schema = state.documents.get(documentId(key, 'en'))!
+  state.documents.set(documentId(key, 'en'), { ...schema, content })
+}
+
+/** Gives the document a body of its own, before anything opens it. */
+function documentHolds(content: unknown) {
+  const id = documentId('landing/hero', 'en')
+  state.documents.set(id, fx.documentView({ ...state.documents.get(id)!, content }))
+}
+
+function serverRefusesTheSave(fields: Record<string, string>) {
+  server.use(
+    http.put(
+      '/api/v1/projects/:project/envs/:env/documents/*',
+      () =>
+        HttpResponse.json(
+          { error: 'validation_failed', message: 'Could not save the document.', fields },
+          { status: 422 },
+        ),
+      { once: true },
+    ),
+  )
+}
+
+/** As the other editor tests do it: through the view a keystroke would produce. */
+function retype(container: HTMLElement, text: string) {
+  const view = EditorView.findFromDOM(container.querySelector('.cm-editor') as HTMLElement)
+  act(() => {
+    view?.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } })
+  })
+}
+
+const tab = (name: string) => screen.getByRole('tab', { name })
+const jsonText = () => screen.getByRole('textbox', { name: 'Document content' }).textContent ?? ''
+
+describe('a document whose schema a form can be generated from', () => {
+  it('opens as a form, showing what the body holds', async () => {
+    await renderRoute(HERO)
+
+    expect(await screen.findByRole('textbox', { name: 'title' })).toHaveValue('Hello')
+    // The label the schema gave it, not the property name.
+    expect(screen.getByRole('textbox', { name: 'Subtitle' }).tagName).toBe('TEXTAREA')
+    // One view at a time: the text is not on screen while the form is.
+    expect(screen.queryByRole('textbox', { name: 'Document content' })).toBeNull()
+  })
+
+  it('shows an edit made in the form in the JSON view, and the other way round', async () => {
+    const { container } = await renderRoute(HERO)
+
+    await userEvent.type(await screen.findByRole('textbox', { name: 'title' }), ' there')
+    await userEvent.click(tab('JSON'))
+
+    await screen.findByRole('textbox', { name: 'Document content' })
+    expect(jsonText()).toContain('Hello there')
+
+    // And an edit to the text is what the form is showing when it comes back.
+    retype(container, '{"title": "Rewritten", "subtitle": "Below it"}')
+    await userEvent.click(tab('Form'))
+
+    expect(await screen.findByRole('textbox', { name: 'title' })).toHaveValue('Rewritten')
+    expect(screen.getByRole('textbox', { name: 'Subtitle' })).toHaveValue('Below it')
+  })
+
+  it('leaves the fields the schema never mentioned alone', async () => {
+    documentHolds({ title: 'Hello', extra: [1, 2] })
+    await renderRoute(HERO)
+
+    await userEvent.type(await screen.findByRole('textbox', { name: 'title' }), '!')
+    await userEvent.click(tab('JSON'))
+
+    await screen.findByRole('textbox', { name: 'Document content' })
+    expect(jsonText()).toContain('extra')
+  })
+
+  it('says what the schema is missing under the field it is missing from', async () => {
+    await renderRoute(HERO)
+
+    await userEvent.clear(await screen.findByRole('textbox', { name: 'title' }))
+
+    const box = screen.getByRole('textbox', { name: 'title' })
+    await waitFor(() => expect(box).toHaveAttribute('aria-invalid', 'true'))
+    const describedBy = box.getAttribute('aria-describedby')!
+    expect(document.getElementById(describedBy)).toHaveTextContent('Missing `title`.')
+    // Under the field is the whole point: there is no list repeating it below.
+    expect(screen.queryByRole('region', { name: /problem/ })).toBeNull()
+  })
+
+  it("puts the server's refusal under the same field", async () => {
+    await renderRoute(HERO)
+
+    await userEvent.type(await screen.findByRole('textbox', { name: 'title' }), '!')
+    serverRefusesTheSave({ 'content.title': 'The server would not have this one.' })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    const box = await screen.findByRole('textbox', { name: 'title' })
+    await waitFor(() => expect(box).toHaveAttribute('aria-invalid', 'true'))
+    const describedBy = box.getAttribute('aria-describedby')!
+    expect(document.getElementById(describedBy)).toHaveTextContent(
+      'The server would not have this one.',
+    )
+  })
+
+  it('will not go back to the form while the text is not JSON', async () => {
+    preferJsonView('landing/hero')
+    const { container } = await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    retype(container, '{"title": ')
+
+    await waitFor(() => expect(tab('Form')).toHaveAttribute('aria-disabled', 'true'))
+    expect(tab('Form')).toHaveAttribute('aria-description', 'Fix the JSON first.')
+    await userEvent.click(tab('Form'))
+    expect(screen.getByRole('textbox', { name: 'Document content' })).toBeInTheDocument()
+  })
+})
+
+describe('a document whose schema a form cannot be generated from', () => {
+  it('stays in the JSON view and says why in one sentence', async () => {
+    bindTo(NOT_SIMPLE)
+    await renderRoute(HERO)
+
+    await screen.findByRole('textbox', { name: 'Document content' })
+    // Awaited: the toggle only exists once the schema it describes has arrived.
+    expect(await screen.findByRole('tab', { name: 'Form' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    expect(tab('Form')).toHaveAttribute('aria-description', REASON)
+    expect(screen.getByText(REASON)).toBeInTheDocument()
+  })
+})
+
+describe('the documents that have no second view at all', () => {
+  it('offers no toggle where there is no schema to generate one from', async () => {
+    await renderRoute('/p/acme/docs/docs/intro?locale=en')
+    await screen.findByRole('textbox', { name: 'Document content' })
+    expect(screen.queryByRole('tablist', { name: 'Document view' })).toBeNull()
+  })
+
+  it("offers no toggle for a folder's settings, which no schema describes", async () => {
+    await renderRoute('/p/acme/docs/landing/_index?locale=en')
+    await screen.findByRole('textbox', { name: 'Document content' })
+    expect(screen.queryByRole('tablist', { name: 'Document view' })).toBeNull()
+  })
+
+  it('offers no toggle for a schema, which is a schema rather than something one describes', async () => {
+    await renderRoute('/p/acme/docs/_schemas/hero?locale=en')
+    await screen.findByRole('textbox', { name: 'Document content' })
+    expect(screen.queryByRole('tablist', { name: 'Document view' })).toBeNull()
+  })
+})

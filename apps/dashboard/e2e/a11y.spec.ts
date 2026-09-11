@@ -38,8 +38,11 @@ const SCREENS: Screen[] = [
     ready: (page) => page.getByRole('tree', { name: 'Documents' }),
   },
   {
+    // The form view, because that is what this document opens in: it is bound
+    // to a simple schema. The JSON view of the same screen is audited by
+    // `editor-schema.spec.ts`, which has to break a body to get there anyway.
     path: (seed) => `/p/${seed.full}/docs/landing/hero`,
-    ready: (page) => page.getByRole('textbox', { name: 'Document content' }),
+    ready: (page) => page.getByRole('textbox', { name: 'title', exact: true }),
   },
   {
     path: (seed) => `/p/${seed.full}/schemas`,

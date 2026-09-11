@@ -3,6 +3,21 @@ import { render, renderHook } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
 import { routeTree } from '@/routeTree.gen'
+import { viewStorageKey } from '@/components/editor/use-view-choice'
+
+/**
+ * Opens a document in the JSON view, whatever its schema would allow.
+ *
+ * A document bound to a *simple* schema opens as a form, which is the whole
+ * point of it — so every test about the text, the parse, the markers or the
+ * draft has to say that it means the other view. Through the same remembered
+ * choice a person's click leaves behind, rather than through a prop: that is
+ * the only way in, and a test that had a second one would stop proving the
+ * toggle works.
+ */
+export function preferJsonView(key: string, slug = 'acme', env = 'main'): void {
+  window.localStorage.setItem(viewStorageKey(slug, env, key), 'json')
+}
 
 export function renderWithProviders(ui: ReactElement) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })

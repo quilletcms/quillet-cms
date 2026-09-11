@@ -232,6 +232,10 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
    * the printing. `false` when the text is not JSON, which is the answer that
    * keeps the panel's buttons honest about being unavailable.
    *
+   * Also how the *form view* writes: it hands back the body it has just edited
+   * and this turns it into the text the JSON view is showing, so the two views
+   * are one draft rather than two copies of one.
+   *
    * Re-serialised at two spaces, which is what Pretty-print produces and what
    * an untouched document already looks like — so inserting a field cannot
    * leave a diff of the whole file behind. It does reformat a document somebody
@@ -247,7 +251,14 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
       } catch {
         return false
       }
-      setDraft(JSON.stringify(change(parsed), null, 2))
+      const next = change(parsed)
+      setDraft(JSON.stringify(next, null, 2))
+      // The parse, said here rather than waited for: the JSON editor is what
+      // normally reports it, and the form view edits a document with no JSON
+      // editor mounted at all. Without this the save would send the body as it
+      // was before the form touched it.
+      setContent(next)
+      setValid(true)
       return true
     },
     [draft, setDraft],
