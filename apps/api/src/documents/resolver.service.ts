@@ -261,16 +261,30 @@ export class ResolverService {
         session.budget.truncated = true
         break
       }
-      session.budget.left -= 1
 
       const target = refusedReference(reference.key, own)
         ? null
         : await this.resolveIn(session, reference.key, depth - 1)
       if (target === null) {
+        session.budget.left -= 1
         refs.push({ path: reference.path, key: reference.key, missing: true })
         inlined = replaceAt(inlined, reference.path, null)
         continue
       }
+
+      // What this slot costs is every entry it puts in `refs`: its own, plus
+      // the whole of the target's, re-based below. Charged per *slot* and not
+      // per read, which is the difference that matters — the memo makes the
+      // second slot pointing at a key free to resolve, and it still emits
+      // another copy of that key's references. Counting reads instead lets five
+      // documents of forty references each produce a hundred million entries
+      // with the budget never exhausted and `refsTruncated` never set.
+      const produced = 1 + target._meta.refs.length
+      if (produced > session.budget.left) {
+        session.budget.truncated = true
+        break
+      }
+      session.budget.left -= produced
 
       refs.push({
         path: reference.path,

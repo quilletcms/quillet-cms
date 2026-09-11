@@ -691,6 +691,9 @@ describe('the delivery api', () => {
     const WIDE = Array.from({ length: MAX_INLINED_REFS + 10 }, (_, i) => i)
     /** One numbered slot pointing at the same component as every other. */
     const slot = (index: number) => [`s${index}`, { $ref: 'components/hero-a' }] as const
+    /** Forty slots, all pointing at one key: the fan-out of the chain below. */
+    const fanned = (key: string) =>
+      Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`s${i}`, { $ref: key }]))
     /** An instant between the two published versions of `components/pinned`. */
     let pinnedBefore: string
 
@@ -772,6 +775,16 @@ describe('the delivery api', () => {
       // answer will carry.
       await live('pages/repeat', 'en', Object.fromEntries(SLOTS.map(slot)))
       await live('pages/wide', 'en', Object.fromEntries(WIDE.map(slot)))
+
+      // Five documents, each pointing forty times at the next. Every slot of
+      // `fan/a` re-bases the whole of `fan/b`'s `refs` into the answer, and so
+      // does every slot below it: the multiplication a per-read budget does not
+      // see. Published leaf first, so each one's targets are live before it is.
+      await live('fan/e', 'en', { title: 'E' })
+      await live('fan/d', 'en', fanned('fan/e'))
+      await live('fan/c', 'en', fanned('fan/d'))
+      await live('fan/b', 'en', fanned('fan/c'))
+      await live('fan/a', 'en', fanned('fan/b'))
     })
 
     beforeEach(async () => {
@@ -931,6 +944,16 @@ describe('the delivery api', () => {
       expect(res.body._meta.refs.map((entry: { path: string }) => entry.path)).not.toContain(
         `s${MAX_INLINED_REFS}`,
       )
+    })
+
+    it('bounds refs by what it emits, not only by what it reads', async () => {
+      const res = await fx.d.content('fan/a', { refs: 5 }).expect(200)
+      // The budget is 200 *entries*, and a memoised target re-pays for every
+      // slot that reuses it: without that, five documents of forty references
+      // each are a hundred million entries and a dead pod.
+      expect(res.body._meta.refs.length).toBeLessThanOrEqual(MAX_INLINED_REFS)
+      expect(res.body._meta.refsTruncated).toBe(true)
+      expect(res.text.length).toBeLessThan(1024 * 1024)
     })
 
     it('says nothing about truncation when nothing was truncated', async () => {

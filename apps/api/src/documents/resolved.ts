@@ -23,9 +23,14 @@ export const MAX_REF_DEPTH = 5
  * The depth bounds how *deep* a resolution goes and says nothing about how
  * wide it is: a page with two hundred components, each holding five of their
  * own, is a thousand documents to read for one request. This is the ceiling on
- * that, counted per reference slot filled rather than per level — and the
- * reason `refsTruncated` exists, because silently serving half a page would be
- * worse than serving a page that says it is half.
+ * that — and the reason `refsTruncated` exists, because silently serving half
+ * a page would be worse than serving a page that says it is half.
+ *
+ * Counted per `refs` *entry produced*, not per document read. A slot pointing
+ * at a target the request has already resolved costs nothing to read and still
+ * emits another copy of that target's own references, re-based; a budget spent
+ * on reads would let those copies multiply down the chain unbounded while
+ * never running out. So `refs` is O(this) on every answer, as §6 promises.
  */
 export const MAX_INLINED_REFS = 200
 
