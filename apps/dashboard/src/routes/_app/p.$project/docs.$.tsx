@@ -45,7 +45,10 @@ export const Route = createFileRoute('/_app/p/$project/docs/$')({
 function DocumentPage() {
   const { project, env } = shell.useLoaderData()
   const { _splat } = Route.useParams()
-  const { locale: urlLocale, version } = Route.useSearch()
+  const { locale: rawLocale, version } = Route.useSearch()
+  // `?locale=` with nothing after it names no locale, and reads as the
+  // address without it rather than as a project missing a "" locale.
+  const urlLocale = rawLocale || undefined
   const key = _splat ?? ''
   const locale = urlLocale ?? project.defaultLocale
 

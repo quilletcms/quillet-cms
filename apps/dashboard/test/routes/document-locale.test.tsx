@@ -151,11 +151,27 @@ describe('a locale the project does not have', () => {
     ).toBeInTheDocument()
     // Nothing of the document was drawn under the wrong address.
     expect(screen.queryByRole('textbox', { name: 'Document content' })).toBeNull()
+    // The switcher above it selects nothing rather than drawing an empty
+    // trigger or claiming the default is on screen; every real locale is
+    // still one click away, which is the fastest way out of a bad address.
+    expect(screen.getByRole('combobox', { name: 'Locale' })).toHaveTextContent('Choose a locale')
+    expect(screen.getByRole('combobox', { name: 'Locale' })).toBeEnabled()
 
     await userEvent.click(screen.getByRole('link', { name: 'Open the en version' }))
     await waitFor(() => expect(router.state.location.searchStr).not.toContain('locale=fr'))
     expect(router.state.location.pathname).toBe('/p/acme/docs/landing/hero')
     expect(await screen.findByRole('textbox', { name: 'Document content' })).toBeInTheDocument()
+  })
+})
+
+describe('an empty ?locale=', () => {
+  // `?locale=` with nothing after it names no locale at all, and is read as
+  // the address without it rather than as a project with no "" locale.
+  it('opens the default locale', async () => {
+    await renderRoute('/p/acme/docs/landing/hero?locale=')
+    expect(await screen.findByRole('textbox', { name: 'Document content' })).toBeInTheDocument()
+    expect(screen.queryByText(/This project has no/)).toBeNull()
+    expect(switcher()).toHaveTextContent('en')
   })
 })
 

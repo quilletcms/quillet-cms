@@ -20,7 +20,12 @@ interface LocaleSwitcherProps {
   env: string
   /** The document being looked at, so "translated" means *this* document. */
   documentKey: string
-  /** The locale the URL resolved to — never the raw `?locale=`. */
+  /**
+   * The URL's locale. One the project does not have is drawn as no selection:
+   * an empty trigger says nothing, and showing the default would claim it is
+   * on screen when nothing is. Every real locale stays one click away, which
+   * is the fastest way out of a bad address.
+   */
   locale: string
 }
 
@@ -61,13 +66,13 @@ export function LocaleSwitcher({ project, env, documentKey, locale }: LocaleSwit
 
   return (
     <Select
-      value={locale}
+      value={project.locales.includes(locale) ? locale : ''}
       onValueChange={(next) => {
         void navigate({ to: '.', search: (previous) => ({ ...previous, locale: next }) })
       }}
     >
       <SelectTrigger aria-label="Locale" size="sm">
-        <SelectValue />
+        <SelectValue placeholder="Choose a locale" />
       </SelectTrigger>
       <SelectContent>
         {project.locales.map((option) => {
