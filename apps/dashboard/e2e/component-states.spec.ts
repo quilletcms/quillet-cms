@@ -391,8 +391,11 @@ test('the reference picker, with candidates and with none', async ({ page }) => 
   // And the other thing the popup can say, which is not an error: a search
   // with nothing under it.
   await picker.fill('zzz')
-  const sentence = page.getByText('No documents match.')
+  // The drawn copy rather than the announced one: the same sentence is in the
+  // picker's live region, which is visually hidden and has no box to measure.
+  const sentence = page.locator('p[aria-hidden="true"]', { hasText: 'No documents match.' })
   await expect(sentence).toBeVisible()
+  await expect(page.getByRole('status')).toHaveText('No documents match.')
   // The same absolutely-positioned box as the list above, and the same
   // question: it is drawn over the column rather than in it.
   await expectBoxToFit(page, sentence)
