@@ -4,13 +4,54 @@ import userEvent from '@testing-library/user-event'
 import { EditorView } from '@codemirror/view'
 import { http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
+import { fx } from '../msw/fixtures'
 import { server } from '../msw/server'
+import { documentId, state } from '../msw/state'
 
 /** `landing/hero`, which the folder binds to the `hero` schema. */
 const HERO = '/p/acme/docs/landing/hero?locale=en'
 
 /** A folder's settings: a body with rules in it, which no schema describes. */
 const SETTINGS = '/p/acme/docs/landing/_index?locale=en'
+
+/** A schema's own body, which is a schema and not something a schema describes. */
+const SCHEMA = '/p/acme/docs/_schemas/hero?locale=en'
+
+/**
+ * Three schemas that name each other — `page` → `block` → `icon` → `page` —
+ * and a document bound to the first of them.
+ *
+ * `icon` is two hops away and reachable only through `block`, so a body refused
+ * by it proves the closure was followed rather than the named schema fetched;
+ * the way back to `page` proves following it terminates.
+ */
+function aComposedSchema() {
+  const schemas: [string, unknown][] = [
+    [
+      'page',
+      {
+        type: 'object',
+        properties: { title: { type: 'string' }, block: { $ref: 'block' } },
+        required: ['title'],
+      },
+    ],
+    ['block', { type: 'object', properties: { icon: { $ref: 'icon' } } }],
+    [
+      'icon',
+      {
+        type: 'object',
+        properties: { name: { type: 'string' }, parent: { $ref: 'page' } },
+        required: ['name'],
+      },
+    ],
+  ]
+  for (const [name, content] of schemas) {
+    const key = `_schemas/${name}`
+    state.documents.set(documentId(key, 'en'), fx.documentView({ key, title: null, content }))
+  }
+  const document = state.documents.get(documentId('landing/hero', 'en'))!
+  state.documents.set(documentId('landing/hero', 'en'), { ...document, schema: 'page' })
+}
 
 /**
  * A sentence only the API could have produced, so "the server's message
@@ -128,5 +169,54 @@ describe('schema problems in the JSON view', () => {
 
     await waitFor(() => expect(saveButton()).toBeEnabled())
     expect(screen.queryByRole('region', { name: /problem/ })).toBeNull()
+  })
+})
+
+describe('a schema that composes other schemas', () => {
+  it('follows the references and reports what the deepest one says', async () => {
+    aComposedSchema()
+    const { container } = await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    retype(container, '{"title": "Hi", "block": {"icon": {}}}')
+
+    const list = await problems('1 problem')
+    expect(within(list).getByRole('button')).toHaveTextContent('block.icon.name')
+    expect(list).toHaveTextContent('Missing `name`.')
+  })
+})
+
+describe('what is never checked in the browser', () => {
+  it("leaves a schema's own body alone: it is a schema, not something a schema describes", async () => {
+    const { container } = await renderRoute(SCHEMA)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    // A body that would fail every schema in the environment, and is a
+    // perfectly good schema.
+    retype(container, '{"type": "object"}')
+
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+    expect(screen.queryByRole('region', { name: /problem/ })).toBeNull()
+  })
+})
+
+describe('a refusal that has been dealt with', () => {
+  it('stops being shown once a save lands', async () => {
+    const { container } = await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    retype(container, '{"subtitle": "Hi"}')
+    serverRefusesTheSave({ 'content.title': SERVER_SAYS })
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await userEvent.click(saveButton())
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: '1 problem' })).toHaveTextContent(SERVER_SAYS),
+    )
+
+    // The same body, saved again and taken this time: the refusal was about a
+    // save that has since happened, and nothing on screen is refused any more.
+    await userEvent.click(saveButton())
+    await screen.findByText('Saved.')
+    expect(screen.getByRole('region', { name: '1 problem' })).not.toHaveTextContent(SERVER_SAYS)
   })
 })

@@ -40,6 +40,25 @@ const problemsField = StateField.define<Problem[]>({
 })
 
 /**
+ * Hands a list of problems to an editor, unless it is already holding it.
+ *
+ * Two places have to do this — the effect for a list that changed, and the
+ * creation callback for the list an editor was born with — and which of them
+ * runs first is `@uiw/react-codemirror`'s business rather than ours. Comparing
+ * against what the state already holds makes calling both exactly as good as
+ * calling either, and a second transaction is not free: it is a step in the
+ * undo history somebody would have to press Ctrl+Z through.
+ */
+function carry(view: EditorView, problems: Problem[]): void {
+  if (view.state.field(problemsField, false) === problems) return
+  view.dispatch({ effects: setProblems.of(problems) })
+  // Now rather than after the linter's idle delay: the problems are already
+  // known, and the wait would only be a second in which the editor disagrees
+  // with the list under it.
+  forceLinting(view)
+}
+
+/**
  * The schema's verdict as markers in the text.
  *
  * A second lint source rather than one that does both jobs: the parse marker is
@@ -193,14 +212,11 @@ export function JsonEditor({
     [],
   )
 
-  // The list changed: tell the linter, then make it run now rather than after
-  // its idle delay — the problems are already known and the wait would only be
-  // a second in which the editor disagrees with the list under it.
+  // A list that changed while the editor was already on screen: a save
+  // refused, a schema that finished loading, a keystroke that fixed a field.
   useEffect(() => {
     const view = viewRef.current
-    if (!view) return
-    view.dispatch({ effects: setProblems.of(diagnostics) })
-    forceLinting(view)
+    if (view) carry(view, diagnostics)
   }, [diagnostics])
 
   const focusAt = useCallback((from: number) => {
@@ -255,15 +271,14 @@ export function JsonEditor({
       <CodeMirror
         value={value}
         onChange={onChange}
+        // The other half of `carry`: on mount the effect above finds no view
+        // to dispatch to — `@uiw/react-codemirror` builds it from a container
+        // it only learns about in a second render, which is after this
+        // component's first effect — so the list a document *opens* with
+        // arrives here instead. Neither path can repeat the other's work.
         onCreateEditor={(view) => {
           viewRef.current = view
-          // The problems may already be known — a document opened on a body the
-          // server refused a moment ago — and the effect that carries them in
-          // has already run by the time there is an editor to carry them to.
-          if (diagnostics.length > 0) {
-            view.dispatch({ effects: setProblems.of(diagnostics) })
-            forceLinting(view)
-          }
+          carry(view, diagnostics)
         }}
         extensions={extensions}
         height="100%"

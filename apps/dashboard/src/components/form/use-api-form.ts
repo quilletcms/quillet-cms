@@ -33,14 +33,16 @@ interface Options<TIn extends FieldValues, TOut, TResult> {
   /**
    * A chance to rewrite a 422's field messages before they are placed.
    *
-   * Two forms need it. One renders an input the API knows by another name — the
-   * new-schema dialog asks for a *name* and the API refuses a *key* — and the
-   * message has to arrive under the input the person typed into. The other
-   * shows part of a refusal itself: a `content.<path>` belongs under the editor
-   * that holds the body, not under any field, so the caller takes it out here
-   * and shows it. Whatever is left is placed and, if it cannot be, becomes the
-   * banner — so a message the caller removed is a message it has undertaken to
-   * show, and an empty result means the whole refusal has been dealt with.
+   * The new-schema dialog needs it: it renders an input the API knows by
+   * another name — it asks for a *name* and the API refuses a *key* — and the
+   * message has to arrive under the input the person typed into. Whatever is
+   * left is placed and, if it cannot be, becomes the banner.
+   *
+   * Not how the document editor takes `content.<path>` out of a refusal: that
+   * one never reaches a form at all. `useDocumentDraft.save` is inside the
+   * `mutate` this form calls, so it keeps the body's problems and rethrows what
+   * is left — which is the only shape that works when the same 422 has
+   * something to say about the title as well.
    */
   fields?: (fields: Record<string, string>) => Record<string, string>
 }

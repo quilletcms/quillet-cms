@@ -177,7 +177,11 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
       // editor. Whatever else the same answer carried — a message about the
       // title, the schema binding, the note — is thrown on for the form to
       // place, so a save refused for two different reasons reports both.
-      if (isApiError(error) && error.status === UNPROCESSABLE) {
+      //
+      // For a json body only. A path into a Markdown document addresses
+      // nothing a reader could be sent to, so its message stays with the form,
+      // where the banner will at least say it.
+      if (isApiError(error) && error.status === UNPROCESSABLE && document.type === 'json') {
         const entries = Object.entries(error.fields)
         const body = entries.filter(([field]) => aboutTheBody(field))
         if (body.length > 0) {

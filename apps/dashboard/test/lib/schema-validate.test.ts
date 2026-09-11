@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { fieldOf, humanise, mergeProblems, schemaProblems } from '@/lib/schema-validate'
+import {
+  bareRefNames,
+  fieldOf,
+  humanise,
+  mergeProblems,
+  schemaProblems,
+} from '@/lib/schema-validate'
 
 /**
  * One of the validator's output units, with only the parts either function
@@ -271,5 +277,102 @@ describe('merging what the browser found with what the server said', () => {
       message: 'Invalid value.',
     }))
     expect(mergeProblems(client, [])).toHaveLength(50)
+  })
+})
+
+/**
+ * A schema that names another by bare `$ref` — how one Quillet schema composes
+ * a component (§2.1). The API registers the closure before it compiles; so does
+ * this, and the two have to agree about a body either way round.
+ */
+describe('a schema that composes another by name', () => {
+  const PAGE = {
+    type: 'object',
+    properties: { title: { type: 'string' }, cta: { $ref: 'cta' } },
+    required: ['title'],
+  }
+  const CTA = {
+    type: 'object',
+    properties: { label: { type: 'string' } },
+    required: ['label'],
+  }
+
+  it('checks the referenced schema when it is supplied', () => {
+    expect(schemaProblems(PAGE, { title: 'Hi', cta: { label: 1 } }, { cta: CTA })).toEqual([
+      { path: 'content.cta.label', message: 'Must be a string.' },
+    ])
+  })
+
+  it('reports what it can when the reference is missing, instead of nothing at all', () => {
+    // The reference registers as "anything", as it does on the server — so the
+    // slot is unchecked and the rest of the body is not lost with it.
+    expect(schemaProblems(PAGE, { title: 5, cta: { label: 1 } })).toEqual([
+      { path: 'content.title', message: 'Must be a string.' },
+    ])
+  })
+
+  it('registers a reference that is not a schema as anything, rather than throwing', () => {
+    expect(schemaProblems(PAGE, { title: 5, cta: { label: 1 } }, { cta: 'not a schema' })).toEqual([
+      { path: 'content.title', message: 'Must be a string.' },
+    ])
+  })
+
+  it('terminates on a cycle', () => {
+    const a = { type: 'object', properties: { next: { $ref: 'b' }, n: { type: 'number' } } }
+    const b = { type: 'object', properties: { back: { $ref: 'a' } } }
+    // Both rows, in the order the schema names its properties.
+    expect(schemaProblems(a, { n: 'no', next: { back: { n: 'no' } } }, { a, b })).toEqual([
+      { path: 'content.next.back.n', message: 'Must be a number.' },
+      { path: 'content.n', message: 'Must be a number.' },
+    ])
+  })
+
+  it('leaves the schema it was handed untouched', () => {
+    const schema = { type: 'object', properties: { cta: { $ref: 'cta' } } }
+    const before = JSON.stringify(schema)
+    schemaProblems(schema, { cta: { label: 1 } }, { cta: CTA })
+    // The library writes its resolved references into the object it is given,
+    // and the object here comes out of the query cache.
+    expect(JSON.stringify(schema)).toBe(before)
+  })
+})
+
+describe('the schemas a schema names', () => {
+  it('finds them wherever a subschema can sit', () => {
+    expect(
+      bareRefNames({
+        type: 'object',
+        properties: { cta: { $ref: 'cta' }, rows: { type: 'array', items: { $ref: 'row' } } },
+        allOf: [{ $ref: 'base' }],
+        $defs: { inner: { $ref: 'icon' } },
+      }),
+    ).toEqual(['cta', 'row', 'base', 'icon'])
+  })
+
+  it('names each one once', () => {
+    expect(bareRefNames({ properties: { a: { $ref: 'cta' }, b: { $ref: 'cta' } } })).toEqual([
+      'cta',
+    ])
+  })
+
+  it('ignores a pointer, a URL and a reference quoted as data', () => {
+    expect(
+      bareRefNames({
+        properties: {
+          a: { $ref: '#/$defs/x' },
+          b: { $ref: 'https://example.com/s.json' },
+          c: { type: 'object', 'x-quillet': { ref: '*' }, default: { $ref: 'landing/hero' } },
+        },
+      }),
+    ).toEqual([])
+  })
+
+  it('reads a property called $ref as a property', () => {
+    expect(bareRefNames({ properties: { $ref: { type: 'string' } } })).toEqual([])
+  })
+
+  it('says nothing about something that is not a schema', () => {
+    expect(bareRefNames(null)).toEqual([])
+    expect(bareRefNames('hero')).toEqual([])
   })
 })

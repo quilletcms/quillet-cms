@@ -88,6 +88,8 @@ describe('JsonEditor', () => {
     }
     const { container, rerender } = render(<JsonEditor {...props} diagnostics={[]} />)
     await waitFor(() => expect(diagnosticsIn(container)).toHaveLength(0))
+    const view = EditorView.findFromDOM(container.querySelector('.cm-editor') as HTMLElement)
+    view!.dispatch({ selection: { anchor: 5 } })
 
     rerender(
       <JsonEditor
@@ -96,6 +98,11 @@ describe('JsonEditor', () => {
       />,
     )
     await waitFor(() => expect(diagnosticsIn(container)).toHaveLength(1))
+
+    // The same editor, not a new one: a list of problems must not cost the
+    // cursor, the undo history or the scroll position.
+    expect(EditorView.findFromDOM(container.querySelector('.cm-editor') as HTMLElement)).toBe(view)
+    expect(view!.state.selection.main.head).toBe(5)
   })
 
   it('focuses the editor at a position on request', async () => {

@@ -1,18 +1,14 @@
 import { Validator, type OutputUnit, type Schema } from '@cfworker/json-schema'
+import {
+  article,
+  isObject,
+  listIn,
+  quotedIn,
+  withoutRollups,
+  type Problem,
+} from './json-schema-problems'
 
-/**
- * One thing wrong with a document's body: the field it is about, and what is
- * wrong with it.
- *
- * `path` is spelled exactly as the API keys its 422 `fields` —
- * `content.faq.2.answer` — because the two lists are shown as one: a problem
- * this file found while somebody was typing and a problem the server answered
- * with have to be about the same field when they are about the same field.
- */
-export interface Problem {
-  path: string
-  message: string
-}
+export type { Problem }
 
 /**
  * As many failing fields as one list names, which is the API's own cap
@@ -46,9 +42,6 @@ export function problemLabel(path: string): string {
   const segments = problemSegments(path)
   return segments.length === 0 ? CONTENT : segments.join('.')
 }
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /**
  * One validation failure as a sentence somebody can act on.
@@ -149,6 +142,16 @@ export function fieldOf({
  * JavaScript it builds at runtime, and the dashboard is served under a
  * Content-Security-Policy with no `unsafe-eval`.
  *
+ * `refs` is every schema this one reaches by bare `$ref`, by name — what
+ * `resolveRefs` gathers on the server (`apps/api/src/schemas/schemas.service.ts`)
+ * before it compiles. Without them the validator throws the moment the walk
+ * *reaches* the reference, which would make the whole list appear and disappear
+ * as somebody fills in a component slot. Anything that is not an object —
+ * missing, still loading, a body that is not a schema — is registered as `{}`,
+ * "anything", exactly as the API registers a reference it cannot find: the rest
+ * of the document is still worth checking, and publishing is where a missing
+ * half is refused.
+ *
  * Never throws and never explains itself: this is advice offered while somebody
  * types, so a schema that is not an object, one the library refuses to compile,
  * and a body it cannot walk all produce *no* problems rather than a problem
@@ -156,7 +159,11 @@ export function fieldOf({
  * cannot fix it from here, and the server remains the authority on what it will
  * accept.
  */
-export function schemaProblems(schema: unknown, content: unknown): Problem[] {
+export function schemaProblems(
+  schema: unknown,
+  content: unknown,
+  refs: Record<string, unknown> = {},
+): Problem[] {
   if (!isObject(schema)) return []
 
   let errors: OutputUnit[]
@@ -164,7 +171,17 @@ export function schemaProblems(schema: unknown, content: unknown): Problem[] {
     // `shortCircuit: false`: a body with three mistakes in it should list three
     // mistakes, which is what the API's `allErrors` gives and what an editor
     // fixing a form needs — the default stops at the first failing branch.
-    const result = new Validator(schema as Schema, '2020-12', false).validate(content)
+    const validator = new Validator(registrable(schema), '2020-12', false)
+    for (const [name, body] of Object.entries(refs)) {
+      validator.addSchema(registrable(isObject(body) ? body : {}), name)
+    }
+    // Everything still unaccounted for, as "anything". A reference the caller
+    // did not supply — never fetched, fetched and missing, or named by a schema
+    // that was itself only just loaded — otherwise makes the library throw the
+    // moment the walk reaches it, and a body would go from a list of problems
+    // to no list at all for want of one component.
+    for (const name of unresolved(schema, refs)) validator.addSchema({} as Schema, name)
+    const result = validator.validate(content)
     if (result.valid) return []
     errors = result.errors
   } catch {
@@ -173,8 +190,7 @@ export function schemaProblems(schema: unknown, content: unknown): Problem[] {
 
   const problems: Problem[] = []
   const seen = new Set<string>()
-  for (const unit of errors) {
-    if (errors.some((other) => summarises(unit, other))) continue
+  for (const unit of withoutRollups(errors)) {
     const path = fieldOf(unit)
     // First message per path wins, exactly as `fieldsFrom` does it on the
     // server: the specific error always precedes the wrapper that repeats it.
@@ -205,27 +221,113 @@ export function mergeProblems(client: Problem[], server: Problem[]): Problem[] {
 }
 
 /**
- * Whether `outer` is a failure the validator reported only because `inner`
- * failed — the same roll-up rule `meta-schema.ts` applies, and needed here for
- * the same reason: the output is a tree flattened into a list. A wrong `title`
- * arrives as `properties` saying a property did not match, then the `type` that
- * actually disagreed, and only the second one names a field.
- *
- * `additionalProperties: false` survives it, and must: the library reports the
- * refusal itself and then a second unit for the `false` schema whose keyword
- * location it sets to the *instance* location rather than to anything under
- * `additionalProperties`. So the wrapper is not a summary of it, and the
- * wrapper is the one that knows the property's name. With a *schema* for
- * `additionalProperties` the sub-errors are located under the keyword as usual,
- * and the wrapper — which would have called a wrongly-typed value an unknown
- * field — is dropped.
+ * The names reachable by bare `$ref` from the schema or from anything supplied
+ * with it, that nothing supplied answers to.
  */
-function summarises(outer: OutputUnit, inner: OutputUnit): boolean {
-  return (
-    inner.keywordLocation.startsWith(`${outer.keywordLocation}/`) &&
-    (inner.instanceLocation === outer.instanceLocation ||
-      inner.instanceLocation.startsWith(`${outer.instanceLocation}/`))
-  )
+function unresolved(schema: unknown, refs: Record<string, unknown>): string[] {
+  const missing: string[] = []
+  for (const body of [schema, ...Object.values(refs)]) {
+    for (const name of bareRefNames(body)) {
+      if (name in refs || missing.includes(name)) continue
+      missing.push(name)
+    }
+  }
+  return missing
+}
+
+/**
+ * A copy of a schema fit to hand the validator: cloned, and with every `$id`
+ * removed.
+ *
+ * Cloned because the library *writes* to what it is given — dereferencing
+ * stamps `__absolute_ref__` and friends onto every node — and what it is given
+ * here is a document body out of the query cache, which the editor may open and
+ * serialise a moment later. `$id` removed for the reason the API removes it
+ * (`withoutIds` in `schemas.service.ts`): a schema is registered under the name
+ * Quillet knows it by, and an `$id` of its own would move it somewhere else and
+ * leave every `$ref` to it unresolved.
+ */
+function registrable(schema: Record<string, unknown>): Schema {
+  const copy = structuredClone(schema)
+  stripIds(copy)
+  return copy as Schema
+}
+
+/** `$id`, everywhere below a schema. */
+function stripIds(node: unknown): void {
+  if (Array.isArray(node)) {
+    for (const item of node) stripIds(item)
+    return
+  }
+  if (!isObject(node)) return
+  delete node.$id
+  for (const value of Object.values(node)) stripIds(value)
+}
+
+/**
+ * A schema's name, as the API spells it (`SCHEMA_NAME_PATTERN` in
+ * `apps/api/src/schemas/schema-key.ts`): lowercase alphanumerics and dashes,
+ * starting with an alphanumeric.
+ */
+const SCHEMA_NAME = /^[a-z0-9][a-z0-9-]*$/
+
+/**
+ * The keywords whose values are *data* rather than subschemas.
+ *
+ * The walk below recognises a schema by position, which only works while it
+ * stays out of the places a schema quotes a literal: a reference property's
+ * `default` really is `{ "$ref": "landing/hero" }`, and reading that as a
+ * schema reference would send the dashboard looking for a schema called after a
+ * document. The same set the API's `schema-walk.ts` skips.
+ */
+const DATA_KEYWORDS = new Set(['default', 'const', 'enum', 'examples'])
+
+/**
+ * The keywords whose value maps a name the *author* chose to a subschema — so
+ * a property called `enum` is a property, not a keyword.
+ */
+const SCHEMA_MAPS = new Set([
+  'properties',
+  'patternProperties',
+  '$defs',
+  'definitions',
+  'dependentSchemas',
+])
+
+/**
+ * Every schema this one names by bare `$ref`, in the order it names them.
+ *
+ * A bare name rather than a pointer or a URL is how one Quillet schema composes
+ * another (`bareRefsIn` in `apps/api/src/schemas/schema-walk.ts`), and it is
+ * the only kind of reference that has to be *fetched*: `#/$defs/…` is already
+ * in the body.
+ */
+export function bareRefNames(schema: unknown): string[] {
+  const names: string[] = []
+  walkSchema(schema, (node) => {
+    const ref = node.$ref
+    if (typeof ref === 'string' && SCHEMA_NAME.test(ref) && !names.includes(ref)) names.push(ref)
+  })
+  return names
+}
+
+/** Every object in schema position under `node`, outermost first. */
+function walkSchema(node: unknown, visit: (node: Record<string, unknown>) => void): void {
+  if (Array.isArray(node)) {
+    for (const item of node) walkSchema(item, visit)
+    return
+  }
+  if (!isObject(node)) return
+
+  visit(node)
+  for (const [keyword, value] of Object.entries(node)) {
+    if (DATA_KEYWORDS.has(keyword)) continue
+    if (SCHEMA_MAPS.has(keyword)) {
+      if (isObject(value)) for (const sub of Object.values(value)) walkSchema(sub, visit)
+      continue
+    }
+    walkSchema(value, visit)
+  }
 }
 
 /**
@@ -248,16 +350,22 @@ function keywordValue(schema: Record<string, unknown>, keywordLocation: string):
 }
 
 /**
- * A JSON pointer as the names it addresses. `#`/`''` is the root.
+ * A JSON pointer as the names it addresses. `#` (the library's root) is none.
+ *
+ * `slice(1)` rather than dropping every empty segment, which is what the API's
+ * own `pointerSegments` does: `""` is a legal property name, `#/` addresses it,
+ * and a client-side problem that filed it under `content` would sit in a
+ * different row from the server's `content.` about the same field.
  *
  * `~1` and `~0` are unescaped, because a property really can be called `a/b`
  * and a path that left it escaped would name a field no form has.
  */
 function pointerSegments(pointer: string): string[] {
-  return pointer
-    .replace(/^#/, '')
+  const path = pointer.replace(/^#/, '')
+  if (path === '') return []
+  return path
     .split('/')
-    .filter((segment) => segment !== '')
+    .slice(1)
     .map((segment) => segment.replaceAll('~1', '/').replaceAll('~0', '~'))
 }
 
@@ -280,24 +388,16 @@ function types(value: unknown, error: string): string {
   return `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`
 }
 
-/** "a string", "an object" — the article a reader would have used. */
-function article(noun: string): string {
-  return /^[aeiou]/i.test(noun) ? `an ${noun}` : `a ${noun}`
-}
-
-/** The allowed values of an `enum`, as written. */
+/**
+ * The allowed values of an `enum`, as written.
+ *
+ * From the schema where it can be read, and otherwise out of the library's own
+ * message — "Instance does not match any of [\"a\",\"b\"]." prints the list as
+ * JSON, which is the one thing in that sentence worth reading back.
+ */
 function allowed(value: unknown, error: string): string[] {
   if (Array.isArray(value)) return value.map((entry) => String(entry))
-  // "Instance does not match any of [\"a\",\"b\"]." — the library prints the
-  // list as JSON, which is the one thing in its message worth reading back.
-  const found = /\[.*\]/.exec(error)
-  if (!found) return []
-  try {
-    const parsed: unknown = JSON.parse(found[0])
-    return Array.isArray(parsed) ? parsed.map((entry) => String(entry)) : []
-  } catch {
-    return []
-  }
+  return listIn(error) ?? []
 }
 
 /**
@@ -322,9 +422,4 @@ function items(count: string): string {
 /** The name of the `format` that was not satisfied. */
 function format(value: unknown, error: string): string {
   return typeof value === 'string' ? value : propertyIn(error)
-}
-
-/** `"object", "boolean"` → `['object', 'boolean']`. */
-function quotedIn(message: string): string[] {
-  return [...message.matchAll(/"([^"]*)"/g)].map((match) => match[1])
 }

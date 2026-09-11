@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { isApiError } from '@/api/errors'
-import { documentQuery } from '@/api/hooks/documents'
 import { usePublish, useUnpublish } from '@/api/hooks/publishing'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { TopBarActions } from '@/components/shell/slots'
@@ -11,7 +9,7 @@ import { HistorySheet } from '@/components/versions/history-sheet'
 import { PublishControls } from '@/components/versions/publish-controls'
 import { copy } from '@/lib/copy'
 import { locate } from '@/lib/json-locate'
-import { isIndexKey, isSchemaKey, SCHEMAS_SEGMENT } from '@/lib/key'
+import { isIndexKey, isSchemaKey } from '@/lib/key'
 import { mergeProblems, problemSegments, schemaProblems } from '@/lib/schema-validate'
 import { DocumentBody } from './document-body'
 import { InheritedPanel } from './inherited-panel'
@@ -19,6 +17,7 @@ import { MetadataForm } from './metadata-form'
 import { SchemaErrors } from './schema-errors'
 import { UnsavedGuard } from './unsaved-guard'
 import { CONFLICT_MESSAGE, useDocumentDraft } from './use-document-draft'
+import { useDocumentSchema } from './use-document-schema'
 import type { JsonEditorApi } from './json-editor'
 import type { components } from '@/api/schema'
 
@@ -97,14 +96,19 @@ export function DocumentEditor({
   const schemaName = doc.effectiveSchema ?? null
   const checked = doc.type === 'json' && schemaName !== null && !isIndex && !isSchemaKey(doc.key)
 
-  // The schema as it is *now*, in the project's default locale, which is the
-  // version the API validates a save against (`assertBodyValid` there reads
+  // The schemas as they are *now*, in the project's default locale, which is
+  // the version the API validates a save against (`assertBodyValid` there reads
   // `current`) — a draft schema is what its documents are being written for.
+  // The whole closure, because one schema may name another.
+  //
   // Never awaited and never a state of its own: a schema that is missing, not
-  // yet loaded or not an object simply produces no advice, and the save still
+  // yet loaded or not an object simply produces less advice, and the save still
   // goes to the one authority on whether the body is acceptable.
-  const schemaDocument = useQuery({
-    ...documentQuery(slug, env, `${SCHEMAS_SEGMENT}/${schemaName}`, defaultLocale),
+  const schemas = useDocumentSchema({
+    slug,
+    env,
+    locale: defaultLocale,
+    name: schemaName,
     enabled: checked,
   })
 
@@ -113,10 +117,10 @@ export function DocumentEditor({
   // the only thing worth saying about it.
   const clientProblems = useMemo(
     () =>
-      checked && draft.valid && schemaDocument.data
-        ? schemaProblems(schemaDocument.data.content, draft.content)
+      checked && draft.valid && schemaName !== null
+        ? schemaProblems(schemas[schemaName], draft.content, schemas)
         : [],
-    [checked, draft.valid, draft.content, schemaDocument.data],
+    [checked, draft.valid, draft.content, schemaName, schemas],
   )
   const problems = useMemo(
     () => mergeProblems(clientProblems, draft.fieldErrors),
@@ -255,9 +259,13 @@ export function DocumentEditor({
           />
 
           {/* Under the editor rather than beside it: these are about the text,
-              and a person fixing one is reading the text while they do. */}
+              and a person fixing one is reading the text while they do. Only
+              where there is a body a schema describes: nothing else can produce
+              a path, and a row under a Markdown editor would have nowhere to
+              send anybody — which is also why `save` only takes a refusal out
+              of the form's hands for a json body. */}
           <SchemaErrors
-            problems={problems}
+            problems={doc.type === 'json' ? problems : []}
             onSelect={(problem) => {
               // The same walk the markers were placed by, over the same text —
               // so the row and the marker can never send somebody to two
