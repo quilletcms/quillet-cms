@@ -289,7 +289,7 @@ describe('version handlers', () => {
         'Use the cursor from the previous page, or leave it out to start again.',
       )
     })
-    for (const limit of ['0', '101']) {
+    for (const limit of ['0', '101', '']) {
       const call = api.GET(versions, { params: { ...intro, query: { locale: 'en', limit } } })
       await expect(call).rejects.toMatchObject({ status: 422 })
       await call.catch((err: unknown) => {

@@ -87,20 +87,21 @@ export function useVersions(
     ...versionsQuery(slug, env, key, locale, options.bodies ?? false),
     enabled: options.enabled,
   })
-  const { data, hasNextPage, isFetchingNextPage, fetchNextPage } = query
+  const { data, hasNextPage, isFetchingNextPage, isError, fetchNextPage } = query
 
-  // Keyed on the data too, for the reason `useAllDocuments` gives: a page that
-  // resolves between two renders leaves the flags unchanged, and a drain that
-  // watched only the flags stopped after the second page.
+  // Keyed on the data too, and stopped by a failure, for the reasons
+  // `useAllDocuments` gives: a page that resolves between two renders leaves
+  // the flags unchanged, and a later page that fails leaves `hasNextPage`
+  // true over the pages already read.
   useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage()
-  }, [data, hasNextPage, isFetchingNextPage, fetchNextPage])
+    if (hasNextPage && !isFetchingNextPage && !isError) void fetchNextPage()
+  }, [data, hasNextPage, isFetchingNextPage, isError, fetchNextPage])
 
   const items = useMemo(() => data?.pages.flatMap((page) => page.items) ?? [], [data])
 
   return {
     items,
-    isPending: query.isPending || hasNextPage,
+    isPending: query.isPending || (hasNextPage && !isError),
     isError: query.isError,
     error: query.error,
     refetch: query.refetch,

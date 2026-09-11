@@ -292,7 +292,9 @@ describe('a refusal that has been dealt with', () => {
     // in between: somebody dropped `required` from the schema, which is the
     // one way an unchanged body gets accepted by a server that measures every
     // save. The refusal was about a save that has since happened, and the
-    // server's sentence is not on screen any more.
+    // server's sentence is not on screen any more. Narrower than it was: with
+    // `required` gone the browser's own problem goes too, so this no longer
+    // shows the server's refusal clearing while a client-side one stays.
     state.documents.get(documentId('_schemas/hero', 'en'))!.content = {
       ...structuredClone(fx.heroSchema),
       required: [],

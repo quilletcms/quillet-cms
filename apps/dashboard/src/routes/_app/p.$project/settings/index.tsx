@@ -32,11 +32,14 @@ export const Route = createFileRoute('/_app/p/$project/settings/')({
  */
 function ProjectSettings() {
   const { project } = shell.useLoaderData()
-  const { role, isPending, isError, error, refetch } = useMyRole(project.slug)
+  const { role, isError, error, refetch } = useMyRole(project.slug)
 
+  // An unknown role is never a verdict. A settled query with no role — the
+  // `null` the API gives a key actor — is a contract violation for a session,
+  // and the honest answer to it is still "not known", not "not an owner".
   if (role === undefined) {
     if (isError) return <ErrorState error={error} onRetry={refetch} />
-    if (isPending) return <LoadingState label="Loading the project settings" />
+    return <LoadingState label="Loading the project settings" />
   }
 
   if (role !== 'owner') {

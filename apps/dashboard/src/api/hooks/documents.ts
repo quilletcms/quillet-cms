@@ -67,7 +67,7 @@ export const documentsQuery = (
  */
 export function useAllDocuments(slug: string, env: string, prefix: string) {
   const query = useInfiniteQuery(documentsQuery(slug, env, { prefix }))
-  const { data, hasNextPage, isFetchingNextPage, fetchNextPage } = query
+  const { data, hasNextPage, isFetchingNextPage, isError, fetchNextPage } = query
 
   // Keyed on the data as well as the flags, and that is the whole of the
   // drain: a page that resolves before React renders in between leaves
@@ -75,15 +75,23 @@ export function useAllDocuments(slug: string, env: string, prefix: string) {
   // watching only the flags sees nothing change after the second page and
   // never asks for the third. Every page is a new `data`, so every page is a
   // fresh look at whether there is another.
+  //
+  // And it stops on a failure. The pages already read are kept, so
+  // `hasNextPage` stays true after a later page 500s — and an effect that kept
+  // asking would be a request storm against a server that is down. The
+  // consumer's error state has the Try again, and its `refetch` is what starts
+  // the drain again.
   useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage()
-  }, [data, hasNextPage, isFetchingNextPage, fetchNextPage])
+    if (hasNextPage && !isFetchingNextPage && !isError) void fetchNextPage()
+  }, [data, hasNextPage, isFetchingNextPage, isError, fetchNextPage])
 
   const items = useMemo(() => data?.pages.flatMap((page) => page.items) ?? [], [data])
 
   return {
     items,
-    isPending: query.isPending || hasNextPage,
+    // A failed drain is settled, not pending: the screen has to fall through
+    // to its error branch rather than spin over a page that is not coming.
+    isPending: query.isPending || (hasNextPage && !isError),
     isError: query.isError,
     error: query.error,
     refetch: query.refetch,

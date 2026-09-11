@@ -156,6 +156,15 @@ function viewOf(document: DocumentView): DocumentView {
   return { ...document, ...schemaBindingOf(document) }
 }
 
+/**
+ * A stored project as the caller sees it: with the caller's own role, which
+ * is a fact about the session rather than the row. One spelling for every
+ * read, so a test that lowers `state.role` lowers what every view reports.
+ */
+function projectView(project: ProjectView): ProjectView {
+  return { ...project, role: state.role }
+}
+
 /** A listing row: the API sends no bodies in a page of documents. */
 function withoutContent(document: DocumentView): DocumentView {
   const row = viewOf(document)
@@ -365,9 +374,7 @@ export const handlers: RequestHandler[] = [
   // ── projects ──────────────────────────────────────────────────────────────
   http.get('/api/v1/projects', () => {
     const me = session()
-    return isResponse(me)
-      ? me
-      : HttpResponse.json(state.projects.map((project) => ({ ...project, role: state.role })))
+    return isResponse(me) ? me : HttpResponse.json(state.projects.map(projectView))
   }),
 
   http.post('/api/v1/projects', async ({ request }) => {
@@ -404,7 +411,7 @@ export const handlers: RequestHandler[] = [
     const denied = refuse(slug, 'viewer')
     if (denied) return denied
     const project = state.projects.find((candidate) => candidate.slug === slug)
-    return HttpResponse.json(project && { ...project, role: state.role })
+    return HttpResponse.json(project && projectView(project))
   }),
 
   http.patch('/api/v1/projects/:project', async ({ params, request }) => {
@@ -427,7 +434,7 @@ export const handlers: RequestHandler[] = [
       return invalid(fields, COULD_NOT_UPDATE_PROJECT)
     }
     state.projects[index] = updated
-    return HttpResponse.json(updated)
+    return HttpResponse.json(projectView(updated))
   }),
 
   // ── environments ──────────────────────────────────────────────────────────
@@ -621,7 +628,9 @@ export const handlers: RequestHandler[] = [
     // The query before the document, as the API's pipe parses it before the
     // route runs: a limit or a cursor this API never handed out is refused
     // whether or not the key names anything.
-    const limit = query.get('limit') || String(DEFAULT_VERSIONS)
+    // Absent is the default; present and empty is not a number, as the API's
+    // coercion has it.
+    const limit = query.get('limit') ?? String(DEFAULT_VERSIONS)
     if (!/^[0-9]+$/.test(limit) || Number(limit) < 1 || Number(limit) > MAX_VERSIONS) {
       return invalid({ limit: `Ask for between 1 and ${MAX_VERSIONS} versions.` }, COULD_NOT_READ)
     }

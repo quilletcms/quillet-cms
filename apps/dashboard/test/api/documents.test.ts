@@ -74,6 +74,32 @@ describe('a document’s history', () => {
     expect(result.current.items[0]).not.toHaveProperty('content')
   })
 
+  it('stops draining and reports the failure when a later page fails', async () => {
+    history(120)
+    const requests: string[] = []
+    server.use(
+      http.get('/api/v1/projects/:project/envs/:env/versions/*', ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get('cursor')
+        requests.push(cursor ?? 'first')
+        // The first page is the double's own; the second is the one that fails.
+        if (cursor === null) return undefined
+        return HttpResponse.json({ error: 'internal', message: 'Down.' }, { status: 500 })
+      }),
+    )
+    const { result } = renderHookWithProviders(() =>
+      useVersions('acme', 'main', 'docs/intro', 'en'),
+    )
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    // Settled, and not pending: the screen falls through to its error state,
+    // whose Try again is what restarts the drain.
+    expect(result.current.isPending).toBe(false)
+    // One request for the page that failed — not a storm against a 5xx.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(requests).toEqual(['first', requests[1]])
+    expect(requests).toHaveLength(2)
+  })
+
   it('carries the bodies only for the caller that asked', async () => {
     history(3)
     const { result } = renderHookWithProviders(() =>
@@ -110,5 +136,29 @@ describe('a listing longer than two pages', () => {
 
     await waitFor(() => expect(result.current.isPending).toBe(false))
     expect(result.current.items.map((item) => item.key)).toEqual(['docs/a', 'docs/b', 'docs/c'])
+  })
+
+  it('stops draining and reports the failure when a later page fails', async () => {
+    const requests: string[] = []
+    server.use(
+      http.get('/api/v1/projects/:project/envs/:env/documents', ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get('cursor')
+        requests.push(cursor ?? 'first')
+        if (cursor === null) {
+          const page: DocumentPage = {
+            items: [fx.documentView({ key: 'docs/a' })],
+            nextCursor: 'after-a',
+          }
+          return HttpResponse.json(page)
+        }
+        return HttpResponse.json({ error: 'internal', message: 'Down.' }, { status: 500 })
+      }),
+    )
+    const { result } = renderHookWithProviders(() => useAllDocuments('acme', 'main', 'docs/'))
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(result.current.isPending).toBe(false)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(requests).toEqual(['first', 'after-a'])
   })
 })
