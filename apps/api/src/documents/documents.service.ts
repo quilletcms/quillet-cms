@@ -262,6 +262,13 @@ export class DocumentsService {
         const changed = outcome.appended || outcome.revived
         if (changed) await announceSchema(this.events, ctx, prepared.parsed.key)
         await announceSettings(this.events, ctx, prepared.parsed.key, changed)
+        // A revive announces itself like a publish, and has to: the delete
+        // left `publishedVersionId` alone, so the key is live again the
+        // instant this commits. Only a revive — an ordinary draft write
+        // changes nothing a reader can see, and raising this for one would
+        // retire every listing of the environment on every save.
+        if (outcome.revived)
+          await this.announceLiveChange(ctx, prepared.parsed.key, prepared.locale)
         return outcome.view
       } catch (err) {
         if (!isLostRace(err)) throw err
@@ -301,18 +308,32 @@ export class DocumentsService {
     // for every delete rather than only for a published one — knowing whether
     // this key was ever cached would cost a read of the pointer we have just
     // stopped serving, and forgetting a key nothing cached is free.
-    //
-    // `emitAsync`, exactly as `PublishingService` does: the 204 is the
-    // caller's evidence that the page is gone, and `emit` would let it beat
-    // the invalidation to the wire.
+    await this.announceLiveChange(ctx, parsed.key, wanted)
+    await announceSchema(this.events, ctx, parsed.key)
+  }
+
+  /**
+   * Tells the rest of the process that what this environment serves for a key
+   * has changed without anybody publishing anything.
+   *
+   * Two callers, one event: a delete takes a live document out of delivery and
+   * a revive puts it back, and `PUBLISH_CHANGED` is what the cache listens to
+   * for both. `emitAsync`, exactly as `PublishingService` does — the 200 or the
+   * 204 is the caller's evidence that the change is in force, and `emit` would
+   * let it beat the invalidation to the wire.
+   */
+  private async announceLiveChange(
+    ctx: ContentContext,
+    key: string,
+    locale: string,
+  ): Promise<void> {
     const event: PublishChangedEvent = {
       projectId: ctx.project._id.toString(),
       envId: ctx.environment._id.toString(),
-      key: parsed.key,
-      locale: wanted,
+      key,
+      locale,
     }
     await this.events.emitAsync(PUBLISH_CHANGED, event)
-    await announceSchema(this.events, ctx, parsed.key)
   }
 
   /**

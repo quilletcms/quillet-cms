@@ -434,6 +434,64 @@ describe('the delivery api', () => {
       )
     })
 
+    /**
+     * A soft delete leaves `publishedVersionId` alone, so the write that
+     * revives the document puts a *live* page back into delivery — the same
+     * transition a publish makes, and the one nothing was telling the cache
+     * about. Every listing cached since the delete omits the key, and every
+     * page that inlines it holds `null` where it goes.
+     */
+    it('reflects a revive immediately, on the PUT path', async () => {
+      await live('landing/revived', 'en', { v: 1 })
+      await fx.api.del('landing/revived', 'en').expect(204)
+
+      // The gap, cached: the listing is warmed after the delete, so the entry
+      // in redis is one that does not name the key.
+      const gap = await fx.d.list({ prefix: 'landing/' }).expect(200)
+      expect(gap.body.items.map((item: { key: string }) => item.key)).not.toContain(
+        'landing/revived',
+      )
+      const stale = await fx.cache.listKey(fx.projectId, fx.envId, 'landing/', 1, 'en')
+      expect(await redis.exists(stale)).toBe(1)
+
+      // The bytes it was deleted with, so nothing is appended and the revive
+      // is the only thing that happened.
+      await fx.api.put('landing/revived', 'en', { type: 'json', content: { v: 1 } }).expect(200)
+
+      // Addressed by nothing now: the revive retired the generation the stale
+      // entry was written under, exactly as the delete did.
+      expect(await fx.cache.listKey(fx.projectId, fx.envId, 'landing/', 1, 'en')).not.toBe(stale)
+      const after = await fx.d.list({ prefix: 'landing/' }).expect(200)
+      expect(after.body.items.map((item: { key: string }) => item.key)).toContain('landing/revived')
+      await fx.d.content('landing/revived').expect(200)
+    })
+
+    it('reflects a revive pushed through sync/bulk the same way', async () => {
+      await live('landing/repushed', 'en', { v: 1 })
+      await fx.api.del('landing/repushed', 'en').expect(204)
+
+      const gap = await fx.d.list({ prefix: 'landing/' }).expect(200)
+      expect(gap.body.items.map((item: { key: string }) => item.key)).not.toContain(
+        'landing/repushed',
+      )
+      const stale = await fx.cache.listKey(fx.projectId, fx.envId, 'landing/', 1, 'en')
+      expect(await redis.exists(stale)).toBe(1)
+
+      const res = await fx.sync
+        .bulk({
+          documents: [{ key: 'landing/repushed', locale: 'en', type: 'json', content: { v: 1 } }],
+        })
+        .expect(200)
+      expect(res.body.results[0].status).toBe('updated')
+
+      expect(await fx.cache.listKey(fx.projectId, fx.envId, 'landing/', 1, 'en')).not.toBe(stale)
+      const after = await fx.d.list({ prefix: 'landing/' }).expect(200)
+      expect(after.body.items.map((item: { key: string }) => item.key)).toContain(
+        'landing/repushed',
+      )
+      await fx.d.content('landing/repushed').expect(200)
+    })
+
     it('reflects a change to the project locales in what is already cached', async () => {
       await live('landing/localised', 'en', { title: 'Hello', cta: 'CTA' })
       await live('landing/localised', 'de', { title: 'Hallo' })

@@ -99,6 +99,17 @@ type PreparedDeletion = { parsed: ParsedKey; locale: string; base: Base }
 type FolderSettingsByKey = Map<string, EffectiveFolderSettings>
 
 /**
+ * One applied write: what the caller is told, and the one thing only the
+ * announcement needs.
+ *
+ * `revived` is not on `BulkResult` because it is not part of the contract — a
+ * push reports a revive as `updated`, which is what a lock file has to record
+ * — but it is the difference between a write a reader can see and one they
+ * cannot, so `announce` cannot do its job without it.
+ */
+type AppliedWrite = { result: BulkResult; revived: boolean }
+
+/**
  * A 403 that names every entry it refused.
  *
  * `ForbiddenException` carries one message, which is the right shape for one
@@ -232,14 +243,14 @@ export class SyncService {
         // One cache per attempt, not per batch: a retry re-runs the whole
         // transaction against a tree somebody else has moved, so it has to ask
         // the questions again.
-        const results = await this.applyBatch(
+        const { results, revived } = await this.applyBatch(
           ctx,
           writes,
           deletions,
           settings,
           newSchemaBatchCache(),
         )
-        await this.announce(ctx, results)
+        await this.announce(ctx, results, revived)
         return results
       } catch (err) {
         if (!isLostRace(err)) throw err
@@ -258,7 +269,10 @@ export class SyncService {
    * opposite: it takes a document out of delivery whether or not it was live,
    * exactly as an unpublish does, and is the one thing here a reader can see.
    *
-   * The two exceptions are a folder's `_index` and a schema document. The
+   * The three exceptions are a revive, a folder's `_index` and a schema
+   * document. A write to a deleted key puts a published document back into
+   * delivery without publishing anything, so it announces itself the way the
+   * delete did. The
    * `_index`'s `defaultSchema` is read from the draft on every surface (design
    * §3.1), so pushing one does change what a delivery listing reports even
    * though nothing was published; a schema written or deleted here is a rule
@@ -270,25 +284,44 @@ export class SyncService {
    * fact the database rejected. Awaited one at a time, like a publish, so the
    * 200 is already a promise that the cache has forgotten them.
    */
-  private async announce(ctx: ContentContext, results: BulkResult[]): Promise<void> {
+  private async announce(
+    ctx: ContentContext,
+    results: BulkResult[],
+    revived: Set<string>,
+  ): Promise<void> {
     for (const result of results) {
       if (result.status === 'created' || result.status === 'updated') {
         await announceSchema(this.events, ctx, result.key)
         await announceSettings(this.events, ctx, result.key, true)
+        // The third exception, and the one a status cannot express: a write to
+        // a key somebody had deleted leaves `publishedVersionId` alone, so the
+        // document is live again the moment this commits — a publish as far as
+        // a reader is concerned. `created` and `updated` cannot raise it
+        // unconditionally: an ordinary draft write changes nothing a reader
+        // can see, and retiring every listing of the environment for each one
+        // would make a push of five hundred drafts five hundred invalidations.
+        if (revived.has(identityOf(result.key, result.locale))) {
+          await this.emitPublishChanged(ctx, result)
+        }
         continue
       }
       if (result.status !== 'deleted') continue
       // A deleted schema is a rule the environment no longer has, exactly as a
       // written one is a rule it has just gained.
       await announceSchema(this.events, ctx, result.key)
-      const event: PublishChangedEvent = {
-        projectId: ctx.project._id.toString(),
-        envId: ctx.environment._id.toString(),
-        key: result.key,
-        locale: result.locale,
-      }
-      await this.events.emitAsync(PUBLISH_CHANGED, event)
+      await this.emitPublishChanged(ctx, result)
     }
+  }
+
+  /** The event that says what this environment serves for a key has moved. */
+  private async emitPublishChanged(ctx: ContentContext, result: BulkResult): Promise<void> {
+    const event: PublishChangedEvent = {
+      projectId: ctx.project._id.toString(),
+      envId: ctx.environment._id.toString(),
+      key: result.key,
+      locale: result.locale,
+    }
+    await this.events.emitAsync(PUBLISH_CHANGED, event)
   }
 
   /**
@@ -314,15 +347,17 @@ export class SyncService {
     deletions: PreparedDeletion[],
     settings: FolderSettingsByKey,
     schemas: SchemaBatchCache,
-  ): Promise<BulkResult[]> {
+  ): Promise<{ results: BulkResult[]; revived: Set<string> }> {
     const session = await this.connection.startSession()
     let results: BulkResult[] = []
+    let revived = new Set<string>()
     try {
       await session.withTransaction(async () => {
         // Reset rather than appended to: `withTransaction` runs the callback
         // again on a transient error — a write conflict inside a transaction is
         // one — and a second run must not report the first one's results twice.
         results = []
+        revived = new Set()
         await this.assertBases(session, ctx, writes, deletions)
 
         // A folder's `_index` first, and every other write after it. Setting a
@@ -351,8 +386,13 @@ export class SyncService {
         // Filled by request index, so applying them out of order does not
         // reorder what the caller is told.
         const written = new Array<BulkResult>(writes.length)
+        /** Records one applied write in both of the places it belongs. */
+        const record = (write: BatchWrite, applied: AppliedWrite): void => {
+          written[write.index] = applied.result
+          if (applied.revived) revived.add(identityOf(write.parsed.key, write.locale))
+        }
         for (const write of indexes) {
-          written[write.index] = await this.applyWrite(session, ctx, write, settings, schemas)
+          record(write, await this.applyWrite(session, ctx, write, settings, schemas))
         }
 
         // Re-read *inside* the transaction, and only when this batch has
@@ -375,7 +415,7 @@ export class SyncService {
         )
 
         for (const write of ordered) {
-          written[write.index] = await this.applyWrite(session, ctx, write, binding, schemas, bases)
+          record(write, await this.applyWrite(session, ctx, write, binding, schemas, bases))
         }
         results.push(...written)
         // Every deletion of the batch, guarded together and before any of them
@@ -397,7 +437,7 @@ export class SyncService {
     } finally {
       await session.endSession()
     }
-    return results
+    return { results, revived }
   }
 
   /**
@@ -485,7 +525,7 @@ export class SyncService {
     settings: FolderSettingsByKey,
     schemas: SchemaBatchCache,
     bases?: LocaleBases,
-  ): Promise<BulkResult> {
+  ): Promise<AppliedWrite> {
     try {
       const outcome = await this.documents.writeInSession(
         session,
@@ -496,19 +536,22 @@ export class SyncService {
         bases,
       )
       return {
-        key: write.parsed.key,
-        locale: write.locale,
-        // A document whose body has not changed still has a version, and that
-        // number is what the client writes back into `quillet.lock`. A revive
-        // is `updated` rather than `unchanged`: the bytes are the same and the
-        // key is serving again, and a CLI told `unchanged` would write nothing
-        // down about a change it had just made.
-        status: outcome.created
-          ? 'created'
-          : outcome.appended || outcome.revived
-            ? 'updated'
-            : 'unchanged',
-        version: outcome.view.version,
+        result: {
+          key: write.parsed.key,
+          locale: write.locale,
+          // A document whose body has not changed still has a version, and
+          // that number is what the client writes back into `quillet.lock`. A
+          // revive is `updated` rather than `unchanged`: the bytes are the
+          // same and the key is serving again, and a CLI told `unchanged`
+          // would write nothing down about a change it had just made.
+          status: outcome.created
+            ? 'created'
+            : outcome.appended || outcome.revived
+              ? 'updated'
+              : 'unchanged',
+          version: outcome.view.version,
+        },
+        revived: outcome.revived,
       }
     } catch (err) {
       // A type conflict is only knowable once the document has been read, so it
