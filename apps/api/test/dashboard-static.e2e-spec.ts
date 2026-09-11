@@ -95,6 +95,10 @@ describe('dashboard static serving', () => {
         '/sitemap.xml',
         '/nope/thing.png',
         '/apple-touch-icon.png',
+        // Shares its first letters with an app route and must not be taken for
+        // one: the boundary after `/p` is what keeps `/pricing.png` a file.
+        '/pricing.png',
+        '/projects.json',
       ]) {
         const res = await http().get(path).expect(404).expect('content-type', /json/)
         expect(res.body).toEqual({ error: 'not_found', message: 'No such file.' })
