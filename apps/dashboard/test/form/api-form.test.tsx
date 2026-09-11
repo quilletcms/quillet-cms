@@ -17,16 +17,19 @@ function Harness({
   mutate,
   onSuccess,
   expose,
+  fields,
 }: {
   mutate: (v: { email: string }) => Promise<unknown>
   onSuccess?: () => void
   expose?: (submit: () => Promise<void>) => void
+  fields?: (fields: Record<string, string>) => Record<string, string>
 }) {
   const { form, submit, banner, pending } = useApiForm({
     schema,
     defaultValues: { email: 'igor@example.com' },
     mutate,
     onSuccess,
+    fields,
   })
   expose?.(submit)
   return (
@@ -79,6 +82,52 @@ describe('useApiForm', () => {
     render(<Harness mutate={mutate} />)
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByTestId('form-banner')).toHaveTextContent('Taken.')
+  })
+
+  // Two forms need this. One renders an input the API knows by another name —
+  // the new-schema dialog asks for a *name* and the API refuses a *key*. The
+  // other shows part of a refusal itself, under the editor it is about.
+  it('places a rewritten path under the field the rewrite named', async () => {
+    const mutate = vi
+      .fn()
+      .mockRejectedValue(
+        new ApiError(422, 'validation_failed', 'Could not save.', { key: 'Already taken.' }),
+      )
+    render(<Harness mutate={mutate} fields={({ key }) => ({ email: key })} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Email')).toHaveAccessibleDescription(/Already taken\./),
+    )
+    // Placed, so there is nothing left over to say at the top — and the
+    // original path, which this form has no input for, is not in a banner.
+    expect(screen.queryByTestId('form-banner')).toBeNull()
+  })
+
+  it('says nothing at all when the rewrite took every message', async () => {
+    const taken: Record<string, string>[] = []
+    const mutate = vi.fn().mockRejectedValue(
+      new ApiError(422, 'validation_failed', 'Could not save the document.', {
+        'content.type': 'Use one of the JSON Schema types.',
+      }),
+    )
+    render(
+      <Harness
+        mutate={mutate}
+        fields={(fields) => {
+          taken.push(fields)
+          return {}
+        }}
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    // The caller has undertaken to show it, so the envelope's own summary is
+    // not repeated over a form that is not where the problem is.
+    await waitFor(() => expect(taken).toHaveLength(1))
+    expect(taken[0]).toEqual({ 'content.type': 'Use one of the JSON Schema types.' })
+    expect(screen.queryByTestId('form-banner')).toBeNull()
+    expect(screen.getByLabelText('Email')).not.toHaveAttribute('aria-invalid', 'true')
   })
 
   it('does not call mutate when client validation fails', async () => {
