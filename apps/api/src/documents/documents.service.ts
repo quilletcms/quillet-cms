@@ -205,7 +205,12 @@ export class DocumentsService {
   async remove(ctx: ContentContext, key: string, locale: string | undefined): Promise<void> {
     const parsed = parseRequestKey(key, COULD_NOT_DELETE)
     const wanted = resolveLocale(ctx.project, locale, COULD_NOT_DELETE)
-    const deleted = await this.removeInSession(null, ctx, parsed, wanted)
+    // Before the existence probe, which is the order `PUT` has always used.
+    // Asking the other way round made the 404 an existence oracle: a CLI key
+    // barred from a `dashboard`-only folder could still learn, key by key,
+    // which documents that folder holds.
+    const checked = await assertMayWrite(this.folders, ctx, parsed)
+    const deleted = await this.removeInSession(null, ctx, parsed, wanted, checked, true)
     if (!deleted) throw new NotFoundException(NO_SUCH_DOCUMENT)
 
     // The same event a publish raises, and for the same reason: a document
@@ -236,17 +241,25 @@ export class DocumentsService {
    * document is a 404, and a batch removing files that are already gone is a
    * `not-found` line in an otherwise successful push.
    *
-   * `checked` is the folder policy the caller has *already* enforced for this
-   * key — a batch checks its whole set up front so it can report every refusal
-   * at once. Leave it out and the check happens here, which is what a single
-   * `DELETE` wants.
+   * `_checked` is the folder policy the caller has already enforced, along with
+   * the settings it read doing so — required, because both callers enforce it
+   * before they get here: a batch checks its whole set up front, and a single
+   * `DELETE` checks before it probes. Unused in the body, and named with the
+   * underscore to say so: it is the caller's assertion, and the settings it
+   * carries are what a future caller reporting an inherited field will need.
+   *
+   * `guardReferences` is the other half a batch does for itself:
+   * `assertDeletableAll` guards every deletion together so a push is refused
+   * once, with every referrer named, rather than at whichever deletion happened
+   * to be reached first.
    */
   async removeInSession(
     session: ClientSession | null,
     ctx: ContentContext,
     parsed: ParsedKey,
     locale: string,
-    checked?: EffectiveFolderSettings,
+    _checked: EffectiveFolderSettings,
+    guardReferences = false,
   ): Promise<boolean> {
     const document = await this.documents
       .findOne(documentFilter(ctx, parsed.key, locale))
@@ -254,14 +267,10 @@ export class DocumentsService {
       .exec()
     if (!document) return false
 
-    if (!checked) {
-      await assertMayWrite(this.folders, ctx, parsed)
-      // Only for a single `DELETE`. A batch checks its whole set of deletions
-      // up front — `checked` is the caller saying it has — so that a push is
-      // refused once, with every referrer named, rather than at whichever
-      // deletion happened to be reached first.
-      await this.assertKeysFree(session, ctx, [parsed.key])
-    }
+    // After the existence probe on purpose: a key that holds nothing cannot be
+    // deleted, and 409 "still in use" about a document that is not there would
+    // be a worse answer than 404.
+    if (guardReferences) await this.assertKeysFree(session, ctx, [parsed.key])
 
     document.deletedAt = new Date()
     await document.save({ session: session ?? undefined })

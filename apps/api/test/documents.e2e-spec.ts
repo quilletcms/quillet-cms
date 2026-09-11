@@ -923,6 +923,38 @@ describe('documents', () => {
     })
   })
 
+  describe('the order a DELETE checks in', () => {
+    let fx: Fixture
+    let cli: string
+
+    beforeAll(async () => {
+      fx = await fixture()
+      cli = await fx.key('content:read', 'content:write')
+      await fx.api
+        .put('ui/_index', 'en', { type: 'json', content: { syncSource: 'dashboard' } })
+        .expect(200)
+    })
+
+    /**
+     * A key that may not write into `ui/` must hear the same refusal whether or
+     * not the document exists. Answering 404 first turns the policy into an
+     * existence oracle for a folder the caller may not read the shape of, and
+     * `PUT` has always checked the other way round.
+     */
+    it('refuses a key in a dashboard-only folder before it says whether the document exists', async () => {
+      const missing = await fx.as(cli).del('ui/never-existed', 'en').expect(403)
+      expect(missing.body.message).toBe('Folder ui/ accepts changes only from the dashboard.')
+
+      await fx.api.put('ui/real', 'en', { type: 'json', content: { v: 1 } }).expect(200)
+      const existing = await fx.as(cli).del('ui/real', 'en').expect(403)
+      expect(existing.body.message).toBe(missing.body.message)
+    })
+
+    it('still answers 404 for a missing key in a folder the actor may write', async () => {
+      await fx.as(cli).del('open/never-existed', 'en').expect(404)
+    })
+  })
+
   describe('authorisation', () => {
     let fx: Fixture
     beforeAll(async () => {
