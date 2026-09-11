@@ -267,6 +267,38 @@ describe('the document editor', () => {
     expect(screen.queryByText(CONFLICT)).toBeNull()
   })
 
+  it('puts a refusal of the body as a whole in the form banner', async () => {
+    const REFUSED = 'Send If-Match as W/"<contentHash>", quoting a contentHash this API gave you.'
+    server.use(
+      http.put(
+        '/api/v1/projects/:project/envs/:env/documents/*',
+        () =>
+          HttpResponse.json(
+            {
+              error: 'validation_failed',
+              message: 'Could not save the document.',
+              fields: { _form: REFUSED },
+            },
+            { status: 422 },
+          ),
+        { once: true },
+      ),
+    )
+    const { container } = await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    retype(container, '{"title": "Mine"}')
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await userEvent.click(saveButton())
+
+    // Not about any path in the body, so not under the editor; not about any
+    // input, so not under a field. The banner is the one place left, and the
+    // envelope's own summary is not repeated over it.
+    expect(await screen.findByTestId('form-banner')).toHaveTextContent(REFUSED)
+    expect(screen.getByTestId('form-banner')).not.toHaveTextContent('Could not save the document.')
+    expect(screen.queryByText(CONFLICT)).toBeNull()
+  })
+
   it('reloads without asking when there is nothing to lose', async () => {
     somebodyElseSavesFirst()
     const { container } = await renderRoute(HERO)

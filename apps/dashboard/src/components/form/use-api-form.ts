@@ -101,6 +101,13 @@ export function useApiForm<TIn extends FieldValues, TOut, TResult = unknown>({
 }
 
 /**
+ * The key a root-level refusal arrives under: a body refused as a whole — an
+ * array where an object belongs, a header the API could not have issued. Not a
+ * path into any request, so it can never name an input.
+ */
+const FORM = '_form'
+
+/**
  * Files each field message under its input and returns whatever is left over as
  * the banner text, or `null` when nothing is left over.
  */
@@ -118,9 +125,15 @@ function placeErrors<Values extends FieldValues>(
   // been placed: there is nothing left for the banner to say.
   const messages = rewrite ? rewrite(err.fields) : err.fields
 
+  // A refusal of the body as a whole leads the banner, whatever order the
+  // envelope listed it in: it is the headline, and the orphans follow it. Never
+  // offered to `setError` — no form has an input called `_form`, and a message
+  // about the whole body belongs above the fields (spec §9.2).
+  const { [FORM]: formMessage, ...rest } = messages
+  const orphans: string[] = formMessage === undefined ? [] : [formMessage]
+
   const known = new Set(formPaths)
-  const orphans: string[] = []
-  for (const [path, message] of Object.entries(messages)) {
+  for (const [path, message] of Object.entries(rest)) {
     // `items.0.title` belongs to the form iff `items` does; react-hook-form
     // resolves the rest of the path itself.
     if (known.has(path.split('.')[0])) setError(path as Path<Values>, { type: 'server', message })

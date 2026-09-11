@@ -107,6 +107,22 @@ describe('document handlers', () => {
     expect(second.data?.version).toBe(first.data?.version)
   })
 
+  it('carries a refusal of the body as a whole under _form', async () => {
+    // A request body that is not an object at all: nothing in it has a path,
+    // so the one message goes where a form's banner will find it.
+    const put = api.PUT(path, {
+      params: { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en' } },
+      body: ['not', 'an', 'object'] as never,
+    })
+    await expect(put).rejects.toMatchObject({ status: 422, code: 'validation_failed' })
+    await put.catch((err: unknown) => {
+      expect(isApiError(err) && err.fields).toEqual({
+        _form: 'Invalid input: expected object, received array',
+      })
+    })
+    expect(state.documents.get('landing/hero@en')?.version).toBe(1)
+  })
+
   describe('with an If-Match', () => {
     const hero = { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en' } }
 

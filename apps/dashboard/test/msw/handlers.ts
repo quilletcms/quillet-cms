@@ -79,6 +79,13 @@ function ifMatchHash(header: string): string | null {
   return /^[0-9a-f]+$/.test(value) ? value : null
 }
 
+/** What zod calls a value that is not the object it expected. */
+function kindOf(value: unknown): string {
+  if (value === null) return 'null'
+  if (Array.isArray(value)) return 'array'
+  return typeof value
+}
+
 function envelope(status: number, error: string, message: string) {
   return HttpResponse.json({ error, message }, { status })
 }
@@ -405,10 +412,21 @@ export const handlers: RequestHandler[] = [
     const key = keyOf(request, '/documents/')
     const locale = localeOf(request)
     const id = documentId(key, locale)
-    const body = (await request.json()) as PutBody
+    const raw: unknown = await request.json()
+    // Before anything else, as the API's validation pipe parses the body before
+    // the controller runs: a request body that is not an object has no field
+    // anything could be filed under, so the one message is about the whole of
+    // it. Worded as zod words it, because that is who says it.
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+      return invalid(
+        { [FORM_FIELD]: `Invalid input: expected object, received ${kindOf(raw)}` },
+        COULD_NOT_SAVE,
+      )
+    }
+    const body = raw as PutBody
     const existing = state.documents.get(id)
 
-    // First, as `prepareWrite` has it: a validator this API could never have
+    // Next, as `prepareWrite` has it: a validator this API could never have
     // issued is a request to fix, not a race to retry, and it is answered
     // before anything about the body is — under `_form`, because a header has
     // no input to sit under.

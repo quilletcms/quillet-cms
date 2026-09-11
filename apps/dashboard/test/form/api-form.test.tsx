@@ -130,6 +130,37 @@ describe('useApiForm', () => {
     expect(screen.getByLabelText('Email')).not.toHaveAttribute('aria-invalid', 'true')
   })
 
+  it('puts a _form message in the banner, ahead of every orphan', async () => {
+    const mutate = vi.fn().mockRejectedValue(
+      new ApiError(422, 'validation_failed', 'Could not save.', {
+        zzz: 'Second sentence.',
+        _form: 'First sentence.',
+      }),
+    )
+    render(<Harness mutate={mutate} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    // First whatever the order the envelope listed them in: a message about the
+    // whole body is the headline, and the orphans are what follows it.
+    expect(await screen.findByTestId('form-banner')).toHaveTextContent(
+      'First sentence. Second sentence.',
+    )
+  })
+
+  it('places a field message and still says the _form one at the top', async () => {
+    const mutate = vi.fn().mockRejectedValue(
+      new ApiError(422, 'validation_failed', 'Could not save.', {
+        email: 'Already registered.',
+        _form: 'This body was refused as a whole.',
+      }),
+    )
+    render(<Harness mutate={mutate} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(screen.getByLabelText('Email')).toHaveAccessibleDescription(/Already registered\./),
+    )
+    expect(screen.getByTestId('form-banner')).toHaveTextContent('This body was refused as a whole.')
+  })
+
   it('does not call mutate when client validation fails', async () => {
     const mutate = vi.fn()
     render(<Harness mutate={mutate} />)
