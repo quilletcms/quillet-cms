@@ -189,6 +189,30 @@ describe('renaming a document', () => {
     expect(within(dialog).queryByRole('alert')).toBeNull()
   })
 
+  it('does not re-read the whole environment on a second open', async () => {
+    const listings: string[] = []
+    const watch = ({ request }: { request: Request }) => {
+      const url = new URL(request.url)
+      if (url.pathname.endsWith('/documents')) listings.push(url.search)
+    }
+    server.events.on('request:start', watch)
+    try {
+      await openReadyDialog()
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      const before = listings.length
+
+      // The whole environment was read a moment ago. An infinite query that
+      // has gone stale refetches every page of it, so a second open would be
+      // a second drain of the listing for nothing.
+      await chooseRowAction('hero', 'Rename (F2)')
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Rename' })).toBeEnabled())
+      expect(listings.length).toBe(before)
+    } finally {
+      server.events.removeListener('request:start', watch)
+    }
+  })
+
   it('refuses the key it already has, without asking the server', async () => {
     const { field } = await openReadyDialog()
     await userEvent.click(screen.getByRole('button', { name: 'Rename' }))

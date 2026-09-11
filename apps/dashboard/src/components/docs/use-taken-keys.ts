@@ -10,9 +10,15 @@ import { useAllDocuments } from '@/api/hooks/documents'
  * cases where nothing was checked. `ready` is the missing half: the dialogs
  * refuse to submit until it is true, and their schemas refuse the key rather
  * than waving it through with an empty set behind them.
+ *
+ * An infinite query refetches *every* page when it goes stale, so a zero
+ * `staleTime` made each open of this dialog a full drain of the environment.
+ * Thirty seconds is long enough that opening, closing and reopening costs
+ * nothing, and short enough that a key created in another tab is refused
+ * rather than waved through.
  */
 export function useTakenKeys(slug: string, env: string): TakenKeys {
-  const query = useAllDocuments(slug, env, '')
+  const query = useAllDocuments(slug, env, '', { staleTime: 30_000 })
   const taken = useMemo(() => new Set(query.items.map((item) => item.key)), [query.items])
 
   return {

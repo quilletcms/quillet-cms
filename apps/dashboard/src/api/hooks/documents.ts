@@ -65,8 +65,13 @@ export const documentsQuery = (
  * its own — which is why `isPending` stays true while there is another cursor
  * to follow.
  */
-export function useAllDocuments(slug: string, env: string, prefix: string) {
-  const query = useInfiniteQuery(documentsQuery(slug, env, { prefix }))
+export function useAllDocuments(
+  slug: string,
+  env: string,
+  prefix: string,
+  options: { staleTime?: number } = {},
+) {
+  const query = useInfiniteQuery({ ...documentsQuery(slug, env, { prefix }), ...options })
   const { data, hasNextPage, isFetchingNextPage, isError, fetchNextPage } = query
 
   // Keyed on the data as well as the flags, and that is the whole of the
