@@ -913,6 +913,57 @@ describe('schema documents', () => {
     })
   })
 
+  describe('a push that carries its own folder settings', () => {
+    /** The two entries of the ordinary CLI shape: set the default, fill the folder. */
+    function entries(title: unknown): unknown[] {
+      return [
+        { key: 'landing/_index', type: 'json', content: { defaultSchema: 'hero' } },
+        { key: 'landing/a', type: 'json', content: { title } },
+      ]
+    }
+
+    it('measures a document against the _index the same push writes', async () => {
+      const { api, cli } = await fixture()
+      await api.put('_schemas/hero', 'en', { type: 'json', content: HERO }).expect(200)
+
+      const res = await cli.bulk({ documents: entries(5) }).expect(422)
+      expect(res.body.fields).toEqual({ 'documents.1.content.title': 'Must be a string.' })
+
+      // A push is one decision: the `_index` that was accepted goes back with
+      // the document that was not.
+      await api.get('landing/_index', 'en').expect(404)
+      await api.get('landing/a', 'en').expect(404)
+
+      const ok = await cli.bulk({ documents: entries('A') }).expect(200)
+      expect(ok.body.results).toEqual([
+        { key: 'landing/_index', locale: 'en', status: 'created', version: 1 },
+        { key: 'landing/a', locale: 'en', status: 'created', version: 1 },
+      ])
+    })
+
+    it('measures it against a default the same push removes', async () => {
+      const { api, cli } = await fixture()
+      await api.put('_schemas/hero', 'en', { type: 'json', content: HERO }).expect(200)
+      await cli.bulk({ documents: entries('A') }).expect(200)
+
+      // The folder stops naming a schema and its documents stop having to
+      // satisfy one, in one command. Read from before the transaction, the old
+      // default would refuse a body nothing is bound to any more.
+      const res = await cli
+        .bulk({
+          documents: [
+            { key: 'landing/_index', type: 'json', content: {} },
+            { key: 'landing/a', type: 'json', content: { anything: [1, 2] } },
+          ],
+        })
+        .expect(200)
+      expect(res.body.results.map((result: { status: string }) => result.status)).toEqual([
+        'updated',
+        'updated',
+      ])
+    })
+  })
+
   describe('the compiled-validator cache', () => {
     /**
      * A project where `page` `$ref`s `cta`, and a document bound to `page`.

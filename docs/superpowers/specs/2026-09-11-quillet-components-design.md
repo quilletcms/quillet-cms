@@ -56,7 +56,12 @@ reading a different binding would report one nothing else in the system uses. On
 *version* follows the surface (drafts against the draft, publishing against what is live). This is
 metadata *about* a document rather than the document, so delivery still serves no draft content;
 saving an `_index` raises `FOLDER_SETTINGS_CHANGED`, which retires the environment's cached listings
-(§4.4). A publish is one decision, so a batch that publishes a schema and the documents under it
+(§4.4). A push is one decision too: `sync/bulk` applies its `_index` entries first and then resolves
+the bindings of everything else **inside the transaction**, so `landing/_index` setting
+`defaultSchema: "hero"` and `landing/a` arriving together measure `landing/a` against the default
+that same push established — and a push that *removes* a default is not refused by the schema it has
+just taken away. The folder *policy* (`syncSource`) is still settled for the whole set before the
+transaction opens, so a batch the actor may not apply changes nothing at all. A publish is one decision, so a batch that publishes a schema and the documents under it
 measures those documents against the schema it is about to serve, and a schema whose bare `$ref`
 names another schema in the same batch is accepted.
 

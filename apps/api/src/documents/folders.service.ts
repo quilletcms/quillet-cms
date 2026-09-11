@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
-import { Types, type Model } from 'mongoose'
+import { Types, type ClientSession, type Model } from 'mongoose'
 import { isSchemaKey } from '../schemas/schema-key'
 import { parseFolderSettings, type FolderSettings } from './folder-settings'
 import { INDEX_SEGMENT, ancestorFoldersOf, parseKey, type ParsedKey } from './key.util'
@@ -106,6 +106,17 @@ export class FoldersService {
     keys: string[],
     defaultLocale: string,
     source: SettingsSource = 'current',
+    /**
+     * The transaction to read in, for the one caller that has to.
+     *
+     * A push may write a folder's `_index` and the documents under it in one
+     * command, and those documents have to be measured against the default that
+     * push is establishing. Left out — which is every other caller — the
+     * settings are read as committed, which is what `assertMayWrite` wants: a
+     * folder's policy is about the folder, not about the change being made to
+     * it.
+     */
+    session?: ClientSession | null,
   ): Promise<Map<string, EffectiveFolderSettings>> {
     const parsedByKey = new Map<string, ParsedKey>()
     for (const key of keys) {
@@ -131,6 +142,7 @@ export class FoldersService {
         deletedAt: null,
       })
       .select({ key: 1, currentVersionId: 1, publishedVersionId: 1 })
+      .session(session ?? null)
       .lean()
       .exec()
 
@@ -155,6 +167,7 @@ export class FoldersService {
       ? await this.versions
           .find({ _id: { $in: versionIds } })
           .select({ content: 1 })
+          .session(session ?? null)
           .lean()
           .exec()
       : []

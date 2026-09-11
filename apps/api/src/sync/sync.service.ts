@@ -80,8 +80,15 @@ export type BulkResult = {
  */
 type Base = string | null | undefined
 
-/** One write of a push: a prepared write, plus the base its entry named. */
-type BatchWrite = PreparedWrite & { base: Base }
+/**
+ * One write of a push: a prepared write, the base its entry named, and where
+ * in the request it came from.
+ *
+ * The index is carried rather than derived from the loop, because the writes
+ * are no longer applied in the order they arrived — `_index` entries go first —
+ * and `documents.N` has to keep naming the entry the caller sent.
+ */
+type BatchWrite = PreparedWrite & { base: Base; index: number }
 
 /** One deletion, with its key parsed, its locale settled and its base named. */
 type PreparedDeletion = { parsed: ParsedKey; locale: string; base: Base }
@@ -297,6 +304,12 @@ export class SyncService {
    * `schemas` is to the schema questions what `settings` is to the folder ones:
    * a push of five hundred documents in one folder asks which schema names
    * exist, and what `hero` compiles to, once rather than five hundred times.
+   *
+   * `settings` is what `checkMayWriteAll` read before the transaction opened,
+   * and it stays the answer to the *policy* question — the whole set is checked
+   * up front, so a batch the actor may not apply changes nothing. The *binding*
+   * question is re-asked in the session once this batch's `_index` entries have
+   * landed: that is the half `settings` can be a version behind on.
    */
   private async applyBatch(
     ctx: ContentContext,
@@ -314,9 +327,35 @@ export class SyncService {
         // one — and a second run must not report the first one's results twice.
         results = []
         await this.assertBases(session, ctx, writes, deletions)
-        for (const [index, write] of writes.entries()) {
-          results.push(await this.applyWrite(session, ctx, write, settings, schemas, index))
+
+        // A folder's `_index` first, and every other write after it. Setting a
+        // folder's `defaultSchema` and filling the folder is one `quillet push`
+        // — the ordinary CLI shape — and the documents in it have to be
+        // measured against the default that same push is establishing. The
+        // reverse matters as much: a push that *removes* a `defaultSchema` and
+        // rewrites the documents under it would otherwise be refused by a
+        // schema it has just taken away.
+        const indexes = writes.filter((write) => write.parsed.isIndex)
+        const rest = writes.filter((write) => !write.parsed.isIndex)
+
+        // Filled by request index, so applying them out of order does not
+        // reorder what the caller is told.
+        const written = new Array<BulkResult>(writes.length)
+        for (const write of indexes) {
+          written[write.index] = await this.applyWrite(session, ctx, write, settings, schemas)
         }
+
+        // Re-read *inside* the transaction, and only when this batch has
+        // actually written a folder index: `settings` was read before the
+        // transaction opened, which is right for the policy question and a
+        // version behind for the binding one.
+        const binding =
+          indexes.length > 0 ? await this.bindingSettings(session, ctx, rest, deletions) : settings
+
+        for (const write of rest) {
+          written[write.index] = await this.applyWrite(session, ctx, write, binding, schemas)
+        }
+        results.push(...written)
         // Every deletion of the batch, guarded together and before any of them
         // is applied: a push is one decision, so a component still in use
         // refuses the whole thing with every referrer named — the shape a
@@ -330,7 +369,7 @@ export class SyncService {
           deletions.map((deletion) => ({ key: deletion.parsed.key, locale: deletion.locale })),
         )
         for (const deletion of deletions) {
-          results.push(await this.applyDeletion(session, ctx, deletion, settings))
+          results.push(await this.applyDeletion(session, ctx, deletion, binding))
         }
       })
     } finally {
@@ -378,14 +417,47 @@ export class SyncService {
     if (conflicts.length > 0) throw new BaseMismatchException(conflicts)
   }
 
+  /**
+   * The folder settings the *bindings* of this batch are resolved from.
+   *
+   * Read in the session, after the batch's `_index` entries have been applied,
+   * so a document is measured against the default its own push established.
+   * The policy question — may this actor write here at all — is settled
+   * separately and earlier, by `checkMayWriteAll` before the transaction opens:
+   * a `syncSource` is a statement about the folder rather than part of the
+   * change being made to it, and a batch the actor may not apply has to be
+   * refused before anything is written. So these settings reach
+   * `writeInSession` as its `checked` argument, which is the caller saying the
+   * policy has already been enforced.
+   */
+  private async bindingSettings(
+    session: ClientSession,
+    ctx: ContentContext,
+    writes: BatchWrite[],
+    deletions: PreparedDeletion[],
+  ): Promise<FolderSettingsByKey> {
+    const keys = [
+      ...writes.map((write) => write.parsed.key),
+      ...deletions.map((deletion) => deletion.parsed.key),
+    ]
+    if (keys.length === 0) return new Map()
+    return this.folders.effectiveSettingsFor(
+      ctx.project._id,
+      ctx.environment._id,
+      keys,
+      ctx.project.defaultLocale,
+      'current',
+      session,
+    )
+  }
+
   /** One document of a push, with the entry it came from named in any 422. */
   private async applyWrite(
     session: ClientSession,
     ctx: ContentContext,
-    write: PreparedWrite,
+    write: BatchWrite,
     settings: FolderSettingsByKey,
     schemas: SchemaBatchCache,
-    index: number,
   ): Promise<BulkResult> {
     try {
       const outcome = await this.documents.writeInSession(
@@ -407,7 +479,7 @@ export class SyncService {
       // A type conflict is only knowable once the document has been read, so it
       // surfaces here rather than in the validation pass. It still has to name
       // the entry that caused it.
-      throw reindexed(err, `documents.${index}`, COULD_NOT_PUSH)
+      throw reindexed(err, `documents.${write.index}`, COULD_NOT_PUSH)
     }
   }
 
@@ -457,7 +529,7 @@ export class SyncService {
       const prepared = collectFields(fields, at, () => prepareWrite(ctx, document))
       if (!prepared) return
       if (this.outsideScope(fields, at, scope, prepared)) return
-      writes.push({ ...prepared, base: document.baseHash })
+      writes.push({ ...prepared, base: document.baseHash, index })
     })
     input.deletions.forEach((deletion, index) => {
       const at = `deletions.${index}`
