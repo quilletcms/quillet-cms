@@ -22,9 +22,13 @@ import { leafName, prefixSegments } from '@/lib/tree'
 const shell = getRouteApi('/_app/p/$project')
 
 /**
- * Either the root or a slash-terminated key. Validated rather than shrugged at,
- * because a `?prefix=` that is not a folder would otherwise show an empty tree
- * that looks exactly like an empty folder.
+ * Either the root or a slash-terminated key. Anything else — a hand-edited
+ * `?prefix=/nope`, a stale link to a key that was never a folder — is read as
+ * the root rather than refused: a refusal here throws into the route's error
+ * boundary, and "Something went wrong" over a whole screen is a worse answer
+ * to a bad address than the root of the tree. The root is not a lie, either:
+ * a prefix that is not a folder has nothing under it, and the tree at the
+ * root is where somebody can find what they were looking for.
  *
  * Optional rather than defaulted to `''`: a default is written back into the
  * location, so every address under the shell would grow a `?prefix=` it never
@@ -32,7 +36,10 @@ const shell = getRouteApi('/_app/p/$project')
  * is the absence of the parameter, and `?? ''` is where that is read.
  */
 const search = z.object({
-  prefix: z.string().refine(isValidPrefix, 'That is not a folder in this project.').optional(),
+  prefix: z
+    .string()
+    .optional()
+    .transform((prefix) => (prefix !== undefined && isValidPrefix(prefix) ? prefix : undefined)),
 })
 
 export const Route = createFileRoute('/_app/p/$project/docs')({
