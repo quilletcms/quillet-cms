@@ -49,8 +49,17 @@ export const COULD_NOT_UNPUBLISH = 'Could not unpublish.'
 const NOT_FOUND = 'Document not found.'
 const NOTHING_TO_PUBLISH = 'This document has no content to publish.'
 
-/** One target, with its key parsed and its locale settled. */
-type ResolvedTarget = { parsed: ParsedKey; locale: string }
+/**
+ * One target, with its key parsed, its locale settled and the entry of the
+ * request it came from.
+ *
+ * `index` is carried because `resolveTargets` deduplicates: a batch that names
+ * the same document twice is one target and two entries, and every field path a
+ * failure reports has to point at an entry the caller actually sent. Without it
+ * `documents.1` would mean "the second target after deduplication", which is a
+ * position in a list only this service has ever seen.
+ */
+type ResolvedTarget = { parsed: ParsedKey; locale: string; index: number }
 
 /**
  * Moving the pointer that decides what delivery serves.
@@ -135,7 +144,8 @@ export class PublishingService {
       },
       // The one thing a publish checks that an unpublish does not: content
       // about to be served has to match the schema that will be serving it.
-      (documents, session) => this.assertPublishable(ctx, documents, session, COULD_NOT_PUBLISH),
+      (documents, resolved, session) =>
+        this.assertPublishable(ctx, documents, resolved, session, COULD_NOT_PUBLISH),
     )
   }
 
@@ -283,7 +293,11 @@ export class PublishingService {
     targets: PublishTarget[],
     message: string,
     decide: (state: TransitionState) => Transition,
-    check?: (documents: DocumentDocument[], session: ClientSession) => Promise<void>,
+    check?: (
+      documents: DocumentDocument[],
+      resolved: ResolvedTarget[],
+      session: ClientSession,
+    ) => Promise<void>,
   ): Promise<PublishResult[]> {
     const resolved = resolveTargets(ctx, targets, message)
     await assertMayWriteAll(
@@ -311,7 +325,9 @@ export class PublishingService {
         // Inside the transaction and before the first write: every document is
         // checked against the batch as a whole, so a release is refused entire
         // rather than applied up to the first problem.
-        await check?.(documents, session)
+        // `load` builds `documents` in target order and refuses the batch if
+        // any of them is missing, so the two lists line up entry for entry.
+        await check?.(documents, resolved, session)
         for (const document of documents) {
           const transition = decide({ document, now, session, versionOf, message })
           await transition.write?.()
@@ -380,6 +396,7 @@ export class PublishingService {
   private async assertPublishable(
     ctx: ContentContext,
     documents: DocumentDocument[],
+    resolved: ResolvedTarget[],
     session: ClientSession,
     message: string,
   ): Promise<void> {
@@ -427,7 +444,8 @@ export class PublishingService {
     for (const [index, document] of documents.entries()) {
       if (document.type !== 'json' || !document.currentVersionId) continue
       const content = contentOf.get(String(document.currentVersionId))
-      const at = `documents.${index}`
+      // The entry of the *request*, not the position after deduplication.
+      const at = `documents.${resolved[index]?.index ?? index}`
 
       const defines = schemaNameOf(document.key)
       if (defines !== null) {
@@ -566,13 +584,15 @@ function resolveTargets(
 ): ResolvedTarget[] {
   const seen = new Set<string>()
   const resolved: ResolvedTarget[] = []
-  for (const target of targets) {
+  for (const [index, target] of targets.entries()) {
     const parsed = parseRequestKey(target.key, message)
     const locale = resolveLocale(ctx.project, target.locale, message)
     const identity = identityOf(parsed.key, locale)
     if (seen.has(identity)) continue
     seen.add(identity)
-    resolved.push({ parsed, locale })
+    // The *first* entry that named it: that is the one a caller reading the
+    // answer beside their request will find.
+    resolved.push({ parsed, locale, index })
   }
   return resolved
 }

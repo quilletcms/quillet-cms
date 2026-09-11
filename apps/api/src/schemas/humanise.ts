@@ -42,6 +42,11 @@ export function humanise(error: ErrorObject): string {
       return 'Does not match the expected format.'
     case 'additionalProperties':
       return `Unknown field \`${String(params.additionalProperty)}\`.`
+    // 2020-12's other way of saying the same thing, reached through `allOf` and
+    // `if`/`then`: one message, because the distinction is the schema author's
+    // and never the editor's.
+    case 'unevaluatedProperties':
+      return `Unknown field \`${String(params.unevaluatedProperty)}\`.`
     case 'format':
       return `Must be a valid ${String(params.format)}.`
     default:
@@ -57,13 +62,15 @@ export function humanise(error: ErrorObject): string {
  * indexes and all. The dashboard puts a message under an input by this key, so
  * it has to name the *field*: `required` and `additionalProperties` both report
  * the offending property in `params` and point their `instancePath` at the
- * object holding it, which would file both under the parent.
+ * object holding it, which would file them under the parent —
+ * `unevaluatedProperties` behaves the same way.
  */
 export function fieldOf(error: ErrorObject): string {
   const params = error.params as Record<string, unknown>
   const segments = ['content', ...pointerSegments(error.instancePath)]
   if (error.keyword === 'required') segments.push(String(params.missingProperty))
   if (error.keyword === 'additionalProperties') segments.push(String(params.additionalProperty))
+  if (error.keyword === 'unevaluatedProperties') segments.push(String(params.unevaluatedProperty))
   return segments.join('.')
 }
 

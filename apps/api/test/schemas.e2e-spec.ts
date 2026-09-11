@@ -734,6 +734,34 @@ describe('schema documents', () => {
       expect(res.body.fields).toEqual({ 'documents.0.content.cta': 'Missing `cta`.' })
     })
 
+    it('names the entry of the request that failed, not the one after dedup', async () => {
+      const { api } = await bound()
+      await api
+        .put('landing/ok', 'en', { type: 'json', content: { title: 'Fine', cta: 'Go' } })
+        .expect(200)
+      await api.put('landing/bad', 'en', { type: 'json', content: { title: 'B' } }).expect(200)
+      await api.publish([{ key: '_schemas/hero', locale: 'en' }]).expect(200)
+      // Tightened after `landing/bad` was written, so what is live now refuses it.
+      await api
+        .put('_schemas/hero', 'en', {
+          type: 'json',
+          content: { ...HERO, required: ['title', 'cta'] },
+        })
+        .expect(200)
+      await api.publish([{ key: '_schemas/hero', locale: 'en' }]).expect(200)
+
+      // Three entries, two targets: the repeat collapses, and the failing entry
+      // is the third one the caller sent.
+      const res = await api
+        .publish([
+          { key: 'landing/ok', locale: 'en' },
+          { key: 'landing/ok', locale: 'en' },
+          { key: 'landing/bad', locale: 'en' },
+        ])
+        .expect(422)
+      expect(res.body.fields).toEqual({ 'documents.2.content.cta': 'Missing `cta`.' })
+    })
+
     it('reads and compiles a schema once for the whole publish batch', async () => {
       const { api } = await bound()
       for (const key of ['landing/a', 'landing/b', 'landing/c']) {

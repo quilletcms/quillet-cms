@@ -64,7 +64,10 @@ export class SchemasController {
       'Reports, never writes. Changing a schema does not retro-check the documents ' +
       'under it — only a save refuses a body — so this is how an author sees what a ' +
       'change would cost before anybody tries to publish it. At most 500 documents, ' +
-      'in key order.',
+      'in key order. A folder-inherited binding cannot be expressed as a query, so the ' +
+      'documents are found by scanning the first 2000 json keys of the environment and ' +
+      'resolving each one’s folder settings: an environment larger than that may not be ' +
+      'reported in full.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'name'],
     query: validateQuerySchema,

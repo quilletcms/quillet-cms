@@ -24,6 +24,7 @@ describe('humanising an ajv error', () => {
     ['maximum', { limit: 10 }, 'Must be at most 10.'],
     ['pattern', { pattern: '^a' }, 'Does not match the expected format.'],
     ['additionalProperties', { additionalProperty: 'extra' }, 'Unknown field `extra`.'],
+    ['unevaluatedProperties', { unevaluatedProperty: 'extra' }, 'Unknown field `extra`.'],
     ['format', { format: 'email' }, 'Must be a valid email.'],
     ['minItems', { limit: 1 }, 'Use at least 1 item.'],
     ['minItems', { limit: 2 }, 'Use at least 2 items.'],
@@ -47,9 +48,12 @@ describe('the field an ajv error names', () => {
     expect(fieldOf(error('type', { type: 'object' }))).toBe('content')
   })
 
-  it('points required and additionalProperties at the property, not its parent', () => {
+  it('points required and the unknown-field keywords at the property, not its parent', () => {
     expect(fieldOf(error('required', { missingProperty: 'title' }))).toBe('content.title')
     expect(fieldOf(error('additionalProperties', { additionalProperty: 'extra' }, '/meta'))).toBe(
+      'content.meta.extra',
+    )
+    expect(fieldOf(error('unevaluatedProperties', { unevaluatedProperty: 'extra' }, '/meta'))).toBe(
       'content.meta.extra',
     )
   })
