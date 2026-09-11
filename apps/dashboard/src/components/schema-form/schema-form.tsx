@@ -43,6 +43,8 @@ interface SchemaFormProps {
   env: string
   /** The locale a reference's candidates are named in. */
   defaultLocale: string
+  /** The document this body belongs to, which no reference in it may name. */
+  documentKey: string
   fields: FieldSpec[]
   /** The body as JSON — the draft's parse, never a copy the form keeps. */
   value: unknown
@@ -66,6 +68,7 @@ export function SchemaForm({
   slug,
   env,
   defaultLocale,
+  documentKey,
   fields,
   value,
   onChange,
@@ -83,6 +86,7 @@ export function SchemaForm({
             slug={slug}
             env={env}
             defaultLocale={defaultLocale}
+            documentKey={documentKey}
             spec={field}
             value={content[field.name]}
             error={placed.byField.get(field.name)}
@@ -95,6 +99,7 @@ export function SchemaForm({
             slug={slug}
             env={env}
             defaultLocale={defaultLocale}
+            documentKey={documentKey}
             spec={field}
             value={content[field.name]}
             error={placed.byField.get(field.name)}
@@ -110,6 +115,7 @@ interface ObjectFieldSetProps {
   slug: string
   env: string
   defaultLocale: string
+  documentKey: string
   spec: ObjectSpec
   value: unknown
   onChange: (next: Content | undefined) => void
@@ -130,6 +136,7 @@ function ObjectFieldSet({
   slug,
   env,
   defaultLocale,
+  documentKey,
   spec,
   value,
   onChange,
@@ -157,6 +164,7 @@ function ObjectFieldSet({
           slug={slug}
           env={env}
           defaultLocale={defaultLocale}
+          documentKey={documentKey}
           spec={sub}
           value={held[sub.name]}
           error={errorFor(sub.name)}

@@ -50,6 +50,7 @@ function renderForm(schema: unknown, content: Content = {}, problems: Problem[] 
         slug="acme"
         env="main"
         defaultLocale="en"
+        documentKey="pages/home"
         fields={fields}
         value={value}
         onChange={setValue}

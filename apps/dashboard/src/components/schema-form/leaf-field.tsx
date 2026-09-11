@@ -46,6 +46,7 @@ interface LeafFieldProps {
   slug: string
   env: string
   defaultLocale: string
+  documentKey: string
   spec: LeafSpec
   value: unknown
   /** The property's new value, or `undefined` to take it off the body. */
@@ -66,6 +67,7 @@ export function LeafField({
   slug,
   env,
   defaultLocale,
+  documentKey,
   spec,
   value,
   onChange,
@@ -77,6 +79,7 @@ export function LeafField({
         slug={slug}
         env={env}
         defaultLocale={defaultLocale}
+        documentKey={documentKey}
         spec={spec}
         value={value}
         onChange={onChange}

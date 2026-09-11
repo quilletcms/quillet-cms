@@ -358,6 +358,7 @@ export function DocumentEditor({
                     slug={slug}
                     env={env}
                     defaultLocale={defaultLocale}
+                    documentKey={doc.key}
                     fields={fields}
                     value={draft.content}
                     problems={problems}
@@ -418,7 +419,13 @@ export function DocumentEditor({
           ) : null}
 
           {referable ? (
-            <UsedByPanel slug={slug} env={env} documentKey={doc.key} locale={doc.locale} />
+            <UsedByPanel
+              slug={slug}
+              env={env}
+              documentKey={doc.key}
+              locale={doc.locale}
+              defaultLocale={defaultLocale}
+            />
           ) : null}
 
           <h2 className="font-heading text-sm font-medium">Details</h2>

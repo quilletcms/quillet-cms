@@ -95,7 +95,8 @@ describe('the Used by panel', () => {
     const { panel } = await openHero()
 
     await waitFor(() => expect(within(panel).getAllByRole('link')).toHaveLength(50))
-    expect(within(panel).getByText('and 13 more')).toBeInTheDocument()
+    // Places rather than documents, because that is what the rows are.
+    expect(within(panel).getByText('and 13 more places')).toBeInTheDocument()
   })
 
   it('is not offered for a schema or for folder settings', async () => {

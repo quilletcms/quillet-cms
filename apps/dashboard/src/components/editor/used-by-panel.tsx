@@ -56,6 +56,13 @@ interface UsedByPanelProps {
   documentKey: string
   /** The locale being edited — what a referrer's own locale is compared to. */
   locale: string
+  /**
+   * The locale the question is *asked* in, which is the project's default
+   * whatever is being edited: a reference names no locale, so every locale gets
+   * the same answer — and asking in one of them is what lets this panel and the
+   * tree's row actions share a single query.
+   */
+  defaultLocale: string
 }
 
 /**
@@ -71,8 +78,8 @@ interface UsedByPanelProps {
  * carries no locale of its own, so the German page pointing here is as much a
  * referrer as the English one.
  */
-export function UsedByPanel({ slug, env, documentKey, locale }: UsedByPanelProps) {
-  const query = useReferences(slug, env, documentKey, locale)
+export function UsedByPanel({ slug, env, documentKey, locale, defaultLocale }: UsedByPanelProps) {
+  const query = useReferences(slug, env, documentKey, defaultLocale)
   const headingId = useId()
   const { referrers, more } = useMemo(() => group(query.data?.usedBy ?? []), [query.data])
 
@@ -129,7 +136,11 @@ export function UsedByPanel({ slug, env, documentKey, locale }: UsedByPanelProps
               </li>
             ))}
           </ul>
-          {more > 0 ? <p className="text-xs text-muted-foreground">and {more} more</p> : null}
+          {/* Places, because that is what the rows are: ten documents can hold
+              thirteen more slots between them. */}
+          {more > 0 ? (
+            <p className="text-xs text-muted-foreground">and {more} more places</p>
+          ) : null}
         </>
       )}
     </section>

@@ -42,6 +42,7 @@ function renderField(fieldSpec: RefSpec, initial?: unknown) {
         slug="acme"
         env="main"
         defaultLocale="en"
+        documentKey="pages/home"
         spec={fieldSpec}
         value={value}
         onChange={(next) => setValue(next)}
@@ -77,6 +78,9 @@ beforeEach(() => {
     fx.documentView({ key: 'promos/spring', title: 'Spring promo', schema: 'hero', content: {} }),
     fx.documentView({ key: 'promos/summer', title: null, schema: 'cta', content: {} }),
     fx.documentView({ key: 'notes/plain', type: 'text', title: 'A note', content: 'words' }),
+    // The document the harness below is editing: a candidate in every respect
+    // except that it is itself.
+    fx.documentView({ key: 'pages/home', title: 'Home', content: {} }),
   ]) {
     state.documents.set(documentId(document.key, document.locale), document)
   }
@@ -98,9 +102,13 @@ describe('the reference picker', () => {
     // The active option is named rather than focused: focus stays in the box
     // being typed into, which is the whole of the combobox pattern. The list
     // opens on its first option, so Enter always has something to take.
+    // Nothing is active until somebody moves: manual selection, which is what
+    // `aria-autocomplete="list"` with no inline completion declares.
     const options = within(list).getAllByRole('option')
-    expect(input.getAttribute('aria-activedescendant')).toBe(options[0].id)
+    expect(input).not.toHaveAttribute('aria-activedescendant')
 
+    await userEvent.keyboard('{ArrowDown}')
+    expect(input.getAttribute('aria-activedescendant')).toBe(options[0].id)
     await userEvent.keyboard('{ArrowDown}')
     expect(input.getAttribute('aria-activedescendant')).toBe(options[1].id)
   })
@@ -133,11 +141,27 @@ describe('the reference picker', () => {
   it('chooses with the keyboard alone, and writes `$ref`', async () => {
     const { input, seen } = await openPicker()
     await userEvent.click(input)
-    await userEvent.keyboard('{ArrowDown}{Enter}')
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}')
 
     expect(seen.value).toEqual({ $ref: 'promos/spring' })
     expect(input).toHaveValue('Spring promo')
     expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
+  it('writes nothing for an Enter nobody aimed', async () => {
+    const { input, seen } = await openPicker()
+    // Out of the box and back into it with the keyboard, which is how somebody
+    // filling in the form arrives here.
+    await userEvent.click(document.body)
+    await userEvent.tab()
+    expect(input).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+
+    // Tab into a field and press Enter is the reflex every other box in this
+    // form rewards; here it must not pick whichever document happened to sort
+    // first.
+    expect(seen.value).toBeUndefined()
+    expect(input).toHaveValue('')
   })
 
   it('keeps everything else the property was carrying', async () => {
@@ -166,7 +190,7 @@ describe('the reference picker', () => {
     await userEvent.click(input)
     await userEvent.type(input, 'nothing like this')
 
-    expect(screen.getByText(NO_MATCH)).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(NO_MATCH)
     expect(screen.queryByRole('listbox')).toBeNull()
     expect(input).toHaveAttribute('aria-expanded', 'false')
   })
@@ -195,10 +219,44 @@ describe('the reference picker', () => {
     const { input, seen } = await openPicker(spec(), { $ref: 'landing/gone' })
 
     expect(input).toHaveValue('landing/gone')
-    expect(
-      await screen.findByText('This document was not found or does not use the hero schema.'),
-    ).toBeInTheDocument()
+    const hint = await screen.findByText(
+      'This document was not found or does not use the hero schema.',
+    )
+    // Said to everybody: the one sentence that explains why the box holds a key
+    // instead of a name is part of what the control is described by.
+    expect(input.getAttribute('aria-describedby')?.split(' ')).toContain(hint.id)
     expect(seen.value).toEqual({ $ref: 'landing/gone' })
+  })
+
+  it('does not offer the document being edited to itself', async () => {
+    const { input } = await openPicker(spec({ target: '*' }))
+    await userEvent.click(input)
+
+    // `pages/home` is the document this form is drawing: a body that pointed at
+    // itself would be inlined into itself until delivery ran out of depth.
+    const options = within(screen.getByRole('listbox')).getAllByRole('option')
+    expect(options.map((option) => option.textContent).join(' ')).not.toContain('pages/home')
+  })
+
+  it('falls back to another locale’s title where the default has none', async () => {
+    const titled = fx.documentView({
+      key: 'promos/winter',
+      locale: 'de',
+      title: 'Winteraktion',
+      schema: 'hero',
+      content: {},
+    })
+    state.documents.set(documentId(titled.key, titled.locale), titled)
+    state.documents.set(
+      documentId('promos/winter', 'en'),
+      fx.documentView({ key: 'promos/winter', title: null, schema: 'hero', content: {} }),
+    )
+
+    const { input } = await openPicker()
+    await userEvent.click(input)
+    expect(
+      within(screen.getByRole('listbox')).getByRole('option', { name: /Winteraktion/ }),
+    ).toBeInTheDocument()
   })
 
   it('is usable while the documents are still on their way', async () => {
@@ -213,7 +271,7 @@ describe('the reference picker', () => {
     const input = screen.getByRole('combobox', { name: 'Target' })
     await userEvent.click(input)
     expect(input).toBeEnabled()
-    expect(screen.getByText(LOADING)).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(LOADING)
 
     await waitFor(() => expect(screen.queryByText(LOADING)).toBeNull())
     expect(within(screen.getByRole('listbox')).getAllByRole('option').length).toBeGreaterThan(0)
@@ -229,7 +287,7 @@ describe('the reference picker', () => {
 
     const input = screen.getByRole('combobox', { name: 'Target' })
     await userEvent.click(input)
-    expect(await screen.findByText(FAILED)).toBeInTheDocument()
+    expect(await screen.findByRole('status')).toHaveTextContent(FAILED)
     // No banner and no blanked field: the property still points where it did.
     expect(input).toHaveValue('landing/hero')
     expect(screen.queryByRole('alert')).toBeNull()

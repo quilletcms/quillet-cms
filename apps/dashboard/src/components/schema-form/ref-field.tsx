@@ -10,6 +10,8 @@ interface RefFieldProps {
   slug: string
   env: string
   defaultLocale: string
+  /** The document being edited: the one document it may not point at. */
+  documentKey: string
   spec: Extract<LeafSpec, { kind: 'ref' }>
   value: unknown
   /** The whole property's new value, or `undefined` to take it off the body. */
@@ -35,6 +37,7 @@ export function RefField({
   slug,
   env,
   defaultLocale,
+  documentKey,
   spec,
   value,
   onChange,
@@ -50,6 +53,7 @@ export function RefField({
           slug={slug}
           env={env}
           defaultLocale={defaultLocale}
+          documentKey={documentKey}
           target={spec.target}
           label={spec.label}
           value={key}

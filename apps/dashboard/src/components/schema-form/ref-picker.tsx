@@ -34,6 +34,8 @@ interface RefPickerProps {
   env: string
   /** The project's default locale, which is the one a title is read from. */
   defaultLocale: string
+  /** The document being edited, which is the one document it may not point at. */
+  documentKey: string
   /** The schema the target must answer to, or `*` for any document at all. */
   target: string
   /** The field's label, so Clear can say which reference it clears. */
@@ -69,6 +71,7 @@ export function RefPicker({
   slug,
   env,
   defaultLocale,
+  documentKey,
   target,
   label,
   value,
@@ -78,7 +81,9 @@ export function RefPicker({
   required,
 }: RefPickerProps) {
   const documents = useAllDocuments(slug, env, '')
-  const listId = `${useId()}-listbox`
+  const baseId = useId()
+  const listId = `${baseId}-listbox`
+  const hintId = `${baseId}-hint`
   const [open, setOpen] = useState(false)
   /**
    * What has been typed, or `null` for "nothing yet": the box then shows the
@@ -87,7 +92,16 @@ export function RefPicker({
    * the box would read as the value.
    */
   const [typed, setTyped] = useState<string | null>(null)
-  const [active, setActive] = useState(0)
+  /**
+   * Which option the keyboard is on, or `null` for none — which is where an
+   * opened list starts.
+   *
+   * Manual selection, which is what a combobox with `aria-autocomplete="list"`
+   * and no inline completion declares: nothing is highlighted until somebody
+   * arrows to it, and Enter before then belongs to the form rather than to a
+   * document nobody chose.
+   */
+  const [active, setActive] = useState<number | null>(null)
 
   const candidates = useMemo(() => {
     const byKey = new Map<string, Candidate>()
@@ -97,6 +111,10 @@ export function RefPicker({
       // folder's settings and a `_schemas/…` body is a rule.
       if (isIndexKey(item.key) || isSchemaKey(item.key)) continue
       if (target !== ANY && item.effectiveSchema !== target) continue
+      // A body that pointed at itself would be inlined into itself until
+      // delivery ran out of depth — the API cuts the cycle and does not refuse
+      // it, so the offer is what has to stop.
+      if (item.key === documentKey) continue
       // The listing is one row per locale and this is a list of documents: a
       // reference names no locale, so the same key must not be offered twice.
       // The name shown is the default locale's title where there is one — the
@@ -110,13 +128,15 @@ export function RefPicker({
         continue
       }
       if (held.pinned) continue
-      if (pinned) {
-        held.title = item.title ?? ''
+      // Pinned only by a title: the default locale having no title of its own
+      // is exactly when another locale's is worth showing.
+      if (pinned && item.title) {
+        held.title = item.title
         held.pinned = true
       } else if (held.title === '' && item.title) held.title = item.title
     }
     return [...byKey.values()]
-  }, [documents.items, defaultLocale, target])
+  }, [documents.items, defaultLocale, documentKey, target])
 
   const chosen = candidates.find((candidate) => candidate.key === value) ?? null
   const text = typed ?? (chosen === null ? value : nameOf(chosen))
@@ -135,13 +155,13 @@ export function RefPicker({
   // `aria-controls` at, and saying otherwise would announce a listbox that is
   // not there. The panel below still says why it is empty.
   const expanded = open && matches.length > 0
-  const at = Math.min(active, matches.length - 1)
+  const at = active === null ? null : Math.min(active, matches.length - 1)
   const optionId = (index: number) => `${listId}-${index}`
 
   function close() {
     setOpen(false)
     setTyped(null)
-    setActive(0)
+    setActive(null)
   }
 
   function choose(candidate: Candidate) {
@@ -156,13 +176,20 @@ export function RefPicker({
         setOpen(true)
         return
       }
+      // The first arrow lands on an end of the list rather than stepping from
+      // an option nobody was on: Down on the first, Up on the last.
+      if (at === null) {
+        setActive(event.key === 'ArrowDown' ? 0 : matches.length - 1)
+        return
+      }
       const step = event.key === 'ArrowDown' ? 1 : -1
       setActive(Math.max(0, Math.min(matches.length - 1, at + step)))
       return
     }
-    if (event.key === 'Enter' && expanded) {
-      // Only while the list is open: Enter in a closed box belongs to whatever
-      // form the field is in, not to a picker that is showing nothing.
+    if (event.key === 'Enter' && expanded && at !== null) {
+      // Only with an option under the keyboard: Enter in a box somebody has
+      // merely tabbed into belongs to the form, and a picker that took it would
+      // write whichever document happened to sort first.
       event.preventDefault()
       const candidate = matches[at]
       if (candidate) choose(candidate)
@@ -177,6 +204,8 @@ export function RefPicker({
   // Only once the listing has an answer: a key that is merely still loading,
   // or one the request never arrived for, is not a key that is missing.
   const missing = value !== '' && chosen === null && !documents.isPending && !documents.isError
+  const describedBy =
+    [wiring['aria-describedby'], missing ? hintId : null].filter(Boolean).join(' ') || undefined
 
   return (
     <div className="relative flex flex-col gap-1">
@@ -184,10 +213,15 @@ export function RefPicker({
         <Input
           {...wiring}
           role="combobox"
+          // Extended rather than replaced: the help and the error the field
+          // layout wired up still apply, and the hint below is the third thing
+          // said about this control — the only one that explains why the box is
+          // holding a key instead of a document's name.
+          aria-describedby={describedBy}
           aria-expanded={expanded}
           aria-controls={listId}
           aria-autocomplete="list"
-          aria-activedescendant={expanded ? optionId(at) : undefined}
+          aria-activedescendant={expanded && at !== null ? optionId(at) : undefined}
           aria-required={required || undefined}
           autoComplete="off"
           spellCheck={false}
@@ -195,6 +229,7 @@ export function RefPicker({
           onChange={(event) => {
             setTyped(event.target.value)
             setOpen(true)
+            // Typing is aiming: the best match is the one Enter should take.
             setActive(0)
           }}
           onFocus={() => setOpen(true)}
@@ -223,7 +258,7 @@ export function RefPicker({
       </div>
 
       {missing ? (
-        <p className="text-xs text-muted-foreground">
+        <p id={hintId} className="text-xs text-muted-foreground">
           {target === ANY
             ? 'This document was not found.'
             : `This document was not found or does not use the ${target} schema.`}
@@ -232,16 +267,25 @@ export function RefPicker({
 
       {open ? (
         <div className="absolute top-full right-0 left-0 z-20 mt-1 rounded-md border bg-popover p-1 shadow-md">
-          {documents.isPending ? (
-            <p className="px-2 py-1.5 text-sm text-muted-foreground">{LOADING}</p>
-          ) : documents.isError ? (
-            // Said in the list and nowhere else: the field still holds its
-            // value, and a banner would make a failed listing look like a
-            // failed document.
-            <p className="px-2 py-1.5 text-sm text-muted-foreground">{FAILED}</p>
-          ) : matches.length === 0 ? (
-            <p className="px-2 py-1.5 text-sm text-muted-foreground">{NO_MATCH}</p>
-          ) : (
+          {/* One element rather than three, mounted for as long as the popup
+              is: a live region that appears with its text already in it is a
+              region a screen reader may never announce. Said here and nowhere
+              else — the field still holds its value, and a banner would make a
+              failed listing look like a failed document. */}
+          <p
+            role="status"
+            aria-live="polite"
+            className="px-2 py-1.5 text-sm text-muted-foreground empty:hidden"
+          >
+            {documents.isPending
+              ? LOADING
+              : documents.isError
+                ? FAILED
+                : matches.length === 0
+                  ? NO_MATCH
+                  : ''}
+          </p>
+          {documents.isPending || documents.isError || matches.length === 0 ? null : (
             <ul id={listId} role="listbox" aria-label={label} className="max-h-60 overflow-y-auto">
               {matches.map((candidate, index) => (
                 <li
