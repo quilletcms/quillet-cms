@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
 import { collectReferences, refusedReference } from '../schemas/references'
 import { contentHash } from './content-hash'
+import type { DocumentType } from './folder-settings'
 import type { IdLike } from './folders.service'
 import { deepMergeWithFallbacks } from './merge'
 import { PublishingService } from './publishing.service'
@@ -34,7 +35,7 @@ const MERGEABLE_TYPE = 'json'
 /** One locale's published body, with the type the row it came from declares. */
 type Candidate = {
   version: DocumentVersionDocument
-  type: string
+  type: DocumentType
   content: unknown
 }
 
@@ -371,7 +372,7 @@ export class ResolverService {
    */
   private async typesOf(
     versions: (DocumentVersionDocument | null)[],
-  ): Promise<Map<string, string>> {
+  ): Promise<Map<string, DocumentType>> {
     const ids = versions.filter((version) => version !== null).map((version) => version.documentId)
     if (ids.length === 0) return new Map()
 
@@ -379,7 +380,11 @@ export class ResolverService {
       .find({ _id: { $in: ids } })
       .select({ type: 1 })
       .exec()
-    return new Map(rows.map((row) => [String(row._id), row.type]))
+    // Narrowed here rather than on the schema, which stays `string` because a
+    // write arrives as one. The `enum` on the `@Prop` is what makes this safe:
+    // no other value can be stored, so this is the boundary where the column's
+    // real domain is stated once.
+    return new Map(rows.map((row) => [String(row._id), row.type as DocumentType]))
   }
 }
 
@@ -393,7 +398,7 @@ export class ResolverService {
  */
 function candidateOf(
   version: DocumentVersionDocument | null,
-  typeOf: Map<string, string>,
+  typeOf: Map<string, DocumentType>,
 ): Candidate | null {
   const type = version && typeOf.get(String(version.documentId))
   if (!version || !type) return null

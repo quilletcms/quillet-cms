@@ -1,3 +1,5 @@
+import type { DocumentType } from './folder-settings'
+
 /**
  * How deep a read follows references when it is not asked.
  *
@@ -129,7 +131,7 @@ export type ResolvedDocument = {
   key: string
   locale: string
   /** `json`, `md` or `text` — the requested locale's, when it has one. */
-  type: string
+  type: DocumentType
   content: unknown
   _meta: ResolvedMeta
 }

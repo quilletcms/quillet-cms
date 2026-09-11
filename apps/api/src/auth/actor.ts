@@ -1,4 +1,4 @@
-import type { KeyKind } from '../keys/scopes'
+import type { KeyKind, Scope } from '../keys/scopes'
 
 /**
  * Who a request is being made by, as decided by whichever guard let it through.
@@ -19,7 +19,7 @@ export type Actor =
       envId: string | null
       /** `delivery` keys are confined to `/d/v1`; `cli` keys work against the management API. */
       keyKind: KeyKind
-      scopes: string[]
+      scopes: Scope[]
     }
 
 declare global {

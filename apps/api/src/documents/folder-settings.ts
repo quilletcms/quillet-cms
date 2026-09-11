@@ -4,6 +4,8 @@ import { isValidSchemaName } from '../schemas/schema-key'
 /** The document types a folder may hand to a new document as its default. */
 export const DOCUMENT_TYPES = ['json', 'md', 'text'] as const
 
+export type DocumentType = (typeof DOCUMENT_TYPES)[number]
+
 /** Who may write into a folder: the CLI, the dashboard, or either. */
 export const SYNC_SOURCES = ['cli', 'dashboard', 'any'] as const
 
