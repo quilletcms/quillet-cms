@@ -247,7 +247,6 @@ export function NewKeyForm({ slug, environments, onMinted }: NewKeyFormProps) {
             <FieldSet
               aria-describedby={fieldState.error?.message ? scopesErrorId : undefined}
               aria-invalid={fieldState.error?.message ? true : undefined}
-              data-invalid={fieldState.error?.message ? 'true' : undefined}
             >
               <FieldLegend variant="label">Scopes</FieldLegend>
               <div className="flex flex-col gap-2">
