@@ -94,13 +94,28 @@ export function DocumentEditor({
   defaultUnknown = false,
 }: DocumentEditorProps) {
   const draft = useDocumentDraft({ slug, env, document: doc, refetch })
-  // Save disables itself the moment it succeeds — there is nothing left to
-  // save — and a disabled button cannot keep focus, so without this the
-  // focus ring lands on `<body>` and a keyboard user is returned to the top
-  // of the document. The confirmation is where their attention is anyway.
+  // Save has nothing to do the moment it succeeds, and focus on a button with
+  // nothing to do is focus on the wrong thing: the confirmation is where the
+  // person's attention is, so it takes focus while it is on screen. It is
+  // clutter after a moment and goes — and the browser drops a removed
+  // element's focus onto `<body>`, the top of the page — so when it goes with
+  // focus still on it, Save is where the person was and gets it back. Save
+  // can take it because it is `aria-disabled` rather than `disabled`.
   const savedRef = useRef<HTMLDivElement>(null)
+  const saveRef = useRef<HTMLButtonElement>(null)
+  const bannerHadFocus = useRef(false)
   useEffect(() => {
-    if (draft.saved) savedRef.current?.focus()
+    if (draft.saved) {
+      savedRef.current?.focus()
+      bannerHadFocus.current = true
+      return
+    }
+    if (!bannerHadFocus.current) return
+    bannerHadFocus.current = false
+    // Only if it fell: somebody who moved on while the banner was up is left
+    // wherever they went.
+    const active = window.document.activeElement
+    if (active === null || active === window.document.body) saveRef.current?.focus()
   }, [draft.saved])
   const [metadataDirty, setMetadataDirty] = useState(false)
   // The page-level half of a refused save, hoisted out of the aside the form
@@ -308,7 +323,23 @@ export function DocumentEditor({
         {doc.version === null ? null : (
           <span className="text-xs text-muted-foreground tabular-nums">v{doc.version}</span>
         )}
-        <Button type="submit" form={METADATA_FORM} size="sm" disabled={!canSave}>
+        {/* `aria-disabled` rather than `disabled`, the trade the Form tab makes:
+            a keyboard user can still land on Save and hear that there is
+            nothing to save, and focus has somewhere to come back to after a
+            save. The click is refused here — which also covers Enter in a
+            field, since implicit submission clicks the form's button — and
+            Ctrl+S checks the same flag. */}
+        <Button
+          ref={saveRef}
+          type="submit"
+          form={METADATA_FORM}
+          size="sm"
+          aria-disabled={!canSave || undefined}
+          className="aria-disabled:opacity-50"
+          onClick={(event) => {
+            if (!canSave) event.preventDefault()
+          }}
+        >
           Save
         </Button>
         <PublishControls
@@ -425,7 +456,12 @@ export function DocumentEditor({
       ) : null}
 
       {draft.saved ? (
-        <Banner ref={savedRef} tabIndex={-1} tone="success" className="outline-none">
+        <Banner
+          ref={savedRef}
+          tabIndex={-1}
+          tone="success"
+          className="outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
           Saved.
         </Banner>
       ) : null}

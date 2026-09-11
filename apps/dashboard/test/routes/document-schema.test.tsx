@@ -104,7 +104,7 @@ describe('schema problems in the JSON view', () => {
     expect(within(list).getByRole('button')).toHaveTextContent('Missing `title`.')
     // Advisory: the server is the authority on what it will take, and a save
     // that cannot be attempted is a way of never finding out.
-    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
   })
 
   it('says nothing while the text is not JSON at all', async () => {
@@ -128,7 +128,7 @@ describe('schema problems in the JSON view', () => {
     retype(container, '{"subtitle": "Hi"}')
     await problems('1 problem')
     serverRefusesTheSave({ 'content.title': SERVER_SAYS })
-    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     await userEvent.click(saveButton())
 
     const list = await problems('1 problem')
@@ -152,7 +152,7 @@ describe('schema problems in the JSON view', () => {
 
     retype(container, '{"subtitle": "Hi"}')
     serverRefusesTheSave({ 'content.title': SERVER_SAYS, title: 'Give this document a title.' })
-    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     await userEvent.click(saveButton())
 
     expect(await screen.findByText('Give this document a title.')).toBeInTheDocument()
@@ -178,7 +178,7 @@ describe('schema problems in the JSON view', () => {
 
     retype(container, '{"defaultSchema": "hero"}')
 
-    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     expect(screen.queryByRole('region', { name: /problem/ })).toBeNull()
   })
 })
@@ -206,7 +206,7 @@ describe('what is never checked in the browser', () => {
     // perfectly good schema.
     retype(container, '{"type": "object"}')
 
-    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     expect(screen.queryByRole('region', { name: /problem/ })).toBeNull()
   })
 })
@@ -238,7 +238,7 @@ describe('a bound schema that cannot be loaded', () => {
     // And the document is still a document: the text is there, and a save is
     // still the way to find out what the server thinks.
     retype(container, '{"title": "Hi"}')
-    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     expect(screen.queryByRole('region', { name: /problem/ })).toBeNull()
   })
 
@@ -287,7 +287,7 @@ describe('a refusal that has been dealt with', () => {
 
     retype(container, '{"subtitle": "Hi"}')
     serverRefusesTheSave({ 'content.title': SERVER_SAYS })
-    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     await userEvent.click(saveButton())
     await waitFor(() =>
       expect(screen.getByRole('region', { name: '1 problem' })).toHaveTextContent(SERVER_SAYS),
@@ -346,7 +346,7 @@ describe('schema problems in a translation', () => {
 
     // `en` has `title`, so the page a reader gets has it too — which is exactly
     // the document "Start the translation" creates.
-    await waitFor(() => expect(saveButton()).toBeDisabled())
+    await waitFor(() => expect(saveButton()).toHaveAttribute('aria-disabled', 'true'))
     expect(screen.queryByRole('region', { name: /problem/ })).toBeNull()
     expect(markersIn(container)).toEqual([])
   })
@@ -414,7 +414,7 @@ describe('schema problems in a translation', () => {
     retype(container, '{"subtitle": "Hi"}')
 
     // The draft is dirty — the editor has done its work on the keystroke.
-    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     expect(screen.queryByRole('region', { name: /problem/ })).toBeNull()
     expect(screen.queryByText(/Inherited from en/)).toBeNull()
     expect(markersIn(container)).toEqual([])
@@ -430,7 +430,7 @@ describe('schema problems in a translation', () => {
     // Nothing is dirty, so the save has to be earned: a metadata change is the
     // one that leaves the body — and the browser's problem about it — alone.
     await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), '!')
-    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     await userEvent.click(saveButton())
 
     const list = await problems('1 problem')

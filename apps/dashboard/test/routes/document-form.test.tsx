@@ -150,7 +150,9 @@ describe('a document whose schema a form can be generated from', () => {
 
     await userEvent.type(await screen.findByRole('textbox', { name: 'title' }), '!')
     serverRefusesTheSave({ 'content.title': 'The server would not have this one.' })
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save' })).not.toHaveAttribute('aria-disabled'),
+    )
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     const box = await screen.findByRole('textbox', { name: 'title' })

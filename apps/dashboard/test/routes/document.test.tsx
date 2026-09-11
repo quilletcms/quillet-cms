@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, onTestFinished } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { EditorView } from '@codemirror/view'
@@ -79,7 +79,7 @@ describe('the document editor', () => {
     // The version is in the top bar, next to what you can do about it.
     expect(within(topBar()).getByText('v1')).toBeInTheDocument()
     // Nothing has changed yet, so there is nothing to save.
-    expect(saveButton()).toBeDisabled()
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('refuses to save text that is not JSON, and says where it stopped being JSON', async () => {
@@ -94,7 +94,7 @@ describe('the document editor', () => {
       ),
     ).toBeInTheDocument()
     // Changed *and* broken: dirty is not enough to save.
-    expect(saveButton()).toBeDisabled()
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('saves the parsed content and shows the version it became', async () => {
@@ -102,7 +102,7 @@ describe('the document editor', () => {
     await screen.findByRole('textbox', { name: 'Document content' })
 
     retype(container, '{"title": "Hi"}')
-    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     await userEvent.click(saveButton())
 
     await waitFor(() => {
@@ -112,14 +112,14 @@ describe('the document editor', () => {
     })
     expect(await within(topBar()).findByText('v2')).toBeInTheDocument()
     expect(screen.getByText('Saved.')).toBeInTheDocument()
-    await waitFor(() => expect(saveButton()).toBeDisabled())
+    await waitFor(() => expect(saveButton()).toHaveAttribute('aria-disabled', 'true'))
   })
 
   it('moves focus to the confirmation after a save', async () => {
     await renderRoute(HERO)
     await screen.findByRole('textbox', { name: 'Document content' })
     await userEvent.type(screen.getByLabelText('Title'), '!')
-    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
 
     await userEvent.click(saveButton())
 
@@ -131,6 +131,57 @@ describe('the document editor', () => {
     expect(saved.closest('[role="status"]')).toHaveFocus()
   })
 
+  it('hands focus to Save once the confirmation goes', async () => {
+    // Real time still passes, so the router, msw and the editor run as they
+    // do; the fake clock is only there to be jumped past the banner's stay.
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    await user.type(screen.getByLabelText('Title'), '!')
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
+    await user.click(saveButton())
+    const saved = await screen.findByText('Saved.')
+    expect(saved.closest('[role="status"]')).toHaveFocus()
+
+    await act(async () => {
+      vi.advanceTimersByTime(3000)
+    })
+
+    // The banner is clutter after a moment and goes; a removed element's
+    // focus would fall to `<body>`. Save is where the person was.
+    expect(screen.queryByText('Saved.')).toBeNull()
+    expect(saveButton()).toHaveFocus()
+  })
+
+  it('keeps Save reachable with nothing to save, and saves nothing when pressed', async () => {
+    await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    const puts: string[] = []
+    const record = ({ request }: { request: Request }) => {
+      if (request.method === 'PUT') puts.push(request.url)
+    }
+    server.events.on('request:start', record)
+    onTestFinished(() => server.events.removeListener('request:start', record))
+
+    // `aria-disabled` rather than `disabled`: a keyboard user can still land
+    // on Save and hear that there is nothing to save, and focus has somewhere
+    // to return to after a save — a `disabled` button is not in the tab
+    // order and cannot take focus at all.
+    const save = saveButton()
+    expect(save).toHaveAttribute('aria-disabled', 'true')
+    expect(save).not.toHaveAttribute('disabled')
+    save.focus()
+    expect(save).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await userEvent.click(save)
+    await userEvent.type(screen.getByLabelText('Title'), '{Enter}')
+    expect(puts).toEqual([])
+  })
+
   it('saves a title on its own, without inventing a version of the text', async () => {
     await renderRoute(HERO)
     await screen.findByRole('textbox', { name: 'Document content' })
@@ -138,7 +189,7 @@ describe('the document editor', () => {
 
     // Only the metadata changes: the content goes up with it, byte for byte.
     await userEvent.type(screen.getByLabelText('Title'), ' v2')
-    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     await userEvent.click(saveButton())
 
     await waitFor(() => {
@@ -163,7 +214,7 @@ describe('the document editor', () => {
     retype(container, '{"label": "Go"}')
     await userEvent.click(screen.getByRole('combobox', { name: 'Schema' }))
     await userEvent.click(await screen.findByRole('option', { name: 'cta' }))
-    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     await userEvent.click(saveButton())
 
     await waitFor(() => {
@@ -190,7 +241,7 @@ describe('the document editor', () => {
     await screen.findByRole('textbox', { name: 'Document content' })
 
     retype(container, '{"title": "Keyboard"}')
-    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     await userEvent.keyboard('{Control>}s{/Control}')
 
     await waitFor(() =>
@@ -206,7 +257,7 @@ describe('the document editor', () => {
     await screen.findByRole('textbox', { name: 'Document content' })
 
     retype(container, '{"title": "Mine"}')
-    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     await userEvent.click(saveButton())
 
     expect(await screen.findByText(CONFLICT)).toBeInTheDocument()
@@ -239,7 +290,7 @@ describe('the document editor', () => {
     // "reapply your change" a button has to provide.
     await userEvent.click(await screen.findByRole('button', { name: 'Restore them' }))
     await waitFor(() => expect(editor()).toHaveTextContent(/"title": "Mine"/))
-    expect(saveButton()).toBeEnabled()
+    expect(saveButton()).not.toHaveAttribute('aria-disabled')
     expect(screen.queryByRole('button', { name: 'Restore them' })).toBeNull()
   })
 
@@ -253,7 +304,7 @@ describe('the document editor', () => {
     // holding the hash it loaded.
     state.documents.get(documentId('landing/hero', 'en'))!.contentHash = 'moved-on'
     retype(container, '{"title": "Mine"}')
-    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     await userEvent.click(saveButton())
 
     // The real double's 409, not a staged one: the header is what earned it.
@@ -272,14 +323,14 @@ describe('the document editor', () => {
     await screen.findByRole('textbox', { name: 'Document content' })
 
     retype(container, '{"title": "Hi"}')
-    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     await userEvent.click(saveButton())
     await waitFor(() => expect(within(topBar()).getByText('v2')).toBeInTheDocument())
 
     // A second edit, saved before anything else could happen: the condition is
     // the head this editor made a moment ago, not the one it opened with.
     retype(container, '{"title": "Hi again"}')
-    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     await userEvent.click(saveButton())
     await waitFor(() => expect(within(topBar()).getByText('v3')).toBeInTheDocument())
 
@@ -311,7 +362,7 @@ describe('the document editor', () => {
     await screen.findByRole('textbox', { name: 'Document content' })
 
     retype(container, '{"title": "Mine"}')
-    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     await userEvent.click(saveButton())
 
     // Not about any path in the body, so not under the editor; not about any
@@ -333,14 +384,14 @@ describe('the document editor', () => {
     await screen.findByRole('textbox', { name: 'Document content' })
 
     retype(container, '{"title": "Mine"}')
-    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     await userEvent.click(saveButton())
     expect(await screen.findByText(CONFLICT)).toBeInTheDocument()
 
     // Typed back to exactly what was there: the conflict still stands, but the
     // reload has nothing of theirs to throw away.
     retype(container, THEIRS)
-    await waitFor(() => expect(saveButton()).toBeDisabled())
+    await waitFor(() => expect(saveButton()).toHaveAttribute('aria-disabled', 'true'))
 
     await userEvent.click(screen.getByRole('button', { name: 'Reload' }))
     await waitFor(() => expect(screen.queryByText(CONFLICT)).toBeNull())
@@ -371,7 +422,7 @@ describe('the document editor', () => {
     // where a person looks for "the save was refused".
     expect(banner.closest('aside')).toBeNull()
     // And still unsaved: nothing about the edit was wrong.
-    expect(saveButton()).toBeEnabled()
+    expect(saveButton()).not.toHaveAttribute('aria-disabled')
   })
 
   it('will not let unsaved changes be navigated away from by accident', async () => {

@@ -100,7 +100,7 @@ describe('publishing from the top bar', () => {
     expect(await within(topBar()).findByText('Published v1')).toBeInTheDocument()
 
     retype(container, '{"title": "Newer"}')
-    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     await userEvent.click(saveButton())
 
     // v2 is saved, v1 is live: the pill still names what readers see, and says
