@@ -166,6 +166,16 @@ test.describe('writing a new schema', () => {
     await expect(dialog.getByRole('button', { name: 'Create schema' })).toBeDisabled()
     await shot(page, 'schemas-new-invalid')
 
+    // And a mistake *inside* the schema, which is the one the meta-schema only
+    // reaches through `$dynamicRef` — the keyword the validator does not
+    // implement, and the reason the vendored documents are rewritten before
+    // they are used. A root-only check passes this body.
+    await editor.click()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.type('{"type": "object", "properties": {"a": {"type": "strng"}}}')
+    await expect(dialog.getByLabel('Problems')).toContainText('properties.a.type')
+    await expect(dialog.getByRole('button', { name: 'Create schema' })).toBeDisabled()
+
     // And once it is one again, it is written and opened.
     await editor.click()
     await page.keyboard.press('ControlOrMeta+a')

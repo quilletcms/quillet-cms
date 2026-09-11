@@ -83,6 +83,30 @@ describe('creating a schema', () => {
     await waitFor(() => expect(createButton()).toBeDisabled())
   })
 
+  it('marks a mistake inside the schema, not only at its root', async () => {
+    const { dialog } = await openDialog()
+
+    retype('{"type": "object", "properties": {"a": {"type": "strng"}}}')
+
+    const problems = await within(dialog).findByRole('status', { name: 'Problems' })
+    expect(problems).toHaveTextContent('properties.a.type')
+    expect(problems).toHaveTextContent(
+      'Use one of: array, boolean, integer, null, number, object, string.',
+    )
+    await waitFor(() => expect(createButton()).toBeDisabled())
+  })
+
+  it('marks a property whose value is not a schema at all', async () => {
+    const { dialog } = await openDialog()
+
+    retype('{"type": "object", "properties": {"a": 5}}')
+
+    const problems = await within(dialog).findByRole('status', { name: 'Problems' })
+    expect(problems).toHaveTextContent('properties.a')
+    expect(problems).toHaveTextContent('Must be an object or a boolean.')
+    await waitFor(() => expect(createButton()).toBeDisabled())
+  })
+
   it('will not send a body that is not JSON at all', async () => {
     await openDialog()
 
