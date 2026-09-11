@@ -3,7 +3,9 @@ import { InjectModel } from '@nestjs/mongoose'
 import type Redis from 'ioredis'
 import { Types, type Model } from 'mongoose'
 import { REDIS } from '../db/redis.module'
+import { MAX_REF_DEPTH } from '../documents/resolved'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
+import { Project, type ProjectDocument } from '../projects/schemas/project.schema'
 
 /**
  * How long an entry lives if nothing invalidates it.
@@ -31,6 +33,18 @@ const SCAN_COUNT = 100
 const REFERRER_HOPS = 2
 
 /**
+ * How many keys one `UNLINK` carries.
+ *
+ * A referrer set is purged by naming every key it could possibly own — locales
+ * times depths — rather than by scanning for them: a `SCAN` walks the whole
+ * keyspace, which holds every session of every user, and doing that once per
+ * referrer inside the publish the caller is waiting on is a cost that grows
+ * with a database this cache is only a tenant of. Chunked because the argument
+ * list of one command should not grow with an environment's locale set.
+ */
+const UNLINK_CHUNK = 500
+
+/**
  * The delivery API's Redis cache: what is cached, and how it is retired.
  *
  * Two shapes of entry, invalidated two different ways. A *content* entry is one
@@ -53,6 +67,7 @@ export class DeliveryCacheService {
   constructor(
     @Inject(REDIS) private readonly redis: Redis,
     @InjectModel(Document.name) private readonly documents: Model<DocumentDocument>,
+    @InjectModel(Project.name) private readonly projects: Model<ProjectDocument>,
   ) {}
 
   /**
@@ -127,12 +142,51 @@ export class DeliveryCacheService {
    * touched and that names it nowhere in its own cache key. `refs[]` is the
    * index that makes "who points at this" a query rather than a scan.
    *
+   * The entries are *named* rather than scanned for. A referrer owns one entry
+   * per locale per inline depth, all of which this can spell out from the
+   * project's locale set, so the whole purge is a couple of `UNLINK`s however
+   * many keys are in range — and no `SCAN` over a keyspace this cache shares
+   * with every live session.
+   *
    * The generation is deliberately left alone. A listing carries no bodies, so
    * nothing a reference inlines can change one, and the publish that reached
    * here has already retired them anyway.
    */
   async invalidateReferrers(projectId: string, envId: string, key: string): Promise<void> {
+    const referrers = await this.referrerClosure(projectId, envId, key)
+    if (referrers.length === 0) return
+
+    // One read for the locale set, after the closure rather than before it:
+    // most publishes are of a document nothing references, and those pay for
+    // the `distinct` alone.
+    const locales = await this.localesOf(projectId)
+    const keys: string[] = []
+    for (const referrer of referrers) {
+      for (const locale of locales) {
+        for (let depth = 0; depth <= MAX_REF_DEPTH; depth++) {
+          keys.push(this.contentKey(projectId, envId, referrer, locale, depth))
+        }
+      }
+    }
+
+    for (let from = 0; from < keys.length; from += UNLINK_CHUNK) {
+      // `UNLINK` rather than `DEL`: the reclaim happens on a background thread,
+      // so a publish that retires a few thousand keys does not hold the server
+      // for the length of it.
+      await this.redis.unlink(...keys.slice(from, from + UNLINK_CHUNK))
+    }
+  }
+
+  /**
+   * Every key that inlines `key`, and every key that inlines one of those.
+   *
+   * Collected across both hops before anything is deleted, so the purge is one
+   * command rather than one per key — and deduplicated, so a reference loop
+   * cannot make it go round twice.
+   */
+  private async referrerClosure(projectId: string, envId: string, key: string): Promise<string[]> {
     const seen = new Set([key])
+    const found: string[] = []
     let frontier = [key]
     for (let hop = 0; hop < REFERRER_HOPS && frontier.length > 0; hop++) {
       const referrers = (await this.referrersOf(projectId, envId, frontier)).filter(
@@ -140,10 +194,11 @@ export class DeliveryCacheService {
       )
       for (const referrer of referrers) {
         seen.add(referrer)
-        await this.purge(contentPattern(projectId, envId, referrer))
+        found.push(referrer)
       }
       frontier = referrers
     }
+    return found
   }
 
   /**
@@ -151,9 +206,12 @@ export class DeliveryCacheService {
    * one of `keys`.
    *
    * The *current* version rather than the published one, which is the same
-   * choice `refs[]` itself makes: a draft that has started referencing a
-   * component is not serving it yet, and forgetting one entry it does not own
-   * costs a single read. Missing one it does own would serve a stale page.
+   * choice `refs[]` itself makes. It bounds what this can do, and the bound is
+   * worth stating: a draft that has *dropped* a reference has already dropped
+   * it from `refs[]`, so the page still serving that component is no longer
+   * reachable from it and stays cached until its TTL. Recording the published
+   * version's references in a field of their own is the fix, and is a
+   * follow-up rather than something this query can work around.
    */
   private async referrersOf(projectId: string, envId: string, keys: string[]): Promise<string[]> {
     return this.documents.distinct('key', {
@@ -162,6 +220,23 @@ export class DeliveryCacheService {
       refs: { $in: keys },
       deletedAt: null,
     })
+  }
+
+  /**
+   * Every locale the project can answer in, which is every locale a content
+   * entry can exist under.
+   *
+   * An empty list for a project that is not there any more, which purges
+   * nothing — correctly: a project nobody can read has no cached answer worth
+   * retiring, and the TTL covers the row that vanished mid-publish.
+   */
+  private async localesOf(projectId: string): Promise<string[]> {
+    const project = await this.projects
+      .findById(projectId)
+      .select({ locales: 1 })
+      .lean<{ locales: string[] } | null>()
+      .exec()
+    return project?.locales ?? []
   }
 
   /**

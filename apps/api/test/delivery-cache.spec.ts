@@ -3,6 +3,7 @@ import type Redis from 'ioredis'
 import { Types, type Model } from 'mongoose'
 import { DeliveryCacheService } from '../src/delivery/delivery-cache.service'
 import { Document, type DocumentDocument } from '../src/documents/schemas/document.schema'
+import { Project, type ProjectDocument } from '../src/projects/schemas/project.schema'
 import { withTestApp, type TestApp } from './setup'
 
 describe('the delivery cache', () => {
@@ -104,6 +105,7 @@ describe('the delivery cache', () => {
     /** Its own project and environment, so no other block's rows are in range. */
     const projectId = new Types.ObjectId().toString()
     const envId = new Types.ObjectId().toString()
+    const LOCALES = ['en', 'de']
     let documents: Model<DocumentDocument>
 
     /** One row whose current version points at `refs`. */
@@ -124,8 +126,16 @@ describe('the delivery cache', () => {
     const warm = (key: string) => redis.set(`q:c:${projectId}:${envId}:${key}:en:3`, 'x')
     const cached = (key: string) => redis.exists(`q:c:${projectId}:${envId}:${key}:en:3`)
 
-    beforeAll(() => {
+    beforeAll(async () => {
       documents = harness.app.get(getModelToken(Document.name))
+      const projects: Model<ProjectDocument> = harness.app.get(getModelToken(Project.name))
+      await projects.create({
+        _id: new Types.ObjectId(projectId),
+        slug: `cache-refs-${projectId}`,
+        name: 'Cache refs',
+        defaultLocale: 'en',
+        locales: LOCALES,
+      })
     })
 
     it('forgets every document whose body names the published key', async () => {
@@ -139,6 +149,31 @@ describe('the delivery cache', () => {
       expect(await cached('pages/one')).toBe(0)
       expect(await cached('pages/two')).toBe(0)
       expect(await cached('pages/other')).toBe(1)
+    })
+
+    it('names the keys it deletes instead of scanning for them', async () => {
+      await referrer('named/a', ['named/leaf'])
+      await referrer('named/b', ['named/leaf'])
+      await referrer('named/c', ['named/a'])
+      const scan = jest.spyOn(redis, 'scan')
+      const unlink = jest.spyOn(redis, 'unlink')
+
+      try {
+        await cache.invalidateReferrers(projectId, envId, 'named/leaf')
+
+        // Three referrers across the two hops, each owning one entry per
+        // locale per inline depth: 3 × 2 × 6.
+        const deleted = unlink.mock.calls.flat()
+        expect(deleted).toHaveLength(36)
+        expect(new Set(deleted).size).toBe(36)
+        expect(deleted).toContain(`q:c:${projectId}:${envId}:named/c:de:5`)
+        // A `SCAN` here walks a keyspace holding every live session, and would
+        // do it once per referrer, inside the publish the caller is waiting on.
+        expect(scan).not.toHaveBeenCalled()
+      } finally {
+        scan.mockRestore()
+        unlink.mockRestore()
+      }
     })
 
     it('climbs one more hop, and stops there', async () => {
@@ -164,6 +199,16 @@ describe('the delivery cache', () => {
       await warm('gone/page')
       await cache.invalidateReferrers(projectId, envId, 'gone/leaf')
       expect(await cached('gone/page')).toBe(1)
+    })
+
+    it('does nothing at all when nothing references the key', async () => {
+      const unlink = jest.spyOn(redis, 'unlink')
+      try {
+        await cache.invalidateReferrers(projectId, envId, 'nobody/points/here')
+        expect(unlink).not.toHaveBeenCalled()
+      } finally {
+        unlink.mockRestore()
+      }
     })
 
     it('leaves the listing generation alone', async () => {
