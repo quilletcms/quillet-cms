@@ -223,13 +223,30 @@ function invalidateDocument(
   void queryClient.invalidateQueries({ queryKey: qk.schemas(slug, env) })
 }
 
+/** What a save sends: the document, its body, and optionally the head it expects. */
+export interface PutArgs extends DocumentTarget {
+  body: PutBody
+  /**
+   * The `contentHash` of the version the caller was holding, raw. Sent as
+   * `If-Match: W/"<hash>"`, so the API refuses the save with 409 `conflict`
+   * when somebody else got there first, instead of writing over them. Left
+   * out — `undefined`, `null` or `''` — the save overwrites whatever is there,
+   * which is what a restore wants: it is writing old bytes on purpose.
+   */
+  ifMatch?: string | null
+}
+
 export function usePutDocument(slug: string, env: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ key, locale, body }: DocumentTarget & { body: PutBody }) =>
+    mutationFn: async ({ key, locale, body, ifMatch }: PutArgs) =>
       (
         await api.PUT(ONE, {
-          params: { path: { project: slug, env, key }, query: { locale } },
+          params: {
+            path: { project: slug, env, key },
+            query: { locale },
+            ...(ifMatch ? { header: { 'If-Match': `W/"${ifMatch}"` } } : {}),
+          },
           body,
         })
       ).data!,

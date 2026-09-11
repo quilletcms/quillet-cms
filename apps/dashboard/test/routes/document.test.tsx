@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { EditorView } from '@codemirror/view'
 import { http, HttpResponse } from 'msw'
 import { preferJsonView, renderRoute } from '../render'
 import { server } from '../msw/server'
+import { hash } from '../msw/fixtures'
 import { documentId, state } from '../msw/state'
 import { copy } from '@/lib/copy'
 
@@ -29,6 +30,20 @@ function somebodyElseSavesFirst() {
       { once: true },
     ),
   )
+}
+
+/**
+ * The `If-Match` of every save the screen sends, in order — read off the wire
+ * rather than off the hook, because the header is the contract.
+ */
+function recordIfMatch(): { headers: (string | null)[] } {
+  const sent: { headers: (string | null)[] } = { headers: [] }
+  const record = ({ request }: { request: Request }) => {
+    if (request.method === 'PUT') sent.headers.push(request.headers.get('If-Match'))
+  }
+  server.events.on('request:start', record)
+  onTestFinished(() => server.events.removeListener('request:start', record))
+  return sent
 }
 
 /**
@@ -203,6 +218,53 @@ describe('the document editor', () => {
     await waitFor(() => expect(editor()).toHaveTextContent(/"title": "Mine"/))
     expect(saveButton()).toBeEnabled()
     expect(screen.queryByRole('button', { name: 'Restore them' })).toBeNull()
+  })
+
+  it('sends the loaded content hash so a moved-on document is refused', async () => {
+    const sent = recordIfMatch()
+    const { container } = await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    const loaded = state.documents.get(documentId('landing/hero', 'en'))!.contentHash
+
+    // Somebody else saves in between: the head moves, and the editor is still
+    // holding the hash it loaded.
+    state.documents.get(documentId('landing/hero', 'en'))!.contentHash = 'moved-on'
+    retype(container, '{"title": "Mine"}')
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await userEvent.click(saveButton())
+
+    // The real double's 409, not a staged one: the header is what earned it.
+    expect(await screen.findByText(CONFLICT)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument()
+    expect(sent.headers).toEqual([`W/"${loaded}"`])
+    // And nothing was written over their version.
+    expect(state.documents.get(documentId('landing/hero', 'en'))?.content).toEqual({
+      title: 'Hello',
+    })
+  })
+
+  it('carries the hash of what it just saved into the next save', async () => {
+    const sent = recordIfMatch()
+    const { container } = await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    retype(container, '{"title": "Hi"}')
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await userEvent.click(saveButton())
+    await waitFor(() => expect(within(topBar()).getByText('v2')).toBeInTheDocument())
+
+    // A second edit, saved before anything else could happen: the condition is
+    // the head this editor made a moment ago, not the one it opened with.
+    retype(container, '{"title": "Hi again"}')
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await userEvent.click(saveButton())
+    await waitFor(() => expect(within(topBar()).getByText('v3')).toBeInTheDocument())
+
+    expect(sent.headers).toEqual([
+      `W/"${hash({ title: 'Hello' })}"`,
+      `W/"${hash({ title: 'Hi' })}"`,
+    ])
+    expect(screen.queryByText(CONFLICT)).toBeNull()
   })
 
   it('reloads without asking when there is nothing to lose', async () => {

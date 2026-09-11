@@ -107,6 +107,66 @@ describe('document handlers', () => {
     expect(second.data?.version).toBe(first.data?.version)
   })
 
+  describe('with an If-Match', () => {
+    const hero = { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en' } }
+
+    it('refuses a PUT whose If-Match names a hash that is no longer the head', async () => {
+      const put = api.PUT(path, {
+        // Well-formed and not the head: the hash of a version this is not.
+        params: { ...hero, header: { 'If-Match': 'W/"0badcafe"' } },
+        body: { type: 'json', content: { title: 'Nope' } },
+      })
+      await expect(put).rejects.toMatchObject({
+        status: 409,
+        code: 'conflict',
+        message:
+          'This document has changed since you opened it. Reload it and apply your change again.',
+      })
+      // Nothing was written.
+      expect(state.documents.get('landing/hero@en')?.content).toEqual({ title: 'Hello' })
+    })
+
+    it('saves when the If-Match names the head, quoted either way', async () => {
+      const head = state.documents.get('landing/hero@en')!.contentHash
+      const { data } = await api.PUT(path, {
+        params: { ...hero, header: { 'If-Match': `W/"${head}"` } },
+        body: { type: 'json', content: { title: 'Mine' } },
+      })
+      expect(data?.version).toBe(2)
+      const again = await api.PUT(path, {
+        params: { ...hero, header: { 'If-Match': `"${data?.contentHash}"` } },
+        body: { type: 'json', content: { title: 'Mine again' } },
+      })
+      expect(again.data?.version).toBe(3)
+    })
+
+    it('refuses any If-Match at all on a document that does not exist', async () => {
+      const put = api.PUT(path, {
+        params: { path: { ...acme, key: 'landing/new' }, header: { 'If-Match': 'W/"abc"' } },
+        body: { type: 'json', content: { title: 'New' } },
+      })
+      await expect(put).rejects.toMatchObject({ status: 409, code: 'conflict' })
+      expect(state.documents.has('landing/new@en')).toBe(false)
+    })
+
+    it('refuses an If-Match this API could never have issued, under _form', async () => {
+      for (const header of ['*', 'not-an-etag', 'W/"a", W/"b"', 'w/"abc"']) {
+        const put = api.PUT(path, {
+          params: { ...hero, header: { 'If-Match': header } },
+          body: { type: 'json', content: { title: 'Nope' } },
+        })
+        await expect(put).rejects.toMatchObject({ status: 422, code: 'validation_failed' })
+        await put.catch((err: unknown) => {
+          expect(isApiError(err) && err.fields._form).toBe(
+            'Send If-Match as W/"<contentHash>", quoting a contentHash this API gave you. ' +
+              'Leave the header off to save over whatever is there.',
+          )
+        })
+      }
+      expect(state.documents.get('landing/hero@en')?.version).toBe(1)
+    })
+  })
+
   it('lists a prefix in one locale, without the bodies', async () => {
     const { data } = await api.GET('/api/v1/projects/{project}/envs/{env}/documents', {
       params: { path: acme, query: { prefix: 'landing/', locale: 'en' } },

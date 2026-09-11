@@ -48,6 +48,36 @@ const COULD_NOT_SAVE = 'Could not save the document.'
 const COULD_NOT_CREATE_PROJECT = 'Could not create the project.'
 const COULD_NOT_UPDATE_PROJECT = 'Could not update the project.'
 const DEFAULT_NOT_LISTED = 'Choose one of the project locales as the default.'
+const HEAD_MOVED =
+  'This document has changed since you opened it. Reload it and apply your change again.'
+const BAD_IF_MATCH =
+  'Send If-Match as W/"<contentHash>", quoting a contentHash this API gave you. ' +
+  'Leave the header off to save over whatever is there.'
+
+/**
+ * The key a refusal of the body as a whole arrives under — a header with no
+ * input to sit under, a request body that is not an object at all. Not a field
+ * name any request has, so it can never collide with one.
+ */
+const FORM_FIELD = '_form'
+
+/**
+ * The content hash inside an `If-Match`, or `null` for a header this API could
+ * not have issued — `*`, a list, a lowercase `w/`, anything unquoted.
+ *
+ * As `ifMatchHash` in `apps/api/src/common/http/if-match.ts`, with one
+ * relaxation: the API insists on the 64 hex characters of a real content hash,
+ * and the double's `hash()` is shorter — so the rule here is "quoted lowercase
+ * hex", which refuses the same *kinds* of header and accepts the hashes this
+ * double actually hands out.
+ */
+function ifMatchHash(header: string): string | null {
+  const trimmed = header.trim()
+  const quoted = trimmed.startsWith('W/') ? trimmed.slice(2) : trimmed
+  if (!quoted.startsWith('"') || !quoted.endsWith('"')) return null
+  const value = quoted.slice(1, -1)
+  return /^[0-9a-f]+$/.test(value) ? value : null
+}
 
 function envelope(status: number, error: string, message: string) {
   return HttpResponse.json({ error, message }, { status })
@@ -378,6 +408,14 @@ export const handlers: RequestHandler[] = [
     const body = (await request.json()) as PutBody
     const existing = state.documents.get(id)
 
+    // First, as `prepareWrite` has it: a validator this API could never have
+    // issued is a request to fix, not a race to retry, and it is answered
+    // before anything about the body is — under `_form`, because a header has
+    // no input to sit under.
+    const ifMatch = request.headers.get('If-Match')
+    const expected = ifMatch === null ? undefined : ifMatchHash(ifMatch)
+    if (expected === null) return invalid({ [FORM_FIELD]: BAD_IF_MATCH }, COULD_NOT_SAVE)
+
     if (existing && body.type && existing.type !== body.type) {
       return invalid(
         {
@@ -385,6 +423,15 @@ export const handlers: RequestHandler[] = [
         },
         COULD_NOT_SAVE,
       )
+    }
+
+    // After every 422 and before any write, as the API checks it inside the
+    // transaction: the header asserts that a particular version is *there*, so
+    // a document that does not exist is never the head, and any header at all
+    // refuses one — a no-op body included, because the condition is about the
+    // head and not about the bytes.
+    if (expected !== undefined && existing?.contentHash !== expected) {
+      return envelope(409, 'conflict', HEAD_MOVED)
     }
 
     const contentHash = hash(body.content)

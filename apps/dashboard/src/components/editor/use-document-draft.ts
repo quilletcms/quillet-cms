@@ -93,6 +93,15 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
   // of the field they are about, so they are held here and listed under the
   // editor beside the problems the browser found itself.
   const [serverProblems, setServerProblems] = useState<Problem[]>(NO_PROBLEMS)
+  // The head this editor believes it is editing on top of: the hash of the
+  // document it loaded, then of each version it saved, then of whatever a
+  // reload brought in. Sent as `If-Match` with every save, so a document that
+  // moved on underneath is refused rather than overwritten. State of its own
+  // rather than `document.contentHash`, because the prop lags the save by a
+  // refetch — and a second save inside that window would otherwise carry the
+  // hash of a version this very editor has already replaced, and be refused
+  // for a conflict with itself.
+  const [head, setHead] = useState(document.contentHash)
   const put = usePutDocument(slug, env)
 
   // What the editor already parsed, so a save never parses the text a second
@@ -136,9 +145,10 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
     setConflict(false)
     setSaved(false)
     try {
-      await put.mutateAsync({
+      const saved = await put.mutateAsync({
         key: document.key,
         locale: document.locale,
+        ifMatch: head,
         body: {
           type: document.type,
           content: document.type === 'json' ? content : draft,
@@ -155,8 +165,9 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
         },
       })
       // What is on screen is now what the API holds, whatever it does to the
-      // whitespace on the way in.
+      // whitespace on the way in — and the head is the version it just made.
       setBaseline(draft)
+      setHead(saved.contentHash)
       setSaved(true)
       setServerProblems(NO_PROBLEMS)
       // Whatever a reload discarded is now two saves old, and offering to put
@@ -210,6 +221,8 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
       const text = serialise(data)
       setDraft(text)
       setBaseline(text)
+      // Their version is the head now, and the next save says so.
+      setHead(data.contentHash)
     }
     setConflict(false)
     setDiscarded(replaced)
