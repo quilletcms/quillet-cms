@@ -3,6 +3,8 @@ import type Redis from 'ioredis'
 import request from 'supertest'
 import { DeliveryCacheService } from '../src/delivery/delivery-cache.service'
 import { INVALID_KEY } from '../src/keys/guards/api-key.guard'
+import { PublishingService } from '../src/documents/publishing.service'
+import { MAX_INLINED_REFS } from '../src/documents/resolved'
 import { ResolverService } from '../src/documents/resolver.service'
 import { EnvironmentsService } from '../src/environments/environments.service'
 import {
@@ -677,6 +679,12 @@ describe('the delivery api', () => {
    * first test inside it does.
    */
   describe('references', () => {
+    /** Five slots, and more slots than `MAX_INLINED_REFS` will inline. */
+    const SLOTS = Array.from({ length: 5 }, (_, i) => i)
+    const WIDE = Array.from({ length: MAX_INLINED_REFS + 10 }, (_, i) => i)
+    /** One numbered slot pointing at the same component as every other. */
+    const slot = (index: number) => [`s${index}`, { $ref: 'components/hero-a' }] as const
+
     /** What `components/bound` is checked against, so a listing has a schema to name. */
     const HERO = {
       type: 'object',
@@ -721,6 +729,17 @@ describe('the delivery api', () => {
 
       await live('_schemas/hero', 'en', HERO)
       await live('components/bound', 'en', { title: 'Bound' }, { schema: 'hero' })
+
+      // One component in five slots, and a page with more references than one
+      // answer will carry.
+      await live('pages/repeat', 'en', Object.fromEntries(SLOTS.map(slot)))
+      await live('pages/wide', 'en', Object.fromEntries(WIDE.map(slot)))
+    })
+
+    beforeEach(async () => {
+      // Every assertion below is about what resolution did, and a warm entry
+      // would answer most of them without resolving anything at all.
+      await clearCache(redis)
     })
 
     it('inlines a published reference and reports it', async () => {
@@ -843,6 +862,42 @@ describe('the delivery api', () => {
       expect(res.body._meta.refs).toEqual([
         { path: 'hero', key: 'components/hero-a', resolvedLocale: 'de', version: 1 },
       ])
+    })
+
+    it('resolves one component used in many slots exactly once', async () => {
+      const versionAt = jest.spyOn(app.get(PublishingService), 'versionAtByKey')
+      try {
+        const res = await fx.d.content('pages/repeat').expect(200)
+        expect(res.body.content.s0).toEqual({ title: 'A' })
+        expect(res.body.content.s4).toEqual({ title: 'A' })
+        expect(res.body._meta.refs).toHaveLength(5)
+
+        // Five slots, one read: the same key at the same locale and depth is
+        // one question, and answering it five times is five round trips per
+        // component a page happens to reuse.
+        const reads = versionAt.mock.calls.filter((call) => call[2] === 'components/hero-a')
+        expect(reads).toHaveLength(1)
+      } finally {
+        versionAt.mockRestore()
+      }
+    })
+
+    it('stops inlining at the budget and says that it did', async () => {
+      const res = await fx.d.content('pages/wide').expect(200)
+      expect(res.body._meta.refsTruncated).toBe(true)
+      expect(res.body._meta.refs).toHaveLength(MAX_INLINED_REFS)
+      expect(res.body.content.s0).toEqual({ title: 'A' })
+      // Past the budget the body keeps what the author wrote, and `refs` says
+      // nothing about it: the API did not look.
+      expect(res.body.content[`s${MAX_INLINED_REFS}`]).toEqual({ $ref: 'components/hero-a' })
+      expect(res.body._meta.refs.map((entry: { path: string }) => entry.path)).not.toContain(
+        `s${MAX_INLINED_REFS}`,
+      )
+    })
+
+    it('says nothing about truncation when nothing was truncated', async () => {
+      const res = await fx.d.content('pages/home').expect(200)
+      expect(res.body._meta.refsTruncated).toBeUndefined()
     })
 
     it('list items carry the effective schema', async () => {

@@ -4743,6 +4743,12 @@
             "items": {
               "$ref": "#/components/schemas/ResolvedReference"
             }
+          },
+          "refsTruncated": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
           }
         },
         "required": [

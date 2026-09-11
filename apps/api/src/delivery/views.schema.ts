@@ -46,6 +46,12 @@ export const resolvedMetaSchema = z
      * reference the depth limit stopped at is not reported.
      */
     refs: z.array(resolvedReferenceSchema),
+    /**
+     * Present, and `true`, when the answer stopped inlining at its budget:
+     * the references past that point are still `{ $ref }` objects in the body
+     * and are not in `refs`.
+     */
+    refsTruncated: z.literal(true).optional(),
   })
   .meta({
     description:

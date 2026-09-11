@@ -6,7 +6,7 @@ import { contentHash } from './content-hash'
 import type { IdLike } from './folders.service'
 import { deepMergeWithFallbacks } from './merge'
 import { PublishingService } from './publishing.service'
-import { DEFAULT_REF_DEPTH, type ResolvedDocument, type ResolvedReference } from './resolved'
+import { MAX_INLINED_REFS, type ResolvedDocument, type ResolvedReference } from './resolved'
 import type { DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
 
@@ -36,6 +36,25 @@ type Candidate = {
   version: DocumentVersionDocument
   type: string
   content: unknown
+}
+
+/**
+ * What one request's worth of resolution shares.
+ *
+ * The locale and the instant are constant for a whole read — every document a
+ * page inlines is resolved into the same locale at the same instant — so they
+ * are carried here rather than threaded through every call. The memo and the
+ * budget are the two things that only make sense per request: a component
+ * resolved for one slot is the answer for every other slot in the same
+ * response, and a page that would read a thousand documents has to stop
+ * somewhere.
+ */
+type InlineSession = {
+  ctx: ResolveContext
+  locale: string
+  at: Date | null
+  memo: Map<string, Promise<ResolvedDocument | null>>
+  budget: { left: number; truncated: boolean }
 }
 
 /** What resolution decided, before it is dressed as a `ResolvedDocument`. */
@@ -77,18 +96,70 @@ export class ResolverService {
    *
    * `at` is `null` for what is live now and a `Date` for what was live then.
    *
-   * `depth` is how many levels of references to inline below this document.
-   * Zero leaves every `{ $ref }` object exactly as the body holds it, which is
-   * also what stops the recursion: a reference that points back at its own
-   * referrer is cut by the depth running out and by nothing else.
+   * `depth` is how many levels of references to inline below this document,
+   * and is required rather than defaulted: every caller of this is answering a
+   * request that said what it wanted, and a default here would let one of them
+   * quietly stop agreeing with its cache key. Zero leaves every `{ $ref }`
+   * object exactly as the body holds it, which is also what stops the
+   * recursion: a reference that points back at its own referrer is cut by the
+   * depth running out and by nothing else.
    */
   async resolve(
     ctx: ResolveContext,
     key: string,
     locale: string,
     at: Date | null,
-    depth: number = DEFAULT_REF_DEPTH,
+    depth: number,
   ): Promise<ResolvedDocument | null> {
+    const session: InlineSession = {
+      ctx,
+      locale,
+      at,
+      memo: new Map(),
+      budget: { left: MAX_INLINED_REFS, truncated: false },
+    }
+    const resolved = await this.resolveIn(session, key, depth)
+    if (resolved === null || !session.budget.truncated) return resolved
+    // On the root only: a nested document is served as a body inside this one
+    // and its `_meta` is thrown away, so the caller would never see the flag
+    // if it were set where the budget actually ran out.
+    return { ...resolved, _meta: { ...resolved._meta, refsTruncated: true } }
+  }
+
+  /**
+   * The same resolution, shared across one request.
+   *
+   * A page usually holds the same component in several slots, and every level
+   * below it multiplies that: without this, a body two levels deep with ten
+   * references at each is a hundred reads of a handful of documents. The key
+   * carries the locale as well as the depth even though a session never
+   * changes locale, because the memo is about *which answer* this is and the
+   * locale is half of that.
+   *
+   * The promise is memoised rather than the value, so slots resolved
+   * concurrently in future share the read rather than racing to repeat it.
+   */
+  private resolveIn(
+    session: InlineSession,
+    key: string,
+    depth: number,
+  ): Promise<ResolvedDocument | null> {
+    const memoKey = `${key}|${session.locale}|${depth}`
+    const memoised = session.memo.get(memoKey)
+    if (memoised) return memoised
+
+    const pending = this.read(session, key, depth)
+    session.memo.set(memoKey, pending)
+    return pending
+  }
+
+  /** One document, resolved and inlined, with nothing memoised in front. */
+  private async read(
+    session: InlineSession,
+    key: string,
+    depth: number,
+  ): Promise<ResolvedDocument | null> {
+    const { ctx, locale, at } = session
     // Skipped entirely when the request is already for the default locale:
     // there is nothing behind it to fall back to, and the lookup would be the
     // same one twice.
@@ -111,7 +182,7 @@ export class ResolverService {
     )
     if (!resolution) return null
 
-    const { content, refs } = await this.inline(ctx, key, resolution.content, locale, at, depth)
+    const { content, refs } = await this.inline(session, key, resolution.content, depth)
     const payload = {
       key,
       locale,
@@ -168,11 +239,9 @@ export class ResolverService {
    * document saved before that rule existed from putting a schema on a page.
    */
   private async inline(
-    ctx: ResolveContext,
+    session: InlineSession,
     own: string,
     content: unknown,
-    locale: string,
-    at: Date | null,
     depth: number,
   ): Promise<{ content: unknown; refs: ResolvedReference[] }> {
     if (depth <= 0) return { content, refs: [] }
@@ -186,9 +255,17 @@ export class ResolverService {
     const refs: ResolvedReference[] = []
 
     for (const reference of references) {
+      // Out of budget with references still in front of it: they keep the
+      // `{ $ref }` the author wrote, go unreported, and the root says so.
+      if (session.budget.left <= 0) {
+        session.budget.truncated = true
+        break
+      }
+      session.budget.left -= 1
+
       const target = refusedReference(reference.key, own)
         ? null
-        : await this.resolve(ctx, reference.key, locale, at, depth - 1)
+        : await this.resolveIn(session, reference.key, depth - 1)
       if (target === null) {
         refs.push({ path: reference.path, key: reference.key, missing: true })
         inlined = replaceAt(inlined, reference.path, null)

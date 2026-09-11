@@ -827,6 +827,8 @@ export interface components {
             publishedAt: string;
             contentHash: string;
             refs: components["schemas"]["ResolvedReference"][];
+            /** @enum {boolean} */
+            refsTruncated?: true;
         };
         /** @description Either resolved — `resolvedLocale` and `version` describe the document inlined at `path` — or `missing: true`, meaning the slot holds `null`. */
         ResolvedReference: {

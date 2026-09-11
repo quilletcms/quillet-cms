@@ -428,6 +428,13 @@ reached it (`hero.cta`) — so every entry addresses the body the caller is hold
 reference the depth limit stopped at is not reported: nothing was decided about it, and its
 `{ $ref }` object is still in the body.
 
+One answer inlines at most **200** references in total, across every level together — the
+depth bounds how deep a resolution goes and says nothing about how wide it is. A read that
+hits the budget leaves the rest of the references as written, reports none of them, and sets
+`_meta.refsTruncated: true`. Within one request the same `(key, locale, depth)` is resolved
+once and shared by every slot that points at it, so a component reused across a page costs
+one read rather than one per slot.
+
 `list` returns the folder tree with document metadata (key, type, title, order, tags,
 `schema`, publishedAt) and folder metadata resolved from `_index` documents, sorted by
 `order` then `key`. `schema` is the effective schema — the document's own, else the

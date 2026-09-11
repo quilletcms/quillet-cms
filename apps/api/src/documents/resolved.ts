@@ -18,6 +18,18 @@ export const DEFAULT_REF_DEPTH = 3
 export const MAX_REF_DEPTH = 5
 
 /**
+ * How many references one answer will inline, at every depth together.
+ *
+ * The depth bounds how *deep* a resolution goes and says nothing about how
+ * wide it is: a page with two hundred components, each holding five of their
+ * own, is a thousand documents to read for one request. This is the ceiling on
+ * that, counted per reference slot filled rather than per level — and the
+ * reason `refsTruncated` exists, because silently serving half a page would be
+ * worse than serving a page that says it is half.
+ */
+export const MAX_INLINED_REFS = 200
+
+/**
  * One reference the answer reached, and what happened to it.
  *
  * Either resolved — `resolvedLocale` and `version` describe the document that
@@ -90,6 +102,13 @@ export type ResolvedMeta = {
    * asked for the references to be left alone.
    */
   refs: ResolvedReference[]
+  /**
+   * Present, and `true`, when the answer hit `MAX_INLINED_REFS` and stopped:
+   * the references past that point are still `{ $ref }` objects in the body
+   * and are not in `refs`. Absent on every answer that inlined everything it
+   * found, so a client has one thing to check rather than a count to compare.
+   */
+  refsTruncated?: true
 }
 
 /**

@@ -1,5 +1,6 @@
 import { Logger, type INestApplication } from '@nestjs/common'
 import { contentHash } from '../src/documents/content-hash'
+import { DEFAULT_REF_DEPTH } from '../src/documents/resolved'
 import { ResolverService, type ResolveContext } from '../src/documents/resolver.service'
 import { EnvironmentsService } from '../src/environments/environments.service'
 import { createProject, docs, registerAndLogin, type DocumentsClient } from './helpers/factory'
@@ -51,7 +52,10 @@ describe('locale fallback resolution', () => {
     return {
       api,
       ctx,
-      resolve: (key, locale, at = null) => resolver.resolve(ctx, key, locale, at),
+      // The depth is explicit because `resolve` has no default: these fixtures
+      // hold no references, so the number only has to be a legal one.
+      resolve: (key, locale, at = null) =>
+        resolver.resolve(ctx, key, locale, at, DEFAULT_REF_DEPTH),
       publishedAt: async (key, locale, version) => {
         const history = await api.versions(key, locale).expect(200)
         const entry = (history.body as { number: number; publishedAt: string }[]).find(
