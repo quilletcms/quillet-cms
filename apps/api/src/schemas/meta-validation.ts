@@ -31,6 +31,8 @@ export const ROOT_MUST_BE_OBJECT = 'The root of a schema must be an object.'
 export const BAD_REF = 'Reference another schema by name, such as "cta".'
 export const PATTERN_TOO_LONG = 'Use at most 256 characters in a pattern.'
 export const PATTERN_WILL_NOT_COMPILE = 'This pattern does not compile.'
+export const PATTERN_MAY_BACKTRACK =
+  'This pattern could take exponential time to match; simplify it.'
 
 /**
  * What a schema carrying an `$id` is told, wherever it carries it.
@@ -188,7 +190,7 @@ function isLocalRef(ref: string): boolean {
   return ref === '#' || ref.startsWith('#/')
 }
 
-/** Bounded, and something the engine can actually build. */
+/** Bounded, something the engine can build, and not a trap for the event loop. */
 function checkPattern(pattern: string, path: string[], fields: FieldErrors): void {
   if (pattern.length > MAX_PATTERN_LENGTH) {
     at(fields, path, PATTERN_TOO_LONG)
@@ -201,7 +203,219 @@ function checkPattern(pattern: string, path: string[], fields: FieldErrors): voi
     new RegExp(pattern, 'u')
   } catch {
     at(fields, path, PATTERN_WILL_NOT_COMPILE)
+    return
   }
+  // Last, because it reads the pattern as a structure and only a pattern that
+  // compiles has one.
+  if (mayBacktrack(pattern)) at(fields, path, PATTERN_MAY_BACKTRACK)
+}
+
+/**
+ * Whether a pattern has a shape that can backtrack exponentially.
+ *
+ * The thing being prevented is not a slow match, it is a match that never
+ * comes back: `^(a+)+$` against forty characters and one that does not fit is
+ * ~2⁴⁰ attempts, and Node has no way to time a regular expression out — so the
+ * *shared* event loop is gone for as long as it runs, every tenant on the pod
+ * and not only the project whose schema it is. The length bound above says how
+ * big a pattern may be and nothing about how it nests; this is the part that
+ * looks at the nesting.
+ *
+ * Two shapes, both refused without trying to be clever about which instances
+ * are genuinely reachable. That is the point of a gate: a schema author holding
+ * a pattern they can still rewrite is the only person in the system who can
+ * make this cheap.
+ *
+ * 1. A group under a repetition whose body can match the same text in more than
+ *    one way — `(a+)+`, `(a*)*`, `(.*)*`, `(a|aa)+`. The one nesting that is
+ *    let through is a group whose every repetition must begin with a fixed
+ *    single character, as `( [A-Z][a-z]*)*` must begin with a space: two
+ *    repetitions can then never claim the same characters, so there is nothing
+ *    to backtrack between.
+ * 2. A backreference, anywhere. It re-matches text already consumed, which is
+ *    outside what a linear-time engine can express at all — and is the reason a
+ *    future move to RE2 would have to refuse these regardless.
+ */
+export function mayBacktrack(pattern: string): boolean {
+  const groups: number[] = []
+  let inClass = false
+
+  for (let index = 0; index < pattern.length; index++) {
+    const char = pattern[index]
+    if (char === '\\') {
+      const next = pattern[index + 1]
+      if (!inClass && next !== undefined && (isDigit(next) || next === 'k')) return true
+      index += 1
+      continue
+    }
+    if (inClass) {
+      if (char === ']') inClass = false
+      continue
+    }
+    if (char === '[') {
+      inClass = true
+      continue
+    }
+    if (char === '(') {
+      groups.push(index)
+      continue
+    }
+    if (char !== ')') continue
+
+    const open = groups.pop()
+    // Unbalanced is impossible — the pattern compiled — but the walk must not
+    // depend on that to stay in bounds.
+    if (open === undefined) continue
+    if (repeatsMoreThanOnce(pattern, index + 1) && ambiguous(bodyOf(pattern, open, index))) {
+      return true
+    }
+  }
+  return false
+}
+
+/** `1`–`9`: `\0` is a NUL escape rather than a reference to a group. */
+function isDigit(char: string): boolean {
+  return char >= '1' && char <= '9'
+}
+
+/**
+ * Whether the quantifier at `index` can run its atom more than once.
+ *
+ * `?` and `{0,1}` are not repetition — an optional group is matched or skipped,
+ * and there is no second iteration to backtrack into.
+ */
+function repeatsMoreThanOnce(pattern: string, index: number): boolean {
+  const char = pattern[index]
+  if (char === '*' || char === '+') return true
+  if (char !== '{') return false
+  const close = pattern.indexOf('}', index)
+  if (close === -1) return false
+  const bounds = pattern.slice(index + 1, close).split(',')
+  // `{n}` is exact, `{n,}` is unbounded, `{n,m}` takes its upper end.
+  const upper = bounds.length === 1 ? bounds[0] : bounds[1]
+  if (upper === '') return true
+  const max = Number(upper)
+  return Number.isFinite(max) && max > 1
+}
+
+/** What a group actually matches: its body, without the `(?:`-style prefix. */
+function bodyOf(pattern: string, open: number, close: number): string {
+  return pattern.slice(open + 1, close).replace(GROUP_PREFIX, '')
+}
+
+/** Non-capturing, lookaround and named-group openers. */
+const GROUP_PREFIX = /^\?(?::|=|!|<=|<!|<[A-Za-z_$][A-Za-z0-9_$]*>)/
+
+/** The characters that mean something other than themselves. */
+const META = '^$.*+?()[]{}|'
+
+/**
+ * Whether a repeated body can match the same text in more than one way.
+ *
+ * An alternation is refused outright: deciding whether two branches can claim
+ * the same prefix is the analysis this deliberately does not do. Otherwise the
+ * question is only interesting when the body repeats internally — and then the
+ * body is safe exactly when each repetition is forced to start on a character
+ * the previous one could not have eaten.
+ */
+function ambiguous(body: string): boolean {
+  if (hasTopLevelAlternation(body)) return true
+  if (!hasQuantifier(body)) return false
+  return !startsWithFixedAtom(body)
+}
+
+/** A `|` outside every group and character class of `body`. */
+function hasTopLevelAlternation(body: string): boolean {
+  let depth = 0
+  let inClass = false
+  for (let index = 0; index < body.length; index++) {
+    const char = body[index]
+    if (char === '\\') {
+      index += 1
+      continue
+    }
+    if (inClass) {
+      if (char === ']') inClass = false
+      continue
+    }
+    if (char === '[') inClass = true
+    else if (char === '(') depth += 1
+    else if (char === ')') depth -= 1
+    else if (char === '|' && depth === 0) return true
+  }
+  return false
+}
+
+/** Any repetition or option anywhere in `body`, at any depth. */
+function hasQuantifier(body: string): boolean {
+  let inClass = false
+  for (let index = 0; index < body.length; index++) {
+    const char = body[index]
+    if (char === '\\') {
+      index += 1
+      continue
+    }
+    if (inClass) {
+      if (char === ']') inClass = false
+      continue
+    }
+    if (char === '[') {
+      inClass = true
+      continue
+    }
+    // `(?` opens a non-capturing group or a lookaround; its `?` is syntax
+    // rather than a quantifier.
+    if (char === '(' && body[index + 1] === '?') {
+      index += 1
+      continue
+    }
+    if (char === '*' || char === '+' || char === '?' || char === '{') return true
+  }
+  return false
+}
+
+/**
+ * Whether `body` begins with exactly one character it always has to consume.
+ *
+ * The disambiguator: with one in front, the second repetition of a body cannot
+ * begin where the first one could have ended, so there is no choice for the
+ * engine to explore. A leading atom that is itself optional or repeated, an
+ * anchor, a group, or an escape whose width this does not care to work out
+ * (`\u{…}`, `\p{…}`) all count as no disambiguator at all.
+ */
+function startsWithFixedAtom(body: string): boolean {
+  const first = body[0]
+  if (first === undefined) return false
+
+  let after: number
+  if (first === '[') {
+    after = classEnd(body)
+    if (after === -1) return false
+  } else if (first === '\\') {
+    const next = body[1]
+    // Zero-width: a word boundary consumes nothing, so it separates nothing.
+    if (next === undefined || next === 'b' || next === 'B') return false
+    after = 2
+  } else if (!META.includes(first)) {
+    after = 1
+  } else {
+    return false
+  }
+
+  const quantifier = body[after]
+  return !(quantifier === '*' || quantifier === '+' || quantifier === '?' || quantifier === '{')
+}
+
+/** The index just past the `]` of the class `body` opens with, or `-1`. */
+function classEnd(body: string): number {
+  for (let index = 1; index < body.length; index++) {
+    if (body[index] === '\\') {
+      index += 1
+      continue
+    }
+    if (body[index] === ']') return index + 1
+  }
+  return -1
 }
 
 /** The extension keyword's shape, and the one rule that spans two keywords. */

@@ -15,17 +15,21 @@ export const MAX_FIELDS = 50
 /**
  * The longest string a body may hold, anywhere in it.
  *
- * This is a ReDoS budget, not a content rule. A schema author may write any
- * `pattern` that compiles (`meta-validation` bounds its *length* and insists it
- * builds under `unicodeRegExp`, which is as far as static analysis can honestly
- * go), and Node has no way to time a regular expression out: once
- * `RegExp.prototype.test` is running on a catastrophically backtracking pattern,
- * the event loop is gone until it returns. The two things that are actually
- * boundable are how much input reaches it — this — and how much of it arrives at
- * all, which `JSON_BODY_LIMIT` already caps.
+ * A bound on *input*, and only on input: it caps the polynomial work a
+ * well-behaved `pattern` does on a large field, and it is the reason a 10 MB
+ * body never reaches a regular expression at all. It is **not** what stops a
+ * catastrophically backtracking pattern — that is exponential in the length of
+ * the input, so forty characters is already unrecoverable and no budget a
+ * content field could live inside would help. Node cannot time a regular
+ * expression out, so the blast radius there is the shared event loop.
  *
- * 64 KB is a long article's worth of prose in one field and some eight hundred
- * times the input any realistic `pattern` needs to be pathological on.
+ * What bounds *that* is the gate: `meta-validation` refuses a pattern longer
+ * than 256 characters, one that will not build under `unicodeRegExp`, and one
+ * whose shape can backtrack exponentially — a repetition over something that
+ * can match the same text twice, and any backreference. This budget sits behind
+ * that and is about size.
+ *
+ * 64 KB is a long article's worth of prose in one field.
  */
 export const MAX_STRING_LENGTH = 64 * 1024
 
