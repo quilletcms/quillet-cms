@@ -1,19 +1,24 @@
+import { SLUG_PATTERN } from '../common/slug'
 import { SCHEMAS_SEGMENT, isValidKey } from '../documents/key.util'
 
 /** The reserved folder every schema document lives directly inside. */
 export const SCHEMAS_PREFIX = `${SCHEMAS_SEGMENT}/`
 
 /**
- * A schema's name. The key-segment grammar minus the dots and underscores: a
- * name also becomes a TypeScript type name (`typeNameOf`) and a file name in
- * the generated types, and neither survives a leading `_` or a dot.
+ * A schema's name: the slug grammar, because a name becomes a key segment, a
+ * TypeScript type name (`typeNameOf`) and a file name in the generated types,
+ * and none of the three survives a leading `_` or a dot.
+ *
+ * The same source as the `name` path parameter is documented from, rather than
+ * a copy that agrees with it today: `SLUG_PATTERN` is the rule, and both the
+ * enforcement here and the OpenAPI `pattern` are derived from it.
  *
  * Exported only so a request schema can publish the shape it accepts — an
  * OpenAPI `pattern` a client can check against before it sends. What the API
  * itself asks is `isValidSchemaName`: the pattern alone would take a name no
  * key could ever be long enough to hold.
  */
-export const SCHEMA_NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/
+export const SCHEMA_NAME_PATTERN = SLUG_PATTERN
 
 /** Whether `key` lives under the reserved folder, valid name or not. */
 export function isSchemaKey(key: string): boolean {

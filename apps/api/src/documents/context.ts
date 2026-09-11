@@ -1,5 +1,6 @@
 import { UnauthorizedException } from '@nestjs/common'
 import type { Request } from 'express'
+import type { QueryFilter } from 'mongoose'
 import type { Actor } from '../auth/actor'
 import { NOT_SIGNED_IN } from '../auth/guards/session.guard'
 import type { EnvironmentDocument } from '../environments/schemas/environment.schema'
@@ -7,6 +8,7 @@ import { projectOf } from '../projects/guards/project-role.guard'
 import type { Role } from '../projects/roles'
 import type { ProjectDocument } from '../projects/schemas/project.schema'
 import { environmentOf } from './environment-param'
+import type { DocumentDocument } from './schemas/document.schema'
 
 /**
  * Who is asking, for which project, in which environment.
@@ -53,13 +55,18 @@ export function contextOf(req: Request): ContentContext {
  * The filter that names one live document: this project, this environment,
  * this key, this locale, not deleted.
  *
- * Four copies of the same five fields is four chances to forget
- * `deletedAt: null` and read a document somebody deleted. `publishing.service`
+ * Five copies of the same five fields is five chances to forget
+ * `deletedAt: null` and read a document somebody deleted — once for a schema,
+ * which then binds every document that names it. `publishing.service`
  * keeps its own: a historical read (`?at=`) deliberately loads a deleted row so
  * it can compare the two instants, which is a different filter wearing the same
  * first four fields.
  */
-export function documentFilter(ctx: ContentContext, key: string, locale: string) {
+export function documentFilter(
+  ctx: ContentContext,
+  key: string,
+  locale: string,
+): QueryFilter<DocumentDocument> {
   return {
     projectId: ctx.project._id,
     envId: ctx.environment._id,

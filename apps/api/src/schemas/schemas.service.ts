@@ -4,7 +4,7 @@ import { InjectModel } from '@nestjs/mongoose'
 import type { ValidateFunction } from 'ajv'
 import type { ClientSession, Model, Types } from 'mongoose'
 import type { FieldErrors } from '../common/errors/field-error'
-import type { ContentContext } from '../documents/context'
+import { documentFilter, type ContentContext } from '../documents/context'
 import { ABOVE_EVERY_KEY } from '../documents/key.util'
 import {
   DocumentVersion,
@@ -293,16 +293,10 @@ export class SchemasService {
     mode: SchemaMode,
     session?: ClientSession | null,
   ): Promise<StoredSchema | null> {
+    // A schema lives in the default locale and nowhere else (§2.1), so this is
+    // the whole document rather than one translation of it.
     const document = await this.documents
-      .findOne({
-        projectId: ctx.project._id,
-        envId: ctx.environment._id,
-        key: SCHEMAS_PREFIX + name,
-        // A schema lives in the default locale and nowhere else (§2.1), so this
-        // is the whole document rather than one translation of it.
-        locale: ctx.project.defaultLocale,
-        deletedAt: null,
-      })
+      .findOne(documentFilter(ctx, SCHEMAS_PREFIX + name, ctx.project.defaultLocale))
       .select({ currentVersionId: 1, publishedVersionId: 1 })
       .session(session ?? null)
       .lean<{
