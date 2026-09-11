@@ -1,6 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common'
+import { InjectModel } from '@nestjs/mongoose'
 import type Redis from 'ioredis'
+import { Types, type Model } from 'mongoose'
 import { REDIS } from '../db/redis.module'
+import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
 
 /**
  * How long an entry lives if nothing invalidates it.
@@ -17,12 +20,26 @@ const TTL_SECONDS = 60 * 60
 const SCAN_COUNT = 100
 
 /**
+ * How far up a chain of references a publish is followed.
+ *
+ * Two: the document that names the published key, and the one that names *it*.
+ * Beyond that the closure is unbounded — a component used on every page of a
+ * site would make one publish a walk over the whole environment, on the hot
+ * path of the publish itself — and what is left is covered by the TTL. Two is
+ * what a page of components made of components actually needs.
+ */
+const REFERRER_HOPS = 2
+
+/**
  * The delivery API's Redis cache: what is cached, and how it is retired.
  *
  * Two shapes of entry, invalidated two different ways. A *content* entry is one
  * resolved document, addressed by the key it belongs to, so a publish can
  * delete exactly the entries that changed — a `SCAN` bounded to one key's
- * locales, which is a handful of entries however large the environment is.
+ * locales and depths, which is a handful of entries however large the
+ * environment is. What a publish cannot address that way is the *other*
+ * documents holding a copy of the one that changed, because it was inlined
+ * into them; `invalidateReferrers` is the query that finds those.
  *
  * A *listing* cannot be addressed that way: publishing one document changes the
  * listing of every folder above it, in every locale, at every depth and under
@@ -33,7 +50,10 @@ const SCAN_COUNT = 100
  */
 @Injectable()
 export class DeliveryCacheService {
-  constructor(@Inject(REDIS) private readonly redis: Redis) {}
+  constructor(
+    @Inject(REDIS) private readonly redis: Redis,
+    @InjectModel(Document.name) private readonly documents: Model<DocumentDocument>,
+  ) {}
 
   /**
    * Where one resolved document lives.
@@ -42,9 +62,13 @@ export class DeliveryCacheService {
    * by the time there is anything to cache, and two requests that differ only
    * in the locale they asked for get different answers — `de` falling back to
    * `en` carries `_meta.fallbacks`, which the `en` answer does not.
+   *
+   * `depth` is the inline depth the read asked for, and is in the key for the
+   * same reason: at 0 the body still carries its `{ $ref }` objects and at 3 it
+   * carries the documents they name.
    */
-  contentKey(projectId: string, envId: string, key: string, locale: string): string {
-    return `q:c:${projectId}:${envId}:${key}:${locale}`
+  contentKey(projectId: string, envId: string, key: string, locale: string, depth: number): string {
+    return `q:c:${projectId}:${envId}:${key}:${locale}:${depth}`
   }
 
   /**
@@ -89,8 +113,55 @@ export class DeliveryCacheService {
    * reader on the old copy until the TTL expired.
    */
   async invalidate(projectId: string, envId: string, key: string): Promise<void> {
-    await this.purge(`q:c:${projectId}:${envId}:${key}:*`)
+    await this.purge(contentPattern(projectId, envId, key))
     await this.bumpGeneration(envId)
+  }
+
+  /**
+   * Forgets every document that inlines `key`, and every document that inlines
+   * one of those.
+   *
+   * A page that references a component is a different answer from the
+   * component itself, cached under its own key and holding a copy of the
+   * component's body — so publishing the component changes a page that nobody
+   * touched and that names it nowhere in its own cache key. `refs[]` is the
+   * index that makes "who points at this" a query rather than a scan.
+   *
+   * The generation is deliberately left alone. A listing carries no bodies, so
+   * nothing a reference inlines can change one, and the publish that reached
+   * here has already retired them anyway.
+   */
+  async invalidateReferrers(projectId: string, envId: string, key: string): Promise<void> {
+    const seen = new Set([key])
+    let frontier = [key]
+    for (let hop = 0; hop < REFERRER_HOPS && frontier.length > 0; hop++) {
+      const referrers = (await this.referrersOf(projectId, envId, frontier)).filter(
+        (referrer) => !seen.has(referrer),
+      )
+      for (const referrer of referrers) {
+        seen.add(referrer)
+        await this.purge(contentPattern(projectId, envId, referrer))
+      }
+      frontier = referrers
+    }
+  }
+
+  /**
+   * The distinct keys of every live document whose current version points at
+   * one of `keys`.
+   *
+   * The *current* version rather than the published one, which is the same
+   * choice `refs[]` itself makes: a draft that has started referencing a
+   * component is not serving it yet, and forgetting one entry it does not own
+   * costs a single read. Missing one it does own would serve a stale page.
+   */
+  private async referrersOf(projectId: string, envId: string, keys: string[]): Promise<string[]> {
+    return this.documents.distinct('key', {
+      projectId: new Types.ObjectId(projectId),
+      envId: new Types.ObjectId(envId),
+      refs: { $in: keys },
+      deletedAt: null,
+    })
   }
 
   /**
@@ -155,4 +226,15 @@ export class DeliveryCacheService {
     }
     return value
   }
+}
+
+/**
+ * Every cached answer for one key: every locale, and every depth each was
+ * asked for at.
+ *
+ * The trailing `:` is what keeps it to *this* key — without it the pattern for
+ * `landing/hero` would also take `landing/heroine`.
+ */
+function contentPattern(projectId: string, envId: string, key: string): string {
+  return `q:c:${projectId}:${envId}:${key}:*`
 }

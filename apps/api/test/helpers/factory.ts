@@ -410,7 +410,7 @@ export function docs(
 }
 
 /** The parameters the delivery `content` route understands. */
-export type DeliveryContentQuery = { locale?: string; at?: string }
+export type DeliveryContentQuery = { locale?: string; at?: string; refs?: number }
 
 /** The parameters the delivery `list` route understands. */
 export type DeliveryListQuery = {

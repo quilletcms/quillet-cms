@@ -438,7 +438,7 @@ export interface paths {
         };
         /**
          * Read a published document
-         * @description The requested locale’s content, with the project default filling any gap, and `_meta` recording the difference. Every answer carries a weak `ETag` taken from the resolved body, so a conditional request costs a 304. A folder’s `_index` is not content and is never served here.
+         * @description The requested locale’s content, with the project default filling any gap, and `_meta` recording the difference. Every `{ "$ref": … }` in the body is replaced by the document it names — `refs=` levels deep, each resolved into the same locale in its own right, `null` where the target is not published — and `_meta.refs` lists what was reached. Every answer carries a weak `ETag` taken from the resolved body, references included, so a conditional request costs a 304. A folder’s `_index` is not content and is never served here.
          */
         get: operations["delivery.content"];
         put?: never;
@@ -826,6 +826,16 @@ export interface components {
              */
             publishedAt: string;
             contentHash: string;
+            refs: components["schemas"]["ResolvedReference"][];
+        };
+        /** @description Either resolved — `resolvedLocale` and `version` describe the document inlined at `path` — or `missing: true`, meaning the slot holds `null`. */
+        ResolvedReference: {
+            path: string;
+            key: string;
+            resolvedLocale?: string;
+            version?: number;
+            /** @enum {boolean} */
+            missing?: true;
         };
         /** @description The rate limit counter could not be reached, so the request was refused rather than admitted uncounted. Transient. */
         ServiceUnavailable: {
@@ -2829,6 +2839,8 @@ export interface operations {
                 locale?: string;
                 /** @description An ISO 8601 instant: what was live then. Never cached. */
                 at?: string;
+                /** @description How many levels of `{ "$ref": … }` to inline: 0 to 5, 3 by default. 0 leaves every reference as it is written. */
+                refs?: string;
             };
             header?: {
                 /** @description One or more ETags this client already holds, or `*`. */

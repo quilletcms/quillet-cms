@@ -2,6 +2,32 @@ import { z } from 'zod'
 import { DOCUMENT_TYPES } from '../documents/folder-settings'
 import { content, isoDateTime } from '../openapi/wire'
 
+/**
+ * `ResolvedReference`: one reference that was inlined, and what happened to it.
+ *
+ * One object with optional fields rather than a `oneOf` of two: a client reads
+ * this as a list and branches on `missing`, and a union would make the common
+ * case — reading `key` and `path` — a narrowing exercise in every generated
+ * language.
+ */
+export const resolvedReferenceSchema = z
+  .strictObject({
+    /** Dotted, and relative to the *root* document — `hero.cta`. */
+    path: z.string(),
+    key: z.string(),
+    /** Which locale the target resolved to. Absent when it is missing. */
+    resolvedLocale: z.string().optional(),
+    /** The version of the target that was inlined. Absent when it is missing. */
+    version: z.number().optional(),
+    /** Present, and `true`, exactly when the slot was filled with `null`. */
+    missing: z.literal(true).optional(),
+  })
+  .meta({
+    description:
+      'Either resolved — `resolvedLocale` and `version` describe the document ' +
+      'inlined at `path` — or `missing: true`, meaning the slot holds `null`.',
+  })
+
 /** `ResolvedMeta`: where the body a reader is holding actually came from. */
 export const resolvedMetaSchema = z
   .strictObject({
@@ -14,6 +40,12 @@ export const resolvedMetaSchema = z
     publishedAt: isoDateTime,
     /** The hash of *this* answer, which is what the ETag is built from. */
     contentHash: z.string(),
+    /**
+     * Every reference inlined into the body, in the order a walk of it meets
+     * them. Empty when there are none, or when `refs=0` left them alone; a
+     * reference the depth limit stopped at is not reported.
+     */
+    refs: z.array(resolvedReferenceSchema),
   })
   .meta({
     description:

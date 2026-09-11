@@ -88,9 +88,12 @@ export class DeliveryController {
     summary: 'Read a published document',
     description:
       'The requested locale’s content, with the project default filling any gap, ' +
-      'and `_meta` recording the difference. Every answer carries a weak `ETag` ' +
-      'taken from the resolved body, so a conditional request costs a 304. A ' +
-      'folder’s `_index` is not content and is never served here.',
+      'and `_meta` recording the difference. Every `{ "$ref": … }` in the body is ' +
+      'replaced by the document it names — `refs=` levels deep, each resolved into ' +
+      'the same locale in its own right, `null` where the target is not published — ' +
+      'and `_meta.refs` lists what was reached. Every answer carries a weak `ETag` ' +
+      'taken from the resolved body, references included, so a conditional request ' +
+      'costs a 304. A folder’s `_index` is not content and is never served here.',
     auth: [KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: contentQuerySchema,
@@ -114,12 +117,12 @@ export class DeliveryController {
     @Query() query: unknown,
   ): Promise<ResolvedDocument | undefined> {
     const { project } = deliveryOf(req)
-    const { locale, at } = parseContentQuery(project, query)
+    const { locale, at, refs } = parseContentQuery(project, query)
     const key = parseDeliveryKey(joinKey(raw))
     const ctx = contextOf(req)
 
     const produce = async (): Promise<ResolvedDocument | null> => {
-      const resolved = await this.resolver.resolve(ctx, key, locale, at)
+      const resolved = await this.resolver.resolve(ctx, key, locale, at, refs)
       // The resolver's body aliases the `content` of the Mongoose version
       // documents it read — for a single-locale answer it *is* that value. A
       // clone is what keeps a response, or a JSON serialisation into Redis,
@@ -134,7 +137,10 @@ export class DeliveryController {
       ? await produce()
       : await this.cache.remember(
           ctx.envId,
-          this.cache.contentKey(ctx.projectId, ctx.envId, key, locale),
+          // The depth is part of the key: `refs=0` and `refs=3` are two
+          // different bodies for one document, and sharing an entry would
+          // serve whichever of them was read first.
+          this.cache.contentKey(ctx.projectId, ctx.envId, key, locale, refs),
           produce,
         )
     if (!document) throw new NotFoundException(NOT_FOUND)

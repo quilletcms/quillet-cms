@@ -408,9 +408,25 @@ disallowed batch fails as a whole with a clear list rather than applying some of
 Auth: a read-only delivery key, environment-scoped. **Published content only.** Cached.
 
 ```
-GET /content/*key?locale=&at=
+GET /content/*key?locale=&at=&refs=
 GET /list?prefix=&locale=&depth=&at=&tags=
 ```
+
+`content` **inlines references**. After locale fallback, every `{ "$ref": "<key>" }` object
+in the body is replaced by the resolved content of the document it names — the published
+version live at the same `at`, resolved into the same locale under the same fallback rules,
+so a German page falling back to English still gets the German component where one exists.
+`refs=` says how many levels to follow: 0 to 5, 3 by default; `refs=0` leaves every
+reference exactly as written. A target that is missing, unpublished, or reserved becomes
+`null`. A cycle is cut by the depth limit and by nothing else.
+
+`_meta.refs` lists what was reached, in the order a walk of the body meets it:
+`{ path, key, resolvedLocale, version }` for a reference that resolved and
+`{ path, key, missing: true }` for one that did not. Paths are dotted and relative to the
+*root* document — a reference inside an inlined document is re-based onto the path that
+reached it (`hero.cta`) — so every entry addresses the body the caller is holding. A
+reference the depth limit stopped at is not reported: nothing was decided about it, and its
+`{ $ref }` object is still in the body.
 
 `list` returns the folder tree with document metadata (key, type, title, order, tags,
 `schema`, publishedAt) and folder metadata resolved from `_index` documents, sorted by
@@ -432,17 +448,30 @@ Redis, on the delivery path only.
 **Keys**
 
 ```
-q:c:{projectId}:{envId}:{key}:{locale}                    resolved content response
+q:c:{projectId}:{envId}:{key}:{locale}:{refs}             resolved content response
 q:l:{projectId}:{envId}:{gen}:{prefix}:{depth}:{locale}   list response
 q:gen:{envId}                                             integer generation counter
 ```
 
+`{refs}` is the inline depth the read asked for: `refs=0` and `refs=3` are two different
+bodies for one document, and sharing an entry would serve whichever was read first.
+
 **Invalidation**
 
 - Publishing or unpublishing `(key, locale)` deletes `q:c:{proj}:{env}:{key}:*` — **all**
-  locales of that key, because every other locale may fall back to it. Deleting the whole
-  key's locale set is cheaper than working out which locales actually inherited a field,
-  and is always correct.
+  locales of that key, and every depth each was cached at, because every other locale may
+  fall back to it and every depth holds the same body. Deleting the whole key's locale set
+  is cheaper than working out which locales actually inherited a field, and is always
+  correct.
+- It then deletes the content entries of every document that **inlines** that key: an
+  indexed `distinct('key')` on `(projectId, envId, refs)` for the live documents whose
+  current version names it, and one more hop for the documents that name *those*. A page
+  holds a copy of its components' bodies under a cache key that names the page and not the
+  component, so without this a republished component would be invisible until the TTL. Two
+  hops rather than the whole closure: following it would make one publish a walk over the
+  environment on the hot path of the publish itself. Deeper chains fall back to the TTL.
+  No generation bump — a listing carries no bodies, and the publish has already retired
+  them anyway.
 - Any publish, unpublish, or delete `INCR`s `q:gen:{envId}`, which orphans every cached
   list for that environment in one operation instead of a `SCAN`. Orphans expire by TTL.
 - So does **saving a folder's `_index`** (`folder.settings.changed`), even though nothing was

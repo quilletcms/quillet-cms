@@ -1,5 +1,8 @@
+import { getModelToken } from '@nestjs/mongoose'
 import type Redis from 'ioredis'
+import { Types, type Model } from 'mongoose'
 import { DeliveryCacheService } from '../src/delivery/delivery-cache.service'
+import { Document, type DocumentDocument } from '../src/documents/schemas/document.schema'
 import { withTestApp, type TestApp } from './setup'
 
 describe('the delivery cache', () => {
@@ -20,8 +23,19 @@ describe('the delivery cache', () => {
   })
 
   describe('keys', () => {
-    it('scopes content keys by project, environment, key and locale', () => {
-      expect(cache.contentKey('p1', 'e1', 'landing/hero', 'de')).toBe('q:c:p1:e1:landing/hero:de')
+    it('scopes content keys by project, environment, key, locale and reference depth', () => {
+      expect(cache.contentKey('p1', 'e1', 'landing/hero', 'de', 3)).toBe(
+        'q:c:p1:e1:landing/hero:de:3',
+      )
+    })
+
+    it('separates the same document asked for at two reference depths', () => {
+      // Two different answers to two different questions: at depth 0 the body
+      // still carries `{ $ref }` objects, and at depth 3 it carries the
+      // documents they point at.
+      expect(cache.contentKey('p1', 'e1', 'landing/hero', 'en', 0)).not.toBe(
+        cache.contentKey('p1', 'e1', 'landing/hero', 'en', 3),
+      )
     })
 
     it('embeds the environment generation in list keys so one INCR orphans them all', async () => {
@@ -46,28 +60,30 @@ describe('the delivery cache', () => {
   })
 
   describe('invalidation', () => {
-    it('invalidates every locale of a key, because other locales fall back to it', async () => {
-      await redis.set('q:c:p1:e1:landing/hero:en', 'x')
-      await redis.set('q:c:p1:e1:landing/hero:de', 'x')
-      await redis.set('q:c:p1:e1:landing/other:en', 'x')
+    it('invalidates every locale and every depth of a key', async () => {
+      // Every locale, because the others fall back to it; every depth, because
+      // the same document is cached once per `refs=` it was asked for.
+      await redis.set('q:c:p1:e1:landing/hero:en:0', 'x')
+      await redis.set('q:c:p1:e1:landing/hero:en:3', 'x')
+      await redis.set('q:c:p1:e1:landing/hero:de:5', 'x')
+      await redis.set('q:c:p1:e1:landing/other:en:3', 'x')
       await cache.invalidate('p1', 'e1', 'landing/hero')
-      expect(await redis.exists('q:c:p1:e1:landing/hero:en')).toBe(0)
-      expect(await redis.exists('q:c:p1:e1:landing/hero:de')).toBe(0)
-      expect(await redis.exists('q:c:p1:e1:landing/other:en')).toBe(1)
+      expect(await redis.keys('q:c:p1:e1:landing/hero:*')).toEqual([])
+      expect(await redis.exists('q:c:p1:e1:landing/other:en:3')).toBe(1)
     })
 
     it('leaves another environment holding the same key alone', async () => {
-      await redis.set('q:c:p1:e2:landing/hero:en', 'x')
+      await redis.set('q:c:p1:e2:landing/hero:en:3', 'x')
       await cache.invalidate('p1', 'e1', 'landing/hero')
-      expect(await redis.exists('q:c:p1:e2:landing/hero:en')).toBe(1)
+      expect(await redis.exists('q:c:p1:e2:landing/hero:en:3')).toBe(1)
     })
 
     it('does not take a key with the invalidated one as a prefix', async () => {
       // `landing/heroine` is a different document, and `q:c:…:landing/hero:*`
       // must not reach it — the locale separator is what stops it.
-      await redis.set('q:c:p1:e1:landing/heroine:en', 'x')
+      await redis.set('q:c:p1:e1:landing/heroine:en:3', 'x')
       await cache.invalidate('p1', 'e1', 'landing/hero')
-      expect(await redis.exists('q:c:p1:e1:landing/heroine:en')).toBe(1)
+      expect(await redis.exists('q:c:p1:e1:landing/heroine:en:3')).toBe(1)
     })
 
     it('orphans every listing of the environment by moving the generation on', async () => {
@@ -84,15 +100,91 @@ describe('the delivery cache', () => {
     })
   })
 
+  describe('invalidating through references', () => {
+    /** Its own project and environment, so no other block's rows are in range. */
+    const projectId = new Types.ObjectId().toString()
+    const envId = new Types.ObjectId().toString()
+    let documents: Model<DocumentDocument>
+
+    /** One row whose current version points at `refs`. */
+    async function referrer(key: string, refs: string[], deleted = false): Promise<void> {
+      await documents.create({
+        projectId: new Types.ObjectId(projectId),
+        envId: new Types.ObjectId(envId),
+        key,
+        locale: 'en',
+        type: 'json',
+        refs,
+        createdBy: 'user:test',
+        deletedAt: deleted ? new Date() : null,
+      })
+    }
+
+    /** A warm content entry for `key`, at the depth a default read uses. */
+    const warm = (key: string) => redis.set(`q:c:${projectId}:${envId}:${key}:en:3`, 'x')
+    const cached = (key: string) => redis.exists(`q:c:${projectId}:${envId}:${key}:en:3`)
+
+    beforeAll(() => {
+      documents = harness.app.get(getModelToken(Document.name))
+    })
+
+    it('forgets every document whose body names the published key', async () => {
+      await referrer('pages/one', ['components/hero'])
+      await referrer('pages/two', ['components/hero', 'components/cta'])
+      await referrer('pages/other', ['components/cta'])
+      await Promise.all([warm('pages/one'), warm('pages/two'), warm('pages/other')])
+
+      await cache.invalidateReferrers(projectId, envId, 'components/hero')
+
+      expect(await cached('pages/one')).toBe(0)
+      expect(await cached('pages/two')).toBe(0)
+      expect(await cached('pages/other')).toBe(1)
+    })
+
+    it('climbs one more hop, and stops there', async () => {
+      await referrer('deep/mid', ['deep/leaf'])
+      await referrer('deep/page', ['deep/mid'])
+      await referrer('deep/top', ['deep/page'])
+      await Promise.all([warm('deep/mid'), warm('deep/page'), warm('deep/top')])
+
+      await cache.invalidateReferrers(projectId, envId, 'deep/leaf')
+
+      expect(await cached('deep/mid')).toBe(0)
+      // The second hop: `deep/page` never names `deep/leaf`, and inlines it
+      // only because `deep/mid` does.
+      expect(await cached('deep/page')).toBe(0)
+      // The third is left to the TTL. Two hops cover the depth a page is read
+      // at in practice, and following the whole closure would be an unbounded
+      // walk on the hot path of every publish.
+      expect(await cached('deep/top')).toBe(1)
+    })
+
+    it('ignores a referrer that has been deleted', async () => {
+      await referrer('gone/page', ['gone/leaf'], true)
+      await warm('gone/page')
+      await cache.invalidateReferrers(projectId, envId, 'gone/leaf')
+      expect(await cached('gone/page')).toBe(1)
+    })
+
+    it('leaves the listing generation alone', async () => {
+      // The publish that triggered this already bumped it, and a listing
+      // carries no bodies — so nothing a reference inlines can change one.
+      await cache.bumpGeneration(envId)
+      const before = await cache.generation(envId)
+      await cache.invalidateReferrers(projectId, envId, 'components/hero')
+      expect(await cache.generation(envId)).toBe(before)
+    })
+  })
+
   describe('remember', () => {
     it('produces on a miss, stores the answer, and serves the next read from redis', async () => {
       const produce = jest.fn().mockResolvedValue({ key: 'landing/hero', n: 1 })
 
-      expect(await cache.remember('e1', 'q:c:p1:e1:landing/hero:en', produce)).toEqual({
+      expect(await cache.remember('e1', 'q:c:p1:e1:landing/hero:en:3', produce)).toEqual({
         key: 'landing/hero',
         n: 1,
       })
-      expect(await cache.remember('e1', 'q:c:p1:e1:landing/hero:en', produce)).toEqual({
+      expect(await cache.remember('e1', 'q:c:p1:e1:landing/hero:en:3', produce)).toEqual({
         key: 'landing/hero',
         n: 1,
       })
@@ -100,8 +192,8 @@ describe('the delivery cache', () => {
     })
 
     it('gives the entry a finite life, so nothing is cached for ever', async () => {
-      await cache.remember('e1', 'q:c:p1:e1:landing/hero:en', async () => ({ n: 1 }))
-      const ttl = await redis.ttl('q:c:p1:e1:landing/hero:en')
+      await cache.remember('e1', 'q:c:p1:e1:landing/hero:en:3', async () => ({ n: 1 }))
+      const ttl = await redis.ttl('q:c:p1:e1:landing/hero:en:3')
       expect(ttl).toBeGreaterThan(0)
       expect(ttl).toBeLessThanOrEqual(3600)
     })
@@ -110,17 +202,17 @@ describe('the delivery cache', () => {
       // Cache-aside's losing race: the read misses, reads the database, and a
       // publish invalidates in between — so the write that follows would store
       // content that was already out of date, for the whole of the TTL.
-      const value = await cache.remember('e1', 'q:c:p1:e1:landing/hero:en', async () => {
+      const value = await cache.remember('e1', 'q:c:p1:e1:landing/hero:en:3', async () => {
         await cache.invalidate('p1', 'e1', 'landing/hero')
         return { n: 1 }
       })
       expect(value).toEqual({ n: 1 })
-      expect(await redis.exists('q:c:p1:e1:landing/hero:en')).toBe(0)
+      expect(await redis.exists('q:c:p1:e1:landing/hero:en:3')).toBe(0)
     })
 
     it('never caches a miss: a document published a second later must appear', async () => {
-      expect(await cache.remember('e1', 'q:c:p1:e1:landing/hero:en', async () => null)).toBeNull()
-      expect(await redis.exists('q:c:p1:e1:landing/hero:en')).toBe(0)
+      expect(await cache.remember('e1', 'q:c:p1:e1:landing/hero:en:3', async () => null)).toBeNull()
+      expect(await redis.exists('q:c:p1:e1:landing/hero:en:3')).toBe(0)
     })
   })
 })

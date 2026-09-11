@@ -7,6 +7,7 @@ import {
   deliveryListViewSchema,
   resolvedDocumentSchema,
   resolvedMetaSchema,
+  resolvedReferenceSchema,
 } from '../delivery/views.schema'
 import {
   documentPageSchema,
@@ -66,6 +67,7 @@ export const RESPONSE_VIEWS = {
   ReferencesView: referencesViewSchema,
   ResolvedDocument: resolvedDocumentSchema,
   ResolvedMeta: resolvedMetaSchema,
+  ResolvedReference: resolvedReferenceSchema,
   UserView: userViewSchema,
   ValidateResponse: validateResponseSchema,
   ValidateResult: validateResultSchema,

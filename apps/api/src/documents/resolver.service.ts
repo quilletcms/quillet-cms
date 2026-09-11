@@ -1,11 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
+import { collectReferences, refusedReference } from '../schemas/references'
 import { contentHash } from './content-hash'
 import type { IdLike } from './folders.service'
 import { deepMergeWithFallbacks } from './merge'
 import { PublishingService } from './publishing.service'
-import type { ResolvedDocument } from './resolved'
+import { DEFAULT_REF_DEPTH, type ResolvedDocument, type ResolvedReference } from './resolved'
 import type { DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
 
@@ -75,12 +76,18 @@ export class ResolverService {
    * the project's default has anything published for it.
    *
    * `at` is `null` for what is live now and a `Date` for what was live then.
+   *
+   * `depth` is how many levels of references to inline below this document.
+   * Zero leaves every `{ $ref }` object exactly as the body holds it, which is
+   * also what stops the recursion: a reference that points back at its own
+   * referrer is cut by the depth running out and by nothing else.
    */
   async resolve(
     ctx: ResolveContext,
     key: string,
     locale: string,
     at: Date | null,
+    depth: number = DEFAULT_REF_DEPTH,
   ): Promise<ResolvedDocument | null> {
     // Skipped entirely when the request is already for the default locale:
     // there is nothing behind it to fall back to, and the lookup would be the
@@ -104,11 +111,12 @@ export class ResolverService {
     )
     if (!resolution) return null
 
+    const { content, refs } = await this.inline(ctx, key, resolution.content, locale, at, depth)
     const payload = {
       key,
       locale,
       type: resolution.source.type,
-      content: resolution.content,
+      content,
     }
     return {
       ...payload,
@@ -133,9 +141,76 @@ export class ResolverService {
         // The hash of the *resolved* payload, which is a third thing neither
         // locale stores: an ETag taken from the requested locale's version
         // would not move when the fallback content showing through it did.
+        // Taken over the inlined body for the same reason: a page whose
+        // component was republished has changed, and its ETag has to say so.
         contentHash: contentHash(payload),
+        refs,
       },
     }
+  }
+
+  /**
+   * The body with every reference in it replaced by the document it names.
+   *
+   * One `resolve` per reference, at one level less depth, which is what makes
+   * an inlined component obey the *reader's* locale fallback rather than the
+   * page's: a German page falling back to English still gets the German
+   * component where there is one, and `refs` says so per document.
+   *
+   * A target that resolves to nothing becomes `null` rather than being left as
+   * a `{ $ref }` object. A client that asked the API to resolve its references
+   * is not coded to recognise one, and a hole it can check for is the only
+   * honest answer — `refs` carries the `missing: true` that explains it.
+   *
+   * `own` is the key being resolved, so a body that somehow points at itself,
+   * at a folder's `_index` or at a schema is reported missing instead. All
+   * three are refused where they are written (§4.1); this is what keeps a
+   * document saved before that rule existed from putting a schema on a page.
+   */
+  private async inline(
+    ctx: ResolveContext,
+    own: string,
+    content: unknown,
+    locale: string,
+    at: Date | null,
+    depth: number,
+  ): Promise<{ content: unknown; refs: ResolvedReference[] }> {
+    if (depth <= 0) return { content, refs: [] }
+    const references = collectReferences(content)
+    if (references.length === 0) return { content, refs: [] }
+
+    // Cloned before anything is written into it: for a document with one
+    // locale the resolved body *is* the `content` of the hydrated version this
+    // read loaded, and replacing a field in place would edit the row.
+    let inlined = structuredClone(content)
+    const refs: ResolvedReference[] = []
+
+    for (const reference of references) {
+      const target = refusedReference(reference.key, own)
+        ? null
+        : await this.resolve(ctx, reference.key, locale, at, depth - 1)
+      if (target === null) {
+        refs.push({ path: reference.path, key: reference.key, missing: true })
+        inlined = replaceAt(inlined, reference.path, null)
+        continue
+      }
+
+      refs.push({
+        path: reference.path,
+        key: reference.key,
+        resolvedLocale: target._meta.resolvedLocale,
+        version: target._meta.version,
+      })
+      // The target's own references were resolved by the call above, and their
+      // paths are relative to *it*. Re-based here so every entry addresses the
+      // body the caller is actually holding.
+      for (const nested of target._meta.refs) {
+        refs.push({ ...nested, path: joinPath(reference.path, nested.path) })
+      }
+      inlined = replaceAt(inlined, reference.path, target.content)
+    }
+
+    return { content: inlined, refs }
   }
 
   /**
@@ -232,4 +307,37 @@ function candidateOf(
   const type = version && typeOf.get(String(version.documentId))
   if (!version || !type) return null
   return { version, type, content: version.content }
+}
+
+/**
+ * `root` with `value` written at the dotted `path`.
+ *
+ * A new root rather than a mutation only for the root itself, which is the
+ * case a json body that is nothing but `{ "$ref": … }` produces: every other
+ * path names a slot inside a container this already owns a copy of.
+ *
+ * The walk cannot miss — the path came from a walk of this same body — so a
+ * segment that leads nowhere leaves the body alone rather than inventing the
+ * objects to hold it.
+ */
+function replaceAt(root: unknown, path: string, value: unknown): unknown {
+  if (path === '') return value
+  const segments = path.split('.')
+  const last = segments.pop() as string
+
+  let node: unknown = root
+  for (const segment of segments) {
+    if (node === null || typeof node !== 'object') return root
+    node = (node as Record<string, unknown>)[segment]
+  }
+  if (node === null || typeof node !== 'object') return root
+  ;(node as Record<string, unknown>)[last] = value
+  return root
+}
+
+/** Two dotted paths, either of which may be the root's empty one. */
+function joinPath(base: string, sub: string): string {
+  if (base === '') return sub
+  if (sub === '') return base
+  return `${base}.${sub}`
 }

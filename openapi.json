@@ -3172,7 +3172,7 @@
     },
     "/d/v1/{project}/{env}/content/{key}": {
       "get": {
-        "description": "The requested locale’s content, with the project default filling any gap, and `_meta` recording the difference. Every answer carries a weak `ETag` taken from the resolved body, so a conditional request costs a 304. A folder’s `_index` is not content and is never served here.",
+        "description": "The requested locale’s content, with the project default filling any gap, and `_meta` recording the difference. Every `{ \"$ref\": … }` in the body is replaced by the document it names — `refs=` levels deep, each resolved into the same locale in its own right, `null` where the target is not published — and `_meta.refs` lists what was reached. Every answer carries a weak `ETag` taken from the resolved body, references included, so a conditional request costs a 304. A folder’s `_index` is not content and is never served here.",
         "operationId": "delivery.content",
         "parameters": [
           {
@@ -3223,6 +3223,15 @@
             "required": false,
             "in": "query",
             "description": "An ISO 8601 instant: what was live then. Never cached.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "refs",
+            "required": false,
+            "in": "query",
+            "description": "How many levels of `{ \"$ref\": … }` to inline: 0 to 5, 3 by default. 0 leaves every reference as it is written.",
             "schema": {
               "type": "string"
             }
@@ -4728,6 +4737,12 @@
           },
           "contentHash": {
             "type": "string"
+          },
+          "refs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResolvedReference"
+            }
           }
         },
         "required": [
@@ -4736,10 +4751,40 @@
           "fallbacks",
           "version",
           "publishedAt",
-          "contentHash"
+          "contentHash",
+          "refs"
         ],
         "additionalProperties": false,
         "description": "Which locale the body came from, and which fields were filled in behind it. Nothing in the merged body itself says which is which."
+      },
+      "ResolvedReference": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "resolvedLocale": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "missing": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "key"
+        ],
+        "additionalProperties": false,
+        "description": "Either resolved — `resolvedLocale` and `version` describe the document inlined at `path` — or `missing: true`, meaning the slot holds `null`."
       },
       "ServiceUnavailable": {
         "type": "object",

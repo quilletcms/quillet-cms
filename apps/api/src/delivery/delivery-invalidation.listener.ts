@@ -28,6 +28,10 @@ import { DeliveryCacheService } from './delivery-cache.service'
  * project, so moving the default locale changes the answer for every key in
  * every environment at once.
  *
+ * A publish also follows the key's *referrers*: a page that inlines a component
+ * holds a copy of its body, under a cache key that names the page and not the
+ * component. See `invalidateReferrers` for how far it climbs.
+ *
  * A folder's settings are the third, and the only one raised by a *save* rather
  * than by a publish: a listing item reports the schema in force for it, and
  * that is read from the current `_index` (design §3.1) — so an editor changing
@@ -47,6 +51,10 @@ export class DeliveryInvalidationListener {
       // nothing of its own is served the default's content, so publishing the
       // English page changes the German answer too.
       await this.cache.invalidate(event.projectId, event.envId, event.key)
+      // And every page that inlines it. A component is served twice — once as
+      // itself and once inside every document that references it — and only
+      // the first of those is addressed by this key.
+      await this.cache.invalidateReferrers(event.projectId, event.envId, event.key)
     } catch (err) {
       this.report(`${event.key} in environment ${event.envId}`, err)
     }

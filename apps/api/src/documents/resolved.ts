@@ -1,4 +1,52 @@
 /**
+ * How deep a read follows references when it is not asked.
+ *
+ * Three, because a page holding components holding a call to action is the
+ * shape a site is actually built in, and the level below that is usually a
+ * value rather than another document.
+ */
+export const DEFAULT_REF_DEPTH = 3
+
+/**
+ * The deepest a reader may ask to go.
+ *
+ * The only thing standing between a reference that points back at its referrer
+ * and a resolution that never ends: a cycle is cut by the depth and by nothing
+ * else, so the depth has to have a ceiling. It also bounds the work, which
+ * grows with the number of references at every level below it.
+ */
+export const MAX_REF_DEPTH = 5
+
+/**
+ * One reference the answer reached, and what happened to it.
+ *
+ * Either resolved — `resolvedLocale` and `version` describe the document that
+ * was inlined — or `missing: true`, meaning the slot holds `null` because the
+ * target does not exist or is not published. One shape rather than two because
+ * a client reads this as a list, and `missing` is the single field it branches
+ * on.
+ *
+ * A reference the depth limit stopped at is *not* here: nothing was decided
+ * about it, its `{ $ref }` object is still in the body, and reporting it would
+ * say the API had looked when it had not.
+ */
+export type ResolvedReference = {
+  /**
+   * Dotted, and relative to the root document — `hero.cta`, not `cta`. A
+   * reference inside an inlined document is re-based onto the path that
+   * reached it, so every entry addresses the body the caller is holding.
+   */
+  path: string
+  key: string
+  /** Which locale the target resolved to. Absent when it is missing. */
+  resolvedLocale?: string
+  /** The version of the target that was inlined. Absent when it is missing. */
+  version?: number
+  /** Present, and `true`, exactly when the slot was filled with `null`. */
+  missing?: true
+}
+
+/**
  * Where the body a reader is holding actually came from.
  *
  * A resolved document is not a row: it is one locale's content with another's
@@ -36,6 +84,12 @@ export type ResolvedMeta = {
    * fallback content under it was rewritten.
    */
   contentHash: string
+  /**
+   * Every reference that was inlined into `content`, in the order a walk of
+   * the body meets them — empty when the document has none, or when `refs=0`
+   * asked for the references to be left alone.
+   */
+  refs: ResolvedReference[]
 }
 
 /**

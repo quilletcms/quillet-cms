@@ -9,6 +9,7 @@ import {
   resolveLocale,
 } from '../documents/inputs'
 import { InvalidKeyError, parseKey } from '../documents/key.util'
+import { DEFAULT_REF_DEPTH, MAX_REF_DEPTH } from '../documents/resolved'
 import { isSchemaKey } from '../schemas/schema-key'
 import type { ProjectDocument } from '../projects/schemas/project.schema'
 
@@ -51,7 +52,12 @@ const MAX_TAGS = 16
 const ISO_8601 = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})?)?$/
 
 /** What the content endpoint accepts. */
-export type ContentQuery = { locale: string; at: Date | null }
+export type ContentQuery = {
+  locale: string
+  at: Date | null
+  /** How many levels of references to inline: 0 to `MAX_REF_DEPTH`. */
+  refs: number
+}
 
 /** What the list endpoint accepts, once every parameter is settled. */
 export type ListQuery = {
@@ -79,6 +85,19 @@ export const contentQuerySchema = z.object({
     .string()
     .optional()
     .meta({ description: 'An ISO 8601 instant: what was live then. Never cached.' }),
+  refs: z
+    .string()
+    .optional()
+    .transform((value) => (value === undefined || value === '' ? DEFAULT_REF_DEPTH : Number(value)))
+    .refine(
+      (value) => Number.isInteger(value) && value >= 0 && value <= MAX_REF_DEPTH,
+      `Ask for between 0 and ${MAX_REF_DEPTH} levels.`,
+    )
+    .meta({
+      description:
+        `How many levels of \`{ "$ref": … }\` to inline: 0 to ${MAX_REF_DEPTH}, ` +
+        `${DEFAULT_REF_DEPTH} by default. 0 leaves every reference as it is written.`,
+    }),
 })
 
 export const listQuerySchema = z.object({
@@ -118,6 +137,7 @@ export function parseContentQuery(project: ProjectDocument, raw: unknown): Conte
   return {
     locale: resolveLocale(project, parsed.data.locale, COULD_NOT_READ),
     at: parseAt(parsed.data.at, COULD_NOT_READ),
+    refs: parsed.data.refs,
   }
 }
 
