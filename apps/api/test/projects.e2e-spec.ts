@@ -133,6 +133,23 @@ describe('projects', () => {
     expect(res.body).toMatchObject({ name: 'Quillet CMS', locales: ['en', 'de', 'fr'] })
   })
 
+  it('refuses settings past 64 KB rather than storing them', async () => {
+    const res = await http()
+      .patch('/api/v1/projects/quillet')
+      .set('Cookie', cookie)
+      .send({ settings: { blob: 'x'.repeat(70_000) } })
+      .expect(422)
+    expect(res.body.fields).toEqual({ settings: 'Use at most 65536 bytes of settings.' })
+  })
+
+  it('still accepts settings under the cap', async () => {
+    await http()
+      .patch('/api/v1/projects/quillet')
+      .set('Cookie', cookie)
+      .send({ settings: { blob: 'x'.repeat(1000) } })
+      .expect(200)
+  })
+
   it('creates an additional environment', async () => {
     await http()
       .post('/api/v1/projects/quillet/environments')

@@ -48,9 +48,26 @@ const name = z
 
 const locales = z.array(locale).min(1, 'Choose at least one locale.')
 
+/**
+ * How large a project's `settings` may be, serialised.
+ *
+ * Settings are opaque to the API — a place for a client to keep its own
+ * configuration — which is exactly why they need a ceiling: every read of the
+ * project carries them, `ProjectRoleGuard` loads the project on every
+ * project-scoped request, and an unbounded opaque field is a document store
+ * with no schema and no limit behind an endpoint any owner can reach. 64 KB is
+ * far more configuration than a dashboard has.
+ */
+export const MAX_SETTINGS_BYTES = 64 * 1024
+
 // `z.record(key, value)` is the zod 4 spelling; settings are opaque to the API,
-// so only the shape of the container is checked.
-const settings = z.record(z.string(), z.unknown())
+// so only the shape and the size of the container are checked.
+const settings = z
+  .record(z.string(), z.unknown())
+  .refine(
+    (value) => Buffer.byteLength(JSON.stringify(value), 'utf8') <= MAX_SETTINGS_BYTES,
+    `Use at most ${MAX_SETTINGS_BYTES} bytes of settings.`,
+  )
 
 const createProjectSchema = z.object({
   slug,
@@ -89,7 +106,8 @@ export class ProjectsController {
     description:
       'The caller becomes its owner, and a default `main` environment is created ' +
       'alongside it. A session only: a key is issued for one project and cannot ' +
-      'make another.',
+      'make another. `settings` is opaque to the API and capped at 64 KB ' +
+      'serialised; a larger one is a 422 on `settings`.',
     auth: [SESSION_AUTH],
     body: createProjectSchema,
     status: 201,
@@ -152,7 +170,9 @@ export class ProjectsController {
     summary: 'Update a project',
     description:
       'Owners only, and never the slug: the slug is the project’s URL, and renaming ' +
-      'it would break every link, key and cached response pointing at the old one.',
+      'it would break every link, key and cached response pointing at the old one. ' +
+      '`settings` is opaque to the API and capped at 64 KB serialised; a larger one ' +
+      'is a 422 on `settings`.',
     auth: [SESSION_AUTH],
     params: ['project'],
     body: updateProjectSchema,

@@ -146,6 +146,9 @@ _id, slug (unique), name, defaultLocale, locales[], settings{}, createdAt, updat
 `defaultLocale` is the fallback source for every read. `locales[]` is the set of locales
 content may be authored in.
 
+`settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on
+`settings`.
+
 ### 4.3 `memberships`
 
 ```

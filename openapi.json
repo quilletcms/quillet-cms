@@ -296,7 +296,7 @@
     },
     "/api/v1/projects": {
       "post": {
-        "description": "The caller becomes its owner, and a default `main` environment is created alongside it. A session only: a key is issued for one project and cannot make another.",
+        "description": "The caller becomes its owner, and a default `main` environment is created alongside it. A session only: a key is issued for one project and cannot make another. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`.",
         "operationId": "projects.create",
         "parameters": [],
         "requestBody": {
@@ -529,7 +529,7 @@
         ]
       },
       "patch": {
-        "description": "Owners only, and never the slug: the slug is the project’s URL, and renaming it would break every link, key and cached response pointing at the old one.",
+        "description": "Owners only, and never the slug: the slug is the project’s URL, and renaming it would break every link, key and cached response pointing at the old one. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`.",
         "operationId": "projects.update",
         "parameters": [
           {
