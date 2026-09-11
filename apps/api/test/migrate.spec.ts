@@ -1,11 +1,12 @@
 import { NestFactory } from '@nestjs/core'
 import { getConnectionToken } from '@nestjs/mongoose'
 import type { Connection } from 'mongoose'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { syncEveryIndex } from '../scripts/migrate'
 import { AppModule } from '../src/app.module'
+import { apiDirectory } from '../src/openapi/workspace'
 import { testMongoUri, testRedisUrl, withTestApp, type TestApp } from './setup'
 
 /**
@@ -165,5 +166,21 @@ describe('the migration job boot', () => {
       await app.close()
       rmSync(dist, { recursive: true, force: true })
     }
+  })
+})
+
+describe('the compile the image ships', () => {
+  /**
+   * The runtime layer copies `apps/api/dist` whole, so whatever this config
+   * emits is in the production image. The OpenAPI generator boots `AppModule`
+   * to build a Swagger document; it is a developer tool, and a tool that boots
+   * the application is the last thing a production layer should carry.
+   */
+  it('compiles the migrate script and neither developer tool', () => {
+    const config = JSON.parse(
+      readFileSync(join(apiDirectory(), 'tsconfig.migrate.json'), 'utf8'),
+    ) as { include: string[] }
+    const scripts = config.include.filter((entry) => entry.startsWith('scripts/'))
+    expect(scripts).toEqual(['scripts/migrate.ts'])
   })
 })

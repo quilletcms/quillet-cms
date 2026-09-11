@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.scripts.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "dist/.scripts/.tsbuildinfo.migrate"
+  },
+  "include": ["src/**/*.ts", "scripts/migrate.ts"]
+}

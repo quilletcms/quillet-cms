@@ -43,6 +43,9 @@ curl -sf "http://localhost:$PORT/" | grep -qi '<!doctype html' || { echo "dashbo
 curl -sf "http://localhost:$PORT/p/acme/docs" | grep -qi '<!doctype html' || { echo "SPA fallback missing"; exit 1; }
 # The migrate script is in the image and runs against the same database.
 docker exec "$NAME" node apps/api/dist/.scripts/scripts/migrate.js | grep -q '"event":"migrate.complete"'
+# …and nothing else from `.scripts` is: the developer tools stay out of the image.
+docker exec "$NAME" sh -c '! test -e apps/api/dist/.scripts/scripts/generate-openapi.js' \
+  || { echo "generate-openapi shipped in the image"; exit 1; }
 # argon2 works in this libc: register, log in, write, publish, read through delivery.
 EMAIL="smoke+$(date +%s)@example.com"; PASS='correct horse battery staple'
 curl -sf -X POST "http://localhost:$PORT/api/v1/auth/register" -H 'content-type: application/json' \

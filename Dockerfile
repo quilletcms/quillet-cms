@@ -19,9 +19,13 @@ RUN --mount=type=cache,target=/root/.npm npm ci
 FROM deps AS build
 COPY . .
 ENV NODE_ENV=production
+# `tsconfig.migrate.json` rather than `tsconfig.scripts.json`: the runtime layer
+# copies `apps/api/dist` whole, and the other two scripts — the OpenAPI
+# generator and the Swagger app it boots — are developer tools with no place in
+# a production image.
 RUN npm run build -w apps/dashboard \
  && npm run build -w apps/api \
- && npx --workspace apps/api tsc -p tsconfig.scripts.json
+ && npx --workspace apps/api tsc -p tsconfig.migrate.json
 
 # ── prod-deps ────────────────────────────────────────────────────────────────
 # Only what `apps/api` needs at run time — its own workspace, and neither the
