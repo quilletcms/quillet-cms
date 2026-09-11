@@ -684,6 +684,60 @@ It is what the SDK and CLI generate their types from, so a test compares the
 committed file against a freshly built document byte for byte: change a route
 and `npm run openapi` is part of the change.
 
+### What changed for clients in the v1 follow-ups
+
+Three of these need a client change. The rest are additive, or are refusals of
+things that used to be accepted silently.
+
+**Needs a change.**
+
+- **`GET …/versions/{key}` answers an object, not an array.** `{ items, nextCursor }`,
+  newest first, keyset on the version number, `limit` 1–100 (default 50). Bodies are
+  omitted unless you send `?bodies=1` — a document edited daily for a year used to answer
+  a year of bodies to draw a list of dates.
+- **`fields` may carry the key `_form`.** A 422 about the body as a whole — an empty array,
+  a scalar where an object belongs — has no field to sit under. It used to be dropped, so
+  the refusal named nothing at all. Place it where you place a form-level message.
+- **A translation is validated against its resolved body.** Saving or publishing a non-default
+  locale measures this locale's fields merged over the default locale's, which is what
+  delivery serves. An empty translation under a schema with a required field is now accepted;
+  one that sets that field to the wrong type is still refused, worded
+  `Inherited from <locale>: …` when the offending field came from the default locale.
+
+**Additive, and safe to ignore until you want them.**
+
+- `ProjectView.role` — the caller's own role, `null` for an API key. No more `GET /members`
+  to find out what to offer.
+- `PUT …/documents/{key}` accepts `If-Match: W/"<contentHash>"`. Present and stale: 409
+  `conflict`, nothing written. Absent: exactly as before.
+- `GET /d/v1/{project}/{env}/list` carries `folder` — the listed prefix's own published
+  `_index` as `{ title, description, order }`, or `null`. `folders[]` still describes only
+  what is _below_ the prefix.
+
+**Refused, or answered differently, where it used to pass.**
+
+- Bounds that refuse what was previously accepted silently: `settings` over 64 KB (422),
+  an `x-request-id` outside `^[A-Za-z0-9._-]{1,128}$` (ignored, a UUID is minted), a
+  `sync/diff` `hash`/`lockHash` that is not 64 lowercase hex characters (422), and a
+  `sync/bulk` naming one `key`+`locale` twice in the same half of the call (422).
+- `DELETE …/documents/{key}` settles the folder's `syncSource` before it looks for the
+  document, so an actor the folder refuses hears 403 whether or not the key exists. A
+  client that read the 404 as "already gone" now reads a 403 as "not yours to delete".
+- `sync/bulk` reports `updated` for a write that brings a deleted key back, even when the
+  bytes are unchanged and no version is appended — a lock file that recorded `unchanged`
+  would say nothing about a document that had just started being served again.
+- `publish` refuses with a 500 `internal` when a document's current version has gone
+  missing, rather than publishing an empty page. That is corruption, and the key is logged.
+- The dashboard's SPA fallback no longer answers for files: an unknown path whose final
+  segment contains a dot answers `404 { "error": "not_found", "message": "No such file." }`
+  rather than `index.html`. Paths under the dashboard's own routes (`/p/…`, `/projects/…`,
+  `/login`, `/register`, `/`) are unaffected, dotted document keys included.
+
+The rest of the diff in `openapi.json` is description: the 304 responses now name the
+headers they carry, `publish` and `unpublish` say that a document named twice is one
+target, and a no-op save says it discards the `message` sent with it. None of those is a
+change in behaviour — they were true before and undocumented.
+
 ## Layout
 
 ```

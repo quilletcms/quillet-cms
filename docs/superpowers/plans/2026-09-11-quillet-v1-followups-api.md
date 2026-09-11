@@ -96,7 +96,7 @@ Nothing here changes behaviour. Five sub-themes, five commits, one task: they ar
 - Produces: `SLUG_PATTERN`, `SLUG_PATTERN_SOURCE`, `BAD_SLUG` from `src/common/slug.ts`; `INDEX_KEY` from `src/documents/key.util.ts`; `documentFilter(ctx, key, locale)` from `src/documents/context.ts`; `NO_SUCH_DOCUMENT` from `src/documents/inputs.ts` (moved off `documents.service.ts`); `DELIVERY_BASE` / `DELIVERY_PREFIX` from `src/delivery/delivery.path.ts`; `DocumentType` from `src/documents/folder-settings.ts`; `Actor.scopes: Scope[]`; `ResponseSchema = SchemaObject & Partial<ReferenceObject>` (no longer a `ZodType`).
 - Consumes: nothing from other tasks. Tasks 2–10 import `documentFilter`, `INDEX_KEY`, `SLUG_PATTERN` and `NO_SUCH_DOCUMENT` from these homes.
 
-- [ ] **Step 1: One grammar, written once**
+- [x] **Step 1: One grammar, written once**
 
 Create `apps/api/src/common/slug.ts`:
 
@@ -152,7 +152,7 @@ export const BAD_TAG = BAD_SLUG
 
 In `apps/api/src/openapi/parameters.ts` import `{ SLUG_PATTERN_SOURCE } from '../common/slug'` and replace the three literal `'^[a-z0-9][a-z0-9-]*$'` strings (lines 15, 21, 47) with `SLUG_PATTERN_SOURCE`.
 
-- [ ] **Step 2: One `ABOVE_EVERY_KEY`, one `INDEX_KEY`, one document filter, one delivery prefix**
+- [x] **Step 2: One `ABOVE_EVERY_KEY`, one `INDEX_KEY`, one document filter, one delivery prefix**
 
 In `apps/api/src/documents/key.util.ts`, after `ABOVE_EVERY_KEY` (line 40) add:
 
@@ -259,7 +259,7 @@ In `apps/api/src/documents/schemas/document-version.schema.ts:21` drop `index: t
 
 (`npm run migrate` runs `syncIndexes()` per model, so an existing deployment drops it on the next migration — note that in the commit body.)
 
-- [ ] **Step 3: Delete the dead exports**
+- [x] **Step 3: Delete the dead exports**
 
 Delete `isRole` from `apps/api/src/projects/roles.ts:25-28` and `isScope` from `apps/api/src/keys/scopes.ts:16-19` (nothing imports either; `grep -rn "isRole\|isScope" apps/api/src apps/api/test` must come back empty afterwards).
 
@@ -290,7 +290,7 @@ function body(doc: RouteDoc) {
 }
 ```
 
-- [ ] **Step 4: Make the comments true, and the logger total**
+- [x] **Step 4: Make the comments true, and the logger total**
 
 `apps/api/src/common/logging/logger.ts` — the docblock on `describe` claims totality the code does not have, and `inspect` can itself throw (a `Proxy` whose traps throw). Replace lines 90–116:
 
@@ -393,7 +393,7 @@ declare global {
 }
 ```
 
-- [ ] **Step 5: The two loose types**
+- [x] **Step 5: The two loose types**
 
 `apps/api/src/auth/actor.ts:1,22` — `ApiKey.scopes` is already `Scope[]`, so the actor's `string[]` is a widening nothing asked for:
 
@@ -413,7 +413,7 @@ export type DocumentType = (typeof DOCUMENT_TYPES)[number]
 
 and use it in `resolved.ts` for `ResolvedDocument.type` (replacing `type: string`), importing `DocumentType` from `./folder-settings`. `delivery/views.schema.ts` already declares `z.enum(DOCUMENT_TYPES)` for the wire shape, so the two now agree by construction.
 
-- [ ] **Step 6: Ship only the migrate script in the image**
+- [x] **Step 6: Ship only the migrate script in the image**
 
 `npm run openapi` compiles through `tsconfig.scripts.json`, so that config keeps all three scripts. What must not happen is the *runtime image* carrying `docs-app.js` and `generate-openapi.js` — a documentation builder that boots `AppModule` has no business in a production layer.
 
@@ -458,7 +458,7 @@ docker exec "$NAME" sh -c '! test -e apps/api/dist/.scripts/scripts/generate-ope
   || { echo "generate-openapi shipped in the image"; exit 1; }
 ```
 
-- [ ] **Step 7: Tests for the three things that can actually regress**
+- [x] **Step 7: Tests for the three things that can actually regress**
 
 In `apps/api/test/key.util.spec.ts`, add to the existing top-level `describe`:
 
@@ -525,12 +525,12 @@ describe('the compile the image ships', () => {
 
 (`readFileSync`/`join` from node, `apiDirectory` from `../src/openapi/workspace` — the same helper `dashboard.config.ts` uses.)
 
-- [ ] **Step 8: Run everything**
+- [x] **Step 8: Run everything**
 
 Run: `source ~/.nvm/nvm.sh && nvm use 26 && docker compose up -d && npm test -w apps/api && npm run lint && npm run openapi`
 Expected: 681 + 3 tests green; `npm run lint` clean; `git diff --stat openapi.json` empty — **nothing in this task may move the document** (the `pattern` strings are now derived but byte-identical, and no description changed). If `openapi.json` moves, the derivation is wrong: compare `SLUG_PATTERN_SOURCE` against the three literals it replaced.
 
-- [ ] **Step 9: Commit, one per sub-theme**
+- [x] **Step 9: Commit, one per sub-theme**
 
 ```bash
 git add apps/api/src/common/slug.ts apps/api/src/projects/projects.controller.ts apps/api/src/environments/environments.controller.ts apps/api/src/documents/inputs.ts apps/api/src/openapi/parameters.ts
@@ -597,7 +597,7 @@ Six unbounded inputs, one task: each is a body or a query the API accepts at any
 - Consumes: `documentFilter` (Task 1).
 - **Breaking for clients:** `GET /versions/{key}` answers an object, not an array, and omits bodies unless `?bodies=1`. Plan B updates the dashboard; `schema.d.ts` is regenerated here so the dashboard's type-check fails loudly rather than silently.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/api/test/documents.e2e-spec.ts` — beside the block that already exercises `GET .../versions/*key`, add:
 
@@ -770,12 +770,12 @@ Six unbounded inputs, one task: each is a body or a query the API accepts at any
 
 `apps/api/test/views.e2e-spec.ts` — the versions assertion becomes `expectMatches(versionPageSchema, body)` (it is `z.array(documentVersionViewSchema)` today), importing `versionPageSchema` from `../src/documents/views.schema`.
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
 Run: `source ~/.nvm/nvm.sh && nvm use 26 && docker compose up -d && npm test -w apps/api -- documents.e2e projects.e2e logging.e2e sync.e2e views.e2e`
 Expected: the history tests fail (an array comes back, with bodies, and `?limit=` is ignored); the settings test gets 200; the request-id tests echo the hostile header; the diff test gets 200 with results; the duplicate push gets 200. The base test already passes — it is what holds the batching honest.
 
-- [ ] **Step 3: Paginate the history**
+- [x] **Step 3: Paginate the history**
 
 `apps/api/src/documents/inputs.ts` — beside `encodeCursor`/`decodeCursor`:
 
@@ -1012,7 +1012,7 @@ and the handler, replacing lines 229–252:
 
 (import `VersionPage` from `./documents-query.service`; drop `DocumentVersionView` and `viewArray` from the file's imports — no other route here uses either.)
 
-- [ ] **Step 4: Cap the project settings**
+- [x] **Step 4: Cap the project settings**
 
 `apps/api/src/projects/projects.controller.ts` — replace the `settings` schema (lines 58–60):
 
@@ -1041,7 +1041,7 @@ const settings = z
 
 Both `createProjectSchema` and `updateProjectSchema` already use it. Append to both route descriptions: `'`settings` is opaque to the API and capped at 64 KB serialised.'`
 
-- [ ] **Step 5: Bound the adopted request id**
+- [x] **Step 5: Bound the adopted request id**
 
 `apps/api/src/common/logging/request-id.middleware.ts` — replace lines 15–30:
 
@@ -1077,7 +1077,7 @@ export class RequestIdMiddleware implements NestMiddleware {
 }
 ```
 
-- [ ] **Step 6: Constrain the compare hashes and refuse a repeated entry**
+- [x] **Step 6: Constrain the compare hashes and refuse a repeated entry**
 
 `apps/api/src/sync/inputs.ts` — hoist the hash grammar above `localEntrySchema` (it is inline in `baseHashSchema` today, lines 117–121):
 
@@ -1144,7 +1144,7 @@ and the same three lines in the deletions loop against a `deletionSeen` set, fil
 
 Append to the `sync.bulk` description (`sync.controller.ts:86-97`): `'A document named twice in the same half of a call is refused with 422 on the second entry: two entries for one document are two answers to one question.'`
 
-- [ ] **Step 7: Read every base in one round trip**
+- [x] **Step 7: Read every base in one round trip**
 
 `apps/api/src/documents/documents.service.ts` — replace `headOf` (lines 777–813) with the batched form. Its only caller is `assertBases`, which asks about every entry of a push at once: five hundred entries were a thousand round trips inside the transaction holding its locks.
 
@@ -1250,11 +1250,11 @@ Append to the `sync.bulk` description (`sync.controller.ts:86-97`): `'A document
   }
 ```
 
-- [ ] **Step 8: Amend the spec**
+- [x] **Step 8: Amend the spec**
 
 `docs/superpowers/specs/2026-09-09-quillet-cms-design.md` §5.1 — the `GET /versions/{key}` row gains: "Paged: `{ items, nextCursor }`, keyset on the version number descending, `limit` 1–100 (default 50), bodies omitted unless `bodies=1`." §4.2 `projects` — after the `settings` line: "`settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`."
 
-- [ ] **Step 9: Regenerate, run, commit**
+- [x] **Step 9: Regenerate, run, commit**
 
 Run: `npm run openapi && npm run api:types && npm test -w apps/api && npm run lint`
 Expected: all green; `openapi.json` and `apps/dashboard/src/api/schema.d.ts` both change (a new `VersionPage` component, four query parameters on the versions route, the hash `pattern` on the compare entries).
@@ -1308,7 +1308,7 @@ Seven answers that are wrong or undocumented: an order of checks that makes a 40
 - Produces: `WriteOutcome.revived: boolean`; `DocumentsService.removeInSession(session, ctx, parsed, locale, checked, guardReferences?)` — `checked` is now required; `DeliveryFolderMeta` and `toFolderMeta(settings)` from `delivery/views.ts`; `DeliveryListView.folder: DeliveryFolderMeta | null`; the response view name `DeliveryFolderMeta`; `FORM_FIELD = '_form'` from `common/errors/field-error.ts`; `RouteDoc.extraResponses[].headers?: HeadersObject`.
 - Consumes: `documentFilter`, `INDEX_KEY` (Task 1).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/api/test/documents.e2e-spec.ts` — a block for the order of checks. It needs a `dashboard`-only folder and a CLI key, which that file already knows how to build (`createKey`, `basicAuth`):
 
@@ -1486,12 +1486,12 @@ Seven answers that are wrong or undocumented: an order of checks that makes a 40
 
 `apps/api/test/views.e2e-spec.ts` — no change needed beyond the strict schema picking up `folder`; the delivery listing assertion fails until `deliveryListViewSchema` declares it.
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
 Run: `npm test -w apps/api -- documents.e2e sync.e2e publishing.e2e delivery.e2e field-error openapi views.e2e`
 Expected: the DELETE order test gets 404 for the missing key; the revive test reports `unchanged`; the dangling publish answers 200; the listing has no `folder`; `zodToFields` returns `{}`; the 304 header test finds no headers.
 
-- [ ] **Step 3: Check the policy before probing for the document**
+- [x] **Step 3: Check the policy before probing for the document**
 
 `apps/api/src/documents/documents.service.ts` — `remove` enforces the folder policy first, and `removeInSession` stops carrying two meanings in one flag:
 
@@ -1556,7 +1556,7 @@ Expected: the DELETE order test gets 404 for the missing key; the revive test re
 
 `apps/api/src/sync/sync.service.ts` `applyDeletion` already passes `settings.get(...) ?? FOLDER_DEFAULTS`; it needs no change (the new sixth argument defaults to `false`, which is the batch's contract).
 
-- [ ] **Step 4: Report a revived document as changed**
+- [x] **Step 4: Report a revived document as changed**
 
 `apps/api/src/documents/documents.service.ts` — `WriteOutcome` gains the fact:
 
@@ -1619,7 +1619,7 @@ and add `revived,` to the returned object.
 
 (`announce` keys off that status, so a revived `_index` or schema document raises its events for free.)
 
-- [ ] **Step 5: Refuse to publish a dangling pointer**
+- [x] **Step 5: Refuse to publish a dangling pointer**
 
 `apps/api/src/documents/publishing.service.ts` — beside `COULD_NOT_PUBLISH`:
 
@@ -1675,7 +1675,7 @@ In `publish`'s `decide` callback, replacing lines 114–128:
 
 Append to the `publishing.publish` description in `publishing.controller.ts`: `'A document whose current version has gone missing is refused with a 500 rather than published as an empty page: that is corruption, and the key is named in the log.'`
 
-- [ ] **Step 6: Document the three behaviours nobody wrote down**
+- [x] **Step 6: Document the three behaviours nobody wrote down**
 
 `apps/api/src/documents/publishing.controller.ts` — both descriptions gain the deduplication paragraph, and `publish` the error-path one:
 
@@ -1697,7 +1697,7 @@ Append to the `publishing.publish` description in `publishing.controller.ts`: `'
       'same request is still applied.'
 ```
 
-- [ ] **Step 7: Surface the listed folder's own `_index`**
+- [x] **Step 7: Surface the listed folder's own `_index`**
 
 `apps/api/src/delivery/views.ts` — the shape and the one builder both callers use:
 
@@ -1905,7 +1905,7 @@ Update the `GET /list` description in `delivery.controller.ts` (lines 156–159)
       'nothing to say. Bodies are deliberately absent.'
 ```
 
-- [ ] **Step 8: Document the 304 headers and the `_form` bucket**
+- [x] **Step 8: Document the 304 headers and the `_form` bucket**
 
 `apps/api/src/openapi/api-route.decorator.ts` — `extraResponses` may name headers (line 84–85 and 114–120):
 
@@ -1993,11 +1993,11 @@ export function zodToFields(error: ZodError): FieldErrors {
     }),
 ```
 
-- [ ] **Step 9: Amend the spec**
+- [x] **Step 9: Amend the spec**
 
 `docs/superpowers/specs/2026-09-09-quillet-cms-design.md` §5.2, the `GET /list` entry: append "The answer carries `folder` — the prefix's own published `_index` as `{ title, description, order }`, or `null` — alongside `folders[]`, which describes what is below the prefix and never the prefix itself."
 
-- [ ] **Step 10: Regenerate, run, commit**
+- [x] **Step 10: Regenerate, run, commit**
 
 Run: `npm run openapi && npm run api:types && npm test -w apps/api && npm run lint`
 
@@ -2059,7 +2059,7 @@ Rulings 1 and 2. Both are additive: a new field on a view every client already r
 - Consumes: nothing from other tasks.
 - **For Plan B:** `useMyRole` reads `project.role` instead of calling `GET /members`; the editor sends `If-Match: W/"<contentHash>"` on save and renders the 409.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/api/test/projects.e2e-spec.ts`:
 
@@ -2208,12 +2208,12 @@ describe('ifMatchHash', () => {
 
 `apps/api/test/views.e2e-spec.ts` — no new assertion; `projectViewSchema` is a `strictObject`, so it fails until `role` is declared.
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
 Run: `npm test -w apps/api -- projects.e2e documents.e2e views.e2e if-none-match`
 Expected: `role` is `undefined` everywhere; every `If-Match` request answers 200; `ifMatchHash` is not defined.
 
-- [ ] **Step 3: Put the caller's role on the project**
+- [x] **Step 3: Put the caller's role on the project**
 
 `apps/api/src/projects/views.ts`:
 
@@ -2353,7 +2353,7 @@ export function toProjectView(project: ProjectDocument, role: Role | null): Proj
 
 Append to the `projects.get` and `projects.list` descriptions: `'`role` is the caller’s own membership — `null` for an API key, which holds scopes and no role — so a client can decide what to offer without a second request.'`
 
-- [ ] **Step 4: Accept `If-Match` on a save**
+- [x] **Step 4: Accept `If-Match` on a save**
 
 Create `apps/api/src/common/http/if-match.ts`:
 
@@ -2493,11 +2493,11 @@ and the route's `errors:` already lists `conflict`, so the 409 is documented; ex
 
 (this supersedes the `PUT` description written in Task 3 Step 6 — keep both sentences.)
 
-- [ ] **Step 5: Amend the spec**
+- [x] **Step 5: Amend the spec**
 
 `docs/superpowers/specs/2026-09-09-quillet-cms-design.md` §4.3 (`memberships`) — append: "The caller's own role travels on `ProjectView.role` (`null` for an API key), so a client never needs `GET /members` to decide what to offer." §5.1, the `PUT /documents/{key}` row — append: "Optional `If-Match: W/\"<contentHash>\"`: present and no longer the head, the save is refused with 409 `conflict` and nothing is written. Absent is last-write-wins, which is what `sync/bulk` uses `baseHash` for instead."
 
-- [ ] **Step 6: Regenerate, run, commit**
+- [x] **Step 6: Regenerate, run, commit**
 
 Run: `npm run openapi && npm run api:types && npm test -w apps/api && npm run lint`
 Expected: green; `openapi.json` gains `role` on `ProjectView` and the `If-Match` header parameter on `documents.put`; `apps/dashboard/src/api/schema.d.ts` follows.
@@ -2536,7 +2536,7 @@ Ruling 14. A translation is served merged over the default locale (§4.9), and i
 - Produces: `DocumentsService.resolvedBody(session, ctx, key, locale, content)` (private); `PublishingService.publishedBases(ctx, documents, session)` (private); `SchemaValidationService.basesOf(ctx, keys, mode)` (private). Nothing crosses a module boundary — the shared rule is `deepMergeWithFallbacks`, which all three call, and which already exists.
 - Consumes: `documentFilter` (Task 1).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/api/test/documents.e2e-spec.ts` — the save path. That file's schema fixtures write a schema document to `_schemas/<name>`; build a two-locale project (`createProject(app, cookie, { locales: ['en', 'de'], defaultLocale: 'en' })`):
 
@@ -2657,12 +2657,12 @@ Ruling 14. A translation is served merged over the default locale (§4.9), and i
   })
 ```
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
 Run: `npm test -w apps/api -- documents.e2e publishing.e2e schemas.e2e`
 Expected: the empty `de` save is a 422 for a missing `title`; the paired publish is a 422 for the same reason; the validate action reports `landing/hero@de` invalid.
 
-- [ ] **Step 3: Validate the resolved body on a save**
+- [x] **Step 3: Validate the resolved body on a save**
 
 `apps/api/src/documents/documents.service.ts` — the body the schema is measured against, and where it comes from:
 
@@ -2768,7 +2768,7 @@ and its call site in `writeInSession` (line 361):
    * when the default locale was saved.
 ```
 
-- [ ] **Step 4: Validate the resolved body on a publish**
+- [x] **Step 4: Validate the resolved body on a publish**
 
 `apps/api/src/documents/publishing.service.ts` — the bases, in one query for the batch, and the same merge:
 
@@ -2875,7 +2875,7 @@ and the reference walk below it reads the same body — a reference a translatio
 
 (import `deepMergeWithFallbacks` from `./merge`.)
 
-- [ ] **Step 5: Report per locale the same way**
+- [x] **Step 5: Report per locale the same way**
 
 `apps/api/src/schemas/schema-validation.service.ts` — the bases for the report, in the mode asked for:
 
@@ -2969,7 +2969,7 @@ and `validateAll`'s loop (lines 115–129):
 
 (import `deepMergeWithFallbacks` from `../documents/merge`.)
 
-- [ ] **Step 6: Say so in the three route descriptions and the view**
+- [x] **Step 6: Say so in the three route descriptions and the view**
 
 `documents.controller.ts` `PUT` — append: `'A translation is measured against the body a reader will get: this locale’s fields merged over the default locale’s current draft, which is how delivery resolves it. So an empty translation of a page with a required field is accepted, and one that sets that field to the wrong type is not.'`
 
@@ -2979,7 +2979,7 @@ and `validateAll`'s loop (lines 115–129):
 
 `apps/api/src/schemas/views.schema.ts` — the `ValidateResult` description gains: `'For a locale other than the project’s default, `fields` describes the resolved body — this locale merged over the default’s — because that is what a reader receives.'`
 
-- [ ] **Step 7: Amend both specs**
+- [x] **Step 7: Amend both specs**
 
 `docs/superpowers/specs/2026-09-09-quillet-cms-design.md` §4.9, after the numbered list and before the example:
 
@@ -2998,7 +2998,7 @@ body, and every field of it falls back.
 
 > Note for the executor: the controller's decision names "components spec §4 (validation)". Validation is **§3** in that document (§4 is References). The amendment goes in §3.1, where the rule actually lives.
 
-- [ ] **Step 8: Regenerate, run, commit**
+- [x] **Step 8: Regenerate, run, commit**
 
 Run: `npm run openapi && npm run api:types && npm test -w apps/api && npm run lint`
 
@@ -3014,6 +3014,11 @@ the validate action reports each locale the same way."
 ```
 
 ---
+
+> **Tasks 6–11 did not run.** The controller cut them from this branch on 2026-09-11 and
+> parked them for a later API plan: Quillet 15 (observability, shutdown, readiness) and
+> Quillet 16 (test hardening and tooling) are still In development, and nothing on this
+> branch documents them.
 
 ### Task 6: Quillet 15 — an observable request
 
@@ -5366,7 +5371,7 @@ The rule is in two halves, and the order matters:
 - Produces: `APP_ROUTES`, `SPA_FALLBACK`, `FILE_REQUEST`, `NO_SUCH_FILE`, `isApiPath(path)` in `dashboard.module.ts`; `API_PATHS` is now derived from `API_PREFIXES` and `API_EXACT` rather than written out.
 - Consumes: nothing from other tasks.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `apps/api/test/dashboard-static.e2e-spec.ts` — the fake build gains a real file with an extension, so "served because it exists" and "404 because it does not" are distinguishable:
 
@@ -5440,12 +5445,12 @@ function fakeBuild(): string {
 
 (the existing "does not answer an unknown api or delivery path with the dashboard" test is unchanged and still runs.)
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
 Run: `npm test -w apps/api -- dashboard-static`
 Expected: the four file paths answer 200 with an HTML body; everything else passes, including the app-route test — which is the point of writing it, because the change below must not break it.
 
-- [ ] **Step 3: Teach the fallback the difference between a route and a file**
+- [x] **Step 3: Teach the fallback the difference between a route and a file**
 
 `apps/api/src/dashboard/dashboard.module.ts` — replace the `API_PATHS` declaration (lines 14–28) with one that has a single source, and add the two new rules beside it:
 
@@ -5588,7 +5593,7 @@ and the options gain the narrowed fallback:
 
 (`ServeStaticModuleOptions.renderPath` takes a `string | RegExp` and is handed to the adapter's `get`; Express 5 still routes a `RegExp`. If the installed version's types say `string` only, pass the equivalent path-to-regexp v8 pattern instead and keep the tests as they are — they describe the behaviour, not the mechanism.)
 
-- [ ] **Step 4: Run and commit**
+- [x] **Step 4: Run and commit**
 
 Run: `npm test -w apps/api && npm run lint && npm run openapi`
 Expected: green; `openapi.json` unchanged — the fallback is not a documented route. Then check the no-build half of the suite still holds: `npm test -w apps/api -- dashboard-static -t 'without a dashboard build'`, where `/` must still be a 404 and the probes must still answer.
@@ -5618,7 +5623,7 @@ Ruling 17's five spec amendments, ruling 15's recorded deferral, a final OpenAPI
 **Interfaces:**
 - Consumes: every earlier task. This one runs last because the "what changed for clients" note lists what they did.
 
-- [ ] **Step 1: §4.8 — the folder ordering rule, and the title fallback**
+- [x] **Step 1: §4.8 — the folder ordering rule, and the title fallback**
 
 `docs/superpowers/specs/2026-09-09-quillet-cms-design.md` §4.8, after the settings table and before "Settings **inherit down the tree**":
 
@@ -5637,7 +5642,7 @@ same document: the API surfaces `settings.title` on `DeliveryFolder` and the das
 the gap from the document it has already loaded.
 ```
 
-- [ ] **Step 2: §9.1 — fallback marking is the client's, over drafts**
+- [x] **Step 2: §9.1 — fallback marking is the client's, over drafts**
 
 Same file, §9.1, replace the **Locale switcher** bullet:
 
@@ -5652,7 +5657,7 @@ Same file, §9.1, replace the **Locale switcher** bullet:
 
 and append to the **Document tree** bullet: "ordered by the rule in §4.8 — `_index.order` ascending, unordered after ordered, ties by name."
 
-- [ ] **Step 3: §12.1 — what the runtime actually serves**
+- [x] **Step 3: §12.1 — what the runtime actually serves**
 
 Same file, §12.1, after the paragraph ending "no separate frontend service to keep in sync":
 
@@ -5677,7 +5682,7 @@ everything". Extensionless unknown paths still get `index.html`. The API's own p
 under `/api/v1` is this API's own JSON 404 and never a page.
 ```
 
-- [ ] **Step 4: The two decisions that are recorded rather than implemented**
+- [x] **Step 4: The two decisions that are recorded rather than implemented**
 
 Same file, §13 (Follow-up slices), add two entries:
 
@@ -5701,7 +5706,7 @@ Same file, §13 (Follow-up slices), add two entries:
   body is not invented.
 ```
 
-- [ ] **Step 5: Tell the people who generate clients what moved**
+- [x] **Step 5: Tell the people who generate clients what moved**
 
 `README.md`, in "The OpenAPI contract", after the existing paragraph:
 
@@ -5741,7 +5746,7 @@ Additive, and safe to ignore until you want them:
   `/login`, `/register`, `/`) are unaffected, dotted document keys included.
 ```
 
-- [ ] **Step 6: Prove the document is the one the code produces**
+- [x] **Step 6: Prove the document is the one the code produces**
 
 Run: `npm run openapi && npm run api:types && git status --porcelain openapi.json apps/dashboard/src/api/schema.d.ts`
 Expected: **no output**. Every task that changed the contract regenerated both files in its own commit; anything appearing here is a task that did not, and the fix is to find which and say so in this commit's body rather than to quietly absorb it.
@@ -5749,7 +5754,7 @@ Expected: **no output**. Every task that changed the contract regenerated both f
 Then the whole run: `npm test -w apps/api && npm run lint && npm run build`
 Expected: green, and comfortably above the 681 the branch started at.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add docs/superpowers/specs README.md openapi.json apps/dashboard/src/api/schema.d.ts
@@ -5763,9 +5768,9 @@ engine and the empty-object migration nobody needs yet. The README gains a
 short note for whoever regenerates a client."
 ```
 
-- [ ] **Step 8: Close the tickets**
+- [x] **Step 8: Close the tickets**
 
-Notion: move **Quillet 13**, **14** (API half), **15**, **16** and **22** from In development to Done. On **Quillet 16**, record ruling 15 verbatim — the ReDoS heuristic stays, a linear-time engine or a worker deadline is a "before public multi-tenant" item, and no code was written for it here (it is now §13 of the v1 spec). On **Quillet 14**, mark the implemented decisions done and leave the dashboard halves — the role gating, the `If-Match` save, the `_form` placement — for Plan B. On **Quillet 17**, note that ruling 16's item (`dashboard.module.ts` static fallback) was taken here rather than in Plan B.
+Notion: move **Quillet 13**, **14** (API half) and **22** from In development to Done. **Quillet 15** and **16** stay In development — Tasks 6–11 were cut, so neither is finished; each records which of its steps were parked. On **Quillet 16**, record ruling 15 verbatim — the ReDoS heuristic stays, a linear-time engine or a worker deadline is a "before public multi-tenant" item, and no code was written for it here (it is now §13 of the v1 spec). On **Quillet 14**, mark the implemented decisions done and leave the dashboard halves — the role gating, the `If-Match` save, the `_form` placement — for Plan B. On **Quillet 17**, note that ruling 16's item (`dashboard.module.ts` static fallback) was taken here rather than in Plan B.
 
 ---
 

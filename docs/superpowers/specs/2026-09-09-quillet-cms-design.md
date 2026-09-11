@@ -296,6 +296,19 @@ Recognised `_index` settings, all optional:
 | `syncSource` | `cli`, `dashboard`, or `any` (default). Server-side guard on which channel may write here — see §7.1 |
 | `defaultSchema` | Schema name bound to every `json` document in the folder that does not name its own. Not checked for existence when the `_index` is saved: the schema it names may arrive in the same push. Ignored under `_schemas/` — a schema is not content |
 
+**Ordering.** Siblings sort by `_index.order` ascending; a folder or document that states
+no order sorts *after* every one that does, and ties break by name. `null` is "unarranged",
+not "first" — sorting it as zero would put every folder nobody had thought about in front of
+the ones somebody had. The rule lives in `delivery/views.ts byOrderThen` and is the same on
+the delivery listing and in the dashboard tree.
+
+**Title.** A folder's display name is its `_index` settings' `title`; failing that, the
+`title` of the `_index` *document itself* (the metadata field every document carries);
+failing that, the last segment of the path. The dashboard's `readFolderMeta` implements the
+chain, and it is written down here because it is a contract between two places that read the
+same document: the API surfaces `settings.title` on `DeliveryFolder` and the dashboard fills
+the gap from the document it has already loaded.
+
 Settings **inherit down the tree**: the effective value for a document is the nearest
 ancestor `_index` that defines the field, with a per-document override winning over all of
 them. An empty folder is a folder containing only an `_index`.
@@ -703,13 +716,17 @@ this slice, not a polish pass scheduled after it.
 - **Login** — email and password.
 - **Projects** — list, create, settings (name, locales, default locale).
 - **Environment switcher** — persisted in the URL (`?env=`).
-- **Document tree** — folder tree derived from keys, ordered by `_index`, with create,
-  rename (key change), and delete.
+- **Document tree** — folder tree derived from keys, with create, rename (key change), and
+  delete; ordered by the rule in §4.8 — `_index.order` ascending, unordered after ordered,
+  ties by name.
 - **Editor** — CodeMirror. JSON with schema-free validation, pretty-print, and error
   markers; Markdown with live preview; plain text unvalidated.
-- **Locale switcher** — switches the edited locale; fields inherited from the default
-  locale are visually marked using `_meta.fallbacks`, which is the "differences against the
-  default document" feature from the ticket.
+- **Locale switcher** — switches the edited locale; fields inherited from the default locale
+  are visually marked. The marking is computed **client-side**, over the two *drafts* the
+  editor is holding: `_meta.fallbacks` is delivery's answer about published content for a
+  reader, and the editor is looking at unpublished work in a locale that may have nothing
+  published at all. The same merge rule (§4.9) produces both, which is why they agree
+  wherever they are both defined.
 - **Versions** — history list, view any version, publish, unpublish.
 - **Keys** — create and revoke CLI and delivery keys; secret shown once.
 
@@ -827,6 +844,25 @@ The dashboard is static output served by the API, which is precisely why §3.1 c
 over a second Node runtime: one container, one port, one thing to deploy, one thing to
 scale. There is no separate frontend service to keep in sync.
 
+**Serving rules.** The dashboard's `dist` root *is* the public URL root: `index.html` is
+served at `/`, `assets/` beneath it, and nothing is rewritten. `Cache-Control` is keyed on
+the path rather than on the file: anything under `assets/` is `public, max-age=31536000,
+immutable`, because Vite names those files with a content hash and their URL changes
+whenever their bytes do; everything else — `index.html` above all, which *names* those
+hashed files — is `no-cache`, so a deploy reaches a returning browser at once rather than
+when its cache decides to expire. `no-cache` still permits a 304.
+
+The SPA fallback answers for routes and not for files, in two halves. A path under one of
+the router's own top-level routes — `/`, `/login`, `/register`, `/p/…`, `/projects/…` — is
+always `index.html`, whatever its final segment looks like: a document key may contain a dot
+(§4.5), so `/p/acme/docs/landing/hero.md` is a deep link to a document and a reader reloading
+it must get the application. Every other unknown path whose final segment carries a dot is a
+file request and answers `404 { "error": "not_found", "message": "No such file." }` —
+`/robots.txt` served as an HTML page with a 200 is a robots file a crawler reads as "allow
+everything". Extensionless unknown paths still get `index.html`. The API's own prefixes
+(`/api`, `/d`, `/healthz`, `/readyz`) are excluded before any of this applies, so a typo
+under `/api/v1` is this API's own JSON 404 and never a page.
+
 The image is configured entirely by environment variables — Mongo URI, Redis URL, session
 secret, base URL, log level — with no build-time baking, so the same artifact promotes
 from staging to production unchanged.
@@ -897,6 +933,27 @@ Each becomes its own ticket with its own spec and plan. Ordered by dependency.
 | 9 | Interpolation toolkit | v1 | Variable rendering in content text; requires a templating syntax design pass of its own; ships in `@quillet/sdk` |
 | 10 | Python library | 9 | Read client plus interpolation, parity with the Node SDK |
 | 11 | `quillet-www` | v1, 2, 4 | Next.js landing and documentation site, built on Quillet |
+
+Two decisions the v1 follow-ups took are recorded here rather than implemented, because
+each is a slice of its own and neither blocks v1:
+
+- **A linear-time regular-expression engine, or a deadline on the one we have.** The
+  meta-validation gate refuses a `pattern` longer than 256 characters, one that will not
+  build under `unicodeRegExp`, and one whose shape can backtrack exponentially (a repetition
+  over something that can match the same text twice, and any backreference). That is a
+  heuristic: Node cannot time a regular expression out, so a pattern that defeats the
+  heuristic blocks the shared event loop. Closing it properly means a linear-time engine
+  (RE2) or running user patterns behind a worker with a deadline, and both are "before this
+  is a public multi-tenant service" rather than before v1. Recorded on Quillet 16.
+
+- **Empty-object content written before `minimize: false`.** `DocumentVersion` sets
+  `minimize: false` so an empty JSON body — which is how a translation starts — is stored as
+  `{}` rather than dropped, leaving a version whose `contentHash` says `{}` and whose content
+  says nothing at all. No migration was shipped for versions written before that setting,
+  because no environment predates it. One that did would need a single pass:
+  `db.document_versions.updateMany({ content: { $exists: false } }, { $set: { content: {} } })`
+  — restricted to versions whose `contentHash` is the hash of `{}`, so a genuinely missing
+  body is not invented.
 
 Deferred items needing their own design conversation before they can be planned: the
 templating syntax for slice 9, the MCP scope model for slice 8, and the conflict semantics
