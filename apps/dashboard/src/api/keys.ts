@@ -18,6 +18,9 @@ export const qk = {
     ['document', slug, env, key, locale] as const,
   versions: (slug: string, env: string, key: string, locale: string) =>
     ['versions', slug, env, key, locale] as const,
+  schemas: (slug: string, env: string) => ['schemas', slug, env] as const,
+  references: (slug: string, env: string, key: string, locale: string) =>
+    ['references', slug, env, key, locale] as const,
   keys: (slug: string) => ['keys', slug] as const,
   members: (slug: string) => ['members', slug] as const,
 }

@@ -138,7 +138,11 @@ describe('document handlers', () => {
     const { data: all } = await api.GET('/api/v1/projects/{project}/envs/{env}/documents', {
       params: { path: acme, query: { locale: 'en' } },
     })
+    // The schemas are documents like any other and are listed like any other;
+    // only a folder's `_index` is kept out.
     expect(all?.items.map((item) => item.key)).toEqual([
+      '_schemas/cta',
+      '_schemas/hero',
       'alpha/first',
       'docs/intro',
       'landing/hero',

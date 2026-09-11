@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import { render } from '@testing-library/react'
+import { render, renderHook } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
 import { routeTree } from '@/routeTree.gen'
@@ -39,4 +39,29 @@ export async function renderRoute(path: string) {
     </QueryClientProvider>,
   )
   return { router, queryClient, ...utils }
+}
+
+/**
+ * A hook on its own, with the query client it needs and nothing else.
+ *
+ * The API hooks have no screen of their own — they are what every screen is
+ * built out of — so their contract (the shape they hand back, the key they
+ * cache under, what a mutation does on the way through) is asserted here rather
+ * than through whichever page happens to call them first.
+ *
+ * `retry: false` on both halves for the same reason `renderRoute` has it: a
+ * test about a 404 should see the 404 once, not three times over a backoff.
+ */
+export function renderHookWithProviders<T>(hook: () => T) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  return {
+    queryClient,
+    ...renderHook(hook, {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      ),
+    }),
+  }
 }

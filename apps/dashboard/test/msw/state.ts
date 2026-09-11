@@ -1,4 +1,5 @@
 import {
+  folderDefaults,
   fx,
   type DocumentView,
   type EnvironmentView,
@@ -40,7 +41,20 @@ export type HandlerState = {
   members: MemberView[]
   /** Every registered account, so a login or an invitation can miss. */
   accounts: UserView[]
+  /**
+   * Each folder's `defaultSchema`, by the prefix it applies to.
+   *
+   * The one authority on an inherited binding: the views derive
+   * `effectiveSchema` from it, the seed writes the matching `_index` bodies,
+   * and a `PUT` to an `_index` keeps it current. The same object as
+   * `folderDefaults` in `fixtures.ts`, which is where a fixture minted outside
+   * a handler reads it — see the note there for why it cannot live here alone.
+   */
+  folderDefaults: Map<string, string>
 }
+
+/** The folders that hand their json documents a schema, in the seeded world. */
+const FOLDER_DEFAULTS: [string, string][] = [['landing/', 'hero']]
 
 /** When the published version of `docs/intro` went live. */
 const PUBLISHED_AT = '2026-09-09T00:00:00.000Z'
@@ -63,6 +77,11 @@ function versionsFor(document: DocumentView): VersionView[] {
 }
 
 function seed(): HandlerState {
+  // Before the documents: `fx.documentView` reads this to decide what a key
+  // under `landing/` inherits, so the folders have to have their say first.
+  folderDefaults.clear()
+  for (const [prefix, name] of FOLDER_DEFAULTS) folderDefaults.set(prefix, name)
+
   const documents: DocumentView[] = [
     fx.documentView(),
     fx.documentView({ locale: 'de', title: 'Held', content: { title: 'Hallo' } }),
@@ -78,6 +97,25 @@ function seed(): HandlerState {
       publishedVersion: 1,
       content: '# Intro',
     }),
+    // The folder settings that hand `landing/` its `defaultSchema`. Titleless
+    // on purpose: a settings document with a title would rename the folder.
+    fx.documentView({
+      key: 'landing/_index',
+      title: null,
+      content: { defaultSchema: 'hero' },
+    }),
+    // Published once and edited since, so the Schemas page has a schema with
+    // unpublished changes to show.
+    fx.documentView({
+      key: '_schemas/hero',
+      title: null,
+      version: 2,
+      publishedVersion: 1,
+      content: fx.heroSchema,
+    }),
+    // A draft nobody has published: `published` mode has nothing to say about
+    // it, and the types file does not describe it.
+    fx.documentView({ key: '_schemas/cta', title: null, content: fx.ctaSchema }),
   ]
   const ids = documents.map((document) => documentId(document.key, document.locale))
 
@@ -96,6 +134,9 @@ function seed(): HandlerState {
     keys: [{ ...fx.keyView }],
     members: [{ ...fx.member }, { ...fx.editor }],
     accounts: [{ ...fx.user }, { id: 'u2', email: 'dana@example.com', name: 'Dana' }],
+    // The map itself, not a copy: `fx.documentView` reads that object, and two
+    // of them would let a test arrange a folder default the fixtures never see.
+    folderDefaults,
   }
 }
 

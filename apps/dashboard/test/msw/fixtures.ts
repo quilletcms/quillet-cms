@@ -13,6 +13,13 @@ export type MintedKeyView = Schemas['MintedKeyView']
 export type MemberView = Schemas['MemberView']
 export type PublishResponse = Schemas['PublishResponse']
 export type PublishResult = Schemas['PublishResult']
+export type SchemasView = Schemas['SchemasView']
+export type SchemaSummary = Schemas['SchemaSummary']
+export type ValidateResponse = Schemas['ValidateResponse']
+export type ValidateResult = Schemas['ValidateResult']
+export type ReferencesView = Schemas['ReferencesView']
+export type ReferenceUse = Schemas['ReferenceUse']
+export type InUse = Schemas['InUse']
 
 /** One fixed instant, so a snapshot of a rendered date never depends on today. */
 export const NOW = '2026-09-10T00:00:00.000Z'
@@ -30,6 +37,72 @@ export function hash(content: unknown): string {
   let h = 5381
   for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0
   return h.toString(16)
+}
+
+/** The reserved folder every schema document lives directly inside. */
+export const SCHEMAS_PREFIX = '_schemas/'
+
+/** The reserved final segment that holds a folder's own settings. */
+export const INDEX_KEY = /(^|\/)_index$/
+
+/**
+ * Whether this key holds a rule rather than content.
+ *
+ * The two the API treats alike wherever a schema is concerned: a folder's
+ * `_index` is settings and a `_schemas/…` body is a schema, so neither has a
+ * body a schema could describe and neither inherits one — `FoldersService`
+ * zeroes the folder's `defaultSchema` for both.
+ */
+export function isReservedKey(key: string): boolean {
+  return INDEX_KEY.test(key) || key.startsWith(SCHEMAS_PREFIX)
+}
+
+/**
+ * Each folder's `defaultSchema`, by the prefix it applies to — `''` for the
+ * root, `landing/` for a folder.
+ *
+ * It lives here rather than in `state` because `state` is seeded *from* these
+ * factories: importing it back would leave `fx` in the temporal dead zone while
+ * the seed runs. `state.folderDefaults` is this very object, so a test arranges
+ * folder inheritance in one place, and the `PUT` handler keeps it current when
+ * an `_index` body names a default.
+ */
+export const folderDefaults = new Map<string, string>()
+
+/**
+ * The default in force for a key: the nearest folder that has one.
+ *
+ * Nearest rather than first, because settings are inherited per ancestor and
+ * the deepest opinion wins — `landing/spring/` overrides `landing/`.
+ */
+export function defaultSchemaFor(key: string): string | null {
+  const segments = key.split('/')
+  for (let depth = segments.length - 1; depth >= 0; depth--) {
+    const prefix = depth === 0 ? '' : `${segments.slice(0, depth).join('/')}/`
+    const name = folderDefaults.get(prefix)
+    if (name !== undefined) return name
+  }
+  return null
+}
+
+/**
+ * The schema in force for a document and where it came from, as
+ * `effectiveSchemaOf` decides it in `apps/api/src/documents/views.ts`: the
+ * document's own name wins, the folder's default fills the gap, and only a json
+ * body has either.
+ */
+export function schemaBindingOf(
+  document: Pick<DocumentView, 'key' | 'type' | 'schema'>,
+): Pick<DocumentView, 'effectiveSchema' | 'schemaSource'> {
+  if (document.type !== 'json' || isReservedKey(document.key)) {
+    return { effectiveSchema: null, schemaSource: null }
+  }
+  const effectiveSchema = document.schema ?? defaultSchemaFor(document.key)
+  return {
+    effectiveSchema,
+    schemaSource:
+      effectiveSchema === null ? null : document.schema === null ? 'folder' : 'document',
+  }
 }
 
 /**
@@ -66,7 +139,7 @@ export const fx = {
     // of whatever content the caller ended up with. `'content' in` rather than
     // `??`, because `null` and `''` are bodies a document can honestly have.
     const content = 'content' in overrides ? overrides.content : { title: 'Hello' }
-    return {
+    const document: DocumentView = {
       key: 'landing/hero',
       locale: 'en',
       type: 'json',
@@ -87,6 +160,16 @@ export const fx = {
       content,
       // Last, so a caller who pins a hash to say "this is not the head" wins.
       ...overrides,
+    }
+    const binding = schemaBindingOf(document)
+    return {
+      ...document,
+      // Derived the way the API derives it — a fixture minted under a folder
+      // with a `defaultSchema` reports the binding it would really have — and
+      // only where the caller did not pin one by hand.
+      effectiveSchema:
+        'effectiveSchema' in overrides ? document.effectiveSchema : binding.effectiveSchema,
+      schemaSource: 'schemaSource' in overrides ? document.schemaSource : binding.schemaSource,
     }
   },
 
@@ -151,4 +234,29 @@ export const fx = {
     name: 'Dana',
     role: 'editor',
   } satisfies MemberView,
+
+  /**
+   * The body of `_schemas/hero`: a *simple* schema, so the form view has
+   * something to generate from and the JSON view something to check against.
+   */
+  heroSchema: {
+    type: 'object',
+    properties: {
+      title: { type: 'string' },
+      subtitle: { type: 'string', 'x-quillet': { widget: 'textarea', label: 'Subtitle' } },
+    },
+    required: ['title'],
+    additionalProperties: false,
+  },
+
+  /** The body of `_schemas/cta`: one required string and one reference. */
+  ctaSchema: {
+    type: 'object',
+    properties: {
+      label: { type: 'string' },
+      target: { type: 'object', 'x-quillet': { ref: '*' } },
+    },
+    required: ['label'],
+    additionalProperties: false,
+  },
 }

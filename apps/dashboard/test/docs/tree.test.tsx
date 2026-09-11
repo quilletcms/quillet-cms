@@ -66,10 +66,15 @@ describe('the document tree', () => {
     await renderRoute('/p/acme/docs')
     await screen.findByRole('treeitem', { name: /Documentation/ })
 
-    // `docs/` is named by its `_index`; `landing/` has none and keeps its key.
-    // `docs/` comes first because it asked for `order: 1`; `landing/` says
-    // nothing about its order and so sorts after everything that does.
-    expect(items().map((item) => item.textContent)).toEqual(['Documentation2', 'landing1'])
+    // `docs/` is named by its `_index`; `landing/`'s names no title of its own
+    // and so keeps its key, and `_schemas/` has none at all. `docs/` comes
+    // first because it asked for `order: 1`; the other two say nothing about
+    // their order and so sort after everything that does.
+    expect(items().map((item) => item.textContent)).toEqual([
+      'Documentation2',
+      '_schemas2',
+      'landing1',
+    ])
     // Every top-level key lives in a folder, so nothing is a document here.
     expect(items().every((item) => item.getAttribute('aria-expanded') === 'false')).toBe(true)
   })

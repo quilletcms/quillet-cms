@@ -1,18 +1,26 @@
 import { http, HttpResponse, type RequestHandler } from 'msw'
 import { decodeKey } from '@/api/encode'
+import { INDEX_SEGMENT } from '@/lib/key'
 import {
   fx,
   hash,
+  schemaBindingOf,
+  SCHEMAS_PREFIX,
   type DocumentPage,
   type DocumentView,
   type EnvironmentView,
+  type InUse,
   type KeyView,
   type MemberView,
   type MintedKeyView,
   type ProjectView,
   type PublishResponse,
   type PublishResult,
+  type ReferencesView,
+  type SchemasView,
   type UserView,
+  type ValidateResponse,
+  type ValidateResult,
   type VersionView,
 } from './fixtures'
 import { documentId, state, type DocumentId, type Role } from './state'
@@ -31,6 +39,9 @@ const BAD_CREDENTIALS = 'That email and password do not match.'
 const NO_SUCH_PROJECT = 'No such project.'
 const NO_SUCH_DOCUMENT = 'No such document.'
 const NO_SUCH_KEY = 'No such API key.'
+const NO_SUCH_SCHEMA = 'No such schema.'
+const COULD_NOT_VALIDATE = 'Could not validate the documents.'
+const IN_USE = 'This document is referenced by other documents; remove those references first.'
 const LAST_OWNER = 'A project must keep at least one owner. Add another owner first.'
 const COULD_NOT_CHANGE_MEMBERS = 'Could not change the project members.'
 const COULD_NOT_SAVE = 'Could not save the document.'
@@ -92,9 +103,21 @@ function keyOf(request: Request, after: string): string {
   return decodeKey(pathname.slice(pathname.indexOf(after) + after.length))
 }
 
+/**
+ * A stored document as a *view* of it.
+ *
+ * The binding is derived here rather than read off the row, exactly as the API
+ * derives it: `effectiveSchema` depends on a folder's `defaultSchema`, which
+ * lives in another document, so a folder that changes its default has to change
+ * what every document under it reports without any of them being written.
+ */
+function viewOf(document: DocumentView): DocumentView {
+  return { ...document, ...schemaBindingOf(document) }
+}
+
 /** A listing row: the API sends no bodies in a page of documents. */
 function withoutContent(document: DocumentView): DocumentView {
-  const row = { ...document }
+  const row = viewOf(document)
   delete row.content
   return row
 }
@@ -113,6 +136,7 @@ type PutBody = {
   order?: number
   tags?: string[]
   searchable?: boolean | null
+  schema?: string | null
   message?: string
 }
 
@@ -136,6 +160,30 @@ function applyMetadata(document: DocumentView, body: PutBody): DocumentView {
           searchableSource: body.searchable === null ? ('folder' as const) : ('document' as const),
         }
       : {}),
+    // `schema` is stored as written and nothing else: `effectiveSchema` and
+    // `schemaSource` are derived in `viewOf`, so `null` here is "inherit" and
+    // the folder gets its say on the way out.
+    ...(body.schema !== undefined ? { schema: body.schema } : {}),
+  }
+}
+
+/**
+ * A folder's settings body, applied to what its documents inherit.
+ *
+ * The API keeps this in the `_index` document and resolves it per read; the
+ * double keeps the resolved answer in `state.folderDefaults`, so writing an
+ * `_index` has to keep the two agreeing — which is what makes "change the
+ * folder default and the documents under it rebind" testable at all.
+ */
+function rememberFolderDefault(key: string, content: unknown): void {
+  const folder = key.slice(0, key.length - INDEX_SEGMENT.length)
+  const settings = (typeof content === 'object' && content !== null ? content : {}) as {
+    defaultSchema?: unknown
+  }
+  if (typeof settings.defaultSchema === 'string') {
+    state.folderDefaults.set(folder, settings.defaultSchema)
+  } else {
+    state.folderDefaults.delete(folder)
   }
 }
 
@@ -313,7 +361,7 @@ export const handlers: RequestHandler[] = [
       documentId(keyOf(request, '/documents/'), localeOf(request)),
     )
     if (!document) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
-    return HttpResponse.json(document)
+    return HttpResponse.json(viewOf(document))
   }),
 
   http.put('/api/v1/projects/:project/envs/:env/documents/*', async ({ params, request }) => {
@@ -342,7 +390,7 @@ export const handlers: RequestHandler[] = [
     if (existing && existing.contentHash === contentHash) {
       const touched = applyMetadata(existing, body)
       state.documents.set(id, touched)
-      return HttpResponse.json(touched)
+      return HttpResponse.json(viewOf(touched))
     }
 
     const version = (existing?.version ?? 0) + 1
@@ -358,6 +406,11 @@ export const handlers: RequestHandler[] = [
       updatedAt: fx.project.createdAt,
     }
     state.documents.set(id, saved)
+    // A folder's settings are a document like any other, and writing one is how
+    // its `defaultSchema` changes.
+    if (INDEX_KEY.test(key) && locale === fx.project.defaultLocale) {
+      rememberFolderDefault(key, body.content)
+    }
     const history: VersionView[] = state.versions.get(id) ?? []
     history.unshift(
       fx.versionView({
@@ -368,15 +421,30 @@ export const handlers: RequestHandler[] = [
       }),
     )
     state.versions.set(id, history)
-    return HttpResponse.json(saved)
+    return HttpResponse.json(viewOf(saved))
   }),
 
   http.delete('/api/v1/projects/:project/envs/:env/documents/*', ({ params, request }) => {
     const denied = refuse(String(params.project), 'editor')
     if (denied) return denied
-    const id = documentId(keyOf(request, '/documents/'), localeOf(request))
-    if (!state.documents.delete(id)) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
+    const key = keyOf(request, '/documents/')
+    const id = documentId(key, localeOf(request))
+    if (!state.documents.has(id)) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
+
+    // After the 404 and before the write, as `DocumentsService.remove` does it:
+    // a key nothing points at is deleted, and one live content still references
+    // is refused with the referrers named. By key rather than by key and
+    // locale — a reference carries no locale, so every translation of the
+    // referrer is broken by the deletion of any translation of the target.
+    const usedBy = referrersOf(key)
+    if (usedBy.length > 0) {
+      const body: InUse = { error: 'in_use', message: IN_USE, usedBy }
+      return HttpResponse.json(body, { status: 409 })
+    }
+
+    state.documents.delete(id)
     state.versions.delete(id)
+    if (INDEX_KEY.test(key)) rememberFolderDefault(key, null)
     return new HttpResponse(null, { status: 204 })
   }),
 
@@ -386,6 +454,94 @@ export const handlers: RequestHandler[] = [
     const id = documentId(keyOf(request, '/versions/'), localeOf(request))
     if (!state.documents.has(id)) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
     return HttpResponse.json(state.versions.get(id) ?? [])
+  }),
+
+  // ── schemas, references and types ─────────────────────────────────────────
+  http.get('/api/v1/projects/:project/envs/:env/schemas', ({ params }) => {
+    const denied = refuse(String(params.project), 'viewer')
+    if (denied) return denied
+    const counts = countBySchema()
+    const view: SchemasView = {
+      items: schemaNames().map((name) => {
+        const document = schemaDocumentOf(name)
+        return {
+          name,
+          version: document?.version ?? null,
+          publishedVersion: document?.publishedVersion ?? null,
+          documents: counts.get(name) ?? 0,
+        }
+      }),
+    }
+    return HttpResponse.json(view)
+  }),
+
+  http.post('/api/v1/projects/:project/envs/:env/schemas/:name/validate', ({ params, request }) => {
+    const denied = refuse(String(params.project), 'viewer')
+    if (denied) return denied
+    const name = String(params.name)
+    const mode = new URL(request.url).searchParams.get('mode') ?? 'current'
+    if (mode !== 'current' && mode !== 'published') {
+      return invalid({ mode: 'Choose one of: current, published.' }, COULD_NOT_VALIDATE)
+    }
+
+    const document = schemaDocumentOf(name)
+    if (!document) return envelope(404, 'not_found', NO_SUCH_SCHEMA)
+    const schema = contentIn(document, mode)
+    // A draft that is not live yet is something the caller can act on; a name
+    // this environment has never held is the route addressing nothing.
+    if (!schema) {
+      return invalid({ schema: `Publish the schema "${name}" first.` }, COULD_NOT_VALIDATE)
+    }
+
+    const results: ValidateResult[] = []
+    for (const row of scan()) {
+      if (results.length >= MAX_VALIDATED) break
+      if (row.effectiveSchema !== name) continue
+      const content = contentIn(row, mode)
+      // Nothing live to check: `published` has no opinion about a draft.
+      if (!content) continue
+      const fields = checkAgainst(schema.value, content.value)
+      results.push({
+        key: row.key,
+        locale: row.locale,
+        valid: Object.keys(fields).length === 0,
+        fields,
+      })
+    }
+    const response: ValidateResponse = { results }
+    return HttpResponse.json(response)
+  }),
+
+  http.get('/api/v1/projects/:project/envs/:env/references/*', ({ params, request }) => {
+    const denied = refuse(String(params.project), 'viewer')
+    if (denied) return denied
+    const key = keyOf(request, '/references/')
+    const usedBy: ReferencesView['usedBy'] = []
+    for (const document of rowsInKeyOrder()) {
+      for (const reference of referencesIn(document)) {
+        if (reference.key !== key || usedBy.length >= MAX_REFERENCES) continue
+        usedBy.push({ key: document.key, locale: document.locale, path: reference.path })
+      }
+    }
+    const view: ReferencesView = { usedBy }
+    return HttpResponse.json(view)
+  }),
+
+  http.get('/api/v1/projects/:project/envs/:env/types', ({ params, request }) => {
+    const denied = refuse(String(params.project), 'viewer')
+    if (denied) return denied
+    const draft = new URL(request.url).searchParams.get('draft') === '1'
+    const names = schemaNames().filter(
+      (name) => draft || (schemaDocumentOf(name)?.publishedVersion ?? null) !== null,
+    )
+    const etag = typesEtag(names, draft)
+    const headers = { etag, 'cache-control': 'no-store' }
+    if (matchesEtag(request.headers.get('if-none-match'), etag)) {
+      return new HttpResponse(null, { status: 304, headers })
+    }
+    return new HttpResponse(typesFor(names, String(params.project), String(params.env)), {
+      headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' },
+    })
   }),
 
   // ── publishing ────────────────────────────────────────────────────────────
@@ -552,4 +708,285 @@ async function publish(slug: string, request: Request, live: boolean): Promise<R
   })
   const response: PublishResponse = { results }
   return HttpResponse.json(response)
+}
+
+// ── the schema double ───────────────────────────────────────────────────────
+//
+// What follows mirrors the *shape* of the API's schema work, not its
+// implementation. Two things in particular are deliberately smaller than the
+// real thing, and a test that needs more than this belongs against the API:
+//
+//  - Validation checks `required` and the `type` of a top-level property, and
+//    nothing else. The API runs ajv over the whole 2020-12 vocabulary; the
+//    double exists so a screen can be shown a valid document, an invalid one,
+//    and a message spelled exactly as `humanise` spells it — `Missing
+//    \`title\`.`, `Must be a string.` — under exactly the field key the API
+//    files it under (`content.<dotted path>`). Nested paths, `enum`, `pattern`
+//    and the rest report nothing here rather than reporting something wrong.
+//  - The generated types are a fixed file per *set* of schemas: a header, the
+//    `Ref<T>` the API declares, one interface per schema and the `Schemas` map.
+//    The bodies are an index signature rather than the schema's own properties,
+//    because nothing in the dashboard reads the file — it downloads it.
+
+/** The API's own bounds: the scan, what one validate reports, what one key names. */
+const MAX_SCANNED = 2000
+const MAX_VALIDATED = 500
+const MAX_REFERENCES = 200
+const MAX_USED_BY = 50
+
+/** A schema's name, as the key `_schemas/<name>` spells it. */
+const SCHEMA_NAME = /^[a-z0-9][a-z0-9-]*$/
+
+/** Every stored document in the order the API's indexes hand them over. */
+function rowsInKeyOrder(): DocumentView[] {
+  return [...state.documents.values()].sort(
+    (a, b) => a.key.localeCompare(b.key) || a.locale.localeCompare(b.locale),
+  )
+}
+
+/**
+ * The environment's json documents with the schema actually in force for each.
+ *
+ * The same bounded scan `SchemaValidationService` uses for both the counts and
+ * the validate action, and bounded for the same reason: an inherited binding
+ * lives in another document's body, so it cannot be a query.
+ */
+function scan(): DocumentView[] {
+  return rowsInKeyOrder()
+    .filter((document) => document.type === 'json')
+    .slice(0, MAX_SCANNED)
+    .map(viewOf)
+}
+
+/** How many documents each schema is in force for, over that scan. */
+function countBySchema(): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const { effectiveSchema } of scan()) {
+    if (effectiveSchema === null) continue
+    counts.set(effectiveSchema, (counts.get(effectiveSchema) ?? 0) + 1)
+  }
+  return counts
+}
+
+/** The schema `_schemas/<name>` names, or `null` for any other key. */
+function schemaNameOf(key: string): string | null {
+  if (!key.startsWith(SCHEMAS_PREFIX)) return null
+  const name = key.slice(SCHEMAS_PREFIX.length)
+  return SCHEMA_NAME.test(name) ? name : null
+}
+
+/** Every schema this environment holds, in name order. */
+function schemaNames(): string[] {
+  const names: string[] = []
+  for (const document of state.documents.values()) {
+    // A schema exists in the default locale and nowhere else (§2.1).
+    if (document.locale !== fx.project.defaultLocale) continue
+    const name = schemaNameOf(document.key)
+    if (name !== null) names.push(name)
+  }
+  return names.sort()
+}
+
+function schemaDocumentOf(name: string): DocumentView | undefined {
+  return state.documents.get(documentId(SCHEMAS_PREFIX + name, fx.project.defaultLocale))
+}
+
+/**
+ * The body a mode reads, or `null` when that mode has nothing to read.
+ *
+ * Wrapped rather than returned bare because `undefined` and `null` are both
+ * bodies a document can honestly hold, and "there is no published version" has
+ * to be distinguishable from "the published version is null".
+ *
+ * `published` reads the *version* the pointer names, which is why the history
+ * is consulted at all: a schema edited since it was published must be checked
+ * against what is live, not against the draft.
+ */
+function contentIn(
+  document: DocumentView,
+  mode: 'current' | 'published',
+): { value: unknown } | null {
+  if (mode === 'current') return { value: document.content }
+  if (document.publishedVersion === null) return null
+  const history = state.versions.get(documentId(document.key, document.locale)) ?? []
+  const version = history.find((entry) => entry.number === document.publishedVersion)
+  return version ? { value: version.content } : null
+}
+
+/**
+ * One body against one schema: `required`, then the `type` of each top-level
+ * property the body actually carries.
+ *
+ * Keyed and worded as `fieldOf`/`humanise` do it in
+ * `apps/api/src/schemas/humanise.ts`, because the field key is the contract a
+ * form places a message by.
+ */
+function checkAgainst(schema: unknown, content: unknown): Record<string, string> {
+  const fields: Record<string, string> = {}
+  const rules = (typeof schema === 'object' && schema !== null ? schema : {}) as {
+    type?: unknown
+    required?: unknown
+    properties?: unknown
+  }
+
+  if (typeof content !== 'object' || content === null || Array.isArray(content)) {
+    if (rules.type === 'object') fields.content = 'Must be an object.'
+    return fields
+  }
+  const body = content as Record<string, unknown>
+
+  for (const name of Array.isArray(rules.required) ? rules.required : []) {
+    if (typeof name === 'string' && !(name in body)) {
+      fields[`content.${name}`] = `Missing \`${name}\`.`
+    }
+  }
+
+  const properties = (
+    typeof rules.properties === 'object' && rules.properties !== null ? rules.properties : {}
+  ) as Record<string, { type?: unknown }>
+  for (const [name, property] of Object.entries(properties)) {
+    if (Object.keys(fields).length >= MAX_FIELDS) break
+    const value = body[name]
+    if (value === undefined || `content.${name}` in fields) continue
+    const type = typeof property?.type === 'string' ? property.type : null
+    if (type !== null && !isOfType(value, type)) {
+      fields[`content.${name}`] = `Must be ${article(type)}.`
+    }
+  }
+  return fields
+}
+
+/** As many failing paths as one answer names, as the API caps it. */
+const MAX_FIELDS = 50
+
+function isOfType(value: unknown, type: string): boolean {
+  switch (type) {
+    case 'string':
+    case 'boolean':
+      return typeof value === type
+    case 'number':
+      return typeof value === 'number'
+    case 'integer':
+      return typeof value === 'number' && Number.isInteger(value)
+    case 'array':
+      return Array.isArray(value)
+    case 'object':
+      return typeof value === 'object' && value !== null && !Array.isArray(value)
+    case 'null':
+      return value === null
+    // A type the double does not know is a type it does not refuse.
+    default:
+      return true
+  }
+}
+
+/** "a string", "an object" — the article a reader would have used. */
+function article(noun: string): string {
+  return /^[aeiou]/i.test(noun) ? `an ${noun}` : `a ${noun}`
+}
+
+/**
+ * A reference in a body: `{ "$ref": "<key>" }` and nothing else (§4.1).
+ *
+ * The "nothing else" is the rule: an object carrying a `$ref` *and* a sibling
+ * field is a body somebody wrote on purpose, and treating it as a reference
+ * would replace their object with somebody else's document.
+ */
+function isReference(value: unknown): value is { $ref: string } {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const keys = Object.keys(value)
+  return (
+    keys.length === 1 && keys[0] === '$ref' && typeof (value as { $ref: unknown }).$ref === 'string'
+  )
+}
+
+/**
+ * The references one *document* contributes, which is not the same question as
+ * what its body contains.
+ *
+ * A schema's body is full of `$ref`s and none of them is a content reference —
+ * `assertReferences` collects nothing for a schema document, so that a `$ref`
+ * to another schema cannot guard the deletion of whatever document happens to
+ * share the name — and only a json body can hold one at all.
+ */
+function referencesIn(document: DocumentView): { path: string; key: string }[] {
+  if (document.type !== 'json' || document.key.startsWith(SCHEMAS_PREFIX)) return []
+  return collectReferences(document.content)
+}
+
+/** Every reference in a body, with the dotted path that reached it. */
+function collectReferences(content: unknown): { path: string; key: string }[] {
+  const found: { path: string; key: string }[] = []
+  const walk = (node: unknown, path: string[]): void => {
+    if (isReference(node)) {
+      found.push({ path: path.join('.'), key: node.$ref })
+      return
+    }
+    if (Array.isArray(node)) {
+      node.forEach((item, index) => walk(item, [...path, String(index)]))
+      return
+    }
+    if (node === null || typeof node !== 'object') return
+    for (const [name, value] of Object.entries(node as Record<string, unknown>)) {
+      walk(value, [...path, name])
+    }
+  }
+  walk(content, [])
+  return found
+}
+
+/** The live documents that point at `key`, once each, as a refusal names them. */
+function referrersOf(key: string): InUse['usedBy'] {
+  const usedBy: InUse['usedBy'] = []
+  for (const document of rowsInKeyOrder()) {
+    if (usedBy.length >= MAX_USED_BY) break
+    const points = referencesIn(document).some((reference) => reference.key === key)
+    if (points) usedBy.push({ key: document.key, locale: document.locale })
+  }
+  return usedBy
+}
+
+/** `faq-item` → `FaqItem`, as `typeNameOf` does it for the generated file. */
+function typeNameOf(name: string): string {
+  const pascal = name
+    .split('-')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join('')
+  return /^[0-9]/.test(pascal) ? `N${pascal}` : pascal
+}
+
+/** The `.d.ts` the environment's schemas generate. */
+function typesFor(names: string[], project: string, env: string): string {
+  const entries = names.map(
+    (name) =>
+      `  ${SCHEMA_NAME.test(name) && !name.includes('-') ? name : `'${name}'`}: ${typeNameOf(name)}`,
+  )
+  const sections = [
+    `/** Generated by Quillet from project \`${project}\`, environment \`${env}\`. Do not edit. */`,
+    'export type Ref<T> = { $ref: string } | T',
+    ...names.map((name) => `export interface ${typeNameOf(name)} {\n  [field: string]: unknown\n}`),
+    `export interface Schemas {\n${entries.join('\n')}\n}`,
+  ]
+  return `${sections.join('\n\n')}\n`
+}
+
+/**
+ * Weak, and over the versions the file was generated from — so a schema saved
+ * since changes it and a second read of an unchanged environment spends a 304.
+ */
+function typesEtag(names: string[], draft: boolean): string {
+  const versions = names.map((name) => {
+    const document = schemaDocumentOf(name)
+    return `${name}:${draft ? document?.version : document?.publishedVersion}`
+  })
+  return `W/"${hash([draft, ...versions])}"`
+}
+
+/** Whether the client already holds this file: one of its tags, or `*`. */
+function matchesEtag(header: string | null, etag: string): boolean {
+  if (!header) return false
+  return header
+    .split(',')
+    .map((tag) => tag.trim())
+    .some((tag) => tag === '*' || tag === etag)
 }

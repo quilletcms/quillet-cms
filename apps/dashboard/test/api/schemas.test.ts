@@ -1,0 +1,271 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, waitFor } from '@testing-library/react'
+import { api } from '@/api/client'
+import {
+  schemasQuery,
+  typesUrl,
+  useDownloadTypes,
+  useSchemas,
+  useValidateSchema,
+} from '@/api/hooks/schemas'
+import { qk } from '@/api/keys'
+import { fx } from '../msw/fixtures'
+import { documentId, resetFixtures, state } from '../msw/state'
+import { renderHookWithProviders } from '../render'
+
+const acme = { project: 'acme', env: 'main' }
+const SCHEMAS = '/api/v1/projects/{project}/envs/{env}/schemas' as const
+const VALIDATE = '/api/v1/projects/{project}/envs/{env}/schemas/{name}/validate' as const
+const DOCUMENT = '/api/v1/projects/{project}/envs/{env}/documents/{key}' as const
+
+describe('the schema handlers', () => {
+  it('lists every schema in name order, with its versions and its usage', async () => {
+    const { data } = await api.GET(SCHEMAS, { params: { path: acme } })
+    // `landing/` hands its documents `hero`, so both locales of `landing/hero`
+    // count; `cta` is a draft nobody has bound anything to yet.
+    expect(data?.items).toEqual([
+      { name: 'cta', version: 1, publishedVersion: null, documents: 0 },
+      { name: 'hero', version: 2, publishedVersion: 1, documents: 2 },
+    ])
+  })
+
+  it('counts a binding the document names itself', async () => {
+    state.documents.set(
+      documentId('pages/home', 'en'),
+      fx.documentView({ key: 'pages/home', schema: 'cta', content: { label: 'Go' } }),
+    )
+    const { data } = await api.GET(SCHEMAS, { params: { path: acme } })
+    expect(data?.items.find((item) => item.name === 'cta')?.documents).toBe(1)
+  })
+
+  it('counts no schema document and no folder settings', async () => {
+    // `_schemas/hero` and `landing/_index` are json documents under a folder
+    // with a default, and neither has a body a schema describes.
+    const { data } = await api.GET(SCHEMAS, { params: { path: acme } })
+    expect(data?.items.reduce((total, item) => total + item.documents, 0)).toBe(2)
+  })
+
+  it('validates every document the schema is in force for, in key order', async () => {
+    const { data } = await api.POST(VALIDATE, { params: { path: { ...acme, name: 'hero' } } })
+    expect(data?.results).toEqual([
+      { key: 'landing/hero', locale: 'de', valid: true, fields: {} },
+      { key: 'landing/hero', locale: 'en', valid: true, fields: {} },
+    ])
+  })
+
+  it('names a failing field the way the API does', async () => {
+    state.documents.set(
+      documentId('landing/hero', 'en'),
+      fx.documentView({ content: { subtitle: 7 } }),
+    )
+    const { data } = await api.POST(VALIDATE, { params: { path: { ...acme, name: 'hero' } } })
+    expect(data?.results.find((result) => result.locale === 'en')).toEqual({
+      key: 'landing/hero',
+      locale: 'en',
+      valid: false,
+      fields: { 'content.title': 'Missing `title`.', 'content.subtitle': 'Must be a string.' },
+    })
+  })
+
+  it('skips what was never published when asked about what is live', async () => {
+    const empty = await api.POST(VALIDATE, {
+      params: { path: { ...acme, name: 'hero' }, query: { mode: 'published' } },
+    })
+    expect(empty.data?.results).toEqual([])
+
+    const id = documentId('landing/hero', 'en')
+    state.documents.set(id, { ...state.documents.get(id)!, publishedVersion: 1 })
+    const live = await api.POST(VALIDATE, {
+      params: { path: { ...acme, name: 'hero' }, query: { mode: 'published' } },
+    })
+    expect(live.data?.results).toEqual([
+      { key: 'landing/hero', locale: 'en', valid: true, fields: {} },
+    ])
+  })
+
+  it('refuses to report on a schema that is not live yet', async () => {
+    await expect(
+      api.POST(VALIDATE, {
+        params: { path: { ...acme, name: 'cta' }, query: { mode: 'published' } },
+      }),
+    ).rejects.toMatchObject({
+      status: 422,
+      fields: { schema: 'Publish the schema "cta" first.' },
+    })
+  })
+
+  it('404s on a name the environment does not hold', async () => {
+    await expect(
+      api.POST(VALIDATE, { params: { path: { ...acme, name: 'nope' } } }),
+    ).rejects.toMatchObject({ status: 404, code: 'not_found' })
+  })
+
+  it('serves the types as text, with an ETag a second read spends a 304 on', async () => {
+    const response = await fetch(typesUrl('acme', 'main'))
+    expect(response.headers.get('content-type')).toContain('text/plain')
+    const etag = response.headers.get('etag')
+    expect(etag).toBeTruthy()
+
+    const text = await response.text()
+    // Published by default: `cta` is a draft and has no type in this file.
+    expect(text).toContain('export interface Hero')
+    expect(text).not.toContain('export interface Cta')
+    expect(text).toContain('export type Ref<T>')
+
+    const again = await fetch(typesUrl('acme', 'main'), { headers: { 'if-none-match': etag! } })
+    expect(again.status).toBe(304)
+  })
+
+  it('types the drafts too when asked, under an ETag of its own', async () => {
+    const published = await fetch(typesUrl('acme', 'main'))
+    const draft = await fetch(typesUrl('acme', 'main', true))
+    expect(await draft.text()).toContain('export interface Cta')
+    expect(draft.headers.get('etag')).not.toBe(published.headers.get('etag'))
+  })
+
+  it('takes a schema on a write and answers with the binding it made', async () => {
+    const named = await api.PUT(DOCUMENT, {
+      params: { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en' } },
+      body: { type: 'json', content: { title: 'Hi' }, schema: 'cta' },
+    })
+    expect(named.data).toMatchObject({
+      schema: 'cta',
+      effectiveSchema: 'cta',
+      schemaSource: 'document',
+    })
+
+    const inherited = await api.PUT(DOCUMENT, {
+      params: { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en' } },
+      body: { type: 'json', content: { title: 'Hi again' }, schema: null },
+    })
+    expect(inherited.data).toMatchObject({
+      schema: null,
+      effectiveSchema: 'hero',
+      schemaSource: 'folder',
+    })
+  })
+
+  it('rebinds a folder’s documents when its `_index` names another default', async () => {
+    await api.PUT(DOCUMENT, {
+      params: { path: { ...acme, key: 'landing/_index' }, query: { locale: 'en' } },
+      body: { type: 'json', content: { defaultSchema: 'cta' } },
+    })
+    const { data } = await api.GET(DOCUMENT, {
+      params: { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en' } },
+    })
+    expect(data).toMatchObject({ effectiveSchema: 'cta', schemaSource: 'folder' })
+  })
+
+  it('reports no effective schema for a folder’s own settings', async () => {
+    const { data } = await api.GET(DOCUMENT, {
+      params: { path: { ...acme, key: 'landing/_index' }, query: { locale: 'en' } },
+    })
+    expect(data).toMatchObject({ schema: null, effectiveSchema: null, schemaSource: null })
+  })
+})
+
+describe('resetFixtures, on the schema world', () => {
+  it('puts a folder default a test arranged back where it was', async () => {
+    state.folderDefaults.set('docs/', 'cta')
+    state.folderDefaults.delete('landing/')
+
+    resetFixtures()
+
+    expect([...state.folderDefaults]).toEqual([['landing/', 'hero']])
+    // And the fixtures read the same map, so a document minted after the reset
+    // inherits again.
+    expect(fx.documentView()).toMatchObject({ effectiveSchema: 'hero', schemaSource: 'folder' })
+  })
+})
+
+describe('the schema hooks', () => {
+  it('caches the listing under the key the factory spells', async () => {
+    expect(schemasQuery('acme', 'main').queryKey).toEqual(qk.schemas('acme', 'main'))
+
+    const { result, queryClient } = renderHookWithProviders(() => useSchemas('acme', 'main'))
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(result.current.data?.items.map((item) => item.name)).toEqual(['cta', 'hero'])
+    expect(queryClient.getQueryData(qk.schemas('acme', 'main'))).toBe(result.current.data)
+  })
+
+  it('validates one schema, in the mode it was asked for', async () => {
+    const id = documentId('landing/hero', 'en')
+    state.documents.set(id, { ...state.documents.get(id)!, publishedVersion: 1 })
+
+    const { result } = renderHookWithProviders(() => useValidateSchema('acme', 'main'))
+    const current = await act(() => result.current.mutateAsync({ name: 'hero' }))
+    expect(current.results).toHaveLength(2)
+
+    const live = await act(() => result.current.mutateAsync({ name: 'hero', mode: 'published' }))
+    expect(live.results.map((entry) => entry.locale)).toEqual(['en'])
+  })
+
+  it('carries a refusal through as an ApiError', async () => {
+    const { result } = renderHookWithProviders(() => useValidateSchema('acme', 'main'))
+    await expect(act(() => result.current.mutateAsync({ name: 'nope' }))).rejects.toMatchObject({
+      status: 404,
+      name: 'ApiError',
+    })
+  })
+
+  it('spells the types URL, drafts and all', () => {
+    expect(typesUrl('acme', 'main')).toBe(
+      `${window.location.origin}/api/v1/projects/acme/envs/main/types`,
+    )
+    expect(typesUrl('acme', 'main', true)).toBe(
+      `${window.location.origin}/api/v1/projects/acme/envs/main/types?draft=1`,
+    )
+  })
+})
+
+describe('downloading the types', () => {
+  const originals = {
+    create: URL.createObjectURL as ((blob: Blob) => string) | undefined,
+    revoke: URL.revokeObjectURL as ((url: string) => void) | undefined,
+  }
+
+  afterEach(() => {
+    URL.createObjectURL = originals.create!
+    URL.revokeObjectURL = originals.revoke!
+    vi.restoreAllMocks()
+  })
+
+  it('hands the file to the browser as a blob URL on an anchor', async () => {
+    const blobs: Blob[] = []
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      blobs.push(blob)
+      return 'blob:types'
+    })
+    URL.revokeObjectURL = vi.fn()
+
+    const clicked: { href: string; download: string; attached: boolean }[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      clicked.push({
+        href: this.getAttribute('href') ?? '',
+        download: this.download,
+        attached: this.isConnected,
+      })
+    })
+
+    const { result } = renderHookWithProviders(() => useDownloadTypes())
+    await act(() => result.current.mutateAsync({ slug: 'acme', env: 'main', draft: true }))
+
+    expect(await blobs[0].text()).toContain('export interface Schemas')
+    expect(clicked).toEqual([
+      { href: 'blob:types', download: 'quillet-acme-main.draft.d.ts', attached: true },
+    ])
+    // Handed over and let go of: the URL holds the blob alive until it is not.
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:types')
+    expect(document.querySelector('a[download]')).toBeNull()
+  })
+
+  it('raises a failure rather than downloading an error page', async () => {
+    state.me = null
+    const { result } = renderHookWithProviders(() => useDownloadTypes())
+    await expect(
+      act(() => result.current.mutateAsync({ slug: 'acme', env: 'main' })),
+    ).rejects.toMatchObject({ status: 401, name: 'ApiError' })
+  })
+})
