@@ -17,3 +17,6 @@ apps/dashboard/src/api/schema.d.ts
 # Generated: shadcn writes these primitives into the tree verbatim. Reformatting
 # them on arrival would make every `shadcn add` a diff against upstream.
 apps/dashboard/src/components/ui/
+
+# Agent worktrees are other checkouts, not this one.
+.claude/worktrees
