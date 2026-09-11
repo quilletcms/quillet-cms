@@ -1,0 +1,290 @@
+import { isObject } from '../json-schema-problems'
+
+/**
+ * Which schemas a generated form can edit, and what it should draw for each.
+ *
+ * The rule is deliberately small and deliberately *closed* (design §6): a form
+ * that guessed at the half of JSON Schema it does not understand would quietly
+ * drop fields on save, and a person would only find out from the site. So a
+ * schema is either simple — every property one of a handful of shapes with a
+ * control that can hold exactly it — or it is not, and the JSON view stays the
+ * escape hatch with one sentence saying why.
+ *
+ * The sentences are part of the contract: somebody reading one is being told
+ * why a button is unavailable, so each names the shape that stopped it rather
+ * than the keyword the walk tripped over.
+ */
+
+/** What to say when a schema is not one a form can generate itself from. */
+export const REASONS = {
+  root: "The schema's root is not an object with properties.",
+  arrayOfObjects: 'Arrays of objects are not editable as a form yet.',
+  deepObject: 'Nested objects deeper than one level are not editable as a form yet.',
+  composition: 'Schemas using oneOf, anyOf or allOf are not editable as a form yet.',
+  openProperties:
+    'Schemas with pattern properties or open additional properties are not editable as a form yet.',
+  conditional: 'Schemas using const or if/then are not editable as a form yet.',
+  composed: 'Schemas that compose other schemas are not editable as a form yet.',
+  /** Everything with no sentence of its own: a type no control here can hold. */
+  unsupported: 'This schema has a field the form cannot edit yet.',
+} as const
+
+/** The three kinds that fit in one control — and so in one chip of a list. */
+export type PrimitiveSpec =
+  | { kind: 'string'; enum?: string[]; format?: string; minLength?: number; maxLength?: number }
+  | { kind: 'number'; integer: boolean; minimum?: number; maximum?: number }
+  | { kind: 'boolean' }
+
+/** What every field carries, whatever its kind. */
+interface Named {
+  /** The property name, which is also how a value is read out of the body. */
+  name: string
+  /** `x-quillet.label`, then `title`, then the property name itself. */
+  label: string
+  /** `x-quillet.help`, then `description`. */
+  help?: string
+  required: boolean
+}
+
+/** A field with no field inside it. What a one-level object may be made of. */
+export type LeafSpec = Named &
+  (
+    | (Extract<PrimitiveSpec, { kind: 'string' }> & { widget?: 'textarea' | 'markdown' })
+    | Extract<PrimitiveSpec, { kind: 'number' }>
+    | Extract<PrimitiveSpec, { kind: 'boolean' }>
+    | { kind: 'array'; items: PrimitiveSpec }
+    /** A pointer at another document: `x-quillet.ref`, `'*'` for any of them. */
+    | { kind: 'ref'; target: string }
+  )
+
+/** One level of nesting and no more, which is a `<fieldset>` and its legend. */
+export type ObjectSpec = Named & { kind: 'object'; fields: LeafSpec[] }
+
+export type FieldSpec = LeafSpec | ObjectSpec
+
+export type Analysis = { simple: true; fields: FieldSpec[] } | { simple: false; reason: string }
+
+/**
+ * The one way out of the walk below, carrying the sentence to show for it.
+ *
+ * An exception rather than a result type threaded through every branch: the
+ * walk is a dozen small checks and every one of them has the same two answers,
+ * so the alternative is `if (!ok) return it` on each line and one wrong `return`
+ * away from a form generated out of a schema that was refused.
+ */
+class NotSimple extends Error {
+  constructor(readonly reason: string) {
+    super(reason)
+  }
+}
+
+/**
+ * Whether a form can be generated from this schema, and what it should hold.
+ *
+ * `refs` is the closure the editor already loaded to validate against — every
+ * schema this one reaches by bare `$ref`, by name. A reference is *inlined*
+ * rather than followed at render time, and only where the result still fits in
+ * one level: that keeps "what the form can edit" a question about shape rather
+ * than about how deep somebody's composition happens to go.
+ */
+export function analyseSchema(schema: unknown, refs: Record<string, unknown> = {}): Analysis {
+  try {
+    return { simple: true, fields: readObject(schema, refs, 0) }
+  } catch (error) {
+    if (error instanceof NotSimple) return { simple: false, reason: error.reason }
+    throw error
+  }
+}
+
+/**
+ * The fields of an object schema, at `depth` levels below the root.
+ *
+ * The root is depth 0 and may hold objects; a property object is depth 1 and
+ * may hold anything but another object. One function for both because they are
+ * the same rules with one line's difference, and two would be two places for
+ * `additionalProperties` to be forgotten.
+ */
+function readObject(schema: unknown, refs: Record<string, unknown>, depth: number): FieldSpec[] {
+  if (!isObject(schema) || schema.type !== 'object' || !isObject(schema.properties)) {
+    // The sentence depends on where the walk is: at the top it is the whole
+    // schema that is the wrong shape, and below it one property that is.
+    throw new NotSimple(depth === 0 ? REASONS.root : REASONS.unsupported)
+  }
+  refuseOpenProperties(schema)
+  const required = new Set(Array.isArray(schema.required) ? schema.required.map(String) : [])
+
+  return Object.entries(schema.properties).map(([name, property]) =>
+    readField(name, property, required.has(name), refs, depth),
+  )
+}
+
+/** One property, as the control that can hold it. */
+function readField(
+  name: string,
+  property: unknown,
+  required: boolean,
+  refs: Record<string, unknown>,
+  depth: number,
+): FieldSpec {
+  if (!isObject(property)) throw new NotSimple(REASONS.unsupported)
+  refuseComposition(property)
+
+  const named: Named = { name, label: labelOf(name, property), help: helpOf(property), required }
+
+  // A bare `$ref` is how one Quillet schema composes another, and the only
+  // reference that has to be fetched. Inlined where the result still fits —
+  // anything else is a composition a form has nowhere to put.
+  if ('$ref' in property) {
+    return { ...named, kind: 'object', fields: inline(property.$ref, refs, depth) }
+  }
+
+  if (property.type === 'object') {
+    const ref = refOf(property)
+    if (ref !== undefined) return { ...named, kind: 'ref', target: ref }
+    if (depth > 0) throw new NotSimple(REASONS.deepObject)
+    return { ...named, kind: 'object', fields: leaves(readObject(property, refs, depth + 1)) }
+  }
+
+  if (property.type === 'array') {
+    return { ...named, kind: 'array', items: readItems(property.items) }
+  }
+
+  const primitive = readPrimitive(property)
+  return primitive.kind === 'string'
+    ? { ...named, ...primitive, widget: widgetOf(property) }
+    : { ...named, ...primitive }
+}
+
+/**
+ * A referenced schema's fields, in place of the property naming it.
+ *
+ * Only a name, only one level down, and only when the closure actually carries
+ * it: everything else is the composition this cannot draw, and says so in the
+ * one sentence that is true of all of them — the person's fix is the same
+ * either way, which is to use the JSON view.
+ */
+function inline(ref: unknown, refs: Record<string, unknown>, depth: number): LeafSpec[] {
+  if (typeof ref !== 'string' || depth > 0) throw new NotSimple(REASONS.composed)
+  const target = refs[ref]
+  if (!isObject(target)) throw new NotSimple(REASONS.composed)
+  try {
+    return leaves(readObject(target, refs, depth + 1))
+  } catch {
+    // Whatever the referenced schema's own trouble was, from here it is one
+    // fact: this schema is made of another one that a form cannot draw.
+    throw new NotSimple(REASONS.composed)
+  }
+}
+
+/** The same fields, having checked that none of them is an object. */
+function leaves(fields: FieldSpec[]): LeafSpec[] {
+  for (const field of fields) if (field.kind === 'object') throw new NotSimple(REASONS.deepObject)
+  return fields as LeafSpec[]
+}
+
+/** What a list holds. One of the three primitives, and nothing else. */
+function readItems(items: unknown): PrimitiveSpec {
+  if (!isObject(items)) throw new NotSimple(REASONS.unsupported)
+  refuseComposition(items)
+  if (items.type === 'object' || '$ref' in items) throw new NotSimple(REASONS.arrayOfObjects)
+  return readPrimitive(items)
+}
+
+/** A string, a number or a boolean, with the bounds a control can honour. */
+function readPrimitive(schema: Record<string, unknown>): PrimitiveSpec {
+  if (schema.type === 'string') {
+    return {
+      kind: 'string',
+      enum: stringList(schema.enum),
+      format: typeof schema.format === 'string' ? schema.format : undefined,
+      minLength: numberOr(schema.minLength),
+      maxLength: numberOr(schema.maxLength),
+    }
+  }
+  if (schema.type === 'number' || schema.type === 'integer') {
+    return {
+      kind: 'number',
+      integer: schema.type === 'integer',
+      minimum: numberOr(schema.minimum),
+      maximum: numberOr(schema.maximum),
+    }
+  }
+  if (schema.type === 'boolean') return { kind: 'boolean' }
+  throw new NotSimple(REASONS.unsupported)
+}
+
+/**
+ * The keywords whose whole point is that a value depends on another value.
+ *
+ * Refused wherever a schema is read rather than only at the root: a `oneOf`
+ * three properties down is exactly as undrawable as one at the top, and it is
+ * the *reason* that has to be right for the person reading it.
+ */
+function refuseComposition(schema: Record<string, unknown>): void {
+  if ('oneOf' in schema || 'anyOf' in schema || 'allOf' in schema) {
+    throw new NotSimple(REASONS.composition)
+  }
+  if ('const' in schema || 'if' in schema) throw new NotSimple(REASONS.conditional)
+}
+
+/**
+ * An object may say nothing about extra properties, or refuse them outright.
+ *
+ * Anything else is a document with fields the form does not know exist, and a
+ * form that rendered only what it knew would delete them on the first save.
+ */
+function refuseOpenProperties(schema: Record<string, unknown>): void {
+  if ('patternProperties' in schema) throw new NotSimple(REASONS.openProperties)
+  if ('additionalProperties' in schema && schema.additionalProperties !== false) {
+    throw new NotSimple(REASONS.openProperties)
+  }
+}
+
+/** `x-quillet`, where a schema carries one. */
+function extension(schema: Record<string, unknown>): Record<string, unknown> {
+  const x = schema['x-quillet']
+  return isObject(x) ? x : {}
+}
+
+function refOf(schema: Record<string, unknown>): string | undefined {
+  const ref = extension(schema).ref
+  return typeof ref === 'string' ? ref : undefined
+}
+
+function widgetOf(schema: Record<string, unknown>): 'textarea' | 'markdown' | undefined {
+  const widget = extension(schema).widget
+  return widget === 'textarea' || widget === 'markdown' ? widget : undefined
+}
+
+/**
+ * What the field is called: the schema's own label, the title it would show in
+ * any other tool, and failing both the property name — which is at least what
+ * the JSON view calls it.
+ */
+function labelOf(name: string, schema: Record<string, unknown>): string {
+  const label = extension(schema).label
+  if (typeof label === 'string' && label !== '') return label
+  return typeof schema.title === 'string' && schema.title !== '' ? schema.title : name
+}
+
+function helpOf(schema: Record<string, unknown>): string | undefined {
+  const help = extension(schema).help
+  if (typeof help === 'string' && help !== '') return help
+  return typeof schema.description === 'string' && schema.description !== ''
+    ? schema.description
+    : undefined
+}
+
+/** A list of allowed values, or nothing — and never a half-readable one. */
+function stringList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  // An enum of numbers is a closed list a select could hold and a string could
+  // not put back: refused rather than drawn as text somebody would have to
+  // retype exactly.
+  if (!value.every((entry) => typeof entry === 'string')) throw new NotSimple(REASONS.unsupported)
+  return value
+}
+
+function numberOr(value: unknown): number | undefined {
+  return typeof value === 'number' ? value : undefined
+}

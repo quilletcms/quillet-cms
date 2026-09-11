@@ -1,0 +1,233 @@
+import { describe, expect, it } from 'vitest'
+import { analyseSchema, REASONS, type FieldSpec } from '@/lib/schema-form/simple-schema'
+
+/** A root object around one property, which is what every row below varies. */
+function withProperty(property: unknown, required = false) {
+  return {
+    type: 'object',
+    properties: { it: property },
+    ...(required ? { required: ['it'] } : {}),
+  }
+}
+
+/** The fields of a schema the analysis accepted; it fails loudly if it did not. */
+function fieldsOf(schema: unknown, refs: Record<string, unknown> = {}): FieldSpec[] {
+  const analysis = analyseSchema(schema, refs)
+  if (!analysis.simple) throw new Error(`expected a simple schema, got: ${analysis.reason}`)
+  return analysis.fields
+}
+
+/** The one field of a single-property schema. */
+function fieldOf(property: unknown, required = false): FieldSpec {
+  return fieldsOf(withProperty(property, required))[0]
+}
+
+/** Why the analysis refused, or `null` if it did not refuse at all. */
+function reasonFor(schema: unknown, refs: Record<string, unknown> = {}): string | null {
+  const analysis = analyseSchema(schema, refs)
+  return analysis.simple ? null : analysis.reason
+}
+
+describe('the kinds a form can edit', () => {
+  it('takes a string, with everything the control needs to draw itself', () => {
+    expect(fieldOf({ type: 'string', minLength: 2, maxLength: 8, format: 'email' }, true)).toEqual({
+      kind: 'string',
+      name: 'it',
+      label: 'it',
+      required: true,
+      minLength: 2,
+      maxLength: 8,
+      format: 'email',
+    })
+  })
+
+  it('takes a string with an enum, which is a closed list rather than a box', () => {
+    expect(fieldOf({ type: 'string', enum: ['a', 'b'] })).toMatchObject({
+      kind: 'string',
+      enum: ['a', 'b'],
+    })
+  })
+
+  it('carries the widget a schema asked for', () => {
+    expect(fieldOf({ type: 'string', 'x-quillet': { widget: 'textarea' } })).toMatchObject({
+      widget: 'textarea',
+    })
+    expect(fieldOf({ type: 'string', 'x-quillet': { widget: 'markdown' } })).toMatchObject({
+      widget: 'markdown',
+    })
+  })
+
+  it('tells a number from an integer, and keeps the bounds', () => {
+    expect(fieldOf({ type: 'number', minimum: 1, maximum: 9 })).toMatchObject({
+      kind: 'number',
+      integer: false,
+      minimum: 1,
+      maximum: 9,
+    })
+    expect(fieldOf({ type: 'integer' })).toMatchObject({ kind: 'number', integer: true })
+  })
+
+  it('takes a boolean', () => {
+    expect(fieldOf({ type: 'boolean' })).toMatchObject({ kind: 'boolean' })
+  })
+
+  it('takes an array of any of the three primitives', () => {
+    expect(fieldOf({ type: 'array', items: { type: 'string' } })).toMatchObject({
+      kind: 'array',
+      items: { kind: 'string' },
+    })
+    expect(fieldOf({ type: 'array', items: { type: 'integer' } })).toMatchObject({
+      items: { kind: 'number', integer: true },
+    })
+    expect(fieldOf({ type: 'array', items: { type: 'boolean' } })).toMatchObject({
+      items: { kind: 'boolean' },
+    })
+  })
+
+  it('takes an object one level deep, as its own fields', () => {
+    const field = fieldOf({
+      type: 'object',
+      properties: { title: { type: 'string' }, count: { type: 'integer' } },
+      required: ['title'],
+    })
+    expect(field).toMatchObject({ kind: 'object' })
+    expect(field.kind === 'object' && field.fields).toMatchObject([
+      { kind: 'string', name: 'title', required: true },
+      { kind: 'number', name: 'count', required: false },
+    ])
+  })
+
+  it('takes a reference, by the schema it points at', () => {
+    expect(fieldOf({ type: 'object', 'x-quillet': { ref: 'hero' } })).toMatchObject({
+      kind: 'ref',
+      target: 'hero',
+    })
+    expect(fieldOf({ type: 'object', 'x-quillet': { ref: '*' } })).toMatchObject({
+      kind: 'ref',
+      target: '*',
+    })
+  })
+
+  it('lets a reference sit inside a one-level object', () => {
+    const field = fieldOf({
+      type: 'object',
+      properties: { target: { type: 'object', 'x-quillet': { ref: '*' } } },
+    })
+    expect(field.kind === 'object' && field.fields).toMatchObject([{ kind: 'ref', target: '*' }])
+  })
+
+  it('inlines a bare $ref whose schema is itself one level of object', () => {
+    const field = fieldsOf(withProperty({ $ref: 'hero' }), {
+      hero: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] },
+    })[0]
+    expect(field).toMatchObject({ kind: 'object' })
+    expect(field.kind === 'object' && field.fields).toMatchObject([
+      { kind: 'string', name: 'title', required: true },
+    ])
+  })
+
+  it('accepts a root that says nothing about additional properties, and one that closes them', () => {
+    expect(reasonFor({ type: 'object', properties: {} })).toBeNull()
+    expect(reasonFor({ type: 'object', properties: {}, additionalProperties: false })).toBeNull()
+  })
+})
+
+describe('what a field is called, and what is said under it', () => {
+  it('prefers the schema label, then the title, then the property name', () => {
+    expect(
+      fieldOf({ type: 'string', title: 'A title', 'x-quillet': { label: 'A label' } }),
+    ).toMatchObject({
+      label: 'A label',
+    })
+    expect(fieldOf({ type: 'string', title: 'A title' })).toMatchObject({ label: 'A title' })
+    expect(fieldOf({ type: 'string' })).toMatchObject({ label: 'it' })
+  })
+
+  it('prefers the schema help, then the description, and otherwise says nothing', () => {
+    expect(
+      fieldOf({ type: 'string', description: 'Described', 'x-quillet': { help: 'Helped' } }),
+    ).toMatchObject({ help: 'Helped' })
+    expect(fieldOf({ type: 'string', description: 'Described' })).toMatchObject({
+      help: 'Described',
+    })
+    expect(fieldOf({ type: 'string' }).help).toBeUndefined()
+  })
+})
+
+describe('the schemas a form cannot edit, and what it says about each', () => {
+  it('refuses a root that is not an object with properties', () => {
+    expect(reasonFor({ type: 'string' })).toBe(REASONS.root)
+    expect(reasonFor({ type: 'object' })).toBe(REASONS.root)
+    expect(reasonFor(null)).toBe(REASONS.root)
+  })
+
+  it('refuses an array of objects', () => {
+    expect(reasonFor(withProperty({ type: 'array', items: { type: 'object' } }))).toBe(
+      REASONS.arrayOfObjects,
+    )
+  })
+
+  it('refuses an object inside an object', () => {
+    expect(
+      reasonFor(
+        withProperty({
+          type: 'object',
+          properties: { inner: { type: 'object', properties: {} } },
+        }),
+      ),
+    ).toBe(REASONS.deepObject)
+  })
+
+  it('refuses oneOf, anyOf and allOf', () => {
+    for (const keyword of ['oneOf', 'anyOf', 'allOf']) {
+      expect(reasonFor(withProperty({ [keyword]: [{ type: 'string' }] }))).toBe(REASONS.composition)
+    }
+  })
+
+  it('refuses pattern properties and additional properties that are open', () => {
+    expect(reasonFor({ type: 'object', properties: {}, patternProperties: { '^a': {} } })).toBe(
+      REASONS.openProperties,
+    )
+    expect(reasonFor({ type: 'object', properties: {}, additionalProperties: true })).toBe(
+      REASONS.openProperties,
+    )
+    expect(
+      reasonFor({ type: 'object', properties: {}, additionalProperties: { type: 'string' } }),
+    ).toBe(REASONS.openProperties)
+  })
+
+  it('refuses const and if/then', () => {
+    expect(reasonFor(withProperty({ const: 'fixed' }))).toBe(REASONS.conditional)
+    expect(reasonFor(withProperty({ if: { type: 'string' }, then: { minLength: 1 } }))).toBe(
+      REASONS.conditional,
+    )
+  })
+
+  it('refuses a reference to a schema that is not itself one level of object', () => {
+    // Nothing to resolve it with.
+    expect(reasonFor(withProperty({ $ref: 'hero' }))).toBe(REASONS.composed)
+    // Resolved, and two levels deep once it is inlined.
+    expect(
+      reasonFor(withProperty({ $ref: 'hero' }), {
+        hero: { type: 'object', properties: { inner: { type: 'object', properties: {} } } },
+      }),
+    ).toBe(REASONS.composed)
+    // A pointer rather than a name: not something Quillet fetches at all.
+    expect(reasonFor(withProperty({ $ref: '#/$defs/thing' }))).toBe(REASONS.composed)
+  })
+
+  it('refuses a bare $ref below the one level a form has room for', () => {
+    expect(
+      reasonFor(withProperty({ type: 'object', properties: { inner: { $ref: 'hero' } } }), {
+        hero: { type: 'object', properties: { title: { type: 'string' } } },
+      }),
+    ).toBe(REASONS.composed)
+  })
+
+  it('refuses anything else with one sentence rather than none', () => {
+    expect(reasonFor(withProperty({ type: 'null' }))).toBe(REASONS.unsupported)
+    expect(reasonFor(withProperty({}))).toBe(REASONS.unsupported)
+    expect(reasonFor(withProperty({ type: 'array' }))).toBe(REASONS.unsupported)
+    expect(reasonFor(withProperty({ type: 'string', enum: [1, 2] }))).toBe(REASONS.unsupported)
+  })
+})
