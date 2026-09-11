@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { analyseSchema, REASONS, type FieldSpec } from '@/lib/schema-form/simple-schema'
+import {
+  analyseSchema,
+  REASONS,
+  unsupportedKeyword,
+  type FieldSpec,
+} from '@/lib/schema-form/simple-schema'
 
 /** A root object around one property, which is what every row below varies. */
 function withProperty(property: unknown, required = false) {
@@ -300,5 +305,104 @@ describe('the schemas a form cannot edit, and what it says about each', () => {
     expect(reasonFor(withProperty({}))).toBe(REASONS.unsupported)
     expect(reasonFor(withProperty({ type: 'array' }))).toBe(REASONS.unsupported)
     expect(reasonFor(withProperty({ type: 'string', enum: [1, 2] }))).toBe(REASONS.unsupported)
+  })
+})
+
+/**
+ * The rule is closed, which is a claim about every keyword rather than about the
+ * ones somebody thought of: a schema is simple only if every keyword in it is on
+ * the list, so a keyword added to JSON Schema — or to somebody's schema —
+ * refuses by default rather than drawing a form that cannot express it.
+ *
+ * One row per keyword the walk used to let through, plus the bounds that are
+ * allowed on one kind and not on another.
+ */
+describe('the keywords that close the rule', () => {
+  const refused: [string, unknown][] = [
+    ['not', { type: 'object', properties: {}, not: { type: 'string' } }],
+    ['dependentSchemas', { type: 'object', properties: {}, dependentSchemas: { a: {} } }],
+    ['dependentRequired', { type: 'object', properties: {}, dependentRequired: { a: ['b'] } }],
+    ['propertyNames', { type: 'object', properties: {}, propertyNames: { pattern: '^a' } }],
+    ['unevaluatedProperties', { type: 'object', properties: {}, unevaluatedProperties: false }],
+    ['minProperties', { type: 'object', properties: {}, minProperties: 1 }],
+    ['maxProperties', { type: 'object', properties: {}, maxProperties: 3 }],
+    ['$defs', { type: 'object', properties: {}, $defs: { a: { type: 'string' } } }],
+    ['$id', { type: 'object', properties: {}, $id: 'https://example.com/hero' }],
+  ]
+
+  it.each(refused)('refuses %s at the root', (keyword, schema) => {
+    expect(reasonFor(schema)).toBe(unsupportedKeyword(keyword))
+  })
+
+  const refusedFields: [string, unknown][] = [
+    ['not', { type: 'string', not: { const: 'a' } }],
+    ['unevaluatedProperties', { type: 'object', properties: {}, unevaluatedProperties: false }],
+    ['propertyNames', { type: 'object', properties: {}, propertyNames: {} }],
+    ['pattern', { type: 'string', pattern: '^a' }],
+    ['minimum on a string', { type: 'string', minimum: 1 }],
+    ['minLength on a number', { type: 'number', minLength: 1 }],
+    ['contains on an array', { type: 'array', items: { type: 'string' }, contains: {} }],
+    ['prefixItems on an array', { type: 'array', items: { type: 'string' }, prefixItems: [] }],
+    ['format on a number', { type: 'number', format: 'int64' }],
+  ]
+
+  it.each(refusedFields)('refuses %s on a property', (_name, property) => {
+    expect(reasonFor(withProperty(property))).toMatch(/are not editable as a form yet\.$/)
+  })
+
+  it('refuses then and else, with or without the if they belong to', () => {
+    expect(reasonFor({ type: 'object', properties: {}, then: { type: 'object' } })).toBe(
+      REASONS.conditional,
+    )
+    expect(reasonFor({ type: 'object', properties: {}, else: { type: 'object' } })).toBe(
+      REASONS.conditional,
+    )
+  })
+
+  it('names the keyword it tripped over, so the sentence is actionable', () => {
+    expect(unsupportedKeyword('not')).toBe('Schemas using not are not editable as a form yet.')
+  })
+
+  const allowed: [string, unknown][] = [
+    ['$schema', { $schema: 'https://json-schema.org/draft/2020-12/schema' }],
+    ['$comment', { $comment: 'why this exists' }],
+    ['title', { title: 'A hero' }],
+    ['description', { description: 'What it holds' }],
+    ['default', { default: {} }],
+    ['examples', { examples: [{}] }],
+    ['deprecated', { deprecated: true }],
+    ['readOnly', { readOnly: false }],
+    ['writeOnly', { writeOnly: false }],
+  ]
+
+  it.each(allowed)('still takes a root carrying %s', (_name, extra) => {
+    expect(
+      analyseSchema({
+        type: 'object',
+        properties: { it: { type: 'string' } },
+        ...(extra as object),
+      }).simple,
+    ).toBe(true)
+  })
+
+  it('takes the bounds each kind is allowed', () => {
+    expect(
+      analyseSchema(
+        withProperty({
+          type: 'array',
+          items: { type: 'string' },
+          minItems: 1,
+          maxItems: 3,
+          uniqueItems: true,
+        }),
+      ).simple,
+    ).toBe(true)
+    expect(analyseSchema(withProperty({ type: 'integer', minimum: 1, maximum: 3 })).simple).toBe(
+      true,
+    )
+    expect(
+      analyseSchema(withProperty({ type: 'object', 'x-quillet': { ref: 'hero' }, title: 'Hero' }))
+        .simple,
+    ).toBe(true)
   })
 })

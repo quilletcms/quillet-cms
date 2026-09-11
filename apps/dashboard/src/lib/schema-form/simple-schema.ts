@@ -11,6 +11,14 @@ import { bareRefNames } from '../schema-validate'
  * control that can hold exactly it — or it is not, and the JSON view stays the
  * escape hatch with one sentence saying why.
  *
+ * Closed means closed on *keywords*, not only on types: every keyword a node
+ * carries has to be on that kind's list (`ALLOWED` below), and anything else —
+ * `not`, `dependentSchemas`, `propertyNames`, a `pattern` no control here
+ * honours, a keyword a future draft adds — refuses. An allow-list is the only
+ * shape of this check that stays true as JSON Schema grows: a deny-list is
+ * wrong the day somebody writes a keyword nobody thought to list, and wrong
+ * silently, by drawing a form that cannot express the constraint.
+ *
  * The sentences are part of the contract: somebody reading one is being told
  * why a button is unavailable, so each names the shape that stopped it rather
  * than the keyword the walk tripped over.
@@ -29,6 +37,62 @@ export const REASONS = {
   /** Everything with no sentence of its own: a type no control here can hold. */
   unsupported: 'This schema has a field the form cannot edit yet.',
 } as const
+
+/**
+ * What to say about a keyword the rule does not know how to draw.
+ *
+ * The keyword itself, because that is the one word that makes the sentence
+ * actionable: "not editable as a form yet" with nothing named leaves somebody
+ * looking at a schema they wrote and no idea which line to change. Where a
+ * keyword has a sentence of its own above — composition, conditionals, open
+ * properties — that one is used instead, since it names the *shape* rather than
+ * the spelling.
+ */
+export function unsupportedKeyword(keyword: string): string {
+  return `Schemas using ${keyword} are not editable as a form yet.`
+}
+
+/**
+ * The keywords that say something *about* a schema without changing what a body
+ * may hold, and so cost a form nothing.
+ */
+const ANNOTATIONS = [
+  'title',
+  'description',
+  'default',
+  'examples',
+  '$schema',
+  '$comment',
+  'x-quillet',
+  'deprecated',
+  'readOnly',
+  'writeOnly',
+] as const
+
+/**
+ * Every keyword each kind of node may carry, and nothing else.
+ *
+ * One entry per shape the walk below can end at — an object with properties, a
+ * bare `$ref`, a reference by `x-quillet.ref`, and the four kinds of leaf. The
+ * bounds are per kind on purpose: `minLength` on a number and `minimum` on a
+ * string are both constraints no control here honours, so both refuse rather
+ * than being quietly ignored.
+ *
+ * `additionalProperties` is on the object list as a *name*; that it may only be
+ * `false` is `refuseOpenProperties`'s business, which has the better sentence
+ * for the other case. `pattern` is on no list: the form draws a plain box for a
+ * string, and a box that accepts what the schema will refuse is the failure this
+ * whole module exists to prevent.
+ */
+const ALLOWED: Record<string, ReadonlySet<string>> = {
+  object: new Set([...ANNOTATIONS, 'type', 'properties', 'required', 'additionalProperties']),
+  reference: new Set([...ANNOTATIONS, '$ref']),
+  ref: new Set([...ANNOTATIONS, 'type']),
+  string: new Set([...ANNOTATIONS, 'type', 'enum', 'format', 'minLength', 'maxLength']),
+  number: new Set([...ANNOTATIONS, 'type', 'minimum', 'maximum']),
+  boolean: new Set([...ANNOTATIONS, 'type']),
+  array: new Set([...ANNOTATIONS, 'type', 'items', 'minItems', 'maxItems', 'uniqueItems']),
+}
 
 /** The three kinds that fit in one control — and so in one chip of a list. */
 export type PrimitiveSpec =
@@ -126,6 +190,7 @@ function readObject(schema: unknown, refs: Record<string, unknown>, depth: numbe
   }
   refuseComposition(schema)
   refuseOpenProperties(schema)
+  refuseUnknown(schema, 'object')
   const required = new Set(Array.isArray(schema.required) ? schema.required.map(String) : [])
 
   return Object.entries(schema.properties).map(([name, property]) =>
@@ -150,17 +215,22 @@ function readField(
   // reference that has to be fetched. Inlined where the result still fits —
   // anything else is a composition a form has nowhere to put.
   if ('$ref' in property) {
+    refuseUnknown(property, 'reference')
     return { ...named, kind: 'object', fields: inline(property.$ref, refs, depth) }
   }
 
   if (property.type === 'object') {
     const ref = refOf(property)
-    if (ref !== undefined) return { ...named, kind: 'ref', target: ref }
+    if (ref !== undefined) {
+      refuseUnknown(property, 'ref')
+      return { ...named, kind: 'ref', target: ref }
+    }
     if (depth > 0) throw new NotSimple(REASONS.deepObject)
     return { ...named, kind: 'object', fields: leaves(readObject(property, refs, depth + 1)) }
   }
 
   if (property.type === 'array') {
+    refuseUnknown(property, 'array')
     return { ...named, kind: 'array', items: readItems(property.items) }
   }
 
@@ -224,6 +294,7 @@ function readPrimitive(schema: Record<string, unknown>): PrimitiveSpec {
   // which is the one failure mode the whole rule exists to prevent.
   if ('enum' in schema && schema.type !== 'string') throw new NotSimple(REASONS.unsupported)
   if (schema.type === 'string') {
+    refuseUnknown(schema, 'string')
     return {
       kind: 'string',
       enum: stringList(schema.enum),
@@ -233,6 +304,7 @@ function readPrimitive(schema: Record<string, unknown>): PrimitiveSpec {
     }
   }
   if (schema.type === 'number' || schema.type === 'integer') {
+    refuseUnknown(schema, 'number')
     return {
       kind: 'number',
       integer: schema.type === 'integer',
@@ -240,7 +312,10 @@ function readPrimitive(schema: Record<string, unknown>): PrimitiveSpec {
       maximum: numberOr(schema.maximum),
     }
   }
-  if (schema.type === 'boolean') return { kind: 'boolean' }
+  if (schema.type === 'boolean') {
+    refuseUnknown(schema, 'boolean')
+    return { kind: 'boolean' }
+  }
   throw new NotSimple(REASONS.unsupported)
 }
 
@@ -255,7 +330,26 @@ function refuseComposition(schema: Record<string, unknown>): void {
   if ('oneOf' in schema || 'anyOf' in schema || 'allOf' in schema) {
     throw new NotSimple(REASONS.composition)
   }
-  if ('const' in schema || 'if' in schema) throw new NotSimple(REASONS.conditional)
+  // `then` and `else` without the `if` they belong to as well: they are inert
+  // to a validator and they are still somebody describing a conditional, so
+  // the sentence about conditionals is the true one.
+  if ('const' in schema || 'if' in schema || 'then' in schema || 'else' in schema) {
+    throw new NotSimple(REASONS.conditional)
+  }
+}
+
+/**
+ * Everything this node carries has to be a keyword the form can draw.
+ *
+ * The *first* unrecognised keyword, in the order the schema was written: one
+ * sentence, and the one about the line nearest the top is the one somebody can
+ * act on first.
+ */
+function refuseUnknown(schema: Record<string, unknown>, kind: keyof typeof ALLOWED): void {
+  const allowed = ALLOWED[kind]
+  for (const keyword of Object.keys(schema)) {
+    if (!allowed.has(keyword)) throw new NotSimple(unsupportedKeyword(keyword))
+  }
 }
 
 /**
