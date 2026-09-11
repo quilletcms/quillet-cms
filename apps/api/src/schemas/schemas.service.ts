@@ -14,7 +14,7 @@ import { Document, type DocumentDocument } from '../documents/schemas/document.s
 import { createAjv } from './ajv'
 import { referencePropertiesOf, type ReferenceProperty } from './references'
 import { SCHEMAS_PREFIX, schemaNameOf } from './schema-key'
-import { bareRefsIn } from './schema-walk'
+import { bareRefsIn, forEachSchemaNode } from './schema-walk'
 import { SCHEMA_CHANGED, type SchemaChangedEvent } from './schemas.events'
 import { validateBody } from './validate'
 
@@ -98,6 +98,30 @@ export type SchemaReadOptions = {
 
 /** A schema document's body, as stored. */
 type StoredSchema = { versionId: string; content: Record<string, unknown> }
+
+/**
+ * A copy of a schema with every `$id` taken out of it.
+ *
+ * The second lock on the rule `meta-validation` states: a schema is addressed
+ * by its key and by nothing else, and ajv registers one under its `$id` as well
+ * as under the name it is given. A body carrying `$id: "cta"` therefore takes
+ * `cta`'s place in this instance's registry — and because the registry is built
+ * per compile, the collision surfaces on whichever *other* schema happens to
+ * name both. The gate refuses such a body on save; this is what keeps a body
+ * stored before that rule existed from bricking its neighbours, and it is the
+ * same defence `types.generator.prepare` already applies for the same reason.
+ *
+ * A copy rather than a delete in place, because the caller is holding a body
+ * read from the database and, on `compileDraft`, the very object about to be
+ * written.
+ */
+function withoutIds(content: unknown): object {
+  const copy = structuredClone(content)
+  forEachSchemaNode(copy, (node) => {
+    delete node.$id
+  })
+  return copy as object
+}
 
 /** Everything the rest of the API asks about the schemas of an environment. */
 @Injectable()
@@ -419,9 +443,12 @@ export class SchemasService {
     const referenced = await this.resolveRefs(ctx, content, mode, options, self)
     const ajv = createAjv()
     try {
-      for (const [name, body] of referenced) ajv.addSchema(body, name)
-      if (self) ajv.addSchema(content as object, self)
-      return { ok: true, validate: ajv.compile(content as object) }
+      for (const [name, body] of referenced) ajv.addSchema(withoutIds(body), name)
+      // One stripped copy, registered and compiled: two calls with two copies
+      // would put the same schema in the registry twice.
+      const own = withoutIds(content)
+      if (self) ajv.addSchema(own, self)
+      return { ok: true, validate: ajv.compile(own) }
     } catch (err) {
       return { ok: false, reason: err instanceof Error ? err.message : String(err) }
     }

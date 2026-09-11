@@ -157,24 +157,58 @@ describe('schema documents', () => {
     expect(res.body.fields).toEqual({ content: 'A schema is at most 64 KB.' })
   })
 
-  it('refuses an $id inside a schema, and ignores one on the root', async () => {
+  it('refuses an $id anywhere in a schema, root included', async () => {
     const { api } = await fixture()
-    const res = await api
+    const message = 'Do not set $id; Quillet names schemas by their key.'
+
+    let res = await api
       .put('_schemas/bad', 'en', {
         type: 'json',
         content: { ...HERO, properties: { x: { type: 'object', $id: 'cta' } } },
       })
       .expect(422)
-    expect(res.body.fields).toEqual({
-      'content.properties.x.$id':
-        'Do not set $id inside a schema; Quillet names schemas by their key.',
-    })
+    expect(res.body.fields).toEqual({ 'content.properties.x.$id': message })
 
-    // On the root it is merely redundant — the key already names the schema —
-    // and schemas saved before this rule existed still have to be readable.
+    // The root is refused for the same reason rather than ignored as
+    // redundant: a root `$id` is how one schema steals a name that is not its
+    // own, and the 422 then lands on whichever *other* schema stops compiling.
+    res = await api
+      .put('_schemas/hero', 'en', { type: 'json', content: { ...HERO, $id: 'cta' } })
+      .expect(422)
+    expect(res.body.fields).toEqual({ 'content.$id': message })
+
+    // Even one that only repeats the key: nothing legitimate is lost, and the
+    // rule an author has to remember is one rule.
     await api
       .put('_schemas/hero', 'en', { type: 'json', content: { ...HERO, $id: 'hero' } })
+      .expect(422)
+  })
+
+  it('compiles around a stored $id that collides with another schema', async () => {
+    const { api, projectId, envId } = await fixture()
+    await api
+      .put('_schemas/cta', 'en', {
+        type: 'json',
+        content: { type: 'object', properties: { label: { type: 'string' } } },
+      })
       .expect(200)
+    // A schema stored before the root rule existed, announcing itself as `cta`
+    // while pointing at the real one. In the ajv registry those are one name.
+    await seedDocument(app, {
+      projectId,
+      envId,
+      key: '_schemas/page',
+      content: {
+        $id: 'cta',
+        type: 'object',
+        properties: { cta: { $ref: 'cta' } },
+      },
+    })
+
+    const res = await api
+      .put('pages/a', 'en', { type: 'json', schema: 'page', content: { cta: { label: 'Go' } } })
+      .expect(200)
+    expect(res.body.version).toBe(1)
   })
 
   it('accepts a bare-name $ref and the x-quillet keyword; refuses unknown x-quillet shapes', async () => {

@@ -33,19 +33,28 @@ export const PATTERN_TOO_LONG = 'Use at most 256 characters in a pattern.'
 export const PATTERN_WILL_NOT_COMPILE = 'This pattern does not compile.'
 
 /**
- * What a schema carrying an `$id` below its root is told.
+ * What a schema carrying an `$id` is told, wherever it carries it.
  *
- * A schema is addressed by its key here and by nothing else, so an inner `$id`
- * buys an author nothing — and costs them a name. The generated types put every
- * schema of an environment in one module, where the tool names each declaration
- * after `title`, then `$id`, then the key: a subschema announcing itself as
- * `cta` takes `Cta` from the schema of that name, and one announcing itself as
- * `ref` takes `Ref` from the generated file's own reference type. The generator
- * strips them as well, because a schema stored before this rule existed still
- * has to generate; this is where the author finds out. A root `$id` is left
- * alone, being merely redundant.
+ * A schema is addressed by its key here and by nothing else, so an `$id` buys
+ * an author nothing — and costs somebody a name. Below the root it is the
+ * generated types that suffer: the tool names each declaration after `title`,
+ * then `$id`, then the key, so a subschema announcing itself as `cta` takes
+ * `Cta` from the schema of that name and one announcing itself as `ref` takes
+ * `Ref` from the generated file's own reference type.
+ *
+ * On the root it is worse, which is why it is one rule and one sentence rather
+ * than two. ajv resolves a bare `$ref` relative to the enclosing `$id` and
+ * registers a schema under both its key and its `$id`: a `page` declaring
+ * `$id: "cta"` compiles fine on its own and then makes every *other* schema
+ * that names both `page` and `cta` fail to build — so the 422 lands on an
+ * innocent schema, naming neither the culprit nor the cause. Refusing it puts
+ * the message in front of the person who can act on it.
+ *
+ * `readSchema` strips it as well, and so does the type generator, because a
+ * schema stored before this rule existed still has to compile; this is where
+ * the author finds out.
  */
-export const NESTED_ID = 'Do not set $id inside a schema; Quillet names schemas by their key.'
+export const SCHEMA_ID = 'Do not set $id; Quillet names schemas by their key.'
 
 /**
  * One validator for the meta-schema, built once.
@@ -145,10 +154,10 @@ function sentence(message: string | undefined): string {
  */
 function checkEverySchemaNode(content: unknown, fields: FieldErrors): void {
   forEachSchemaNode(content, (object, path) => {
-    // The root's own `$id` is ignored rather than refused: it names the schema
-    // the key already names, and that is redundant rather than harmful.
-    if (path.length > 0 && object.$id !== undefined) {
-      at(fields, [...path, '$id'], NESTED_ID)
+    // The root included: see `SCHEMA_ID`. A root `$id` is not redundant, it is
+    // a schema taking a name that is not its own.
+    if (object.$id !== undefined) {
+      at(fields, [...path, '$id'], SCHEMA_ID)
     }
 
     const ref = object.$ref
