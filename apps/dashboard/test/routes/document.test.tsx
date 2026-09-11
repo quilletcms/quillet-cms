@@ -111,6 +111,36 @@ describe('the document editor', () => {
     expect(screen.getByText('Saved.')).toBeInTheDocument()
   })
 
+  // The binding goes up in the same `PUT` as everything else: metadata and
+  // content are one document and one write (spec §9.2).
+  it('binds the document to a schema and sends it with the save', async () => {
+    await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Schema' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'cta' }))
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await userEvent.click(saveButton())
+
+    await waitFor(() => {
+      const saved = state.documents.get(documentId('landing/hero', 'en'))
+      // Stored as the document's own, so it now wins over the folder's default.
+      expect(saved).toMatchObject({ schema: 'cta' })
+    })
+  })
+
+  // `landing/_index` is not a document a schema describes — it is where the
+  // folder says which schema describes its neighbours.
+  it('says what a folder’s settings are for, and offers them no schema', async () => {
+    await renderRoute('/p/acme/docs/landing/_index?locale=en')
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    expect(screen.getByText(/^Folder settings\./, { selector: 'p' })).toHaveTextContent(
+      'Set defaultSchema to a schema name to validate every JSON document in this folder.',
+    )
+    expect(screen.queryByRole('combobox', { name: 'Schema' })).not.toBeInTheDocument()
+  })
+
   it('saves on Ctrl+S without letting the browser take the keystroke', async () => {
     const { container } = await renderRoute(HERO)
     await screen.findByRole('textbox', { name: 'Document content' })

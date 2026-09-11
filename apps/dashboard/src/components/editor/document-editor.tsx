@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { HistorySheet } from '@/components/versions/history-sheet'
 import { PublishControls } from '@/components/versions/publish-controls'
 import { copy } from '@/lib/copy'
+import { INDEX_SEGMENT } from '@/lib/key'
 import { DocumentBody } from './document-body'
 import { InheritedPanel } from './inherited-panel'
 import { MetadataForm } from './metadata-form'
@@ -78,6 +79,10 @@ export function DocumentEditor({
   // or text translation either exists or does not, and the screen for the one
   // that does not is `NotTranslated`.
   const inherits = doc.type === 'json' && defaultContent !== undefined
+  // A folder's own settings, which is a body with rules in it rather than
+  // content: nothing here validates it, and it is where the folder says what
+  // validates everything beside it.
+  const isIndex = doc.key.split('/').at(-1) === INDEX_SEGMENT
 
   // Ctrl/Cmd+S, on the window rather than on the editor: the person may be in
   // the Title field, and they still mean save the document.
@@ -184,6 +189,16 @@ export function DocumentEditor({
 
       <div className="grid min-h-0 flex-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex min-h-0 flex-col gap-2">
+          {/* Above the body rather than beside it: the one thing this document
+              can hold that nothing else can is a key in the body itself, so it
+              is said where the keys are typed. */}
+          {isIndex ? (
+            <p className="text-xs text-muted-foreground">
+              Folder settings. Set <code className="font-mono">defaultSchema</code> to a schema name
+              to validate every JSON document in this folder.
+            </p>
+          ) : null}
+
           <DocumentBody
             type={doc.type}
             value={draft.draft}
@@ -206,6 +221,8 @@ export function DocumentEditor({
 
           <h2 className="font-heading text-sm font-medium">Details</h2>
           <MetadataForm
+            slug={slug}
+            env={env}
             formId={METADATA_FORM}
             document={doc}
             onSave={draft.save}

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { fx, type DocumentView } from '../msw/fixtures'
+import { renderWithProviders } from '../render'
 import { MetadataForm } from '@/components/editor/metadata-form'
 
 const FORM_ID = 'document-metadata'
@@ -9,15 +10,21 @@ const FORM_ID = 'document-metadata'
 /**
  * The form and the button that submits it, which lives outside it — in the real
  * screen it is the top bar's Save, associated by `form=` (spec §9.2).
+ *
+ * With a query client, because the Schema select is a list of what this
+ * environment holds: the schemas come from the API like everything else, and
+ * the msw double is what says there are two of them.
  */
 function renderForm(
   document: DocumentView,
   onSave: (values: unknown) => Promise<boolean>,
   onDirtyChange?: (dirty: boolean) => void,
 ) {
-  return render(
+  return renderWithProviders(
     <>
       <MetadataForm
+        slug="acme"
+        env="main"
         formId={FORM_ID}
         document={document}
         onSave={onSave}
@@ -69,6 +76,7 @@ describe('MetadataForm', () => {
         order: 7,
         tags: ['marketing', 'landing-page'],
         searchable: null,
+        schema: null,
         message: 'Reordered the hero',
       }),
     )
@@ -89,6 +97,78 @@ describe('MetadataForm', () => {
         expect.objectContaining({ title: null, searchable: false, message: undefined }),
       ),
     )
+  })
+
+  // The folder's answer is the one the document is getting, so the option that
+  // keeps it says which schema that is — "None" would be a lie about a
+  // document delivery is already validating.
+  it('names the schema the folder hands this document, and offers the others', async () => {
+    renderForm(fx.documentView({ key: 'landing/hero' }), vi.fn())
+
+    const select = screen.getByRole('combobox', { name: 'Schema' })
+    expect(select).toHaveTextContent('Inherited from folder: hero')
+
+    await userEvent.click(select)
+    expect(await screen.findByRole('option', { name: 'cta' })).toBeInTheDocument()
+  })
+
+  it('binds the document to the schema that was chosen', async () => {
+    const onSave = vi.fn().mockResolvedValue(true)
+    renderForm(fx.documentView({ key: 'landing/hero', tags: [] }), onSave)
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Schema' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'cta' }))
+    await save()
+
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ schema: 'cta' })),
+    )
+  })
+
+  // Clearing a binding is not the same as having none: `null` is what hands the
+  // question back to the folder, and the API resolves it per read.
+  it('hands the binding back to the folder when the document’s own is cleared', async () => {
+    const onSave = vi.fn().mockResolvedValue(true)
+    renderForm(fx.documentView({ key: 'landing/hero', tags: [], schema: 'cta' }), onSave)
+
+    expect(screen.getByRole('combobox', { name: 'Schema' })).toHaveTextContent('cta')
+    await userEvent.click(screen.getByRole('combobox', { name: 'Schema' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'None' }))
+    await save()
+
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ schema: null })),
+    )
+  })
+
+  // Only a json body has fields a schema could describe, and the `PUT` says
+  // nothing at all about a document that cannot have one.
+  it('offers no schema for a Markdown document, and sends none', async () => {
+    const onSave = vi.fn().mockResolvedValue(true)
+    renderForm(
+      fx.documentView({ key: 'docs/intro', type: 'md', tags: [], content: '# Intro' }),
+      onSave,
+    )
+
+    expect(screen.queryByRole('combobox', { name: 'Schema' })).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Searchable' })).toBeInTheDocument()
+
+    await save()
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    // No answer at all, rather than `null`: `null` would be "inherit", which is
+    // an opinion about a field this document does not have.
+    expect((onSave.mock.calls[0][0] as { schema?: unknown }).schema).toBeUndefined()
+  })
+
+  // A folder's settings are a body that *names* a schema for everything under
+  // it; binding one to the settings themselves would validate the wrong thing.
+  it('offers no schema for a folder’s own settings', () => {
+    renderForm(
+      fx.documentView({ key: 'landing/_index', title: null, content: { defaultSchema: 'hero' } }),
+      vi.fn(),
+    )
+
+    expect(screen.queryByRole('combobox', { name: 'Schema' })).not.toBeInTheDocument()
   })
 
   // A note describes one change. Leaving it in the box after that change has

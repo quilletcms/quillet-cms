@@ -115,6 +115,11 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
           order: metadata.order,
           tags: metadata.tags,
           searchable: metadata.searchable,
+          // Omitted rather than sent as `null` when the document has no schema
+          // field at all: `null` is a value — "inherit from the folder" — and a
+          // Markdown document or a folder's settings body has no opinion to
+          // send. `undefined` is the only thing the API leaves alone.
+          ...(metadata.schema === undefined ? {} : { schema: metadata.schema }),
           ...(metadata.message === undefined ? {} : { message: metadata.message }),
         },
       })

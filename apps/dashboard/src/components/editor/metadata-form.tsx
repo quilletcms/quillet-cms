@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { z } from 'zod'
+import { useSchemas } from '@/api/hooks/schemas'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
@@ -12,6 +13,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { INDEX_SEGMENT } from '@/lib/key'
 import type { components } from '@/api/schema'
 
 type DocumentView = components['schemas']['DocumentView']
@@ -29,6 +31,15 @@ export interface DocumentMetadata {
   tags: string[]
   /** `null` means "whatever the folder says"; the API resolves it per request. */
   searchable: boolean | null
+  /**
+   * Which schema validates this document's content.
+   *
+   * Three answers rather than two: a name binds the document, `null` hands the
+   * question back to the folder, and `undefined` is the document that cannot
+   * have one at all — Markdown, plain text, and a folder's own settings — where
+   * the `PUT` says nothing about the field rather than saying "none".
+   */
+  schema: string | null | undefined
   /** Undefined rather than an empty string: no note is not a note that is blank. */
   message: string | undefined
 }
@@ -41,6 +52,32 @@ const ORDER_MESSAGE = 'Use a whole number.'
  * `inherit` is not a value the API stores — it is the *absence* of one.
  */
 const SEARCHABLE = ['inherit', 'on', 'off'] as const
+
+/**
+ * The Schema select's value for "no schema of this document's own".
+ *
+ * Capitalised so it cannot collide with a schema: a name is a key segment and
+ * key segments are lowercase (`src/lib/key.ts`), so no schema can ever be
+ * called this. An empty string is not an option — Radix reserves it for the
+ * placeholder and refuses an item that carries it.
+ */
+const INHERIT = 'Inherit'
+
+/** What a Schema select says under it, whichever way it is answered. */
+const SCHEMA_HELP = "Validates this document's content. Inherit from the folder, or pick one here."
+
+/**
+ * Whether a document is one a schema can describe.
+ *
+ * Only a json body has fields to check, and a folder's own settings are not
+ * content: `_index` *names* the schema its neighbours inherit, and binding one
+ * to the settings themselves would validate the wrong document. The API agrees
+ * — it reports no effective schema for either — so the field is absent rather
+ * than present and ignored.
+ */
+function bindsSchema(document: DocumentView): boolean {
+  return document.type === 'json' && document.key.split('/').at(-1) !== INDEX_SEGMENT
+}
 
 /**
  * Fields in, metadata out.
@@ -79,6 +116,13 @@ const schema = z.object({
   searchable: z
     .enum(SEARCHABLE)
     .transform((choice) => (choice === 'inherit' ? null : choice === 'on')),
+  // Optional because the field is only *rendered* for a document that can have
+  // a schema; `undefined` in and `undefined` out is how a Markdown document
+  // sends no opinion rather than sending "none".
+  schema: z
+    .string()
+    .optional()
+    .transform((name) => (name === undefined ? undefined : name === INHERIT ? null : name)),
   message: z
     .string()
     .max(500, 'Keep the note under 500 characters.')
@@ -88,6 +132,9 @@ const schema = z.object({
 type MetadataIn = z.input<typeof schema>
 
 interface MetadataFormProps {
+  /** Whose schemas the Schema select is a list of. */
+  slug: string
+  env: string
   document: DocumentView
   /**
    * The form's DOM id. The Save button is in the top bar and nowhere else
@@ -117,14 +164,35 @@ interface MetadataFormProps {
  * the content back unaltered and the API appends no version for it — editing a
  * title does not invent a revision of the text.
  */
-export function MetadataForm({ document, formId, onSave, onDirtyChange }: MetadataFormProps) {
+export function MetadataForm({
+  slug,
+  env,
+  document,
+  formId,
+  onSave,
+  onDirtyChange,
+}: MetadataFormProps) {
   const inherits = document.searchableSource === 'folder'
+  const binds = bindsSchema(document)
+
+  // Every schema this environment holds, for the select to list. Never awaited
+  // and never a state of its own: while it is loading, and after it has failed,
+  // the select still opens on the answers that do not need it — inherit, and
+  // whatever this document is already bound to. A document that *has* a schema
+  // must never be drawn as one that has none because a listing was slow.
+  const schemas = useSchemas(slug, env)
+  const names = schemas.data?.items.map((item) => item.name) ?? []
+  const options =
+    document.schema !== null && !names.includes(document.schema)
+      ? [...names, document.schema]
+      : names
 
   const values: MetadataIn = {
     title: document.title ?? '',
     order: String(document.order),
     tags: document.tags.join(', '),
     searchable: inherits ? 'inherit' : document.searchable ? 'on' : 'off',
+    schema: binds ? (document.schema ?? INHERIT) : undefined,
     // Always empty: a note describes one change, so the next change starts
     // without the last one's words still in the box.
     message: '',
@@ -223,6 +291,34 @@ export function MetadataForm({ document, formId, onSave, onDirtyChange }: Metada
           </Select>
         )}
       </Field>
+
+      {binds ? (
+        <Field control={form.control} name="schema" label="Schema" help={SCHEMA_HELP}>
+          {(field) => (
+            <Select value={String(field.value ?? INHERIT)} onValueChange={field.onChange}>
+              <SelectTrigger id={field.id} aria-describedby={field['aria-describedby']}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {/* What keeping the folder's answer actually gets you, named —
+                    and plain "None" where the folder has no answer to keep.
+                    The API says which schema is in force and not which ancestor
+                    supplied it, so the folder is not named here. */}
+                <SelectItem value={INHERIT}>
+                  {document.schemaSource === 'folder'
+                    ? `Inherited from folder: ${document.effectiveSchema}`
+                    : 'None'}
+                </SelectItem>
+                {options.map((name) => (
+                  <SelectItem key={name} value={name}>
+                    {name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </Field>
+      ) : null}
 
       <Field
         control={form.control}
