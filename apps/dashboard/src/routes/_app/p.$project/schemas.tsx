@@ -47,7 +47,7 @@ function SchemasPage() {
         <div>
           <h1 className="font-heading text-2xl font-semibold">Schemas</h1>
           <p className="text-sm text-muted-foreground">
-            What a document&rsquo;s content may contain, in {env.name}. Each one is the document{' '}
+            What a document's content may contain, in {env.name}. Each one is the document{' '}
             <code>_schemas/&lt;name&gt;</code>.
           </p>
         </div>

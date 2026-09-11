@@ -417,7 +417,9 @@ test('the delete a reference takes away', async ({ page }) => {
   await remove.click({ force: true })
 
   const refusal = page.getByRole('dialog')
-  await expect(refusal.getByRole('alert')).toContainText('Used by 1 document: pages/home.')
+  await expect(refusal.getByRole('alert')).toContainText(
+    'This document is referenced by other documents; remove those references first. pages/home.',
+  )
   await expectBoxToFit(page, refusal)
   await shot(page, 'docs-delete-refused')
   // Audited once it has stopped fading in: axe reads computed colour, and a

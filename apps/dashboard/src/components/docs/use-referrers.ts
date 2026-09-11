@@ -20,7 +20,13 @@ export interface Referrers {
   blocked: boolean
   /** Why, in the one sentence the button says twice. `null` when it is free. */
   reason: string | null
-  /** The same, with the documents named: what the dialog shows. */
+  /**
+   * The refusal a dialog shows, with the documents named.
+   *
+   * Word for word what `inUseMessage` builds out of the API's own 409, because
+   * a dialog shows this one before an attempt and that one after: two spellings
+   * of one fact, in one dialog, read as two different problems.
+   */
   refusal: string | null
 }
 
@@ -59,6 +65,9 @@ export function useReferrers(
     count,
     blocked: count > 0,
     reason,
-    refusal: reason === null ? null : `${reason}: ${nameKeys(keys)}.`,
+    // The API's own sentence and the API's own way of naming the documents —
+    // `inUseMessage` builds exactly this out of a 409 — so the dialog reads the
+    // same before an attempt and after one.
+    refusal: count === 0 ? null : `${IN_USE_MESSAGE} ${nameKeys(keys)}.`,
   }
 }

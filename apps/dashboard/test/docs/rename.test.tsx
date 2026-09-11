@@ -225,7 +225,11 @@ describe('renaming a document something points at', () => {
     seedReferrer()
     await openDialog()
 
-    expect(await screen.findByText('Used by 1 document: pages/home.')).toBeInTheDocument()
+    expect(
+      await screen.findByText(
+        'This document is referenced by other documents; remove those references first. pages/home.',
+      ),
+    ).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: 'Rename' })).toBeDisabled())
   })
 

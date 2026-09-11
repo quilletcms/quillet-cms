@@ -94,7 +94,7 @@ export function NewSchemaDialog({ project, env, urlEnv, names }: NewSchemaDialog
         <DialogHeader>
           <DialogTitle>New schema</DialogTitle>
           <DialogDescription>
-            A schema says what a document&rsquo;s content may contain. It is stored as the document{' '}
+            A schema says what a document's content may contain. It is stored as the document{' '}
             <code>_schemas/&lt;name&gt;</code> and edited like any other.
           </DialogDescription>
         </DialogHeader>

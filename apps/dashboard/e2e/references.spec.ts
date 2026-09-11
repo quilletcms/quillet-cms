@@ -188,7 +188,9 @@ test('says who uses a hero, and will not let it be deleted while they do', async
   // key press that did nothing.
   await remove.click({ force: true })
   const refusal = page.getByRole('dialog')
-  await expect(refusal.getByRole('alert')).toContainText('Used by 1 document: pages/home.')
+  await expect(refusal.getByRole('alert')).toContainText(
+    'This document is referenced by other documents; remove those references first. pages/home.',
+  )
   await expect(refusal.getByRole('button', { name: 'Delete document' })).toBeDisabled()
   await settle(refusal)
   await axeIsClean(page)

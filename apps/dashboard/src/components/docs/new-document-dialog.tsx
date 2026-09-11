@@ -92,7 +92,7 @@ export function NewDocumentDialog({
         <DialogHeader>
           <DialogTitle>New document</DialogTitle>
           <DialogDescription>
-            The key is the document&rsquo;s address: it is what the CLI checks out and what delivery
+            The key is the document's address: it is what the CLI checks out and what delivery
             serves.
           </DialogDescription>
         </DialogHeader>

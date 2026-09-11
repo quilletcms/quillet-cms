@@ -73,8 +73,10 @@ describe('deleting a document something points at', () => {
     seedReferrer()
     const { dialog } = await openDialog()
 
+    // The API's own sentence, before the API has been asked: the dialog shows
+    // this one now and the 409's after an attempt, and they are one sentence.
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      'Used by 1 document: pages/home.',
+      'This document is referenced by other documents; remove those references first. pages/home.',
     )
     expect(within(dialog).getByRole('button', { name: 'Delete document' })).toBeDisabled()
     expect(state.documents.has(documentId('landing/hero', 'en'))).toBe(true)
@@ -95,7 +97,7 @@ describe('deleting a document something points at', () => {
     // keyboard user reaches this with the Delete key and gets no hover.
     await userEvent.click(trigger)
     expect(await within(await screen.findByRole('dialog')).findByRole('alert')).toHaveTextContent(
-      'Used by 1 document',
+      'remove those references first',
     )
   })
 
