@@ -148,6 +148,61 @@ describe('finding the reference properties of a schema', () => {
     expect(resolved).toEqual([{ path: 'footer.cta', ref: 'cta' }])
   })
 
+  it('resolves an in-schema `#/$defs` pointer against the schema being walked', async () => {
+    expect(
+      await referencePropertiesOf(
+        {
+          type: 'object',
+          properties: {
+            hero: { $ref: '#/$defs/heroRef' },
+            rows: { type: 'array', items: { $ref: '#/$defs/row' } },
+          },
+          $defs: {
+            heroRef: { type: 'object', 'x-quillet': { ref: 'hero' } },
+            row: {
+              type: 'object',
+              properties: { cta: { type: 'object', 'x-quillet': { ref: 'cta' } } },
+            },
+          },
+        },
+        resolve,
+      ),
+    ).toEqual([
+      { path: 'hero', ref: 'hero' },
+      { path: 'rows.*.cta', ref: 'cta' },
+    ])
+  })
+
+  it('points each schema’s `#/$defs` at its own root, and cuts a pointer cycle', async () => {
+    const resolved = await referencePropertiesOf(
+      { type: 'object', properties: { footer: { $ref: 'footer' } }, $defs: { box: {} } },
+      resolver({
+        footer: {
+          type: 'object',
+          properties: {
+            box: { $ref: '#/$defs/box' },
+            deep: { $ref: '#/$defs/deep' },
+          },
+          $defs: {
+            box: { type: 'object', 'x-quillet': { ref: 'cta' } },
+            // Points at itself: one pass, then the cycle guard stops it.
+            deep: { type: 'object', properties: { again: { $ref: '#/$defs/deep' } } },
+          },
+        },
+      }),
+    )
+    expect(resolved).toEqual([{ path: 'footer.box', ref: 'cta' }])
+  })
+
+  it('ignores a pointer that names nothing', async () => {
+    expect(
+      await referencePropertiesOf(
+        { type: 'object', properties: { gone: { $ref: '#/$defs/nowhere' } } },
+        resolve,
+      ),
+    ).toEqual([])
+  })
+
   it('survives a schema that references itself, and one that is missing', async () => {
     const page: Record<string, unknown> = {
       type: 'object',

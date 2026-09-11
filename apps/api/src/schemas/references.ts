@@ -74,12 +74,17 @@ export type SchemaResolver = (name: string) => Promise<Record<string, unknown> |
  * Every `x-quillet.ref` property of a schema, as a pattern into a body.
  *
  * Structural, and deliberately narrow: it descends `properties` (a named field),
- * `items` (an array element, which contributes a `*`) and bare `$ref` (another
- * schema, loaded through the resolver), because those are the three things that
- * put a *value* at a path a body can be addressed by. A `oneOf` or a
- * `patternProperties` describes several shapes at once, so no single path
- * pattern is true of it, and a check that guessed one would refuse bodies for a
- * property the author never wrote.
+ * `items` (an array element, which contributes a `*`) and `$ref` — either
+ * `#/…`, resolved as a JSON pointer into the schema being walked, or a bare
+ * name, loaded through the resolver. Those are the things that put a *value* at
+ * a path a body can be addressed by. A `oneOf` or a `patternProperties`
+ * describes several shapes at once, so no single path pattern is true of it, and
+ * a check that guessed one would refuse bodies for a property the author never
+ * wrote.
+ *
+ * `$defs` is the ordinary way to write a schema whose shape repeats, so a walk
+ * that stopped at `#/$defs/…` would silently stop checking the references of
+ * every schema that had been tidied up.
  *
  * The resolver is the caller's, so the version read matches the version the
  * body was validated against: the draft on a save, what is live on a publish.
@@ -92,49 +97,101 @@ export async function referencePropertiesOf(
   resolve: SchemaResolver,
 ): Promise<ReferenceProperty[]> {
   const found: ReferenceProperty[] = []
-  await descend(schema, [], found, resolve, new Set())
+  await descend(schema, [], {
+    found,
+    resolve,
+    root: schema,
+    names: new Set(),
+    pointers: new Set(),
+  })
   return found
 }
 
-async function descend(
-  node: unknown,
-  path: string[],
-  found: ReferenceProperty[],
-  resolve: SchemaResolver,
-  seen: ReadonlySet<string>,
-): Promise<void> {
+/**
+ * What a descent carries besides the node it is at and the path that reached it.
+ *
+ * Both `seen` sets are scoped to the *path* rather than to the walk: a schema
+ * reachable down two different properties is two reference properties, and only
+ * a branch that has already opened something is going round in a circle. They
+ * are two sets rather than one because a pointer means nothing outside the
+ * document it points into — `#/$defs/item` in `page` and in `cta` are two
+ * different subschemas that happen to be spelled the same.
+ */
+type Descent = {
+  found: ReferenceProperty[]
+  resolve: SchemaResolver
+  /** The schema `#/…` resolves against: whichever one is being walked now. */
+  root: unknown
+  names: ReadonlySet<string>
+  pointers: ReadonlySet<string>
+}
+
+async function descend(node: unknown, path: string[], at: Descent): Promise<void> {
   if (node === null || typeof node !== 'object' || Array.isArray(node)) return
   const schema = node as Record<string, unknown>
 
   const ref = referenceNameOf(schema)
   if (ref !== null) {
     // The property is the reference: nothing below it is part of the body.
-    found.push({ path: path.join('.'), ref })
+    at.found.push({ path: path.join('.'), ref })
     return
   }
 
   const named = schema.$ref
+  // Cycles are ordinary — a page holds a page — and are cut by what has been
+  // opened rather than by a depth: a schema already open on this path would
+  // contribute the same properties one level deeper, for ever.
+  if (typeof named === 'string' && named.startsWith('#')) {
+    if (at.pointers.has(named)) return
+    const pointed = resolvePointer(at.root, named)
+    await descend(pointed, path, { ...at, pointers: new Set([...at.pointers, named]) })
+    return
+  }
   if (typeof named === 'string' && SCHEMA_NAME_PATTERN.test(named)) {
-    // Cycles are ordinary — a page holds a page — and are cut by the name
-    // rather than by a depth: a schema that has already been opened on this
-    // path would contribute the same properties one level deeper, for ever.
-    if (seen.has(named)) return
-    await descend(await resolve(named), path, found, resolve, new Set([...seen, named]))
+    if (at.names.has(named)) return
+    const other = await at.resolve(named)
+    // A new root, and no pointers: a `#/$defs/…` inside the schema just loaded
+    // points into *that* one, and the pointers opened here say nothing there.
+    await descend(other, path, {
+      ...at,
+      root: other,
+      names: new Set([...at.names, named]),
+      pointers: new Set(),
+    })
     return
   }
 
   const properties = schema.properties
   if (properties !== null && typeof properties === 'object' && !Array.isArray(properties)) {
     for (const [name, value] of Object.entries(properties as Record<string, unknown>)) {
-      await descend(value, [...path, name], found, resolve, seen)
+      await descend(value, [...path, name], at)
     }
   }
 
   // `items` is the schema of *every* element, so one pattern with a wildcard
   // index covers the whole array however long a body makes it.
   if (schema.items !== undefined) {
-    await descend(schema.items, [...path, WILDCARD], found, resolve, seen)
+    await descend(schema.items, [...path, WILDCARD], at)
   }
+}
+
+/**
+ * The subschema a `#/…` reference names, or `null` when it names nothing.
+ *
+ * RFC 6901, which is two escapes and a walk. `#` on its own is the root, which
+ * is how a recursive schema spells itself.
+ */
+function resolvePointer(root: unknown, ref: string): unknown {
+  let node = root
+  for (const escaped of ref.slice(1).split('/')) {
+    if (escaped === '') continue
+    // `~1` before `~0`, or an escaped tilde in front of a `1` would be read as
+    // an escaped slash.
+    const segment = escaped.replace(/~1/g, '/').replace(/~0/g, '~')
+    if (node === null || typeof node !== 'object') return null
+    node = Array.isArray(node) ? node[Number(segment)] : (node as Record<string, unknown>)[segment]
+  }
+  return node ?? null
 }
 
 /** The schema a property's `x-quillet.ref` names, or `null` for any other property. */

@@ -165,6 +165,44 @@ describe('document references', () => {
     expect(res.body.fields).toEqual({ 'content.hero': 'Reserved documents cannot be referenced.' })
   })
 
+  it('checks a reference a schema factored into `$defs`', async () => {
+    const it = await bound()
+    await it.api
+      .put('_schemas/tiles', 'en', {
+        type: 'json',
+        content: {
+          type: 'object',
+          properties: { tiles: { type: 'array', items: { $ref: '#/$defs/tile' } } },
+          $defs: {
+            tile: {
+              type: 'object',
+              properties: { hero: { type: 'object', 'x-quillet': { ref: 'hero' } } },
+            },
+          },
+        },
+      })
+      .expect(200)
+
+    await it.api
+      .put('pages/tiles', 'en', {
+        type: 'json',
+        content: { tiles: [{ hero: { $ref: 'components/hero-a' } }] },
+        schema: 'tiles',
+      })
+      .expect(200)
+
+    const res = await it.api
+      .put('pages/tiles', 'en', {
+        type: 'json',
+        content: { tiles: [{ hero: { $ref: 'components/nope' } }] },
+        schema: 'tiles',
+      })
+      .expect(422)
+    expect(res.body.fields).toEqual({
+      'content.tiles.0.hero': 'No document at "components/nope".',
+    })
+  })
+
   it('checks an array of references, naming each bad element', async () => {
     const it = await bound()
     const res = await it.api
