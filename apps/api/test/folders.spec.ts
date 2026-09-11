@@ -144,6 +144,18 @@ describe('folder settings inheritance', () => {
     expect(await settings('landing/a')).toMatchObject({ defaultSchema: null, title: 'Landing' })
   })
 
+  it("never hands a defaultSchema to a folder's own _index", async () => {
+    // An `_index` holds the folder's settings, not a body a schema could
+    // describe — and a folder that inherited its own default would report it
+    // as a binding on the settings document itself.
+    await seed('', { defaultSchema: 'page' })
+
+    expect(await settings('landing/_index')).toMatchObject({ defaultSchema: null })
+    expect(await settings('_index')).toMatchObject({ defaultSchema: null })
+    // The documents beside it still inherit, which is the point of the setting.
+    expect(await settings('landing/a')).toMatchObject({ defaultSchema: 'page' })
+  })
+
   it('never hands a defaultSchema to a schema document', async () => {
     // `_schemas/_index` configures the folder like any other, but a schema is
     // not content: binding one to a schema is not a thing.

@@ -167,7 +167,17 @@ export function isValidKey(raw: string): boolean {
  * and lets the last one that defines a field win.
  */
 export function ancestorFolders(key: string): string[] {
-  const { segments } = parseKey(key)
+  return ancestorFoldersOf(parseKey(key))
+}
+
+/**
+ * The same, for a caller that has already parsed the key.
+ *
+ * `FoldersService` resolves a whole page of keys and needs more of each parse
+ * than the folder list — whether the key is an `_index`, for one — so parsing
+ * twice per row would be the cost of a convenience.
+ */
+export function ancestorFoldersOf({ segments }: ParsedKey): string[] {
   const folders = ['']
   for (let i = 0; i < segments.length - 1; i++) {
     folders.push(segments.slice(0, i + 1).join('/') + '/')

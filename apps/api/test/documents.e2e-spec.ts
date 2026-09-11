@@ -425,6 +425,19 @@ describe('documents', () => {
         .expect(200)
     })
 
+    it('gives a folder index no schema of its own', async () => {
+      // `landing/_index` carries the `defaultSchema` every document under it
+      // inherits; it must not report that default as a binding on itself.
+      const res = await fx.api
+        .put('landing/_index', 'en', { type: 'json', content: { defaultSchema: 'hero' } })
+        .expect(200)
+      expect(res.body).toMatchObject({
+        schema: null,
+        effectiveSchema: null,
+        schemaSource: null,
+      })
+    })
+
     it('binds a json document to a schema directly or through its folder', async () => {
       let res = await fx.api
         .put('landing/a', 'en', { type: 'json', content: { title: 'A' } })

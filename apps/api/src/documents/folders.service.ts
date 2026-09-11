@@ -3,7 +3,7 @@ import { InjectModel } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
 import { isSchemaKey } from '../schemas/schema-key'
 import { parseFolderSettings, type FolderSettings } from './folder-settings'
-import { INDEX_SEGMENT, ancestorFolders, parseKey } from './key.util'
+import { INDEX_SEGMENT, ancestorFoldersOf, parseKey, type ParsedKey } from './key.util'
 import { Document, type DocumentDocument } from './schemas/document.schema'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 
@@ -107,18 +107,18 @@ export class FoldersService {
     defaultLocale: string,
     source: SettingsSource = 'current',
   ): Promise<Map<string, EffectiveFolderSettings>> {
-    const foldersByKey = new Map<string, string[]>()
+    const parsedByKey = new Map<string, ParsedKey>()
     for (const key of keys) {
-      if (foldersByKey.has(key)) continue
+      if (parsedByKey.has(key)) continue
       try {
-        foldersByKey.set(key, ancestorFolders(key))
+        parsedByKey.set(key, parseKey(key))
       } catch {
         continue
       }
     }
     const indexKeys = new Set<string>()
-    for (const folders of foldersByKey.values()) {
-      for (const folder of folders) indexKeys.add(folder + INDEX_SEGMENT)
+    for (const parsed of parsedByKey.values()) {
+      for (const folder of ancestorFoldersOf(parsed)) indexKeys.add(folder + INDEX_SEGMENT)
     }
     if (indexKeys.size === 0) return new Map()
 
@@ -172,18 +172,20 @@ export class FoldersService {
     }
 
     const byKey = new Map<string, EffectiveFolderSettings>()
-    for (const [key, folders] of foldersByKey) {
+    for (const [key, parsed] of parsedByKey) {
       // Outermost first, so each folder overwrites only the fields it names and
       // the deepest one to name a field is the one that wins it.
       const resolved: EffectiveFolderSettings = { ...FOLDER_DEFAULTS }
-      for (const folder of folders) {
+      for (const folder of ancestorFoldersOf(parsed)) {
         const settings = settingsByKey.get(folder + INDEX_SEGMENT)
         if (settings) Object.assign(resolved, settings)
       }
-      // A schema is not content: `_schemas/_index` configures its folder like
-      // any other, but a `defaultSchema` there would bind the schemas
-      // themselves to a schema, which is not a thing one can mean.
-      if (isSchemaKey(key)) resolved.defaultSchema = null
+      // Neither a folder's own `_index` nor a schema document has a body a
+      // schema could describe: one *is* the settings that carry the default and
+      // the other is the schema itself, so neither may inherit the default and
+      // report it as a binding of its own. Every other field still inherits —
+      // an `_index` is inside the folder it configures.
+      if (parsed.isIndex || isSchemaKey(key)) resolved.defaultSchema = null
       byKey.set(key, resolved)
     }
     return byKey
