@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { HistorySheet } from '@/components/versions/history-sheet'
 import { PublishControls } from '@/components/versions/publish-controls'
 import { copy } from '@/lib/copy'
-import { INDEX_SEGMENT } from '@/lib/key'
+import { isIndexKey } from '@/lib/key'
 import { DocumentBody } from './document-body'
 import { InheritedPanel } from './inherited-panel'
 import { MetadataForm } from './metadata-form'
@@ -82,7 +82,7 @@ export function DocumentEditor({
   // A folder's own settings, which is a body with rules in it rather than
   // content: nothing here validates it, and it is where the folder says what
   // validates everything beside it.
-  const isIndex = doc.key.split('/').at(-1) === INDEX_SEGMENT
+  const isIndex = isIndexKey(doc.key)
 
   // Ctrl/Cmd+S, on the window rather than on the editor: the person may be in
   // the Title field, and they still mean save the document.

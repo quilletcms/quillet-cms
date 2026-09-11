@@ -99,6 +99,34 @@ function isValidSegment(segment: string, index: number, last: boolean): boolean 
 }
 
 /**
+ * Whether this key is a folder's own settings.
+ *
+ * The reserved segment comes *last* and only there — `docs/_index` is settings
+ * and `docs/_index/intro` is not a key at all — so a document that merely has
+ * the word inside it is not one of these.
+ *
+ * Here rather than at each call site because it is a rule about the API's key
+ * grammar rather than about any one screen: settings are a body with rules in
+ * it, and the several places that have to treat them differently from content
+ * should all be asking the same question.
+ */
+export function isIndexKey(key: string): boolean {
+  return key.split('/').at(-1) === INDEX_SEGMENT && isValidKey(key)
+}
+
+/**
+ * Whether this key is a schema.
+ *
+ * The mirror of the rule above: `_schemas` comes *first* and never last, so
+ * `_schemas/hero` is a schema, `_schemas` is the folder rather than anything in
+ * it, and `docs/_schemas/hero` is a key the API refuses.
+ */
+export function isSchemaKey(key: string): boolean {
+  const segments = key.split('/')
+  return segments[0] === SCHEMAS_SEGMENT && segments.length > 1 && isValidKey(key)
+}
+
+/**
  * Whether a `?prefix=` names a folder: either the root, or a path of folder
  * segments with the trailing slash that makes it one rather than a document.
  *

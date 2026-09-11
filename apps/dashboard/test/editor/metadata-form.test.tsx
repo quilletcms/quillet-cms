@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
 import { fx, type DocumentView } from '../msw/fixtures'
 import { renderWithProviders } from '../render'
+import { server } from '../msw/server'
+import { qk } from '@/api/keys'
 import { MetadataForm } from '@/components/editor/metadata-form'
 
 const FORM_ID = 'document-metadata'
@@ -190,6 +193,51 @@ describe('MetadataForm', () => {
     )
 
     expect(screen.queryByRole('combobox', { name: 'Schema' })).not.toBeInTheDocument()
+  })
+
+  // The listing is a list of *other* answers, so nothing about it is allowed to
+  // take away the one the document already has. A schemas GET that fails must
+  // not draw a bound document as an unbound one, and it is not something to
+  // interrupt an edit with either: there is nothing to act on and nothing wrong
+  // with the document.
+  it('keeps a bound document bound, and quiet, when the schemas cannot be listed', async () => {
+    server.use(
+      http.get(
+        '/api/v1/projects/:project/envs/:env/schemas',
+        () => new HttpResponse(null, { status: 500 }),
+      ),
+    )
+    const { queryClient } = renderForm(
+      fx.documentView({ key: 'landing/hero', tags: [], schema: 'cta' }),
+      vi.fn(),
+    )
+
+    await waitFor(() =>
+      expect(queryClient.getQueryState(qk.schemas('acme', 'main'))?.status).toBe('error'),
+    )
+
+    const select = screen.getByRole('combobox', { name: 'Schema' })
+    expect(select).toBeEnabled()
+    expect(select).toHaveTextContent('cta')
+    // Offered as a choice as well as shown, so the select can be opened and
+    // closed on the binding it already has.
+    await userEvent.click(select)
+    expect(await screen.findByRole('option', { name: 'cta' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  // Loading is not a reason to refuse the two answers that need no listing.
+  it('opens on the inherit option while the schemas are still loading', async () => {
+    server.use(http.get('/api/v1/projects/:project/envs/:env/schemas', () => new Promise(() => {})))
+    renderForm(fx.documentView({ key: 'landing/hero', tags: [] }), vi.fn())
+
+    const select = screen.getByRole('combobox', { name: 'Schema' })
+    expect(select).toBeEnabled()
+
+    await userEvent.click(select)
+    const options = await screen.findAllByRole('option')
+    expect(options).toHaveLength(1)
+    expect(options[0]).toHaveTextContent('Inherited from folder: hero')
   })
 
   // A note describes one change. Leaving it in the box after that change has

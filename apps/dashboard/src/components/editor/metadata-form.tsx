@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
-import { useSchemas } from '@/api/hooks/schemas'
+import { schemasQuery } from '@/api/hooks/schemas'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
@@ -13,7 +14,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { INDEX_SEGMENT, SCHEMAS_SEGMENT } from '@/lib/key'
+import { isIndexKey, isSchemaKey } from '@/lib/key'
 import type { components } from '@/api/schema'
 
 type DocumentView = components['schemas']['DocumentView']
@@ -77,10 +78,7 @@ const SCHEMA_HELP = "Validates this document's content. Inherit from the folder,
  * is absent rather than present and ineffective.
  */
 function bindsSchema(document: DocumentView): boolean {
-  const segments = document.key.split('/')
-  return (
-    document.type === 'json' && segments.at(-1) !== INDEX_SEGMENT && segments[0] !== SCHEMAS_SEGMENT
-  )
+  return document.type === 'json' && !isIndexKey(document.key) && !isSchemaKey(document.key)
 }
 
 /**
@@ -179,16 +177,22 @@ export function MetadataForm({
   const inherits = document.searchableSource === 'folder'
   const binds = bindsSchema(document)
 
-  // Every schema this environment holds, for the select to list. Never awaited
-  // and never a state of its own: while it is loading, and after it has failed,
-  // the select still opens on the answers that do not need it — inherit, and
-  // whatever this document is already bound to. A document that *has* a schema
-  // must never be drawn as one that has none because a listing was slow.
-  const schemas = useSchemas(slug, env)
+  // Every schema this environment holds, for the select to list — and only
+  // where there is a select, because a Markdown document or a reserved key
+  // would spend the request on a list it never shows.
+  //
+  // Never awaited and never a state of its own: while it is loading, and after
+  // it has failed, the select still opens on the answers that need no listing —
+  // inherit, and whatever this document is already bound to. A document that
+  // *has* a schema must never be drawn as one that has none because a listing
+  // was slow or a request went wrong.
+  const schemas = useQuery({ ...schemasQuery(slug, env), enabled: binds })
   const names = schemas.data?.items.map((item) => item.name) ?? []
+  // Sorted only where the fallback is used: the API answers in name order, and
+  // a name it did not list would otherwise jump the fence to the end.
   const options =
     document.schema !== null && !names.includes(document.schema)
-      ? [...names, document.schema]
+      ? [...names, document.schema].sort()
       : names
 
   const values: MetadataIn = {
@@ -271,7 +275,7 @@ export function MetadataForm({
         control={form.control}
         name="searchable"
         label="Searchable"
-        help="Whether delivery’s search may return this document."
+        help="Whether delivery's search may return this document."
       >
         {(field) => (
           // `Field` hands the render prop a value typed as any of the

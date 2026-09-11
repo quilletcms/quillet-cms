@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { folderOf, isValidKey, isValidPrefix, KEY_MESSAGE } from '@/lib/key'
+import {
+  folderOf,
+  isIndexKey,
+  isSchemaKey,
+  isValidKey,
+  isValidPrefix,
+  KEY_MESSAGE,
+} from '@/lib/key'
 
 describe('isValidKey', () => {
   it('accepts a slash path of lowercase segments', () => {
@@ -83,5 +90,34 @@ describe('isValidPrefix', () => {
     expect(isValidPrefix('docs/_schemas/')).toBe(false)
     // A folder's settings are a document; there is no folder called `_index`.
     expect(isValidPrefix('_index/')).toBe(false)
+  })
+})
+
+describe('isIndexKey', () => {
+  it('is a folder’s settings, which is the last segment and only there', () => {
+    expect(isIndexKey('_index')).toBe(true)
+    expect(isIndexKey('landing/_index')).toBe(true)
+    expect(isIndexKey('landing/spring/_index')).toBe(true)
+  })
+
+  it('is not a document that merely has the name inside it', () => {
+    expect(isIndexKey('landing/hero')).toBe(false)
+    expect(isIndexKey('_index/intro')).toBe(false)
+    expect(isIndexKey('landing/_indexes')).toBe(false)
+    expect(isIndexKey('')).toBe(false)
+  })
+})
+
+describe('isSchemaKey', () => {
+  it('is a body in the reserved folder, which comes first and never last', () => {
+    expect(isSchemaKey('_schemas/hero')).toBe(true)
+    expect(isSchemaKey('_schemas/cta')).toBe(true)
+  })
+
+  it('is not the folder itself, nor a folder of that name anywhere else', () => {
+    expect(isSchemaKey('_schemas')).toBe(false)
+    expect(isSchemaKey('docs/_schemas/hero')).toBe(false)
+    expect(isSchemaKey('landing/hero')).toBe(false)
+    expect(isSchemaKey('')).toBe(false)
   })
 })
