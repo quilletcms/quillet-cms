@@ -109,6 +109,22 @@ describe('publishing from the top bar', () => {
     expect(within(topBar()).getByText('Published v1')).toBeInTheDocument()
   })
 
+  // The confirmation is opened from a menu item, which is gone by the time it
+  // closes; Radix would hand focus back to that and a keyboard user would be
+  // dropped at the top of the page.
+  it('returns focus to the publishing menu when the confirmation is dismissed', async () => {
+    await renderRoute(INTRO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    const actions = within(topBar()).getByRole('button', { name: 'Publishing actions' })
+    await userEvent.click(actions)
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Unpublish' }))
+    await screen.findByRole('dialog')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(actions).toHaveFocus()
+  })
+
   it('asks before taking a document out of delivery, and names it', async () => {
     await renderRoute(INTRO)
     await screen.findByRole('textbox', { name: 'Document content' })

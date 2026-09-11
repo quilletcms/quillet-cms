@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { CircleCheck, CircleDashed, EllipsisVertical, TriangleAlert } from 'lucide-react'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Button } from '@/components/ui/button'
@@ -65,6 +65,10 @@ export function PublishControls({
 }: PublishControlsProps) {
   const [confirming, setConfirming] = useState(false)
   const hintId = useId()
+  // Where focus goes when the confirmation closes. Left to Radix it would go
+  // to whatever had focus when the dialog opened — the menu item, which
+  // closed with the menu — and a keyboard user would land on `<body>`.
+  const menuTrigger = useRef<HTMLButtonElement>(null)
 
   const published = document.publishedVersion
   const live = published !== null
@@ -115,7 +119,12 @@ export function PublishControls({
         <>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="icon-sm" aria-label="Publishing actions">
+              <Button
+                ref={menuTrigger}
+                variant="outline"
+                size="icon-sm"
+                aria-label="Publishing actions"
+              >
                 <EllipsisVertical aria-hidden="true" />
               </Button>
             </DropdownMenuTrigger>
@@ -136,6 +145,10 @@ export function PublishControls({
               // has read and walked away from should not be waiting for them
               // the next time they open it.
               if (!next) onUnpublishClosed?.()
+            }}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault()
+              menuTrigger.current?.focus()
             }}
             error={unpublishError}
             title="Unpublish this document?"
