@@ -239,9 +239,14 @@ function NewSchemaForm({
         <FieldLabel asChild>
           <p>Schema</p>
         </FieldLabel>
+        {/* "As you type" only once that is true: until the meta-schema has
+            arrived — and for good if its chunk failed to load — nothing here
+            checks anything, and the sentence must not claim otherwise. */}
         <FieldDescription>
-          JSON Schema 2020-12. Checked against the specification as you type; the server has the
-          final word.
+          JSON Schema 2020-12.{' '}
+          {meta === null
+            ? 'The server has the final word.'
+            : 'Checked against the specification as you type; the server has the final word.'}
         </FieldDescription>
         <div className="h-64">
           <DocumentBody

@@ -26,6 +26,9 @@ export function useLazyModule<T>(load: () => Promise<T>, enabled = true): T | nu
         // `T` that happened to be callable would otherwise be called.
         if (!cancelled) setLoaded(() => module)
       })
+      // Reported even after an unmount, on purpose: the `cancelled` flag keeps
+      // a state update off a gone component, and a chunk that failed to load
+      // is worth hearing about whether or not anything is still waiting.
       .catch(reportError)
     return () => {
       cancelled = true

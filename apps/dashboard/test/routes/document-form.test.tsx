@@ -48,19 +48,23 @@ function schemaNamed(name: string, content: unknown) {
  * handler, so this delays the seeded answer rather than replacing it: the test
  * is about the window between two fetches, not about a different body.
  */
-function holdBack(name: string): () => void {
+function holdBack(name: string): { release: () => void; requests: () => number } {
   let release = () => {}
+  let requests = 0
   const held = new Promise<void>((resolve) => {
     release = resolve
   })
   server.use(
     http.get('/api/v1/projects/:project/envs/:env/documents/*', async ({ request }) => {
       if (!new URL(request.url).pathname.endsWith(`_schemas/${name}`)) return undefined
+      requests += 1
       await held
       return undefined
     }),
   )
-  return release
+  // `requests` is how a test knows the hold is in force — the closure has
+  // asked and is waiting — rather than guessing at it with a timer.
+  return { release, requests: () => requests }
 }
 
 /** Gives the document a body of its own, before anything opens it. */
@@ -213,7 +217,7 @@ describe('a schema made of another schema', () => {
   it('says nothing at all until the one it is made of has arrived', async () => {
     schemaNamed('base', BASE)
     bindTo(COMPOSES)
-    const release = holdBack('base')
+    const { release } = holdBack('base')
 
     await renderRoute(HERO)
     await screen.findByRole('status', { name: 'Loading the editor' })
@@ -238,18 +242,23 @@ describe('the way into the form view', () => {
   // editor first, fetched its chunk, drew it and threw it away. One skeleton,
   // and the editor the document actually opens in.
   it('draws one skeleton while the schema is in flight, and no editor it will throw away', async () => {
-    const release = holdBack('hero')
+    const held = holdBack('hero')
     const { container } = await renderRoute(HERO)
 
     await screen.findByRole('status', { name: 'Loading the editor' })
-    // A negative wait: long enough for the editor's chunk to have arrived and
-    // been drawn, which is what used to happen here.
+    // The schema has been asked for and is being held, so this is the window
+    // the old editor drew the text in. The wait after it is a negative one —
+    // the editor's chunk is not a request anybody can count, and it lands in
+    // well under this — so it can only ever false-pass, never false-fail:
+    // loosening it is the wrong direction, and the `.cm-editor` assertion
+    // after the release is the claim that cannot be faked.
+    await waitFor(() => expect(held.requests()).toBe(1))
     await expect(
       screen.findByRole('textbox', { name: 'Document content' }, { timeout: 300 }),
     ).rejects.toThrow()
     expect(container.querySelector('.cm-editor')).toBeNull()
 
-    act(() => release())
+    act(() => held.release())
 
     expect(await screen.findByRole('textbox', { name: 'title' })).toHaveValue('Hello')
     expect(screen.queryByRole('status', { name: 'Loading the editor' })).toBeNull()
