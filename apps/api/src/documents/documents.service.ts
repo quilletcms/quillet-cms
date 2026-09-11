@@ -89,6 +89,13 @@ export type WriteOutcome = {
   created: boolean
   /** Whether it appended a version, which is to say whether the body changed. */
   appended: boolean
+  /**
+   * Whether it brought a deleted document back. Separate from `appended`
+   * because the two come apart exactly where it matters: re-pushing an
+   * identical body to a key somebody deleted appends no version and still
+   * changes what the environment serves.
+   */
+  revived: boolean
 }
 
 const COULD_NOT_DELETE = 'Could not delete the document.'
@@ -176,11 +183,13 @@ export class DocumentsService {
     for (let attempt = 1; ; attempt++) {
       try {
         const outcome = await this.writeOnce(ctx, prepared)
-        // Both after the commit, and both only when the body actually moved: a
+        // Both after the commit, and both only when something actually moved: a
         // save that changed nothing is a schema nobody has to recompile and a
-        // folder policy nobody has to re-read.
-        if (outcome.appended) await announceSchema(this.events, ctx, prepared.parsed.key)
-        await announceSettings(this.events, ctx, prepared.parsed.key, outcome.appended)
+        // folder policy nobody has to re-read. A revive counts as movement —
+        // the `_index` that was not there a moment ago is in force again.
+        const changed = outcome.appended || outcome.revived
+        if (changed) await announceSchema(this.events, ctx, prepared.parsed.key)
+        await announceSettings(this.events, ctx, prepared.parsed.key, changed)
         return outcome.view
       } catch (err) {
         if (!isLostRace(err)) throw err
@@ -420,6 +429,7 @@ export class DocumentsService {
     document.refs = refs
     // A write to a deleted key revives it: the caller asked for this
     // content to exist at this key, which is exactly what undelete means.
+    const revived = document.deletedAt !== null
     document.deletedAt = null
     await document.save({ session })
 
@@ -447,6 +457,7 @@ export class DocumentsService {
       ),
       created,
       appended,
+      revived,
     }
   }
 

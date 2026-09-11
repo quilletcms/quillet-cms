@@ -471,8 +471,15 @@ export class SyncService {
         key: write.parsed.key,
         locale: write.locale,
         // A document whose body has not changed still has a version, and that
-        // number is what the client writes back into `quillet.lock`.
-        status: outcome.created ? 'created' : outcome.appended ? 'updated' : 'unchanged',
+        // number is what the client writes back into `quillet.lock`. A revive
+        // is `updated` rather than `unchanged`: the bytes are the same and the
+        // key is serving again, and a CLI told `unchanged` would write nothing
+        // down about a change it had just made.
+        status: outcome.created
+          ? 'created'
+          : outcome.appended || outcome.revived
+            ? 'updated'
+            : 'unchanged',
         version: outcome.view.version,
       }
     } catch (err) {

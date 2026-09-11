@@ -514,6 +514,22 @@ describe('cli synchronisation', () => {
       expect(res.body.publishedVersion).toBeNull()
     })
 
+    it('reports a revived document as updated, not unchanged', async () => {
+      const body = { key: 'revive/me', locale: 'en', type: 'json', content: { v: 1 } }
+      await fx.cli.bulk({ documents: [body] }).expect(200)
+      await fx.api.del('revive/me', 'en').expect(204)
+
+      // The same bytes as before the delete: no version is appended, and the
+      // document is nonetheless back.
+      const res = await fx.cli.bulk({ documents: [body] }).expect(200)
+      expect((res.body.results as BulkResult[])[0]).toMatchObject({
+        key: 'revive/me',
+        status: 'updated',
+      })
+
+      await fx.api.get('revive/me', 'en').expect(200)
+    })
+
     it('deletes what the batch names, and says so about a key that was not there', async () => {
       const res = await fx.cli
         .bulk({
