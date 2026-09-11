@@ -153,7 +153,11 @@ export function withContent(view: DocumentView, content: unknown): DocumentView 
 export type ReferenceUse = {
   key: string
   locale: string
-  /** Dotted and root-relative, into the referrer's current body: `blocks.2`. */
+  /**
+   * Dotted and root-relative, into the referrer's current body: `blocks.2`.
+   * Empty when the body *is* the reference — a json document may be nothing
+   * but `{ "$ref": … }`.
+   */
   path: string
 }
 

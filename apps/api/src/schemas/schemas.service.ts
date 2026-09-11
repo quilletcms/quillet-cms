@@ -287,7 +287,10 @@ export class SchemasService {
     mode: SchemaMode,
     options: SchemaReadOptions = {},
   ): Promise<ReferenceProperty[]> {
-    const batchKey = `${mode}:${name}`
+    // Keyed by the version actually being read, as `readSchema` is: a publish
+    // that is making `hero` live reads its draft, and an entry stored under
+    // `published:hero` would be handed to the next call that meant the old one.
+    const batchKey = `${this.modeFor(name, mode, options)}:${name}`
     const known = options.cache?.references.get(batchKey)
     if (known) return known
 

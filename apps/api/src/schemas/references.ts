@@ -168,8 +168,22 @@ async function descend(node: unknown, path: string[], at: Descent): Promise<void
     }
   }
 
-  // `items` is the schema of *every* element, so one pattern with a wildcard
-  // index covers the whole array however long a body makes it.
+  // `prefixItems` types the array position by position, so each entry's index
+  // is a segment the schema really did name — a wildcard here would let a
+  // reference typed for slot 0 be checked against slot 1's schema.
+  //
+  // Before `items`, and that order is the rule rather than a preference: in
+  // 2020-12 `items` describes the elements *past* the prefix, and
+  // `referenceNameAt` takes the first pattern that matches — so the literal
+  // index has to be offered before the wildcard that would also swallow it.
+  if (Array.isArray(schema.prefixItems)) {
+    for (const [index, item] of schema.prefixItems.entries()) {
+      await descend(item, [...path, String(index)], at)
+    }
+  }
+
+  // `items` is the schema of every element the prefix did not name, so one
+  // pattern with a wildcard index covers the rest however long a body is.
   if (schema.items !== undefined) {
     await descend(schema.items, [...path, WILDCARD], at)
   }
@@ -232,6 +246,17 @@ export function matchesPattern(path: string, pattern: string): boolean {
 export function referenceNameAt(properties: ReferenceProperty[], path: string): string | null {
   return properties.find((property) => matchesPattern(path, property.path))?.ref ?? null
 }
+
+/**
+ * The request field a reference at `path` is reported under.
+ *
+ * `content` on its own for the root, because a json body may itself be nothing
+ * but a reference — `{ "$ref": "components/hero" }` is a legal object body —
+ * and `content.` with nothing after it addresses no input a form could put a
+ * message under.
+ */
+export const referenceField = (path: string): string =>
+  path === '' ? 'content' : `content.${path}`
 
 /** What a document pointing at itself is told. */
 export const SELF_REFERENCE = 'A document cannot reference itself.'

@@ -24,6 +24,7 @@ import {
   notJson,
   notOfSchema,
   referenceNameAt,
+  referenceField,
   refKeysOf,
   refusedReference,
   type ContentReference,
@@ -565,7 +566,7 @@ export class DocumentsService {
     const refused: FieldErrors = {}
     for (const reference of references) {
       const reason = refusedReference(reference.key, parsed.key)
-      if (reason) refused[`content.${reference.path}`] ??= reason
+      if (reason) refused[referenceField(reference.path)] ??= reason
     }
     if (Object.keys(refused).length > 0) {
       throw new FieldValidationException(refused, COULD_NOT_SAVE)
@@ -639,7 +640,7 @@ export class DocumentsService {
 
     const fields: FieldErrors = {}
     for (const reference of typed) {
-      const at = `content.${reference.path}`
+      const at = referenceField(reference.path)
       const target = byKey.get(reference.key)
       if (!target) {
         fields[at] ??= noDocumentAt(reference.key)

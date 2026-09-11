@@ -28,6 +28,9 @@ const PAGE = {
   additionalProperties: false,
 }
 
+/** A schema whose *root* is the reference: a body that is nothing else. */
+const HERO_REF = { type: 'object', 'x-quillet': { ref: 'hero' } }
+
 type Fixture = {
   api: DocumentsClient
   cli: SyncClient
@@ -201,6 +204,34 @@ describe('document references', () => {
     expect(res.body.fields).toEqual({
       'content.tiles.0.hero': 'No document at "components/nope".',
     })
+  })
+
+  it('reports a body that is nothing but a reference at `content`', async () => {
+    const it = await bound()
+    await it.api.put('_schemas/lone', 'en', { type: 'json', content: { ...HERO_REF } }).expect(200)
+
+    const res = await it.api
+      .put('pages/lone', 'en', {
+        type: 'json',
+        content: { $ref: 'components/gone' },
+        schema: 'lone',
+      })
+      .expect(422)
+    expect(res.body.fields).toEqual({ content: 'No document at "components/gone".' })
+
+    await it.api
+      .put('pages/lone', 'en', { type: 'json', content: { $ref: 'pages/lone' }, schema: 'lone' })
+      .expect(422)
+
+    await it.api
+      .put('pages/lone', 'en', {
+        type: 'json',
+        content: { $ref: 'components/hero-a' },
+        schema: 'lone',
+      })
+      .expect(200)
+    const used = await references(it, 'components/hero-a').expect(200)
+    expect(used.body.usedBy).toEqual([{ key: 'pages/lone', locale: 'en', path: '' }])
   })
 
   it('checks an array of references, naming each bad element', async () => {

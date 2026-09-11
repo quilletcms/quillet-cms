@@ -68,10 +68,18 @@ export const referenceUseSchema = z
   .strictObject({
     key: z.string(),
     locale: z.string(),
-    /** Dotted, root-relative, into the referrer's current body. */
+    /**
+     * Dotted, root-relative, into the referrer's current body. Empty when the
+     * body *is* the reference — a json document may be nothing else.
+     */
     path: z.string(),
   })
-  .meta({ description: 'One reference to a document, and where in the referrer it sits.' })
+  .meta({
+    description:
+      'One reference to a document, and where in the referrer it sits. `path` is ' +
+      'dotted and root-relative, with numeric array indexes — `blocks.2.cta` — and ' +
+      'empty when the referrer’s whole body is the reference.',
+  })
 
 /** `ReferencesView`: everything in the environment that points at a document. */
 export const referencesViewSchema = z.strictObject({ usedBy: z.array(referenceUseSchema) }).meta({

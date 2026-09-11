@@ -795,7 +795,7 @@ export interface components {
             /** @enum {string} */
             redis: "up" | "down";
         };
-        /** @description One reference to a document, and where in the referrer it sits. */
+        /** @description One reference to a document, and where in the referrer it sits. `path` is dotted and root-relative, with numeric array indexes — `blocks.2.cta` — and empty when the referrer’s whole body is the reference. */
         ReferenceUse: {
             key: string;
             locale: string;

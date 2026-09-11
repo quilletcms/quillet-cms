@@ -2,6 +2,7 @@ import {
   collectReferences,
   isReference,
   matchesPattern,
+  referenceField,
   referenceNameAt,
   referencePropertiesOf,
   refKeysOf,
@@ -48,6 +49,17 @@ describe('collecting the references in a body', () => {
     })
     expect(found.map((reference) => reference.path)).toEqual(['a', 'b', 'c'])
     expect(refKeysOf(found)).toEqual(['components/cta', 'components/hero'])
+  })
+
+  it('reports a body that is itself a reference at the root', () => {
+    expect(collectReferences({ $ref: 'components/hero' })).toEqual([
+      { path: '', key: 'components/hero' },
+    ])
+    // `content.` addresses nothing; the whole body is the field.
+    expect(referenceField('')).toBe('content')
+    expect(referenceField('blocks.0')).toBe('content.blocks.0')
+    // A schema may mark its own root, and the empty path matches it.
+    expect(referenceNameAt([{ path: '', ref: 'hero' }], '')).toBe('hero')
   })
 
   it('ignores a `$ref` that is not a lone string, and keeps walking past it', () => {
@@ -133,6 +145,51 @@ describe('finding the reference properties of a schema', () => {
       { path: 'blocks.*', ref: 'block' },
       { path: 'rows.*.hero', ref: 'hero' },
     ])
+  })
+
+  it('takes a `prefixItems` index literally, where `items` takes a wildcard', async () => {
+    expect(
+      await referencePropertiesOf(
+        {
+          type: 'object',
+          properties: {
+            slots: {
+              type: 'array',
+              prefixItems: [
+                { type: 'object', 'x-quillet': { ref: 'hero' } },
+                { type: 'object', 'x-quillet': { ref: 'cta' } },
+              ],
+              items: { type: 'object', 'x-quillet': { ref: 'block' } },
+            },
+          },
+        },
+        resolve,
+      ),
+    ).toEqual([
+      { path: 'slots.0', ref: 'hero' },
+      { path: 'slots.1', ref: 'cta' },
+      { path: 'slots.*', ref: 'block' },
+    ])
+  })
+
+  it('offers the named slot before the wildcard that would also match it', async () => {
+    const properties = await referencePropertiesOf(
+      {
+        type: 'object',
+        properties: {
+          slots: {
+            type: 'array',
+            prefixItems: [{ type: 'object', 'x-quillet': { ref: 'hero' } }],
+            items: { type: 'object', 'x-quillet': { ref: 'block' } },
+          },
+        },
+      },
+      resolve,
+    )
+    // `items` describes the elements past the prefix, so slot 0 is a hero and
+    // everything after it is a block.
+    expect(referenceNameAt(properties, 'slots.0')).toBe('hero')
+    expect(referenceNameAt(properties, 'slots.1')).toBe('block')
   })
 
   it('follows a bare `$ref` through the resolver it is given', async () => {

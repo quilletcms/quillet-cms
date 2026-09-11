@@ -7,6 +7,7 @@ import {
   collectReferences,
   noDocumentAt,
   publishTargetFirst,
+  referenceField,
   referenceNameAt,
 } from '../schemas/references'
 import { brokenSchema, publishSchemaFirst, schemaNameOf } from '../schemas/schema-key'
@@ -507,7 +508,7 @@ export class PublishingService {
       for (const reference of collectReferences(content)) {
         if (referenceNameAt(properties, reference.path) === null) continue
         needed.push({
-          at: `${at}.content.${reference.path}`,
+          at: `${at}.${referenceField(reference.path)}`,
           key: reference.key,
           locale: document.locale,
         })
