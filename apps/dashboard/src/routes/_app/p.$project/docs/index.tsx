@@ -57,7 +57,13 @@ function FolderSummary() {
           <p className="text-sm text-muted-foreground">
             <strong className="font-medium text-foreground">{count}</strong>{' '}
             {count === 1 ? 'document' : 'documents'} in{' '}
-            <code className="rounded bg-muted px-1 py-0.5 text-xs">{prefix || '/'}</code>
+            {/* Full contrast on the chip: the muted foreground this sentence is
+                written in is 4.34:1 on the muted background at this size, which
+                is under the bar — the same trade `ref-picker.tsx` makes for its
+                active row. */}
+            <code className="rounded bg-muted px-1 py-0.5 text-xs text-foreground">
+              {prefix || '/'}
+            </code>
           </p>
           {count > 0 ? (
             <div>
