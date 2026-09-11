@@ -14,6 +14,10 @@ const DOCS_PATH = 'api/docs'
 function fakeBuild(): string {
   const dist = mkdtempSync(join(tmpdir(), 'quillet-dist-'))
   writeFileSync(join(dist, 'index.html'), '<!doctype html><title>Quillet</title>')
+  // A real file with an extension, at the root: the rule below is about paths
+  // that match *nothing*, and a build that ships a robots.txt must still serve
+  // it — the static middleware runs before the fallback.
+  writeFileSync(join(dist, 'robots.txt'), 'User-agent: *\nAllow: /\n')
   mkdirSync(join(dist, 'assets'))
   writeFileSync(join(dist, 'assets', 'app-abc123.js'), 'console.log(1)')
   return dist
@@ -76,6 +80,68 @@ describe('dashboard static serving', () => {
       await http().get('/api/v1/nothing-here').expect(404).expect('content-type', /json/)
       await http().get('/d/v1/acme/main/content/landing/hero').expect(401)
       await http().get('/readyz').expect(200).expect('content-type', /json/)
+    })
+
+    /**
+     * A single-page app needs every unknown *route* to answer with its shell.
+     * It does not need every unknown *file* to: `/robots.txt` answered as HTML
+     * with a 200 is a robots file a crawler reads as "allow everything", and
+     * `/favicon.ico` answered as HTML is a broken icon the browser will ask for
+     * again on every page.
+     */
+    it('answers an unknown path with a file extension as a 404 that says so', async () => {
+      for (const path of [
+        '/favicon.ico',
+        '/sitemap.xml',
+        '/nope/thing.png',
+        '/apple-touch-icon.png',
+      ]) {
+        const res = await http().get(path).expect(404).expect('content-type', /json/)
+        expect(res.body).toEqual({ error: 'not_found', message: 'No such file.' })
+      }
+    })
+
+    it('still serves a file with an extension that the build actually ships', async () => {
+      await http()
+        .get('/robots.txt')
+        .expect(200)
+        .expect('content-type', /text\/plain/)
+      await http()
+        .get('/assets/app-abc123.js')
+        .expect(200)
+        .expect('cache-control', /immutable/)
+    })
+
+    it('still answers an extensionless unknown path with index.html', async () => {
+      for (const path of ['/', '/nothing-here', '/deep/unknown/path']) {
+        await http().get(path).expect(200).expect('content-type', /html/)
+      }
+    })
+
+    /**
+     * The half of the rule that has to come first. A document key may contain a
+     * dot, so `landing/hero.md` is a key and `/p/acme/docs/landing/hero.md` is a
+     * deep link to it — a reader reloading that page must get the app, not a
+     * 404 about a file nobody asked for. Every top-level route the router file
+     * tree defines is treated the same way.
+     */
+    it('always answers an app route with index.html, dotted segment or not', async () => {
+      for (const path of [
+        '/p/acme/docs/landing/hero.md',
+        '/p/acme/docs/landing/hero',
+        '/p/acme/settings/keys',
+        '/projects/new',
+        '/login',
+        '/register',
+      ]) {
+        await http().get(path).expect(200).expect('content-type', /html/)
+      }
+    })
+
+    /** And the API's own 404s keep their own message: they are not file requests. */
+    it('leaves an unknown api path answering as the api', async () => {
+      const res = await http().get('/api/v1/nothing-here.json').expect(404)
+      expect(res.body.message).not.toBe('No such file.')
     })
 
     /** Swagger lives under `/api`, so the same exclusion has to cover it. */

@@ -6,10 +6,17 @@ import {
   ServeStaticModule,
   type ServeStaticModuleOptions,
 } from '@nestjs/serve-static'
+import type { Express, NextFunction, Request, Response } from 'express'
 import type { ServerResponse } from 'node:http'
 import { join, sep } from 'node:path'
 import { ConfigService } from '../config/config.module'
 import { hasDashboardBuild } from './dashboard.config'
+
+/** The prefixes the API owns, as its controllers mount them. */
+const API_PREFIXES = ['/api', '/d']
+
+/** The paths the API owns exactly. */
+const API_EXACT = ['/healthz', '/readyz']
 
 /**
  * The paths the API owns, and the SPA fallback must never answer.
@@ -25,7 +32,57 @@ import { hasDashboardBuild } from './dashboard.config'
  * has to come back as this API's JSON 404 rather than as a page, or the client
  * that made the typo gets a parse error naming nothing.
  */
-const API_PATHS = ['/api/{*path}', '/d/{*path}', '/healthz', '/readyz']
+const API_PATHS = [...API_PREFIXES.map((prefix) => `${prefix}/{*path}`), ...API_EXACT]
+
+/** Whether a path belongs to the API rather than to the dashboard. */
+function isApiPath(path: string): boolean {
+  return (
+    API_EXACT.includes(path) ||
+    API_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))
+  )
+}
+
+/**
+ * The top-level paths the dashboard's router owns.
+ *
+ * Enumerated from `apps/dashboard/src/routes`: `_app/index.tsx` (`/` itself),
+ * `login.tsx`, `register.tsx`, `_app/projects.new.tsx` and the whole
+ * `_app/p.$project` tree. `_app` is a pathless layout and contributes no
+ * segment of its own, so these four names plus the root are the entire public
+ * surface. A route added to that tree belongs here too — which is the one
+ * maintenance cost of this rule, and the reason the list is named rather than
+ * inlined into the pattern below.
+ */
+const APP_ROUTES = ['login', 'register', 'p', 'projects'] as const
+
+/**
+ * The paths the SPA fallback answers for.
+ *
+ * Two alternatives, and the first is what makes the second safe. A path under
+ * an app route is the app's, whatever its last segment looks like: a document
+ * key may contain a dot (`key.util.ts`'s `SEGMENT` allows one), so
+ * `/p/acme/docs/landing/hero.md` is a deep link to the document `landing/hero.md`
+ * and a reader reloading that page must get the application. Everything else
+ * gets the shell only if its final segment carries no dot.
+ *
+ * `@nestjs/serve-static` otherwise sends `index.html` for every path its
+ * `exclude` list does not cover, which is right for a route and wrong for a
+ * file. `/robots.txt` answered as HTML with a 200 is a robots file a crawler
+ * reads as "allow everything"; `/favicon.ico` answered as HTML is an icon the
+ * browser fails to parse and asks for again on the next page.
+ *
+ * Files the build *does* ship are unaffected — `express.static` runs before
+ * this and serves them — so this only ever decides what a miss looks like.
+ */
+const SPA_FALLBACK = new RegExp(
+  `^/(?:${APP_ROUTES.join('|')})(?:/|$)` + '|' + '^/(?:[^?]*/)?[^/.]*$',
+)
+
+/** A path whose final segment carries an extension: a request for a file. */
+const FILE_REQUEST = /\/[^/]*\.[^/]*$/
+
+/** What an unknown file path is told, instead of being handed the application. */
+const NO_SUCH_FILE = { error: 'not_found', message: 'No such file.' } as const
 
 /**
  * `ExpressLoader`, minus its assumption that there is an HTTP server.
@@ -54,6 +111,30 @@ class HttpOnlyExpressLoader extends ExpressLoader {
   ): void {
     if (!httpAdapter) return
     super.register(httpAdapter, config, optionsArr)
+    // Nothing to serve is nothing to 404 about: an API-only deployment
+    // registers no dashboard at all, and this route would be the module
+    // claiming a surface it is not serving.
+    if (optionsArr.length === 0) return
+
+    // After `super`, deliberately: the static middleware and the SPA fallback
+    // are both registered by the call above, so a request only reaches this
+    // when neither answered it. Two kinds arrive here and they want different
+    // answers — an unknown `/api/v1/...` is this API's own 404 and keeps its
+    // own message, and an unknown file is this one.
+    //
+    // Registered on the Express instance rather than through the adapter, the
+    // way `ExpressLoader.register` registers its own fallback: Nest's adapter
+    // signature makes `next` optional (`next?: Function`), and a handler that
+    // has to guard a `next` Express always passes would be a branch that can
+    // only ever hang a request.
+    const app = httpAdapter.getInstance<Express>()
+    app.get('/{*path}', (req: Request, res: Response, next: NextFunction) => {
+      if (!FILE_REQUEST.test(req.path) || isApiPath(req.path)) {
+        next()
+        return
+      }
+      res.status(404).json(NO_SUCH_FILE)
+    })
   }
 }
 
@@ -99,6 +180,9 @@ const IMMUTABLE = 'public, max-age=31536000, immutable'
           {
             rootPath: dist,
             exclude: API_PATHS,
+            // Without this, `renderPath` defaults to "every path", which is how
+            // the fallback came to answer for files.
+            renderPath: SPA_FALLBACK,
             serveStaticOptions: {
               index: 'index.html',
               setHeaders: (res: ServerResponse, path: string) => {
