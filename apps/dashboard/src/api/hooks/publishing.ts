@@ -1,9 +1,15 @@
-import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useMemo } from 'react'
+import {
+  infiniteQueryOptions,
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { api } from '../client'
 import { qk } from '../keys'
 import type { components } from '../schema'
 
-type VersionView = components['schemas']['VersionView']
+type VersionPage = components['schemas']['VersionPage']
 type PublishResponse = components['schemas']['PublishResponse']
 
 const VERSIONS = '/api/v1/projects/{project}/envs/{env}/versions/{key}'
@@ -17,35 +23,83 @@ export interface PublishTarget {
 }
 
 /**
- * A document's whole history, newest first.
+ * One page of a document's history, newest first.
  *
- * Unpaginated, because the API serves it that way: a version list is bounded by
- * how many times a person has saved one document, and every entry carries its
- * `content` — which is what makes viewing a past version a cache read rather
- * than a second request.
+ * The route pages and leaves the bodies out unless they are asked for, so this
+ * is the same infinite query `useAllDocuments` is: drained rather than paged
+ * through, because a history is read as a whole list of dates.
+ *
+ * `bodies` joins the query key rather than being a fetch option, because it
+ * changes what the cached entry *contains*: a page fetched for the sheet holds
+ * no `content`, and handing it to the viewer would show an empty document.
  */
-export const versionsQuery = (slug: string, env: string, key: string, locale: string) =>
-  queryOptions({
-    queryKey: qk.versions(slug, env, key, locale),
-    queryFn: async (): Promise<VersionView[]> =>
-      (
-        await api.GET(VERSIONS, {
-          params: { path: { project: slug, env, key }, query: { locale } },
-        })
-      ).data!,
-  })
-
-/**
- * `enabled` is for the history sheet: the list costs a request and nobody has
- * asked for it until the sheet is open.
- */
-export const useVersions = (
+export const versionsQuery = (
   slug: string,
   env: string,
   key: string,
   locale: string,
-  options: { enabled?: boolean } = {},
-) => useQuery({ ...versionsQuery(slug, env, key, locale), ...options })
+  bodies: boolean,
+) =>
+  infiniteQueryOptions({
+    // Appended to `qk.versions`, not folded into it: every invalidation is a
+    // prefix of that key and has to keep reaching both variants.
+    queryKey: [...qk.versions(slug, env, key, locale), bodies] as const,
+    queryFn: async ({ pageParam }): Promise<VersionPage> =>
+      (
+        await api.GET(VERSIONS, {
+          params: {
+            path: { project: slug, env, key },
+            query: {
+              locale,
+              ...(bodies ? { bodies: '1' as const } : {}),
+              ...(pageParam ? { cursor: pageParam } : {}),
+            },
+          },
+        })
+      ).data!,
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  })
+
+/**
+ * A document's whole history, however many pages that took.
+ *
+ * `enabled` is for the history sheet: the list costs a request and nobody has
+ * asked for it until the sheet is open. `bodies` is for the version viewer,
+ * which is the one screen that needs the text of a past version rather than the
+ * date somebody wrote it.
+ *
+ * Like `useAllDocuments`, a half-drained history is a loading state and not a
+ * state of its own — `isPending` stays true while there is another cursor to
+ * follow, so nothing renders "no versions yet" over a list still arriving.
+ */
+export function useVersions(
+  slug: string,
+  env: string,
+  key: string,
+  locale: string,
+  options: { enabled?: boolean; bodies?: boolean } = {},
+) {
+  const query = useInfiniteQuery({
+    ...versionsQuery(slug, env, key, locale, options.bodies ?? false),
+    enabled: options.enabled,
+  })
+  const { data, hasNextPage, isFetchingNextPage, fetchNextPage } = query
+
+  useEffect(() => {
+    if (hasNextPage && !isFetchingNextPage) void fetchNextPage()
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage])
+
+  const items = useMemo(() => data?.pages.flatMap((page) => page.items) ?? [], [data])
+
+  return {
+    items,
+    isPending: query.isPending || hasNextPage,
+    isError: query.isError,
+    error: query.error,
+    refetch: query.refetch,
+  }
+}
 
 /**
  * Publishing and unpublishing, which are the same call to two paths.

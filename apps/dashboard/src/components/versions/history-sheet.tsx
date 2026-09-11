@@ -67,7 +67,7 @@ export function HistorySheet({ slug, env, documentKey, locale, viewing }: Histor
           />
         ) : (
           <VersionList
-            versions={versions.data}
+            versions={versions.items}
             me={me.data?.id}
             viewing={viewing}
             onView={(number) => {

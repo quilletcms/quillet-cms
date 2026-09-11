@@ -91,7 +91,8 @@ describe('document handlers', () => {
       '/api/v1/projects/{project}/envs/{env}/versions/{key}',
       { params: { path: { ...acme, key: 'docs/intro' }, query: { locale: 'en' } } },
     )
-    expect(versions?.[0]).toMatchObject({ number: 3, message: 'Tidy up' })
+    expect(versions?.items[0]).toMatchObject({ number: 3, message: 'Tidy up' })
+    expect(versions?.nextCursor).toBeNull()
   })
 
   it('treats a write of the same content as a no-op', async () => {

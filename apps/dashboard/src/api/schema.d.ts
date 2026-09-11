@@ -93,13 +93,13 @@ export interface paths {
         };
         /**
          * List your projects
-         * @description Only the caller’s own: membership is the only way to see a project.
+         * @description Only the caller’s own: membership is the only way to see a project. `role` is the caller’s own membership — `null` for an API key, which holds scopes and no role — so a client can decide what to offer without a second request.
          */
         get: operations["projects.list"];
         put?: never;
         /**
          * Create a project
-         * @description The caller becomes its owner, and a default `main` environment is created alongside it. A session only: a key is issued for one project and cannot make another.
+         * @description The caller becomes its owner, and a default `main` environment is created alongside it. A session only: a key is issued for one project and cannot make another. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`.
          */
         post: operations["projects.create"];
         delete?: never;
@@ -117,7 +117,7 @@ export interface paths {
         };
         /**
          * Read a project
-         * @description A project the caller is not a member of answers 404, not 403: slugs are global and guessable, and a 403 would confirm which ones exist.
+         * @description A project the caller is not a member of answers 404, not 403: slugs are global and guessable, and a 403 would confirm which ones exist. `role` is the caller’s own membership — `null` for an API key, which holds scopes and no role — so a client can decide what to offer without a second request.
          */
         get: operations["projects.get"];
         put?: never;
@@ -127,7 +127,7 @@ export interface paths {
         head?: never;
         /**
          * Update a project
-         * @description Owners only, and never the slug: the slug is the project’s URL, and renaming it would break every link, key and cached response pointing at the old one.
+         * @description Owners only, and never the slug: the slug is the project’s URL, and renaming it would break every link, key and cached response pointing at the old one. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`.
          */
         patch: operations["projects.update"];
         trace?: never;
@@ -187,13 +187,13 @@ export interface paths {
         get: operations["documents.get"];
         /**
          * Create or update a document
-         * @description Appends a version and moves the draft head. It never publishes: what delivery serves only changes when `publish` says so. Sending content equal to the head is a no-op rather than an empty version.
+         * @description Appends a version and moves the draft head. It never publishes: what delivery serves only changes when `publish` says so. Sending content equal to the head is a no-op rather than an empty version, and a `message` sent with it is discarded along with it: a commit message describes a version, and a no-op save has no version for it to sit on. Metadata in the same request is still applied. Send `If-Match: W/"<contentHash>"` to make the save conditional on the version you were editing. A translation is measured against the body a reader will get: this locale’s fields merged over the default locale’s current draft, which is how delivery resolves it. So an empty translation of a page with a required field is accepted, and one that sets that field to the wrong type is not.
          */
         put: operations["documents.put"];
         post?: never;
         /**
          * Delete a document
-         * @description Soft: the document stops being served, its history stays, and a later write to the same key brings it back where it left off. Refused with 409 `in_use` while live content still references the key — the references route says what.
+         * @description Soft: the document stops being served, its history stays, and a later write to the same key brings it back where it left off. Refused with 409 `in_use` while live content still references the key — the references route says what. The folder’s `syncSource` is decided before the document is looked for, so an actor the folder refuses hears the same 403 whether or not the key exists: the 404 is not an existence oracle for a folder the caller may not read.
          */
         delete: operations["documents.delete"];
         options?: never;
@@ -212,7 +212,7 @@ export interface paths {
         put?: never;
         /**
          * Publish documents
-         * @description Moves the pointer delivery reads, for up to 200 documents in one transaction, at one instant — so "what was live at T" has a single answer for the whole set. Needs `content:publish`, which a key can hold without ever being allowed to change a byte of content. 200 rather than 201: nothing was created.
+         * @description Moves the pointer delivery reads, for up to 200 documents in one transaction, at one instant — so "what was live at T" has a single answer for the whole set. Needs `content:publish`, which a key can hold without ever being allowed to change a byte of content. 200 rather than 201: nothing was created. A document named twice is one target: the response carries one entry per distinct `key`+`locale`, so it can be shorter than the request. Bad input is reported two ways on purpose — a bad key is a 422 keyed by `key` when the grammar rejects it and by the key itself (`landing/typo`) when it names nothing, while a body a schema refuses is keyed by the entry that sent it (`documents.3.content.title`), because that one is about a position in the batch. A document whose current version has gone missing is refused with a 500 rather than published as an empty page: that is corruption, and the key is named in the log. A translation is measured against its resolved body — this locale’s fields over the default locale’s *published* ones — so publishing a translation over an unpublished default locale is refused rather than serving a hole. Publishing the pair in one call is one decision and is accepted. The check is one-directional: only the documents of the batch are measured, so publishing a change to the default locale alone is not re-checked against the translations already live that inherit from it.
          */
         post: operations["publishing.publish"];
         delete?: never;
@@ -272,7 +272,7 @@ export interface paths {
         put?: never;
         /**
          * Check every document against a schema
-         * @description Reports, never writes. Changing a schema does not retro-check the documents under it — only a save refuses a body — so this is how an author sees what a change would cost before anybody tries to publish it. At most 500 documents, in key order. A folder-inherited binding cannot be expressed as a query, so the documents are found by scanning the first 2000 json keys of the environment and resolving each one’s folder settings: an environment larger than that may not be reported in full.
+         * @description Reports, never writes. Changing a schema does not retro-check the documents under it — only a save refuses a body — so this is how an author sees what a change would cost before anybody tries to publish it. At most 500 documents, in key order. A folder-inherited binding cannot be expressed as a query, so the documents are found by scanning the first 2000 json keys of the environment and resolving each one’s folder settings: an environment larger than that may not be reported in full. A translation is reported against its resolved body, exactly as a save and a publish measure it, so an untranslated field is not a failure.
          */
         post: operations["schemas.validate"];
         delete?: never;
@@ -292,7 +292,7 @@ export interface paths {
         put?: never;
         /**
          * Push a working copy
-         * @description Up to 500 documents and deletions together, in one transaction. A push produces drafts and never publishes. An optional `scope` makes the server refuse any entry outside it, so a mis-configured checkout cannot push past its own config. Any entry may carry `baseHash` — the head the lock file recorded, or `null` for "must not exist yet"; one stale base refuses the whole batch with 409 `base_mismatch`. On a deletion the same three states read as: a hash deletes only that head, `null` asserts there is nothing to delete and so is a no-op answering `not-found`, and leaving it out deletes whatever is there. A deletion of a document live content still references refuses the whole batch with 409 `in_use`. Note the transport: the body ceiling is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as a 413 rather than being truncated.
+         * @description Up to 500 documents and deletions together, in one transaction. A push produces drafts and never publishes. An optional `scope` makes the server refuse any entry outside it, so a mis-configured checkout cannot push past its own config. Any entry may carry `baseHash` — the head the lock file recorded, or `null` for "must not exist yet"; one stale base refuses the whole batch with 409 `base_mismatch`. On a deletion the same three states read as: a hash deletes only that head, `null` asserts there is nothing to delete and so is a no-op answering `not-found`, and leaving it out deletes whatever is there. A deletion of a document live content still references refuses the whole batch with 409 `in_use`. A document named twice in the same half of a call is refused with 422 on the second entry: two entries for one document are two answers to one question. Note the transport: the body ceiling is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as a 413 rather than being truncated. A write that brings a deleted key back reports `updated` even when the bytes are unchanged and no version is appended: the key is serving again, and `unchanged` would have a lock file record nothing about a change the push had just made.
          */
         post: operations["sync.bulk"];
         delete?: never;
@@ -352,7 +352,7 @@ export interface paths {
         put?: never;
         /**
          * Unpublish documents
-         * @description Clears the pointer, so delivery stops serving these documents. The content and its history are untouched, and publishing again restores them.
+         * @description Clears the pointer, so delivery stops serving these documents. The content and its history are untouched, and publishing again restores them. A document named twice is one target: the response carries one entry per distinct `key`+`locale`, so it can be shorter than the request. Bad input is reported two ways on purpose — a bad key is a 422 keyed by `key` when the grammar rejects it and by the key itself (`landing/typo`) when it names nothing, while a body a schema refuses is keyed by the entry that sent it (`documents.3.content.title`), because that one is about a position in the batch.
          */
         post: operations["publishing.unpublish"];
         delete?: never;
@@ -370,7 +370,7 @@ export interface paths {
         };
         /**
          * Read a document’s history
-         * @description Under `versions/` rather than `documents/{key}/versions`, because a suffix would be ambiguous with the perfectly legal key `docs/versions`. Newest first.
+         * @description Under `versions/` rather than `documents/{key}/versions`, because a suffix would be ambiguous with the perfectly legal key `docs/versions`. Newest first, paged with `cursor` — opaque, and keyed on the version number — and without bodies unless `bodies=1`: a document edited daily for a year would otherwise answer a year of bodies to draw a list of dates. A deleted document still has a history; the versions are what a restore would be made of.
          */
         get: operations["documents.versions"];
         put?: never;
@@ -498,7 +498,7 @@ export interface paths {
         };
         /**
          * List published content under a folder
-         * @description The navigation under a prefix: the folders below it as their published `_index` describes them, and the items in it. Bodies are deliberately absent.
+         * @description The navigation under a prefix: the prefix’s own `_index` as `folder`, the folders below it as their published `_index` describes them, and the items in it. Each of the three is null or empty rather than absent when there is nothing to say. Bodies are deliberately absent.
          */
         get: operations["delivery.list"];
         put?: never;
@@ -574,7 +574,7 @@ export interface components {
         BulkResponse: {
             results: components["schemas"]["BulkResult"][];
         };
-        /** @description What the push did to one document or deletion. */
+        /** @description What the push did to one document or deletion. A write that brings a deleted key back reports `updated` even when the bytes are unchanged and no version is appended: the key is serving again, which is a change a lock file has to record. */
         BulkResult: {
             key: string;
             locale: string;
@@ -590,7 +590,13 @@ export interface components {
         };
         /** @description A folder below the requested prefix. */
         DeliveryFolder: {
+            title: string | null;
+            description: string | null;
+            order: number | null;
             path: string;
+        };
+        /** @description A folder’s own metadata, as its published `_index` describes it. */
+        DeliveryFolderMeta: {
             title: string | null;
             description: string | null;
             order: number | null;
@@ -613,10 +619,11 @@ export interface components {
             publishedAt: string;
             contentHash: string;
         };
-        /** @description The navigation under a folder: what is published, and where it sits. Bodies are deliberately absent — a menu of a hundred pages would carry a hundred of them. */
+        /** @description The navigation under a folder: the prefix’s own `_index` as `folder`, what is published below it, and where each of those sits. Bodies are deliberately absent — a menu of a hundred pages would carry a hundred of them. */
         DeliveryListing: {
             prefix: string;
             locale: string;
+            folder: components["schemas"]["DeliveryFolderMeta"] | null;
             folders: components["schemas"]["DeliveryFolder"][];
             items: components["schemas"]["DeliveryItem"][];
         };
@@ -787,7 +794,7 @@ export interface components {
             error: "payload_too_large";
             message: string;
         };
-        /** @description A project: its slug, its locales and its settings. */
+        /** @description A project: its slug, its locales and its settings. `role` is the caller’s own membership rather than a fact about the project — `null` for an API key, which holds scopes and no role. */
         ProjectView: {
             id: string;
             slug: string;
@@ -802,6 +809,8 @@ export interface components {
              * @example 2026-01-31T12:00:00.000Z
              */
             createdAt: string;
+            /** @enum {string|null} */
+            role: "viewer" | "editor" | "owner" | null;
         };
         /** @description The state of every document in the batch after the call. */
         PublishResponse: {
@@ -906,7 +915,7 @@ export interface components {
         ValidateResponse: {
             results: components["schemas"]["ValidateResult"][];
         };
-        /** @description One document checked against a schema, and why it failed. */
+        /** @description One document checked against a schema, and why it failed. For a locale other than the project’s default, `fields` describes the resolved body — this locale merged over the default’s — because that is what a reader receives. */
         ValidateResult: {
             key: string;
             locale: string;
@@ -915,7 +924,7 @@ export interface components {
                 [key: string]: string;
             };
         };
-        /** @description Input the API refused, with one message per offending field. The keys are dotted paths into the request, so a form can place every message under the input that caused it. */
+        /** @description Input the API refused, with one message per offending field. The keys are dotted paths into the request, so a form can place every message under the input that caused it. The one key that is not a path is `_form`: a problem with the body as a whole — an array that is empty, a scalar where an object belongs — has no field to sit under and belongs in the banner. */
         ValidationError: {
             /** @enum {string} */
             error: "validation_failed";
@@ -923,6 +932,11 @@ export interface components {
             fields: {
                 [key: string]: string;
             };
+        };
+        /** @description A page of a document history, newest first. */
+        VersionPage: {
+            items: components["schemas"]["VersionView"][];
+            nextCursor: string | null;
         };
         /** @description One immutable version of a document. */
         VersionView: {
@@ -945,7 +959,7 @@ export interface components {
              * @example 2026-01-31T12:00:00.000Z
              */
             unpublishedAt: string | null;
-            content: unknown;
+            content?: unknown;
         };
     };
     responses: never;
@@ -1697,7 +1711,10 @@ export interface operations {
                 /** @description One of the project’s locales. Defaults to the project’s default. */
                 locale?: string;
             };
-            header?: never;
+            header?: {
+                /** @description The `contentHash` of the version the editor was holding, quoted as `W/"<contentHash>"`. When present and no longer the head, the save is refused with 409 `conflict` and nothing is written — a document that does not exist is never the head, so any header at all refuses one, and a deleted document does not exist: its last hash will not revive it. A header this API could not have issued (`*`, a list, anything but a quoted 64-character lowercase-hex hash) is a 422 `validation_failed` on `_form` instead, because it is a request to fix rather than a race to retry. Absent, the save overwrites whatever is there, which is what a CLI push and every client written before this header existed do. */
+                "If-Match"?: string;
+            };
             path: {
                 /** @description The project’s slug, as it was created — never its id. */
                 project: string;
@@ -2415,9 +2432,13 @@ export interface operations {
                     "text/plain": string;
                 };
             };
-            /** @description The copy the caller already holds is current. */
+            /** @description The copy the caller already holds is current. The `ETag` is the one to send back next time, and `Cache-Control` is the same `no-store` as on a 200 — a 304 that dropped it would invite a cache to hold an answer that follows drafts. */
             304: {
                 headers: {
+                    /** @description Weak, and over the schema versions the file was generated from. */
+                    ETag?: string;
+                    /** @description `no-store`, always: the management API serves drafts. */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -2562,6 +2583,12 @@ export interface operations {
             query?: {
                 /** @description One of the project’s locales. Defaults to the project’s default. */
                 locale?: string;
+                /** @description How many versions to return: 1 to 100. Defaults to 50. */
+                limit?: string;
+                /** @description The `nextCursor` of the previous page. Opaque. */
+                cursor?: string;
+                /** @description `1` includes each version’s body. Omitted by default. */
+                bodies?: "0" | "1";
             };
             header?: never;
             path: {
@@ -2576,13 +2603,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every version of the document, in this locale. */
+            /** @description One page of the document’s history, in this locale. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VersionView"][];
+                    "application/json": components["schemas"]["VersionPage"];
                 };
             };
             /** @description No credential was sent, or the one that was is not recognised. */
@@ -3074,9 +3101,15 @@ export interface operations {
                     "application/json": components["schemas"]["ResolvedDocument"];
                 };
             };
-            /** @description The copy the caller already holds is current. */
+            /** @description The copy the caller already holds is current. The `ETag` is the one to send back next time, and `Cache-Control` and `Vary` are the same as on a 200 — a 304 that dropped them would have a shared cache forget how long to hold the copy it is revalidating. */
             304: {
                 headers: {
+                    /** @description Weak, and taken from the resolved answer — not from where it came from. */
+                    ETag?: string;
+                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read. */
+                    "Cache-Control"?: string;
+                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
+                    Vary?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -3189,9 +3222,15 @@ export interface operations {
                     "application/json": components["schemas"]["DeliveryListing"];
                 };
             };
-            /** @description The copy the caller already holds is current. */
+            /** @description The copy the caller already holds is current. The `ETag` is the one to send back next time, and `Cache-Control` and `Vary` are the same as on a 200 — a 304 that dropped them would have a shared cache forget how long to hold the copy it is revalidating. */
             304: {
                 headers: {
+                    /** @description Weak, and taken from the resolved answer — not from where it came from. */
+                    ETag?: string;
+                    /** @description Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read. */
+                    "Cache-Control"?: string;
+                    /** @description `Authorization`, always: two projects’ keys address the same URL shape, and a shared cache that ignored the credential would hand one project’s content to another’s reader. */
+                    Vary?: string;
                     [name: string]: unknown;
                 };
                 content?: never;

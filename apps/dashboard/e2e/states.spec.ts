@@ -241,7 +241,7 @@ test.describe('the history sheet', () => {
   test('empty', async ({ page, seed }) => {
     // Staged, not seeded: every document has the version its creation wrote, so
     // this branch of `VersionList` is one the API cannot put a person on.
-    await respondWith(page, versionsOf(seed.full, 'landing/hero'), [])
+    await respondWith(page, versionsOf(seed.full, 'landing/hero'), { items: [], nextCursor: null })
     await openHistory(page, seed.full, 'landing/hero')
     await expect(page.getByRole('heading', { name: 'No versions yet' })).toBeVisible()
     await shot(page, 'history-empty')

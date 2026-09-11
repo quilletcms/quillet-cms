@@ -22,6 +22,7 @@ import {
   type UserView,
   type ValidateResponse,
   type ValidateResult,
+  type VersionPage,
   type VersionView,
 } from './fixtures'
 import { documentId, state, type DocumentId, type Role } from './state'
@@ -241,7 +242,9 @@ export const handlers: RequestHandler[] = [
   // ── projects ──────────────────────────────────────────────────────────────
   http.get('/api/v1/projects', () => {
     const me = session()
-    return isResponse(me) ? me : HttpResponse.json(state.projects)
+    return isResponse(me)
+      ? me
+      : HttpResponse.json(state.projects.map((project) => ({ ...project, role: state.role })))
   }),
 
   http.post('/api/v1/projects', async ({ request }) => {
@@ -266,6 +269,8 @@ export const handlers: RequestHandler[] = [
       locales,
       settings: body.settings ?? {},
       createdAt: fx.project.createdAt,
+      // Whoever creates a project owns it.
+      role: 'owner',
     }
     state.projects.push(project)
     return HttpResponse.json(project, { status: 201 })
@@ -275,7 +280,8 @@ export const handlers: RequestHandler[] = [
     const slug = String(params.project)
     const denied = refuse(slug, 'viewer')
     if (denied) return denied
-    return HttpResponse.json(state.projects.find((project) => project.slug === slug))
+    const project = state.projects.find((candidate) => candidate.slug === slug)
+    return HttpResponse.json(project && { ...project, role: state.role })
   }),
 
   http.patch('/api/v1/projects/:project', async ({ params, request }) => {
@@ -456,7 +462,13 @@ export const handlers: RequestHandler[] = [
     if (denied) return denied
     const id = documentId(keyOf(request, '/versions/'), localeOf(request))
     if (!state.documents.has(id)) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
-    return HttpResponse.json(state.versions.get(id) ?? [])
+    // One page, always: no fixture has more versions than a page holds, and
+    // `nextCursor: null` is the honest answer for a history that fits. Bodies
+    // are included whether or not `bodies=1` asked for them — a double that
+    // returns more than the route would is a double the screens still work
+    // against, and the faithful version is Plan B's.
+    const page: VersionPage = { items: state.versions.get(id) ?? [], nextCursor: null }
+    return HttpResponse.json(page)
   }),
 
   // ── schemas, references and types ─────────────────────────────────────────

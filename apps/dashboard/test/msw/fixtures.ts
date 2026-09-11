@@ -8,6 +8,7 @@ export type EnvironmentView = Schemas['EnvironmentView']
 export type DocumentView = Schemas['DocumentView']
 export type DocumentPage = Schemas['DocumentPage']
 export type VersionView = Schemas['VersionView']
+export type VersionPage = Schemas['VersionPage']
 export type KeyView = Schemas['KeyView']
 export type MintedKeyView = Schemas['MintedKeyView']
 export type MemberView = Schemas['MemberView']
@@ -127,6 +128,10 @@ export const fx = {
     locales: ['en', 'de'],
     settings: {},
     createdAt: NOW,
+    // The caller's own membership rather than a fact about the project. The
+    // seeded session owns it; `state.role` is what the read handlers answer
+    // with, so a test that lowers the role lowers this too.
+    role: 'owner',
   } satisfies ProjectView,
 
   environments: [

@@ -33,19 +33,19 @@ interface VersionModeProps {
  * to be mounted. Getting to this screen with unsaved work is the ordinary
  * unsaved-changes decision on the way in, which the editor already makes.
  *
- * The history itself is one request, cached and shared with the sheet: every
- * version carries its `content`, so the list a person picked from is also where
- * the version they picked comes from.
+ * The history is read with `bodies`, which the sheet does not ask for: this is
+ * the screen that shows the text of a past version, so the list it picks from
+ * has to be the one that carries it.
  */
 export function VersionMode({ slug, env, doc, version, refetch }: VersionModeProps) {
   const navigate = useNavigate()
-  const versions = useVersions(slug, env, doc.key, doc.locale)
+  const versions = useVersions(slug, env, doc.key, doc.locale, { bodies: true })
   const put = usePutDocument(slug, env)
 
   const backToDraft = () =>
     void navigate({ to: '.', search: (previous) => ({ ...previous, version: undefined }) })
 
-  const found = versions.data?.find((candidate) => candidate.number === version)
+  const found = versions.items.find((candidate) => candidate.number === version)
 
   /**
    * Restoring writes the old bytes as a new version — the API has no way to
