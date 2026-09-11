@@ -304,7 +304,16 @@ export function MetadataForm({
         <Field control={form.control} name="schema" label="Schema" help={SCHEMA_HELP}>
           {(field) => (
             <Select value={String(field.value ?? INHERIT)} onValueChange={field.onChange}>
-              <SelectTrigger id={field.id} aria-describedby={field['aria-describedby']}>
+              {/* Marked as well as described: the API refuses an unknown schema
+                  name with `schema`, so this is the one select on the form that
+                  can receive a field error — and a message under a control that
+                  still looks untouched is a message beside the problem. */}
+              <SelectTrigger
+                id={field.id}
+                aria-describedby={field['aria-describedby']}
+                aria-invalid={field['aria-invalid']}
+                data-invalid={field['data-invalid']}
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

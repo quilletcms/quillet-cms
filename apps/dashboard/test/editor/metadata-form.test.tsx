@@ -5,6 +5,7 @@ import { http, HttpResponse } from 'msw'
 import { fx, type DocumentView } from '../msw/fixtures'
 import { renderWithProviders } from '../render'
 import { server } from '../msw/server'
+import { ApiError } from '@/api/errors'
 import { qk } from '@/api/keys'
 import { MetadataForm } from '@/components/editor/metadata-form'
 
@@ -152,6 +153,26 @@ describe('MetadataForm', () => {
     renderForm(fx.documentView({ key: 'promo', tags: [] }), vi.fn())
 
     expect(screen.getByRole('combobox', { name: 'Schema' })).toHaveTextContent('None')
+  })
+
+  // The one select on this form that can actually receive a server field error:
+  // the API refuses an unknown schema name with `schema`. A message placed
+  // under a control that is not marked is a message beside a control that still
+  // looks fine.
+  it('marks the Schema select when the server refuses the name it was given', async () => {
+    const onSave = vi.fn().mockRejectedValue(
+      new ApiError(422, 'validation_failed', 'Could not save the document.', {
+        schema: 'No schema named cta.',
+      }),
+    )
+    renderForm(fx.documentView({ key: 'landing/hero', tags: [], schema: 'cta' }), onSave)
+
+    await userEvent.type(screen.getByLabelText('Title'), '!')
+    await save()
+
+    const select = screen.getByRole('combobox', { name: 'Schema' })
+    await waitFor(() => expect(select).toHaveAttribute('aria-invalid', 'true'))
+    expect(select).toHaveAccessibleDescription(/No schema named cta\./)
   })
 
   // A schema is not a document a schema describes. The API ignores a binding on
