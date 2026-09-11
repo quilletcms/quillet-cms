@@ -5,6 +5,7 @@ import {
   expect,
   expectBoxToFit,
   expectFitsWhenNarrow,
+  openRowMenu,
   pathIs,
   putDocument,
   SERVER_ERROR,
@@ -409,11 +410,14 @@ test('the reference picker, with candidates and with none', async ({ page }) => 
 test('the delete a reference takes away', async ({ page }) => {
   const slug = await aProjectWithEverything(page.request)
   await page.goto(`/p/${slug}/docs/heroes/spring`)
-  // The panel beside it has already asked who uses this document, so the row
-  // knows without asking again — and the button is gone before it is pressed.
+  // The panel beside it has already asked who uses this document, so the row's
+  // menu knows without asking again — and the item is refused before it is
+  // picked.
   await expect(page.getByRole('region', { name: 'Used by' }).getByRole('link')).toBeVisible()
 
-  const remove = page.getByRole('button', { name: 'Delete heroes/spring' })
+  const remove = (await openRowMenu(page, 'spring')).getByRole('menuitem', {
+    name: 'Delete (Del)',
+  })
   await expect(remove).toHaveAttribute('aria-disabled', 'true')
   // Forced, because Playwright will not click an `aria-disabled` control —
   // which is the point: it opens the reason rather than the question.

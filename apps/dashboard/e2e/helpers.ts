@@ -219,8 +219,10 @@ export async function settle(locator: Locator): Promise<void> {
       const timing = animation.effect?.getComputedTiming()
       return timing !== undefined && Number.isFinite(timing.endTime ?? Infinity)
     })
+    // A cancelled animation rejects `finished` — and is just as still as one
+    // that ran out, which is all this is waiting for.
     await Promise.race([
-      Promise.all(ending.map((animation) => animation.finished)),
+      Promise.all(ending.map((animation) => animation.finished.catch(() => undefined))),
       new Promise((resolve) => setTimeout(resolve, 2000)),
     ])
   })
@@ -339,7 +341,10 @@ export interface ActiveElement {
   text: string
   /** Whether it is inside the document tree — the thing Tab has to leave. */
   inTree: boolean
-  /** Whether it is one of a row's rename/delete buttons, which Tab must skip. */
+  /**
+   * Whether it is one of a row's own controls — the menu, or the hidden
+   * buttons F2 and Delete reach — which Tab must skip.
+   */
   isRowAction: boolean
 }
 
@@ -355,6 +360,19 @@ export async function activeElement(page: Page): Promise<ActiveElement> {
       isRowAction: active?.hasAttribute('data-row-action') ?? false,
     }
   })
+}
+
+/**
+ * Opens the menu on the tree row called `name`, the way a pointer does: the
+ * trigger is drawn on hover, so the row is hovered first.
+ */
+export async function openRowMenu(page: Page, name: string): Promise<Locator> {
+  const tree = page.getByRole('tree', { name: 'Documents' })
+  await tree.getByRole('treeitem', { name, exact: true }).hover()
+  await tree.getByRole('button', { name: `Actions for ${name}` }).click()
+  const menu = page.getByRole('menu')
+  await expect(menu).toBeVisible()
+  return menu
 }
 
 /** The two projects and two people every state and accessibility test reads. */

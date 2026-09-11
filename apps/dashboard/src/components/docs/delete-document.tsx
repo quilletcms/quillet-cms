@@ -1,23 +1,26 @@
 import { useState } from 'react'
-import { Trash2 } from 'lucide-react'
 import { inUseMessage, isApiError } from '@/api/errors'
 import { useDeleteDocument } from '@/api/hooks/documents'
 import { ConfirmDialog } from '@/components/confirm-dialog'
-import { Button } from '@/components/ui/button'
 import { copy } from '@/lib/copy'
-import { useReferrers } from './use-referrers'
+import type { Referrers } from './use-referrers'
 import type { TreeDocument } from '@/lib/tree'
 
 interface DeleteDocumentProps {
   slug: string
   env: string
-  /**
-   * Which locale the referrers are counted in — the project's default, because
-   * a reference names no locale and the answer is the same in all of them.
-   * Asking in one locale is what keeps the tree to one query per row.
-   */
-  locale: string
   document: TreeDocument
+  /**
+   * What points at this document, asked by the row once somebody reaches for
+   * an action and shared with the menu — so the refusal the dialog opens
+   * with is the one the menu item already said.
+   */
+  referrers: Referrers
+  /** Controlled by the row: the menu and the Delete key both open this. */
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** Where focus goes when the dialog closes — the row, as the tree decides. */
+  onCloseAutoFocus?: (event: Event) => void
 }
 
 /**
@@ -31,44 +34,29 @@ interface DeleteDocumentProps {
  * The failure is reported inside the dialog, which stays open — `ConfirmDialog`
  * only closes when `onConfirm` resolves — because the person is standing right
  * there and a message behind a dialog is a message nobody reads.
+ *
+ * No trigger of its own: the row renders the menu item and the hidden button
+ * the Delete key reaches, and this is the confirmation both of them open.
  */
-export function DeleteDocument({ slug, env, locale, document }: DeleteDocumentProps) {
+export function DeleteDocument({
+  slug,
+  env,
+  document,
+  referrers,
+  open,
+  onOpenChange,
+  onCloseAutoFocus,
+}: DeleteDocumentProps) {
   const remove = useDeleteDocument(slug, env)
-  const [open, setOpen] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
-  // Asked only once somebody has opened this, which is what keeps a folder of
-  // forty rows from opening forty requests. The answer outlives the dialog, so
-  // from then on the button can say it without asking again.
-  const referrers = useReferrers(slug, env, document.key, locale, { enabled: open })
 
   const locales = document.locales.join(', ')
 
   return (
     <ConfirmDialog
       open={open}
-      onOpenChange={setOpen}
-      trigger={
-        // Out of the tab order, and reachable with Delete instead — see the
-        // note on the rename trigger. `data-row-action` is how the tree's
-        // keyboard finds it.
-        <Button
-          variant="ghost"
-          size="icon"
-          tabIndex={-1}
-          data-row-action="delete"
-          aria-label={`Delete ${document.key}`}
-          // `aria-disabled` rather than `disabled`, as the Form tab is: a
-          // control that cannot be reached can never say why it is there. And
-          // it still opens — into the reason rather than into the question, so
-          // that the Delete key on a row answers a keyboard user instead of
-          // doing nothing at all.
-          aria-disabled={referrers.blocked || undefined}
-          aria-description={referrers.reason ?? undefined}
-          className={referrers.blocked ? 'opacity-50' : undefined}
-        >
-          <Trash2 aria-hidden="true" />
-        </Button>
-      }
+      onOpenChange={onOpenChange}
+      onCloseAutoFocus={onCloseAutoFocus}
       title="Delete this document?"
       target={document.key}
       description={`Every locale goes: ${locales}. Its history is kept, and writing the key again brings the document back where it left off.`}

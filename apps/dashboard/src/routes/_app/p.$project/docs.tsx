@@ -84,7 +84,13 @@ function DocumentsLayout() {
   return (
     <>
       <SidebarSlot>
-        <DocumentTree project={project} env={env.key} urlEnv={urlEnv} prefix={prefix} />
+        <DocumentTree
+          project={project}
+          env={env.key}
+          urlEnv={urlEnv}
+          prefix={prefix}
+          openKey={openDocumentKey ?? null}
+        />
       </SidebarSlot>
       <Outlet />
     </>

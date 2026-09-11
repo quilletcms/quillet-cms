@@ -3,6 +3,7 @@ import {
   createProject,
   expect,
   expectToFit,
+  openRowMenu,
   publishDocuments,
   putDocument,
   settle,
@@ -178,9 +179,11 @@ test('says who uses a hero, and will not let it be deleted while they do', async
   await axeIsClean(page)
 
   // And the tree refuses to delete it: the API would answer 409, and this is
-  // that answer said early — the panel beside it has already asked, so the row
-  // knows without asking again.
-  const remove = page.getByRole('button', { name: 'Delete heroes/spring' })
+  // that answer said early — the panel beside it has already asked, so the
+  // row's menu knows without asking again.
+  const remove = (await openRowMenu(page, 'spring')).getByRole('menuitem', {
+    name: 'Delete (Del)',
+  })
   await expect(remove).toHaveAttribute('aria-disabled', 'true')
   await expect(remove).toHaveAttribute('aria-description', 'Used by 1 document')
   // Forced, because Playwright will not click an `aria-disabled` control. It
@@ -198,10 +201,10 @@ test('says who uses a hero, and will not let it be deleted while they do', async
   await expect(refusal).toHaveCount(0)
 
   // The rename is refused for the same reason: it is a copy and a delete.
-  await expect(page.getByRole('button', { name: 'Rename heroes/spring' })).toHaveAttribute(
-    'aria-disabled',
-    'true',
-  )
+  await expect(
+    (await openRowMenu(page, 'spring')).getByRole('menuitem', { name: 'Rename (F2)' }),
+  ).toHaveAttribute('aria-disabled', 'true')
+  await page.keyboard.press('Escape')
 
   // Once nothing points at it any more, both are available again.
   await putDocument(page.request, {
@@ -213,8 +216,7 @@ test('says who uses a hero, and will not let it be deleted while they do', async
   })
   await page.reload()
   await expect(page.getByText('Not referenced.')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Delete heroes/spring' })).not.toHaveAttribute(
-    'aria-disabled',
-    'true',
-  )
+  await expect(
+    (await openRowMenu(page, 'spring')).getByRole('menuitem', { name: 'Delete (Del)' }),
+  ).not.toHaveAttribute('aria-disabled', 'true')
 })

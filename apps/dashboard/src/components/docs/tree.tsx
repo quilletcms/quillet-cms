@@ -1,14 +1,16 @@
-import { useCallback, useId, useMemo } from 'react'
+import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { CornerLeftUp } from 'lucide-react'
 import { useAllDocuments, useFolderMeta, useFolderMetas } from '@/api/hooks/documents'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
-import { buildTree, parentPrefix, type TreeDocument, type TreeFolder } from '@/lib/tree'
+import { buildTree, leafName, parentPrefix, type TreeDocument, type TreeFolder } from '@/lib/tree'
 import { DeleteDocument } from './delete-document'
 import { NewDocumentDialog } from './new-document-dialog'
 import { RenameDialog } from './rename-dialog'
+import { RowMenu } from './row-menu'
 import { DocumentRow, FolderRow } from './tree-node'
+import { useReferrers } from './use-referrers'
 import { useTreeKeyboard } from './use-tree-keyboard'
 import type { components } from '@/api/schema'
 
@@ -22,6 +24,8 @@ interface DocumentTreeProps {
   urlEnv: string | undefined
   /** The folder in view: `''` for the top level, otherwise slash-terminated. */
   prefix: string
+  /** The document open beside the tree, or `null` when the summary is. */
+  openKey: string | null
 }
 
 /** A folder row and a document row, in the order they are drawn and moved through. */
@@ -38,11 +42,11 @@ type Row =
  * they can send. It costs a listing per folder; the listing is keyed by prefix
  * on the API's side, so that is the cheap direction.
  */
-export function DocumentTree({ project, env, urlEnv, prefix }: DocumentTreeProps) {
+export function DocumentTree({ project, env, urlEnv, prefix, openKey }: DocumentTreeProps) {
   const navigate = useNavigate()
-  // One hint for the whole tree, pointed at by every document row: the two
-  // per-row buttons are out of the tab order, so the keys that reach them have
-  // to be said out loud somewhere.
+  // One hint for the whole tree, pointed at by every document row: the row's
+  // menu is out of the tab order, so the keys that reach its actions have to
+  // be said out loud somewhere.
   const hintId = useId()
   const documents = useAllDocuments(project.slug, env, prefix)
   const { folders, documents: leaves } = useMemo(
@@ -100,15 +104,41 @@ export function DocumentTree({ project, env, urlEnv, prefix }: DocumentTreeProps
     [navigate, project.slug, searchFor],
   )
 
-  const { itemProps } = useTreeKeyboard({
+  // `focusFirst` before each hop, so a keyboard user lands on the first row of
+  // the level they opened rather than on `<body>`. Not on a left arrow at the
+  // root, which goes nowhere: a claim with no hop behind it would wait for the
+  // next pointer navigation and steal focus then.
+  const { itemProps, active, focusFirst } = useTreeKeyboard({
+    level: prefix,
     count: rows.length,
     isFolder: (index) => rows[index]?.kind === 'folder',
     onOpenFolder: (index) => {
       const row = rows[index]
-      if (row?.kind === 'folder') goTo(row.folder.path)
+      if (row?.kind !== 'folder') return
+      focusFirst()
+      goTo(row.folder.path)
     },
-    onLeave: () => goTo(parentPrefix(prefix)),
+    onLeave: () => {
+      if (!prefix) return
+      focusFirst()
+      goTo(parentPrefix(prefix))
+    },
   })
+
+  // One element per document for as long as the listing stands. Built fresh
+  // on every render it would be a new prop on every row, and the memo on
+  // `DocumentRow` would compare it, find it changed, and re-render the whole
+  // level on every arrow press — the very thing the memo is there to stop.
+  const actions = useMemo(
+    () =>
+      new Map(
+        leaves.map((document) => [
+          document.key,
+          <DocumentActions project={project} env={env} urlEnv={urlEnv} document={document} />,
+        ]),
+      ),
+    [leaves, project, env, urlEnv],
+  )
 
   if (documents.isPending) return <LoadingState label="Loading documents" />
 
@@ -162,6 +192,7 @@ export function DocumentTree({ project, env, urlEnv, prefix }: DocumentTreeProps
                   slug={project.slug}
                   env={urlEnv}
                   item={itemProps(index)}
+                  active={index === active}
                 />
               ) : (
                 <DocumentRow
@@ -170,23 +201,10 @@ export function DocumentTree({ project, env, urlEnv, prefix }: DocumentTreeProps
                   slug={project.slug}
                   env={urlEnv}
                   item={itemProps(index)}
+                  active={index === active}
+                  current={row.document.key === openKey}
                   hintId={hintId}
-                  actions={
-                    <>
-                      <RenameDialog
-                        project={project}
-                        env={env}
-                        urlEnv={urlEnv}
-                        document={row.document}
-                      />
-                      <DeleteDocument
-                        slug={project.slug}
-                        env={env}
-                        locale={project.defaultLocale}
-                        document={row.document}
-                      />
-                    </>
-                  }
+                  actions={actions.get(row.document.key)}
                 />
               ),
             )}
@@ -194,5 +212,105 @@ export function DocumentTree({ project, env, urlEnv, prefix }: DocumentTreeProps
         </>
       )}
     </div>
+  )
+}
+
+interface DocumentActionsProps {
+  project: ProjectView
+  env: string
+  urlEnv: string | undefined
+  document: TreeDocument
+}
+
+/**
+ * What a document row can do: rename and delete, from a menu, from the keys,
+ * or from the API's point of view not at all.
+ *
+ * The dialogs are rendered here, beside the menu, rather than inside it — a
+ * menu closes on select and takes its children with it. The hidden buttons
+ * are how F2, Delete and Shift+F10 reach the same dialogs and the same menu:
+ * `useTreeKeyboard` finds them by `data-row-action` and clicks them, so the
+ * keys and the menu are two ways into one place rather than two places. The
+ * menu needs one of its own because a Radix trigger opens on pointer-down,
+ * which a synthetic click is not.
+ *
+ * The referrers are asked for once, when somebody opens the menu or one of
+ * the dialogs — a folder of forty rows that asked on render would open forty
+ * requests nobody had reached for — and what was learnt then stays in the
+ * cache, so the menu can say it from that point on without asking again.
+ *
+ * When a dialog or the menu closes, focus goes back to the row it was opened
+ * from. Left to itself it would go to whatever had focus when the dialog
+ * opened — by way of the menu, an item that no longer exists — or to the
+ * menu's trigger, a button inside the row that no key is meant to land on.
+ * The hidden rename button is the anchor the row is found from: it is always
+ * in the DOM, which the menu's content, a portal, is not.
+ */
+function DocumentActions({ project, env, urlEnv, document }: DocumentActionsProps) {
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [renaming, setRenaming] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const anchor = useRef<HTMLButtonElement>(null)
+  const referrers = useReferrers(project.slug, env, document.key, project.defaultLocale, {
+    enabled: menuOpen || renaming || deleting,
+  })
+  const focusRow = useCallback(() => {
+    anchor.current?.closest<HTMLElement>('[role="treeitem"]')?.focus()
+  }, [])
+  const returnFocus = useCallback(
+    (event: Event) => {
+      event.preventDefault()
+      focusRow()
+    },
+    [focusRow],
+  )
+  const startRename = useCallback(() => setRenaming(true), [])
+  const startDelete = useCallback(() => setDeleting(true), [])
+  const openMenu = useCallback(() => setMenuOpen(true), [])
+
+  return (
+    <>
+      {/* Empty rather than labelled: `hidden` keeps them out of every tree
+          but the DOM's, and text in them would still be in the row's
+          `textContent`. */}
+      <button
+        ref={anchor}
+        type="button"
+        hidden
+        tabIndex={-1}
+        data-row-action="rename"
+        onClick={startRename}
+      />
+      <button type="button" hidden tabIndex={-1} data-row-action="delete" onClick={startDelete} />
+      <button type="button" hidden tabIndex={-1} data-row-action="open-menu" onClick={openMenu} />
+      <RowMenu
+        name={leafName(document.key)}
+        open={menuOpen}
+        onOpenChange={setMenuOpen}
+        referrers={referrers}
+        onRename={startRename}
+        onDelete={startDelete}
+        onDismiss={focusRow}
+      />
+      <RenameDialog
+        project={project}
+        env={env}
+        urlEnv={urlEnv}
+        document={document}
+        referrers={referrers}
+        open={renaming}
+        onOpenChange={setRenaming}
+        onCloseAutoFocus={returnFocus}
+      />
+      <DeleteDocument
+        slug={project.slug}
+        env={env}
+        document={document}
+        referrers={referrers}
+        open={deleting}
+        onOpenChange={setDeleting}
+        onCloseAutoFocus={returnFocus}
+      />
+    </>
   )
 }

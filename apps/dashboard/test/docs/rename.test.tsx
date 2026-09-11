@@ -6,6 +6,7 @@ import { renderRoute } from '../render'
 import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 import { fx } from '../msw/fixtures'
+import { chooseRowAction } from './row-actions'
 import { KEY_TAKEN_MESSAGE, KEYS_UNCHECKED_MESSAGE } from '@/lib/key'
 
 const BROKE = 'The document store is unreachable.'
@@ -44,7 +45,7 @@ afterEach(() => server.events.removeListener('request:start', record))
 /** Opens the rename dialog on `landing/hero`, which exists in en and de. */
 async function openDialog() {
   const rendered = await renderRoute('/p/acme/docs?prefix=landing%2F')
-  await userEvent.click(await screen.findByRole('button', { name: 'Rename landing/hero' }))
+  await chooseRowAction('hero', 'Rename (F2)')
   return { ...rendered, field: await screen.findByLabelText('New key') }
 }
 

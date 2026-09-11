@@ -1,6 +1,15 @@
 import AxeBuilder from '@axe-core/playwright'
 import type { Locator, Page } from '@playwright/test'
-import { activeElement, expect, signIn, tabUntil, test, type Seed } from './helpers'
+import {
+  activeElement,
+  expect,
+  openRowMenu,
+  settle,
+  signIn,
+  tabUntil,
+  test,
+  type Seed,
+} from './helpers'
 
 /**
  * The accessibility baseline of spec §9.4, checked by a tool rather than by eye.
@@ -102,17 +111,36 @@ test('exactly one settings section is marked as the current page', async ({ page
 })
 
 /**
+ * The row menu open, audited on its own: the menu is a portal the screen
+ * audit above never sees, and its trigger is a button that is invisible until
+ * the row is hovered — the two things most likely to be wrong in a way only
+ * a tool notices.
+ */
+test('the tree with a row menu open has no WCAG A/AA violations', async ({ page, seed }) => {
+  await page.goto(`/p/${seed.full}/docs`)
+  await expect(page.getByRole('tree', { name: 'Documents' })).toBeVisible()
+
+  const menu = await openRowMenu(page, 'readme')
+  await expect(menu.getByRole('menuitem', { name: 'Rename (F2)' })).toBeVisible()
+  // Once it has stopped fading in: axe reads computed colour.
+  await settle(menu)
+
+  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+  expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+})
+
+/**
  * The tree from the keyboard alone: one tab stop, and everything a row can do
  * reachable without a pointer (spec §9.4).
  *
  * Not something axe can answer. A roving `tabIndex` is invisible to a static
- * audit, and so is the trade this tree makes for it: a row's rename and delete
- * buttons are out of the tab order — otherwise forty documents would be
- * eighty-one presses deep on the way to the content — and are reached with F2
- * and Delete instead. That is only honest if the keys really work and Tab
- * really leaves the tree in one press, which is what the middle of this test
- * checks. Every step asserts what has focus, because that is the only
- * observable a keyboard user has.
+ * audit, and so is the trade this tree makes for it: a row's menu is out of
+ * the tab order — otherwise forty documents would be forty-one presses deep
+ * on the way to the content — and its two actions are reached with F2 and
+ * Delete instead. That is only honest if the keys really work and Tab really
+ * leaves the tree in one press, which is what the middle of this test checks.
+ * Every step asserts what has focus, because that is the only observable a
+ * keyboard user has.
  */
 test('the tree is one tab stop, and its rows are fully operable from it', async ({
   page,
@@ -159,8 +187,17 @@ test('the tree is one tab stop, and its rows are fully operable from it', async 
   await page.keyboard.press('Escape')
   await expect(remove).toBeHidden()
 
-  // And one Tab leaves. Not onto the row's own rename or delete button, and not
-  // onto another row: the whole tree is a single stop.
+  // The same two actions, from the menu a pointer sees — which names the keys
+  // beside them, so the shortcuts are told to everybody and not only to a
+  // screen reader.
+  const menu = await openRowMenu(page, 'readme')
+  await expect(menu.getByRole('menuitem', { name: 'Rename (F2)' })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Delete (Del)' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
+
+  // And one Tab leaves. Not onto the row's own menu, and not onto another
+  // row: the whole tree is a single stop.
   await row.focus()
   await page.keyboard.press('Tab')
   const after = await activeElement(page)

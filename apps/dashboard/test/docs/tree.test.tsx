@@ -6,6 +6,7 @@ import { renderRoute } from '../render'
 import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 import { fx, type DocumentPage, type DocumentView } from '../msw/fixtures'
+import { chooseRowAction, openRowMenu } from './row-actions'
 import { copy } from '@/lib/copy'
 
 const LIST = '/api/v1/projects/:project/envs/:env/documents'
@@ -255,15 +256,17 @@ describe('the document tree keyboard', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs/docs/guides/a'))
   })
 
-  it('keeps the row actions out of the tab order, and says which keys reach them', async () => {
+  it('keeps the row menu out of the tab order, and says which keys reach its actions', async () => {
     await renderRoute('/p/acme/docs?prefix=landing%2F')
     const hero = await screen.findByRole('treeitem', { name: /hero/ })
 
-    // The trade the tree makes for being one tab stop: two buttons per row
-    // would be eighty-one presses in a folder of forty documents.
-    for (const name of ['Rename landing/hero', 'Delete landing/hero']) {
-      expect(screen.getByRole('button', { name })).toHaveAttribute('tabindex', '-1')
-    }
+    // The trade the tree makes for being one tab stop: a button per row would
+    // be forty-one presses in a folder of forty documents. One control per
+    // row, and that one is reached by arrowing onto the row, not by Tab.
+    const buttons = within(hero).getAllByRole('button')
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0]).toHaveAccessibleName('Actions for hero')
+    expect(buttons[0]).toHaveAttribute('tabindex', '-1')
 
     // Which is only honest if it is said out loud, so the row is described by
     // the hint rather than leaving F2 and Delete to be guessed at.
@@ -295,7 +298,7 @@ describe('the document tree keyboard', () => {
     expect(dialog).toHaveTextContent('landing/hero')
   })
 
-  it('does nothing on a folder row, which has neither button', async () => {
+  it('does nothing on a folder row, which has neither action', async () => {
     await renderRoute('/p/acme/docs')
     const folder = await screen.findByRole('treeitem', { name: /Documentation/ })
 
@@ -304,6 +307,175 @@ describe('the document tree keyboard', () => {
     await userEvent.keyboard('{Delete}')
 
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('keeps focus in the tree after opening a folder with the right arrow', async () => {
+    await renderRoute('/p/acme/docs')
+    const row = await screen.findByRole('treeitem', { name: 'landing' })
+
+    row.focus()
+    await userEvent.keyboard('{ArrowRight}')
+
+    // The row that had focus is gone with its level. Dropping to `<body>`
+    // there would send a keyboard user back to the top of the page for every
+    // folder they open.
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('role', 'treeitem'))
+    expect(document.activeElement).toHaveAccessibleName('hero')
+  })
+
+  it('keeps focus in the tree after leaving a folder with the left arrow', async () => {
+    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    const hero = await screen.findByRole('treeitem', { name: 'hero' })
+
+    hero.focus()
+    await userEvent.keyboard('{ArrowLeft}')
+
+    // A row of the level above, not `<body>`. Which row is the first is
+    // settled a moment later than the rows themselves — the root sorts by
+    // `_index` order once the folder settings arrive — so the level is the
+    // assertion, not the name.
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('role', 'treeitem'))
+    expect(document.activeElement).toHaveAttribute('aria-expanded', 'false')
+    expect(items()).toContain(document.activeElement)
+  })
+
+  it('starts each level at its first row', async () => {
+    await renderRoute('/p/acme/docs')
+    await screen.findByRole('treeitem', { name: /Documentation/ })
+    const rows = items()
+
+    // The second row of the root level, which is a folder.
+    rows[1].focus()
+    await waitFor(() => expect(rows[1]).toHaveAttribute('tabindex', '0'))
+    await userEvent.keyboard('{ArrowRight}')
+
+    // The tab stop is per level: the second row of `_schemas/` was never the
+    // row anybody was on.
+    const inner = await screen.findAllByRole('treeitem')
+    await waitFor(() => expect(inner[0]).toHaveAttribute('tabindex', '0'))
+    expect(inner[1]).toHaveAttribute('tabindex', '-1')
+  })
+
+  it('returns focus to the row when a dialog opened from it closes', async () => {
+    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    const hero = await screen.findByRole('treeitem', { name: 'hero' })
+
+    hero.focus()
+    await userEvent.keyboard('{F2}')
+    await screen.findByRole('dialog')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(hero).toHaveFocus()
+
+    // And by way of the menu, where the thing that had focus last was an item
+    // that no longer exists.
+    await chooseRowAction('hero', 'Delete (Del)')
+    await screen.findByRole('dialog')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(hero).toHaveFocus()
+  })
+})
+
+describe('the row menu', () => {
+  it('offers rename and delete from a menu anybody can see', async () => {
+    await renderRoute('/p/acme/docs?prefix=landing%2F')
+
+    await openRowMenu('hero')
+
+    expect(await screen.findByRole('menuitem', { name: 'Rename (F2)' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Delete (Del)' })).toBeInTheDocument()
+  })
+
+  it('opens the rename dialog from the menu', async () => {
+    await renderRoute('/p/acme/docs?prefix=landing%2F')
+
+    await chooseRowAction('hero', 'Rename (F2)')
+
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('Rename this document')
+    expect(dialog).toHaveTextContent('landing/hero')
+  })
+
+  it('opens the delete confirmation from the menu', async () => {
+    await renderRoute('/p/acme/docs?prefix=landing%2F')
+
+    await chooseRowAction('hero', 'Delete (Del)')
+
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('Delete this document?')
+    expect(dialog).toHaveTextContent('landing/hero')
+  })
+
+  it('opens from the row with Shift+F10 or the context-menu key, and walks with the arrows', async () => {
+    const { router } = await renderRoute('/p/acme/docs?prefix=landing%2F')
+    const hero = await screen.findByRole('treeitem', { name: 'hero' })
+
+    hero.focus()
+    await userEvent.keyboard('{Shift>}{F10}{/Shift}')
+    const menu = await screen.findByRole('menu')
+
+    // The arrows now belong to the menu. Its content is a portal, and a
+    // portal's key presses bubble through React to the row — which must not
+    // take them as a move down the tree.
+    await userEvent.keyboard('{ArrowDown}')
+    expect(document.activeElement).toHaveAttribute('role', 'menuitem')
+    expect(menu).toBeInTheDocument()
+    await userEvent.keyboard('{End}')
+    expect(screen.getByRole('menuitem', { name: 'Delete (Del)' })).toHaveFocus()
+
+    // Enter picks the item, and does not also open the document.
+    await userEvent.keyboard('{Enter}')
+    expect((await screen.findByRole('dialog')).textContent).toContain('Delete this document?')
+    expect(router.state.location.pathname).toBe('/p/acme/docs')
+
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    hero.focus()
+    await userEvent.keyboard('{ContextMenu}')
+    expect(await screen.findByRole('menu')).toBeInTheDocument()
+  })
+
+  it('returns focus to the row when the menu is dismissed', async () => {
+    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    const hero = await screen.findByRole('treeitem', { name: 'hero' })
+
+    await openRowMenu('hero')
+    await userEvent.keyboard('{Escape}')
+
+    // The row, not the trigger: a trigger with focus would hand Enter to the
+    // menu and to the row's link at once, and the arrows to the row alone.
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    expect(hero).toHaveFocus()
+  })
+
+  it('gives a folder row no menu, because a folder has no actions', async () => {
+    await renderRoute('/p/acme/docs')
+    const folder = await screen.findByRole('treeitem', { name: /Documentation/ })
+    expect(within(folder).queryByRole('button')).toBeNull()
+  })
+})
+
+describe('the open document in the tree', () => {
+  it('marks the open document as the current row', async () => {
+    await renderRoute('/p/acme/docs/landing/hero?prefix=landing%2F')
+
+    expect(await screen.findByRole('treeitem', { name: 'hero' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    expect(
+      screen.getAllByRole('treeitem').filter((r) => r.hasAttribute('aria-current')),
+    ).toHaveLength(1)
+  })
+
+  it('marks nothing when the content area is the folder summary', async () => {
+    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await screen.findByRole('treeitem', { name: 'hero' })
+    expect(
+      screen.getAllByRole('treeitem').filter((r) => r.hasAttribute('aria-current')),
+    ).toHaveLength(0)
   })
 })
 
@@ -339,7 +511,7 @@ describe('the references the tree does not ask about', () => {
 
   it('asks nothing while it is only drawing rows', async () => {
     await renderRoute('/p/acme/docs?prefix=landing%2F')
-    await screen.findByRole('button', { name: 'Delete landing/hero' })
+    await screen.findByRole('button', { name: 'Actions for hero' })
 
     // One GET per row is a folder of forty documents opening forty requests
     // nobody asked for. The question is asked when somebody reaches for the
@@ -347,9 +519,11 @@ describe('the references the tree does not ask about', () => {
     expect(asked).toEqual([])
   })
 
-  it('asks once, when a row action is opened', async () => {
+  it('asks once, when a row menu is opened, and not again for the dialog', async () => {
     await renderRoute('/p/acme/docs?prefix=landing%2F')
-    await userEvent.click(await screen.findByRole('button', { name: 'Delete landing/hero' }))
+    // The menu is where the answer is first shown — an item that says it is
+    // refused before it is picked — so the menu is what asks.
+    await chooseRowAction('hero', 'Delete (Del)')
     await screen.findByRole('dialog')
 
     await waitFor(() => expect(asked).toHaveLength(1))

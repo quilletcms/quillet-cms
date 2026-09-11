@@ -1,7 +1,6 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { Pencil } from 'lucide-react'
 import { z } from 'zod'
 import { ApiError, inUseMessage, isApiError } from '@/api/errors'
 import { useRenameDocument } from '@/api/hooks/documents'
@@ -19,12 +18,11 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { copy } from '@/lib/copy'
 import { TakenKeysNotice } from './taken-keys-notice'
-import { IN_USE_MESSAGE, useReferrers } from './use-referrers'
+import { IN_USE_MESSAGE } from './use-referrers'
 import { useTakenKeys } from './use-taken-keys'
 import {
   folderOf,
@@ -44,6 +42,19 @@ interface RenameDialogProps {
   env: string
   urlEnv: string | undefined
   document: TreeDocument
+  /**
+   * What points at this document. A rename is a copy and a delete, so a
+   * document something points at cannot be renamed either — and the half that
+   * would fail is the delete, which is the worst possible moment to find out.
+   * The row asks, once somebody reaches for an action, and hands the answer
+   * to the dialog and the menu alike.
+   */
+  referrers: Referrers
+  /** Controlled by the row: the menu and F2 are both ways of opening this. */
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** Where focus goes when the dialog closes — the row, as the tree decides. */
+  onCloseAutoFocus?: (event: Event) => void
 }
 
 /**
@@ -53,48 +64,30 @@ interface RenameDialogProps {
  * out. The sentence about history is the part people would otherwise discover
  * afterwards: versions belong to the old key and stay there, which is a real
  * cost and not a footnote.
+ *
+ * No trigger of its own: the row renders the menu item and the hidden button
+ * F2 reaches, and this is the dialog both of them open.
  */
-export function RenameDialog({ project, env, urlEnv, document }: RenameDialogProps) {
-  const [open, setOpen] = useState(false)
-  // A rename is a copy and a delete, so a document something points at cannot
-  // be renamed either — and the half that would fail is the delete, which is
-  // the worst possible moment to find out. Asked once this is open, and
-  // remembered afterwards, so a folder of rows costs nothing until somebody
-  // reaches for one.
-  const referrers = useReferrers(project.slug, env, document.key, project.defaultLocale, {
-    enabled: open,
-  })
+export function RenameDialog({
+  project,
+  env,
+  urlEnv,
+  document,
+  referrers,
+  open,
+  onOpenChange,
+  onCloseAutoFocus,
+}: RenameDialogProps) {
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        {/* Out of the tab order, and reachable with F2 instead. A tree is one
-            tab stop by the ARIA pattern; two buttons per row would make a
-            sidebar of forty documents eighty-one presses deep on the way to the
-            content. `data-row-action` is how `useTreeKeyboard` finds it. */}
-        <Button
-          variant="ghost"
-          size="icon"
-          tabIndex={-1}
-          data-row-action="rename"
-          aria-label={`Rename ${document.key}`}
-          // Focusable and explaining itself rather than unreachable — the same
-          // trade the Form tab makes — and it still opens, onto a dialog that
-          // says why rather than onto nothing at all. F2 reaches this button.
-          aria-disabled={referrers.blocked || undefined}
-          aria-description={referrers.reason ?? undefined}
-          className={referrers.blocked ? 'opacity-50' : undefined}
-        >
-          <Pencil aria-hidden="true" />
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <RenameForm
           project={project}
           env={env}
           urlEnv={urlEnv}
           document={document}
           referrers={referrers}
-          onDone={() => setOpen(false)}
+          onDone={() => onOpenChange(false)}
         />
       </DialogContent>
     </Dialog>
@@ -108,7 +101,9 @@ function RenameForm({
   document,
   referrers,
   onDone,
-}: RenameDialogProps & { referrers: Referrers; onDone: () => void }) {
+}: Pick<RenameDialogProps, 'project' | 'env' | 'urlEnv' | 'document' | 'referrers'> & {
+  onDone: () => void
+}) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const rename = useRenameDocument(project.slug, env)

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { memo, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { Braces, FileText, Folder } from 'lucide-react'
@@ -18,6 +18,10 @@ interface RowProps {
   /** The tree's keyboard hint, on the rows that have something to press it for. */
   describedBy?: string
   item: TreeItemProps
+  /** Whether this row is the tree's one tab stop. */
+  active: boolean
+  /** Whether this row is the document open beside the tree. */
+  current?: boolean
   children: ReactNode
 }
 
@@ -25,30 +29,36 @@ interface RowProps {
  * One row of the tree, and the `treeitem` itself.
  *
  * The role is on the *row* rather than on the link inside it, because a tree may
- * own nothing but `treeitem` and `group` — and a row carries a rename and a
- * delete beside its link. With the role on the link those two buttons became
- * children of the tree, which is a `aria-required-children` failure and, more to
- * the point, a structure a screen reader has to guess its way through.
+ * own nothing but `treeitem` and `group` — and a document row carries its
+ * actions beside its link. With the role on the link those became children of
+ * the tree, which is a `aria-required-children` failure and, more to the
+ * point, a structure a screen reader has to guess its way through.
  *
  * The name is `aria-label` rather than the row's text for the same reason: a
- * treeitem named "hero de · en Rename landing/hero Delete landing/hero" is a
- * treeitem nobody can pick out of a list of forty.
+ * treeitem named "hero de · en Actions for hero" is a treeitem nobody can pick
+ * out of a list of forty.
  *
- * The link and the two action buttons keep everything a pointer needs — the
- * `href` a click follows, a middle click opens and the status bar shows; the
- * dialogs the buttons own — but all three leave the tab order to the row, so
- * the tree is the single tab stop the ARIA pattern asks for rather than one
- * plus two per document. `useTreeKeyboard` reaches them by clicking: Enter the
+ * The link and the actions keep everything a pointer needs — the `href` a
+ * click follows, a middle click opens and the status bar shows; the menu the
+ * dialogs open from — but all of them leave the tab order to the row, so the
+ * tree is the single tab stop the ARIA pattern asks for rather than one plus
+ * one per document. `useTreeKeyboard` reaches them by clicking: Enter the
  * link, F2 the rename, Delete the delete, which is where `describedBy` comes
  * in.
+ *
+ * `aria-current="page"` marks the document open in the editor — one row at
+ * most, because a key is unique within its level — so a screen reader reading
+ * down the sidebar is told which row is the page it is on.
  */
-function Row({ label, expanded, describedBy, item, children }: RowProps) {
+function Row({ label, expanded, describedBy, item, active, current, children }: RowProps) {
   return (
     <div
       role="treeitem"
       aria-label={label}
       aria-expanded={expanded}
       aria-describedby={describedBy}
+      aria-current={current ? 'page' : undefined}
+      tabIndex={active ? 0 : -1}
       className="group/row flex items-center gap-1 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
       {...item}
     >
@@ -65,6 +75,7 @@ interface FolderRowProps {
   /** The `?env=` the URL carries — preserved, never resolved, on every hop. */
   env: string | undefined
   item: TreeItemProps
+  active: boolean
 }
 
 /**
@@ -74,10 +85,20 @@ interface FolderRowProps {
  * level, so a folder on screen is a folder that has not been opened — and
  * opening it replaces the level rather than nesting under it. The attribute is
  * still what tells a screen reader that this row has something inside it.
+ *
+ * Memoised, as `DocumentRow` is: an arrow press changes which row is the tab
+ * stop, and that is two rows' business, not the whole level's.
  */
-export function FolderRow({ folder, label, slug, env, item }: FolderRowProps) {
+export const FolderRow = memo(function FolderRow({
+  folder,
+  label,
+  slug,
+  env,
+  item,
+  active,
+}: FolderRowProps) {
   return (
-    <Row label={label} expanded={false} item={item}>
+    <Row label={label} expanded={false} item={item} active={active}>
       <Link
         tabIndex={-1}
         to="/p/$project/docs"
@@ -91,19 +112,27 @@ export function FolderRow({ folder, label, slug, env, item }: FolderRowProps) {
       </Link>
     </Row>
   )
-}
+})
 
 interface DocumentRowProps {
   document: TreeDocument
   slug: string
   env: string | undefined
   item: TreeItemProps
+  active: boolean
+  /** Whether this is the document open in the editor. */
+  current?: boolean
   /**
    * The id of the tree's keyboard hint, so a screen reader is told about F2 and
    * Delete on the rows those keys do something on.
    */
   hintId?: string
-  /** Rename and delete, which the tree renders but does not implement. */
+  /**
+   * The row's menu and the dialogs it opens, which the tree renders but does
+   * not implement. Handed in once per document rather than built here, so the
+   * row's props are the same object from one render to the next and the memo
+   * below has something to compare.
+   */
   actions?: ReactNode
 }
 
@@ -122,7 +151,16 @@ interface DocumentRowProps {
  * opening a document leaves the sidebar and the breadcrumb exactly as they were
  * instead of folding them back to the root.
  */
-export function DocumentRow({ document, slug, env, item, hintId, actions }: DocumentRowProps) {
+export const DocumentRow = memo(function DocumentRow({
+  document,
+  slug,
+  env,
+  item,
+  active,
+  current,
+  hintId,
+  actions,
+}: DocumentRowProps) {
   const name = leafName(document.key)
   // A schema is a document like any other to the API and nothing like one to
   // the person reading the tree: it is the rule the documents beside it are
@@ -130,7 +168,13 @@ export function DocumentRow({ document, slug, env, item, hintId, actions }: Docu
   // only thing the icon is there to say.
   const schema = isSchemaKey(document.key)
   return (
-    <Row label={name} describedBy={actions ? hintId : undefined} item={item}>
+    <Row
+      label={name}
+      describedBy={actions ? hintId : undefined}
+      item={item}
+      active={active}
+      current={current}
+    >
       <Link
         tabIndex={-1}
         to={documentPath(slug, document.key)}
@@ -154,4 +198,4 @@ export function DocumentRow({ document, slug, env, item, hintId, actions }: Docu
       {actions}
     </Row>
   )
-}
+})

@@ -6,12 +6,13 @@ import { renderRoute } from '../render'
 import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 import { fx } from '../msw/fixtures'
+import { chooseRowAction, openRowMenu } from './row-actions'
 
 const BROKE = 'The document store is unreachable.'
 
 async function openDialog() {
   const rendered = await renderRoute('/p/acme/docs?prefix=landing%2F')
-  await userEvent.click(await screen.findByRole('button', { name: 'Delete landing/hero' }))
+  await chooseRowAction('hero', 'Delete (Del)')
   return { ...rendered, dialog: await screen.findByRole('dialog') }
 }
 
@@ -82,20 +83,26 @@ describe('deleting a document something points at', () => {
     expect(state.documents.has(documentId('landing/hero', 'en'))).toBe(true)
   })
 
-  it('says so on the button once it knows, and still explains itself when pressed', async () => {
+  it('says so on the menu item once it knows, and still explains itself when picked', async () => {
     seedReferrer()
     const { dialog } = await openDialog()
     await within(dialog).findByRole('alert')
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
-    const trigger = screen.getByRole('button', { name: 'Delete landing/hero' })
-    expect(trigger).toHaveAttribute('aria-disabled', 'true')
-    expect(trigger).toHaveAttribute('aria-description', 'Used by 1 document')
+    await openRowMenu('hero')
+    const item = screen.getByRole('menuitem', { name: 'Delete (Del)' })
+    expect(item).toHaveAttribute('aria-disabled', 'true')
+    expect(item).toHaveAttribute('aria-description', 'Used by 1 document')
+    // A rename is a copy and a delete, so it is refused for the same reason.
+    expect(screen.getByRole('menuitem', { name: 'Rename (F2)' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
 
-    // Pressed again it opens the reason rather than doing nothing at all: a
+    // Picked again it opens the reason rather than doing nothing at all: a
     // keyboard user reaches this with the Delete key and gets no hover.
-    await userEvent.click(trigger)
+    await userEvent.click(item)
     expect(await within(await screen.findByRole('dialog')).findByRole('alert')).toHaveTextContent(
       'remove those references first',
     )
@@ -103,11 +110,10 @@ describe('deleting a document something points at', () => {
 
   it('stays available while the referrers are still being counted', async () => {
     seedReferrer()
+    // Never answered: the count starts when the menu opens, and a delay that
+    // merely outlasted the click would be a race with the dialog opening.
     server.use(
-      http.get('/api/v1/projects/:project/envs/:env/references/*', async () => {
-        await delay(60)
-        return undefined
-      }),
+      http.get('/api/v1/projects/:project/envs/:env/references/*', () => delay('infinite')),
     )
     const { dialog } = await openDialog()
 

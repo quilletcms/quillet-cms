@@ -53,6 +53,13 @@ interface ConfirmDialogProps {
   confirmDisabled?: boolean
   onConfirm: () => void | Promise<void>
   destructive?: boolean
+  /**
+   * Where focus goes when the dialog closes, for a caller that knows better
+   * than the default. Left alone, Radix returns it to whatever had focus when
+   * the dialog opened — which, opened from a menu item, is an element that
+   * closed with the menu. `preventDefault` on the event and focus something.
+   */
+  onCloseAutoFocus?: (event: Event) => void
 }
 
 /**
@@ -75,6 +82,7 @@ export function ConfirmDialog({
   confirmDisabled = false,
   onConfirm,
   destructive = false,
+  onCloseAutoFocus,
 }: ConfirmDialogProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const [targetShown, setTargetShown] = useState(false)
@@ -113,7 +121,7 @@ export function ConfirmDialog({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       {trigger ? <DialogTrigger asChild>{trigger}</DialogTrigger> : null}
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
