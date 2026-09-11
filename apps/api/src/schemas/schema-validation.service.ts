@@ -2,9 +2,10 @@ import { Injectable, NotFoundException } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import type { Model, Types } from 'mongoose'
 import { FieldValidationException } from '../common/errors/field-error'
+import { defaultLocaleBodies, mergedBody, type LocaleBases } from '../documents/bases'
 import type { ContentContext } from '../documents/context'
 import { FoldersService } from '../documents/folders.service'
-import { attributeFallbacks, deepMergeWithFallbacks } from '../documents/merge'
+import { attributeFallbacks } from '../documents/merge'
 import {
   DocumentVersion,
   type DocumentVersionDocument,
@@ -130,11 +131,11 @@ export class SchemaValidationService {
       // The body a reader would be served, exactly as a save and a publish
       // measure it (§4.9): the default locale's own, and any other locale's
       // merged over it.
-      const merged =
+      const served =
         document.locale === defaultLocale
-          ? null
-          : deepMergeWithFallbacks(bases.get(document.key), content)
-      const fields = validateBody(compiled.validate, merged ? merged.merged : content)
+          ? { body: content, fallbacks: null }
+          : mergedBody(bases.has(document.key), bases.get(document.key), content)
+      const fields = validateBody(compiled.validate, served.body)
       results.push({
         key: document.key,
         locale: document.locale,
@@ -142,9 +143,7 @@ export class SchemaValidationService {
         // Worded exactly as a save and a publish would word it, for the reason
         // this action exists: a translation listed as broken for a field it
         // does not hold should say which locale to go and fix.
-        fields: fields
-          ? attributeFallbacks(fields, content, merged?.fallbacks ?? null, defaultLocale)
-          : {},
+        fields: fields ? attributeFallbacks(fields, content, served.fallbacks, defaultLocale) : {},
       })
     }
     return { results }
@@ -153,49 +152,23 @@ export class SchemaValidationService {
   /**
    * The default locale's body for each key, in the mode being reported on.
    *
-   * The same resolution a save and a publish use, because this action exists to
-   * tell an author what those two would say: a report that measured a
+   * Literally the same reader a save and a publish use, because this action
+   * exists to tell an author what those two would say: a report that measured a
    * translation on its own would list every translation of every document as
-   * broken the moment a schema gained a required field.
+   * broken the moment a schema gained a required field. `SchemaMode` and
+   * `BasePointer` are the same two words for the same two pointers.
    */
   private async basesOf(
     ctx: ContentContext,
     keys: string[],
     mode: SchemaMode,
-  ): Promise<Map<string, unknown>> {
-    if (keys.length === 0) return new Map()
-
-    const rows = await this.documents
-      .find({
-        projectId: ctx.project._id,
-        envId: ctx.environment._id,
-        deletedAt: null,
-        type: 'json',
-        key: { $in: keys },
-        locale: ctx.project.defaultLocale,
-      })
-      .select({ key: 1, currentVersionId: 1, publishedVersionId: 1 })
-      .lean<{ key: string; currentVersionId?: IdOrNull; publishedVersionId?: IdOrNull }[]>()
-      .exec()
-
-    const idOf = (row: { currentVersionId?: IdOrNull; publishedVersionId?: IdOrNull }) =>
-      mode === 'published' ? row.publishedVersionId : row.currentVersionId
-    const ids = rows.map(idOf).filter((id): id is Types.ObjectId => id !== null && id !== undefined)
-    const versions = ids.length
-      ? await this.versions
-          .find({ _id: { $in: ids } })
-          .select({ content: 1 })
-          .lean<{ _id: Types.ObjectId; content?: unknown }[]>()
-          .exec()
-      : []
-    const contentById = new Map(versions.map((version) => [String(version._id), version.content]))
-
-    const bases = new Map<string, unknown>()
-    for (const row of rows) {
-      const id = idOf(row)
-      if (id) bases.set(row.key, contentById.get(String(id)))
-    }
-    return bases
+  ): Promise<LocaleBases> {
+    return defaultLocaleBodies(
+      { documents: this.documents, versions: this.versions },
+      ctx,
+      keys,
+      mode,
+    )
   }
 
   /**

@@ -728,6 +728,9 @@ describe('documents', () => {
         .put('landing/orphan', 'de', { type: 'json', content: {} })
         .expect(422)
       expect(res.body.error).toBe('validation_failed')
+      // And it says so in the translator's own terms: there is no `en`
+      // document to go and fix, so sending them to one would be a dead end.
+      expect(res.body.fields).toEqual({ 'content.title': 'Missing `title`.' })
     })
 
     it('measures a translation against the default locale draft, not what is live', async () => {

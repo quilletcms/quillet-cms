@@ -40,6 +40,7 @@ import {
   SchemasService,
   type SchemaBatchCache,
 } from '../schemas/schemas.service'
+import { defaultLocaleBodies, mergedBody, type LocaleBases, type ResolvedBody } from './bases'
 import { contentHash } from './content-hash'
 import { documentFilter, type ContentContext } from './context'
 import { FOLDER_SETTINGS_CHANGED, type FolderSettingsChangedEvent } from './folders.events'
@@ -53,7 +54,7 @@ import {
   resolveLocale,
 } from './inputs'
 import { identityOf, indexFolderOf, type ParsedKey } from './key.util'
-import { attributeFallbacks, deepMergeWithFallbacks } from './merge'
+import { attributeFallbacks } from './merge'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from './publishing.events'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
@@ -192,6 +193,8 @@ function assertIfMatchReadable(header: string | undefined): void {
   throw new FieldValidationException({ [FORM_FIELD]: BAD_IF_MATCH }, COULD_NOT_SAVE)
 }
 
+export type { LocaleBases } from './bases'
+
 /**
  * The schema in force for one write, settled once and asked twice.
  *
@@ -199,27 +202,6 @@ function assertIfMatchReadable(header: string | undefined): void {
  * resolving the binding a second time would be a way for the two halves of one
  * answer to disagree about which schema they were talking about.
  */
-/**
- * The default locale's current body for each key of a batch.
- *
- * A push applies its entries one at a time in one transaction, and every
- * translated entry needs the same handful of default-locale bodies to resolve
- * against — so they are read once, up front and in the session, and the writes
- * of the push keep the map current as they land. A key the environment has no
- * default-locale document for is simply absent, which merges over nothing.
- */
-export type LocaleBases = Map<string, unknown>
-
-/** A body to measure, and which of its fields were not the author's own. */
-type ResolvedBody = {
-  body: unknown
-  /**
-   * The merge's fallback paths, or `null` when nothing was resolved — the
-   * default locale's own save, which is measured exactly as written.
-   */
-  fallbacks: string[] | null
-}
-
 type WriteBinding = {
   /** The schema this write *defines*, when the document is a schema document. */
   definesSchema: string | null
@@ -665,7 +647,9 @@ export class DocumentsService {
    *
    * A key with no default-locale document at all merges over nothing, so the
    * translation is measured on its own — which is right: there is no fallback
-   * for a reader to receive either.
+   * for a reader to receive either. `mergedBody` reports that as `null`
+   * fallbacks rather than an empty list, so a refusal is not attributed to a
+   * document this environment does not have.
    *
    * `fallbacks` travels back with the body because a refusal has to be able to
    * say so: a failure at a path the translation does not supply is one the
@@ -684,32 +668,8 @@ export class DocumentsService {
     // A batch has read every base it needs in one query and keeps the map
     // current as it writes, so an entry of a push costs nothing here; a single
     // `PUT` pays the two reads for the one key it is about.
-    const base = bases ? bases.get(key) : await this.currentBase(session, ctx, key)
-    const merged = deepMergeWithFallbacks(base, content)
-    return { body: merged.merged, fallbacks: merged.fallbacks }
-  }
-
-  /** One key's default-locale draft body, or `undefined` when it has none. */
-  private async currentBase(
-    session: ClientSession,
-    ctx: ContentContext,
-    key: string,
-  ): Promise<unknown> {
-    const row = await this.documents
-      .findOne(documentFilter(ctx, key, ctx.project.defaultLocale))
-      .select({ currentVersionId: 1 })
-      .session(session)
-      .lean<{ currentVersionId?: Types.ObjectId | null } | null>()
-      .exec()
-    if (!row?.currentVersionId) return undefined
-
-    const version = await this.versions
-      .findById(row.currentVersionId)
-      .select({ content: 1 })
-      .session(session)
-      .lean<{ content?: unknown } | null>()
-      .exec()
-    return version?.content
+    const found = bases ?? (await this.currentBases(session, ctx, [key]))
+    return mergedBody(found.has(key), found.get(key), content)
   }
 
   /**
@@ -732,41 +692,13 @@ export class DocumentsService {
     ctx: ContentContext,
     keys: string[],
   ): Promise<LocaleBases> {
-    const bases: LocaleBases = new Map()
-    if (keys.length === 0) return bases
-
-    const rows = await this.documents
-      .find({
-        projectId: ctx.project._id,
-        envId: ctx.environment._id,
-        deletedAt: null,
-        type: 'json',
-        key: { $in: [...new Set(keys)] },
-        locale: ctx.project.defaultLocale,
-      })
-      .select({ key: 1, currentVersionId: 1 })
-      .session(session)
-      .lean<{ key: string; currentVersionId?: Types.ObjectId | null }[]>()
-      .exec()
-
-    const ids = rows
-      .map((row) => row.currentVersionId)
-      .filter((id): id is Types.ObjectId => id !== null && id !== undefined)
-    const versions = ids.length
-      ? await this.versions
-          .find({ _id: { $in: ids } })
-          .select({ content: 1 })
-          .session(session)
-          .lean<{ _id: Types.ObjectId; content?: unknown }[]>()
-          .exec()
-      : []
-    const contentById = new Map(versions.map((version) => [String(version._id), version.content]))
-
-    for (const row of rows) {
-      if (!row.currentVersionId) continue
-      bases.set(row.key, contentById.get(String(row.currentVersionId)))
-    }
-    return bases
+    return defaultLocaleBodies(
+      { documents: this.documents, versions: this.versions },
+      ctx,
+      keys,
+      'current',
+      session,
+    )
   }
 
   /**

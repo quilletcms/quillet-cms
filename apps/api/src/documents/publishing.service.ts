@@ -14,11 +14,12 @@ import { brokenSchema, publishSchemaFirst, schemaNameOf } from '../schemas/schem
 import { bareRefsIn } from '../schemas/schema-walk'
 import { SCHEMA_CHANGED, type SchemaChangedEvent } from '../schemas/schemas.events'
 import { newSchemaBatchCache, SchemasService } from '../schemas/schemas.service'
+import { defaultLocaleBodies, mergedBody, type LocaleBases, type ResolvedBody } from './bases'
 import type { ContentContext } from './context'
 import { FoldersService, type IdLike } from './folders.service'
 import { parseRequestKey, resolveLocale } from './inputs'
 import { identityOf, type ParsedKey } from './key.util'
-import { attributeFallbacks, deepMergeWithFallbacks } from './merge'
+import { attributeFallbacks } from './merge'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from './publishing.events'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
@@ -525,13 +526,19 @@ export class PublishingService {
       // What a reader will be served: the default locale's body with this
       // locale's over it (§4.9). The default locale is its own body.
       const inBatch = batchByIdentity.get(identityOf(document.key, ctx.project.defaultLocale))
-      const base =
-        inBatch?.currentVersionId !== null && inBatch?.currentVersionId !== undefined
-          ? contentOf.get(String(inBatch.currentVersionId))
-          : bases.get(document.key)
-      const merged =
-        document.locale === ctx.project.defaultLocale ? null : deepMergeWithFallbacks(base, content)
-      const body = merged ? merged.merged : content
+      const batched = inBatch?.currentVersionId ?? null
+      // A key with no default-locale row at all — and one whose row is in this
+      // batch with nothing to publish — has nothing to inherit from, which is
+      // what `mergedBody` answers `null` fallbacks to.
+      const served: ResolvedBody =
+        document.locale === ctx.project.defaultLocale
+          ? { body: content, fallbacks: null }
+          : mergedBody(
+              batched !== null || bases.has(document.key),
+              batched !== null ? contentOf.get(String(batched)) : bases.get(document.key),
+              content,
+            )
+      const body = served.body
 
       const check = await this.schemas.check(ctx, effectiveSchema, 'published', body, {
         session,
@@ -552,12 +559,7 @@ export class PublishingService {
           // for a field only the default locale can supply says so, rather than
           // naming an input the release's author does not have.
           for (const [field, text] of Object.entries(
-            attributeFallbacks(
-              check.fields,
-              content,
-              merged?.fallbacks ?? null,
-              ctx.project.defaultLocale,
-            ),
+            attributeFallbacks(check.fields, content, served.fallbacks, ctx.project.defaultLocale),
           )) {
             fields[`${at}.${field}`] = text
           }
@@ -599,57 +601,27 @@ export class PublishingService {
    *
    * What is live, because that is what a reader merging over it will get: a
    * translation published over an unpublished default locale would go live with
-   * a hole exactly where the fallback was supposed to be. One query for the
+   * a hole exactly where the fallback was supposed to be. Two queries for the
    * whole batch, like every other read here — a release of two hundred
    * translations must not be two hundred round trips inside the transaction.
+   *
+   * `defaultLocaleBodies` is the same reader a save and the validate report
+   * use, asked for the other pointer: the three surfaces are contractually
+   * required to resolve a translation the same way (§4.9).
    */
   private async publishedBases(
     ctx: ContentContext,
     documents: DocumentDocument[],
     session: ClientSession,
-  ): Promise<Map<string, unknown>> {
+  ): Promise<LocaleBases> {
     const defaultLocale = ctx.project.defaultLocale
-    const keys = [
-      ...new Set(documents.filter((doc) => doc.locale !== defaultLocale).map((doc) => doc.key)),
-    ]
-    if (keys.length === 0) return new Map()
-
-    const rows = await this.documents
-      .find({
-        projectId: ctx.project._id,
-        envId: ctx.environment._id,
-        deletedAt: null,
-        // The locales of a key share a type, so this only ever narrows to what
-        // was going to be read anyway — but it keeps the three helpers that ask
-        // "the default locale's row" asking it the same way.
-        type: 'json',
-        key: { $in: keys },
-        locale: defaultLocale,
-      })
-      .select({ key: 1, publishedVersionId: 1 })
-      .session(session)
-      .lean<{ key: string; publishedVersionId?: Types.ObjectId | null }[]>()
-      .exec()
-
-    const ids = rows
-      .map((row) => row.publishedVersionId)
-      .filter((id): id is Types.ObjectId => id !== null && id !== undefined)
-    const versions = ids.length
-      ? await this.versions
-          .find({ _id: { $in: ids } })
-          .select({ content: 1 })
-          .session(session)
-          .lean<{ _id: Types.ObjectId; content?: unknown }[]>()
-          .exec()
-      : []
-    const contentById = new Map(versions.map((version) => [String(version._id), version.content]))
-
-    const bases = new Map<string, unknown>()
-    for (const row of rows) {
-      if (!row.publishedVersionId) continue
-      bases.set(row.key, contentById.get(String(row.publishedVersionId)))
-    }
-    return bases
+    return defaultLocaleBodies(
+      { documents: this.documents, versions: this.versions },
+      ctx,
+      [...new Set(documents.filter((doc) => doc.locale !== defaultLocale).map((doc) => doc.key))],
+      'published',
+      session,
+    )
   }
 
   /**

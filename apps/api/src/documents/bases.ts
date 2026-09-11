@@ -1,0 +1,139 @@
+import type { ClientSession, Model, Types } from 'mongoose'
+import type { ContentContext } from './context'
+import { deepMergeWithFallbacks } from './merge'
+import type { DocumentVersionDocument } from './schemas/document-version.schema'
+import type { DocumentDocument } from './schemas/document.schema'
+
+/**
+ * The default locale's body for each of a set of keys.
+ *
+ * A key the environment has no default-locale *document* for is absent from the
+ * map. A key whose document is there but holds nothing at the pointer asked for
+ * — a default locale that has not been published yet — is present with
+ * `undefined`. The two merge to the same body and say different things about
+ * whose mistake a failure is, which is what `mergedBody` is for.
+ */
+export type LocaleBases = Map<string, unknown>
+
+/**
+ * Which version of the default locale a caller is asking about.
+ *
+ * A save measures against drafts, because the two locales of a page move
+ * together in one push (§3.1); a publish measures against what is live,
+ * because that is what a reader merging over it will get. The validate report
+ * asks whichever question it is reporting on.
+ */
+export type BasePointer = 'current' | 'published'
+
+/** A body to measure, and which of its fields were not the author's own. */
+export type ResolvedBody = {
+  body: unknown
+  /**
+   * The merge's fallback paths, or `null` when nothing was resolved — the
+   * default locale's own save, and a key with no default-locale row at all.
+   */
+  fallbacks: string[] | null
+}
+
+/** The two collections every reader of a default-locale body needs. */
+export type DocumentModels = {
+  documents: Model<DocumentDocument>
+  versions: Model<DocumentVersionDocument>
+}
+
+/** A version pointer as a row carries it: set, cleared, or never written. */
+type IdOrNull = Types.ObjectId | null
+
+/**
+ * The default locale's body for each key, in two queries.
+ *
+ * One function because save, publish and the validate report are contractually
+ * required to resolve a translation the same way (§4.9, components §3.1), and
+ * four implementations of "find the default-locale rows, collect one pointer,
+ * read those versions" is four chances for one surface to accept what another
+ * refuses. They had already drifted: three narrowed on `type: 'json'` and the
+ * fourth did not.
+ *
+ * `type: 'json'` is that narrowing, decided here and once. The locales of a key
+ * share a type, so it only ever excludes a base no merge could have used
+ * anyway — `deepMergeWithFallbacks` hands back the override whole when either
+ * side is not an object.
+ *
+ * Two queries for the whole set rather than two per key: a push of five hundred
+ * translations and a release of two hundred pages both run inside one
+ * transaction, and a long transaction is also the one most likely to lose a
+ * write conflict and be run again.
+ *
+ * `session` is the caller's, where there is one. That buys a consistent
+ * snapshot rather than exclusion — none of these transactions writes the
+ * default locale's row — but it is what lets a push measure a translation
+ * against the default locale the same push is establishing.
+ */
+export async function defaultLocaleBodies(
+  models: DocumentModels,
+  ctx: ContentContext,
+  keys: string[],
+  pointer: BasePointer,
+  session?: ClientSession | null,
+): Promise<LocaleBases> {
+  const bases: LocaleBases = new Map()
+  if (keys.length === 0) return bases
+
+  const rows = await models.documents
+    .find({
+      projectId: ctx.project._id,
+      envId: ctx.environment._id,
+      deletedAt: null,
+      type: 'json',
+      key: { $in: [...new Set(keys)] },
+      locale: ctx.project.defaultLocale,
+    })
+    .select({ key: 1, currentVersionId: 1, publishedVersionId: 1 })
+    .session(session ?? null)
+    .lean<{ key: string; currentVersionId?: IdOrNull; publishedVersionId?: IdOrNull }[]>()
+    .exec()
+
+  const idOf = (row: { currentVersionId?: IdOrNull; publishedVersionId?: IdOrNull }) =>
+    pointer === 'published' ? row.publishedVersionId : row.currentVersionId
+  const ids = rows.map(idOf).filter((id): id is Types.ObjectId => id !== null && id !== undefined)
+  const versions = ids.length
+    ? await models.versions
+        .find({ _id: { $in: ids } })
+        .select({ content: 1 })
+        .session(session ?? null)
+        .lean<{ _id: Types.ObjectId; content?: unknown }[]>()
+        .exec()
+    : []
+  const contentById = new Map(versions.map((version) => [String(version._id), version.content]))
+
+  for (const row of rows) {
+    const id = idOf(row)
+    // Every row that exists gets an entry, even one with nothing behind the
+    // pointer — a default locale that has not published yet is still a
+    // document the author can be sent to, and `undefined` merges over nothing
+    // exactly as an absent key would. What the map's *absence* means is the
+    // stronger statement: this environment has no default locale for the key.
+    bases.set(row.key, id ? contentById.get(String(id)) : undefined)
+  }
+  return bases
+}
+
+/**
+ * The body a reader will be served for one document, and what of it was
+ * inherited.
+ *
+ * `hasBase` rather than `base !== undefined`, because the two cases are
+ * different answers to a translator. A key whose default locale is *there*
+ * resolves to the merge, and a failure at a path the translation does not
+ * supply is one only the other locale can fix — `attributeFallbacks` words it
+ * that way, and it is true even when the default locale is empty or has
+ * published nothing: the fix is still in `en`. A key with no default-locale
+ * document at all is the case where it is not: telling the author "Inherited
+ * from en: …" would send them to a document this environment does not have.
+ * `null` fallbacks is what says so.
+ */
+export function mergedBody(hasBase: boolean, base: unknown, content: unknown): ResolvedBody {
+  if (!hasBase) return { body: content, fallbacks: null }
+  const merged = deepMergeWithFallbacks(base, content)
+  return { body: merged.merged, fallbacks: merged.fallbacks }
+}

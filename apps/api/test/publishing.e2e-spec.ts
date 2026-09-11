@@ -423,6 +423,21 @@ describe('publishing', () => {
       expect(await fx.liveAt('landing/hero', null, 'de')).toBeNull()
     })
 
+    it('does not attribute a failure to a default locale that is not there', async () => {
+      await fx.api
+        .put('landing/orphan', 'en', { type: 'json', content: { title: 'Hello' } })
+        .expect(200)
+      await fx.api.put('landing/orphan', 'de', { type: 'json', content: {} }).expect(200)
+      // The English page is removed out from under the translation, so there
+      // is no `en` row to inherit from and nobody to send the author to: the
+      // failure is the translation's own, and saying "inherited from en" would
+      // name a document this environment does not have.
+      await fx.api.del('landing/orphan', 'en').expect(204)
+
+      const res = await fx.api.publish([{ key: 'landing/orphan', locale: 'de' }]).expect(422)
+      expect(res.body.fields['documents.0.content.title']).toBe('Missing `title`.')
+    })
+
     it('accepts the pair published together', async () => {
       await fx.api
         .publish([
