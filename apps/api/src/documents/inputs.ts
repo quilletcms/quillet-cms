@@ -6,8 +6,10 @@ import {
   BAD_SCHEMA_KEY,
   SCHEMA_DEFAULT_LOCALE_ONLY,
   SCHEMAS_PREFIX,
+  RESERVED_SCHEMA_NAMES,
   SCHEMA_IS_JSON,
   isSchemaKey,
+  reservedSchemaName,
   schemaNameOf,
 } from '../schemas/schema-key'
 import { DOCUMENT_TYPES } from './folder-settings'
@@ -109,8 +111,12 @@ export function assertSchemaDocument(
 ): void {
   if (!isSchemaKey(parsed.key) || parsed.isIndex) return
 
-  if (schemaNameOf(parsed.key) === null) {
+  const name = schemaNameOf(parsed.key)
+  if (name === null) {
     throw new FieldValidationException({ key: BAD_SCHEMA_KEY }, COULD_NOT_SAVE)
+  }
+  if (RESERVED_SCHEMA_NAMES.includes(name)) {
+    throw new FieldValidationException({ key: reservedSchemaName(name) }, COULD_NOT_SAVE)
   }
   if (input.type !== 'json') {
     throw new FieldValidationException({ type: SCHEMA_IS_JSON }, COULD_NOT_SAVE)

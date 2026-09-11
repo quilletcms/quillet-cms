@@ -306,6 +306,12 @@ describe('schema documents', () => {
     expect(served.body.folders).toEqual([])
   })
 
+  it.each(['ref', 'schemas'])('refuses the reserved name %s', async (name) => {
+    const { api } = await fixture()
+    const res = await api.put(`_schemas/${name}`, 'en', { type: 'json', content: HERO }).expect(422)
+    expect(res.body.fields).toEqual({ key: `"${name}" is reserved for the generated types.` })
+  })
+
   it('keeps the folder itself writable, so _schemas/ can carry a title', async () => {
     const { api } = await fixture()
     await api
