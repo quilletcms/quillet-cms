@@ -106,6 +106,11 @@ function OpenDocument({
   // and the plain 404 is the honest answer.
   const untranslated =
     !isDefault && query.isError && isApiError(query.error) && query.error.status === 404
+  // The default locale, settled: a document, or a 404 saying there is none.
+  // Any other failure — a 500, a dropped connection, a 403 — is not an answer
+  // about what a translation inherits, and the editor checks nothing on it.
+  const defaultMissing = source.isError && isApiError(source.error) && source.error.status === 404
+  const defaultUnknown = !isDefault && !source.isSuccess && !defaultMissing
 
   if (query.isPending || (untranslated && source.isPending)) {
     return <LoadingState label="Loading the document" />
@@ -159,9 +164,7 @@ function OpenDocument({
       // document itself — the panel is simply absent until there is something
       // to compare against.
       defaultContent={isDefault ? undefined : source.data?.content}
-      // Pending is a fetch in flight, not a locale with no document: a 404
-      // settles it too, and settles it as "nothing to inherit".
-      defaultPending={!isDefault && source.isPending}
+      defaultUnknown={defaultUnknown}
     />
   )
 }

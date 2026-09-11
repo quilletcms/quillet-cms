@@ -83,8 +83,11 @@ export function deepMergeWithFallbacks(base: unknown, override: unknown, path = 
     // `__proto__`. A plain assignment goes through `Object.prototype`'s
     // accessor, so a literal `"__proto__"` field — which `JSON.parse` accepts
     // and stores as ordinary data — would be silently dropped from the merged
-    // body. Defining the property never consults the prototype chain, so the
-    // field survives as data and nothing is written to `Object.prototype`.
+    // body instead of being served. Defining the property never consults the
+    // prototype chain, so the field survives as data and nothing is written to
+    // `Object.prototype`. (Building `merged` with `Object.create(null)` and
+    // copying it out with `Object.assign` does *not* work: the copy assigns,
+    // and the assignment hits the same accessor.)
     Object.defineProperty(merged, key, {
       value: child.merged,
       enumerable: true,

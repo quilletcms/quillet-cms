@@ -388,6 +388,34 @@ describe('schema problems in a translation', () => {
     expect(list).not.toHaveTextContent('Inherited from')
   })
 
+  it('checks nothing while the default locale cannot be loaded', async () => {
+    // Anything but a 404 is not an answer about `en`: a `{}` draft would be
+    // fine over an `en` that has `title` and refused over one that lacks it,
+    // and the one sentence that is certainly wrong is the raw body's.
+    let failed = 0
+    server.use(
+      http.get('/api/v1/projects/:project/envs/:env/documents/*', ({ request }) => {
+        if (new URL(request.url).searchParams.get('locale') !== 'en') return undefined
+        failed += 1
+        return HttpResponse.json(
+          { error: 'internal', message: 'Something went wrong.' },
+          { status: 500 },
+        )
+      }),
+    )
+    const { container } = await renderRoute(HERO_DE)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    await waitFor(() => expect(failed).toBeGreaterThan(0))
+
+    retype(container, '{"subtitle": "Hi"}')
+
+    // The draft is dirty — the editor has done its work on the keystroke.
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+    expect(screen.queryByRole('region', { name: /problem/ })).toBeNull()
+    expect(screen.queryByText(/Inherited from en/)).toBeNull()
+    expect(markersIn(container)).toEqual([])
+  })
+
   it("lets the server's refusal replace the browser's, path for path", async () => {
     state.documents.get(documentId('landing/hero', 'en'))!.content = { subtitle: 'Hi' }
     await renderRoute(HERO_DE)

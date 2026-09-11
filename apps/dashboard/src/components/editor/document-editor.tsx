@@ -64,11 +64,15 @@ interface DocumentEditorProps {
   /** The default locale's content, only when this is a translation of it. */
   defaultContent?: unknown
   /**
-   * Whether the default locale is still being fetched. Nothing is checked
-   * until it lands: a translation measured on its raw body for one round trip
-   * would flash the very problems this screen exists not to show.
+   * Whether the default locale's document is not known yet — still being
+   * fetched, or fetched and failed with anything but a 404. Nothing is checked
+   * until it is: a translation measured on its raw body would report the very
+   * problems this screen exists not to show, for one round trip while the
+   * fetch is in flight and for good after a 500. Only a 404 is an answer
+   * ("nothing to inherit"), and that one arrives as `defaultContent` being
+   * `undefined` with this `false`.
    */
-  defaultPending?: boolean
+  defaultUnknown?: boolean
 }
 
 /**
@@ -87,7 +91,7 @@ export function DocumentEditor({
   refetch,
   defaultLocale,
   defaultContent,
-  defaultPending = false,
+  defaultUnknown = false,
 }: DocumentEditorProps) {
   const draft = useDocumentDraft({ slug, env, document: doc, refetch })
   const [metadataDirty, setMetadataDirty] = useState(false)
@@ -166,9 +170,10 @@ export function DocumentEditor({
   // translation did not cause is worded after the locale it came from, under
   // the same path, so the row and the marker still point at where the field
   // would go. Without a default-locale document there is nothing to inherit,
-  // and the raw body is the whole story.
+  // and the raw body is the whole story — but only once that is known: while
+  // the default locale is unfetched or unreadable, no answer is the honest one.
   const clientProblems = useMemo(() => {
-    if (compiled === null || !draft.valid || defaultPending) return []
+    if (compiled === null || !draft.valid || defaultUnknown) return []
     if (!inherits) return validate(compiled, draft.content)
     const resolved = deepMergeWithFallbacks(defaultContent, draft.content)
     return attributeInherited(
@@ -181,7 +186,7 @@ export function DocumentEditor({
     compiled,
     draft.valid,
     draft.content,
-    defaultPending,
+    defaultUnknown,
     inherits,
     defaultContent,
     defaultLocale,

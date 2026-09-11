@@ -118,6 +118,8 @@ test('accepts a translation started under a schema, and names where a missing fi
   await page.getByRole('button', { name: 'Start the de translation' }).click()
   await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
   await expect(page.getByText('Could not start the translation')).toHaveCount(0)
+  // Remembered per document key, not per locale: the JSON view survives the
+  // reload below and the visit to `en` at the end.
   await page.getByRole('tab', { name: 'JSON' }).click()
   await expect(page.getByRole('textbox', { name: 'Document content' })).toHaveText('{}')
   await expect(page.getByRole('region', { name: /problem/ })).toHaveCount(0)
