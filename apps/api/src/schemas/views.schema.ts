@@ -14,6 +14,31 @@ export const validateResultSchema = z
   })
   .meta({ description: 'One document checked against a schema, and why it failed.' })
 
+/** `SchemaSummary`: one schema of an environment, as a listing describes it. */
+export const schemaSummarySchema = z
+  .strictObject({
+    name: z.string(),
+    /** The draft head's number; `null` for a schema with no version yet. */
+    version: z.number().nullable(),
+    /** What delivery serves, or `null` while the schema has never been published. */
+    publishedVersion: z.number().nullable(),
+    /**
+     * How many json documents this schema is in force for, the folder-inherited
+     * ones included. Found by the same bounded scan the validate action uses,
+     * so an environment past that bound under-reports rather than costing a
+     * full table walk for a listing.
+     */
+    documents: z.number(),
+  })
+  .meta({ description: 'One schema, its draft and published versions, and its usage.' })
+
+/** What the schema listing answers: every schema of the environment, by name. */
+export const schemasViewSchema = z.strictObject({ items: z.array(schemaSummarySchema) }).meta({
+  description:
+    'Every schema this environment holds, in name order. The list a schema picker, ' +
+    'a Schemas page and a reference target filter are all made of.',
+})
+
 /** What the validate action answers: one entry per document bound to the schema. */
 export const validateResponseSchema = z
   .strictObject({ results: z.array(validateResultSchema) })

@@ -869,4 +869,65 @@ describe('schema documents', () => {
         .expect(404)
     })
   })
+
+  describe('the schema listing', () => {
+    /** `GET …/schemas` as the dashboard calls it. */
+    function list(slug: string, cookie: string[]): request.Test {
+      return request(app.getHttpServer())
+        .get(`/api/v1/projects/${slug}/envs/main/schemas`)
+        .set('Cookie', cookie)
+    }
+
+    it('answers an empty list for an environment with no schemas', async () => {
+      const { cookie, slug } = await fixture()
+      const res = await list(slug, cookie).expect(200)
+      expect(res.body).toEqual({ items: [] })
+    })
+
+    it('names every schema in order, with its versions and how many documents use it', async () => {
+      const { api, cookie, slug } = await bound()
+      // `hero` exists already, as a draft. A second schema, published, so the
+      // two version numbers can be told apart.
+      await api
+        .put('_schemas/card', 'en', {
+          type: 'json',
+          content: { type: 'object', properties: { label: { type: 'string' } } },
+        })
+        .expect(200)
+      await api.publish([{ key: '_schemas/card', locale: 'en' }]).expect(200)
+      await api
+        .put('cards/a', 'en', { type: 'json', schema: 'card', content: { label: 'A' } })
+        .expect(200)
+      // A second draft of `card`, so its current and published numbers differ.
+      await api
+        .put('_schemas/card', 'en', {
+          type: 'json',
+          content: { type: 'object', properties: { label: { type: 'string' }, n: {} } },
+        })
+        .expect(200)
+      await api.put('landing/a', 'en', { type: 'json', content: { title: 'A' } }).expect(200)
+
+      const res = await list(slug, cookie).expect(200)
+      expect(res.body.items).toEqual([
+        { name: 'card', version: 2, publishedVersion: 1, documents: 1 },
+        // Bound by `landing/_index`'s `defaultSchema`, which nothing on the
+        // row itself says: the count resolves the inherited binding.
+        { name: 'hero', version: 1, publishedVersion: null, documents: 1 },
+      ])
+    })
+
+    it('counts a document that inherits the schema from a folder above it', async () => {
+      const { api, cookie, slug } = await bound()
+      await api.put('landing/a', 'en', { type: 'json', content: { title: 'A' } }).expect(200)
+      await api.put('landing/deep/b', 'en', { type: 'json', content: { title: 'B' } }).expect(200)
+      // Neither of these is bound: an `_index` never carries a schema of its
+      // own, and a Markdown page has no body a schema could describe.
+      await api.put('landing/prose', 'en', { type: 'md', content: '# no' }).expect(200)
+
+      const res = await list(slug, cookie).expect(200)
+      expect(res.body.items).toEqual([
+        { name: 'hero', version: 1, publishedVersion: null, documents: 2 },
+      ])
+    })
+  })
 })

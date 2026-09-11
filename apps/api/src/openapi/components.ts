@@ -22,7 +22,12 @@ import { environmentViewSchema } from '../environments/views.schema'
 import { livenessSchema, readinessSchema } from '../health/views.schema'
 import { keyViewSchema, mintedKeyViewSchema } from '../keys/views.schema'
 import { memberViewSchema, projectViewSchema } from '../projects/views.schema'
-import { validateResponseSchema, validateResultSchema } from '../schemas/views.schema'
+import {
+  schemaSummarySchema,
+  schemasViewSchema,
+  validateResponseSchema,
+  validateResultSchema,
+} from '../schemas/views.schema'
 import {
   bulkResponseSchema,
   bulkResultSchema,
@@ -68,6 +73,8 @@ export const RESPONSE_VIEWS = {
   ResolvedDocument: resolvedDocumentSchema,
   ResolvedMeta: resolvedMetaSchema,
   ResolvedReference: resolvedReferenceSchema,
+  SchemaSummary: schemaSummarySchema,
+  SchemasView: schemasViewSchema,
   UserView: userViewSchema,
   ValidateResponse: validateResponseSchema,
   ValidateResult: validateResultSchema,

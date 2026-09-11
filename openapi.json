@@ -1730,6 +1730,100 @@
         ]
       }
     },
+    "/api/v1/projects/{project}/envs/{env}/schemas": {
+      "get": {
+        "description": "One entry per schema document under `_schemas/`, in name order. `version` is the draft head and `publishedVersion` is what delivery serves — the gap between them is the \"unpublished changes\" an author acts on — and each is `null` when there is no such version. `documents` counts the json documents the schema is in force for, folder-inherited bindings included; a binding that lives in an `_index` body cannot be counted by a query, so it is found by the same scan the validate action uses, over the first 2000 json keys of the environment in key order. A larger environment under-reports the counts rather than costing a full walk for a listing.",
+        "operationId": "schemas.list",
+        "parameters": [
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug, as it was created — never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          },
+          {
+            "name": "env",
+            "required": true,
+            "in": "path",
+            "description": "The environment’s key within the project.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "main"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every schema of the environment, with its versions and usage.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchemasView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "basic": []
+          }
+        ],
+        "summary": "List the schemas of an environment",
+        "tags": [
+          "schemas"
+        ]
+      }
+    },
     "/api/v1/projects/{project}/envs/{env}/schemas/{name}/validate": {
       "post": {
         "description": "Reports, never writes. Changing a schema does not retro-check the documents under it — only a save refuses a body — so this is how an author sees what a change would cost before anybody tries to publish it. At most 500 documents, in key order. A folder-inherited binding cannot be expressed as a query, so the documents are found by scanning the first 2000 json keys of the environment and resolving each one’s folder settings: an environment larger than that may not be reported in full.",
@@ -4933,6 +5027,49 @@
         ],
         "additionalProperties": false,
         "description": "Either resolved — `resolvedLocale` and `version` describe the document inlined at `path` — or `missing: true`, meaning the slot holds `null`."
+      },
+      "SchemaSummary": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "nullable": true,
+            "type": "number"
+          },
+          "publishedVersion": {
+            "nullable": true,
+            "type": "number"
+          },
+          "documents": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "publishedVersion",
+          "documents"
+        ],
+        "additionalProperties": false,
+        "description": "One schema, its draft and published versions, and its usage."
+      },
+      "SchemasView": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SchemaSummary"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false,
+        "description": "Every schema this environment holds, in name order. The list a schema picker, a Schemas page and a reference target filter are all made of."
       },
       "ServiceUnavailable": {
         "type": "object",

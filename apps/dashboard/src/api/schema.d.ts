@@ -241,6 +241,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project}/envs/{env}/schemas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the schemas of an environment
+         * @description One entry per schema document under `_schemas/`, in name order. `version` is the draft head and `publishedVersion` is what delivery serves — the gap between them is the "unpublished changes" an author acts on — and each is `null` when there is no such version. `documents` counts the json documents the schema is in force for, folder-inherited bindings included; a binding that lives in an `_index` body cannot be counted by a query, so it is found by the same scan the validate action uses, over the first 2000 json keys of the environment in key order. A larger environment under-reports the counts rather than costing a full walk for a listing.
+         */
+        get: operations["schemas.list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project}/envs/{env}/schemas/{name}/validate": {
         parameters: {
             query?: never;
@@ -858,6 +878,17 @@ export interface components {
             version?: number;
             /** @enum {boolean} */
             missing?: true;
+        };
+        /** @description One schema, its draft and published versions, and its usage. */
+        SchemaSummary: {
+            name: string;
+            version: number | null;
+            publishedVersion: number | null;
+            documents: number;
+        };
+        /** @description Every schema this environment holds, in name order. The list a schema picker, a Schemas page and a reference target filter are all made of. */
+        SchemasView: {
+            items: components["schemas"]["SchemaSummary"][];
         };
         /** @description The rate limit counter could not be reached, so the request was refused rather than admitted uncounted. Transient. */
         ServiceUnavailable: {
@@ -1999,6 +2030,67 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "schemas.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every schema of the environment, with its versions and usage. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchemasView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             /** @description Something went wrong on our side. */

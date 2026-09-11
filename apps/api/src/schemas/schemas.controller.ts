@@ -1,4 +1,4 @@
-import { Controller, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common'
+import { Controller, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common'
 import type { Request } from 'express'
 import { z } from 'zod'
 import { ActorGuard } from '../auth/guards/actor.guard'
@@ -14,7 +14,7 @@ import { RequireScope } from '../projects/guards/require-scope.decorator'
 import { BAD_SCHEMA_NAME, isValidSchemaName } from './schema-key'
 import { COULD_NOT_VALIDATE, SchemaValidationService } from './schema-validation.service'
 import type { SchemaMode } from './schemas.service'
-import type { ValidateResponse } from './views'
+import type { SchemasView, ValidateResponse } from './views'
 
 const validateQuerySchema = z.object({
   mode: z
@@ -29,11 +29,12 @@ const validateQuerySchema = z.object({
 })
 
 /**
- * The one route a schema has of its own.
+ * The two routes a schema has of its own.
  *
  * Everything else about a schema is a document operation — it is written,
  * versioned, published and pushed through the content routes like anything else
- * (§2.1) — so this controller holds the single action that is not: "tell me
+ * (§2.1) — so this controller holds only the actions that are not: "what
+ * schemas does this environment have, and how used are they", and "tell me
  * which documents this schema no longer describes".
  *
  * It is declared by `DocumentsModule` rather than by `SchemasModule`. The
@@ -49,6 +50,33 @@ const validateQuerySchema = z.object({
 @ApiResource('schemas')
 export class SchemasController {
   constructor(private readonly validation: SchemaValidationService) {}
+
+  @Get('schemas')
+  @RequireRole('viewer')
+  @RequireScope('content:read')
+  @ApiRoute({
+    id: 'schemas.list',
+    summary: 'List the schemas of an environment',
+    description:
+      'One entry per schema document under `_schemas/`, in name order. `version` is ' +
+      'the draft head and `publishedVersion` is what delivery serves — the gap between ' +
+      'them is the "unpublished changes" an author acts on — and each is `null` when ' +
+      'there is no such version. `documents` counts the json documents the schema is ' +
+      'in force for, folder-inherited bindings included; a binding that lives in an ' +
+      '`_index` body cannot be counted by a query, so it is found by the same scan the ' +
+      'validate action uses, over the first 2000 json keys of the environment in key ' +
+      'order. A larger environment under-reports the counts rather than costing a full ' +
+      'walk for a listing.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'env'],
+    status: 200,
+    response: view('SchemasView'),
+    responseDescription: 'Every schema of the environment, with its versions and usage.',
+    errors: ['forbidden', 'notFound'],
+  })
+  async list(@Req() req: Request): Promise<SchemasView> {
+    return this.validation.list(contextOf(req))
+  }
 
   @Post('schemas/:name/validate')
   // 200 rather than Nest's default 201 for a `POST`: nothing was created, and
