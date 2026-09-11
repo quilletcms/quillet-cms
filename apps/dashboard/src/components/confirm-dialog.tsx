@@ -132,8 +132,9 @@ export function ConfirmDialog({
         {/* Between what is about to happen and the button that would do it,
             because that is the order the decision is made in. `Banner`'s error
             tone carries `role="alert"`, so it is announced rather than waited
-            for. */}
-        {error === null ? null : <Banner tone="error">{error}</Banner>}
+            for. Only with something to say: an empty string is a caller with
+            nothing to report, not an empty red box. */}
+        {error ? <Banner tone="error">{error}</Banner> : null}
 
         <DialogFooter>
           <DialogClose asChild>

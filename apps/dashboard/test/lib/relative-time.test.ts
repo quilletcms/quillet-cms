@@ -25,6 +25,17 @@ describe('relativeTime', () => {
     expect(ago('2026-09-10T12:05:00.000Z')).toBe('in 5 minutes')
   })
 
+  // Truncated, never rounded: 23 hours is not a day, and a version list that
+  // said 'yesterday' about this afternoon would put a change in the wrong day.
+  it.each([
+    [23.6 * 3600e3, '23 hours ago'],
+    [6.9 * 86400e3, '6 days ago'],
+    [29 * 86400e3, '4 weeks ago'],
+    [45 * 86400e3, '1 month ago'],
+  ])('never rounds up into the next unit (%i ms → %s)', (ms, expected) => {
+    expect(relativeTime(new Date(NOW.getTime() - ms).toISOString(), NOW)).toBe(expected)
+  })
+
   it('hands back anything it cannot read, rather than inventing a date', () => {
     expect(ago('not a date')).toBe('not a date')
   })

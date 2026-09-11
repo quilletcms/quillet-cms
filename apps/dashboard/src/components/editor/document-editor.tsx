@@ -108,7 +108,12 @@ export function DocumentEditor({
   // button that quietly published its neighbours would be the worst kind of
   // surprise. Memoised so the controls are not handed a new array every render.
   const targets = useMemo(() => [{ key: doc.key, locale: doc.locale }], [doc.key, doc.locale])
-  const publishError = publish.error ?? unpublish.error
+  // Publish only. An unpublish that failed is already answered inside the
+  // confirmation that asked for it (`unpublishError` below), and a second copy
+  // in a banner *behind* the modal is a message nobody can read — one that
+  // would still be there after the dialog closed, about a question the person
+  // had already walked away from.
+  const publishError = publish.error
 
   const dirty = draft.dirty || metadataDirty
   const canSave = dirty && draft.valid && !draft.saving

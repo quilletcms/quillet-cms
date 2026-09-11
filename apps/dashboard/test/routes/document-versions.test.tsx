@@ -156,6 +156,25 @@ describe('publishing from the top bar', () => {
     expect(within(topBar()).getByText('Published v1')).toBeInTheDocument()
   })
 
+  it('keeps a refused unpublish out of the page banner while its dialog is open', async () => {
+    state.role = 'viewer'
+    await renderRoute(INTRO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    await userEvent.click(within(topBar()).getByRole('button', { name: 'Publishing actions' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Unpublish' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Unpublish' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'This needs the editor role.',
+    )
+
+    // Answered once, in the dialog. A second copy behind the modal is a
+    // message nobody can read, and one that would outlive the dialog.
+    expect(screen.queryByText('Could not change what is published')).toBeNull()
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
   it('puts a refusal in a page-level banner and leaves the pill telling the truth', async () => {
     state.role = 'viewer'
     await renderRoute(HERO)

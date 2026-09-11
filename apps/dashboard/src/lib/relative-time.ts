@@ -51,7 +51,11 @@ export function relativeTime(iso: string, now: Date = new Date()): string {
 
   const difference = then - now.getTime()
   for (const [unit, size] of UNITS) {
-    if (Math.abs(difference) >= size) return format.format(Math.round(difference / size), unit)
+    // Truncated towards zero, never rounded: 23 hours is not a day, and a
+    // list that said "1 day ago" about this afternoon would put a change in
+    // the wrong day. The `>= size` guard above is what keeps the count from
+    // ever being zero.
+    if (Math.abs(difference) >= size) return format.format(Math.trunc(difference / size), unit)
   }
   return JUST_NOW
 }

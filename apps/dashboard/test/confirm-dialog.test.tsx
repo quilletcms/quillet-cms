@@ -43,6 +43,14 @@ describe('ConfirmDialog', () => {
     expect(within(dialog).getByRole('button', { name: 'Delete key' })).toBeEnabled()
   })
 
+  it('renders no banner for an empty error string', () => {
+    render(
+      <ConfirmDialog open error="" title="t" target="x" confirmLabel="Do" onConfirm={() => {}} />,
+    )
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('names the exact thing being destroyed', async () => {
     renderDialog(vi.fn())
     await open()
