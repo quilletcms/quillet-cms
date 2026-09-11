@@ -1,0 +1,185 @@
+import type { Problem } from './json-schema-problems'
+
+/**
+ * A port of `apps/api/src/documents/merge.ts`, kept deliberately identical.
+ *
+ * The API validates a translation on the body a reader will be served — the
+ * translation's fields over the default locale's — and delivery resolves with
+ * the same function. The dashboard has to answer the same question a
+ * keystroke at a time, and a round trip per keystroke is not an editor.
+ * Diverging here means the browser and the server disagree about whether a
+ * translation is valid, so this is a port and not a reinterpretation: the
+ * API's spec runs against it too (`test/lib/merge.test.ts`).
+ */
+
+/**
+ * What a merge produced, and which of its fields did not come from the
+ * override.
+ *
+ * The fallback paths travel with the merged value rather than being derivable
+ * from it, because once the two bodies are one object there is nothing left in
+ * it to say which locale each field came from.
+ */
+export type MergeResult = { merged: unknown; fallbacks: string[] }
+
+/**
+ * Whether `value` is a JSON object, as opposed to an array, a null or a scalar.
+ *
+ * Arrays are excluded on purpose: merging them element by element would make a
+ * translation that shortens a list impossible to express, because the removed
+ * tail would come back from the base. Class instances are excluded because a
+ * document body is parsed JSON — anything with a prototype of its own arrived
+ * from somewhere this function does not describe.
+ */
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const prototype: unknown = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
+/**
+ * The override's fields, with the base filling in whatever the override does
+ * not say.
+ *
+ * `base` is the default locale's body, `override` the requested locale's, and
+ * the result is the page a reader gets (spec §4.9). `fallbacks` names the
+ * fields that came from the base by dotted path.
+ *
+ * Only `undefined` or an absent key counts as missing. An empty string and a
+ * `null` are both decisions a translator made: merging over them would make a
+ * field impossible to blank out in one locale.
+ *
+ * An object the override omits entirely is reported as one path rather than one
+ * per leaf beneath it — `hero`, not `hero.title` and `hero.sub`.
+ *
+ * Neither argument is written to: one is the query cache's copy of the default
+ * locale and the other is the draft.
+ */
+export function deepMergeWithFallbacks(base: unknown, override: unknown, path = ''): MergeResult {
+  // Two things that are not both objects have nothing to merge: the override
+  // wins outright.
+  if (!isPlainObject(base) || !isPlainObject(override)) {
+    return {
+      merged: override === undefined ? base : override,
+      // A top-level `undefined` override has no path to report it under.
+      fallbacks: override === undefined && path ? [path] : [],
+    }
+  }
+
+  const merged: Record<string, unknown> = {}
+  const fallbacks: string[] = []
+  // Base first, then whatever the override adds: a field the translator
+  // invented is theirs to keep.
+  for (const key of new Set([...Object.keys(base), ...Object.keys(override)])) {
+    const childPath = path ? `${path}.${key}` : key
+    // `Object.hasOwn` rather than `in`, and the reads go through it too: `in`
+    // is true for `toString` on any object at all.
+    const child = deepMergeWithFallbacks(
+      Object.hasOwn(base, key) ? base[key] : undefined,
+      Object.hasOwn(override, key) ? override[key] : undefined,
+      childPath,
+    )
+    // `defineProperty` rather than `merged[key] = …`, for exactly one key:
+    // `__proto__`. A plain assignment goes through `Object.prototype`'s
+    // accessor, so a literal `"__proto__"` field — which `JSON.parse` accepts
+    // and stores as ordinary data — would be silently dropped from the merged
+    // body. Defining the property never consults the prototype chain, so the
+    // field survives as data and nothing is written to `Object.prototype`.
+    Object.defineProperty(merged, key, {
+      value: child.merged,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    })
+    fallbacks.push(...child.fallbacks)
+  }
+  return { merged, fallbacks }
+}
+
+/**
+ * The sentence for a failure the translation did not cause (decisions, ruling
+ * 14): the same words the API's `attributeFallbacks` writes and the msw double
+ * answers with, so a translator reads one wording whether the browser noticed
+ * or the server refused.
+ */
+function inheritedMessage(defaultLocale: string, message: string): string {
+  return `Inherited from ${defaultLocale}: ${message}`
+}
+
+/**
+ * The same problems, with every failure the override did not cause worded so
+ * it says where the value would have come from.
+ *
+ * A translation is measured against the merge a reader receives, so a schema
+ * can refuse it for a field the translator has no input for. "Missing
+ * `title`." under an editor showing no `title` is the shape of a support
+ * ticket — and the fix is in another locale, which is the one thing the
+ * message has to say.
+ *
+ * `fallbacks` is what the merge recorded, and a path absent from the override
+ * is the case it cannot record: a property neither body holds was never
+ * walked. Both mean the same thing to a reader, so both are attributed. Only
+ * `content.…` keys are reworded: a refusal of the body as a whole has no field
+ * to attribute.
+ *
+ * Paths are unchanged, so an attributed problem still sits under the key the
+ * server would refuse it under, and still marks the place in the text where
+ * the field would go.
+ */
+export function attributeInherited(
+  problems: readonly Problem[],
+  override: unknown,
+  fallbacks: readonly string[],
+  defaultLocale: string,
+): Problem[] {
+  return problems.map((problem) => {
+    const path = bodyPathOf(problem.path)
+    const own = path === null || (!coveredBy(fallbacks, path) && presentIn(override, path))
+    return own ? problem : { ...problem, message: inheritedMessage(defaultLocale, problem.message) }
+  })
+}
+
+/**
+ * `CONTENT` in `schema-validate.ts`, with its dot. Spelled here rather than
+ * imported because this module is also what the msw double resolves with, and
+ * a runtime import of the validator from a test double would load the library
+ * before a test that counts its constructions could wrap it.
+ */
+const CONTENT_PREFIX = 'content.'
+
+/** A `content.faq.2.answer` key as the path into the body, or `null` for the root. */
+function bodyPathOf(field: string): string | null {
+  return field.startsWith(CONTENT_PREFIX) ? field.slice(CONTENT_PREFIX.length) : null
+}
+
+/**
+ * Whether a fallback path covers this one. A prefix counts: an object the
+ * override omits entirely is reported as one path (`hero`), so every failure
+ * inside it — `hero.title` — is inherited too.
+ */
+function coveredBy(fallbacks: readonly string[], path: string): boolean {
+  return fallbacks.some((fallback) => path === fallback || path.startsWith(`${fallback}.`))
+}
+
+/**
+ * Whether the override actually holds this path.
+ *
+ * `Object.hasOwn` rather than a truthiness test, for the reason the merge gives:
+ * a field the translator deliberately blanked to `''` or `null` is theirs, and
+ * attributing its failure to another locale would send them to the wrong
+ * editor.
+ */
+function presentIn(override: unknown, path: string): boolean {
+  let node = override
+  for (const segment of path.split('.')) {
+    if (Array.isArray(node)) {
+      const index = Number(segment)
+      if (!Number.isInteger(index) || index < 0 || index >= node.length) return false
+      node = node[index]
+      continue
+    }
+    if (!isPlainObject(node) || !Object.hasOwn(node, segment)) return false
+    node = node[segment]
+  }
+  return true
+}

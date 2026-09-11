@@ -26,7 +26,7 @@ import {
   type VersionView,
   withoutBodies,
 } from './fixtures'
-import { deepMerge, presentIn } from './merge'
+import { attributeInherited, deepMergeWithFallbacks } from '@/lib/merge'
 import { documentId, state, type DocumentId, type Role } from './state'
 
 /** The one password `POST /auth/login` accepts. */
@@ -303,20 +303,20 @@ function measure(
     locale === fx.project.defaultLocale
       ? undefined
       : state.documents.get(documentId(key, fx.project.defaultLocale))
-  const measured = base ? deepMerge(base.content, body.content) : body.content
-  const fields = checkAgainst(rules.content, measured)
+  const resolved = base ? deepMergeWithFallbacks(base.content, body.content) : null
+  const fields = checkAgainst(rules.content, resolved ? resolved.merged : body.content)
   if (Object.keys(fields).length === 0) return null
-  if (!base) return fields
+  if (!resolved) return fields
 
-  const attributed: Record<string, string> = {}
-  for (const [field, message] of Object.entries(fields)) {
-    const path = field.startsWith('content.') ? field.slice('content.'.length) : null
-    attributed[field] =
-      path === null || presentIn(body.content, path)
-        ? message
-        : `Inherited from ${fx.project.defaultLocale}: ${message}`
-  }
-  return attributed
+  // The dashboard's own attribution, so the double cannot drift from the
+  // sentence the browser writes for the same field.
+  const attributed = attributeInherited(
+    Object.entries(fields).map(([path, message]) => ({ path, message })),
+    body.content,
+    resolved.fallbacks,
+    fx.project.defaultLocale,
+  )
+  return Object.fromEntries(attributed.map(({ path, message }) => [path, message]))
 }
 
 type Target = { key: string; locale?: string }
