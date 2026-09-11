@@ -221,7 +221,10 @@ export class DocumentsController {
     description:
       'Soft: the document stops being served, its history stays, and a later write ' +
       'to the same key brings it back where it left off. Refused with 409 `in_use` ' +
-      'while live content still references the key — the references route says what.',
+      'while live content still references the key — the references route says what. ' +
+      'The folder’s `syncSource` is decided before the document is looked for, so an ' +
+      'actor the folder refuses hears the same 403 whether or not the key exists: the ' +
+      '404 is not an existence oracle for a folder the caller may not read.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: localeQuerySchema,

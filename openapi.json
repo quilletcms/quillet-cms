@@ -1324,7 +1324,7 @@
         ]
       },
       "delete": {
-        "description": "Soft: the document stops being served, its history stays, and a later write to the same key brings it back where it left off. Refused with 409 `in_use` while live content still references the key — the references route says what.",
+        "description": "Soft: the document stops being served, its history stays, and a later write to the same key brings it back where it left off. Refused with 409 `in_use` while live content still references the key — the references route says what. The folder’s `syncSource` is decided before the document is looked for, so an actor the folder refuses hears the same 403 whether or not the key exists: the 404 is not an existence oracle for a folder the caller may not read.",
         "operationId": "documents.delete",
         "parameters": [
           {
@@ -1459,7 +1459,7 @@
     },
     "/api/v1/projects/{project}/envs/{env}/publish": {
       "post": {
-        "description": "Moves the pointer delivery reads, for up to 200 documents in one transaction, at one instant — so \"what was live at T\" has a single answer for the whole set. Needs `content:publish`, which a key can hold without ever being allowed to change a byte of content. 200 rather than 201: nothing was created. A document named twice is one target: the response carries one entry per distinct `key`+`locale`, so it can be shorter than the request. Bad input is reported two ways on purpose — a key the grammar rejects, or one that names nothing, is a 422 keyed by the offending key itself (`key`, or `landing/typo`), while a body a schema refuses is keyed by the entry that sent it (`documents.3.content.title`), because that one is about a position in the batch. A document whose current version has gone missing is refused with a 500 rather than published as an empty page: that is corruption, and the key is named in the log.",
+        "description": "Moves the pointer delivery reads, for up to 200 documents in one transaction, at one instant — so \"what was live at T\" has a single answer for the whole set. Needs `content:publish`, which a key can hold without ever being allowed to change a byte of content. 200 rather than 201: nothing was created. A document named twice is one target: the response carries one entry per distinct `key`+`locale`, so it can be shorter than the request. Bad input is reported two ways on purpose — a bad key is a 422 keyed by `key` when the grammar rejects it and by the key itself (`landing/typo`) when it names nothing, while a body a schema refuses is keyed by the entry that sent it (`documents.3.content.title`), because that one is about a position in the batch. A document whose current version has gone missing is refused with a 500 rather than published as an empty page: that is corruption, and the key is named in the log.",
         "operationId": "publishing.publish",
         "parameters": [
           {
@@ -1954,7 +1954,7 @@
     },
     "/api/v1/projects/{project}/envs/{env}/sync/bulk": {
       "post": {
-        "description": "Up to 500 documents and deletions together, in one transaction. A push produces drafts and never publishes. An optional `scope` makes the server refuse any entry outside it, so a mis-configured checkout cannot push past its own config. Any entry may carry `baseHash` — the head the lock file recorded, or `null` for \"must not exist yet\"; one stale base refuses the whole batch with 409 `base_mismatch`. On a deletion the same three states read as: a hash deletes only that head, `null` asserts there is nothing to delete and so is a no-op answering `not-found`, and leaving it out deletes whatever is there. A deletion of a document live content still references refuses the whole batch with 409 `in_use`. A document named twice in the same half of a call is refused with 422 on the second entry: two entries for one document are two answers to one question. Note the transport: the body ceiling is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as a 413 rather than being truncated.",
+        "description": "Up to 500 documents and deletions together, in one transaction. A push produces drafts and never publishes. An optional `scope` makes the server refuse any entry outside it, so a mis-configured checkout cannot push past its own config. Any entry may carry `baseHash` — the head the lock file recorded, or `null` for \"must not exist yet\"; one stale base refuses the whole batch with 409 `base_mismatch`. On a deletion the same three states read as: a hash deletes only that head, `null` asserts there is nothing to delete and so is a no-op answering `not-found`, and leaving it out deletes whatever is there. A deletion of a document live content still references refuses the whole batch with 409 `in_use`. A document named twice in the same half of a call is refused with 422 on the second entry: two entries for one document are two answers to one question. Note the transport: the body ceiling is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as a 413 rather than being truncated. A write that brings a deleted key back reports `updated` even when the bytes are unchanged and no version is appended: the key is serving again, and `unchanged` would have a lock file record nothing about a change the push had just made.",
         "operationId": "sync.bulk",
         "parameters": [
           {
@@ -2553,7 +2553,7 @@
     },
     "/api/v1/projects/{project}/envs/{env}/unpublish": {
       "post": {
-        "description": "Clears the pointer, so delivery stops serving these documents. The content and its history are untouched, and publishing again restores them. A document named twice is one target: the response carries one entry per distinct `key`+`locale`, so it can be shorter than the request. Bad input is reported two ways on purpose — a key the grammar rejects, or one that names nothing, is a 422 keyed by the offending key itself (`key`, or `landing/typo`), while a body a schema refuses is keyed by the entry that sent it (`documents.3.content.title`), because that one is about a position in the batch.",
+        "description": "Clears the pointer, so delivery stops serving these documents. The content and its history are untouched, and publishing again restores them. A document named twice is one target: the response carries one entry per distinct `key`+`locale`, so it can be shorter than the request. Bad input is reported two ways on purpose — a bad key is a 422 keyed by `key` when the grammar rejects it and by the key itself (`landing/typo`) when it names nothing, while a body a schema refuses is keyed by the entry that sent it (`documents.3.content.title`), because that one is about a position in the batch.",
         "operationId": "publishing.unpublish",
         "parameters": [
           {
@@ -4139,7 +4139,7 @@
           "version"
         ],
         "additionalProperties": false,
-        "description": "What the push did to one document or deletion."
+        "description": "What the push did to one document or deletion. A write that brings a deleted key back reports `updated` even when the bytes are unchanged and no version is appended: the key is serving again, which is a change a lock file has to record."
       },
       "Conflict": {
         "type": "object",

@@ -4,7 +4,7 @@ import { Types, type Model, type QueryFilter } from 'mongoose'
 import { parseFolderSettings, type FolderSettings } from '../documents/folder-settings'
 import { FoldersService } from '../documents/folders.service'
 import { effectiveSchemaOf } from '../documents/views'
-import { ABOVE_EVERY_KEY, INDEX_KEY, INDEX_SEGMENT } from '../documents/key.util'
+import { ABOVE_EVERY_KEY, indexFolderOf, INDEX_KEY } from '../documents/key.util'
 import type { ResolveContext } from '../documents/resolver.service'
 import {
   DocumentVersion,
@@ -312,11 +312,12 @@ export class DeliveryQueryService {
 function settingsOf(live: LiveRow[], defaultLocale: string): Map<string, FolderSettings> {
   const byFolder = new Map<string, FolderSettings>()
   for (const entry of live) {
-    if (!INDEX_KEY.test(entry.row.key) || entry.row.locale !== defaultLocale) continue
-    byFolder.set(
-      entry.row.key.slice(0, entry.row.key.length - INDEX_SEGMENT.length),
-      parseFolderSettings(entry.version.content),
-    )
+    if (entry.row.locale !== defaultLocale) continue
+    // The one answer to "which folder does this `_index` configure", shared with
+    // the write path's settings announcement so the two cannot disagree.
+    const folder = indexFolderOf(entry.row.key)
+    if (folder === null) continue
+    byFolder.set(folder, parseFolderSettings(entry.version.content))
   }
   return byFolder
 }

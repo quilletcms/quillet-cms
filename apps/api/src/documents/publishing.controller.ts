@@ -87,9 +87,9 @@ export class PublishingController {
       'was created. ' +
       'A document named twice is one target: the response carries one entry per ' +
       'distinct `key`+`locale`, so it can be shorter than the request. Bad input is ' +
-      'reported two ways on purpose — a key the grammar rejects, or one that names ' +
-      'nothing, is a 422 keyed by the offending key itself (`key`, or `landing/typo`), ' +
-      'while a body a schema refuses is keyed by the entry that sent it ' +
+      'reported two ways on purpose — a bad key is a 422 keyed by `key` when the ' +
+      'grammar rejects it and by the key itself (`landing/typo`) when it names ' +
+      'nothing, while a body a schema refuses is keyed by the entry that sent it ' +
       '(`documents.3.content.title`), because that one is about a position in the batch. ' +
       'A document whose current version has gone missing is refused with a 500 rather ' +
       'than published as an empty page: that is corruption, and the key is named in the log.',
@@ -119,9 +119,9 @@ export class PublishingController {
       'and its history are untouched, and publishing again restores them. ' +
       'A document named twice is one target: the response carries one entry per ' +
       'distinct `key`+`locale`, so it can be shorter than the request. Bad input is ' +
-      'reported two ways on purpose — a key the grammar rejects, or one that names ' +
-      'nothing, is a 422 keyed by the offending key itself (`key`, or `landing/typo`), ' +
-      'while a body a schema refuses is keyed by the entry that sent it ' +
+      'reported two ways on purpose — a bad key is a 422 keyed by `key` when the ' +
+      'grammar rejects it and by the key itself (`landing/typo`) when it names ' +
+      'nothing, while a body a schema refuses is keyed by the entry that sent it ' +
       '(`documents.3.content.title`), because that one is about a position in the batch.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],

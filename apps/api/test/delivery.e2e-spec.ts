@@ -582,6 +582,16 @@ describe('the delivery api', () => {
       expect(res.body.folder).toBeNull()
     })
 
+    it('ignores an _index that has only been saved, never published', async () => {
+      await fx.api
+        .put('landing/_index', 'en', { type: 'json', content: { title: 'Landing' } })
+        .expect(200)
+      // The operative word of the rule is *published*: a draft `_index` names
+      // the folder in the dashboard and says nothing to a reader.
+      const res = await fx.d.list({ prefix: 'landing/' }).expect(200)
+      expect(res.body.folder).toBeNull()
+    })
+
     it('gives a folder with no published _index a null title', async () => {
       const res = await fx.d.list({ prefix: 'docs/guides/', depth: 2 }).expect(200)
       expect(res.body.folders).toEqual([

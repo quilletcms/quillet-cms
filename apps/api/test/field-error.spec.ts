@@ -37,6 +37,12 @@ describe('field-scoped errors', () => {
     expect(zodToFields(parsed.error!)).toEqual({ [FORM_FIELD]: 'Send at least one.' })
   })
 
+  it('files a scalar body sent where an object belongs under _form too', () => {
+    const schema = z.object({ a: z.string() })
+    const parsed = schema.safeParse('nope')
+    expect(zodToFields(parsed.error!)).toEqual({ [FORM_FIELD]: expect.any(String) })
+  })
+
   it('leaves a field-level issue where it is', () => {
     const schema = z.object({ name: z.string('Enter a name.') })
     const parsed = schema.safeParse({})

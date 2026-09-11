@@ -96,7 +96,10 @@ export class SyncController {
       'half of a call is refused with 422 on the second entry: two entries for one ' +
       'document are two answers to one question. Note the transport: the body ceiling ' +
       'is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as ' +
-      'a 413 rather than being truncated.',
+      'a 413 rather than being truncated. A write that brings a deleted key back ' +
+      'reports `updated` even when the bytes are unchanged and no version is appended: ' +
+      'the key is serving again, and `unchanged` would have a lock file record nothing ' +
+      'about a change the push had just made.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     body: bulkSchema,

@@ -64,6 +64,10 @@ export type DeliveryListView = {
    * name for the page it was on. The rows were already loaded — the `_index` of
    * the listed folder is in the same key range as everything under it — and
    * thrown away.
+   *
+   * Unlike an item's `schema`, this follows `at`: it is read from the same
+   * published set the items are, so a pinned listing is named by the `_index`
+   * that was live at the instant rather than by the one live now.
    */
   folder: DeliveryFolderMeta | null
   folders: DeliveryFolderView[]

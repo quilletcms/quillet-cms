@@ -522,9 +522,12 @@ describe('cli synchronisation', () => {
       // The same bytes as before the delete: no version is appended, and the
       // document is nonetheless back.
       const res = await fx.cli.bulk({ documents: [body] }).expect(200)
+      // `version: 1` is the other half of the ruling: the revive is `updated`
+      // and the history is untouched, so no version was appended.
       expect((res.body.results as BulkResult[])[0]).toMatchObject({
         key: 'revive/me',
         status: 'updated',
+        version: 1,
       })
 
       await fx.api.get('revive/me', 'en').expect(200)

@@ -28,11 +28,21 @@ export const bulkResultSchema = z
   .strictObject({
     key: z.string(),
     locale: z.string(),
+    /**
+     * `created` for a key that did not exist, `updated` for one that moved,
+     * `unchanged` for a re-push of the same bytes, and `deleted`/`not-found`
+     * for the deletion half.
+     */
     status: z.enum(BULK_STATUSES),
     /** The version the document holds now, or null for a key serving nothing. */
     version: z.number().nullable(),
   })
-  .meta({ description: 'What the push did to one document or deletion.' })
+  .meta({
+    description:
+      'What the push did to one document or deletion. A write that brings a deleted ' +
+      'key back reports `updated` even when the bytes are unchanged and no version is ' +
+      'appended: the key is serving again, which is a change a lock file has to record.',
+  })
 
 /** What `POST /sync/bulk` answers: one entry per document and per deletion. */
 export const bulkResponseSchema = z.strictObject({ results: z.array(bulkResultSchema) }).meta({
