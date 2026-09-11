@@ -84,7 +84,15 @@ export class PublishingController {
       'transaction, at one instant — so "what was live at T" has a single answer ' +
       'for the whole set. Needs `content:publish`, which a key can hold without ' +
       'ever being allowed to change a byte of content. 200 rather than 201: nothing ' +
-      'was created.',
+      'was created. ' +
+      'A document named twice is one target: the response carries one entry per ' +
+      'distinct `key`+`locale`, so it can be shorter than the request. Bad input is ' +
+      'reported two ways on purpose — a key the grammar rejects, or one that names ' +
+      'nothing, is a 422 keyed by the offending key itself (`key`, or `landing/typo`), ' +
+      'while a body a schema refuses is keyed by the entry that sent it ' +
+      '(`documents.3.content.title`), because that one is about a position in the batch. ' +
+      'A document whose current version has gone missing is refused with a 500 rather ' +
+      'than published as an empty page: that is corruption, and the key is named in the log.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     body: publishSchema,
@@ -108,7 +116,13 @@ export class PublishingController {
     summary: 'Unpublish documents',
     description:
       'Clears the pointer, so delivery stops serving these documents. The content ' +
-      'and its history are untouched, and publishing again restores them.',
+      'and its history are untouched, and publishing again restores them. ' +
+      'A document named twice is one target: the response carries one entry per ' +
+      'distinct `key`+`locale`, so it can be shorter than the request. Bad input is ' +
+      'reported two ways on purpose — a key the grammar rejects, or one that names ' +
+      'nothing, is a 422 keyed by the offending key itself (`key`, or `landing/typo`), ' +
+      'while a body a schema refuses is keyed by the entry that sent it ' +
+      '(`documents.3.content.title`), because that one is about a position in the batch.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     body: publishSchema,

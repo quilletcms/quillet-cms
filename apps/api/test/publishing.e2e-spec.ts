@@ -7,6 +7,10 @@ import {
   Document as DocumentSchemaClass,
   type DocumentDocument,
 } from '../src/documents/schemas/document.schema'
+import {
+  DocumentVersion as DocumentVersionSchemaClass,
+  type DocumentVersionDocument,
+} from '../src/documents/schemas/document-version.schema'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from '../src/documents/publishing.events'
 import { PublishingService } from '../src/documents/publishing.service'
 import { EnvironmentsService } from '../src/environments/environments.service'
@@ -320,6 +324,32 @@ describe('publishing', () => {
       // `landing/about` came first in the batch and was published inside the
       // transaction that then aborted.
       expect(await fx.liveAt('landing/about', null)).toBeNull()
+    })
+
+    it('refuses to publish a document whose current version is gone', async () => {
+      await fx.api
+        .put('landing/dangling', 'en', { type: 'json', content: { title: 'Hello' } })
+        .expect(200)
+
+      const documents = app.get<Model<DocumentDocument>>(getModelToken(DocumentSchemaClass.name))
+      const versions = app.get<Model<DocumentVersionDocument>>(
+        getModelToken(DocumentVersionSchemaClass.name),
+      )
+      const row = await documents
+        .findOne({
+          projectId: new Types.ObjectId(fx.projectId),
+          envId: new Types.ObjectId(fx.envId),
+          key: 'landing/dangling',
+          locale: 'en',
+        })
+        .exec()
+      // The pointer stays; the version it names does not. Only a half-failed
+      // write produces this, and publishing it used to answer 200 with a null
+      // version — which reads as a successful publish of an empty page.
+      await versions.deleteOne({ _id: row!.currentVersionId })
+
+      const res = await fx.api.publish([{ key: 'landing/dangling' }]).expect(500)
+      expect(res.body).toEqual({ error: 'internal', message: 'Something went wrong.' })
     })
 
     it('reports every missing document at once', async () => {

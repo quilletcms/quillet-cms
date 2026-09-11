@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common'
+import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
@@ -57,6 +57,25 @@ const NOT_FOUND = 'Document not found.'
 const NOTHING_TO_PUBLISH = 'This document has no content to publish.'
 
 /**
+ * A document whose `currentVersionId` names a version that is not there.
+ *
+ * Corruption rather than a bad request: only a write that failed between
+ * creating the version and moving the pointer can produce it, and there is
+ * nothing the caller can change about their request to make it work. It used to
+ * publish — moving the live pointer onto nothing and answering 200 with
+ * `version: null`, which reads as a successful publish of an empty page.
+ *
+ * The documented `internal` envelope, verbatim, so the 500 a client sees is the
+ * one the contract describes; which document it was goes to the log, where the
+ * person who can repair it will look.
+ */
+class DanglingVersionException extends HttpException {
+  constructor() {
+    super({ error: 'internal', message: 'Something went wrong.' }, HttpStatus.INTERNAL_SERVER_ERROR)
+  }
+}
+
+/**
  * One target, with its key parsed, its locale settled and the entry of the
  * request it came from.
  *
@@ -79,6 +98,8 @@ type ResolvedTarget = { parsed: ParsedKey; locale: string; index: number }
  */
 @Injectable()
 export class PublishingService {
+  private readonly logger = new Logger(PublishingService.name)
+
   constructor(
     @InjectConnection() private readonly connection: Connection,
     @InjectModel(Document.name) private readonly documents: Model<DocumentDocument>,
@@ -112,20 +133,26 @@ export class PublishingService {
         }
 
         const version = state.versionOf(current)
+        // A pointer at nothing is corruption rather than a request to fix: it
+        // used to publish, moving the live pointer onto a version that is not
+        // there and answering 200 with `version: null`.
+        if (!version) {
+          this.logger.error(
+            `Publish refused: ${document.key}@${document.locale} in ${ctx.project.slug}/` +
+              `${ctx.environment.key} points at version ${String(current)}, which does not exist`,
+          )
+          throw new DanglingVersionException()
+        }
+
         if (document.publishedVersionId?.equals(current)) {
           return {
-            result: this.stateOf(
-              document,
-              version?.number ?? null,
-              version?.publishedAt ?? null,
-              'unchanged',
-            ),
+            result: this.stateOf(document, version.number, version.publishedAt, 'unchanged'),
             changed: false,
           }
         }
 
         return {
-          result: this.stateOf(document, version?.number ?? null, now, 'published'),
+          result: this.stateOf(document, version.number, now, 'published'),
           changed: true,
           write: async () => {
             if (document.publishedVersionId) {
