@@ -36,13 +36,14 @@ import {
   type SchemaBatchCache,
 } from '../schemas/schemas.service'
 import { contentHash } from './content-hash'
-import type { ContentContext } from './context'
+import { documentFilter, type ContentContext } from './context'
 import { FOLDER_SETTINGS_CHANGED, type FolderSettingsChangedEvent } from './folders.events'
 import { FoldersService, type EffectiveFolderSettings } from './folders.service'
 import {
   assertNotTooDeep,
   assertSchemaDocument,
   COULD_NOT_SAVE,
+  NO_SUCH_DOCUMENT,
   parseRequestKey,
   resolveLocale,
 } from './inputs'
@@ -89,9 +90,6 @@ export type WriteOutcome = {
   /** Whether it appended a version, which is to say whether the body changed. */
   appended: boolean
 }
-
-/** The message on a document that is not there, or not there any more. */
-export const NO_SUCH_DOCUMENT = 'No such document.'
 
 const COULD_NOT_DELETE = 'Could not delete the document.'
 
@@ -251,13 +249,7 @@ export class DocumentsService {
     checked?: EffectiveFolderSettings,
   ): Promise<boolean> {
     const document = await this.documents
-      .findOne({
-        projectId: ctx.project._id,
-        envId: ctx.environment._id,
-        key: parsed.key,
-        locale,
-        deletedAt: null,
-      })
+      .findOne(documentFilter(ctx, parsed.key, locale))
       .session(session)
       .exec()
     if (!document) return false
@@ -792,13 +784,7 @@ export class DocumentsService {
     locale: string,
   ): Promise<{ version: number; hash: string } | null> {
     const document = await this.documents
-      .findOne({
-        projectId: ctx.project._id,
-        envId: ctx.environment._id,
-        key,
-        locale,
-        deletedAt: null,
-      })
+      .findOne(documentFilter(ctx, key, locale))
       .select({ currentVersionId: 1 })
       .session(session)
       .exec()

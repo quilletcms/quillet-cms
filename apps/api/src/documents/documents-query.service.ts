@@ -2,11 +2,17 @@ import { Injectable, NotFoundException } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import type { Model, QueryFilter, Types } from 'mongoose'
 import { collectReferences } from '../schemas/references'
-import type { ContentContext } from './context'
+import { documentFilter, type ContentContext } from './context'
 import { FoldersService } from './folders.service'
-import { decodeCursor, encodeCursor, parsePrefix, parseRequestKey, resolveLocale } from './inputs'
-import { ABOVE_EVERY_KEY, INDEX_SEGMENT } from './key.util'
-import { NO_SUCH_DOCUMENT } from './documents.service'
+import {
+  decodeCursor,
+  encodeCursor,
+  NO_SUCH_DOCUMENT,
+  parsePrefix,
+  parseRequestKey,
+  resolveLocale,
+} from './inputs'
+import { ABOVE_EVERY_KEY, INDEX_KEY } from './key.util'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
 import {
@@ -50,12 +56,6 @@ const COULD_NOT_LIST_REFERENCES = 'Could not list the references.'
 export const MAX_REFERENCES = 200
 
 /**
- * A folder's settings document, at any depth. `parseKey` allows `_index` only
- * as a final segment, so this matches exactly the folder metadata rows.
- */
-const INDEX_KEY = new RegExp(`(^|/)${INDEX_SEGMENT}$`)
-
-/**
  * The read side of the content API: one document, one history, one page.
  *
  * Separate from `DocumentsService` because the two have opposite shapes — the
@@ -77,15 +77,7 @@ export class DocumentsQueryService {
     const parsed = parseRequestKey(key, COULD_NOT_READ)
     const wanted = resolveLocale(ctx.project, locale, COULD_NOT_READ)
 
-    const document = await this.documents
-      .findOne({
-        projectId: ctx.project._id,
-        envId: ctx.environment._id,
-        key: parsed.key,
-        locale: wanted,
-        deletedAt: null,
-      })
-      .exec()
+    const document = await this.documents.findOne(documentFilter(ctx, parsed.key, wanted)).exec()
     if (!document) throw new NotFoundException(NO_SUCH_DOCUMENT)
 
     // Both pointers in one query: they are usually the same version, and even
@@ -135,6 +127,8 @@ export class DocumentsQueryService {
     const parsed = parseRequestKey(key, COULD_NOT_READ)
     const wanted = resolveLocale(ctx.project, locale, COULD_NOT_READ)
 
+    // No `deletedAt` filter, deliberately: a deleted document still has a
+    // history, and the versions are what a restore would be made of.
     const document = await this.documents
       .findOne({
         projectId: ctx.project._id,

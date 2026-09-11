@@ -4,7 +4,7 @@ import { Types, type Model, type QueryFilter } from 'mongoose'
 import { parseFolderSettings, type FolderSettings } from '../documents/folder-settings'
 import { FoldersService } from '../documents/folders.service'
 import { effectiveSchemaOf } from '../documents/views'
-import { INDEX_SEGMENT } from '../documents/key.util'
+import { ABOVE_EVERY_KEY, INDEX_KEY, INDEX_SEGMENT } from '../documents/key.util'
 import type { ResolveContext } from '../documents/resolver.service'
 import {
   DocumentVersion,
@@ -20,19 +20,6 @@ import {
   type DeliveryFolderView,
   type DeliveryListView,
 } from './views'
-
-/**
- * Every key sorts before this, and no key sorts after it: keys are restricted
- * to lowercase ASCII by `parseKey`, so one character above the whole range
- * closes a prefix scan without a regular expression.
- */
-const ABOVE_EVERY_KEY = '\uffff'
-
-/**
- * A folder's settings document, at any depth. `parseKey` allows `_index` only
- * as a final segment, so this matches exactly the folder metadata rows.
- */
-const INDEX_KEY = new RegExp(`(^|/)${INDEX_SEGMENT}$`)
 
 /** One candidate row, with only the fields a listing can possibly need. */
 type CandidateRow = {

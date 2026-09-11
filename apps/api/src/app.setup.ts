@@ -4,18 +4,7 @@ import cors from 'cors'
 import type { Express } from 'express'
 import { ShutdownService } from './app/lifecycle'
 import { ConfigService } from './config/config.module'
-
-/**
- * The path prefix the browser is allowed to reach across origins.
- *
- * Only the delivery API. It is a public read surface authenticated by a key the
- * caller puts in a header, so a wildcard origin gives away nothing that the key
- * did not already open. The management API is the opposite: it authenticates
- * with a cookie the browser attaches by itself, the dashboard that calls it is
- * same-origin, and an allowed origin there would be an invitation for any page
- * on the internet to act as whoever is signed in.
- */
-const DELIVERY_PREFIX = '/d/v1'
+import { DELIVERY_PREFIX } from './delivery/delivery.path'
 
 /** Everything a browser needs in order to use a delivery key from a page. */
 const DELIVERY_CORS: cors.CorsOptions = {
@@ -64,8 +53,14 @@ export function configureApp(app: INestApplication): void {
   // invalidates every session in one move, without touching the store.
   app.use(cookieParser(config.sessionSecret))
 
-  // Scoped by path rather than applied with `enableCors()`, which would put the
-  // headers on the management API too.
+  // Only the delivery API, and scoped by path rather than applied with
+  // `enableCors()`, which would put the headers on the management API too. It
+  // is a public read surface authenticated by a key the caller puts in a
+  // header, so a wildcard origin gives away nothing that the key did not
+  // already open. The management API is the opposite: it authenticates with a
+  // cookie the browser attaches by itself, the dashboard that calls it is
+  // same-origin, and an allowed origin there would be an invitation for any
+  // page on the internet to act as whoever is signed in.
   app.use(DELIVERY_PREFIX, cors(DELIVERY_CORS))
 
   // A hop count, never `true`: `true` trusts the whole `X-Forwarded-For` chain,

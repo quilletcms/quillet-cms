@@ -40,6 +40,16 @@ export const SCHEMAS_SEGMENT = '_schemas'
 export const ABOVE_EVERY_KEY = '\uffff'
 
 /**
+ * A folder's settings document, at any depth. `parseKey` allows `_index` only
+ * as a final segment, so this matches exactly the folder metadata rows.
+ *
+ * Here rather than beside either query for the reason `ABOVE_EVERY_KEY` is: it
+ * is a fact about the grammar above, and the two copies that existed disagreed
+ * about nothing only because nobody had touched either of them yet.
+ */
+export const INDEX_KEY = new RegExp(`(^|/)${INDEX_SEGMENT}$`)
+
+/**
  * The longest key we will store. Keys become file paths in the CLI's working
  * copy, and most filesystems stop somewhere near 1024 bytes for a full path —
  * half of that leaves room for the checkout root and a locale suffix.

@@ -18,7 +18,10 @@ import { SchemaTypes, Types, type HydratedDocument } from 'mongoose'
  */
 @Schema({ collection: 'document_versions', timestamps: false, minimize: false })
 export class DocumentVersion {
-  @Prop({ type: Types.ObjectId, required: true, index: true })
+  // No index of its own: `{ documentId: 1, number: -1 }` below is a prefix
+  // match for every query that filters on `documentId` alone, and a second
+  // single-field index is one more thing every append has to write.
+  @Prop({ type: Types.ObjectId, required: true })
   documentId!: Types.ObjectId
 
   /** Denormalised from the document so a project-wide sweep needs no join. */

@@ -17,6 +17,7 @@ import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
 import { view } from '../openapi/components'
 import { KEY_AUTH } from '../openapi/security'
 import { DeliveryCacheService } from './delivery-cache.service'
+import { DELIVERY_BASE } from './delivery.path'
 import { DeliveryQueryService } from './delivery-query.service'
 import { DeliveryKeyGuard, deliveryOf } from './guards/delivery-key.guard'
 import { DeliveryRateLimitGuard } from './guards/delivery-rate-limit.guard'
@@ -66,7 +67,7 @@ const CACHE_HEADERS = {
  * is asking, and `DeliveryRateLimitGuard` — which reads the key that guard
  * resolved — decides whether they have asked too often.
  */
-@Controller('d/v1/:project/:env')
+@Controller(`${DELIVERY_BASE}/:project/:env`)
 @UseGuards(DeliveryKeyGuard, DeliveryRateLimitGuard)
 @ApiResource('delivery')
 export class DeliveryController {
@@ -210,14 +211,15 @@ export class DeliveryController {
 /**
  * The context both handlers work in.
  *
- * `ResolveContext` takes either an id or a string; here they are always strings
- * because they also go into a cache key, and an `ObjectId` interpolated into
- * one would be a second spelling of the same entry.
+ * Named apart from `DeliveryKeyGuard`'s `DeliveryContext`, which is the
+ * authenticated *key*'s project, environment and keyId. This is what the
+ * resolver wants: ids as strings, because they also go into a cache key, and an
+ * `ObjectId` interpolated into one would be a second spelling of the same entry.
  */
-type DeliveryContext = ResolveContext & { projectId: string; envId: string }
+type DeliveryReadContext = ResolveContext & { projectId: string; envId: string }
 
 /** The project and environment the guard resolved, as the resolver wants them. */
-function contextOf(req: Request): DeliveryContext {
+function contextOf(req: Request): DeliveryReadContext {
   const { project, environment } = deliveryOf(req)
   return {
     projectId: project._id.toString(),

@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose'
 import { Types, type HydratedDocument } from 'mongoose'
+import { DOCUMENT_TYPES } from '../folder-settings'
 
 /**
  * One translation of one piece of content, in one environment.
@@ -25,7 +26,7 @@ export class Document {
   @Prop({ required: true })
   locale!: string
 
-  @Prop({ required: true, enum: ['json', 'md', 'text'] })
+  @Prop({ required: true, enum: [...DOCUMENT_TYPES] })
   type!: string
 
   @Prop({ type: String, default: null })

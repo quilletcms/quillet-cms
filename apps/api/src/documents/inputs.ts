@@ -22,6 +22,9 @@ import { InvalidKeyError, isValidKey, parseKey, type ParsedKey } from './key.uti
 /** The heading on every 422 the content routes raise. */
 export const COULD_NOT_SAVE = 'Could not save the document.'
 
+/** The message on a document that is not there, or not there any more. */
+export const NO_SUCH_DOCUMENT = 'No such document.'
+
 /**
  * A tag is a URL-safe label, not a sentence — the project slug's grammar, for
  * the project slug's reason. Re-exported rather than re-declared so the

@@ -48,3 +48,23 @@ export function contextOf(req: Request): ContentContext {
     role: req.membership?.role ?? null,
   }
 }
+
+/**
+ * The filter that names one live document: this project, this environment,
+ * this key, this locale, not deleted.
+ *
+ * Four copies of the same five fields is four chances to forget
+ * `deletedAt: null` and read a document somebody deleted. `publishing.service`
+ * keeps its own: a historical read (`?at=`) deliberately loads a deleted row so
+ * it can compare the two instants, which is a different filter wearing the same
+ * first four fields.
+ */
+export function documentFilter(ctx: ContentContext, key: string, locale: string) {
+  return {
+    projectId: ctx.project._id,
+    envId: ctx.environment._id,
+    key,
+    locale,
+    deletedAt: null,
+  }
+}
