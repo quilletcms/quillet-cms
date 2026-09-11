@@ -12,6 +12,7 @@ import { setUnauthorizedHandler } from '@/api/client'
 import { qk } from '@/api/keys'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
+import { RouteStatusPage } from '@/components/states/route-status-page'
 import { Button } from '@/components/ui/button'
 
 export interface RouterContext {
@@ -75,11 +76,15 @@ function RootLayout() {
  * Retrying resets the boundary *and* invalidates the router: without the
  * invalidation the failed `beforeLoad` is never re-run, and "Try again" would
  * re-render the same error for ever.
+ *
+ * Through `RouteStatusPage`, like every other route-level state: it is the
+ * one place a status page's `<main>` comes from, so no route state can end up
+ * with two of them or with none.
  */
 function RootErrorBoundary({ error, reset }: ErrorComponentProps) {
   const router = useRouter()
   return (
-    <main className="mx-auto max-w-2xl p-6">
+    <RouteStatusPage>
       <ErrorState
         error={error}
         onRetry={() => {
@@ -87,13 +92,13 @@ function RootErrorBoundary({ error, reset }: ErrorComponentProps) {
           void router.invalidate()
         }}
       />
-    </main>
+    </RouteStatusPage>
   )
 }
 
 function RootNotFound() {
   return (
-    <main className="mx-auto max-w-2xl p-6">
+    <RouteStatusPage>
       <EmptyState
         title="Page not found"
         description="That address does not lead anywhere in this dashboard."
@@ -103,6 +108,6 @@ function RootNotFound() {
           </Button>
         }
       />
-    </main>
+    </RouteStatusPage>
   )
 }

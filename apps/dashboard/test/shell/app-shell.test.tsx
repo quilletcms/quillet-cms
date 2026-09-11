@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
@@ -198,5 +198,92 @@ describe('the shell slots', () => {
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('Acme')
     expect(screen.queryByText('landing/hero')).toBeNull()
+  })
+})
+
+/**
+ * The landmarks a page has, and where focus goes as the address changes
+ * (spec §9.4).
+ *
+ * A screen reader user finds the page by its landmarks and a keyboard user by
+ * what has focus; neither is something axe can check on a static tree, so each
+ * path is walked with real key events and asserted on the only thing a
+ * keyboard user can observe.
+ */
+describe('landmarks and focus', () => {
+  it('offers a skip link that lands in the content', async () => {
+    await renderRoute('/p/acme/docs')
+    await userEvent.tab()
+    const link = screen.getByRole('link', { name: 'Skip to content' })
+    expect(link).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    expect(screen.getByRole('main')).toHaveFocus()
+  })
+
+  it('leaves focus where the browser put it on the first load', async () => {
+    await renderRoute('/p/acme/docs')
+    await screen.findByRole('tree', { name: 'Documents' })
+    expect(document.body).toHaveFocus()
+  })
+
+  it('moves focus to the content on a route change', async () => {
+    await renderRoute('/p/acme/docs')
+    const nav = screen.getByRole('navigation', { name: 'Project sections' })
+    await userEvent.click(within(nav).getByRole('link', { name: 'Schemas' }))
+    await screen.findByRole('heading', { name: 'Schemas' })
+    await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
+  })
+
+  // The tree is a widget that keeps its own focus while it drives the page:
+  // opening a document from a row, or leaving its folder from the open
+  // document, changes the address, and the row is where a keyboard user is.
+  // Back to a level the tree has already drawn, because that is the order
+  // that goes wrong: the tree lands on the row in the same commit as the
+  // route changes, and the content would take focus from it a moment later.
+  it('leaves the tree alone when a row changed the route', async () => {
+    const { router } = await renderRoute('/p/acme/docs')
+    const landing = await screen.findByRole('treeitem', { name: /landing/ })
+    landing.focus()
+    await userEvent.keyboard('{ArrowRight}')
+    const hero = await screen.findByRole('treeitem', { name: 'hero' })
+    await waitFor(() => expect(hero).toHaveFocus())
+
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs/landing/hero'))
+    await screen.findByRole('complementary', { name: 'About this document' })
+    expect(hero).toHaveFocus()
+
+    await userEvent.keyboard('{ArrowLeft}')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs'))
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('role', 'treeitem'))
+    await screen.findByRole('heading', { name: 'Documents' })
+    expect(document.activeElement).toHaveAttribute('role', 'treeitem')
+  })
+
+  it('has exactly one main landmark in every route state', async () => {
+    // A project that is not there, or not yours: the shell never renders.
+    await renderRoute('/p/nope/docs')
+    await screen.findByRole('alert')
+    expect(screen.getAllByRole('main')).toHaveLength(1)
+    cleanup()
+
+    // An address the router has no route for at all.
+    await renderRoute('/nonsense')
+    await screen.findByRole('heading', { name: 'Page not found' })
+    expect(screen.getAllByRole('main')).toHaveLength(1)
+    cleanup()
+
+    // The session guard threw something that is not a 401.
+    server.use(
+      http.get('/api/v1/auth/me', () =>
+        HttpResponse.json(
+          { error: 'internal', message: 'The session store is unreachable.' },
+          { status: 500 },
+        ),
+      ),
+    )
+    await renderRoute('/p/acme/docs')
+    await screen.findByRole('alert')
+    expect(screen.getAllByRole('main')).toHaveLength(1)
   })
 })

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { isApiError } from '@/api/errors'
 import { usePublish, useUnpublish } from '@/api/hooks/publishing'
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -102,6 +102,7 @@ export function DocumentEditor({
   // focus still on it, Save is where the person was and gets it back. Save
   // can take it because it is `aria-disabled` rather than `disabled`.
   const savedRef = useRef<HTMLDivElement>(null)
+  const asideId = useId()
   const saveRef = useRef<HTMLButtonElement>(null)
   const bannerHadFocus = useRef(false)
   useEffect(() => {
@@ -563,7 +564,16 @@ export function DocumentEditor({
           />
         </div>
 
-        <aside className="flex min-w-0 flex-col gap-4">
+        {/* Named, because a complementary landmark with no name is just
+            "complementary" in a screen reader's list of them — and named by
+            a heading of its own, so the column has an entry in the outline
+            as well as in the landmarks. The heading says what the panels
+            below have in common, and is for the reader who navigates by
+            them: on screen the panels' own headings already do the job. */}
+        <aside aria-labelledby={asideId} className="flex min-w-0 flex-col gap-4">
+          <h2 id={asideId} className="sr-only">
+            About this document
+          </h2>
           {inherits ? (
             <InheritedPanel
               locale={doc.locale}

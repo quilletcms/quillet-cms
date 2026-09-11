@@ -500,3 +500,14 @@ describe('a document that is not there', () => {
     expect(await screen.findByText(copy.noTranslationYet('de'))).toBeInTheDocument()
   })
 })
+
+describe("the editor's landmarks", () => {
+  // The column beside the body is a complementary landmark, and one with no
+  // name is "complementary" and nothing more to a screen reader listing them.
+  it('names the document aside', async () => {
+    await renderRoute(HERO)
+    expect(
+      await screen.findByRole('complementary', { name: 'About this document' }),
+    ).toBeInTheDocument()
+  })
+})

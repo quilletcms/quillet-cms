@@ -1,7 +1,9 @@
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { Sidebar } from './sidebar'
+import { CONTENT_ID, SkipLink } from './skip-link'
 import { ShellSlotsProvider } from './slots'
 import { TopBar } from './top-bar'
+import { useRouteFocus } from './use-route-focus'
 import type { components } from '@/api/schema'
 
 type ProjectView = components['schemas']['ProjectView']
@@ -23,15 +25,32 @@ interface AppShellProps {
  * actions are always where they were a moment ago, which is what makes them
  * findable — a person switching environments mid-edit should not have to go
  * looking for the switcher first.
+ *
+ * The `<main>` can take focus — `tabIndex={-1}`, so it is never a tab stop —
+ * because two things put it there: the skip link, and a change of route. It
+ * is the one content landmark on the page; the pages drawn without the shell
+ * carry a `<main>` of their own, and `RouteStatusPage` is the one for a route
+ * that never got this far (spec §9.4).
  */
 export function AppShell({ project, environments, env, children }: AppShellProps) {
+  const content = useRef<HTMLElement>(null)
+  useRouteFocus(content)
+
   return (
     <ShellSlotsProvider>
       <div className="grid h-screen grid-cols-[280px_1fr]">
+        <SkipLink />
         <Sidebar project={project} environments={environments} env={env} />
         <div className="grid min-w-0 grid-rows-[56px_1fr]">
           <TopBar project={project} />
-          <main className="overflow-auto p-6">{children}</main>
+          <main
+            ref={content}
+            id={CONTENT_ID}
+            tabIndex={-1}
+            className="overflow-auto p-6 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+          >
+            {children}
+          </main>
         </div>
       </div>
     </ShellSlotsProvider>
