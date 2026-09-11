@@ -3,18 +3,14 @@ import {
   article,
   isObject,
   listIn,
+  MAX_PROBLEMS,
   quotedIn,
   withoutRollups,
   type Problem,
 } from './json-schema-problems'
 
 export type { Problem }
-
-/**
- * As many failing fields as one list names, which is the API's own cap
- * (`MAX_FIELDS` in `apps/api/src/schemas/validate.ts`).
- */
-export const MAX_PROBLEMS = 50
+export { MAX_PROBLEMS }
 
 /** The prefix every path carries: a document's body *is* the request's content. */
 export const CONTENT = 'content'
@@ -281,12 +277,19 @@ export function schemaProblems(
  * cannot — a reference that points at nothing, a schema published since. Paths
  * it said nothing about keep the browser's answer, since a 422 names only what
  * *it* found and silence about a field is not approval of it.
+ *
+ * Ordered by the path's code units rather than by `localeCompare`: the order is
+ * not a reading of the words, and a collation is — it depends on the browser's
+ * locale, so two people looking at the same refused document would scroll two
+ * different lists, and `faq.10` would sort before `faq.2` in some of them.
  */
 export function mergeProblems(client: Problem[], server: Problem[]): Problem[] {
   const byPath = new Map<string, Problem>()
   for (const problem of client) byPath.set(problem.path, problem)
   for (const problem of server) byPath.set(problem.path, problem)
-  return [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path)).slice(0, MAX_PROBLEMS)
+  return [...byPath.values()]
+    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+    .slice(0, MAX_PROBLEMS)
 }
 
 /**

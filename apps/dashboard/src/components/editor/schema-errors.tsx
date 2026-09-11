@@ -19,6 +19,12 @@ interface SchemaErrorsProps {
  * Nothing at all when there is nothing wrong — not an empty list saying so. The
  * editor is the screen; a permanent panel announcing its own emptiness is a
  * line of chrome that has to be scrolled past for ever.
+ *
+ * The count is a live region and the rows are not — the same division the New
+ * schema dialog's list makes, because the two lists are the same thing on two
+ * screens and they should not behave differently. The count is what changes as
+ * somebody types and what is worth hearing; announcing fifty rows on every
+ * keystroke is how a screen reader makes an editor unusable.
  */
 export function SchemaErrors({ problems, onSelect }: SchemaErrorsProps) {
   const headingId = useId()
@@ -26,9 +32,11 @@ export function SchemaErrors({ problems, onSelect }: SchemaErrorsProps) {
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-1">
-      <h2 id={headingId} className="text-sm font-medium text-destructive">
-        {problems.length === 1 ? '1 problem' : `${problems.length} problems`}
-      </h2>
+      <div role="status" aria-live="polite">
+        <h2 id={headingId} className="text-sm font-medium text-destructive">
+          {problems.length === 1 ? '1 problem' : `${problems.length} problems`}
+        </h2>
+      </div>
       <ul className="flex flex-col">
         {problems.map((problem) => (
           <li key={problem.path}>

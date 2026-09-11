@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { MAX_PROBLEMS } from '@/lib/json-schema-problems'
 import { humaniseMeta, metaProblems } from '@/lib/meta-schema'
 
 /** The body the New schema dialog starts every schema from. */
@@ -161,5 +162,32 @@ describe('humanise', () => {
     expect(humaniseMeta({ keyword: 'type', error: 'Something unexpected' })).toBe(
       'Something unexpected.',
     )
+  })
+})
+
+/**
+ * The dialog calls this during render, on every keystroke, with whatever the
+ * editor last parsed — so it has to behave like `schemaProblems` does: bounded,
+ * and never the reason a screen fails to draw.
+ */
+describe('what a badly broken body cannot do to the dialog', () => {
+  it('lists at most as many problems as the API would', () => {
+    const properties = Object.fromEntries(Array.from({ length: 60 }, (_, at) => [`p${at}`, 5]))
+
+    expect(metaProblems({ type: 'object', properties })).toHaveLength(MAX_PROBLEMS)
+  })
+
+  it('says nothing rather than throwing, because it is called while somebody types', () => {
+    // A body the validator cannot walk. The alternative to catching is a render
+    // crash with no error boundary named, for advice the server will give again
+    // the moment Create is pressed.
+    const hostile = {
+      type: 'object',
+      get properties(): never {
+        throw new Error('not a body anything can read')
+      },
+    }
+
+    expect(metaProblems(hostile)).toEqual([])
   })
 })

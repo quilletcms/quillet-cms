@@ -271,18 +271,22 @@ function NewSchemaForm({
 /**
  * Everything wrong with the body, in one list under it.
  *
- * Polite rather than assertive: the list changes on every keystroke while
- * somebody is typing a schema, and a live region that interrupts each time
- * would make the editor unusable with a screen reader on.
+ * The count is the live region and the rows are not, which is what
+ * `editor/schema-errors.tsx` does with the same list on the other screen. Polite
+ * rather than assertive, because the list changes on every keystroke while
+ * somebody is typing a schema — and only the count, because a region holding
+ * the rows would re-read every one of them each time a character lands.
  */
 function ProblemList({ problems }: { problems: Problem[] }) {
   return (
-    <div role="status" aria-live="polite" aria-label="Problems" className="flex flex-col gap-1">
-      <p className="text-sm font-medium text-destructive">
-        {problems.length === 1
-          ? '1 problem in this schema'
-          : `${problems.length} problems in this schema`}
-      </p>
+    <section aria-label="Problems" className="flex flex-col gap-1">
+      <div role="status" aria-live="polite">
+        <p className="text-sm font-medium text-destructive">
+          {problems.length === 1
+            ? '1 problem in this schema'
+            : `${problems.length} problems in this schema`}
+        </p>
+      </div>
       <ul className="flex flex-col gap-1 text-sm text-destructive">
         {problems.map((problem) => (
           <li key={`${problem.path}:${problem.message}`}>
@@ -292,6 +296,6 @@ function ProblemList({ problems }: { problems: Problem[] }) {
           </li>
         ))}
       </ul>
-    </div>
+    </section>
   )
 }

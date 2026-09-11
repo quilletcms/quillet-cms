@@ -271,6 +271,20 @@ describe('merging what the browser found with what the server said', () => {
     expect(merged).toEqual([{ path: 'content.ref', message: 'No such document.' }])
   })
 
+  it('orders by the path itself, not by whatever the reader\u2019s locale collates', () => {
+    // `localeCompare` would put `content.a` first — a collation reads `B` and
+    // `a` as the same letter twice — and would do it differently in a different
+    // locale. The order of a list of paths is not a reading of the words.
+    const merged = mergeProblems(
+      [
+        { path: 'content.a', message: 'Must be a string.' },
+        { path: 'content.B', message: 'Must be a number.' },
+      ],
+      [],
+    )
+    expect(merged.map((problem) => problem.path)).toEqual(['content.B', 'content.a'])
+  })
+
   it('caps the list at fifty', () => {
     const client = Array.from({ length: 60 }, (_, n) => ({
       path: `content.f${String(n).padStart(2, '0')}`,

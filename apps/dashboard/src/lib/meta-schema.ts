@@ -1,6 +1,13 @@
 import { Validator, type OutputUnit, type Schema } from '@cfworker/json-schema'
 import { META_SCHEMA, META_VOCABULARIES } from './json-schema-2020-12'
-import { article, listIn, quotedIn, withoutRollups, type Problem } from './json-schema-problems'
+import {
+  article,
+  listIn,
+  MAX_PROBLEMS,
+  quotedIn,
+  withoutRollups,
+  type Problem,
+} from './json-schema-problems'
 
 /** The meta-schema's own id, which every part of it refers back to. */
 const META_ID = 'https://json-schema.org/draft/2020-12/schema'
@@ -168,15 +175,29 @@ function sentence(message: string): string {
  * An empty list means the meta-schema is satisfied. It does not mean the schema
  * is *useful*: the server is still the authority on what Quillet will accept,
  * and this only stops somebody sending it something that is not a schema at all.
+ *
+ * Never throws and bounded, for the two reasons `schemaProblems` is both. The
+ * dialog calls this during render on every keystroke, so a validator that
+ * refused to build — or a body it could not walk — would be a render crash with
+ * no error boundary named, over advice the server gives again the moment Create
+ * is pressed. And a body that is wrong fifty ways is a list nobody reads to the
+ * end, re-announced whole every time a character lands.
  */
 export function metaProblems(schema: unknown): Problem[] {
-  const { valid, errors } = metaValidator().validate(schema)
+  let valid: boolean
+  let errors: OutputUnit[]
+  try {
+    ;({ valid, errors } = metaValidator().validate(schema))
+  } catch {
+    return []
+  }
   if (valid) return []
 
   const problems: Problem[] = []
   const seen = new Set<string>()
   for (const error of withoutRollups(errors)) {
     if (seen.has(error.instanceLocation)) continue
+    if (problems.length >= MAX_PROBLEMS) break
     seen.add(error.instanceLocation)
     problems.push({ path: dotted(error.instanceLocation), message: humaniseMeta(error) })
   }

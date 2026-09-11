@@ -94,7 +94,7 @@ describe('creating a schema', () => {
 
     retype('{"type": "objekt"}')
 
-    const problems = await within(dialog).findByRole('status', { name: 'Problems' })
+    const problems = await within(dialog).findByRole('region', { name: 'Problems' })
     expect(problems).toHaveTextContent('type')
     await waitFor(() => expect(createButton()).toBeDisabled())
   })
@@ -104,7 +104,7 @@ describe('creating a schema', () => {
 
     retype('{"type": "object", "properties": {"a": {"type": "strng"}}}')
 
-    const problems = await within(dialog).findByRole('status', { name: 'Problems' })
+    const problems = await within(dialog).findByRole('region', { name: 'Problems' })
     expect(problems).toHaveTextContent('properties.a.type')
     expect(problems).toHaveTextContent(
       'Use one of: array, boolean, integer, null, number, object, string.',
@@ -121,10 +121,25 @@ describe('creating a schema', () => {
     // rems of text somebody is halfway through typing.
     await waitFor(() => expect(markersInTheDialog()).toHaveLength(1))
     const [marker] = markersInTheDialog()
-    expect(marker.message).toBe('Use one of: array, boolean, integer, null, number, object, string.')
+    expect(marker.message).toBe(
+      'Use one of: array, boolean, integer, null, number, object, string.',
+    )
     // On the keyword it is about, which is the inner `"type"` rather than the
     // one at the root.
     expect(marker.from).toBeGreaterThan(1)
+  })
+
+  it('announces the count and not the rows, as the editor\u2019s own list does', async () => {
+    const { dialog } = await openDialog()
+
+    retype('{"type": "objekt", "properties": {"a": 5}}')
+
+    const problems = await within(dialog).findByRole('region', { name: 'Problems' })
+    const live = within(problems).getByRole('status')
+    expect(live).toHaveTextContent('2 problems in this schema')
+    // The rows are in the list, outside the region: fifty of them re-read on
+    // every keystroke is how a screen reader makes an editor unusable.
+    expect(live).not.toHaveTextContent('properties.a')
   })
 
   it('marks a property whose value is not a schema at all', async () => {
@@ -132,7 +147,7 @@ describe('creating a schema', () => {
 
     retype('{"type": "object", "properties": {"a": 5}}')
 
-    const problems = await within(dialog).findByRole('status', { name: 'Problems' })
+    const problems = await within(dialog).findByRole('region', { name: 'Problems' })
     expect(problems).toHaveTextContent('properties.a')
     expect(problems).toHaveTextContent('Must be an object or a boolean.')
     await waitFor(() => expect(createButton()).toBeDisabled())
@@ -150,11 +165,11 @@ describe('creating a schema', () => {
     const { dialog } = await openDialog()
 
     retype('{"type": "objekt"}')
-    await within(dialog).findByRole('status', { name: 'Problems' })
+    await within(dialog).findByRole('region', { name: 'Problems' })
 
     retype('{"type": "object", "properties": {}}')
     await waitFor(() => expect(createButton()).toBeEnabled())
-    expect(within(dialog).queryByRole('status', { name: 'Problems' })).toBeNull()
+    expect(within(dialog).queryByRole('region', { name: 'Problems' })).toBeNull()
   })
 
   it('writes the schema in the project’s default locale and opens it', async () => {
@@ -186,7 +201,7 @@ describe('creating a schema', () => {
     await userEvent.type(nameField(), 'faq')
     await userEvent.click(createButton())
 
-    const problems = await within(dialog).findByRole('status', { name: 'Problems' })
+    const problems = await within(dialog).findByRole('region', { name: 'Problems' })
     expect(problems).toHaveTextContent('Use one of the JSON Schema types.')
     // Placed, so there is nothing left for the banner to say.
     expect(within(dialog).queryByTestId('form-banner')).toBeNull()

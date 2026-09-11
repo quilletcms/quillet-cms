@@ -31,6 +31,14 @@ describe('the problem list under the editor', () => {
     expect(rows[1]).toHaveTextContent('faq.2.answer')
   })
 
+  it('announces the count politely, and leaves the rows out of the region', async () => {
+    render(<SchemaErrors problems={[MISSING, DEEP]} onSelect={() => {}} />)
+
+    const live = await screen.findByRole('status')
+    expect(live).toHaveTextContent('2 problems')
+    expect(live).not.toHaveTextContent('faq.2.answer')
+  })
+
   it('hands the problem back when its row is clicked, so the editor can go there', async () => {
     const onSelect = vi.fn()
     render(<SchemaErrors problems={[MISSING, DEEP]} onSelect={onSelect} />)

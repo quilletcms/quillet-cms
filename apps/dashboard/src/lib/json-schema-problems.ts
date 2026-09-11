@@ -14,6 +14,16 @@ import type { OutputUnit } from '@cfworker/json-schema'
  * `Invalid value.` rows, and two copies of it in sibling files is how it drifts.
  */
 
+/**
+ * As many failing fields as one list names, which is the API's own cap
+ * (`MAX_FIELDS` in `apps/api/src/schemas/validate.ts`).
+ *
+ * Here rather than beside either reader because both of them need it: a body
+ * refused fifty ways and a schema that is not one produce lists nobody reads to
+ * the end, and the second of them is re-derived on every keystroke.
+ */
+export const MAX_PROBLEMS = 50
+
 /** One thing wrong, and where: the path it is about and what to say about it. */
 export interface Problem {
   /**
