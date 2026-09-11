@@ -156,8 +156,10 @@ export class DeliveryController {
     id: 'delivery.list',
     summary: 'List published content under a folder',
     description:
-      'The navigation under a prefix: the folders below it as their published ' +
-      '`_index` describes them, and the items in it. Bodies are deliberately absent.',
+      'The navigation under a prefix: the prefix’s own `_index` as `folder`, the ' +
+      'folders below it as their published `_index` describes them, and the items in ' +
+      'it. Each of the three is null or empty rather than absent when there is ' +
+      'nothing to say. Bodies are deliberately absent.',
     auth: [KEY_AUTH],
     params: ['project', 'env'],
     query: listQuerySchema,

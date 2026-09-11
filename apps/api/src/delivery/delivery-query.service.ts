@@ -15,6 +15,7 @@ import { isSchemaKey } from '../schemas/schema-key'
 import type { ListQuery } from './inputs'
 import {
   byOrderThen,
+  toFolderMeta,
   toFolderView,
   toItemView,
   type DeliveryFolderView,
@@ -78,9 +79,19 @@ export class DeliveryQueryService {
     const items = chosen.map((entry) =>
       toItemView(entry.row, entry.version, schemas.get(entry.row.key) ?? null),
     )
-    const folders = this.foldersOf(content, live, ctx.defaultLocale, query)
+    const settingsByFolder = settingsOf(live, ctx.defaultLocale)
+    // The prefix's own `_index`, keyed by the slash-terminated folder it
+    // configures — which is exactly what `query.prefix` is, including `''` for
+    // the root, whose settings document is the bare key `_index`.
+    const own = settingsByFolder.get(query.prefix) ?? null
 
-    return { prefix: query.prefix, locale: query.locale, folders, items }
+    return {
+      prefix: query.prefix,
+      locale: query.locale,
+      folder: own ? toFolderMeta(own) : null,
+      folders: this.foldersOf(content, settingsByFolder, query),
+      items,
+    }
   }
 
   /**
@@ -269,8 +280,7 @@ export class DeliveryQueryService {
    */
   private foldersOf(
     content: LiveRow[],
-    live: LiveRow[],
-    defaultLocale: string,
+    settingsByFolder: Map<string, FolderSettings>,
     query: ListQuery,
   ): DeliveryFolderView[] {
     const paths = new Set<string>()
@@ -278,15 +288,6 @@ export class DeliveryQueryService {
       for (const path of ancestorsUnder(entry.row.key, query.prefix, query.depth)) {
         paths.add(path)
       }
-    }
-
-    const settingsByFolder = new Map<string, FolderSettings>()
-    for (const entry of live) {
-      if (!INDEX_KEY.test(entry.row.key) || entry.row.locale !== defaultLocale) continue
-      settingsByFolder.set(
-        entry.row.key.slice(0, entry.row.key.length - INDEX_SEGMENT.length),
-        parseFolderSettings(entry.version.content),
-      )
     }
 
     return [...paths]
@@ -298,6 +299,26 @@ export class DeliveryQueryService {
         ),
       )
   }
+}
+
+/**
+ * Every published `_index` in the scanned range, by the folder it configures.
+ *
+ * The default locale's, always: a folder is one thing whatever language it is
+ * being read in. The key is slash-terminated — `docs/_index` configures
+ * `docs/`, and the root's bare `_index` configures `''` — so a lookup by a
+ * listing prefix and a lookup by an ancestor path are the same lookup.
+ */
+function settingsOf(live: LiveRow[], defaultLocale: string): Map<string, FolderSettings> {
+  const byFolder = new Map<string, FolderSettings>()
+  for (const entry of live) {
+    if (!INDEX_KEY.test(entry.row.key) || entry.row.locale !== defaultLocale) continue
+    byFolder.set(
+      entry.row.key.slice(0, entry.row.key.length - INDEX_SEGMENT.length),
+      parseFolderSettings(entry.version.content),
+    )
+  }
+  return byFolder
 }
 
 /** How many segments of `key` lie below `prefix`. `1` is a direct child. */

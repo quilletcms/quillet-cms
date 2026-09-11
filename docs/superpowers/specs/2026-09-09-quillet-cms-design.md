@@ -478,7 +478,9 @@ one read rather than one per slot.
 `order` then `key`. `schema` is the effective schema — the document's own, else the
 folder's `defaultSchema` — and `null` for anything that is not a bound `json` document.
 Folder settings are read from the **published** `_index`, like everything else on this
-surface. It does not return document bodies. This is what the documentation site's
+surface. The answer carries `folder` — the prefix's own published `_index` as
+`{ title, description, order }`, or `null` — alongside `folders[]`, which describes what is
+below the prefix and never the prefix itself. It does not return document bodies. This is what the documentation site's
 navigation and the blog's index are built from.
 
 **Why the split.** The delivery path has no route that can reach an unpublished version, a
@@ -494,7 +496,7 @@ Redis, on the delivery path only.
 
 ```
 q:c:{projectId}:{envId}:{key}:{locale}:{refs}             resolved content response
-q:l:{projectId}:{envId}:{gen}:{prefix}:{depth}:{locale}   list response
+q:l2:{projectId}:{envId}:{gen}:{prefix}:{depth}:{locale}  list response
 q:gen:{envId}                                             integer generation counter
 ```
 

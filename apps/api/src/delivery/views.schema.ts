@@ -76,15 +76,21 @@ export const resolvedDocumentSchema = z
   })
   .meta({ description: 'One published document, resolved into the locale asked for.' })
 
-/** `DeliveryFolder`: one folder under the prefix, as its `_index` describes it. */
-export const deliveryFolderSchema = z
+/** `DeliveryFolderMeta`: what a folder's published `_index` says about it. */
+export const deliveryFolderMetaSchema = z
   .strictObject({
-    /** Slash-terminated, and always below the requested prefix. */
-    path: z.string(),
     title: z.string().nullable(),
     description: z.string().nullable(),
     /** Null rather than 0: a folder nobody arranged sorts after the ones that were. */
     order: z.number().nullable(),
+  })
+  .meta({ description: 'A folder’s own metadata, as its published `_index` describes it.' })
+
+/** `DeliveryFolder`: one folder under the prefix, and where it sits. */
+export const deliveryFolderSchema = deliveryFolderMetaSchema
+  .extend({
+    /** Slash-terminated, and always below the requested prefix. */
+    path: z.string(),
   })
   .meta({ description: 'A folder below the requested prefix.' })
 
@@ -116,11 +122,14 @@ export const deliveryListViewSchema = z
     prefix: z.string(),
     /** The locale asked for, not the one each item resolved to. */
     locale: z.string(),
+    /** The prefix's own `_index`, or null when it has no published one. */
+    folder: deliveryFolderMetaSchema.nullable(),
     folders: z.array(deliveryFolderSchema),
     items: z.array(deliveryItemSchema),
   })
   .meta({
     description:
-      'The navigation under a folder: what is published, and where it sits. Bodies ' +
-      'are deliberately absent — a menu of a hundred pages would carry a hundred of them.',
+      'The navigation under a folder: the prefix’s own `_index` as `folder`, what is ' +
+      'published below it, and where each of those sits. Bodies are deliberately ' +
+      'absent — a menu of a hundred pages would carry a hundred of them.',
   })

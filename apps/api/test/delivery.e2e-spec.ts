@@ -37,7 +37,7 @@ import { withTestApp, type TestApp } from './setup'
 async function clearCache(redis: Redis): Promise<void> {
   const keys = [
     ...(await redis.keys('q:c:*')),
-    ...(await redis.keys('q:l:*')),
+    ...(await redis.keys('q:l2:*')),
     ...(await redis.keys('q:gen:*')),
   ]
   if (keys.length > 0) await redis.del(...keys)
@@ -349,9 +349,9 @@ describe('the delivery api', () => {
 
     it('caches a listing under a key the whole environment can be retired by', async () => {
       await fx.d.list({ prefix: 'docs/' }).expect(200)
-      const keys = await redis.keys('q:l:*')
+      const keys = await redis.keys('q:l2:*')
       expect(keys).toHaveLength(1)
-      expect(keys[0]).toContain(`q:l:${fx.projectId}:${fx.envId}:0:docs/:1:en:`)
+      expect(keys[0]).toContain(`q:l2:${fx.projectId}:${fx.envId}:0:docs/:1:en:`)
     })
 
     it('bypasses the cache entirely for a time-travel read', async () => {
@@ -359,7 +359,7 @@ describe('the delivery api', () => {
       await fx.d.content('landing/hero', { locale: 'en', at }).expect(200)
       await fx.d.list({ prefix: 'docs/', at }).expect(200)
       expect(await redis.keys('q:c:*')).toEqual([])
-      expect(await redis.keys('q:l:*')).toEqual([])
+      expect(await redis.keys('q:l2:*')).toEqual([])
     })
 
     it('reflects a publish immediately, in every locale of the key', async () => {
@@ -468,7 +468,7 @@ describe('the delivery api', () => {
 
     it('retires every listing of the environment when anything is published', async () => {
       const before = await fx.d.list({ prefix: 'landing/' }).expect(200)
-      expect(await redis.keys('q:l:*')).toHaveLength(1)
+      expect(await redis.keys('q:l2:*')).toHaveLength(1)
 
       await live('landing/newcomer', 'en', { body: 'new' }, { order: 9 })
       expect(await fx.cache.generation(fx.envId)).toBeGreaterThan(0)
@@ -559,6 +559,27 @@ describe('the delivery api', () => {
       expect(res.body.folders).toEqual([
         { path: 'docs/guides/', title: 'Guides', description: 'How-tos', order: 2 },
       ])
+    })
+
+    it('describes the listed folder itself, from its published _index', async () => {
+      const root = await fx.d.list({ prefix: 'docs/' }).expect(200)
+      expect(root.body.folder).toEqual({ title: 'Docs', description: null, order: null })
+
+      // `folders[]` never contains the prefix itself, so the whole block is the
+      // only place a client rendering `docs/` can read its own name from.
+      expect(root.body.folders.map((f: { path: string }) => f.path)).not.toContain('docs/')
+
+      const guides = await fx.d.list({ prefix: 'docs/guides/' }).expect(200)
+      expect(guides.body.folder).toEqual({
+        title: 'Guides',
+        description: 'How-tos',
+        order: 2,
+      })
+    })
+
+    it('answers a null folder when the prefix has no published _index', async () => {
+      const res = await fx.d.list({ prefix: 'landing/' }).expect(200)
+      expect(res.body.folder).toBeNull()
     })
 
     it('gives a folder with no published _index a null title', async () => {

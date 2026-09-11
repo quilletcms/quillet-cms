@@ -101,6 +101,13 @@ export class DeliveryCacheService {
   /**
    * Where one listing lives. Every parameter that changes the answer is in it —
    * including the tag filter, or two different filters would share one entry.
+   *
+   * `l2` rather than `l`: the listing shape gained `folder`, and an entry
+   * written by the previous release is a valid JSON document missing a field
+   * the contract now promises. Bumping the segment retires all of them at once
+   * — the old keys are addressable by nothing and expire on their own — which
+   * is what a rolling deploy needs and what the generation counter, bumped by
+   * publishes rather than by releases, cannot do.
    */
   async listKey(
     projectId: string,
@@ -111,7 +118,7 @@ export class DeliveryCacheService {
     tags: string[] = [],
   ): Promise<string> {
     const generation = await this.generation(envId)
-    return `q:l:${projectId}:${envId}:${generation}:${prefix}:${depth}:${locale}:${tags.join(',')}`
+    return `q:l2:${projectId}:${envId}:${generation}:${prefix}:${depth}:${locale}:${tags.join(',')}`
   }
 
   /** Retires every listing of the environment at once. */

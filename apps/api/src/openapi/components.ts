@@ -2,6 +2,7 @@ import type { ReferenceObject, SchemaObject } from '@nestjs/swagger'
 import type { ZodType } from 'zod'
 import { userViewSchema } from '../auth/views.schema'
 import {
+  deliveryFolderMetaSchema,
   deliveryFolderSchema,
   deliveryItemSchema,
   deliveryListViewSchema,
@@ -54,6 +55,7 @@ export const RESPONSE_VIEWS = {
   BulkResponse: bulkResponseSchema,
   BulkResult: bulkResultSchema,
   DeliveryFolder: deliveryFolderSchema,
+  DeliveryFolderMeta: deliveryFolderMetaSchema,
   DeliveryItem: deliveryItemSchema,
   DeliveryListing: deliveryListViewSchema,
   DiffResponse: diffResponseSchema,

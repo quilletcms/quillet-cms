@@ -3630,7 +3630,7 @@
     },
     "/d/v1/{project}/{env}/list": {
       "get": {
-        "description": "The navigation under a prefix: the folders below it as their published `_index` describes them, and the items in it. Bodies are deliberately absent.",
+        "description": "The navigation under a prefix: the prefix’s own `_index` as `folder`, the folders below it as their published `_index` describes them, and the items in it. Each of the three is null or empty rather than absent when there is nothing to say. Bodies are deliberately absent.",
         "operationId": "delivery.list",
         "parameters": [
           {
@@ -4110,9 +4110,34 @@
       "DeliveryFolder": {
         "type": "object",
         "properties": {
-          "path": {
+          "title": {
+            "nullable": true,
             "type": "string"
           },
+          "description": {
+            "nullable": true,
+            "type": "string"
+          },
+          "order": {
+            "nullable": true,
+            "type": "number"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "order",
+          "path"
+        ],
+        "additionalProperties": false,
+        "description": "A folder below the requested prefix."
+      },
+      "DeliveryFolderMeta": {
+        "type": "object",
+        "properties": {
           "title": {
             "nullable": true,
             "type": "string"
@@ -4127,13 +4152,12 @@
           }
         },
         "required": [
-          "path",
           "title",
           "description",
           "order"
         ],
         "additionalProperties": false,
-        "description": "A folder below the requested prefix."
+        "description": "A folder’s own metadata, as its published `_index` describes it."
       },
       "DeliveryItem": {
         "type": "object",
@@ -4206,6 +4230,14 @@
           "locale": {
             "type": "string"
           },
+          "folder": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryFolderMeta"
+              }
+            ]
+          },
           "folders": {
             "type": "array",
             "items": {
@@ -4222,11 +4254,12 @@
         "required": [
           "prefix",
           "locale",
+          "folder",
           "folders",
           "items"
         ],
         "additionalProperties": false,
-        "description": "The navigation under a folder: what is published, and where it sits. Bodies are deliberately absent — a menu of a hundred pages would carry a hundred of them."
+        "description": "The navigation under a folder: the prefix’s own `_index` as `folder`, what is published below it, and where each of those sits. Bodies are deliberately absent — a menu of a hundred pages would carry a hundred of them."
       },
       "DiffResponse": {
         "type": "object",

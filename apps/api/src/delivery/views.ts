@@ -29,14 +29,26 @@ export type DeliveryItemView = {
   contentHash: string
 }
 
-/** One folder under the prefix, as its published `_index` describes it. */
-export type DeliveryFolderView = {
-  /** Slash-terminated, and always below the requested prefix. */
-  path: string
+/**
+ * What a folder's published `_index` says about it: the fields, without the
+ * path.
+ *
+ * Shared by `DeliveryFolderView` — which adds the `path`, because a folder in a
+ * list has to be identified — and by the listing's own `folder`, where the path
+ * is the `prefix` the caller asked for and repeating it would be a second
+ * spelling of one thing.
+ */
+export type DeliveryFolderMeta = {
   /** `null` when the folder has no published `_index` in the default locale. */
   title: string | null
   description: string | null
   order: number | null
+}
+
+/** One folder under the prefix, as its published `_index` describes it. */
+export type DeliveryFolderView = DeliveryFolderMeta & {
+  /** Slash-terminated, and always below the requested prefix. */
+  path: string
 }
 
 /** What `GET /list` answers. */
@@ -44,6 +56,16 @@ export type DeliveryListView = {
   prefix: string
   /** The locale that was asked for, not the one each item resolved to. */
   locale: string
+  /**
+   * The prefix's *own* `_index`, or `null` when it has no published one.
+   *
+   * `folders[]` describes what is below the prefix and never the prefix itself,
+   * so a client rendering `docs/` had the titles of every child folder and no
+   * name for the page it was on. The rows were already loaded — the `_index` of
+   * the listed folder is in the same key range as everything under it — and
+   * thrown away.
+   */
+  folder: DeliveryFolderMeta | null
   folders: DeliveryFolderView[]
   items: DeliveryItemView[]
 }
@@ -93,16 +115,20 @@ export function toItemView(
   }
 }
 
-/** A folder and whatever its `_index` said about it. */
-export function toFolderView(path: string, settings: FolderSettings | null): DeliveryFolderView {
+/** Whatever an `_index` said about its folder, with the defaults for what it did not. */
+export function toFolderMeta(settings: FolderSettings | null): DeliveryFolderMeta {
   return {
-    path,
     title: settings?.title ?? null,
     description: settings?.description ?? null,
     // `null` rather than 0: a folder that says nothing about its order is not
     // claiming to come first, and `byOrderThen` sorts it after the ones that do.
     order: settings?.order ?? null,
   }
+}
+
+/** A folder and whatever its `_index` said about it. */
+export function toFolderView(path: string, settings: FolderSettings | null): DeliveryFolderView {
+  return { path, ...toFolderMeta(settings) }
 }
 
 /**
