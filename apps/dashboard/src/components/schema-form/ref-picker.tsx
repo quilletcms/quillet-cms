@@ -204,6 +204,17 @@ export function RefPicker({
   // Only once the listing has an answer: a key that is merely still loading,
   // or one the request never arrived for, is not a key that is missing.
   const missing = value !== '' && chosen === null && !documents.isPending && !documents.isError
+  // What the popup has to say about itself, and nothing when it has a list to
+  // show instead.
+  const announcement = !open
+    ? ''
+    : documents.isPending
+      ? LOADING
+      : documents.isError
+        ? FAILED
+        : matches.length === 0
+          ? NO_MATCH
+          : ''
   const describedBy =
     [wiring['aria-describedby'], missing ? hintId : null].filter(Boolean).join(' ') || undefined
 
@@ -219,7 +230,10 @@ export function RefPicker({
           // holding a key instead of a document's name.
           aria-describedby={describedBy}
           aria-expanded={expanded}
-          aria-controls={listId}
+          // Only while the list is there to be controlled: it is rendered for
+          // an open popup with matches in it, and an IDREF pointing at nothing
+          // is a promise to a screen reader that cannot be kept.
+          aria-controls={expanded ? listId : undefined}
           aria-autocomplete="list"
           aria-activedescendant={expanded && at !== null ? optionId(at) : undefined}
           aria-required={required || undefined}
@@ -257,6 +271,15 @@ export function RefPicker({
         )}
       </div>
 
+      {/* Mounted with the field and filled when there is something to say —
+          never mounted with its message already in it, which is a region a
+          screen reader has no change to notice. Visually hidden because the
+          same sentence is drawn in the popup below, where somebody looking at
+          the screen is already looking. */}
+      <p role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+
       {missing ? (
         <p id={hintId} className="text-xs text-muted-foreground">
           {target === ANY
@@ -267,23 +290,13 @@ export function RefPicker({
 
       {open ? (
         <div className="absolute top-full right-0 left-0 z-20 mt-1 rounded-md border bg-popover p-1 shadow-md">
-          {/* One element rather than three, mounted for as long as the popup
-              is: a live region that appears with its text already in it is a
-              region a screen reader may never announce. Said here and nowhere
-              else — the field still holds its value, and a banner would make a
-              failed listing look like a failed document. */}
-          <p
-            role="status"
-            aria-live="polite"
-            className="px-2 py-1.5 text-sm text-muted-foreground empty:hidden"
-          >
-            {documents.isPending
-              ? LOADING
-              : documents.isError
-                ? FAILED
-                : matches.length === 0
-                  ? NO_MATCH
-                  : ''}
+          {/* The same sentence, drawn rather than announced: the live region
+              above is the one a screen reader reads, and two of them would say
+              everything twice. Said here and nowhere else — the field still
+              holds its value, and a banner would make a failed listing look
+              like a failed document. */}
+          <p aria-hidden="true" className="px-2 py-1.5 text-sm text-muted-foreground empty:hidden">
+            {announcement}
           </p>
           {documents.isPending || documents.isError || matches.length === 0 ? null : (
             <ul id={listId} role="listbox" aria-label={label} className="max-h-60 overflow-y-auto">

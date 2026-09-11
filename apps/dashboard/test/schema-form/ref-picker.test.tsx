@@ -87,11 +87,31 @@ beforeEach(() => {
 })
 
 describe('the reference picker', () => {
+  it('has its live region on the page before there is anything to announce', async () => {
+    const { input } = await openPicker()
+
+    // Mounted with the field rather than with the popup: a region that appears
+    // with its text already in it is a region screen readers generally do not
+    // announce, which is exactly the failure the popup's own comment warns
+    // about — only the *transitions* between its three sentences would be read.
+    const live = screen.getByRole('status')
+    expect(live).toBeEmptyDOMElement()
+
+    await userEvent.click(input)
+    await userEvent.type(input, 'nothing matches this')
+
+    expect(screen.getByRole('status')).toBe(live)
+    expect(live).toHaveTextContent(NO_MATCH)
+  })
+
   it('is a combobox that says what it controls and what it has open', async () => {
     const { input } = await openPicker()
     expect(input).toHaveAttribute('aria-expanded', 'false')
     expect(input).toHaveAttribute('aria-autocomplete', 'list')
-    expect(input).toHaveAttribute('aria-controls')
+    // And nothing while there is nothing: the list exists only while the popup
+    // is open with matches in it, so a closed box pointing at its id would be
+    // a reference to an element that is not there.
+    expect(input).not.toHaveAttribute('aria-controls')
     expect(screen.queryByRole('listbox')).toBeNull()
 
     await userEvent.click(input)
