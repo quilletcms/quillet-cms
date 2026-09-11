@@ -26,6 +26,14 @@ export interface FieldWiring {
 export type FieldControlProps<T extends FieldValues> = ControllerRenderProps<T, Path<T>> &
   FieldWiring
 
+/**
+ * Deliberately *not* `ComponentProps<'div'>` and friends: nothing here is
+ * spread onto the DOM. A field's markup — which element carries the id, where
+ * the description goes, what the error is wired to — is this component's
+ * business, and a caller reaching past it with a `className` or an
+ * `aria-describedby` of its own is how an error ends up somewhere other than
+ * under its control. The props are the four things a field is made of.
+ */
 interface FieldProps<T extends FieldValues, TOut> {
   /**
    * `form.control`, and the reason this component is type-safe at all.
@@ -38,11 +46,16 @@ interface FieldProps<T extends FieldValues, TOut> {
    *
    * `TOut` rides along only so a form whose schema transforms — where the
    * parsed payload is a different shape from the fields — still fits. This
-   * component never touches it.
+   * component never touches it. The `unknown` between them is react-hook-form's
+   * context slot, which this codebase never uses.
    */
   control: Control<T, unknown, TOut>
   name: Path<T>
   label: string
+  /**
+   * A `string` and not a `ReactNode`: it lands inside a `<p>`, where a node
+   * could legally nest block content.
+   */
   help?: string
   children: (field: FieldControlProps<T>) => ReactNode
 }

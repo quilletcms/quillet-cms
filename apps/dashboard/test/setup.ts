@@ -55,6 +55,24 @@ window.matchMedia = (query: string) =>
     dispatchEvent: () => false,
   }) as MediaQueryList
 
+// jsdom has no `reportError` either, and every browser does: it is how a
+// failure that must not become a rejection — a throw out of a form's
+// `onSuccess`, after the save already landed — still reaches the console and
+// `window.onerror`. Thrown on a fresh tick here, so a report nothing was
+// listening for fails the run rather than vanishing. A test about the report
+// itself spies on this.
+if (typeof globalThis.reportError !== 'function') {
+  Object.defineProperty(globalThis, 'reportError', {
+    value: (error: unknown) => {
+      setTimeout(() => {
+        throw error
+      })
+    },
+    writable: true,
+    configurable: true,
+  })
+}
+
 afterEach(() => {
   server.resetHandlers()
   // The editor remembers which view each document was last opened in, and a

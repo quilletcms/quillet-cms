@@ -90,11 +90,21 @@ export function useApiForm<TIn extends FieldValues, TOut, TResult = unknown>({
       // disabled with no way back.
       setPending(false)
     }
-    // Outside the `catch`, because `onSuccess` navigates or invalidates a
-    // query — work that happens *because* the save succeeded. A failure in it
-    // is not a failed save, and putting it in the banner would tell the person
-    // their change was lost when the server already has it.
-    onSuccess?.(result)
+    // Outside the `catch` above, because `onSuccess` navigates or invalidates
+    // a query — work that happens *because* the save succeeded. A failure in
+    // it is not a failed save, and putting it in the banner would tell the
+    // person their change was lost when the server already has it.
+    //
+    // And caught, because the save landed: this submit resolves. A throw on
+    // the way out would otherwise be an unhandled rejection off a `<form
+    // onSubmit>` nobody awaits — and it is still a bug, so it is handed to
+    // `reportError`, which is how the console and `window.onerror` hear of a
+    // failure that must not become a rejection.
+    try {
+      onSuccess?.(result)
+    } catch (error) {
+      reportError(error)
+    }
   })
 
   return { form, submit, banner, pending }

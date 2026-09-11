@@ -171,8 +171,11 @@ describe('useApiForm', () => {
   })
 
   // `onSuccess` navigates, or invalidates a query. If that work throws, the save
-  // still happened — telling the person it failed would be a lie about their data.
-  it('does not blame the save when onSuccess throws', async () => {
+  // still happened — telling the person it failed would be a lie about their
+  // data, and a submit that rejected would be an unhandled rejection off a
+  // `<form onSubmit>` nobody awaits. So the bug is reported, not thrown.
+  it('reports a throwing onSuccess without blaming the save', async () => {
+    const report = vi.spyOn(globalThis, 'reportError').mockImplementation(() => {})
     const mutate = vi.fn().mockResolvedValue(undefined)
     const onSuccess = vi.fn(() => {
       throw new Error('navigation exploded')
@@ -187,12 +190,12 @@ describe('useApiForm', () => {
         }}
       />,
     )
-    // react-hook-form re-throws whatever the submit callback threw, so the bug
-    // is not swallowed — it simply is not reported as the form's failure.
-    await expect(act(() => submit())).rejects.toThrow('navigation exploded')
+    await act(() => submit())
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ message: 'navigation exploded' }))
     expect(mutate).toHaveBeenCalledTimes(1)
     expect(screen.queryByTestId('form-banner')).toBeNull()
     expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled()
+    report.mockRestore()
   })
 
   // A network blip is not an `ApiError`, so there is no message written for a
