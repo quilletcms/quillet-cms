@@ -301,8 +301,9 @@ setting an `_index` reads applies to it too — it lives inside the folder it co
 a folder's settings document is the thing that carries the default, not a body the default
 could describe, so its own effective schema is always `null` and it is never validated
 against one. A schema document is excluded for the mirror-image reason: it *is* a schema.
-Both exclusions live in `FoldersService.effectiveSettings`, so every surface that reports a
-binding reports the same one.
+Both exclusions live in `FoldersService.effectiveSettingsFor`, and the binding rule itself in
+`documents/views.ts effectiveSchemaOf`, so every surface that reports a binding reports the
+same one.
 
 `_index` is reserved: a user-created document may not use that key segment.
 
