@@ -40,10 +40,13 @@ const REF = 'export type Ref<T> = { $ref: string } | T'
  * What the tool is told, and why each of them.
  *
  * `bannerComment: ''` because the header is ours (§5) and names the project.
- * `additionalProperties: false` is the *default* for a schema that does not say
- * — an author who wants an open object still gets the index signature, and
- * `strictIndexSignatures` is what makes that one compatible with the
- * `strictNullChecks` every consumer of a `.d.ts` has on.
+ * `additionalProperties: false` is what a schema that says nothing either way
+ * is taken to mean: the tool's own default is to add an index signature to
+ * every such object, which would type a typo as a legal field everywhere. A
+ * schema that asks for one in writing — `additionalProperties: true` — still
+ * gets it, and `strictIndexSignatures` is what makes that one honest under the
+ * `strictNullChecks` every consumer of a `.d.ts` has on: a key that is not
+ * there reads as `undefined` rather than as the value type.
  * `declareExternallyReferenced` is what makes one compile emit every schema
  * rather than only the root.
  * No external resolution, ever: a `$ref` to a URL is refused on save (§2.1) and
@@ -176,7 +179,7 @@ function pointerTo(name: string): string {
  * what a schema is called in somebody's editor. `typeNameOf` is the single
  * answer to that, and the collision it can produce is already refused on save.
  *
- * Every *inner* title is rewritten for the same reason from the other end. The
+ * Every *inner* name is rewritten for the same reason from the other end. The
  * environment's schemas share one document now, so a `$defs` entry of one of
  * them — or any subschema an author happened to title — is competing for the
  * same identifiers as the schemas themselves, and the tool settles that by
@@ -211,6 +214,15 @@ function prepare(
  * else loses its title and is written inline, which is what an untitled
  * subschema would have done anyway: a title is documentation to its author and
  * a declaration to this tool, and only one of those two readings can win.
+ *
+ * `$id` goes with it, everywhere below the root. The tool names a declaration
+ * after `title`, then `$id`, then the key — so a subschema carrying
+ * `"$id": "zebra"` claims `Zebra` from the schema of that name (the map would
+ * then bind the wrong interface, and compile perfectly while doing it), and one
+ * carrying `"$id": "ref"` claims `Ref` from the type this file declares (which
+ * does not compile at all). Saving a nested `$id` is refused as well, so this
+ * is the second lock rather than the only one — the first schema was stored
+ * before the rule existed.
  */
 function retitle(
   node: Record<string, unknown>,
@@ -218,6 +230,8 @@ function retitle(
   owner: string,
   taken: Set<string>,
 ): void {
+  delete node.$id
+
   // Already answered — a reference property is a `Ref<T>` and has no shape of
   // its own left for the tool to name.
   if (typeof node.tsType === 'string') return

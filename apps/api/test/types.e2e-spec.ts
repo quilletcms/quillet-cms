@@ -140,6 +140,9 @@ describe('the types endpoint', () => {
 
     const again = await types(it).set('If-None-Match', etag).expect(304)
     expect(again.text).toBe('')
+    // The 304 carries the tag it matched, so a client that keeps only what the
+    // last answer told it still knows what it is holding.
+    expect(again.headers.etag).toBe(etag)
 
     // The drafts are a different answer, so they are a different tag — a client
     // holding the published one must not be told it is current.

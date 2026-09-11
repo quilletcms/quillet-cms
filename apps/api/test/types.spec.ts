@@ -180,6 +180,83 @@ describe('the type generator', () => {
     expect(output.match(/export interface Cta \{/g)).toHaveLength(1)
   })
 
+  it('types a list of references as a list of them', async () => {
+    const list = {
+      type: 'object',
+      properties: {
+        blocks: { type: 'array', items: { type: 'object', 'x-quillet': { ref: 'cta' } } },
+      },
+      required: ['blocks'],
+      additionalProperties: false,
+    }
+
+    const output = await generateTypes(
+      [
+        { name: 'cta', content: CTA },
+        { name: 'list', content: list },
+      ],
+      ORIGIN,
+    )
+
+    expect(output).toMatch(/blocks: Ref<Cta>\[\]/)
+  })
+
+  it('does not let an inner $id claim one of the generated file’s own names', async () => {
+    const hero = {
+      type: 'object',
+      properties: {
+        badge: {
+          type: 'object',
+          $id: 'ref',
+          properties: { text: { type: 'string' } },
+          required: ['text'],
+          additionalProperties: false,
+        },
+      },
+      required: ['badge'],
+      additionalProperties: false,
+    }
+
+    const output = await generateTypes([{ name: 'hero', content: hero }], ORIGIN)
+
+    // One declaration called `Ref`, and it is the generated file's own.
+    expect(output.match(/^export (?:interface|type) Ref\b/gm)).toEqual(['export type Ref'])
+    expect(await complaintsAbout(output)).toEqual([])
+  })
+
+  it('does not let an inner $id claim another schema’s type name', async () => {
+    // The `$id` names a schema that sorts *after* the one holding it, so the
+    // subschema is the first thing to ask the tool for `Zta`.
+    const page = {
+      type: 'object',
+      properties: {
+        local: {
+          type: 'object',
+          $id: 'zta',
+          properties: { n: { type: 'number' } },
+          required: ['n'],
+          additionalProperties: false,
+        },
+      },
+      required: ['local'],
+      additionalProperties: false,
+    }
+
+    const output = await generateTypes(
+      [
+        { name: 'page', content: page },
+        { name: 'zta', content: CTA },
+      ],
+      ORIGIN,
+    )
+
+    // `Zta` is the schema called `zta`, and the map binds that one.
+    expect(output).toContain('export interface Zta {\n  label: string\n  href: string\n}')
+    expect(output.match(/export interface Zta \{/g)).toHaveLength(1)
+    expect(output).toContain('export interface Schemas {\n  page: Page\n  zta: Zta\n}')
+    expect(await complaintsAbout(output)).toEqual([])
+  })
+
   it('generates the same bytes for the same schemas whatever order they arrive in', async () => {
     const schemas = [
       { name: 'hero', content: HERO },
@@ -230,29 +307,40 @@ describe('the type generator', () => {
       ORIGIN,
     )
 
-    const directory = await mkdtemp(join(tmpdir(), 'quillet-types-'))
-    try {
-      const file = join(directory, 'quillet.d.ts')
-      await writeFile(file, output, 'utf8')
-      const program = ts.createProgram([file], {
-        noEmit: true,
-        strict: true,
-        target: ts.ScriptTarget.ES2023,
-        moduleResolution: ts.ModuleResolutionKind.NodeNext,
-        module: ts.ModuleKind.NodeNext,
-        skipLibCheck: true,
-      })
-      const diagnostics = ts.getPreEmitDiagnostics(program)
-      const messages = diagnostics.map((diagnostic) =>
-        ts.flattenDiagnosticMessageText(diagnostic.messageText, ' '),
-      )
-
-      expect(messages).toEqual([])
-    } finally {
-      await rm(directory, { recursive: true, force: true })
-    }
+    expect(await complaintsAbout(output)).toEqual([])
   })
 })
+
+/**
+ * What TypeScript says about the generated module, checked as a consumer's
+ * build would check it.
+ *
+ * Written to a directory of its own with a `"type": "module"` package beside
+ * it: under NodeNext a declaration file is read as CommonJS or as ESM depending
+ * on the package it sits in, and the consumers this file is generated for are
+ * ESM. The directory goes away whatever the assertion does.
+ */
+async function complaintsAbout(output: string): Promise<string[]> {
+  const directory = await mkdtemp(join(tmpdir(), 'quillet-types-'))
+  try {
+    const file = join(directory, 'quillet.d.ts')
+    await writeFile(file, output, 'utf8')
+    await writeFile(join(directory, 'package.json'), '{ "type": "module" }\n', 'utf8')
+    const program = ts.createProgram([file], {
+      noEmit: true,
+      strict: true,
+      target: ts.ScriptTarget.ES2023,
+      moduleResolution: ts.ModuleResolutionKind.NodeNext,
+      module: ts.ModuleKind.NodeNext,
+      skipLibCheck: true,
+    })
+    return ts
+      .getPreEmitDiagnostics(program)
+      .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, ' '))
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}
 
 /**
  * The one answer the route gives that no environment can be steered into.
