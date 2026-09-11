@@ -39,7 +39,13 @@ import { contentHash } from './content-hash'
 import type { ContentContext } from './context'
 import { FOLDER_SETTINGS_CHANGED, type FolderSettingsChangedEvent } from './folders.events'
 import { FoldersService, type EffectiveFolderSettings } from './folders.service'
-import { assertSchemaDocument, COULD_NOT_SAVE, parseRequestKey, resolveLocale } from './inputs'
+import {
+  assertNotTooDeep,
+  assertSchemaDocument,
+  COULD_NOT_SAVE,
+  parseRequestKey,
+  resolveLocale,
+} from './inputs'
 import { indexFolderOf, type ParsedKey } from './key.util'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from './publishing.events'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
@@ -102,6 +108,10 @@ export function prepareWrite(ctx: ContentContext, input: UpsertInput): PreparedW
   const parsed = parseRequestKey(input.key)
   const locale = resolveLocale(ctx.project, input.locale)
   assertContentMatchesType(parsed, input.type, input.content)
+  // Before `assertSchemaDocument`, which is the first thing to walk the body:
+  // every later pass over it recurses, and the answer to a body nested past
+  // what a stack can hold is a 422 rather than whichever walk met it first.
+  assertNotTooDeep(input.content)
   assertSchemaDocument(parsed, locale, ctx.project, input)
   return { parsed, locale, input }
 }

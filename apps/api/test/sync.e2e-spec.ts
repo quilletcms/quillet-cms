@@ -447,6 +447,35 @@ describe('cli synchronisation', () => {
       ])
     })
 
+    it('refuses a body nested past the guard, on the push and on a PUT', async () => {
+      /** An object `levels` containers deep, with something at the bottom. */
+      const nest = (levels: number): Record<string, unknown> => {
+        let node: Record<string, unknown> = { leaf: true }
+        for (let level = 0; level < levels; level++) node = { child: node }
+        return node
+      }
+
+      // Every walk over a body — the reference reader, the string budget, the
+      // canonical hash — recurses, and `JSON.parse` will happily build
+      // something deep enough to exhaust the stack out of about ten kilobytes.
+      // A 500 is the wrong answer to a body a caller can still fix.
+      const put = await fx.api
+        .put('deep/put', 'en', { type: 'json', content: nest(200) })
+        .expect(422)
+      expect(put.body.fields).toEqual({ content: 'Nest at most 64 levels.' })
+
+      const push = await fx.cli
+        .bulk({
+          documents: [{ key: 'deep/push', locale: 'en', type: 'json', content: nest(200) }],
+        })
+        .expect(422)
+      expect(push.body.fields).toEqual({ 'documents.0.content': 'Nest at most 64 levels.' })
+
+      // Far past anything a real body nests, so the guard is a backstop rather
+      // than a content rule.
+      await fx.api.put('deep/ok', 'en', { type: 'json', content: nest(60) }).expect(200)
+    })
+
     it('tells an edit apart from a re-push of the same bytes', async () => {
       const res = await fx.cli
         .bulk({

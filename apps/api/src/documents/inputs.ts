@@ -93,6 +93,51 @@ export function resolveLocale(
 }
 
 /**
+ * How deeply a body may nest containers, counting its own root as one.
+ *
+ * Not a content rule — 64 is far past any shape a page, a schema or a form has
+ * — but a bound on the *walks*. Every pass over a body recurses: the reference
+ * reader, the string budget, the schema walk and the canonical hash. `JSON.parse`
+ * is iterative and will happily build five thousand levels out of about ten
+ * kilobytes, well under the body limit, and the first walk to meet it throws a
+ * `RangeError`. That is a 500 for a body the caller can still fix, which is the
+ * wrong answer twice over.
+ */
+export const MAX_NESTING_DEPTH = 64
+
+/** What a body past that depth is told, on `content` because it is about the body. */
+export const TOO_DEEPLY_NESTED = `Nest at most ${MAX_NESTING_DEPTH} levels.`
+
+/**
+ * Refuses a body nested past what the walks can survive.
+ *
+ * Level by level rather than depth-first, so the guard itself cannot be the
+ * recursion that overflows — the one place where "measure it first" has to be
+ * written in a different shape from everything it protects. Run in
+ * `prepareWrite`, which is before the transaction and before any walk, and so
+ * covers a `PUT` and every entry of a `sync/bulk` at once.
+ */
+export function assertNotTooDeep(content: unknown, message = COULD_NOT_SAVE): void {
+  let level = containersIn([content])
+  for (let depth = 1; level.length > 0; depth++) {
+    if (depth > MAX_NESTING_DEPTH) {
+      throw new FieldValidationException({ content: TOO_DEEPLY_NESTED }, message)
+    }
+    level = containersIn(level.flatMap(childrenOf))
+  }
+}
+
+/** The objects and arrays among some values; everything else has no depth. */
+function containersIn(values: unknown[]): object[] {
+  return values.filter((value): value is object => value !== null && typeof value === 'object')
+}
+
+/** One container's values, whichever kind of container it is. */
+function childrenOf(node: object): unknown[] {
+  return Array.isArray(node) ? node : Object.values(node as Record<string, unknown>)
+}
+
+/**
  * Everything a write to the reserved `_schemas/` folder has to satisfy before
  * the database is asked anything.
  *
