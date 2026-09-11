@@ -23,6 +23,7 @@ function renderForm(
   document: DocumentView,
   onSave: (values: unknown) => Promise<boolean>,
   onDirtyChange?: (dirty: boolean) => void,
+  onBanner?: (message: string | null) => void,
 ) {
   return renderWithProviders(
     <>
@@ -33,6 +34,7 @@ function renderForm(
         document={document}
         onSave={onSave}
         onDirtyChange={onDirtyChange}
+        onBanner={onBanner}
       />
       <button type="submit" form={FORM_ID}>
         Save
@@ -173,6 +175,48 @@ describe('MetadataForm', () => {
     const select = screen.getByRole('combobox', { name: 'Schema' })
     await waitFor(() => expect(select).toHaveAttribute('aria-invalid', 'true'))
     expect(select).toHaveAccessibleDescription(/No schema named cta\./)
+  })
+
+  // A 320px aside is not where a person looks for "the save was refused", so
+  // the page-level message is handed up to the editor's banner slot rather
+  // than drawn here. Field messages stay under their inputs (spec §9.3).
+  it('hands a page-level refusal to the caller rather than drawing it in the form', async () => {
+    const onSave = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError(403, 'forbidden', 'This needs the editor role.', {}))
+      .mockResolvedValueOnce(true)
+    const onBanner = vi.fn()
+    renderForm(fx.documentView({ key: 'docs/intro', type: 'md' }), onSave, undefined, onBanner)
+
+    await userEvent.type(screen.getByLabelText('Title'), '!')
+    await save()
+
+    await waitFor(() => expect(onBanner).toHaveBeenLastCalledWith('This needs the editor role.'))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByTestId('form-banner')).toBeNull()
+
+    // The next attempt takes the message back before it starts.
+    await save()
+    await waitFor(() => expect(onBanner).toHaveBeenLastCalledWith(null))
+  })
+
+  it('keeps a field message under its field, and hands up only what has no field', async () => {
+    const onSave = vi.fn().mockRejectedValue(
+      new ApiError(422, 'validation_failed', 'Could not save the document.', {
+        title: 'Keep the title under 200 characters.',
+        folder: 'No such folder.',
+      }),
+    )
+    const onBanner = vi.fn()
+    renderForm(fx.documentView({ key: 'docs/intro', type: 'md' }), onSave, undefined, onBanner)
+
+    await userEvent.type(screen.getByLabelText('Title'), '!')
+    await save()
+
+    const title = screen.getByLabelText('Title')
+    await waitFor(() => expect(title).toHaveAttribute('aria-invalid', 'true'))
+    expect(title).toHaveAccessibleDescription(/Keep the title under 200 characters\./)
+    expect(onBanner).toHaveBeenLastCalledWith('No such folder.')
   })
 
   // A schema is not a document a schema describes. The API ignores a binding on

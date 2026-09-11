@@ -155,6 +155,16 @@ interface MetadataFormProps {
   onSave: (metadata: DocumentMetadata) => Promise<boolean>
   /** Whether anything here differs from the document — part of "unsaved". */
   onDirtyChange?: (dirty: boolean) => void
+  /**
+   * The page-level message of a failed save, or `null` once there is none.
+   *
+   * Reported rather than drawn: this form lives in a 320px aside, which is
+   * not where a person looks for "the save was refused". The editor owns a
+   * banner slot above the whole grid and puts it there. Field messages are
+   * not part of this — a 422 about the title stays under the Title input,
+   * which is where §9.3 puts it — only what no field could hold moves.
+   */
+  onBanner?: (message: string | null) => void
 }
 
 /**
@@ -173,6 +183,7 @@ export function MetadataForm({
   formId,
   onSave,
   onDirtyChange,
+  onBanner,
 }: MetadataFormProps) {
   const inherits = document.searchableSource === 'folder'
   const binds = bindsSchema(document)
@@ -240,8 +251,15 @@ export function MetadataForm({
     onDirtyChange?.(dirty)
   }, [dirty, onDirtyChange])
 
+  // Up to the editor's banner slot rather than into this form's own, for the
+  // reason on the prop. `null` goes up too: the hook clears the banner as the
+  // next attempt starts, and the slot has to follow it.
+  useEffect(() => {
+    onBanner?.(banner)
+  }, [banner, onBanner])
+
   return (
-    <ApiForm form={form} onSubmit={submit} banner={banner} id={formId}>
+    <ApiForm form={form} onSubmit={submit} banner={null} id={formId}>
       <Field control={form.control} name="title" label="Title">
         {(field) => <Input {...field} value={String(field.value ?? '')} />}
       </Field>

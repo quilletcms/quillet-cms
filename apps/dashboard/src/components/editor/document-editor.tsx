@@ -95,6 +95,10 @@ export function DocumentEditor({
 }: DocumentEditorProps) {
   const draft = useDocumentDraft({ slug, env, document: doc, refetch })
   const [metadataDirty, setMetadataDirty] = useState(false)
+  // The page-level half of a refused save, hoisted out of the aside the form
+  // sits in: the field messages stay under their inputs, and this is what was
+  // left over — a 403, a message keyed to a field the form does not render.
+  const [metadataBanner, setMetadataBanner] = useState<string | null>(null)
   const [confirmReload, setConfirmReload] = useState(false)
   const publish = usePublish(slug, env)
   const unpublish = useUnpublish(slug, env)
@@ -360,6 +364,16 @@ export function DocumentEditor({
         </Banner>
       )}
 
+      {/* Above the grid rather than in the aside the form is in: a refused
+          save is about the document, and a 320px column is not where anybody
+          looks for it. Only the page-level message — whatever named a field
+          is under that field. */}
+      {metadataBanner === null ? null : (
+        <Banner tone="error" title="Could not save this document">
+          {metadataBanner}
+        </Banner>
+      )}
+
       {/* Page-level, because a refusal to publish is about the document and
           the person's permissions rather than about any field on screen
           (spec §9.2). The pill above is untouched by it: it says what the API
@@ -513,6 +527,7 @@ export function DocumentEditor({
             document={doc}
             onSave={draft.save}
             onDirtyChange={setMetadataDirty}
+            onBanner={setMetadataBanner}
           />
         </aside>
       </div>

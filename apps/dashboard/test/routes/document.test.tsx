@@ -274,7 +274,7 @@ describe('the document editor', () => {
     expect(screen.queryByText(CONFLICT)).toBeNull()
   })
 
-  it('puts a refusal of the body as a whole in the form banner', async () => {
+  it('puts a refusal of the body as a whole in the editor banner', async () => {
     const REFUSED = 'Send If-Match as W/"<contentHash>", quoting a contentHash this API gave you.'
     server.use(
       http.put(
@@ -299,10 +299,15 @@ describe('the document editor', () => {
     await userEvent.click(saveButton())
 
     // Not about any path in the body, so not under the editor; not about any
-    // input, so not under a field. The banner is the one place left, and the
-    // envelope's own summary is not repeated over it.
-    expect(await screen.findByTestId('form-banner')).toHaveTextContent(REFUSED)
-    expect(screen.getByTestId('form-banner')).not.toHaveTextContent('Could not save the document.')
+    // input, so not under a field. The page banner is the one place left —
+    // above the grid, not in the aside — and the envelope's own summary is not
+    // repeated over it.
+    const banner = await screen.findByRole('alert')
+    expect(banner).toHaveTextContent(REFUSED)
+    expect(banner).toHaveTextContent('Could not save this document')
+    expect(banner).not.toHaveTextContent('Could not save the document.')
+    expect(banner.closest('aside')).toBeNull()
+    expect(screen.queryByTestId('form-banner')).toBeNull()
     expect(screen.queryByText(CONFLICT)).toBeNull()
   })
 
@@ -335,6 +340,22 @@ describe('the document editor', () => {
     )
     // The preview beside it, rendered rather than escaped.
     expect(screen.getByRole('heading', { name: 'Intro' })).toBeInTheDocument()
+  })
+
+  it('puts a failed metadata save in the editor banner, not in the aside', async () => {
+    state.role = 'viewer'
+    await renderRoute(HERO)
+    await userEvent.type(await screen.findByLabelText('Title'), 'x')
+    await userEvent.click(saveButton())
+
+    const banner = await screen.findByRole('alert')
+    expect(banner).toHaveTextContent('Could not save this document')
+    expect(banner).toHaveTextContent('This needs the editor role.')
+    // Page-level, in the banner stack above the grid: a 320px column is not
+    // where a person looks for "the save was refused".
+    expect(banner.closest('aside')).toBeNull()
+    // And still unsaved: nothing about the edit was wrong.
+    expect(saveButton()).toBeEnabled()
   })
 
   it('will not let unsaved changes be navigated away from by accident', async () => {
