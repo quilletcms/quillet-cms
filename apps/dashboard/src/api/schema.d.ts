@@ -301,6 +301,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project}/envs/{env}/types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Generate TypeScript types for every schema
+         * @description One `.d.ts` for the whole environment: an interface per schema, named after it in PascalCase, a `Ref<T>` for the reference properties, and a `Schemas` map from each schema’s name to its type. Published versions by default — what a build against delivery should be typed by — and the drafts with `draft=1`. The `ETag` is taken from the versions the file was generated from, so a client that already has the file spends a 304 to find out nothing has changed. Never stored: the answer follows the drafts, and there is no shared cache this belongs in.
+         */
+        get: operations["schemas.types"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project}/envs/{env}/unpublish": {
         parameters: {
             query?: never;
@@ -2222,6 +2242,93 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DiffResponse"];
                 };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "schemas.types": {
+        parameters: {
+            query?: {
+                /** @description Generate from the schemas as they are being edited rather than from what is published. Left out, the file describes exactly what delivery is serving. */
+                draft?: "1";
+            };
+            header?: {
+                /** @description One or more ETags this client already holds, or `*`. */
+                "If-None-Match"?: string;
+            };
+            path: {
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A TypeScript module declaring a type for every schema. */
+            200: {
+                headers: {
+                    /** @description Weak, and over the schema versions the file was generated from. */
+                    ETag?: string;
+                    /** @description `no-store`, always: the management API serves drafts. */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description The copy the caller already holds is current. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description No credential was sent, or the one that was is not recognised. */
             401: {

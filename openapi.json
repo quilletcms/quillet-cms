@@ -2299,6 +2299,148 @@
         ]
       }
     },
+    "/api/v1/projects/{project}/envs/{env}/types": {
+      "get": {
+        "description": "One `.d.ts` for the whole environment: an interface per schema, named after it in PascalCase, a `Ref<T>` for the reference properties, and a `Schemas` map from each schema’s name to its type. Published versions by default — what a build against delivery should be typed by — and the drafts with `draft=1`. The `ETag` is taken from the versions the file was generated from, so a client that already has the file spends a 304 to find out nothing has changed. Never stored: the answer follows the drafts, and there is no shared cache this belongs in.",
+        "operationId": "schemas.types",
+        "parameters": [
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug, as it was created — never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          },
+          {
+            "name": "env",
+            "required": true,
+            "in": "path",
+            "description": "The environment’s key within the project.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "main"
+            }
+          },
+          {
+            "name": "draft",
+            "required": false,
+            "in": "query",
+            "description": "Generate from the schemas as they are being edited rather than from what is published. Left out, the file describes exactly what delivery is serving.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "One or more ETags this client already holds, or `*`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A TypeScript module declaring a type for every schema.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Weak, and over the schema versions the file was generated from.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`, always: the management API serves drafts.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The copy the caller already holds is current."
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "basic": []
+          }
+        ],
+        "summary": "Generate TypeScript types for every schema",
+        "tags": [
+          "schemas"
+        ]
+      }
+    },
     "/api/v1/projects/{project}/envs/{env}/unpublish": {
       "post": {
         "description": "Clears the pointer, so delivery stops serving these documents. The content and its history are untouched, and publishing again restores them.",

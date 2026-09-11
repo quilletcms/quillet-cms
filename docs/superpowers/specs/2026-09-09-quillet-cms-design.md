@@ -368,6 +368,8 @@ GET    /projects/:project/envs/:env/references/*key?locale=
 
 POST   /projects/:project/envs/:env/schemas/:name/validate?mode=current|published
                                             → report every document bound to the schema
+GET    /projects/:project/envs/:env/types?draft=1
+                                            → text/plain; charset=utf-8, a .d.ts of every schema
 
 POST   /projects/:project/envs/:env/sync/diff          → CLI three-way diff
 POST   /projects/:project/envs/:env/sync/bulk          → CLI batched push
@@ -390,6 +392,14 @@ transaction, returning per-document results. Each entry may carry `baseHash`; a 
 refuses the whole batch with 409 `base_mismatch` listing the conflicts, so the three-way
 diff's verdict is enforced at the moment of writing, not only at the moment of comparing.
 Both exist so the CLI makes a bounded number of requests regardless of content size.
+
+`types` generates one TypeScript module from every schema in the environment — an
+interface per schema, a `Ref<T>` for the reference properties, and a `Schemas` map keyed by
+schema name (components design §5). It reads the published versions, or the drafts with
+`draft=1`, and its weak `ETag` is taken from the `(name, versionId)` pairs it read, so a CLI
+or a build that already holds the file pays a 304 rather than a regeneration. `Cache-Control:
+no-store`: it is a management-API answer that follows the drafts. A schema the generator will
+not take is a 422 on that schema's name, never a 500.
 
 `references/*key` answers what `refs` (§4.5) indexes: every live document in the
 environment whose current version points at the key, once per place it does. It is what the

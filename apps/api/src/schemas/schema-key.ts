@@ -102,6 +102,18 @@ export const noSuchSchema = (name: string): string => `This project has no schem
 export const schemaWillNotCompile = (reason: string): string =>
   `This schema does not compile: ${reason}.`
 
+/**
+ * What a schema the type generator will not take is told, on the schema itself.
+ *
+ * Separate from `schemaWillNotCompile` because it is a different tool refusing
+ * for different reasons — ajv builds a validator and `json-schema-to-typescript`
+ * writes a declaration, and a schema can be perfectly valid and still have no
+ * type worth writing. Both name the tool's own words, and both are read by the
+ * schema's author.
+ */
+export const cannotGenerateType = (reason: string): string =>
+  `This schema cannot be turned into a type: ${reason}.`
+
 /** What a document bound to a schema nobody can build is told instead. */
 export const brokenSchema = (name: string): string =>
   `The schema "${name}" does not compile; fix it first.`

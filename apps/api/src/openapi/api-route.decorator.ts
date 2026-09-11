@@ -67,6 +67,16 @@ export type RouteDoc = {
   headers?: readonly { name: string; description: string }[]
   /** The status a successful call answers with. */
   status: number
+  /**
+   * What the answer is serialised as, when it is not JSON.
+   *
+   * Named by the one route that generates a file rather than a view. It is the
+   * media type a client has to be told about — a generator that assumed
+   * `application/json` would hand a caller a parsed object where the API sends
+   * a TypeScript module — so it belongs in the document rather than only in the
+   * handler's `Content-Type`.
+   */
+  contentType?: string
   /** That answer's shape, usually a `view('…')` reference. Omitted for a 204. */
   response?: ResponseSchema
   responseDescription: string
@@ -98,7 +108,7 @@ export function ApiRoute(doc: RouteDoc): MethodDecorator & ClassDecorator {
     ApiResponse({
       status: doc.status,
       description: doc.responseDescription,
-      ...(doc.response ? { schema: responseSchema(doc.response) } : {}),
+      ...body(doc),
       ...(doc.responseHeaders ? { headers: doc.responseHeaders } : {}),
     }),
     ...(doc.extraResponses ?? []).map(({ status, description, response }) =>
@@ -110,6 +120,19 @@ export function ApiRoute(doc: RouteDoc): MethodDecorator & ClassDecorator {
     ),
     ...failures(doc).map((failure) => ApiResponse(failure)),
   )
+}
+
+/**
+ * What the success response carries, and under which media type.
+ *
+ * `schema` alone is `@nestjs/swagger`'s shorthand for "this, as JSON", which is
+ * every route but one; anything else has to be spelled out as a content map,
+ * because the media type is part of what the answer *is*.
+ */
+function body(doc: RouteDoc) {
+  if (!doc.response) return {}
+  const schema = responseSchema(doc.response)
+  return doc.contentType ? { content: { [doc.contentType]: { schema } } } : { schema }
 }
 
 /**

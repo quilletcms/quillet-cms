@@ -208,8 +208,16 @@ function resolvePointer(root: unknown, ref: string): unknown {
   return node ?? null
 }
 
-/** The schema a property's `x-quillet.ref` names, or `null` for any other property. */
-function referenceNameOf(schema: Record<string, unknown>): string | null {
+/**
+ * The schema a property's `x-quillet.ref` names, or `null` for any other
+ * property.
+ *
+ * Exported for the type generator, which asks the same question of the same
+ * nodes and has to get the same answer: a property this says is a reference is
+ * typed `Ref<T>` in the generated file and checked as a reference on save, and
+ * two spellings of "is this a reference" would eventually disagree.
+ */
+export function referenceNameOf(schema: Record<string, unknown>): string | null {
   const keyword = schema['x-quillet']
   if (keyword === null || typeof keyword !== 'object' || Array.isArray(keyword)) return null
   const ref = (keyword as { ref?: unknown }).ref

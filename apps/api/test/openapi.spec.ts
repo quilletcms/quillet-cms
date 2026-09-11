@@ -31,6 +31,7 @@ const ROUTES = [
   '/api/v1/projects/{project}/envs/{env}/schemas/{name}/validate',
   '/api/v1/projects/{project}/envs/{env}/sync/bulk',
   '/api/v1/projects/{project}/envs/{env}/sync/diff',
+  '/api/v1/projects/{project}/envs/{env}/types',
   '/api/v1/projects/{project}/envs/{env}/unpublish',
   '/api/v1/projects/{project}/envs/{env}/versions/{key}',
   '/api/v1/projects/{project}/keys',
