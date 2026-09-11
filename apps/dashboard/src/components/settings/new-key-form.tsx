@@ -111,6 +111,7 @@ const schema = z
 export function NewKeyForm({ slug, environments, onMinted }: NewKeyFormProps) {
   const create = useCreateKey(slug)
   const kindId = useId()
+  const scopesErrorId = useId()
   const defaultEnv = environments.find((environment) => environment.isDefault) ?? environments[0]
 
   const { form, submit, banner, pending } = useApiForm({
@@ -239,7 +240,15 @@ export function NewKeyForm({ slug, environments, onMinted }: NewKeyFormProps) {
           control={form.control}
           name="scopes"
           render={({ field, fieldState }) => (
-            <FieldSet>
+            // The wiring `FieldLayout` gives a control, on the group itself:
+            // "choose at least one" is about the set and not about any one
+            // box, so the fieldset is what the message describes and what is
+            // marked invalid. The legend names it, as a label names a field.
+            <FieldSet
+              aria-describedby={fieldState.error?.message ? scopesErrorId : undefined}
+              aria-invalid={fieldState.error?.message ? true : undefined}
+              data-invalid={fieldState.error?.message ? 'true' : undefined}
+            >
               <FieldLegend variant="label">Scopes</FieldLegend>
               <div className="flex flex-col gap-2">
                 {SCOPES.map((scope) => (
@@ -262,7 +271,9 @@ export function NewKeyForm({ slug, environments, onMinted }: NewKeyFormProps) {
                   </label>
                 ))}
               </div>
-              {fieldState.error?.message ? <FieldError errors={[fieldState.error]} /> : null}
+              {fieldState.error?.message ? (
+                <FieldError id={scopesErrorId} errors={[fieldState.error]} />
+              ) : null}
             </FieldSet>
           )}
         />

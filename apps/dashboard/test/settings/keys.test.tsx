@@ -35,6 +35,18 @@ describe('/settings/keys', () => {
     expect(screen.getByRole('button', { name: 'I have copied the secret' })).toBeInTheDocument()
   })
 
+  // The message is about the set, not about any one box: "choose at least one"
+  // has no single checkbox to hang off, so the group is what it describes.
+  it('describes the scopes group with its own error', async () => {
+    await renderRoute('/p/acme/settings/keys')
+    await userEvent.click(await screen.findByRole('button', { name: 'New key' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: 'content:read' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
+    const group = screen.getByRole('group', { name: 'Scopes' })
+    expect(group).toHaveAccessibleDescription('Choose at least one thing this key may do.')
+    expect(group).toHaveAttribute('aria-invalid', 'true')
+  })
+
   it('revokes a key after confirming its name', async () => {
     await renderRoute('/p/acme/settings/keys')
     await userEvent.click(await screen.findByRole('button', { name: /Revoke CI/ }))
