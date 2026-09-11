@@ -43,8 +43,8 @@ Out of scope here: component *presentation* (no rendering, no "slots"); schema m
 
 | Operation | Validated against | Failure |
 |---|---|---|
-| `PUT` / `sync/bulk` write of a JSON document with an effective schema | the schema document's **current** version (so a schema and content can evolve in one push) | 422 `validation_failed`, `fields` keyed `content.<path>` (JSON-pointer segments joined with `.`, array indexes numeric: `content.faq.2.answer`), one message per failing path, at most 50 (`allErrors`) |
-| `publish` of a JSON document with an effective schema | the schema's **published** version; if the schema has none: 422 `documents.N.schema` `Publish the schema "hero" first.`; if it has one ajv will not build: `The schema "hero" does not compile; fix it first.` | 422 as above, per document in the batch (`documents.N.content.<path>`) |
+| `PUT` / `sync/bulk` write of a JSON document with an effective schema | the schema document's **current** version (so a schema and content can evolve in one push); for a locale other than the project's default, the body validated is this locale's merged over the default locale's **current** version, because that is what §4.9 serves | 422 `validation_failed`, `fields` keyed `content.<path>` (JSON-pointer segments joined with `.`, array indexes numeric: `content.faq.2.answer`), one message per failing path, at most 50 (`allErrors`) |
+| `publish` of a JSON document with an effective schema | the schema's **published** version, and for a locale other than the project's default the body validated is this locale's merged over the default locale's **published** version, because that is what §4.9 serves; if the schema has none: 422 `documents.N.schema` `Publish the schema "hero" first.`; if it has one ajv will not build: `The schema "hero" does not compile; fix it first.` | 422 as above, per document in the batch (`documents.N.content.<path>`) |
 | `PUT` / `sync/bulk` write of a schema document | the 2020-12 meta-schema + the rules in §2.1 | 422 `content.<path>` |
 | `publish` of a schema document | every bare `$ref` it names is published | 422 `content.<path>` |
 | Reference targets (§4) | after ajv, per `x-quillet.ref` property | 422 `content.<path>` — one message per way the target can be wrong: `No document at "components/hero".`, `"components/hero" is not a "hero" document.`, `"components/hero" is not a json document.` (for `"*"`), and on a publish `Publish "components/hero" first.` See §4.2 for which version is checked |
@@ -64,9 +64,11 @@ that same push established — and a push that *removes* a default is not refuse
 just taken away. The folder *policy* (`syncSource`) is still settled for the whole set before the
 transaction opens, so a batch the actor may not apply changes nothing at all. A publish is one decision, so a batch that publishes a schema and the documents under it
 measures those documents against the schema it is about to serve, and a schema whose bare `$ref`
-names another schema in the same batch is accepted.
+names another schema in the same batch is accepted. A translation is validated against its
+resolved body for the same reason the binding is read from the current folder settings on every
+surface — the thing the schema describes is the thing a reader receives.
 
-Changing a schema does **not** retro-validate existing documents (no scan on schema save). The dashboard's schema page shows "N documents use this schema" and a "Validate all" action that reports, never mutates (`POST …/schemas/<name>/validate` → `{ results: [{ key, locale, valid, fields }] }`, capped at 500).
+Changing a schema does **not** retro-validate existing documents (no scan on schema save). The dashboard's schema page shows "N documents use this schema" and a "Validate all" action that reports, never mutates (`POST …/schemas/<name>/validate` → `{ results: [{ key, locale, valid, fields }] }`, capped at 500; each locale reported against its resolved body, in the mode asked for).
 
 ### 3.2 Engine
 

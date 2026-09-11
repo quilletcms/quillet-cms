@@ -329,6 +329,15 @@ A read for `(key, locale)` resolves as follows:
    it exists, otherwise the default locale.
 5. If neither exists, 404.
 
+**Validation follows the same resolution.** A document bound to a schema is measured
+against the body a reader would receive, not against the row: the default locale's own
+body, and any other locale's merged over it by step 3 above. A save merges over the
+default locale's current draft (drafts move together in one push) and a publish over its
+published body (that is what a reader will actually be served); `POST …/schemas/{name}/validate`
+reports each locale the same way, in the mode it was asked for. Without this, a schema with a
+single `required` field made translating impossible: starting a translation is an empty
+body, and every field of it falls back.
+
 The response carries the resolution outcome:
 
 ```json
