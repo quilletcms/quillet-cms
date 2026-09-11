@@ -29,6 +29,14 @@ describe('isValidKey', () => {
     expect(isValidKey('docs/_index/intro')).toBe(false)
   })
 
+  it('allows _schemas only as the root folder, and never as a document', () => {
+    expect(isValidKey('_schemas/hero')).toBe(true)
+    expect(isValidKey('_schemas/faq-item')).toBe(true)
+    // The folder itself is not a document, and it is only ever at the root.
+    expect(isValidKey('_schemas')).toBe(false)
+    expect(isValidKey('docs/_schemas/hero')).toBe(false)
+  })
+
   it('holds the API limits: 512 characters and 16 segments', () => {
     expect(isValidKey('a'.repeat(512))).toBe(true)
     expect(isValidKey('a'.repeat(513))).toBe(false)
@@ -56,5 +64,24 @@ describe('folderOf', () => {
   it('answers with something isValidPrefix accepts, so it can be a ?prefix=', () => {
     expect(isValidPrefix(folderOf('docs/guides/intro'))).toBe(true)
     expect(isValidPrefix(folderOf('hero'))).toBe(true)
+    // Including the reserved folder, which is a place to open and not a key.
+    expect(isValidPrefix(folderOf('_schemas/hero'))).toBe(true)
+  })
+})
+
+describe('isValidPrefix', () => {
+  it('accepts the root and a folder path, and nothing shaped like a document', () => {
+    expect(isValidPrefix('')).toBe(true)
+    expect(isValidPrefix('docs/')).toBe(true)
+    expect(isValidPrefix('docs/guides/')).toBe(true)
+    expect(isValidPrefix('docs')).toBe(false)
+    expect(isValidPrefix('/docs/')).toBe(false)
+  })
+
+  it('accepts _schemas/, which is a folder rather than a key', () => {
+    expect(isValidPrefix('_schemas/')).toBe(true)
+    expect(isValidPrefix('docs/_schemas/')).toBe(false)
+    // A folder's settings are a document; there is no folder called `_index`.
+    expect(isValidPrefix('_index/')).toBe(false)
   })
 })

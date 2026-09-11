@@ -3,6 +3,7 @@ import { ChevronLeft } from 'lucide-react'
 import { useMe } from '@/api/hooks/auth'
 import { SignOutButton } from '@/components/sign-out-button'
 import { EnvSwitcher } from './env-switcher'
+import { ProjectNav } from './project-nav'
 import { useShellChrome } from './use-shell-slots'
 import type { components } from '@/api/schema'
 
@@ -43,6 +44,10 @@ export function Sidebar({ project, environments, env }: SidebarProps) {
           <p className="truncate text-xs text-muted-foreground">{project.slug}</p>
         </div>
         <EnvSwitcher environments={environments} env={env} />
+      </div>
+
+      <div className="border-b p-2">
+        <ProjectNav slug={project.slug} env={env} />
       </div>
 
       <div ref={setSidebar} className="min-h-0 flex-1 overflow-y-auto p-2" />

@@ -42,6 +42,10 @@ const SCREENS: Screen[] = [
     ready: (page) => page.getByRole('textbox', { name: 'Document content' }),
   },
   {
+    path: (seed) => `/p/${seed.full}/schemas`,
+    ready: (page) => page.getByRole('table', { name: 'Schemas' }),
+  },
+  {
     path: (seed) => `/p/${seed.full}/settings`,
     ready: (page) => page.getByRole('button', { name: 'Save changes' }),
   },

@@ -22,6 +22,16 @@ const SEGMENT = /^[a-z0-9][a-z0-9._-]*$/
 /** The reserved final segment that holds a folder's own settings. */
 export const INDEX_SEGMENT = '_index'
 
+/**
+ * The reserved top-level folder that holds an environment's schemas.
+ *
+ * The second hole in the grammar above, and the API's own
+ * (`SCHEMAS_SEGMENT` in `apps/api/src/documents/key.util.ts`): `SEGMENT` exists
+ * to make a leading underscore unspellable, and the two segments that carry one
+ * are both reserved.
+ */
+export const SCHEMAS_SEGMENT = '_schemas'
+
 /** Keys become file paths in the CLI's working copy; the API stops at 512. */
 const MAX_LENGTH = 512
 
@@ -55,9 +65,11 @@ export const KEYS_UNCHECKED_MESSAGE = "Couldn't check existing keys — try agai
 /**
  * Whether the API would accept this key.
  *
- * `_index` is the one segment that breaks the leading-character rule, and only
- * at the end: `docs/_index` is a folder's settings, `docs/_index/intro` is a
- * document trying to live inside a settings file.
+ * Two segments break the leading-character rule, each in one place only.
+ * `_index` is a folder's settings and comes last: `docs/_index` is settings,
+ * `docs/_index/intro` is a document trying to live inside a settings file.
+ * `_schemas` is the reserved root folder and never comes last: `_schemas/hero`
+ * is a schema, `_schemas` on its own is the folder rather than anything in it.
  */
 export function isValidKey(key: string): boolean {
   if (key.length === 0 || key.length > MAX_LENGTH) return false
@@ -67,16 +79,41 @@ export function isValidKey(key: string): boolean {
   if (segments.length > MAX_DEPTH) return false
 
   return segments.every((segment, index) =>
-    segment === INDEX_SEGMENT ? index === segments.length - 1 : SEGMENT.test(segment),
+    isValidSegment(segment, index, index === segments.length - 1),
   )
 }
 
 /**
- * Whether a `?prefix=` names a folder: either the root, or a key-shaped path
- * with the trailing slash that makes it a folder rather than a document.
+ * One segment, given where it sits.
+ *
+ * `last` is not "the last segment of the string" but "the name of a document":
+ * a folder path has no such segment, which is the whole difference between
+ * `_schemas/` — a place somebody can open — and `_schemas`, which the API
+ * refuses as a key because a document called that would be a schema folder
+ * nothing could ever be stored in.
+ */
+function isValidSegment(segment: string, index: number, last: boolean): boolean {
+  if (segment === INDEX_SEGMENT) return last
+  if (segment === SCHEMAS_SEGMENT) return index === 0 && !last
+  return SEGMENT.test(segment)
+}
+
+/**
+ * Whether a `?prefix=` names a folder: either the root, or a path of folder
+ * segments with the trailing slash that makes it one rather than a document.
+ *
+ * Not `isValidKey` of the path with its slash removed, which is what this used
+ * to be: `_schemas/` is a folder anybody can open and `_schemas` is not a key
+ * anybody can write, so the two questions have different answers.
  */
 export function isValidPrefix(prefix: string): boolean {
-  return prefix === '' || (prefix.endsWith('/') && isValidKey(prefix.slice(0, -1)))
+  if (prefix === '') return true
+  if (!prefix.endsWith('/') || prefix.length > MAX_LENGTH) return false
+
+  const segments = prefix.slice(0, -1).split('/')
+  if (segments.length > MAX_DEPTH) return false
+
+  return segments.every((segment, index) => isValidSegment(segment, index, false))
 }
 
 /**

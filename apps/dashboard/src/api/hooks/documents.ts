@@ -199,6 +199,11 @@ export interface DocumentTarget {
  * this environment — a new document belongs to the tree under every prefix that
  * contains it — the document itself, and its history, which a write appends a
  * version to and a delete removes entirely.
+ *
+ * And the schemas listing, whose `documents` column counts exactly this: a
+ * document that names a `schema`, one that stops naming one and falls back to
+ * its folder, an `_index` that changes the folder's `defaultSchema`, and a
+ * deletion, all move a number on the Schemas page.
  */
 function invalidateDocument(
   queryClient: ReturnType<typeof useQueryClient>,
@@ -209,6 +214,7 @@ function invalidateDocument(
   void queryClient.invalidateQueries({ queryKey: ['documents', slug, env] })
   void queryClient.invalidateQueries({ queryKey: qk.document(slug, env, key, locale) })
   void queryClient.invalidateQueries({ queryKey: qk.versions(slug, env, key, locale) })
+  void queryClient.invalidateQueries({ queryKey: qk.schemas(slug, env) })
 }
 
 export function usePutDocument(slug: string, env: string) {

@@ -349,6 +349,57 @@ export const test = base.extend<object, { seed: Seed }>({
       })
       await publishDocuments(request, full, [{ key: 'landing/hero', locale: 'en' }])
 
+      // A schema, published once and edited since: the Schemas page needs a
+      // row with a live version *and* a draft above it. Permissive on purpose
+      // — it describes `landing/hero` as it already is, so binding the folder
+      // to it below does not make the seeded content invalid.
+      await putDocument(request, {
+        slug: full,
+        key: '_schemas/hero',
+        type: 'json',
+        content: {
+          type: 'object',
+          properties: { title: { type: 'string' }, cta: { type: 'string' } },
+          required: ['title'],
+        },
+      })
+      await publishDocuments(request, full, [{ key: '_schemas/hero', locale: 'en' }])
+      await putDocument(request, {
+        slug: full,
+        key: '_schemas/hero',
+        type: 'json',
+        content: {
+          type: 'object',
+          properties: {
+            title: { type: 'string' },
+            subtitle: { type: 'string' },
+            cta: { type: 'string' },
+          },
+          required: ['title'],
+        },
+        message: 'Added a subtitle',
+      })
+      // A draft nobody has published and nothing is bound to: the other half of
+      // every column on that screen.
+      await putDocument(request, {
+        slug: full,
+        key: '_schemas/cta',
+        type: 'json',
+        content: {
+          type: 'object',
+          properties: { label: { type: 'string' } },
+          required: ['label'],
+        },
+      })
+      // What makes the Documents column count anything: the folder hands its
+      // documents the schema, so `landing/hero` is in force for it.
+      await putDocument(request, {
+        slug: full,
+        key: 'landing/_index',
+        type: 'json',
+        content: { defaultSchema: 'hero' },
+      })
+
       await putDocument(request, {
         slug: full,
         key: 'guides/intro',

@@ -30,6 +30,19 @@ interface Options<TIn extends FieldValues, TOut, TResult> {
    * response in a ref on the way past.
    */
   onSuccess?: (result: TResult) => void
+  /**
+   * A chance to rewrite a 422's field messages before they are placed.
+   *
+   * Two forms need it. One renders an input the API knows by another name — the
+   * new-schema dialog asks for a *name* and the API refuses a *key* — and the
+   * message has to arrive under the input the person typed into. The other
+   * shows part of a refusal itself: a `content.<path>` belongs under the editor
+   * that holds the body, not under any field, so the caller takes it out here
+   * and shows it. Whatever is left is placed and, if it cannot be, becomes the
+   * banner — so a message the caller removed is a message it has undertaken to
+   * show, and an empty result means the whole refusal has been dealt with.
+   */
+  fields?: (fields: Record<string, string>) => Record<string, string>
 }
 
 /**
@@ -48,6 +61,7 @@ export function useApiForm<TIn extends FieldValues, TOut, TResult = unknown>({
   defaultValues,
   mutate,
   onSuccess,
+  fields,
 }: Options<TIn, TOut, TResult>) {
   // The three-parameter form: the form state is typed as what the fields hold,
   // and `handleSubmit` hands the callback what the schema parsed. `unknown` is
@@ -67,7 +81,7 @@ export function useApiForm<TIn extends FieldValues, TOut, TResult = unknown>({
     try {
       result = await mutate(values)
     } catch (err) {
-      setBanner(placeErrors<TIn>(err, form.setError, Object.keys(form.getValues())))
+      setBanner(placeErrors<TIn>(err, form.setError, Object.keys(form.getValues()), fields))
       return
     } finally {
       // In `finally`, so a throw on the way out never leaves a submit button
@@ -92,13 +106,19 @@ function placeErrors<Values extends FieldValues>(
   err: unknown,
   setError: (path: Path<Values>, error: { type: string; message: string }) => void,
   formPaths: string[],
+  rewrite?: (fields: Record<string, string>) => Record<string, string>,
 ): string | null {
   if (!isApiError(err)) return copy.somethingWentWrong
   if (!err.hasFieldErrors) return err.message
 
+  // The caller's chance to rename a path or take one away entirely. An empty
+  // result means it took them all, which is the same as every message having
+  // been placed: there is nothing left for the banner to say.
+  const messages = rewrite ? rewrite(err.fields) : err.fields
+
   const known = new Set(formPaths)
   const orphans: string[] = []
-  for (const [path, message] of Object.entries(err.fields)) {
+  for (const [path, message] of Object.entries(messages)) {
     // `items.0.title` belongs to the form iff `items` does; react-hook-form
     // resolves the rest of the path itself.
     if (known.has(path.split('.')[0])) setError(path as Path<Values>, { type: 'server', message })

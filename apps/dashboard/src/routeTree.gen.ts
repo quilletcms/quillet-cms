@@ -17,6 +17,7 @@ import { Route as AppPProjectRouteImport } from './routes/_app/p.$project'
 import { Route as AppProjectsNewRouteImport } from './routes/_app/projects.new'
 import { Route as AppPProjectIndexRouteImport } from './routes/_app/p.$project/index'
 import { Route as AppPProjectDocsRouteImport } from './routes/_app/p.$project/docs'
+import { Route as AppPProjectSchemasRouteImport } from './routes/_app/p.$project/schemas'
 import { Route as AppPProjectSettingsRouteImport } from './routes/_app/p.$project/settings'
 import { Route as AppPProjectDocsIndexRouteImport } from './routes/_app/p.$project/docs/index'
 import { Route as AppPProjectDocsSplatRouteImport } from './routes/_app/p.$project/docs.$'
@@ -62,6 +63,11 @@ const AppPProjectIndexRoute = AppPProjectIndexRouteImport.update({
 const AppPProjectDocsRoute = AppPProjectDocsRouteImport.update({
   id: '/docs',
   path: '/docs',
+  getParentRoute: () => AppPProjectRoute,
+} as any)
+const AppPProjectSchemasRoute = AppPProjectSchemasRouteImport.update({
+  id: '/schemas',
+  path: '/schemas',
   getParentRoute: () => AppPProjectRoute,
 } as any)
 const AppPProjectSettingsRoute = AppPProjectSettingsRouteImport.update({
@@ -110,6 +116,7 @@ export interface FileRoutesByFullPath {
   '/p/$project': typeof AppPProjectRouteWithChildren
   '/projects/new': typeof AppProjectsNewRoute
   '/p/$project/docs': typeof AppPProjectDocsRouteWithChildren
+  '/p/$project/schemas': typeof AppPProjectSchemasRoute
   '/p/$project/settings': typeof AppPProjectSettingsRouteWithChildren
   '/p/$project/': typeof AppPProjectIndexRoute
   '/p/$project/docs/$': typeof AppPProjectDocsSplatRoute
@@ -124,6 +131,7 @@ export interface FileRoutesByTo {
   '/register': typeof RegisterRoute
   '/': typeof AppIndexRoute
   '/projects/new': typeof AppProjectsNewRoute
+  '/p/$project/schemas': typeof AppPProjectSchemasRoute
   '/p/$project': typeof AppPProjectIndexRoute
   '/p/$project/docs/$': typeof AppPProjectDocsSplatRoute
   '/p/$project/settings/environments': typeof AppPProjectSettingsEnvironmentsRoute
@@ -141,6 +149,7 @@ export interface FileRoutesById {
   '/_app/p/$project': typeof AppPProjectRouteWithChildren
   '/_app/projects/new': typeof AppProjectsNewRoute
   '/_app/p/$project/docs': typeof AppPProjectDocsRouteWithChildren
+  '/_app/p/$project/schemas': typeof AppPProjectSchemasRoute
   '/_app/p/$project/settings': typeof AppPProjectSettingsRouteWithChildren
   '/_app/p/$project/': typeof AppPProjectIndexRoute
   '/_app/p/$project/docs/$': typeof AppPProjectDocsSplatRoute
@@ -159,6 +168,7 @@ export interface FileRouteTypes {
     | '/p/$project'
     | '/projects/new'
     | '/p/$project/docs'
+    | '/p/$project/schemas'
     | '/p/$project/settings'
     | '/p/$project/'
     | '/p/$project/docs/$'
@@ -173,6 +183,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/'
     | '/projects/new'
+    | '/p/$project/schemas'
     | '/p/$project'
     | '/p/$project/docs/$'
     | '/p/$project/settings/environments'
@@ -189,6 +200,7 @@ export interface FileRouteTypes {
     | '/_app/p/$project'
     | '/_app/projects/new'
     | '/_app/p/$project/docs'
+    | '/_app/p/$project/schemas'
     | '/_app/p/$project/settings'
     | '/_app/p/$project/'
     | '/_app/p/$project/docs/$'
@@ -261,6 +273,13 @@ declare module '@tanstack/react-router' {
       path: '/docs'
       fullPath: '/p/$project/docs'
       preLoaderRoute: typeof AppPProjectDocsRouteImport
+      parentRoute: typeof AppPProjectRoute
+    }
+    '/_app/p/$project/schemas': {
+      id: '/_app/p/$project/schemas'
+      path: '/schemas'
+      fullPath: '/p/$project/schemas'
+      preLoaderRoute: typeof AppPProjectSchemasRouteImport
       parentRoute: typeof AppPProjectRoute
     }
     '/_app/p/$project/settings': {
@@ -348,12 +367,14 @@ const AppPProjectSettingsRouteWithChildren =
 
 interface AppPProjectRouteChildren {
   AppPProjectDocsRoute: typeof AppPProjectDocsRouteWithChildren
+  AppPProjectSchemasRoute: typeof AppPProjectSchemasRoute
   AppPProjectSettingsRoute: typeof AppPProjectSettingsRouteWithChildren
   AppPProjectIndexRoute: typeof AppPProjectIndexRoute
 }
 
 const AppPProjectRouteChildren: AppPProjectRouteChildren = {
   AppPProjectDocsRoute: AppPProjectDocsRouteWithChildren,
+  AppPProjectSchemasRoute: AppPProjectSchemasRoute,
   AppPProjectSettingsRoute: AppPProjectSettingsRouteWithChildren,
   AppPProjectIndexRoute: AppPProjectIndexRoute,
 }
