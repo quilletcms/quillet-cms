@@ -555,9 +555,10 @@ export class PublishingService {
       // locale's over it (§4.9). The default locale is its own body.
       const inBatch = batchByIdentity.get(identityOf(document.key, ctx.project.defaultLocale))
       const batched = inBatch?.currentVersionId ?? null
-      // A key with no default-locale row at all — and one whose row is in this
-      // batch with nothing to publish — has nothing to inherit from, which is
-      // what `mergedBody` answers `null` fallbacks to.
+      // A key with no default-locale row at all has nothing to inherit from,
+      // which is what `mergedBody` answers `null` fallbacks to; a row that
+      // exists but has published nothing is a base of `{}`, so a missing field
+      // is reported as inherited from it.
       const served: ResolvedBody =
         document.locale === ctx.project.defaultLocale
           ? { body: content, fallbacks: null }

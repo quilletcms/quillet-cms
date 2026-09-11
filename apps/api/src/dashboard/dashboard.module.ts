@@ -78,6 +78,16 @@ function isApiPath(path: string): boolean {
 const APP_ROUTES = ['login', 'register', 'p', 'projects'] as const
 
 /**
+ * A final segment carrying no extension — with `%2E` counted as the dot it is.
+ *
+ * `renderPath` is a pattern rather than a predicate, so this is where the
+ * encoded case has to be handled: `decodedPath` covers the other rule below,
+ * and an alternation that accepted `robots%2Etxt` here would answer it with
+ * `index.html` before anything else was consulted.
+ */
+const NO_EXTENSION = '(?:(?!%2[eE])[^/.])*'
+
+/**
  * The paths the SPA fallback answers for.
  *
  * Two alternatives, and the first is what makes the second safe. A path under
@@ -96,16 +106,6 @@ const APP_ROUTES = ['login', 'register', 'p', 'projects'] as const
  * Files the build *does* ship are unaffected — `express.static` runs before
  * this and serves them — so this only ever decides what a miss looks like.
  */
-/**
- * A final segment carrying no extension — with `%2E` counted as the dot it is.
- *
- * `renderPath` is a pattern rather than a predicate, so this is where the
- * encoded case has to be handled: `decodedPath` covers the other rule below,
- * and an alternation that accepted `robots%2Etxt` here would answer it with
- * `index.html` before anything else was consulted.
- */
-const NO_EXTENSION = '(?:(?!%2[eE])[^/.])*'
-
 const SPA_FALLBACK = new RegExp(
   `^/(?:${APP_ROUTES.join('|')})(?:/|$)` + '|' + `^/(?:[^?]*/)?${NO_EXTENSION}$`,
 )
