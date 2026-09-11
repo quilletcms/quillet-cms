@@ -1,15 +1,22 @@
 import { useState } from 'react'
 import { Trash2 } from 'lucide-react'
-import { isApiError } from '@/api/errors'
+import { inUseMessage, isApiError } from '@/api/errors'
 import { useDeleteDocument } from '@/api/hooks/documents'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import { copy } from '@/lib/copy'
+import { useReferrers } from './use-referrers'
 import type { TreeDocument } from '@/lib/tree'
 
 interface DeleteDocumentProps {
   slug: string
   env: string
+  /**
+   * Which locale the referrers are counted in — the project's default, because
+   * a reference names no locale and the answer is the same in all of them.
+   * Asking in one locale is what keeps the tree to one query per row.
+   */
+  locale: string
   document: TreeDocument
 }
 
@@ -25,9 +32,14 @@ interface DeleteDocumentProps {
  * only closes when `onConfirm` resolves — because the person is standing right
  * there and a message behind a dialog is a message nobody reads.
  */
-export function DeleteDocument({ slug, env, document }: DeleteDocumentProps) {
+export function DeleteDocument({ slug, env, locale, document }: DeleteDocumentProps) {
   const remove = useDeleteDocument(slug, env)
   const [failure, setFailure] = useState<string | null>(null)
+  // Said before the dialog, because a delete that cannot go through is better
+  // stopped at the button than refused after a confirmation. The API is still
+  // the gate — see `useReferrers` — so this only ever removes an action that
+  // was going to fail anyway.
+  const referrers = useReferrers(slug, env, document.key, locale)
 
   const locales = document.locales.join(', ')
 
@@ -43,25 +55,26 @@ export function DeleteDocument({ slug, env, document }: DeleteDocumentProps) {
           tabIndex={-1}
           data-row-action="delete"
           aria-label={`Delete ${document.key}`}
+          // `aria-disabled` rather than `disabled`, as the Form tab is: a
+          // control that cannot be reached can never say why it is there.
+          // `title` is the visible half of the same sentence, and the click is
+          // stopped here — Radix's trigger skips its own handler when the
+          // child's has prevented the default.
+          aria-disabled={referrers.blocked || undefined}
+          aria-description={referrers.reason ?? undefined}
+          title={referrers.reason ?? undefined}
+          className={referrers.blocked ? 'opacity-50' : undefined}
+          onClick={(event) => {
+            if (referrers.blocked) event.preventDefault()
+          }}
         >
           <Trash2 aria-hidden="true" />
         </Button>
       }
       title="Delete this document?"
       target={document.key}
-      description={
-        <>
-          <span className="block">
-            Every locale goes: {locales}. Its history is kept, and writing the key again brings the
-            document back where it left off.
-          </span>
-          {failure ? (
-            <span role="alert" className="mt-2 block text-destructive">
-              {failure}
-            </span>
-          ) : null}
-        </>
-      }
+      description={`Every locale goes: ${locales}. Its history is kept, and writing the key again brings the document back where it left off.`}
+      error={failure}
       confirmLabel="Delete document"
       destructive
       onConfirm={async () => {
@@ -73,7 +86,9 @@ export function DeleteDocument({ slug, env, document }: DeleteDocumentProps) {
             deleted.push(locale)
           }
         } catch (error) {
-          const message = isApiError(error) ? error.message : copy.somethingWentWrong
+          // The referrers by name, where the API named them: "remove those
+          // references first" is not actionable until you know from where.
+          const message = isApiError(error) ? inUseMessage(error) : copy.somethingWentWrong
           setFailure(
             deleted.length === 0
               ? message

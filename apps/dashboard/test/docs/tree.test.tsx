@@ -306,3 +306,19 @@ describe('the document tree keyboard', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
+
+describe('a schema in the tree', () => {
+  it('is drawn as a schema rather than as a page', async () => {
+    await renderRoute('/p/acme/docs?prefix=_schemas%2F')
+
+    const row = await screen.findByRole('treeitem', { name: 'hero' })
+    expect(within(row).getByRole('img', { name: 'Schema' })).toBeInTheDocument()
+  })
+
+  it('leaves an ordinary document as a page', async () => {
+    await renderRoute('/p/acme/docs?prefix=landing%2F')
+
+    const row = await screen.findByRole('treeitem', { name: 'hero' })
+    expect(within(row).queryByRole('img', { name: 'Schema' })).toBeNull()
+  })
+})

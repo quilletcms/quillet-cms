@@ -1,0 +1,204 @@
+import AxeBuilder from '@axe-core/playwright'
+import {
+  createProject,
+  expect,
+  expectToFit,
+  publishDocuments,
+  putDocument,
+  shot,
+  signIn,
+  test,
+  unique,
+} from './helpers'
+import type { APIRequestContext, Page } from '@playwright/test'
+
+/**
+ * References end to end (spec §6): choosing one in the form, reading it back
+ * through delivery inlined, and being told — by the panel and by the button —
+ * what would break if the document it points at went away.
+ *
+ * On a project of its own, because everything here writes: two schemas, two
+ * bound folders, a save, a publish and a delivery key. The worker's seed is
+ * shared and read-only.
+ */
+test.beforeEach(async ({ page, seed }) => {
+  await signIn(page.request, seed.owner)
+})
+
+/** What a hero holds. Bound to `heroes/`, so every document there is one. */
+const HERO = {
+  type: 'object',
+  properties: { title: { type: 'string' }, cta: { type: 'string' } },
+  required: ['title'],
+  additionalProperties: false,
+}
+
+/** A page with a slot that may only hold a hero — the reference itself. */
+const PAGE = {
+  type: 'object',
+  properties: {
+    title: { type: 'string' },
+    hero: { type: 'object', 'x-quillet': { ref: 'hero', label: 'Hero' } },
+  },
+  required: ['title'],
+}
+
+async function aProjectWithHeroes(request: APIRequestContext): Promise<string> {
+  const slug = await createProject(request, { slug: `refs-${unique()}`, name: 'Refs' })
+  await putDocument(request, { slug, key: '_schemas/hero', type: 'json', content: HERO })
+  await putDocument(request, { slug, key: '_schemas/page', type: 'json', content: PAGE })
+  // Published before anything is bound to them: the API refuses to publish a
+  // document whose schema has never been live, because delivery would then be
+  // serving a body nothing had checked.
+  await publishDocuments(request, slug, [
+    { key: '_schemas/hero', locale: 'en' },
+    { key: '_schemas/page', locale: 'en' },
+  ])
+  await putDocument(request, {
+    slug,
+    key: 'heroes/_index',
+    type: 'json',
+    content: { defaultSchema: 'hero' },
+  })
+  await putDocument(request, {
+    slug,
+    key: 'heroes/spring',
+    type: 'json',
+    content: { title: 'Spring', cta: 'Go' },
+    title: 'Spring hero',
+  })
+  await putDocument(request, {
+    slug,
+    key: 'pages/_index',
+    type: 'json',
+    content: { defaultSchema: 'page' },
+  })
+  await putDocument(request, {
+    slug,
+    key: 'pages/home',
+    type: 'json',
+    content: { title: 'Home' },
+    title: 'Home',
+  })
+  return slug
+}
+
+/** The audit this file holds every new screen to (spec §9.4). */
+async function axeIsClean(page: Page): Promise<void> {
+  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+  expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+}
+
+test('points a page at a hero, and delivery serves the hero inside the page', async ({
+  page,
+  request,
+}) => {
+  test.slow()
+  const slug = await aProjectWithHeroes(page.request)
+  await page.goto(`/p/${slug}/docs/pages/home`)
+
+  // The form, because the page's schema is one a form can be generated from.
+  // The reference is a combobox: the documents that fit, searched by name.
+  const picker = page.getByRole('combobox', { name: 'Hero' })
+  await expect(picker).toHaveValue('')
+  await picker.click()
+  const options = page.getByRole('listbox', { name: 'Hero' }).getByRole('option')
+  await expect(options).toHaveCount(1)
+  await expect(options.first()).toContainText('heroes/spring')
+  await shot(page, 'editor-ref-picker')
+  await expectToFit(page)
+  await axeIsClean(page)
+
+  // Chosen from the keyboard, which is the whole reason it is a combobox.
+  await page.keyboard.press('Enter')
+  await expect(picker).toHaveValue('Spring hero')
+  await expect(page.getByRole('listbox')).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Saved.')).toBeVisible()
+
+  // --- Read it back the way a site would -----------------------------------
+  await publishDocuments(page.request, slug, [
+    { key: 'heroes/spring', locale: 'en' },
+    { key: 'pages/home', locale: 'en' },
+  ])
+  const minted = await page.request.post(`/api/v1/projects/${slug}/keys`, {
+    data: { name: 'Website', kind: 'delivery', scopes: ['content:read'], env: 'main' },
+  })
+  expect(minted.ok(), await minted.text()).toBe(true)
+  const { keyId, secret } = (await minted.json()) as { keyId: string; secret: string }
+
+  const credentials = Buffer.from(`${keyId}:${secret}`).toString('base64')
+  const delivered = await request.get(
+    `http://localhost:3000/d/v1/${slug}/main/content/pages/home`,
+    {
+      headers: { authorization: `Basic ${credentials}` },
+    },
+  )
+  expect(delivered.status(), await delivered.text()).toBe(200)
+
+  const resolved = (await delivered.json()) as {
+    content: Record<string, unknown>
+    _meta: { refs: { path: string; key: string; resolvedLocale?: string; version?: number }[] }
+  }
+
+  // The slot holds the hero's own body rather than the `$ref` that was saved:
+  // the picker wrote a key and a reader gets a document.
+  expect(resolved.content).toEqual({ title: 'Home', hero: { title: 'Spring', cta: 'Go' } })
+  expect(resolved._meta.refs).toEqual([
+    { path: 'hero', key: 'heroes/spring', resolvedLocale: 'en', version: 1 },
+  ])
+})
+
+test('says who uses a hero, and will not let it be deleted while they do', async ({ page }) => {
+  test.slow()
+  const slug = await aProjectWithHeroes(page.request)
+  await putDocument(page.request, {
+    slug,
+    key: 'pages/home',
+    type: 'json',
+    content: { title: 'Home', hero: { $ref: 'heroes/spring' } },
+    title: 'Home',
+  })
+
+  // The other direction: the hero knows nothing about the page until this.
+  await page.goto(`/p/${slug}/docs/heroes/spring`)
+  const usedBy = page.getByRole('region', { name: 'Used by' })
+  await expect(usedBy.getByRole('link', { name: 'pages/home' })).toBeVisible()
+  await expect(usedBy.getByText('hero', { exact: true })).toBeVisible()
+  await shot(page, 'editor-used-by')
+  await expectToFit(page)
+  await axeIsClean(page)
+
+  // And the tree refuses to delete it, before asking anybody to confirm
+  // anything: the API would answer 409, and this is that answer said early.
+  const remove = page.getByRole('button', { name: 'Delete heroes/spring' })
+  await expect(remove).toHaveAttribute('aria-disabled', 'true')
+  await expect(remove).toHaveAttribute('aria-description', 'Used by 1 document')
+  // Forced, because Playwright will not click an `aria-disabled` control —
+  // which is the point: nothing opens, and the document is still there.
+  await remove.click({ force: true })
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await shot(page, 'docs-delete-refused')
+
+  // The rename is refused for the same reason: it is a copy and a delete.
+  await expect(page.getByRole('button', { name: 'Rename heroes/spring' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
+
+  // Once nothing points at it any more, both are available again.
+  await putDocument(page.request, {
+    slug,
+    key: 'pages/home',
+    type: 'json',
+    content: { title: 'Home' },
+    title: 'Home',
+  })
+  await page.reload()
+  await expect(page.getByText('Not referenced.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Delete heroes/spring' })).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
+})

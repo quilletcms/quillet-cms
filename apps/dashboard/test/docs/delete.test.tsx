@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { http, HttpResponse } from 'msw'
+import { delay, http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
 import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
+import { fx } from '../msw/fixtures'
 
 const BROKE = 'The document store is unreachable.'
 
@@ -42,6 +43,73 @@ describe('deleting a document', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       `${BROKE} de was deleted; the rest is still there.`,
     )
+    expect(state.documents.has(documentId('landing/hero', 'en'))).toBe(true)
+  })
+})
+
+/** A document that points at `landing/hero`, which is what the tree deletes. */
+function seedReferrer() {
+  state.documents.set(
+    documentId('pages/home', 'en'),
+    fx.documentView({
+      key: 'pages/home',
+      title: null,
+      content: { hero: { $ref: 'landing/hero' } },
+    }),
+  )
+}
+
+/** The references route, answering that nothing points anywhere. */
+function nothingIsReferenced() {
+  server.use(
+    http.get('/api/v1/projects/:project/envs/:env/references/*', () =>
+      HttpResponse.json({ usedBy: [] }),
+    ),
+  )
+}
+
+describe('deleting a document something points at', () => {
+  it('is refused before it is attempted, with the reason on the button', async () => {
+    seedReferrer()
+    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    const trigger = await screen.findByRole('button', { name: 'Delete landing/hero' })
+
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-disabled', 'true'))
+    expect(trigger).toHaveAttribute('aria-description', 'Used by 1 document')
+    expect(trigger).toHaveAttribute('title', 'Used by 1 document')
+
+    await userEvent.click(trigger)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('stays available while the referrers are still being counted', async () => {
+    seedReferrer()
+    server.use(
+      http.get('/api/v1/projects/:project/envs/:env/references/*', async () => {
+        await delay(60)
+        return undefined
+      }),
+    )
+    await renderRoute('/p/acme/docs?prefix=landing%2F')
+
+    // The API is the real gate, so a count that has not arrived is not a
+    // reason to take the action away.
+    const trigger = await screen.findByRole('button', { name: 'Delete landing/hero' })
+    expect(trigger).not.toHaveAttribute('aria-disabled')
+    await userEvent.click(trigger)
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('names the referrers when the API refuses, and stays open', async () => {
+    seedReferrer()
+    nothingIsReferenced()
+    const { dialog } = await openDialog()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete document' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'This document is referenced by other documents; remove those references first. pages/home.',
+    )
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
     expect(state.documents.has(documentId('landing/hero', 'en'))).toBe(true)
   })
 })

@@ -198,3 +198,46 @@ describe('renaming a document', () => {
     expect(calls.filter((call) => call.startsWith('PUT'))).toEqual([])
   })
 })
+
+describe('renaming a document something points at', () => {
+  /** A document pointing at `landing/hero`, which is the row being renamed. */
+  function seedReferrer() {
+    state.documents.set(
+      documentId('pages/home', 'en'),
+      fx.documentView({
+        key: 'pages/home',
+        title: null,
+        content: { hero: { $ref: 'landing/hero' } },
+      }),
+    )
+  }
+
+  it('is refused before it is attempted, with the reason on the button', async () => {
+    seedReferrer()
+    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    const trigger = await screen.findByRole('button', { name: 'Rename landing/hero' })
+
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-disabled', 'true'))
+    expect(trigger).toHaveAttribute('aria-description', 'Used by 1 document')
+
+    await userEvent.click(trigger)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('names the referrers when the API refuses the move', async () => {
+    seedReferrer()
+    server.use(
+      http.get('/api/v1/projects/:project/envs/:env/references/*', () =>
+        HttpResponse.json({ usedBy: [] }),
+      ),
+    )
+    const { field } = await openReadyDialog()
+    await userEvent.clear(field)
+    await userEvent.type(field, 'landing/hero-2')
+    await userEvent.click(screen.getByRole('button', { name: 'Rename' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This document is referenced by other documents; remove those references first. pages/home.',
+    )
+  })
+})

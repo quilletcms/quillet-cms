@@ -179,7 +179,12 @@ export function DocumentTree({ project, env, urlEnv, prefix }: DocumentTreeProps
                         urlEnv={urlEnv}
                         document={row.document}
                       />
-                      <DeleteDocument slug={project.slug} env={env} document={row.document} />
+                      <DeleteDocument
+                        slug={project.slug}
+                        env={env}
+                        locale={project.defaultLocale}
+                        document={row.document}
+                      />
                     </>
                   }
                 />

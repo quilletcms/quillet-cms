@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { Pencil } from 'lucide-react'
 import { z } from 'zod'
-import { ApiError, isApiError } from '@/api/errors'
+import { ApiError, inUseMessage, isApiError } from '@/api/errors'
 import { useRenameDocument } from '@/api/hooks/documents'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
@@ -21,6 +21,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { copy } from '@/lib/copy'
 import { TakenKeysNotice } from './taken-keys-notice'
+import { useReferrers } from './use-referrers'
 import { useTakenKeys } from './use-taken-keys'
 import {
   folderOf,
@@ -51,6 +52,11 @@ interface RenameDialogProps {
  */
 export function RenameDialog({ project, env, urlEnv, document }: RenameDialogProps) {
   const [open, setOpen] = useState(false)
+  // A rename is a copy and a delete, so a document something points at cannot
+  // be renamed either — and the half that would fail is the delete, which is
+  // the worst possible moment to find out. Said on the button instead; the
+  // API's 409 is still what decides (see `useReferrers`).
+  const referrers = useReferrers(project.slug, env, document.key, project.defaultLocale)
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -64,6 +70,16 @@ export function RenameDialog({ project, env, urlEnv, document }: RenameDialogPro
           tabIndex={-1}
           data-row-action="rename"
           aria-label={`Rename ${document.key}`}
+          // Focusable and explaining itself rather than unreachable — the same
+          // trade the Form tab makes. Preventing the default is what stops
+          // Radix's trigger from opening the dialog behind it.
+          aria-disabled={referrers.blocked || undefined}
+          aria-description={referrers.reason ?? undefined}
+          title={referrers.reason ?? undefined}
+          className={referrers.blocked ? 'opacity-50' : undefined}
+          onClick={(event) => {
+            if (referrers.blocked) event.preventDefault()
+          }}
         >
           <Pencil aria-hidden="true" />
         </Button>
@@ -208,8 +224,16 @@ function RenameForm({
  * the person to go and look.
  */
 function withProgress(error: unknown, moved: string[], from: string): unknown {
-  if (moved.length === 0) return error
-  const message = isApiError(error) ? error.message : copy.somethingWentWrong
+  // The referrers by name where there are any: a rename is refused for exactly
+  // the same reason a delete is, and "remove those references first" is only
+  // useful with the list of where from.
+  const named = isApiError(error) ? inUseMessage(error) : copy.somethingWentWrong
+  if (moved.length === 0) {
+    return isApiError(error) && named !== error.message
+      ? new ApiError(error.status, error.code, named, error.fields, error.usedBy)
+      : error
+  }
+  const message = named
   const status = isApiError(error) ? error.status : 0
   const code = isApiError(error) ? error.code : 'rename_failed'
   return new ApiError(

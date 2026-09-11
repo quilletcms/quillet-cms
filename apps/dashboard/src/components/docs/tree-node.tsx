@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { cn } from 'cn'
-import { FileText, Folder } from 'lucide-react'
-import { folderOf } from '@/lib/key'
+import { Braces, FileText, Folder } from 'lucide-react'
+import { folderOf, isSchemaKey } from '@/lib/key'
 import { documentPath, leafName, type TreeDocument, type TreeFolder } from '@/lib/tree'
 import type { TreeItemProps } from './use-tree-keyboard'
 
@@ -124,6 +124,11 @@ interface DocumentRowProps {
  */
 export function DocumentRow({ document, slug, env, item, hintId, actions }: DocumentRowProps) {
   const name = leafName(document.key)
+  // A schema is a document like any other to the API and nothing like one to
+  // the person reading the tree: it is the rule the documents beside it are
+  // checked against. Named rather than hidden, because the difference is the
+  // only thing the icon is there to say.
+  const schema = isSchemaKey(document.key)
   return (
     <Row label={name} describedBy={actions ? hintId : undefined} item={item}>
       <Link
@@ -132,7 +137,15 @@ export function DocumentRow({ document, slug, env, item, hintId, actions }: Docu
         search={(current) => ({ ...current, env, prefix: folderOf(document.key) })}
         className={ROW}
       >
-        <FileText aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        {schema ? (
+          <Braces
+            role="img"
+            aria-label="Schema"
+            className="size-4 shrink-0 text-muted-foreground"
+          />
+        ) : (
+          <FileText aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        )}
         <span className="truncate">{name}</span>
         <span className="ml-auto shrink-0 text-xs text-muted-foreground">
           {document.locales.join(' · ')}
