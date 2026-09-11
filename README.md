@@ -390,10 +390,11 @@ The **Schemas** page (`/p/<project>/schemas`) is the `_schemas/` folder as a
 table: the schema's name, the version of its draft, the version that is
 published — or "Not published" — and how many documents it is in force for,
 which counts the ones bound to it directly and through a folder alike.
-"Validate all" checks every one of those documents and reports each in a sheet
-with a link to go and fix it; "Download types" hands over the `.d.ts` of step 9,
-published or draft; "New schema" writes one from a minimal object schema,
-checked against the specification as you type. A schema's name opens it in the
+Each row's "Validate all" checks every one of that schema's documents and
+reports each in a sheet with a link to go and fix it; in the page header,
+"Download types" hands over the `.d.ts` of step 9, published or draft, and "New
+schema" writes one from a minimal object schema, checked against the
+specification as you type. A schema's name opens it in the
 ordinary document editor, because that is all it is.
 
 A document is **bound** to a schema from the Details panel beside the editor:
@@ -410,19 +411,21 @@ The **JSON view** checks the draft against the schema as it is typed: each
 problem is a marker on the text and a `path — message` row in the list under the
 editor, and pressing a row puts the cursor on the field it is about. Those are
 advisory — Save stays enabled, because the server is the one that decides — and
-a refusal that comes back replaces what the browser thought, path by path. Where
-the schema is _simple_ enough to draw controls for, a Form/JSON toggle appears
-above the editor and both views share one draft; the choice is remembered per
-document. Where it is not, the Form tab is unavailable and says why in one
-sentence — "Arrays of objects are not editable as a form yet." — and while the
-text is not JSON at all it says "Fix the JSON first." instead.
+a refusal that comes back replaces what the browser thought, path by path. A
+Form/JSON toggle sits above the editor of any json document with a schema, and
+both views are views of one draft; the choice is remembered per document. The
+Form tab is available where the schema is _simple_ enough to draw controls for
+and unavailable where it is not, saying why in one sentence — "Arrays of objects
+are not editable as a form yet." — and while the text is not JSON at all it says
+"Fix the JSON first." instead.
 
 A **reference** property is a picker: a searchable list of the documents bound to
-the schema the slot demands, shown by title over key, with a Clear beside it. The
-other direction is the **Used by** panel, which lists every document pointing at
-the one being edited and the slot each points from. While that list is not empty
+the schema the slot demands — or of every json document, where the schema asks
+for `*` — shown by title over key, with a Clear beside it. The other direction
+is the **Used by** panel, which lists every document pointing at the one being
+edited and the slot each points from. While that list is not empty
 the tree's rename and delete are taken away with the reason on the button — a
-rename is a write and a delete, and the API refuses both with a 409 rather than
+rename is a copy and a delete, and the API refuses both with a 409 rather than
 leave a page pointing at nothing.
 
 ## Browser verification
@@ -456,16 +459,16 @@ was started with. Stop those first if you want the isolated database.
 
 The suite is eight files:
 
-| File                       | What it proves                                                                                                                                                                                          |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `flow.spec.ts`             | One person registers, creates a project, writes and publishes a document, translates one field of it, mints a delivery key — and a `GET /d/v1/…?locale=de` with that key reports `fallbacks: ["cta"]`.  |
-| `states.spec.ts`           | Every screen of §9.1 in its loading, empty, error and populated state. At 1024 px each populated screen must also fit without a horizontal scrollbar.                                                   |
-| `a11y.spec.ts`             | Zero `wcag2a`/`wcag2aa` violations on every screen, plus the keyboard path through the document tree to Save.                                                                                           |
-| `schemas.spec.ts`          | The Schemas page's own gestures: a validation report in a sheet, the types file handed to the browser as a download, and a new schema written and opened.                                               |
-| `editor-schema.spec.ts`    | A document that breaks its schema is told so while it is typed and again when the API refuses the save, in one list that points at the field.                                                           |
-| `form-view.spec.ts`        | One draft behind both views, a 422 landing under the field it is about, and the one sentence a schema no form can be drawn from gets instead.                                                           |
-| `references.spec.ts`       | A reference picked in the form is inlined by delivery, listed under Used by, and refuses to be renamed or deleted while it is.                                                                          |
-| `component-states.spec.ts` | Every screen the schemas and references work added — the Schemas page, both editor views, the New schema dialog, the picker, Used by, the refusal — in each state it has, at both widths and axe-clean. |
+| File                       | What it proves                                                                                                                                                                                                                                       |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `flow.spec.ts`             | One person registers, creates a project, writes and publishes a document, translates one field of it, mints a delivery key — and a `GET /d/v1/…?locale=de` with that key reports `fallbacks: ["cta"]`.                                               |
+| `states.spec.ts`           | Every screen of §9.1 in its loading, empty, error and populated state. At 1024 px each populated screen must also fit without a horizontal scrollbar.                                                                                                |
+| `a11y.spec.ts`             | Zero `wcag2a`/`wcag2aa` violations on every screen, plus the keyboard path through the document tree to Save.                                                                                                                                        |
+| `schemas.spec.ts`          | The Schemas page's own gestures: a validation report in a sheet, the types file handed to the browser as a download, and a new schema written and opened.                                                                                            |
+| `editor-schema.spec.ts`    | A document that breaks its schema is told so while it is typed and again when the API refuses the save, in one list that points at the field.                                                                                                        |
+| `form-view.spec.ts`        | One draft behind both views, a 422 landing under the field it is about, and the one sentence a schema no form can be drawn from gets instead.                                                                                                        |
+| `references.spec.ts`       | A reference picked in the form is inlined by delivery, listed under Used by, and refuses to be renamed or deleted while it is.                                                                                                                       |
+| `component-states.spec.ts` | Every screen the schemas and references work added — the Schemas page, both editor views, the New schema dialog, the picker, Used by, the refusal — in each state it has, at both widths, fitting 1024 px and axe-clean in every state but the wait. |
 
 Screenshots land in `apps/dashboard/screenshots/`, named
 `<screen>-<state>-<width>.png`. They are gitignored on purpose: they are what a
