@@ -8,9 +8,13 @@ import { xQuilletKeyword } from './x-quillet'
  * An allow-list rather than all of `ajv-formats`: every format is one more
  * regular expression run against untrusted data, and the rest of the set
  * (`regex`, `json-pointer`, `hostname`, the IP and numeric formats) is either
- * unbounded or something no content field has ever asked for. A format not on
- * this list fails to compile under `strict`, which is a 422 on the schema
- * rather than a rule that silently never runs.
+ * unbounded or something no content field has ever asked for.
+ *
+ * A format not on this list is refused under `strict` — but at `compile`, not
+ * at `validateSchema`: the meta-schema knows nothing about which formats are
+ * registered, so `validateSchemaDocument` accepts such a schema and Task 3's
+ * compile step is where the author is told, as a 422 on the schema rather than
+ * a 500 on whoever referenced it.
  */
 const FORMATS = ['date-time', 'date', 'time', 'uri', 'email', 'uuid'] as const
 
@@ -21,6 +25,12 @@ const FORMATS = ['date-time', 'date', 'time', 'uri', 'email', 'uuid'] as const
  * that quietly never runs; `allErrors` because an editor fixing a form wants
  * every field named at once; `unicodeRegExp` because a `pattern` has to mean
  * the same thing here as it does in the browser.
+ *
+ * `strict` bites at `compile`, though, not at `validateSchema`: an unknown
+ * keyword or an unregistered format is a perfectly valid *document* by the
+ * meta-schema, so meta-validation passes it and the compile in Task 3 is what
+ * turns it into a 422 on the schema. Meta-validation is the bound on what may
+ * be stored; compiling is the bound on what may be used.
  *
  * A function rather than one shared instance: schemas are addressed by *name*
  * within an environment, so two environments both holding a `hero` would
