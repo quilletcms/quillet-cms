@@ -95,12 +95,20 @@ export function LeafField({
     <FieldLayout label={spec.label} help={spec.help} error={error}>
       {(wiring) =>
         spec.kind === 'boolean' ? (
-          <Checkbox
-            {...wiring}
-            aria-required={spec.required || undefined}
-            checked={value === true}
-            onCheckedChange={(checked) => onChange(checked === true)}
-          />
+          // Wrapped, because a vertical `Field` stretches every direct child to
+          // its full width — which is right for a box you type in and wrong for
+          // a checkbox: unwrapped it draws as a full-width filled bar with a
+          // tick in the middle, which reads as a progress bar rather than
+          // something to tick. The wrapper takes the width and the box keeps
+          // its own size.
+          <div className="flex">
+            <Checkbox
+              {...wiring}
+              aria-required={spec.required || undefined}
+              checked={value === true}
+              onCheckedChange={(checked) => onChange(checked === true)}
+            />
+          </div>
         ) : spec.kind === 'number' ? (
           <Input
             {...wiring}
