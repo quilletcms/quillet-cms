@@ -142,6 +142,33 @@ describe('JsonLogger', () => {
     expect(sink.parsed()[0].message).toBe('{"mongo":"up","redis":"down"}')
   })
 
+  it('logs something rather than throwing for a value util.inspect cannot render', () => {
+    const lines: string[] = []
+    const logger = new JsonLogger({ level: 'debug', stream: { write: (line) => lines.push(line) } })
+    // Inherited from a hostile proxy rather than being one: `inspect` reads a
+    // proxy's target without running its traps, so the way to defeat it is to
+    // put the traps on the prototype chain every property lookup walks.
+    const hostile = Object.create(
+      new Proxy(
+        {},
+        {
+          get() {
+            throw new Error('no')
+          },
+          ownKeys() {
+            throw new Error('no')
+          },
+          getOwnPropertyDescriptor() {
+            throw new Error('no')
+          },
+        },
+      ),
+    ) as object
+
+    expect(() => logger.log(hostile)).not.toThrow()
+    expect(JSON.parse(lines[0]).message).toBe('[unloggable object]')
+  })
+
   it('writes to stdout by default', () => {
     const written: string[] = []
     const spy = jest.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {

@@ -9,7 +9,6 @@ import type { MongoMemoryReplSet } from 'mongodb-memory-server'
  * files — and nothing else — agree on the type.
  */
 declare global {
-  // eslint-disable-next-line no-var -- augmenting `globalThis` requires `var`.
   var __quilletMongo: MongoMemoryReplSet | undefined
 }
 

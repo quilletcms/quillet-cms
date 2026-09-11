@@ -1,4 +1,5 @@
 import {
+  INDEX_KEY,
   INDEX_SEGMENT,
   InvalidKeyError,
   ancestorFolders,
@@ -128,5 +129,16 @@ describe('ancestorFolders', () => {
 
   it('rejects an invalid key rather than inventing ancestors for it', () => {
     expect(() => ancestorFolders('docs/../etc')).toThrow(InvalidKeyError)
+  })
+})
+
+describe('INDEX_KEY', () => {
+  it('matches a folder settings key at any depth and nothing else', () => {
+    for (const key of ['_index', 'docs/_index', 'docs/guides/_index', '_schemas/_index']) {
+      expect(INDEX_KEY.test(key)).toBe(true)
+    }
+    for (const key of ['index', 'docs/_indexes', 'docs/_index/child', 'my_index']) {
+      expect(INDEX_KEY.test(key)).toBe(false)
+    }
   })
 })

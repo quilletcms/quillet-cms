@@ -12,10 +12,10 @@ module.exports = {
   // Runs in every worker before any test does. It disables HTTP keep-alive,
   // which is not a preference: see the file for the failure it removes.
   setupFiles: ['<rootDir>/test/http-agent.ts'],
-  // One Redis database per worker keeps parallel suites isolated, and Redis
-  // ships with 16 (0-15); worker ids are 1-based, so 15 is the hard ceiling.
   // Four is a laptop's worth of parallel mongo clients and jest processes; CI,
-  // with more cores to spend, can raise it up to the cap with `--maxWorkers`.
+  // with more cores to spend, can raise it with `--maxWorkers`. The ceiling is
+  // 15: `test/setup.ts` gives each worker a Redis database of its own and Redis
+  // ships with 16 (0-15), with worker ids 1-based.
   maxWorkers: 4,
   // Twice jest's default, and no more. Booting a mongod used to happen inside
   // each suite's `beforeAll`, which put seconds of process startup under this

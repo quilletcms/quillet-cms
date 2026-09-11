@@ -52,9 +52,9 @@ export const PATTERN_MAY_BACKTRACK =
  * innocent schema, naming neither the culprit nor the cause. Refusing it puts
  * the message in front of the person who can act on it.
  *
- * `readSchema` strips it as well, and so does the type generator, because a
- * schema stored before this rule existed still has to compile; this is where
- * the author finds out.
+ * `SchemasService` strips it on the way into ajv as well (`withoutIds`), and so
+ * does the type generator, because a schema stored before this rule existed
+ * still has to compile; this is where the author finds out.
  */
 export const SCHEMA_ID = 'Do not set $id; Quillet names schemas by their key.'
 

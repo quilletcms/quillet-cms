@@ -283,12 +283,15 @@ export class DeliveryCacheService {
    * to invalidate for a key that was never in the cache under any locale.
    *
    * The generation is read on either side of `produce`, and a value is only
-   * stored if it has not moved. Without that check, cache-aside loses a race it
-   * loses badly: a read that misses, reads Mongo, and is overtaken by a publish
-   * would have its invalidation arrive *before* its write, and would then store
-   * the content it had already read — stale, addressable, and there for the
-   * whole hour of the TTL. The counter is already incremented by every
-   * invalidation, so noticing costs one `GET`, on a miss only.
+   * stored if it has not moved. That closes the wide window: a read that
+   * misses, reads Mongo, and is overtaken by a publish would otherwise have its
+   * invalidation arrive *before* its write and then store content it had
+   * already read — stale, addressable, and there for the whole TTL. What is
+   * left is one round trip wide: a publish landing between the second
+   * `generation()` and the `set()` is not seen, and that entry survives until
+   * the next invalidation or the TTL. Closing it would take a Lua script
+   * comparing and setting in one command, which is a cost on every miss for a
+   * window a publish has to hit within a millisecond.
    */
   async remember<T>(envId: string, cacheKey: string, produce: () => Promise<T>): Promise<T> {
     const hit = await this.redis.get(cacheKey)

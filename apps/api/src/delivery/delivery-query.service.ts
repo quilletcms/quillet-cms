@@ -48,9 +48,10 @@ type LiveRow = { row: CandidateRow; version: DocumentVersionDocument }
  * would mean one query that had to be told which of those it was doing, and the
  * failure mode of getting that wrong is a draft on the public web.
  *
- * Three queries whatever the folder holds: the candidate rows (both locales,
- * and the `_index` rows of the same subtree), their published versions in one
- * `$in`, and nothing else.
+ * Two queries whatever the folder holds: the candidate rows (both locales, and
+ * the `_index` rows of the same subtree) and their published versions in one
+ * `$in`. A third — the folder tree — is read only when something on the page
+ * inherits its schema from a folder, which `effectiveSchemas` decides.
  */
 @Injectable()
 export class DeliveryQueryService {

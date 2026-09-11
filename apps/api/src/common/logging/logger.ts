@@ -90,9 +90,13 @@ type Described = { message: string; name?: string; stack?: string }
 /**
  * Renders whatever was handed to the logger as a line's worth of fields.
  *
- * This is deliberately total: a logger that can throw turns a diagnostic into a
- * second, worse failure — and via the exception filter, into a 500 for whoever
- * was already having a bad request.
+ * Total, and it has to be: a logger that throws turns a diagnostic into a
+ * second, worse failure — and through the exception filter, into a 500 for
+ * whoever was already having a bad request. `JSON.stringify` throws on a cycle
+ * and answers `undefined` for `undefined`, functions and symbols; `inspect`
+ * handles all four and renders a cycle as `[Circular *1]`, but it is not itself
+ * total — a property lookup that reaches a throwing proxy trap defeats it — so
+ * the last resort below says only what `typeof` can say.
  */
 function describe(message: unknown): Described {
   // `JSON.stringify(new Error('boom'))` is `{}`, because `message`, `name` and
@@ -107,11 +111,12 @@ function describe(message: unknown): Described {
   }
   if (typeof message === 'string') return { message }
   try {
-    // `JSON.stringify` throws on a cycle, and answers `undefined` for
-    // `undefined`, functions and symbols. `inspect` handles all four and is
-    // itself total — it renders a cycle as `[Circular *1]` rather than failing.
     return { message: JSON.stringify(message) ?? inspect(message) }
   } catch {
-    return { message: inspect(message, { breakLength: Infinity }) }
+    try {
+      return { message: inspect(message, { breakLength: Infinity }) }
+    } catch {
+      return { message: `[unloggable ${typeof message}]` }
+    }
   }
 }

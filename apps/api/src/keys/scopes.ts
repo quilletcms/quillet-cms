@@ -5,9 +5,14 @@ import type { Role } from '../projects/roles'
  *
  * Scopes exist because a key is not a person: a CI job that publishes needs
  * exactly one capability, and handing it a role would hand it everything that
- * role can ever do, including whatever a later release adds to it. Roles stay
- * the model for people, scopes for machines, and `SCOPE_MIN_ROLE` below is the
- * one place the two are reconciled.
+ * role can ever do, including whatever a later release adds to it.
+ *
+ * Roles stay the model for people and scopes for machines, and the two are
+ * reconciled in two places that answer opposite questions: `SCOPE_MIN_ROLE`
+ * below says which role satisfies a scope, for a person on a `@RequireScope`
+ * route; `ProjectRoleGuard.authoriseKey` says which scope satisfies a role, for
+ * a key on a `@RequireRole` one. Neither is the inverse of the other, which is
+ * why both exist.
  */
 export const SCOPES = ['content:read', 'content:write', 'content:publish'] as const
 
