@@ -7,6 +7,15 @@ import { renderRoute } from '../render'
 const switcher = () => screen.getByRole('combobox', { name: 'Environment' })
 
 describe('the environment switcher', () => {
+  // A visible label rather than an aria-label: a select showing "Main" says
+  // nothing about what "Main" is to somebody who can see it.
+  it('labels the environment picker visibly', async () => {
+    await renderRoute('/p/acme/docs')
+    expect(await screen.findByText('Environment')).toBeVisible()
+    expect(screen.getByRole('combobox', { name: 'Environment' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Environment' })).not.toHaveAttribute('aria-label')
+  })
+
   it('shows the default environment when the URL does not name one', async () => {
     await renderRoute('/p/acme/docs')
     expect(switcher()).toHaveTextContent('Main')

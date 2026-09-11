@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import {
   Select,
@@ -28,27 +29,37 @@ interface EnvSwitcherProps {
  * No `from`: without it the router resolves `.` against the current match, so
  * this one component works from every page under the project. Naming a `from`
  * would pin it to the shell route and switch to `/p/acme`.
+ *
+ * A visible label rather than an `aria-label`: a select showing "Main" says
+ * nothing about what "Main" *is* to somebody who can see it, and the sidebar
+ * has no other word for it.
  */
 export function EnvSwitcher({ environments, env }: EnvSwitcherProps) {
   const navigate = useNavigate()
+  const id = useId()
 
   return (
-    <Select
-      value={env.key}
-      onValueChange={(key) => {
-        void navigate({ to: '.', search: (previous) => ({ ...previous, env: key }) })
-      }}
-    >
-      <SelectTrigger aria-label="Environment" className="w-full">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {environments.map((environment) => (
-          <SelectItem key={environment.id} value={environment.key}>
-            {environment.name}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="text-xs font-medium text-muted-foreground">
+        Environment
+      </label>
+      <Select
+        value={env.key}
+        onValueChange={(key) => {
+          void navigate({ to: '.', search: (previous) => ({ ...previous, env: key }) })
+        }}
+      >
+        <SelectTrigger id={id} className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {environments.map((environment) => (
+            <SelectItem key={environment.id} value={environment.key}>
+              {environment.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
   )
 }

@@ -10,6 +10,21 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
  */
 const ALWAYS = () => true
 
+/** Which half of the document has the unsaved edit — or both. */
+export type Unsaved = 'content' | 'metadata' | 'both'
+
+/**
+ * What leaving would discard, named. "Your changes will be lost" told
+ * somebody who had only retyped a title that the text was at stake, which is
+ * a reason to press Cancel and go looking for an edit that was never made.
+ */
+const DESCRIPTIONS: Record<Unsaved, string> = {
+  content: 'This document has unsaved changes to its content. Leaving now discards them.',
+  metadata:
+    'The title, tags and other details of this document have unsaved changes. Leaving now discards them.',
+  both: 'This document has unsaved changes to its content and its details. Leaving now discards them.',
+}
+
 /**
  * The thing that stands between an unsaved edit and a click on the breadcrumb.
  *
@@ -23,7 +38,16 @@ const ALWAYS = () => true
  * nothing to save should not be interfering with navigation at all, and it is
  * the same switch that decides whether the tab may close.
  */
-export function UnsavedGuard({ dirty, target }: { dirty: boolean; target: string }) {
+export function UnsavedGuard({
+  dirty,
+  what,
+  target,
+}: {
+  dirty: boolean
+  /** Which half is dirty; only read while `dirty` is true. */
+  what: Unsaved
+  target: string
+}) {
   const blocker = useBlocker({ shouldBlockFn: ALWAYS, withResolver: true, disabled: !dirty })
   // Confirming closes the dialog, and closing is otherwise how the person says
   // "no, stay". Without this the same close would both proceed and reset.
@@ -38,7 +62,7 @@ export function UnsavedGuard({ dirty, target }: { dirty: boolean; target: string
       }}
       title="Leave without saving?"
       target={target}
-      description="Your changes will be lost."
+      description={DESCRIPTIONS[what]}
       confirmLabel="Leave"
       destructive
       onConfirm={() => {

@@ -321,7 +321,13 @@ export function DocumentEditor({
         <HistorySheet slug={slug} env={env} documentKey={doc.key} locale={doc.locale} />
       </TopBarActions>
 
-      <UnsavedGuard dirty={dirty} target={doc.key} />
+      <UnsavedGuard
+        dirty={dirty}
+        // Named by half, so the dialog does not claim the text is at stake
+        // when only the title was retyped.
+        what={draft.dirty && metadataDirty ? 'both' : draft.dirty ? 'content' : 'metadata'}
+        target={doc.key}
+      />
 
       {draft.conflict ? (
         <Banner tone="error" title="This document moved on">

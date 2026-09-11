@@ -370,6 +370,10 @@ describe('the document editor', () => {
     expect(dialog).toHaveTextContent('Leave without saving?')
     // Named, so nobody discards the wrong document's work.
     expect(dialog).toHaveTextContent('landing/hero')
+    // And says what is actually dirty: the text, not the details.
+    expect(dialog).toHaveTextContent(
+      'This document has unsaved changes to its content. Leaving now discards them.',
+    )
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -380,6 +384,32 @@ describe('the document editor', () => {
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Leave' }),
     )
     await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs'))
+  })
+})
+
+describe('what the leave dialog says is unsaved', () => {
+  it('says only the metadata is unsaved when only the metadata changed', async () => {
+    await renderRoute(HERO)
+    await userEvent.type(await screen.findByLabelText('Title'), '!')
+    await userEvent.click(screen.getByRole('link', { name: 'All projects' }))
+    expect(
+      await screen.findByText(
+        'The title, tags and other details of this document have unsaved changes. Leaving now discards them.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('says both when both the content and the metadata changed', async () => {
+    const { container } = await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    retype(container, '{"title": "Unsaved"}')
+    await userEvent.type(screen.getByLabelText('Title'), '!')
+    await userEvent.click(screen.getByRole('link', { name: 'All projects' }))
+    expect(
+      await screen.findByText(
+        'This document has unsaved changes to its content and its details. Leaving now discards them.',
+      ),
+    ).toBeInTheDocument()
   })
 })
 
