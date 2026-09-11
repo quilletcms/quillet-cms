@@ -1,4 +1,5 @@
 import type { ApiParamOptions } from '@nestjs/swagger'
+import { SLUG_PATTERN_SOURCE } from '../common/slug'
 
 /**
  * Every path parameter the API has, described once.
@@ -12,13 +13,13 @@ export const PATH_PARAMETERS = {
     name: 'project',
     required: true,
     description: 'The project’s slug, as it was created — never its id.',
-    schema: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]*$', example: 'marketing-site' },
+    schema: { type: 'string', pattern: SLUG_PATTERN_SOURCE, example: 'marketing-site' },
   },
   env: {
     name: 'env',
     required: true,
     description: 'The environment’s key within the project.',
-    schema: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]*$', example: 'main' },
+    schema: { type: 'string', pattern: SLUG_PATTERN_SOURCE, example: 'main' },
   },
   /**
    * The wildcard.
@@ -44,7 +45,7 @@ export const PATH_PARAMETERS = {
     name: 'name',
     required: true,
     description: 'A schema’s name — the segment after `_schemas/`, never the whole key.',
-    schema: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]*$', example: 'hero' },
+    schema: { type: 'string', pattern: SLUG_PATTERN_SOURCE, example: 'hero' },
   },
   userId: {
     name: 'userId',

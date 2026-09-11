@@ -13,6 +13,7 @@ import { z } from 'zod'
 import { ActorGuard } from '../auth/guards/actor.guard'
 import { NOT_SIGNED_IN, SessionGuard } from '../auth/guards/session.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
+import { BAD_SLUG, SLUG_PATTERN } from '../common/slug'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
 import { view, viewArray } from '../openapi/components'
 import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
@@ -20,11 +21,6 @@ import { ProjectRoleGuard, projectOf } from './guards/project-role.guard'
 import { RequireRole } from './guards/require-role.decorator'
 import { ProjectsService } from './projects.service'
 import { toProjectView, type ProjectView } from './views'
-
-// Lowercase, digits and hyphens, starting with a letter or digit. The slug is
-// the project's path segment in every URL the CLI and the delivery API build,
-// so anything needing escaping is refused rather than encoded.
-const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]*$/
 
 // BCP-47 shaped: a 2-3 letter language, then any number of subtags. Deliberately
 // looser than the registry — nobody should have to wait for a release to use a
@@ -38,10 +34,7 @@ const slug = z
   .toLowerCase()
   .min(2, 'Use at least 2 characters.')
   .max(64, 'Use at most 64 characters.')
-  .regex(
-    SLUG_PATTERN,
-    'Use lowercase letters, numbers and hyphens, starting with a letter or number.',
-  )
+  .regex(SLUG_PATTERN, BAD_SLUG)
 
 const locale = z
   .string('Enter a locale.')

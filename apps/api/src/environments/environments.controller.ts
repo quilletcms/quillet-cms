@@ -3,6 +3,7 @@ import type { Request } from 'express'
 import { z } from 'zod'
 import { ActorGuard } from '../auth/guards/actor.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
+import { BAD_SLUG, SLUG_PATTERN } from '../common/slug'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
 import { view, viewArray } from '../openapi/components'
 import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
@@ -11,10 +12,6 @@ import { RequireRole } from '../projects/guards/require-role.decorator'
 import { EnvironmentsService } from './environments.service'
 import { toEnvironmentView, type EnvironmentView } from './views'
 
-// The same shape as a project slug: an environment key is a path segment in
-// every delivery URL, so it has to survive being one unescaped.
-const KEY_PATTERN = /^[a-z0-9][a-z0-9-]*$/
-
 const createEnvironmentSchema = z.object({
   key: z
     .string('Enter a key.')
@@ -22,10 +19,7 @@ const createEnvironmentSchema = z.object({
     .toLowerCase()
     .min(2, 'Use at least 2 characters.')
     .max(64, 'Use at most 64 characters.')
-    .regex(
-      KEY_PATTERN,
-      'Use lowercase letters, numbers and hyphens, starting with a letter or number.',
-    ),
+    .regex(SLUG_PATTERN, BAD_SLUG),
   name: z
     .string('Enter a name.')
     .trim()
