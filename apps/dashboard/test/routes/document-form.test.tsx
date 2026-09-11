@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { EditorView } from '@codemirror/view'
 import { http, HttpResponse } from 'msw'
+import { viewStorageKey } from '@/components/editor/use-view-choice'
 import { fx } from '../msw/fixtures'
 import { preferJsonView, renderRoute } from '../render'
 import { server } from '../msw/server'
@@ -171,6 +172,37 @@ describe('a document whose schema a form can be generated from', () => {
     expect(tab('Form')).toHaveAttribute('aria-description', 'Fix the JSON first.')
     await userEvent.click(tab('Form'))
     expect(screen.getByRole('textbox', { name: 'Document content' })).toBeInTheDocument()
+  })
+})
+
+describe('a problem the form has nowhere to put', () => {
+  /** Where this document's remembered view would be written. */
+  const REMEMBERED = viewStorageKey(fx.project.slug, fx.environments[0].key, 'landing/hero')
+
+  it('takes somebody to the text without making the text their default', async () => {
+    // A key the schema closes the door on, so the problem is about the body
+    // rather than about any field the form drew.
+    documentHolds({ title: 'Hello', extra: 1 })
+    await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'title' })
+
+    const list = await screen.findByRole('region', { name: '1 problem' })
+    await userEvent.click(within(list).getByRole('button'))
+
+    // The text, because that is where the mistake can be seen and fixed.
+    expect(await screen.findByRole('textbox', { name: 'Document content' })).toBeInTheDocument()
+    // And only for now: a one-off gesture is not somebody choosing to open
+    // this document in the escape hatch for ever.
+    expect(window.localStorage.getItem(REMEMBERED)).toBeNull()
+  })
+
+  it('still remembers the view somebody actually chose', async () => {
+    await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'title' })
+
+    await userEvent.click(tab('JSON'))
+
+    await waitFor(() => expect(window.localStorage.getItem(REMEMBERED)).toBe('json'))
   })
 })
 

@@ -182,7 +182,11 @@ export function DocumentEditor({
   //
   // A schema with no properties is simple and has no form worth opening in: a
   // Form tab showing nothing at all, with no sentence, is worse than the text.
-  const { view: preferred, choose } = useViewChoice(
+  const {
+    view: preferred,
+    choose,
+    show,
+  } = useViewChoice(
     viewStorageKey(slug, env, doc.key),
     fields === null || fields.length === 0 ? 'json' : 'form',
   )
@@ -394,7 +398,11 @@ export function DocumentEditor({
               // From the form there is no text to point at, so the row does the
               // one thing that helps: it opens the view that has one.
               if (view === 'form') {
-                choose('json')
+                // `show` rather than `choose`: this is the screen taking
+                // somebody to the text, not somebody saying they would rather
+                // have the text — and a remembered "json" would make every
+                // later visit open in the escape hatch.
+                show('json')
                 return
               }
               // The same walk the markers were placed by, over the same text —

@@ -51,20 +51,34 @@ function writeChoice(storageKey: string, view: View): void {
  * can still arrive late: the schema is fetched, so whether a form is even
  * possible is not known on the first render, and a state initialised to `json`
  * would leave every simple document opening in the JSON view for ever.
+ *
+ * Two setters, because there are two different gestures. `choose` is somebody
+ * picking a view and is remembered; `show` is the screen taking them somewhere
+ * for a reason of its own — a problem row in the form view pointing at text
+ * only the JSON view has — and is forgotten the moment the document is closed.
+ * Without the second, one click on a problem row would silently make the escape
+ * hatch this document's default for ever, which is exactly the rewrite
+ * `view-toggle.tsx` goes out of its way not to do.
  */
 export function useViewChoice(storageKey: string, fallback: View) {
   // Read once. The editor is keyed by the document it is open on
   // (`docs.$.tsx`), so opening another one is a fresh mount and a fresh read
   // rather than a key this has to watch for changes.
   const [chosen, setChosen] = useState<View | null>(() => readChoice(storageKey))
+  const [shown, setShown] = useState<View | null>(null)
 
   const choose = useCallback(
     (next: View) => {
+      // A deliberate choice outranks wherever the screen last sent somebody,
+      // and is the only one of the two that is written down.
+      setShown(null)
       setChosen(next)
       writeChoice(storageKey, next)
     },
     [storageKey],
   )
 
-  return { view: chosen ?? fallback, choose }
+  const show = useCallback((next: View) => setShown(next), [])
+
+  return { view: shown ?? chosen ?? fallback, choose, show }
 }
