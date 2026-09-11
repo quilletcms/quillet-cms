@@ -1012,7 +1012,7 @@ describe('documents', () => {
     })
   })
 
-  describe('the order a DELETE checks in', () => {
+  describe('the order a write checks in', () => {
     let fx: Fixture
     let cli: string
 
@@ -1036,6 +1036,31 @@ describe('documents', () => {
 
       await fx.api.put('ui/real', 'en', { type: 'json', content: { v: 1 } }).expect(200)
       const existing = await fx.as(cli).del('ui/real', 'en').expect(403)
+      expect(existing.body.message).toBe(missing.body.message)
+    })
+
+    /**
+     * The `PUT` twin, and the reason the comment above says "a write" rather
+     * than "a delete": a refusal that depends on the document's type is an
+     * existence oracle too. Two probes per key — `md` and `json` — would tell
+     * a barred CLI which of the folder's keys are there and what type each one
+     * is, from 422s alone.
+     */
+    it('refuses a write to a dashboard-only folder before it says whether the document exists', async () => {
+      await fx.api.put('ui/typed', 'en', { type: 'json', content: { v: 1 } }).expect(200)
+
+      const missing = await fx
+        .as(cli)
+        .put('ui/never-written', 'en', { type: 'md', content: '# hi' })
+        .expect(403)
+      expect(missing.body.message).toBe('Folder ui/ accepts changes only from the dashboard.')
+
+      // The same key as a document that is there, with a type it could never
+      // have: the 422 about the type is the thing the actor must not be told.
+      const existing = await fx
+        .as(cli)
+        .put('ui/typed', 'en', { type: 'md', content: '# hi' })
+        .expect(403)
       expect(existing.body.message).toBe(missing.body.message)
     })
 

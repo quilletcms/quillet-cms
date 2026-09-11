@@ -286,7 +286,8 @@ export class DocumentsService {
   async remove(ctx: ContentContext, key: string, locale: string | undefined): Promise<void> {
     const parsed = parseRequestKey(key, COULD_NOT_DELETE)
     const wanted = resolveLocale(ctx.project, locale, COULD_NOT_DELETE)
-    // Before the existence probe, which is the order `PUT` has always used.
+    // Before the existence probe, which is the order every write uses —
+    // `writeInSession` checks the same policy before it reads the document.
     // Asking the other way round made the 404 an existence oracle: a CLI key
     // barred from a `dashboard`-only folder could still learn, key by key,
     // which documents that folder holds.
@@ -385,9 +386,10 @@ export class DocumentsService {
    * The write itself, in the caller's session: steps 4 to 7, in this order.
    *
    * Exported as a primitive so the batch endpoint applies exactly this
-   * sequence rather than a second copy of it — the ordering here (type before
-   * policy, policy before hash, version before pointer) is the contract, and
-   * two implementations of it would drift apart on the first change to either.
+   * sequence rather than a second copy of it — the ordering here (policy before
+   * anything the document's own state can be read from, then type, then hash,
+   * then version before pointer) is the contract, and two implementations of it
+   * would drift apart on the first change to either.
    *
    * `checked` is the folder policy the caller has already enforced, along with
    * the settings it read doing so. A batch passes it, having checked its whole
@@ -405,10 +407,19 @@ export class DocumentsService {
     const projectId = ctx.project._id
     const envId = ctx.environment._id
     const filter = { projectId, envId, key: parsed.key, locale }
+
+    // First, and before the document is read at all: `assertMayWrite` reads
+    // only the folder's settings, so its 403 is the same answer whether or not
+    // the key holds anything — and every refusal below this line is not. A
+    // barred CLI that was told 422 "this document is json" for one key and 403
+    // for another could enumerate a folder it may not write, two probes at a
+    // time, which is exactly the oracle `DELETE` was fixed to close.
+    const effective = checked ?? (await assertMayWrite(this.folders, ctx, parsed))
+
     let document = await this.documents.findOne(filter).session(session).exec()
 
-    // Before the folder read and before the hash: changing a document's
-    // type is not something we do, so there is nothing else to check.
+    // Before the hash: changing a document's type is not something we do, so
+    // there is nothing else to check.
     if (document && document.type !== input.type) {
       throw new FieldValidationException(
         {
@@ -425,8 +436,6 @@ export class DocumentsService {
     if (definesSchema !== null) await this.assertTypeNameFree(session, ctx, definesSchema, cache)
 
     await this.assertSchemaBindable(session, ctx, parsed, input, cache)
-
-    const effective = checked ?? (await assertMayWrite(this.folders, ctx, parsed))
 
     // What the row will hold once this write lands: `schema` absent leaves
     // whatever is there, which is what `applyMetadata` does further down.
