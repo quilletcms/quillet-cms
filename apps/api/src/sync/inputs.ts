@@ -50,13 +50,27 @@ export const MAX_DIFF_DOCUMENTS = 5000
  */
 export const MAX_BATCH_ENTRIES = 500
 
+/**
+ * A content hash as this API mints them: sha256 over the canonical JSON, in
+ * lowercase hex. One pattern for the three fields that carry one — a compare's
+ * `hash` and `lockHash`, and a push's `baseHash` — because all three are
+ * compared against the same stored value, and a string that could never equal
+ * one is a broken client rather than a document that differs.
+ */
+const HASH_PATTERN = /^[0-9a-f]{64}$/
+
+/** What an entry whose hash is not one of ours is told. */
+const BAD_HASH = 'Send the 64-character hash from the lock file.'
+
+const hashSchema = z.string(BAD_HASH).regex(HASH_PATTERN, BAD_HASH)
+
 const localEntrySchema = z.object({
   // Every key here is checked against the key grammar in the service, which is
   // also where a key arriving from any other route is checked.
   key: z.string('Name the document.'),
   locale: z.string().optional(),
-  hash: z.string('Send the hash of the file as it is now.'),
-  lockHash: z.string().optional(),
+  hash: hashSchema,
+  lockHash: hashSchema.optional(),
   lockVersion: z.number('Enter a whole number.').int('Enter a whole number.').optional(),
 })
 
@@ -93,9 +107,6 @@ export const diffSchema = z.object({
 /** A compare, as the body says it. Key grammar and locales settled in the service. */
 export type DiffInput = z.infer<typeof diffSchema>
 
-/** What an entry whose base is not one of our hashes is told. */
-const BAD_BASE = 'Send the 64-character hash from the lock file.'
-
 /**
  * The head an entry believes it is changing: a `contentHash` as `sync/diff`
  * reports it, or `null` for "there must be no document here yet".
@@ -114,11 +125,7 @@ const BAD_BASE = 'Send the 64-character hash from the lock file.'
  * A CLI has no reason to send it; it is accepted rather than special-cased so
  * that one base-checking path serves both halves of a batch.
  */
-const baseHashSchema = z
-  .string(BAD_BASE)
-  .regex(/^[0-9a-f]{64}$/, BAD_BASE)
-  .nullable()
-  .optional()
+const baseHashSchema = hashSchema.nullable().optional()
 
 /** One document to remove. See `baseHashSchema` for what a base means here. */
 const deletionSchema = z.object({
@@ -176,6 +183,9 @@ export const OUTSIDE_PREFIXES = 'This document is outside the folders you named.
 
 /** What a document inside one of them, but in a locale it does not cover, is told. */
 export const OUTSIDE_LOCALES = 'This locale is outside the scope you named.'
+
+/** What the second entry naming a document already in the push is told. */
+export const DUPLICATE_ENTRY = 'This document is already in this push; send it once.'
 
 /**
  * The scope, with every prefix and locale checked — a 422 names each bad entry.

@@ -31,6 +31,7 @@ import {
   collectFields,
   COULD_NOT_DIFF,
   COULD_NOT_PUSH,
+  DUPLICATE_ENTRY,
   inScope,
   OUTSIDE_LOCALES,
   OUTSIDE_PREFIXES,
@@ -524,13 +525,26 @@ export class SyncService {
     const writes: BatchWrite[] = []
     const deletions: PreparedDeletion[] = []
 
+    const writeSeen = new Set<string>()
     input.documents.forEach((document, index) => {
       const at = `documents.${index}`
       const prepared = collectFields(fields, at, () => prepareWrite(ctx, document))
       if (!prepared) return
       if (this.outsideScope(fields, at, scope, prepared)) return
+      // Two entries for one document are two answers to one question, and which
+      // of them wins is not something a client should have to know. Deletions
+      // are counted separately: a key written and then deleted in one push is a
+      // sequence, and the deletion wins by construction because every deletion
+      // is applied after every write.
+      const identity = identityOf(prepared.parsed.key, prepared.locale)
+      if (writeSeen.has(identity)) {
+        fields[`${at}.key`] = DUPLICATE_ENTRY
+        return
+      }
+      writeSeen.add(identity)
       writes.push({ ...prepared, base: document.baseHash, index })
     })
+    const deletionSeen = new Set<string>()
     input.deletions.forEach((deletion, index) => {
       const at = `deletions.${index}`
       const prepared = collectFields(fields, at, () => ({
@@ -540,6 +554,12 @@ export class SyncService {
       }))
       if (!prepared) return
       if (this.outsideScope(fields, at, scope, prepared)) return
+      const identity = identityOf(prepared.parsed.key, prepared.locale)
+      if (deletionSeen.has(identity)) {
+        fields[`${at}.key`] = DUPLICATE_ENTRY
+        return
+      }
+      deletionSeen.add(identity)
       deletions.push(prepared)
     })
 

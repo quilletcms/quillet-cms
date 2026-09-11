@@ -194,7 +194,9 @@ describe('the documented response shapes', () => {
 
     const compared = await syncing.diff({
       scope: [{ prefix: 'docs/' }],
-      documents: [{ key: 'docs/guides/setup', locale: 'en', hash: 'not-the-stored-one' }],
+      // Shaped like one of ours and equal to nothing: the route refuses anything
+      // that is not 64 lowercase hex, so "the file changed" has to be said in hex.
+      documents: [{ key: 'docs/guides/setup', locale: 'en', hash: 'a'.repeat(64) }],
     })
     expect(compared.status).toBe(200)
     expectMatches(diffResponseSchema, compared.body)

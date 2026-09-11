@@ -92,7 +92,9 @@ export class SyncController {
       'read as: a hash deletes only that head, `null` asserts there is nothing to ' +
       'delete and so is a no-op answering `not-found`, and leaving it out deletes ' +
       'whatever is there. A deletion of a document live content still references ' +
-      'refuses the whole batch with 409 `in_use`. Note the transport: the body ceiling ' +
+      'refuses the whole batch with 409 `in_use`. A document named twice in the same ' +
+      'half of a call is refused with 422 on the second entry: two entries for one ' +
+      'document are two answers to one question. Note the transport: the body ceiling ' +
       'is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as ' +
       'a 413 rather than being truncated.',
     auth: [SESSION_AUTH, KEY_AUTH],

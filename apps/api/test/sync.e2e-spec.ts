@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common'
 import { getConnectionToken } from '@nestjs/mongoose'
 import type { ClientSession, Connection } from 'mongoose'
+import { createHash } from 'node:crypto'
 import { MAX_ATTEMPTS } from '../src/documents/documents.service'
 import { EnvironmentsService } from '../src/environments/environments.service'
 import {
@@ -73,6 +74,17 @@ function losingSession(): ClientSession {
     withTransaction: () => Promise.reject(duplicateVersionNumber()),
     endSession: () => Promise.resolve(),
   } as unknown as ClientSession
+}
+
+/**
+ * A hash shaped like one of ours, standing for a body the server has not seen.
+ *
+ * The compare route refuses anything that is not 64 lowercase hex, so a test
+ * saying "this file changed locally" has to say it in the server's own
+ * alphabet rather than in a word.
+ */
+function localHash(seed: string): string {
+  return createHash('sha256').update(seed).digest('hex')
 }
 
 /** The result for one key, so a table-shaped assertion reads as one. */
@@ -162,7 +174,7 @@ describe('cli synchronisation', () => {
             {
               key: 'landing/cta',
               locale: 'en',
-              hash: 'localchange',
+              hash: localHash('localchange'),
               lockHash: cta.hash,
               lockVersion: cta.version,
             },
@@ -177,11 +189,11 @@ describe('cli synchronisation', () => {
             {
               key: 'landing/both',
               locale: 'en',
-              hash: 'localchange',
+              hash: localHash('localchange'),
               lockHash: both.hash,
               lockVersion: 1,
             },
-            { key: 'landing/brand-new', locale: 'en', hash: 'newlocal' },
+            { key: 'landing/brand-new', locale: 'en', hash: localHash('newlocal') },
           ],
         })
         .expect(200)
@@ -199,8 +211,8 @@ describe('cli synchronisation', () => {
         .diff({
           scope: [{ prefix: 'landing/' }],
           documents: [
-            { key: 'landing/hero', locale: 'en', hash: 'x' },
-            { key: 'landing/brand-new', locale: 'en', hash: 'newlocal' },
+            { key: 'landing/hero', locale: 'en', hash: localHash('x') },
+            { key: 'landing/brand-new', locale: 'en', hash: localHash('newlocal') },
           ],
         })
         .expect(200)
@@ -220,7 +232,7 @@ describe('cli synchronisation', () => {
       const res = await fx.cli
         .diff({
           scope: [{ prefix: 'landing/' }],
-          documents: [{ key: 'landing/faq', locale: 'en', hash: 'localonly' }],
+          documents: [{ key: 'landing/faq', locale: 'en', hash: localHash('localonly') }],
         })
         .expect(200)
       expect(byKey(res.body.results as DiffResult[], 'landing/faq')).toMatchObject({
@@ -254,8 +266,8 @@ describe('cli synchronisation', () => {
         .diff({
           scope: [{ prefix: 'landing/' }],
           documents: [
-            { key: 'landing/hero', locale: 'en', hash: 'x' },
-            { key: 'blog/announcement', locale: 'en', hash: 'y' },
+            { key: 'landing/hero', locale: 'en', hash: localHash('x') },
+            { key: 'blog/announcement', locale: 'en', hash: localHash('y') },
           ],
         })
         .expect(422)
@@ -271,7 +283,7 @@ describe('cli synchronisation', () => {
       const res = await fx.cli
         .diff({
           scope: [{ prefix: 'landing/' }],
-          documents: [{ key: 'landing/hero', locale: 'fr', hash: 'x' }],
+          documents: [{ key: 'landing/hero', locale: 'fr', hash: localHash('x') }],
         })
         .expect(422)
       expect(res.body.fields['documents.0.locale']).toBeDefined()
@@ -283,8 +295,8 @@ describe('cli synchronisation', () => {
         .diff({
           scope: [{ prefix: '' }],
           documents: [
-            { key: 'landing/hero', locale: 'en', hash: 'localchange' },
-            { key: 'landing/never-seen', locale: 'en', hash: 'newlocal' },
+            { key: 'landing/hero', locale: 'en', hash: localHash('localchange') },
+            { key: 'landing/never-seen', locale: 'en', hash: localHash('newlocal') },
           ],
         })
         .expect(200)
@@ -727,6 +739,81 @@ describe('cli synchronisation', () => {
       expect(res.body.fields).toEqual({
         'documents.0.baseHash': 'Send the 64-character hash from the lock file.',
       })
+    })
+  })
+
+  describe('what a push and a compare refuse outright', () => {
+    let fx: Fixture
+    beforeAll(async () => {
+      fx = await fixture()
+    })
+
+    it('refuses a diff hash that is not one of ours, naming the entry', async () => {
+      const res = await fx.cli
+        .diff({
+          scope: [{ prefix: '' }],
+          documents: [
+            { key: 'landing/a', hash: 'a'.repeat(64) },
+            { key: 'landing/b', hash: 'not-a-hash' },
+            { key: 'landing/c', hash: 'c'.repeat(64), lockHash: 'ABCDEF' },
+          ],
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'documents.1.hash': 'Send the 64-character hash from the lock file.',
+        'documents.2.lockHash': 'Send the 64-character hash from the lock file.',
+      })
+    })
+
+    it('refuses a push that names one key and locale twice', async () => {
+      const res = await fx.cli
+        .bulk({
+          documents: [
+            { key: 'landing/dup', locale: 'en', type: 'json', content: { v: 1 } },
+            { key: 'landing/dup', locale: 'en', type: 'json', content: { v: 2 } },
+          ],
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'documents.1.key': 'This document is already in this push; send it once.',
+      })
+    })
+
+    it('reads every base in one round trip, and still refuses both stale ones', async () => {
+      await fx.cli
+        .bulk({
+          documents: [
+            { key: 'bases/one', locale: 'en', type: 'json', content: { v: 1 } },
+            { key: 'bases/two', locale: 'en', type: 'json', content: { v: 1 } },
+          ],
+        })
+        .expect(200)
+
+      const res = await fx.cli
+        .bulk({
+          documents: [
+            {
+              key: 'bases/one',
+              locale: 'en',
+              type: 'json',
+              content: { v: 2 },
+              baseHash: 'f'.repeat(64),
+            },
+            {
+              key: 'bases/two',
+              locale: 'en',
+              type: 'json',
+              content: { v: 2 },
+              baseHash: 'e'.repeat(64),
+            },
+          ],
+        })
+        .expect(409)
+      expect(res.body.error).toBe('base_mismatch')
+      expect((res.body.conflicts as { key: string }[]).map((c) => c.key).sort()).toEqual([
+        'bases/one',
+        'bases/two',
+      ])
     })
   })
 

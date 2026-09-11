@@ -372,7 +372,9 @@ describe('schema documents', () => {
     const diff = await cli
       .diff({
         scope: [{ prefix: '_schemas/' }],
-        documents: [{ key: '_schemas/hero', locale: 'en', hash: 'stale' }],
+        // Shaped like one of ours and equal to nothing: the compare route refuses
+        // anything that is not 64 lowercase hex.
+        documents: [{ key: '_schemas/hero', locale: 'en', hash: 'a'.repeat(64) }],
       })
       .expect(200)
     expect(diff.body.results).toHaveLength(1)
