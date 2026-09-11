@@ -94,6 +94,14 @@ export function DocumentEditor({
   defaultUnknown = false,
 }: DocumentEditorProps) {
   const draft = useDocumentDraft({ slug, env, document: doc, refetch })
+  // Save disables itself the moment it succeeds — there is nothing left to
+  // save — and a disabled button cannot keep focus, so without this the
+  // focus ring lands on `<body>` and a keyboard user is returned to the top
+  // of the document. The confirmation is where their attention is anyway.
+  const savedRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (draft.saved) savedRef.current?.focus()
+  }, [draft.saved])
   const [metadataDirty, setMetadataDirty] = useState(false)
   // The page-level half of a refused save, hoisted out of the aside the form
   // sits in: the field messages stay under their inputs, and this is what was
@@ -416,7 +424,11 @@ export function DocumentEditor({
         </Banner>
       ) : null}
 
-      {draft.saved ? <Banner tone="success">Saved.</Banner> : null}
+      {draft.saved ? (
+        <Banner ref={savedRef} tabIndex={-1} tone="success" className="outline-none">
+          Saved.
+        </Banner>
+      ) : null}
 
       <div className="grid min-h-0 flex-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex min-h-0 flex-col gap-2">

@@ -115,6 +115,22 @@ describe('the document editor', () => {
     await waitFor(() => expect(saveButton()).toBeDisabled())
   })
 
+  it('moves focus to the confirmation after a save', async () => {
+    await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    await userEvent.type(screen.getByLabelText('Title'), '!')
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+
+    await userEvent.click(saveButton())
+
+    // Save disables itself the moment it succeeds — there is nothing left to
+    // save — and a disabled button cannot hold focus. Without somewhere to
+    // send it, focus lands on `<body>` and the next Tab starts from the top
+    // of the page.
+    const saved = await screen.findByText('Saved.')
+    expect(saved.closest('[role="status"]')).toHaveFocus()
+  })
+
   it('saves a title on its own, without inventing a version of the text', async () => {
     await renderRoute(HERO)
     await screen.findByRole('textbox', { name: 'Document content' })
