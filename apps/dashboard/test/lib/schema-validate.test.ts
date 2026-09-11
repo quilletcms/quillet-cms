@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import {
-  bareRefNames,
-  fieldOf,
-  humanise,
-  mergeProblems,
-  schemaProblems,
-} from '@/lib/schema-validate'
+import { mergeProblems } from '@/lib/json-schema-problems'
+import { bareRefNames } from '@/lib/schema-refs'
+import { fieldOf, humanise, schemaProblems } from '@/lib/schema-validate'
 
 /**
  * One of the validator's output units, with only the parts either function

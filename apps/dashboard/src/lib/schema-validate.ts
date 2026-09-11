@@ -1,6 +1,19 @@
+/**
+ * A body checked against its schema, in the browser.
+ *
+ * Loaded lazily, and only here and in `meta-schema.ts` is the validator
+ * library imported at all: `@cfworker/json-schema` is a third of the documents
+ * route's weight, and a Markdown document, a folder's settings or a body with
+ * no schema never needs it. So nothing under `src/` imports this module
+ * statically — the lint rule in `eslint.config.mjs` says so — and the helpers
+ * every screen needs regardless (`CONTENT`, the path readers, `mergeProblems`,
+ * `bareRefNames`) live in `json-schema-problems.ts` and `schema-refs.ts`,
+ * which cost nothing to load.
+ */
 import { Validator, type OutputUnit, type Schema } from '@cfworker/json-schema'
 import {
   article,
+  CONTENT,
   isObject,
   listIn,
   MAX_PROBLEMS,
@@ -8,36 +21,10 @@ import {
   withoutRollups,
   type Problem,
 } from './json-schema-problems'
-
-export type { Problem }
-export { MAX_PROBLEMS }
-
-/** The prefix every path carries: a document's body *is* the request's content. */
-export const CONTENT = 'content'
+import { bareRefNames } from './schema-refs'
 
 /** What the API says when a body is refused with nothing specific to report. */
 const DOES_NOT_MATCH = 'This body does not match its schema.'
-
-/**
- * The segments of a problem's path, with the `content` prefix taken off —
- * what a walk of the body, or of the text holding it, is done with.
- */
-export function problemSegments(path: string): string[] {
-  const segments = path.split('.')
-  return segments[0] === CONTENT ? segments.slice(1) : segments
-}
-
-/**
- * The path as a person reading the body sees it: `title`, `faq.2.answer`.
- *
- * The prefix is true and useless on screen — every path in the list starts with
- * it, and the person is looking at the content already. The body itself keeps
- * its name, because "" would name nothing.
- */
-export function problemLabel(path: string): string {
-  const segments = problemSegments(path)
-  return segments.length === 0 ? CONTENT : segments.join('.')
-}
 
 /**
  * One validation failure as a sentence somebody can act on.
@@ -270,29 +257,6 @@ export function schemaProblems(
 }
 
 /**
- * The browser's problems and the server's, as one list.
- *
- * The server wins per path, because it is the one that refused the save: it
- * validated the same body against the same schema and knows things this side
- * cannot — a reference that points at nothing, a schema published since. Paths
- * it said nothing about keep the browser's answer, since a 422 names only what
- * *it* found and silence about a field is not approval of it.
- *
- * Ordered by the path's code units rather than by `localeCompare`: the order is
- * not a reading of the words, and a collation is — it depends on the browser's
- * locale, so two people looking at the same refused document would scroll two
- * different lists, and `faq.10` would sort before `faq.2` in some of them.
- */
-export function mergeProblems(client: Problem[], server: Problem[]): Problem[] {
-  const byPath = new Map<string, Problem>()
-  for (const problem of client) byPath.set(problem.path, problem)
-  for (const problem of server) byPath.set(problem.path, problem)
-  return [...byPath.values()]
-    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
-    .slice(0, MAX_PROBLEMS)
-}
-
-/**
  * The names reachable by bare `$ref` from the schema or from anything supplied
  * with it, that nothing supplied answers to.
  */
@@ -334,72 +298,6 @@ function stripIds(node: unknown): void {
   if (!isObject(node)) return
   delete node.$id
   for (const value of Object.values(node)) stripIds(value)
-}
-
-/**
- * A schema's name, as the API spells it (`SCHEMA_NAME_PATTERN` in
- * `apps/api/src/schemas/schema-key.ts`): lowercase alphanumerics and dashes,
- * starting with an alphanumeric.
- */
-const SCHEMA_NAME = /^[a-z0-9][a-z0-9-]*$/
-
-/**
- * The keywords whose values are *data* rather than subschemas.
- *
- * The walk below recognises a schema by position, which only works while it
- * stays out of the places a schema quotes a literal: a reference property's
- * `default` really is `{ "$ref": "landing/hero" }`, and reading that as a
- * schema reference would send the dashboard looking for a schema called after a
- * document. The same set the API's `schema-walk.ts` skips.
- */
-const DATA_KEYWORDS = new Set(['default', 'const', 'enum', 'examples'])
-
-/**
- * The keywords whose value maps a name the *author* chose to a subschema — so
- * a property called `enum` is a property, not a keyword.
- */
-const SCHEMA_MAPS = new Set([
-  'properties',
-  'patternProperties',
-  '$defs',
-  'definitions',
-  'dependentSchemas',
-])
-
-/**
- * Every schema this one names by bare `$ref`, in the order it names them.
- *
- * A bare name rather than a pointer or a URL is how one Quillet schema composes
- * another (`bareRefsIn` in `apps/api/src/schemas/schema-walk.ts`), and it is
- * the only kind of reference that has to be *fetched*: `#/$defs/…` is already
- * in the body.
- */
-export function bareRefNames(schema: unknown): string[] {
-  const names: string[] = []
-  walkSchema(schema, (node) => {
-    const ref = node.$ref
-    if (typeof ref === 'string' && SCHEMA_NAME.test(ref) && !names.includes(ref)) names.push(ref)
-  })
-  return names
-}
-
-/** Every object in schema position under `node`, outermost first. */
-function walkSchema(node: unknown, visit: (node: Record<string, unknown>) => void): void {
-  if (Array.isArray(node)) {
-    for (const item of node) walkSchema(item, visit)
-    return
-  }
-  if (!isObject(node)) return
-
-  visit(node)
-  for (const [keyword, value] of Object.entries(node)) {
-    if (DATA_KEYWORDS.has(keyword)) continue
-    if (SCHEMA_MAPS.has(keyword)) {
-      if (isObject(value)) for (const sub of Object.values(value)) walkSchema(sub, visit)
-      continue
-    }
-    walkSchema(value, visit)
-  }
 }
 
 /**

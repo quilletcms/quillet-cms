@@ -4,11 +4,21 @@ import { isIndexKey, isSchemaKey } from '@/lib/key'
 import { attributeInherited, deepMergeWithFallbacks } from '@/lib/merge'
 import { placeProblems } from '@/lib/schema-form/field-problems'
 import { analyseSchema, type Analysis, type FieldSpec } from '@/lib/schema-form/simple-schema'
-import { compileSchema, mergeProblems, validate, type Problem } from '@/lib/schema-validate'
+import { mergeProblems, type Problem } from '@/lib/json-schema-problems'
+import { useLazyModule } from '@/lib/use-lazy-module'
 import { useDocumentSchema } from './use-document-schema'
 import type { components } from '@/api/schema'
 
 type DocumentView = components['schemas']['DocumentView']
+
+/**
+ * The validator, fetched only for a document with a schema to be checked
+ * against: `@cfworker/json-schema` is a third of the route's weight, and a
+ * Markdown document, a folder's settings or a body with no schema never needs
+ * it. Until it arrives there are no problems to show, which is already the
+ * contract for a schema still loading.
+ */
+const loadValidator = () => import('@/lib/schema-validate')
 
 interface Options {
   slug: string
@@ -107,9 +117,13 @@ export function useEditorProblems({
   // half — a clone and an `$id`-stripping walk of the bound schema and of every
   // schema it composes, then the library's compile — depends on the closure and
   // not on the body, and the problems are re-derived on every keystroke.
+  const validator = useLazyModule(loadValidator, checked)
   const compiled = useMemo(
-    () => (checked && schemaName !== null ? compileSchema(schemas[schemaName], schemas) : null),
-    [checked, schemaName, schemas],
+    () =>
+      validator !== null && checked && schemaName !== null
+        ? validator.compileSchema(schemas[schemaName], schemas)
+        : null,
+    [validator, checked, schemaName, schemas],
   )
 
   // From the parsed draft rather than the text: while the text is not JSON
@@ -127,16 +141,16 @@ export function useEditorProblems({
   // and the raw body is the whole story — but only once that is known: while
   // the default locale is unfetched or unreadable, no answer is the honest one.
   const clientProblems = useMemo(() => {
-    if (compiled === null || !valid || defaultUnknown) return []
-    if (!inherits) return validate(compiled, content)
+    if (validator === null || compiled === null || !valid || defaultUnknown) return []
+    if (!inherits) return validator.validate(compiled, content)
     const resolved = deepMergeWithFallbacks(defaultContent, content)
     return attributeInherited(
-      validate(compiled, resolved.merged),
+      validator.validate(compiled, resolved.merged),
       content,
       resolved.fallbacks,
       defaultLocale,
     )
-  }, [compiled, valid, content, defaultUnknown, inherits, defaultContent, defaultLocale])
+  }, [validator, compiled, valid, content, defaultUnknown, inherits, defaultContent, defaultLocale])
   const problems = useMemo(
     () => mergeProblems(clientProblems, serverProblems),
     [clientProblems, serverProblems],

@@ -9,7 +9,7 @@ import { EditorToolbar } from './editor-toolbar'
 import { Button } from '@/components/ui/button'
 import { locate } from '@/lib/json-locate'
 import { describeJsonError } from '@/lib/json-parse-error'
-import { problemSegments, type Problem } from '@/lib/schema-validate'
+import { problemSegments, type Problem } from '@/lib/json-schema-problems'
 
 /** What the editor can be asked to do from outside it. */
 export interface JsonEditorApi {

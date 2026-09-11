@@ -3,7 +3,7 @@ import { TextEditor } from './text-editor'
 import { LoadingState } from '@/components/states/loading-state'
 import type { JsonEditorApi } from './json-editor'
 import type { DocumentType } from '@/api/hooks/documents'
-import type { Problem } from '@/lib/schema-validate'
+import type { Problem } from '@/lib/json-schema-problems'
 
 /**
  * The two editors that carry a language with them, fetched only for a document

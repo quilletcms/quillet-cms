@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { renderWithProviders } from '../render'
 import { SchemaForm } from '@/components/schema-form/schema-form'
 import { analyseSchema } from '@/lib/schema-form/simple-schema'
-import type { Problem } from '@/lib/schema-validate'
+import type { Problem } from '@/lib/json-schema-problems'
 
 /** A schema with one property of every kind a form can draw. */
 const EVERYTHING = {

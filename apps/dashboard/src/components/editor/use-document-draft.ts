@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, isApiError } from '@/api/errors'
 import { usePutDocument } from '@/api/hooks/documents'
-import { CONTENT, type Problem } from '@/lib/schema-validate'
+import { CONTENT, type Problem } from '@/lib/json-schema-problems'
 import type { DocumentMetadata } from './metadata-form'
 import type { DocumentType } from '@/api/hooks/documents'
 import type { components } from '@/api/schema'

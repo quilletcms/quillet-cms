@@ -39,6 +39,57 @@ export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/** The prefix every path carries: a document's body *is* the request's content. */
+export const CONTENT = 'content'
+
+/**
+ * The segments of a problem's path, with the `content` prefix taken off —
+ * what a walk of the body, or of the text holding it, is done with.
+ */
+export function problemSegments(path: string): string[] {
+  const segments = path.split('.')
+  return segments[0] === CONTENT ? segments.slice(1) : segments
+}
+
+/**
+ * The path as a person reading the body sees it: `title`, `faq.2.answer`.
+ *
+ * The prefix is true and useless on screen — every path in the list starts with
+ * it, and the person is looking at the content already. The body itself keeps
+ * its name, because "" would name nothing.
+ */
+export function problemLabel(path: string): string {
+  const segments = problemSegments(path)
+  return segments.length === 0 ? CONTENT : segments.join('.')
+}
+
+/**
+ * The browser's problems and the server's, as one list.
+ *
+ * The server wins per path, because it is the one that refused the save: it
+ * validated the same body against the same schema and knows things this side
+ * cannot — a reference that points at nothing, a schema published since. Paths
+ * it said nothing about keep the browser's answer, since a 422 names only what
+ * *it* found and silence about a field is not approval of it.
+ *
+ * Ordered by the path's code units rather than by `localeCompare`: the order is
+ * not a reading of the words, and a collation is — it depends on the browser's
+ * locale, so two people looking at the same refused document would scroll two
+ * different lists, and `faq.10` would sort before `faq.2` in some of them.
+ *
+ * Here rather than beside `validate`, whose output it merges: the server's half
+ * arrives for a document whose schema the browser never loaded, and the list
+ * must not wait for a library it has no use for.
+ */
+export function mergeProblems(client: Problem[], server: Problem[]): Problem[] {
+  const byPath = new Map<string, Problem>()
+  for (const problem of client) byPath.set(problem.path, problem)
+  for (const problem of server) byPath.set(problem.path, problem)
+  return [...byPath.values()]
+    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+    .slice(0, MAX_PROBLEMS)
+}
+
 /** `object` → `an object`, so a sentence reads as one. */
 export function article(word: string): string {
   return `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`

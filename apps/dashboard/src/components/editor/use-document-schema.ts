@@ -3,7 +3,7 @@ import { useQueries, useQueryClient, type UseQueryResult } from '@tanstack/react
 import { documentQuery } from '@/api/hooks/documents'
 import { qk } from '@/api/keys'
 import { SCHEMAS_SEGMENT } from '@/lib/key'
-import { bareRefNames } from '@/lib/schema-validate'
+import { bareRefNames } from '@/lib/schema-refs'
 import type { components } from '@/api/schema'
 
 type DocumentView = components['schemas']['DocumentView']

@@ -10,4 +10,26 @@ export default [
     files: ['src/routes/**/*.tsx', 'src/components/ui/**/*.tsx'],
     rules: { 'react-refresh/only-export-components': 'off' },
   },
+  {
+    // The two modules that import the JSON Schema validator are fetched on
+    // demand, through `useLazyModule` — the docblock on `schema-validate.ts`
+    // says why. A static import anywhere under `src/` would put the library
+    // back into a route's chunk without anything else changing, so it is a lint
+    // error rather than a note. Tests import them however they like.
+    files: ['src/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/schema-validate', '**/meta-schema'],
+              message:
+                'Loaded on demand: use `useLazyModule(() => import(…))`, or the light helpers in `json-schema-problems.ts` and `schema-refs.ts`.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 ]

@@ -21,8 +21,8 @@ import {
 import { FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { type Problem } from '@/lib/json-schema-problems'
-import { metaProblems } from '@/lib/meta-schema'
 import { documentPath } from '@/lib/tree'
+import { useLazyModule } from '@/lib/use-lazy-module'
 import type { components } from '@/api/schema'
 
 type ProjectView = components['schemas']['ProjectView']
@@ -57,6 +57,15 @@ const STARTING_POINT = JSON.stringify(
 
 /** The prefix the API keys a body's field errors under (spec §9.3). */
 const CONTENT = 'content.'
+
+/**
+ * The meta-schema and the validator it runs on, fetched when the dialog opens:
+ * together they are the weight of the schemas page several times over, and
+ * the page's table never needs them. Until they arrive the body is simply
+ * unchecked, which is the same fact the description under it already states —
+ * the server has the final word.
+ */
+const loadMeta = () => import('@/lib/meta-schema')
 
 interface NewSchemaDialogProps {
   project: ProjectView
@@ -148,9 +157,10 @@ function NewSchemaForm({
     setRefused([])
   }, [])
 
+  const meta = useLazyModule(loadMeta)
   const problems = useMemo(
-    () => (parsed.valid ? [...metaProblems(parsed.value), ...refused] : []),
-    [parsed, refused],
+    () => (parsed.valid ? [...(meta?.metaProblems(parsed.value) ?? []), ...refused] : []),
+    [meta, parsed, refused],
   )
 
   const schema = useMemo(

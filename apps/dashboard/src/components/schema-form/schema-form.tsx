@@ -10,7 +10,7 @@ import { isObject } from '@/lib/json-schema-problems'
 import { placeProblems } from '@/lib/schema-form/field-problems'
 import { LeafField } from './leaf-field'
 import type { FieldSpec, ObjectSpec } from '@/lib/schema-form/simple-schema'
-import type { Problem } from '@/lib/schema-validate'
+import type { Problem } from '@/lib/json-schema-problems'
 
 /** A body, as the form reads and writes it. */
 type Content = Record<string, unknown>

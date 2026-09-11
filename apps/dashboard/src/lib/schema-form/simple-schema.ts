@@ -1,5 +1,5 @@
 import { isObject } from '../json-schema-problems'
-import { bareRefNames } from '../schema-validate'
+import { bareRefNames } from '../schema-refs'
 
 /**
  * Which schemas a generated form can edit, and what it should draw for each.

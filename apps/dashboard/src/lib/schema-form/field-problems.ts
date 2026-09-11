@@ -1,4 +1,4 @@
-import { CONTENT, type Problem } from '../schema-validate'
+import { CONTENT, type Problem } from '../json-schema-problems'
 import type { FieldSpec } from './simple-schema'
 
 /**

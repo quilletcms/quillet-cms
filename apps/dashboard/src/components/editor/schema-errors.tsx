@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { problemLabel, type Problem } from '@/lib/schema-validate'
+import { problemLabel, type Problem } from '@/lib/json-schema-problems'
 
 interface SchemaErrorsProps {
   problems: Problem[]
