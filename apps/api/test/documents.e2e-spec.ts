@@ -3,7 +3,12 @@ import { getConnectionToken } from '@nestjs/mongoose'
 import type { ClientSession, Connection } from 'mongoose'
 import { request as httpRequest, type Server } from 'node:http'
 import request from 'supertest'
-import { MAX_ATTEMPTS, SAVE_RACE_LOST } from '../src/documents/documents.service'
+import {
+  BAD_IF_MATCH,
+  HEAD_MOVED,
+  MAX_ATTEMPTS,
+  SAVE_RACE_LOST,
+} from '../src/documents/documents.service'
 import { EnvironmentsService } from '../src/environments/environments.service'
 import {
   basicAuth,
@@ -1074,6 +1079,7 @@ describe('documents', () => {
       }
     })
   })
+
   /**
    * Optimistic concurrency, from the one client that has a person waiting on it.
    *
@@ -1106,7 +1112,10 @@ describe('documents', () => {
       const res = await put({ type: 'json', content: { v: 5 } })
         .set('If-Match', `W/"${stale}"`)
         .expect(409)
-      expect(res.body).toEqual({ error: 'conflict', message: expect.any(String) })
+      // The exact message, not merely a 409: a lost race answers the same status
+      // with `SAVE_RACE_LOST`, so anything looser would still pass on the day
+      // the `If-Match` branch stopped existing.
+      expect(res.body).toEqual({ error: 'conflict', message: HEAD_MOVED })
 
       // Nothing was written: the head is still what the other writer left.
       const head = await fx.api.get(key, 'en').expect(200)
@@ -1134,7 +1143,7 @@ describe('documents', () => {
         .set('If-Match', 'not-an-etag')
         .expect(422)
       expect(res.body.error).toBe('validation_failed')
-      expect(res.body.fields._form).toMatch(/If-Match/)
+      expect(res.body.fields._form).toBe(BAD_IF_MATCH)
 
       // Refused before anything was read, so the head has not moved.
       const head = await fx.api.get(key, 'en').expect(200)
@@ -1150,6 +1159,68 @@ describe('documents', () => {
     it('behaves exactly as before when the header is absent', async () => {
       const res = await put({ type: 'json', content: { v: 7 } }).expect(200)
       expect(res.body.content).toEqual({ v: 7 })
+    })
+
+    /**
+     * A delete is the head moving, so a header naming what the document held
+     * before it must not quietly bring the document back.
+     *
+     * The editor's copy is not stale in the usual sense — its hash really is
+     * the last one this key had — but to every reader the document is a 404,
+     * and a save that revived it would be the one surprise the header exists to
+     * prevent. The route says a document that does not exist is never the head;
+     * a deleted one does not exist.
+     */
+    it('refuses a header naming a document somebody has since deleted', async () => {
+      const deletedKey = 'landing/deleted-under-me'
+      const held = (
+        await fx.api.put(deletedKey, 'en', { type: 'json', content: { v: 1 } }).expect(200)
+      ).body.contentHash
+      await fx.api.del(deletedKey, 'en').expect(204)
+
+      const res = await fx.api
+        .put(deletedKey, 'en', { type: 'json', content: { v: 2 } })
+        .set('If-Match', `W/"${held}"`)
+        .expect(409)
+      expect(res.body).toEqual({ error: 'conflict', message: HEAD_MOVED })
+
+      // Nothing was revived on the way past.
+      await fx.api.get(deletedKey, 'en').expect(404)
+
+      // And the header-less save still revives, exactly as it always has.
+      const revived = await fx.api
+        .put(deletedKey, 'en', { type: 'json', content: { v: 2 } })
+        .expect(200)
+      expect(revived.body.content).toEqual({ v: 2 })
+      await fx.api.get(deletedKey, 'en').expect(200)
+    })
+
+    /**
+     * The case a dashboard autosave hits constantly: the header is right and
+     * there is nothing to append.
+     *
+     * The check sits above the `appended` decision and must not disturb it — a
+     * conditional save of unchanged content is still a no-op, and metadata sent
+     * with it is still applied.
+     */
+    it('leaves a matching header’s no-op a no-op, metadata included', async () => {
+      const noop = 'landing/conditional-noop'
+      const first = await fx.api.put(noop, 'en', { type: 'json', content: { v: 1 } }).expect(200)
+      const etag = `W/"${first.body.contentHash}"`
+
+      const again = await fx.api
+        .put(noop, 'en', { type: 'json', content: { v: 1 } })
+        .set('If-Match', etag)
+        .expect(200)
+      expect(again.body.version).toBe(1)
+
+      const titled = await fx.api
+        .put(noop, 'en', { type: 'json', content: { v: 1 }, title: 'Unchanged' })
+        .set('If-Match', etag)
+        .expect(200)
+      expect(titled.body.title).toBe('Unchanged')
+      expect(titled.body.version).toBe(1)
+      expect(titled.body.contentHash).toBe(first.body.contentHash)
     })
   })
 })

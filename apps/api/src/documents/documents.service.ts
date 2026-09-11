@@ -445,15 +445,23 @@ export class DocumentsService {
     // write is about to append to — read anywhere else, the head could move
     // between the check and the write it is checking.
     //
-    // `latest` is `null` for a document that does not exist yet, so any header
-    // at all is refused, which is the right answer: `If-Match` asserts that a
-    // particular version is there. An unreadable header is refused here too,
-    // though `prepareWrite` has already answered 422 for one: this method is
-    // exported as a primitive, and a direct caller that skipped that check must
-    // not get a condition that silently passes.
+    // `If-Match` asserts that a particular version is *there*, so existence is
+    // half the condition. A document that does not exist yet has no head, and a
+    // deleted one is a 404 to every reader — `documentFilter` pins
+    // `deletedAt: null` and the lookup above deliberately does not, because a
+    // header-less write revives. Its last hash is therefore a state the caller
+    // cannot still be holding: the delete is exactly the change this header
+    // exists to report, and honouring it would revive a document behind the
+    // back of everybody who can no longer see it.
+    //
+    // An unreadable header is refused here too, though `prepareWrite` has
+    // already answered 422 for one: this method is exported as a primitive, and
+    // a direct caller that skipped that check must not get a condition that
+    // silently passes.
     if (input.ifMatch !== undefined) {
       const expected = ifMatchHash(input.ifMatch)
-      if (expected === null || latest?.contentHash !== expected) {
+      const present = document !== null && document.deletedAt === null
+      if (expected === null || !present || latest?.contentHash !== expected) {
         throw new WriteConflictException(HEAD_MOVED)
       }
     }

@@ -196,7 +196,8 @@ export class DocumentsController {
           'The `contentHash` of the version the editor was holding, quoted as ' +
           '`W/"<contentHash>"`. When present and no longer the head, the save is ' +
           'refused with 409 `conflict` and nothing is written — a document that does ' +
-          'not exist yet is never the head, so any header at all refuses one. A header ' +
+          'not exist is never the head, so any header at all refuses one, and a deleted ' +
+          'document does not exist: its last hash will not revive it. A header ' +
           'this API could not have issued (`*`, a list, anything but a quoted 64-character ' +
           'lowercase-hex hash) is a 422 `validation_failed` on `_form` instead, because it ' +
           'is a request to fix rather than a race to retry. Absent, the save overwrites ' +
