@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { describe, expect, it } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -6,8 +6,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
+  Outlet,
   RouterProvider,
+  useNavigate,
 } from '@tanstack/react-router'
 import { delay, http, HttpResponse } from 'msw'
 import { renderRoute, renderWithProviders } from '../render'
@@ -18,6 +21,7 @@ import { routeTree } from '@/routeTree.gen'
 import { AppShell } from '@/components/shell/app-shell'
 import { SidebarSlot, TopBarActions } from '@/components/shell/slots'
 import { useBreadcrumb } from '@/components/shell/use-shell-slots'
+import { useRouteFocus } from '@/components/shell/use-route-focus'
 import { copy } from '@/lib/copy'
 
 /**
@@ -202,6 +206,39 @@ describe('the shell slots', () => {
 })
 
 /**
+ * `useRouteFocus` with nothing around it: a content landmark and two buttons,
+ * one changing the search and one the pathname. The root component stays
+ * mounted across both, so the button pressed is still there to hold focus.
+ */
+function FocusHarness() {
+  const navigate = useNavigate()
+  const content = useRef<HTMLElement>(null)
+  useRouteFocus(content)
+  return (
+    <>
+      <button onClick={() => void navigate({ href: '/?tab=other' })}>Other tab</button>
+      <button onClick={() => void navigate({ href: '/other' })}>Other page</button>
+      <main ref={content} tabIndex={-1}>
+        <Outlet />
+      </main>
+    </>
+  )
+}
+
+function renderFocusHarness() {
+  const root = createRootRoute({ component: FocusHarness })
+  const routeTree = root.addChildren([
+    createRoute({ getParentRoute: () => root, path: '/', component: () => null }),
+    createRoute({ getParentRoute: () => root, path: '/other', component: () => null }),
+  ])
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  return { router, ...renderWithProviders(<RouterProvider router={router} />) }
+}
+
+/**
  * The landmarks a page has, and where focus goes as the address changes
  * (spec §9.4).
  *
@@ -231,6 +268,26 @@ describe('landmarks and focus', () => {
     const nav = screen.getByRole('navigation', { name: 'Project sections' })
     await userEvent.click(within(nav).getByRole('link', { name: 'Schemas' }))
     await screen.findByRole('heading', { name: 'Schemas' })
+    await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
+  })
+
+  // The pathname rule on its own, through a router of its own: every
+  // search-only control in the shell either sits in the tree, which keeps
+  // focus by another rule, or is a Radix select, which hands focus back to
+  // its trigger after the navigation has already landed — so neither can
+  // tell a hook keyed on the pathname from one keyed on the whole address.
+  it('moves focus on a change of pathname and not on a change of search', async () => {
+    const { router } = renderFocusHarness()
+    const other = await screen.findByRole('button', { name: 'Other tab' })
+    other.focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(router.state.location.search).toEqual({ tab: 'other' }))
+    expect(other).toHaveFocus()
+
+    const away = screen.getByRole('button', { name: 'Other page' })
+    away.focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/other'))
     await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
   })
 
