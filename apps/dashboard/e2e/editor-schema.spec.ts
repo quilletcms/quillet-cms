@@ -1,15 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import type { APIRequestContext } from '@playwright/test'
-import {
-  createProject,
-  expect,
-  putDocument,
-  shot,
-  signIn,
-  test,
-  typeIntoEditor,
-  unique,
-} from './helpers'
+import { createProject, expect, putDocument, signIn, test, typeIntoEditor, unique } from './helpers'
 
 /**
  * A document refused by its schema, both ways round (spec §5.4): what the
@@ -20,6 +11,10 @@ import {
  * read-only: this test writes a schema that refuses things, binds a folder to
  * it and then breaks a document under it — three writes no other test would
  * survive.
+ *
+ * The screens themselves are photographed and audited in
+ * `component-states.spec.ts`, which owns every state of everything this work
+ * added; what is here is behaviour.
  */
 test.beforeEach(async ({ page, seed }) => {
   await signIn(page.request, seed.owner)
@@ -72,7 +67,6 @@ test('says what the schema is missing, before and after the save is refused', as
   // list and in the API's own words.
   const save = page.getByRole('button', { name: 'Save' })
   await expect(save).toBeEnabled()
-  await shot(page, 'editor-schema-problems')
 
   const refused = page.waitForResponse(
     (response) => response.request().method() === 'PUT' && response.status() === 422,

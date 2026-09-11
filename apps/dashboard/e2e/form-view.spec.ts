@@ -1,15 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import type { APIRequestContext } from '@playwright/test'
-import {
-  createProject,
-  expect,
-  putDocument,
-  shot,
-  signIn,
-  test,
-  typeIntoEditor,
-  unique,
-} from './helpers'
+import { createProject, expect, putDocument, signIn, test, typeIntoEditor, unique } from './helpers'
 
 /**
  * A structured document edited as a form (design §6): the two views over one
@@ -19,6 +10,10 @@ import {
  * On a project of its own rather than on the worker's seed, which is shared and
  * read-only: this test writes two schemas, binds two folders to them and then
  * saves a body that the API refuses.
+ *
+ * The screens themselves are photographed and audited in
+ * `component-states.spec.ts`, which owns every state of everything this work
+ * added; what is here is behaviour.
  */
 test.beforeEach(async ({ page, seed }) => {
   await signIn(page.request, seed.owner)
@@ -82,7 +77,6 @@ test('keeps one draft across the two views, whichever it was typed in', async ({
   const title = page.getByRole('textbox', { name: 'title', exact: true })
   await expect(title).toHaveValue('Hello')
   await expect(page.getByRole('tab', { name: 'Form' })).toHaveAttribute('aria-selected', 'true')
-  await shot(page, 'editor-form-view')
 
   await title.fill('Hello there')
   await page.getByRole('textbox', { name: 'Subtitle' }).fill('Under it')
@@ -133,7 +127,6 @@ test('puts what the API refused under the field it is about', async ({ page }) =
   await expect(title).toHaveAttribute('aria-invalid', 'true')
   const describedBy = await title.getAttribute('aria-describedby')
   await expect(page.locator(`#${describedBy?.split(' ').at(-1)}`)).toContainText('Missing `title`.')
-  await shot(page, 'editor-form-refused')
 
   // Under the field and nowhere else: no list below repeating it out of reach
   // of the box it is about.
@@ -163,7 +156,6 @@ test('says in one sentence why a schema gets no form, and shows the JSON', async
   // `aria-disabled` control — which is the point being made.
   await form.click({ force: true })
   await expect(page.getByRole('textbox', { name: 'Document content' })).toBeVisible()
-  await shot(page, 'editor-form-unavailable')
 
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
   expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])

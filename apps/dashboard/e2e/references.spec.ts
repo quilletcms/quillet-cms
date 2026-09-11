@@ -5,7 +5,6 @@ import {
   expectToFit,
   publishDocuments,
   putDocument,
-  shot,
   signIn,
   test,
   unique,
@@ -20,6 +19,10 @@ import type { APIRequestContext, Page } from '@playwright/test'
  * On a project of its own, because everything here writes: two schemas, two
  * bound folders, a save, a publish and a delivery key. The worker's seed is
  * shared and read-only.
+ *
+ * The screens themselves are photographed and audited in
+ * `component-states.spec.ts`, which owns every state of everything this work
+ * added; what is here is behaviour.
  */
 test.beforeEach(async ({ page, seed }) => {
   await signIn(page.request, seed.owner)
@@ -105,7 +108,6 @@ test('points a page at a hero, and delivery serves the hero inside the page', as
   const options = page.getByRole('listbox', { name: 'Hero' }).getByRole('option')
   await expect(options).toHaveCount(1)
   await expect(options.first()).toContainText('heroes/spring')
-  await shot(page, 'editor-ref-picker')
   await expectToFit(page)
   await axeIsClean(page)
 
@@ -171,7 +173,6 @@ test('says who uses a hero, and will not let it be deleted while they do', async
   const usedBy = page.getByRole('region', { name: 'Used by' })
   await expect(usedBy.getByRole('link', { name: 'pages/home' })).toBeVisible()
   await expect(usedBy.getByText('hero', { exact: true })).toBeVisible()
-  await shot(page, 'editor-used-by')
   await expectToFit(page)
   await axeIsClean(page)
 
@@ -188,7 +189,6 @@ test('says who uses a hero, and will not let it be deleted while they do', async
   const refusal = page.getByRole('dialog')
   await expect(refusal.getByRole('alert')).toContainText('Used by 1 document: pages/home.')
   await expect(refusal.getByRole('button', { name: 'Delete document' })).toBeDisabled()
-  await shot(page, 'docs-delete-refused')
   await axeIsClean(page)
   await page.keyboard.press('Escape')
   await expect(refusal).toHaveCount(0)

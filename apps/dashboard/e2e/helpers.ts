@@ -3,6 +3,7 @@ import {
   expect,
   test as base,
   type APIRequestContext,
+  type Locator,
   type Page,
   type Route,
 } from '@playwright/test'
@@ -183,6 +184,27 @@ export async function shot(page: Page, name: string): Promise<void> {
 export async function expectToFit(page: Page): Promise<void> {
   const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
   expect(fits, 'the page scrolls sideways at this width').toBe(true)
+}
+
+/**
+ * The same question as `expectToFit`, asked of one box.
+ *
+ * A dialog, a sheet or a popup is laid out *over* the page rather than in it:
+ * it can have its right edge off screen while `document.documentElement` is
+ * exactly as wide as the window, so the page-level check passes and the thing
+ * somebody is actually reading is the thing that does not fit. Horizontally
+ * only — a tall dialog scrolls, and that is what a dialog is for.
+ */
+export async function expectBoxToFit(page: Page, locator: Locator): Promise<void> {
+  const box = await locator.boundingBox()
+  expect(box, 'the element is not on screen at all').not.toBeNull()
+  const width = page.viewportSize()?.width ?? 0
+  // A pixel of tolerance: a border on a fractional device pixel rounds
+  // outwards, and half a pixel over is not a layout anybody can see.
+  expect(
+    box !== null && box.x >= -1 && box.x + box.width <= width + 1,
+    `the box spans ${box?.x}…${(box?.x ?? 0) + (box?.width ?? 0)} in a ${width}px window`,
+  ).toBe(true)
 }
 
 /** Matches one exact pathname, so `/projects` never catches `/projects/acme`. */
