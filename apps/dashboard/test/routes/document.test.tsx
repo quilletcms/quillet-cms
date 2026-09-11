@@ -236,6 +236,19 @@ describe('the document editor', () => {
     expect(screen.queryByRole('combobox', { name: 'Schema' })).not.toBeInTheDocument()
   })
 
+  it('takes Ctrl+S away from the browser even with nothing to save', async () => {
+    await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true')
+
+    // "Save page as…" is never what somebody in an editor meant, dirty or not.
+    const event = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    // And nothing was written: there was nothing to write.
+    expect(state.documents.get(documentId('landing/hero', 'en'))?.version).toBe(1)
+  })
+
   it('saves on Ctrl+S without letting the browser take the keystroke', async () => {
     const { container } = await renderRoute(HERO)
     await screen.findByRole('textbox', { name: 'Document content' })

@@ -206,6 +206,21 @@ describe('the document tree', () => {
     expect(items()).toHaveLength(1)
   })
 
+  it('treats an invalid ?prefix= as the root rather than crashing', async () => {
+    // Not a folder: no trailing slash, and a leading one. The tree opens at
+    // the root, and nothing on screen says something went wrong.
+    await renderRoute('/p/acme/docs?prefix=/nope')
+    expect(await screen.findByRole('treeitem', { name: /Documentation/ })).toBeInTheDocument()
+    expect(items().map((item) => item.textContent)).toEqual([
+      'Documentation2',
+      '_schemas2',
+      'landing1',
+      'notes2',
+    ])
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText(copy.somethingWentWrong)).toBeNull()
+  })
+
   it('offers somewhere to start when the project has no documents', async () => {
     state.documents.clear()
     await renderRoute('/p/acme/docs')

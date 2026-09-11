@@ -165,6 +165,21 @@ describe('useApiForm', () => {
     expect(screen.getByTestId('form-banner')).toHaveTextContent('This body was refused as a whole.')
   })
 
+  it('puts the banner above the fields and turns off native validation', async () => {
+    const mutate = vi.fn().mockRejectedValue(new ApiError(403, 'forbidden', 'Not from here.', {}))
+    const { container } = render(<Harness mutate={mutate} />)
+    const form = container.querySelector('form')!
+    // Off, so the zod sentence written for a person is the one that is shown
+    // and not the browser's own tooltip over a `required` input.
+    expect(form).toHaveAttribute('novalidate')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    const banner = await screen.findByTestId('form-banner')
+    // First in the form: a message about the whole submission that sat below
+    // the button would be read after the decision it is about.
+    expect(form.firstElementChild).toBe(banner)
+  })
+
   it('does not call mutate when client validation fails', async () => {
     const mutate = vi.fn()
     render(<Harness mutate={mutate} />)

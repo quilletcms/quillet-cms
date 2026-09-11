@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderRoute } from '../render'
 import { fx } from '../msw/fixtures'
@@ -45,6 +45,42 @@ describe('/settings/keys', () => {
     const group = screen.getByRole('group', { name: 'Scopes' })
     expect(group).toHaveAccessibleDescription('Choose at least one thing this key may do.')
     expect(group).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('refuses a cli key with no scope, and accepts a future expiry', async () => {
+    await renderRoute('/p/acme/settings/keys')
+    await userEvent.click(await screen.findByRole('button', { name: 'New key' }))
+    const dialog = screen.getByRole('dialog')
+    await userEvent.type(within(dialog).getByLabelText('Name'), 'Nightly')
+    const expires = within(dialog).getByLabelText('Expires')
+
+    // Yesterday is refused under its own field; the browser's own date tooltip
+    // never gets a turn, because the form runs with native validation off.
+    fireEvent.change(expires, { target: { value: '2000-01-01' } })
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'content:read' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create key' }))
+    await waitFor(() =>
+      expect(expires).toHaveAccessibleDescription(
+        /Choose a date in the future, or leave this empty\./,
+      ),
+    )
+    // And the scopes, at the same time: both mistakes are named, nothing sent.
+    expect(within(dialog).getByRole('group', { name: 'Scopes' })).toHaveAccessibleDescription(
+      'Choose at least one thing this key may do.',
+    )
+    expect(state.keys).toHaveLength(1)
+
+    // Ticked and dated ahead, the key is minted, expiring at the end of that day.
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'content:read' }))
+    fireEvent.change(expires, { target: { value: '2099-12-31' } })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create key' }))
+    await screen.findByDisplayValue('qs_once')
+    expect(state.keys.at(-1)).toMatchObject({
+      name: 'Nightly',
+      kind: 'cli',
+      scopes: ['content:read'],
+      expiresAt: '2099-12-31T23:59:59.999Z',
+    })
   })
 
   it('revokes a key after confirming its name', async () => {

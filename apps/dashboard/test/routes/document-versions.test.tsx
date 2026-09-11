@@ -62,6 +62,30 @@ function recordPublish(): { body: unknown } {
   return recorded
 }
 
+/**
+ * The same for a write and for an unpublish: what the dashboard sent, with the
+ * real handler still answering it.
+ */
+function recordPut(): { body: unknown } {
+  const recorded: { body: unknown } = { body: null }
+  server.use(
+    http.put('/api/v1/projects/:project/envs/:env/documents/*', async ({ request }) => {
+      recorded.body = await request.clone().json()
+    }),
+  )
+  return recorded
+}
+
+function recordUnpublish(): { body: unknown } {
+  const recorded: { body: unknown } = { body: null }
+  server.use(
+    http.post('/api/v1/projects/:project/envs/:env/unpublish', async ({ request }) => {
+      recorded.body = await request.clone().json()
+    }),
+  )
+  return recorded
+}
+
 async function publish() {
   await userEvent.click(within(topBar()).getByRole('button', { name: 'Publish' }))
 }
@@ -141,6 +165,21 @@ describe('publishing from the top bar', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(document.body).not.toHaveFocus()
     expect(within(topBar()).getByRole('button', { name: 'Publish' })).toHaveFocus()
+  })
+
+  it('sends the document and locale in the unpublish body', async () => {
+    const recorded = recordUnpublish()
+    await renderRoute(INTRO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    await userEvent.click(within(topBar()).getByRole('button', { name: 'Publishing actions' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Unpublish' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Unpublish' }))
+
+    await waitFor(() =>
+      expect(recorded.body).toEqual({ documents: [{ key: 'docs/intro', locale: 'en' }] }),
+    )
   })
 
   it('asks before taking a document out of delivery, and names it', async () => {
@@ -309,6 +348,31 @@ describe('viewing a past version', () => {
       '# First words',
     )
     expect(router.state.location.search.version).toBeUndefined()
+  })
+
+  it('keeps the title, order and tags when a version is restored', async () => {
+    historyOfIntro()
+    // Metadata the version does not carry and the document does: a restore
+    // that sent only the body would let the API's defaults erase all three.
+    const intro = state.documents.get(documentId('docs/intro', 'en'))!
+    intro.title = 'Introduction, retitled'
+    intro.order = 7
+    intro.tags = ['guide', 'start-here']
+    const recorded = recordPut()
+    await renderRoute(`${INTRO}&version=1`)
+    await screen.findByRole('textbox', { name: readOnlyLabel('v1') })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Restore as new draft' }))
+
+    await waitFor(() =>
+      expect(recorded.body).toMatchObject({
+        content: '# First words',
+        title: 'Introduction, retitled',
+        order: 7,
+        tags: ['guide', 'start-here'],
+        message: 'Restored v1',
+      }),
+    )
   })
 
   it('says so when the address names a version that is not there', async () => {
