@@ -1,5 +1,6 @@
 import CodeMirror from '@uiw/react-codemirror'
 import { markdown } from '@codemirror/lang-markdown'
+import { EditorView } from '@codemirror/view'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { contentLabel, readOnlyExtension } from './content-label'
@@ -20,14 +21,30 @@ interface MarkdownEditorProps {
   readOnly?: boolean
   /** What the surface is called; only worth overriding when it is read-only. */
   label?: string
+  /**
+   * Attributes for the editing surface itself — `id`, `aria-describedby`,
+   * `aria-invalid`.
+   *
+   * How this becomes a *form field*: a schema may ask for a Markdown widget on
+   * one property (`x-quillet.widget`), and a field's label, help and error have
+   * to reach the element that actually has the textbox role. That element is a
+   * `contenteditable` several levels inside CodeMirror, so the attributes go
+   * through the editor rather than onto any wrapper here.
+   */
+  contentAttributes?: Record<string, string>
 }
 
-function Source({ value, onChange, readOnly, label }: MarkdownEditorProps) {
+function Source({ value, onChange, readOnly, label, contentAttributes }: MarkdownEditorProps) {
   return (
     <CodeMirror
       value={value}
       onChange={onChange}
-      extensions={[markdown(), contentLabel(label), ...(readOnly ? [readOnlyExtension] : [])]}
+      extensions={[
+        markdown(),
+        contentLabel(label),
+        ...(contentAttributes ? [EditorView.contentAttributes.of(contentAttributes)] : []),
+        ...(readOnly ? [readOnlyExtension] : []),
+      ]}
       height="100%"
       className="h-full overflow-auto rounded-lg border text-sm"
     />
@@ -62,7 +79,13 @@ function Preview({ value }: { value: string }) {
  * cannot hold both — and then it is *tabs*, not a toggle, because two named
  * views of one document is exactly what a tablist is for.
  */
-export function MarkdownEditor({ value, onChange, readOnly, label }: MarkdownEditorProps) {
+export function MarkdownEditor({
+  value,
+  onChange,
+  readOnly,
+  label,
+  contentAttributes,
+}: MarkdownEditorProps) {
   const narrow = useMediaQuery(NARROW)
 
   if (narrow) {
@@ -75,7 +98,13 @@ export function MarkdownEditor({ value, onChange, readOnly, label }: MarkdownEdi
           <TabsTrigger value="preview">Preview</TabsTrigger>
         </TabsList>
         <TabsContent value="write" className="min-h-0">
-          <Source value={value} onChange={onChange} readOnly={readOnly} label={label} />
+          <Source
+            value={value}
+            onChange={onChange}
+            readOnly={readOnly}
+            label={label}
+            contentAttributes={contentAttributes}
+          />
         </TabsContent>
         <TabsContent value="preview" className="min-h-0">
           <Preview value={value} />
@@ -86,7 +115,13 @@ export function MarkdownEditor({ value, onChange, readOnly, label }: MarkdownEdi
 
   return (
     <div className="grid min-h-0 flex-1 grid-cols-2 gap-4">
-      <Source value={value} onChange={onChange} readOnly={readOnly} label={label} />
+      <Source
+        value={value}
+        onChange={onChange}
+        readOnly={readOnly}
+        label={label}
+        contentAttributes={contentAttributes}
+      />
       <Preview value={value} />
     </div>
   )

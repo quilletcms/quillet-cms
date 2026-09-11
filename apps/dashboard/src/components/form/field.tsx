@@ -16,12 +16,15 @@ import { Field as FieldRoot, FieldDescription, FieldError, FieldLabel } from '@/
  * props so an `Input`, a `Textarea`, a `Select` trigger or a CodeMirror wrapper
  * all get it by spreading and none of them has to know how it was computed.
  */
-export type FieldControlProps<T extends FieldValues> = ControllerRenderProps<T, Path<T>> & {
+export interface FieldWiring {
   id: string
   'aria-describedby'?: string
   'aria-invalid'?: true
   'data-invalid'?: 'true'
 }
+
+export type FieldControlProps<T extends FieldValues> = ControllerRenderProps<T, Path<T>> &
+  FieldWiring
 
 interface FieldProps<T extends FieldValues, TOut> {
   /**
@@ -62,40 +65,62 @@ export function Field<T extends FieldValues, TOut = T>({
   help,
   children,
 }: FieldProps<T, TOut>) {
-  const id = useId()
-  const helpId = `${id}-help`
-  const errorId = `${id}-error`
-
   return (
     <Controller
       control={control}
       name={name}
-      render={({ field, fieldState }) => {
-        // On `message`, not on the error object: `FieldError` renders nothing
-        // for an error with no message, and pointing `aria-describedby` at an
-        // element that was never rendered is worse than saying nothing.
-        const invalid = Boolean(fieldState.error?.message)
-        // Both ids when there is an error: the help still applies, and a screen
-        // reader should read the constraint and the failure, not just one.
-        const describedBy = [help ? helpId : null, invalid ? errorId : null]
-          .filter(Boolean)
-          .join(' ')
-
-        return (
-          <FieldRoot data-invalid={invalid ? 'true' : undefined}>
-            <FieldLabel htmlFor={id}>{label}</FieldLabel>
-            {help ? <FieldDescription id={helpId}>{help}</FieldDescription> : null}
-            {children({
-              ...field,
-              id,
-              'aria-describedby': describedBy || undefined,
-              'aria-invalid': invalid || undefined,
-              'data-invalid': invalid ? 'true' : undefined,
-            })}
-            {invalid ? <FieldError id={errorId} errors={[fieldState.error]} /> : null}
-          </FieldRoot>
-        )
-      }}
+      render={({ field, fieldState }) => (
+        <FieldLayout label={label} help={help} error={fieldState.error?.message}>
+          {(wiring) => children({ ...field, ...wiring })}
+        </FieldLayout>
+      )}
     />
+  )
+}
+
+interface FieldLayoutProps {
+  label: string
+  help?: string
+  /** What is wrong with the value, from wherever this form's verdicts come. */
+  error?: string
+  children: (wiring: FieldWiring) => ReactNode
+}
+
+/**
+ * The layout and the wiring on their own, for a control react-hook-form knows
+ * nothing about.
+ *
+ * The generated form over a document's body is the reason it exists: that form
+ * is a view of the JSON draft rather than a form with state of its own (a
+ * second copy of the body is exactly the bug the JSON view would then
+ * disagree with), so there is no `Control` to hand `Field` and no `FieldError`
+ * to read a message out of. What it still needs is every other form's
+ * accessibility contract, to the letter — so that contract lives here, in one
+ * place, and `Field` above is a react-hook-form adapter for it.
+ */
+export function FieldLayout({ label, help, error, children }: FieldLayoutProps) {
+  const id = useId()
+  const helpId = `${id}-help`
+  const errorId = `${id}-error`
+  // On the message, not on an error object: `FieldError` renders nothing for an
+  // error with no message, and pointing `aria-describedby` at an element that
+  // was never rendered is worse than saying nothing.
+  const invalid = Boolean(error)
+  // Both ids when there is an error: the help still applies, and a screen
+  // reader should read the constraint and the failure, not just one.
+  const describedBy = [help ? helpId : null, invalid ? errorId : null].filter(Boolean).join(' ')
+
+  return (
+    <FieldRoot data-invalid={invalid ? 'true' : undefined}>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      {help ? <FieldDescription id={helpId}>{help}</FieldDescription> : null}
+      {children({
+        id,
+        'aria-describedby': describedBy || undefined,
+        'aria-invalid': invalid || undefined,
+        'data-invalid': invalid ? 'true' : undefined,
+      })}
+      {invalid ? <FieldError id={errorId}>{error}</FieldError> : null}
+    </FieldRoot>
   )
 }

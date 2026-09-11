@@ -1,0 +1,227 @@
+import { useState } from 'react'
+import { describe, expect, it } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { SchemaForm } from '@/components/schema-form/schema-form'
+import { analyseSchema } from '@/lib/schema-form/simple-schema'
+import type { Problem } from '@/lib/schema-validate'
+
+/** A schema with one property of every kind a form can draw. */
+const EVERYTHING = {
+  type: 'object',
+  properties: {
+    title: { type: 'string' },
+    summary: { type: 'string', 'x-quillet': { widget: 'textarea', label: 'Summary' } },
+    tone: { type: 'string', enum: ['warm', 'plain'] },
+    weight: { type: 'number' },
+    order: { type: 'integer' },
+    featured: { type: 'boolean' },
+    tags: { type: 'array', items: { type: 'string' } },
+    hero: {
+      type: 'object',
+      title: 'Hero',
+      properties: { alt: { type: 'string' }, wide: { type: 'boolean' } },
+    },
+    target: { type: 'object', 'x-quillet': { ref: '*', label: 'Target' } },
+  },
+  required: ['title'],
+}
+
+type Content = Record<string, unknown>
+
+/**
+ * The form over a body that something else owns — which is the arrangement the
+ * editor is in: the draft holds the JSON, the form draws it and hands every
+ * edit straight back. `seen.content` is that body, so a test can ask what the
+ * document would be saved as rather than what the inputs happen to show.
+ */
+function renderForm(schema: unknown, content: Content = {}, problems: Problem[] = []) {
+  const analysis = analyseSchema(schema, {})
+  if (!analysis.simple) throw new Error(`not a simple schema: ${analysis.reason}`)
+  const seen = { content }
+
+  function Harness() {
+    const [value, setValue] = useState<Content>(content)
+    seen.content = value
+    return (
+      <SchemaForm
+        fields={analysis.simple ? analysis.fields : []}
+        value={value}
+        onChange={setValue}
+        problems={problems}
+      />
+    )
+  }
+
+  return { seen, ...render(<Harness />) }
+}
+
+describe('a form generated from a simple schema', () => {
+  it('draws a control for every kind the schema can hold', async () => {
+    renderForm(EVERYTHING)
+
+    expect(screen.getByRole('textbox', { name: 'title' })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Summary' }).tagName).toBe('TEXTAREA')
+    expect(screen.getByRole('combobox', { name: 'tone' })).toBeInTheDocument()
+    expect(screen.getByRole('spinbutton', { name: 'weight' })).toBeInTheDocument()
+    expect(screen.getByRole('spinbutton', { name: 'order' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'featured' })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'tags' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Hero' })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Target' })).toBeInTheDocument()
+  })
+
+  it('shows what the body already holds', () => {
+    renderForm(EVERYTHING, {
+      title: 'Hello',
+      featured: true,
+      order: 3,
+      tags: ['one'],
+      hero: { alt: 'A photo' },
+      target: { $ref: 'landing/cta' },
+    })
+
+    expect(screen.getByRole('textbox', { name: 'title' })).toHaveValue('Hello')
+    expect(screen.getByRole('checkbox', { name: 'featured' })).toBeChecked()
+    expect(screen.getByRole('spinbutton', { name: 'order' })).toHaveValue(3)
+    expect(screen.getByText('one')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'alt' })).toHaveValue('A photo')
+    expect(screen.getByRole('textbox', { name: 'Target' })).toHaveValue('landing/cta')
+  })
+
+  it('writes every edit back into the body it was given', async () => {
+    const { seen } = renderForm(EVERYTHING, { keep: 'me' })
+
+    await userEvent.type(screen.getByRole('textbox', { name: 'title' }), 'Hi')
+    await userEvent.click(screen.getByRole('checkbox', { name: 'featured' }))
+    await userEvent.type(screen.getByRole('spinbutton', { name: 'order' }), '4')
+
+    // And what the schema never mentioned is still there: the form edits a
+    // body, it does not rebuild one.
+    expect(seen.content).toEqual({ keep: 'me', title: 'Hi', featured: true, order: 4 })
+  })
+
+  it('takes a property off the body when its box is emptied, and never writes a zero', async () => {
+    const { seen } = renderForm(EVERYTHING, { title: 'Hello', weight: 2 })
+
+    await userEvent.clear(screen.getByRole('spinbutton', { name: 'weight' }))
+    expect(seen.content).toEqual({ title: 'Hello' })
+
+    await userEvent.clear(screen.getByRole('textbox', { name: 'title' }))
+    expect(seen.content).toEqual({})
+  })
+
+  it('puts a problem under the field it is about', () => {
+    renderForm(EVERYTHING, {}, [{ path: 'content.title', message: 'Missing `title`.' }])
+
+    const box = screen.getByRole('textbox', { name: 'title' })
+    expect(box).toHaveAttribute('aria-invalid', 'true')
+    const describedBy = box.getAttribute('aria-describedby')!
+    expect(document.getElementById(describedBy)).toHaveTextContent('Missing `title`.')
+  })
+
+  it('puts a problem about a field of a group under that field', () => {
+    renderForm(EVERYTHING, {}, [{ path: 'content.hero.alt', message: 'Must be a string.' }])
+
+    const group = screen.getByRole('group', { name: 'Hero' })
+    expect(within(group).getByRole('textbox', { name: 'alt' })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+    expect(group).toHaveTextContent('Must be a string.')
+  })
+
+  it('chooses a string from a closed list rather than typing it', async () => {
+    const { seen } = renderForm(EVERYTHING)
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'tone' }))
+    await userEvent.click(screen.getByRole('option', { name: 'warm' }))
+
+    expect(seen.content).toEqual({ tone: 'warm' })
+    expect(screen.getByRole('combobox', { name: 'tone' })).toHaveTextContent('warm')
+  })
+})
+
+describe('a list of primitives', () => {
+  it('adds on Enter and on the button, and takes one out again', async () => {
+    const { seen } = renderForm(EVERYTHING)
+    const box = screen.getByRole('textbox', { name: 'tags' })
+
+    await userEvent.type(box, 'one{Enter}')
+    expect(seen.content).toEqual({ tags: ['one'] })
+    // The box is empty again, so the next value is typed rather than appended.
+    expect(box).toHaveValue('')
+
+    await userEvent.type(box, 'two')
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(seen.content).toEqual({ tags: ['one', 'two'] })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove one' }))
+    expect(seen.content).toEqual({ tags: ['two'] })
+
+    // The last chip gone is the property gone: an empty list is not a value
+    // somebody typed.
+    await userEvent.click(screen.getByRole('button', { name: 'Remove two' }))
+    expect(seen.content).toEqual({})
+  })
+
+  it('reorders with Alt and an arrow, keeps focus on the chip and says so', async () => {
+    const { seen } = renderForm(EVERYTHING, { tags: ['one', 'two'] })
+
+    const remove = screen.getByRole('button', { name: 'Remove two' })
+    remove.focus()
+    await userEvent.keyboard('{Alt>}{ArrowUp}{/Alt}')
+
+    expect(seen.content).toEqual({ tags: ['two', 'one'] })
+    expect(screen.getByRole('button', { name: 'Remove two' })).toHaveFocus()
+    expect(screen.getByText('two moved to position 1 of 2.')).toBeInTheDocument()
+
+    await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}')
+    expect(seen.content).toEqual({ tags: ['one', 'two'] })
+  })
+
+  it('will not move the chip at the end of the list past it', async () => {
+    const { seen } = renderForm(EVERYTHING, { tags: ['one', 'two'] })
+
+    screen.getByRole('button', { name: 'Remove one' }).focus()
+    await userEvent.keyboard('{Alt>}{ArrowUp}{/Alt}')
+
+    expect(seen.content).toEqual({ tags: ['one', 'two'] })
+  })
+})
+
+describe('a group of fields', () => {
+  it('is a fieldset with a legend, and its fields write into it', async () => {
+    const { seen } = renderForm(EVERYTHING, { hero: { alt: 'A photo' } })
+
+    const group = screen.getByRole('group', { name: 'Hero' })
+    expect(group.tagName).toBe('FIELDSET')
+    expect(within(group).getByText('Hero').tagName).toBe('LEGEND')
+
+    await userEvent.click(within(group).getByRole('checkbox', { name: 'wide' }))
+    expect(seen.content).toEqual({ hero: { alt: 'A photo', wide: true } })
+
+    // Emptied out entirely, the group is a property the document no longer has.
+    await userEvent.click(within(group).getByRole('checkbox', { name: 'wide' }))
+    await userEvent.clear(within(group).getByRole('textbox', { name: 'alt' }))
+    expect(seen.content).toEqual({ hero: { wide: false } })
+  })
+})
+
+describe('a property a schema asked to be written as Markdown', () => {
+  it('is the Markdown editor, inline in the form', async () => {
+    const { seen } = renderForm({
+      type: 'object',
+      properties: { body: { type: 'string', 'x-quillet': { widget: 'markdown', label: 'Body' } } },
+    })
+
+    const editor = await screen.findByRole('textbox', { name: 'Body' })
+    expect(editor).toBeInTheDocument()
+    // The pane beside it, which is what makes it the Markdown editor rather
+    // than a large box.
+    expect(screen.getByRole('region', { name: 'Preview' })).toBeInTheDocument()
+
+    await userEvent.type(editor, '# Hi')
+    expect(seen.content).toEqual({ body: '# Hi' })
+  })
+})

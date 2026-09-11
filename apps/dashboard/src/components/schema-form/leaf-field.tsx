@@ -1,0 +1,168 @@
+import { FieldLayout } from '@/components/form/field'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
+import { ArrayField } from './array-field'
+import { MarkdownField } from './markdown-field'
+import { RefField } from './ref-field'
+import type { FieldWiring } from '@/components/form/field'
+import type { LeafSpec } from '@/lib/schema-form/simple-schema'
+
+type StringSpec = Extract<LeafSpec, { kind: 'string' }>
+
+/**
+ * Radix reserves the empty string for its own placeholder, and an enum may hold
+ * any string at all — so every real choice is prefixed and the "nothing chosen"
+ * item cannot collide with one.
+ */
+const CHOSEN = (value: string) => `v:${value}`
+const NOTHING = 'nothing'
+
+/**
+ * The `type` a `format` is worth turning into, and nothing more.
+ *
+ * Two, because these are the two where the browser's own keyboard and
+ * autofill are a real improvement and the text it produces is still exactly
+ * what the schema asked for. A `date` or a `date-time` box is not: it round-trips
+ * through a control with its own idea of what a moment is, which is how a
+ * timezone goes missing from a document nobody edited.
+ */
+function inputType(format: string | undefined): string {
+  if (format === 'email') return 'email'
+  if (format === 'uri' || format === 'iri') return 'url'
+  return 'text'
+}
+
+interface LeafFieldProps {
+  spec: LeafSpec
+  value: unknown
+  /** The property's new value, or `undefined` to take it off the body. */
+  onChange: (next: unknown) => void
+  error?: string
+}
+
+/**
+ * One property of a simple schema, as the control that can hold exactly it.
+ *
+ * Every branch answers `undefined` for an empty control, which is the rule that
+ * keeps the form from inventing content: an emptied box means the document does
+ * not have that property, never that it has it and it is `""` or `0`. The
+ * checkbox is the one exception, because an unticked box is a real `false` and
+ * there is no third state to draw.
+ */
+export function LeafField({ spec, value, onChange, error }: LeafFieldProps) {
+  if (spec.kind === 'ref') {
+    return <RefField spec={spec} value={value} onChange={onChange} error={error} />
+  }
+  if (spec.kind === 'array') {
+    return <ArrayField spec={spec} value={value} onChange={onChange} error={error} />
+  }
+
+  return (
+    <FieldLayout label={spec.label} help={spec.help} error={error}>
+      {(wiring) =>
+        spec.kind === 'boolean' ? (
+          <Checkbox
+            {...wiring}
+            checked={value === true}
+            onCheckedChange={(checked) => onChange(checked === true)}
+          />
+        ) : spec.kind === 'number' ? (
+          <Input
+            {...wiring}
+            type="number"
+            inputMode={spec.integer ? 'numeric' : 'decimal'}
+            step={spec.integer ? 1 : 'any'}
+            min={spec.minimum}
+            max={spec.maximum}
+            value={typeof value === 'number' ? String(value) : ''}
+            onChange={(event) => {
+              const text = event.target.value
+              const next = Number(text)
+              // An empty box is no value, and never `0`: `Number('')` is zero,
+              // which would make clearing a field a way of writing one.
+              onChange(text === '' || Number.isNaN(next) ? undefined : next)
+            }}
+            className="max-w-40"
+          />
+        ) : (
+          <StringControl spec={spec} value={value} onChange={onChange} wiring={wiring} />
+        )
+      }
+    </FieldLayout>
+  )
+}
+
+interface StringControlProps {
+  spec: StringSpec
+  value: unknown
+  onChange: (next: unknown) => void
+  wiring: FieldWiring
+}
+
+/**
+ * A string, in whichever of four boxes the schema asked for: a closed list, a
+ * paragraph, a Markdown pane, or a line of text.
+ */
+function StringControl({ spec, value, onChange, wiring }: StringControlProps) {
+  const text = typeof value === 'string' ? value : ''
+  // Emptied means gone, so a field somebody cleared is a field the body no
+  // longer has — and the schema says "missing" rather than "too short".
+  const write = (next: string) => onChange(next === '' ? undefined : next)
+
+  if (spec.enum !== undefined) {
+    // What the document already holds, even where the schema no longer offers
+    // it: a select that silently showed nothing would look like an empty field
+    // and save as one.
+    const options = spec.enum.includes(text) || text === '' ? spec.enum : [...spec.enum, text]
+    return (
+      <Select
+        value={text === '' ? NOTHING : CHOSEN(text)}
+        onValueChange={(chosen) => write(chosen === NOTHING ? '' : chosen.slice(2))}
+      >
+        <SelectTrigger
+          id={wiring.id}
+          aria-describedby={wiring['aria-describedby']}
+          aria-invalid={wiring['aria-invalid']}
+          className="max-w-60"
+        >
+          <SelectValue placeholder="Choose one" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={NOTHING}>None</SelectItem>
+          {options.map((choice) => (
+            <SelectItem key={choice} value={CHOSEN(choice)}>
+              {choice}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    )
+  }
+
+  if (spec.widget === 'markdown') {
+    return <MarkdownField value={value} onChange={onChange} label={spec.label} wiring={wiring} />
+  }
+
+  if (spec.widget === 'textarea') {
+    return (
+      <Textarea {...wiring} rows={3} value={text} onChange={(event) => write(event.target.value)} />
+    )
+  }
+
+  return (
+    <Input
+      {...wiring}
+      type={inputType(spec.format)}
+      value={text}
+      onChange={(event) => write(event.target.value)}
+    />
+  )
+}
