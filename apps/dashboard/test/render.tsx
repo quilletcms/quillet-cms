@@ -2,6 +2,7 @@ import type { ReactElement } from 'react'
 import { render, renderHook } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
+import { fx } from './msw/fixtures'
 import { routeTree } from '@/routeTree.gen'
 import { viewStorageKey } from '@/components/editor/use-view-choice'
 
@@ -15,7 +16,11 @@ import { viewStorageKey } from '@/components/editor/use-view-choice'
  * the only way in, and a test that had a second one would stop proving the
  * toggle works.
  */
-export function preferJsonView(key: string, slug = 'acme', env = 'main'): void {
+export function preferJsonView(
+  key: string,
+  slug = fx.project.slug,
+  env = fx.environments[0].key,
+): void {
   window.localStorage.setItem(viewStorageKey(slug, env, key), 'json')
 }
 

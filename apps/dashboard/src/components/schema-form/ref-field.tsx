@@ -42,6 +42,7 @@ export function RefField({ spec, value, onChange, error }: RefFieldProps) {
       {(wiring) => (
         <Input
           {...wiring}
+          aria-required={spec.required || undefined}
           value={key}
           autoComplete="off"
           spellCheck={false}

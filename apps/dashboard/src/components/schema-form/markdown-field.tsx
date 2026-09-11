@@ -24,11 +24,12 @@ interface MarkdownFieldProps {
   onChange: (next: unknown) => void
   /** What the field is called; the editing surface answers to it too. */
   label: string
+  required: boolean
   wiring: FieldWiring
 }
 
 /** A string property a schema asked to be written as Markdown (`x-quillet`). */
-export function MarkdownField({ value, onChange, label, wiring }: MarkdownFieldProps) {
+export function MarkdownField({ value, onChange, label, required, wiring }: MarkdownFieldProps) {
   return (
     <div className={`flex ${HEIGHT} min-h-0 flex-col`}>
       <Suspense fallback={<LoadingState label="Loading the editor" rows={3} />}>
@@ -45,6 +46,7 @@ export function MarkdownField({ value, onChange, label, wiring }: MarkdownFieldP
               ? {}
               : { 'aria-describedby': wiring['aria-describedby'] }),
             ...(wiring['aria-invalid'] === undefined ? {} : { 'aria-invalid': 'true' }),
+            ...(required ? { 'aria-required': 'true' } : {}),
           }}
         />
       </Suspense>

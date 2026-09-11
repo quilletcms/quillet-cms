@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { EditorView } from '@codemirror/view'
 import { http, HttpResponse } from 'msw'
@@ -10,6 +10,13 @@ import { documentId, state } from '../msw/state'
 
 /** `landing/hero`, which the folder binds to the simple `hero` schema. */
 const HERO = '/p/acme/docs/landing/hero?locale=en'
+
+/** A schema that composes another by name, and the one it names. */
+const COMPOSES = {
+  type: 'object',
+  properties: { block: { $ref: 'base' } },
+}
+const BASE = { type: 'object', properties: { label: { type: 'string' } } }
 
 /** A schema a form cannot be generated from: a list of objects. */
 const NOT_SIMPLE = {
@@ -24,6 +31,34 @@ function bindTo(content: unknown) {
   const key = '_schemas/hero'
   const schema = state.documents.get(documentId(key, 'en'))!
   state.documents.set(documentId(key, 'en'), { ...schema, content })
+}
+
+/** Adds a schema to the environment, under the name a `$ref` would use. */
+function schemaNamed(name: string, content: unknown) {
+  const key = `_schemas/${name}`
+  state.documents.set(documentId(key, 'en'), fx.documentView({ key, title: null, content }))
+}
+
+/**
+ * Holds one schema's body back until the returned function is called.
+ *
+ * Returning nothing from a resolver hands the request on to the next matching
+ * handler, so this delays the seeded answer rather than replacing it: the test
+ * is about the window between two fetches, not about a different body.
+ */
+function holdBack(name: string): () => void {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  server.use(
+    http.get('/api/v1/projects/:project/envs/:env/documents/*', async ({ request }) => {
+      if (!new URL(request.url).pathname.endsWith(`_schemas/${name}`)) return undefined
+      await held
+      return undefined
+    }),
+  )
+  return release
 }
 
 /** Gives the document a body of its own, before anything opens it. */
@@ -136,6 +171,40 @@ describe('a document whose schema a form can be generated from', () => {
     expect(tab('Form')).toHaveAttribute('aria-description', 'Fix the JSON first.')
     await userEvent.click(tab('Form'))
     expect(screen.getByRole('textbox', { name: 'Document content' })).toBeInTheDocument()
+  })
+})
+
+describe('a schema made of another schema', () => {
+  it('says nothing at all until the one it is made of has arrived', async () => {
+    schemaNamed('base', BASE)
+    bindTo(COMPOSES)
+    const release = holdBack('base')
+
+    await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    // The closure is still in flight, so there is no verdict to show — and in
+    // particular not the one about composing, which would be wrong twice: it
+    // blames the schema, and it is taken back a moment later.
+    expect(screen.queryByText(/compose other schemas/)).toBeNull()
+    expect(screen.queryByRole('tab', { name: 'Form' })).toBeNull()
+
+    act(() => release())
+
+    // And once it lands, the form it was always going to be.
+    const group = await screen.findByRole('group', { name: 'block' })
+    expect(within(group).getByRole('textbox', { name: 'label' })).toBeInTheDocument()
+  })
+})
+
+describe('a schema with nothing in it', () => {
+  it('opens as the text, because a form of no fields is a blank screen', async () => {
+    bindTo({ type: 'object', properties: {} })
+    await renderRoute(HERO)
+
+    await screen.findByRole('textbox', { name: 'Document content' })
+    // Simple, so the tab is offered — just not the one the document opens in.
+    expect(await screen.findByRole('tab', { name: 'Form' })).not.toHaveAttribute('aria-disabled')
   })
 })
 

@@ -155,6 +155,11 @@ export function DocumentEditor({
     [checked, schemaBody, schemas],
   )
   const fields = analysis?.simple === true ? analysis.fields : null
+  // Nothing to show a toggle for yet: either the bound schema has not arrived,
+  // or one it is made of has not. Both are a fetch in flight rather than an
+  // answer, and a tab that said "this schema composes another" for one round
+  // trip and then drew a form would have blamed the schema for the wait.
+  const undecided = analysis === null || analysis.simple === null
 
   // Why the form cannot be used, in the order the person can act on: text that
   // is not JSON is theirs to fix, and a schema a form cannot draw is not.
@@ -168,9 +173,12 @@ export function DocumentEditor({
   // per document — the JSON view is where somebody goes to do something the
   // form cannot, and having to go there again on every visit is the whole
   // difference between an escape hatch and a detour.
+  //
+  // A schema with no properties is simple and has no form worth opening in: a
+  // Form tab showing nothing at all, with no sentence, is worse than the text.
   const { view: preferred, choose } = useViewChoice(
     viewStorageKey(slug, env, doc.key),
-    fields === null ? 'json' : 'form',
+    fields === null || fields.length === 0 ? 'json' : 'form',
   )
   const view: View = unavailable === null ? preferred : 'json'
 
@@ -318,7 +326,7 @@ export function DocumentEditor({
             </p>
           ) : null}
 
-          {analysis === null ? (
+          {undecided ? (
             body
           ) : (
             <>

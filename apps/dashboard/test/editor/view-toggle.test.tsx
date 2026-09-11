@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { act, render, renderHook, screen } from '@testing-library/react'
+import { act, cleanup, render, renderHook, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useViewChoice, viewStorageKey, type View } from '@/components/editor/use-view-choice'
 import { ViewToggle } from '@/components/editor/view-toggle'
@@ -70,6 +70,20 @@ describe('the Form/JSON toggle', () => {
     // Focusable, so the reason can be read — and still not a way in.
     expect(tab('Form')).toHaveFocus()
     expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('does not re-choose the view that is already on screen', async () => {
+    // The form is unavailable, so the person was *sent* here rather than
+    // choosing it. A click on JSON that were treated as a choice would rewrite
+    // a remembered "form" into a preference nobody ever expressed.
+    const sent = renderToggle('json', REASON)
+    await userEvent.click(tab('JSON'))
+    expect(sent.onChange).not.toHaveBeenCalled()
+
+    cleanup()
+    const chosen = renderToggle('form')
+    await userEvent.click(tab('Form'))
+    expect(chosen.onChange).not.toHaveBeenCalled()
   })
 
   it('always lets the JSON view be reached, which is the escape hatch', async () => {

@@ -42,7 +42,9 @@ export function ViewToggle({ view, onChange, unavailable, panelIds }: ViewToggle
     // either tab lands on the other one.
     const next = VIEWS[(at + step + VIEWS.length) % VIEWS.length]
     tabs.current[next.value]?.focus()
-    if (next.value === 'json' || unavailable === null) onChange(next.value)
+    if (next.value !== view && (next.value === 'json' || unavailable === null)) {
+      onChange(next.value)
+    }
   }
 
   return (
@@ -68,8 +70,12 @@ export function ViewToggle({ view, onChange, unavailable, panelIds }: ViewToggle
               // selected tab is the one it lands on.
               tabIndex={selected ? 0 : -1}
               onKeyDown={(event) => onKeyDown(event, at)}
+              // Never for the tab that is already selected: the JSON view is
+              // where a document with unparseable text has been *sent*, and
+              // pressing JSON there would rewrite a remembered "form" into a
+              // preference nobody chose.
               onClick={() => {
-                if (!blocked) onChange(tab.value)
+                if (!blocked && tab.value !== view) onChange(tab.value)
               }}
               className={cn(
                 'rounded-md px-3 py-1 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',

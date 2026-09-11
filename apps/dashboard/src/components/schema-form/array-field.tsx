@@ -166,6 +166,7 @@ export function ArrayField({ spec, value, onChange, error }: ArrayFieldProps) {
             {choices === null ? (
               <Input
                 {...wiring}
+                aria-required={spec.required || undefined}
                 ref={addControl}
                 type={spec.items.kind === 'number' ? 'number' : 'text'}
                 step={spec.items.kind === 'number' && spec.items.integer ? 1 : undefined}
@@ -191,6 +192,7 @@ export function ArrayField({ spec, value, onChange, error }: ArrayFieldProps) {
                   id={wiring.id}
                   aria-describedby={wiring['aria-describedby']}
                   aria-invalid={wiring['aria-invalid']}
+                  aria-required={spec.required || undefined}
                   className="max-w-60"
                 >
                   <SelectValue placeholder="Choose one" />

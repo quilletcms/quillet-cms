@@ -71,12 +71,14 @@ export function LeafField({ spec, value, onChange, error }: LeafFieldProps) {
         spec.kind === 'boolean' ? (
           <Checkbox
             {...wiring}
+            aria-required={spec.required || undefined}
             checked={value === true}
             onCheckedChange={(checked) => onChange(checked === true)}
           />
         ) : spec.kind === 'number' ? (
           <Input
             {...wiring}
+            aria-required={spec.required || undefined}
             type="number"
             inputMode={spec.integer ? 'numeric' : 'decimal'}
             step={spec.integer ? 1 : 'any'}
@@ -117,6 +119,12 @@ function StringControl({ spec, value, onChange, wiring }: StringControlProps) {
   // longer has — and the schema says "missing" rather than "too short".
   const write = (next: string) => onChange(next === '' ? undefined : next)
 
+  // Said on the control rather than drawn beside the label: every other form in
+  // the dashboard marks a required field the same way, which is not at all
+  // (`metadata-form.tsx` has one), and inventing a visible convention here
+  // would make the generated form the odd one out.
+  const required = spec.required || undefined
+
   if (spec.enum !== undefined) {
     // What the document already holds, even where the schema no longer offers
     // it: a select that silently showed nothing would look like an empty field
@@ -131,6 +139,7 @@ function StringControl({ spec, value, onChange, wiring }: StringControlProps) {
           id={wiring.id}
           aria-describedby={wiring['aria-describedby']}
           aria-invalid={wiring['aria-invalid']}
+          aria-required={required}
           className="max-w-60"
         >
           <SelectValue placeholder="Choose one" />
@@ -148,18 +157,33 @@ function StringControl({ spec, value, onChange, wiring }: StringControlProps) {
   }
 
   if (spec.widget === 'markdown') {
-    return <MarkdownField value={value} onChange={onChange} label={spec.label} wiring={wiring} />
+    return (
+      <MarkdownField
+        value={value}
+        onChange={onChange}
+        label={spec.label}
+        required={spec.required}
+        wiring={wiring}
+      />
+    )
   }
 
   if (spec.widget === 'textarea') {
     return (
-      <Textarea {...wiring} rows={3} value={text} onChange={(event) => write(event.target.value)} />
+      <Textarea
+        {...wiring}
+        aria-required={required}
+        rows={3}
+        value={text}
+        onChange={(event) => write(event.target.value)}
+      />
     )
   }
 
   return (
     <Input
       {...wiring}
+      aria-required={required}
       type={inputType(spec.format)}
       value={text}
       onChange={(event) => write(event.target.value)}
