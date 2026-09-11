@@ -34,6 +34,28 @@ const API_EXACT = ['/healthz', '/readyz']
  */
 const API_PATHS = [...API_PREFIXES.map((prefix) => `${prefix}/{*path}`), ...API_EXACT]
 
+/**
+ * The request path with its escapes resolved, for the rules that read it.
+ *
+ * Express does not decode `req.path` before matching, so `/robots%2Etxt`
+ * reaches these rules as three characters where the dot should be and looks
+ * like an extensionless route. Nothing dangerous follows from that —
+ * `express.static` still serves only files that exist, and the fallback only
+ * ever sends a fixed `index.html` — but a crawler asking for a file should not
+ * be handed a page.
+ *
+ * A lone `%` is not a valid escape and `decodeURIComponent` throws on it, so
+ * the undecodable path answers for itself: it is still the thing that was
+ * asked for, and it contains no hidden dot by definition.
+ */
+function decodedPath(path: string): string {
+  try {
+    return decodeURIComponent(path)
+  } catch {
+    return path
+  }
+}
+
 /** Whether a path belongs to the API rather than to the dashboard. */
 function isApiPath(path: string): boolean {
   return (
@@ -74,8 +96,18 @@ const APP_ROUTES = ['login', 'register', 'p', 'projects'] as const
  * Files the build *does* ship are unaffected — `express.static` runs before
  * this and serves them — so this only ever decides what a miss looks like.
  */
+/**
+ * A final segment carrying no extension — with `%2E` counted as the dot it is.
+ *
+ * `renderPath` is a pattern rather than a predicate, so this is where the
+ * encoded case has to be handled: `decodedPath` covers the other rule below,
+ * and an alternation that accepted `robots%2Etxt` here would answer it with
+ * `index.html` before anything else was consulted.
+ */
+const NO_EXTENSION = '(?:(?!%2[eE])[^/.])*'
+
 const SPA_FALLBACK = new RegExp(
-  `^/(?:${APP_ROUTES.join('|')})(?:/|$)` + '|' + '^/(?:[^?]*/)?[^/.]*$',
+  `^/(?:${APP_ROUTES.join('|')})(?:/|$)` + '|' + `^/(?:[^?]*/)?${NO_EXTENSION}$`,
 )
 
 /** A path whose final segment carries an extension: a request for a file. */
@@ -129,7 +161,10 @@ class HttpOnlyExpressLoader extends ExpressLoader {
     // only ever hang a request.
     const app = httpAdapter.getInstance<Express>()
     app.get('/{*path}', (req: Request, res: Response, next: NextFunction) => {
-      if (!FILE_REQUEST.test(req.path) || isApiPath(req.path)) {
+      // Decoded for both questions: an encoded dot hides an extension, and an
+      // encoded slash hides the prefix that says whose 404 this is.
+      const path = decodedPath(req.path)
+      if (!FILE_REQUEST.test(path) || isApiPath(path)) {
         next()
         return
       }

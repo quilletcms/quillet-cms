@@ -500,11 +500,15 @@ export class DocumentsService {
     // An unreadable header is refused here too, though `prepareWrite` has
     // already answered 422 for one: this method is exported as a primitive, and
     // a direct caller that skipped that check must not get a condition that
-    // silently passes.
+    // silently passes. Through the same function, so one header has one answer
+    // — folding it into the 409 below would tell a direct caller to reload and
+    // try again about a validator this API could never have issued, which is a
+    // loop that cannot end.
     if (input.ifMatch !== undefined) {
+      assertIfMatchReadable(input.ifMatch)
       const expected = ifMatchHash(input.ifMatch)
       const present = document !== null && document.deletedAt === null
-      if (expected === null || !present || latest?.contentHash !== expected) {
+      if (!present || latest?.contentHash !== expected) {
         throw new WriteConflictException(HEAD_MOVED)
       }
     }

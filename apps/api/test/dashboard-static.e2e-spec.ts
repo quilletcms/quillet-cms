@@ -105,6 +105,24 @@ describe('dashboard static serving', () => {
       }
     })
 
+    /**
+     * Express does not decode `req.path` before it matches, so `%2E` reaches
+     * the rule as three characters and the final segment looks extensionless.
+     * Nothing is read and nothing traverses — `express.static` still serves
+     * only real files, and the fallback only ever sends a fixed `index.html` —
+     * but a crawler asking for `/robots%2Etxt` is asking for a file, and
+     * answering it with a page is the wrong kind of answer.
+     */
+    it('reads a percent-encoded dot as the file extension it is', async () => {
+      for (const path of ['/nope%2Etxt', '/nope%2Fthing%2Epng']) {
+        const res = await http().get(path).expect(404).expect('content-type', /json/)
+        expect(res.body).toEqual({ error: 'not_found', message: 'No such file.' })
+      }
+      // A lone `%` is not decodable, and must not take the rule down with it:
+      // no extension, so it is still a route.
+      await http().get('/100%25').expect(200).expect('content-type', /html/)
+    })
+
     it('still serves a file with an extension that the build actually ships', async () => {
       await http()
         .get('/robots.txt')
