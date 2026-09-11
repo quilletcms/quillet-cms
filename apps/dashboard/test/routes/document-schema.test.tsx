@@ -206,6 +206,53 @@ describe('what is never checked in the browser', () => {
   })
 })
 
+describe('a bound schema that cannot be loaded', () => {
+  /** The schema this document answers to, answering with a 500 every time. */
+  function theSchemaIsUnreachable() {
+    server.use(
+      http.get('/api/v1/projects/:project/envs/:env/documents/*', ({ request }) => {
+        if (!new URL(request.url).pathname.endsWith('_schemas/hero')) return undefined
+        return HttpResponse.json({ error: 'internal', message: 'Broke.' }, { status: 500 })
+      }),
+    )
+  }
+
+  it('says so, keeps the text editable, and offers to try again', async () => {
+    theSchemaIsUnreachable()
+    const { container } = await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    // Absence and failure look identical inside the closure, so without this
+    // the editor waits for a body that is never coming: no toggle, no
+    // sentence, and nothing on screen saying the document's own schema could
+    // not be read.
+    const banner = await screen.findByRole('alert')
+    expect(banner).toHaveTextContent('hero')
+    expect(banner).toHaveTextContent(/validation is off/i)
+
+    // And the document is still a document: the text is there, and a save is
+    // still the way to find out what the server thinks.
+    retype(container, '{"title": "Hi"}')
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+    expect(screen.queryByRole('region', { name: /problem/ })).toBeNull()
+  })
+
+  it('checks the document again once the schema arrives', async () => {
+    theSchemaIsUnreachable()
+    const { container } = await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    const banner = await screen.findByRole('alert')
+
+    // The seeded schema, once the failure is out of the way.
+    server.resetHandlers()
+    await userEvent.click(within(banner).getByRole('button', { name: 'Retry' }))
+
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    retype(container, '{"subtitle": "Hi"}')
+    expect(await problems('1 problem')).toHaveTextContent('Missing `title`.')
+  })
+})
+
 describe('a refusal that has been dealt with', () => {
   it('stops being shown once a save lands', async () => {
     const { container } = await renderRoute(HERO)

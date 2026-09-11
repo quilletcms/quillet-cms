@@ -125,7 +125,11 @@ export function DocumentEditor({
   // Never awaited and never a state of its own: a schema that is missing, not
   // yet loaded or not an object simply produces less advice, and the save still
   // goes to the one authority on whether the body is acceptable.
-  const schemas = useDocumentSchema({
+  const {
+    schemas,
+    failed: unreadable,
+    retry: reloadSchemas,
+  } = useDocumentSchema({
     slug,
     env,
     locale: defaultLocale,
@@ -325,6 +329,25 @@ export function DocumentEditor({
       {publishError ? (
         <Banner tone="error" title="Could not change what is published">
           {readMessage(publishError)}
+        </Banner>
+      ) : null}
+
+      {/* A schema that could not be *read* is a different fact from a schema
+          that is not there, and the closure cannot tell them apart on its own:
+          both are a missing body, and the editor would otherwise wait for one
+          that is never coming — no toggle, no sentence, no signal at all. The
+          text stays editable and Save stays available: the server is the
+          authority on the body either way, and a document nobody can save is a
+          worse answer than one nobody can check. */}
+      {unreadable.length > 0 ? (
+        <Banner tone="error">
+          <span className="flex flex-wrap items-center gap-3">
+            Could not load the schema <code className="font-mono">{unreadable[0]}</code>; validation
+            is off until it loads.
+            <Button variant="outline" size="sm" onClick={reloadSchemas}>
+              Retry
+            </Button>
+          </span>
         </Banner>
       ) : null}
 

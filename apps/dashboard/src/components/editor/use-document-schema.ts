@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { useQueries, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { documentQuery } from '@/api/hooks/documents'
 import { qk } from '@/api/keys'
@@ -27,6 +28,24 @@ interface Options {
   enabled: boolean
 }
 
+/** The closure, and whether any of it is missing because a request failed. */
+export interface DocumentSchemas {
+  /** The bodies, by the name each was asked for under. */
+  schemas: Record<string, unknown>
+  /**
+   * The names whose request failed, in the order they were asked for.
+   *
+   * Reported separately because inside `schemas` a failure and an absence look
+   * identical — both are `undefined` — and they are not the same fact: one is
+   * "this document names a schema that is not there", which publishing will
+   * refuse, and the other is "the dashboard could not read it just now", which
+   * a person can act on by trying again.
+   */
+  failed: string[]
+  /** Asks for the ones that failed again. */
+  retry: () => void
+}
+
 /**
  * Every schema needed to check one document, by name — the one it is bound to,
  * and everything that one reaches by bare `$ref`.
@@ -49,13 +68,7 @@ interface Options {
  * already on the list is never added twice, so `page` → `cta` → `page` settles
  * rather than running for ever.
  */
-export function useDocumentSchema({
-  slug,
-  env,
-  locale,
-  name,
-  enabled,
-}: Options): Record<string, unknown> {
+export function useDocumentSchema({ slug, env, locale, name, enabled }: Options): DocumentSchemas {
   const client = useQueryClient()
 
   const names: string[] = name === null ? [] : [name]
@@ -70,15 +83,35 @@ export function useDocumentSchema({
     }
   }
 
-  return useQueries({
+  const { schemas, failed } = useQueries({
     queries: names.map((schema) => ({
       ...documentQuery(slug, env, `${SCHEMAS_SEGMENT}/${schema}`, locale),
       enabled,
     })),
-    // The bodies, by the name each was asked for under. React Query keeps the
-    // previous object when the new one is deeply equal, so this is a stable
-    // value to validate against rather than a new one every render.
-    combine: (results: UseQueryResult<DocumentView>[]): Record<string, unknown> =>
-      Object.fromEntries(names.map((schema, index) => [schema, results[index]?.data?.content])),
+    // The bodies by the name each was asked for under, and the names that did
+    // not arrive. Data only — no functions — because React Query keeps the
+    // previous object when the new one is deeply equal, and that is what makes
+    // this a stable value to validate against rather than a new one every
+    // render.
+    combine: (results: UseQueryResult<DocumentView>[]) => ({
+      schemas: Object.fromEntries(
+        names.map((schema, index) => [schema, results[index]?.data?.content]),
+      ),
+      failed: names.filter((_, index) => results[index]?.isError === true),
+    }),
   })
+
+  // Built here rather than in `combine` for the reason above: a fresh function
+  // in that object would make every render a new object, and the closure has to
+  // keep its identity for the validator memoised on it.
+  const key = failed.join(' ')
+  const retry = useCallback(() => {
+    for (const schema of key === '' ? [] : key.split(' ')) {
+      void client.refetchQueries({
+        queryKey: qk.document(slug, env, `${SCHEMAS_SEGMENT}/${schema}`, locale),
+      })
+    }
+  }, [client, key, slug, env, locale])
+
+  return { schemas, failed, retry }
 }
