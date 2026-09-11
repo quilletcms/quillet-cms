@@ -136,10 +136,7 @@ const NAMED_REFERRERS = 5
  * and says nothing about *where*, which is the only part somebody can act on.
  * So the keys follow it, by document rather than by place: the same page
  * pointing at this document from three slots is one document to go and edit.
- *
- * Five, then a count. A dialog that listed fifty keys would be a dialog nobody
- * reads to the end, and the Used-by panel on the document itself is where the
- * whole list belongs.
+ * How many are named, and why, is `nameKeys`'s rule.
  */
 export function inUseMessage(error: unknown): string {
   if (!isApiError(error)) return copy.somethingWentWrong
@@ -150,10 +147,10 @@ export function inUseMessage(error: unknown): string {
 /**
  * Some of a list of keys, and a count of the rest.
  *
- * Five, then a number. A dialog that listed fifty keys would be a dialog nobody
+ * Five, then a count. A dialog that listed fifty keys would be a dialog nobody
  * reads to the end, and the Used-by panel on the document itself is where the
- * whole list belongs. Shared with the gate on the row actions, so a refusal
- * reads the same however it was arrived at.
+ * whole list belongs. Shared between `inUseMessage` and the gate on the row
+ * actions, so a refusal reads the same however it was arrived at.
  */
 export function nameKeys(keys: string[]): string {
   const named = keys.slice(0, NAMED_REFERRERS)

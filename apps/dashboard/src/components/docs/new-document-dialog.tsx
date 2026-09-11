@@ -42,10 +42,10 @@ import type { components } from '@/api/schema'
 type ProjectView = components['schemas']['ProjectView']
 
 /** The three kinds of document, named the way a person would ask for them. */
-const TYPES: { value: DocumentType; label: string; help: string }[] = [
-  { value: 'json', label: 'Structured', help: 'JSON' },
-  { value: 'md', label: 'Markdown', help: 'Markdown' },
-  { value: 'text', label: 'Plain text', help: 'Text' },
+const TYPES: { value: DocumentType; label: string }[] = [
+  { value: 'json', label: 'Structured' },
+  { value: 'md', label: 'Markdown' },
+  { value: 'text', label: 'Plain text' },
 ]
 
 interface NewDocumentDialogProps {
