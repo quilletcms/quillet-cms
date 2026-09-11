@@ -20,6 +20,7 @@ import { InheritedPanel } from './inherited-panel'
 import { MetadataForm } from './metadata-form'
 import { SchemaErrors } from './schema-errors'
 import { UnsavedGuard } from './unsaved-guard'
+import { UsedByPanel } from './used-by-panel'
 import { CONFLICT_MESSAGE, useDocumentDraft } from './use-document-draft'
 import { useDocumentSchema } from './use-document-schema'
 import { FIX_THE_JSON, useViewChoice, viewStorageKey, type View } from './use-view-choice'
@@ -103,6 +104,11 @@ export function DocumentEditor({
   // content: nothing here validates it, and it is where the folder says what
   // validates everything beside it.
   const isIndex = isIndexKey(doc.key)
+
+  // Only a body that can hold a reference can be the target of one: a folder's
+  // settings and a schema are rules rather than content, and nothing resolves
+  // a `{ "$ref" }` in them.
+  const referable = doc.type === 'json' && !isIndex && !isSchemaKey(doc.key)
 
   // Which schema this document answers to, if any — its own or the one its
   // folder hands it, which is the difference `effectiveSchema` already carries.
@@ -349,6 +355,9 @@ export function DocumentEditor({
               >
                 {view === 'form' && fields !== null ? (
                   <SchemaForm
+                    slug={slug}
+                    env={env}
+                    defaultLocale={defaultLocale}
                     fields={fields}
                     value={draft.content}
                     problems={problems}
@@ -406,6 +415,10 @@ export function DocumentEditor({
               valid={draft.valid}
               onApply={draft.applyJson}
             />
+          ) : null}
+
+          {referable ? (
+            <UsedByPanel slug={slug} env={env} documentKey={doc.key} locale={doc.locale} />
           ) : null}
 
           <h2 className="font-heading text-sm font-medium">Details</h2>

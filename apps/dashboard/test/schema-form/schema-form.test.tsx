@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { renderWithProviders } from '../render'
 import { SchemaForm } from '@/components/schema-form/schema-form'
 import { analyseSchema } from '@/lib/schema-form/simple-schema'
 import type { Problem } from '@/lib/schema-validate'
@@ -44,10 +45,22 @@ function renderForm(schema: unknown, content: Content = {}, problems: Problem[] 
   function Harness() {
     const [value, setValue] = useState<Content>(content)
     seen.content = value
-    return <SchemaForm fields={fields} value={value} onChange={setValue} problems={problems} />
+    return (
+      <SchemaForm
+        slug="acme"
+        env="main"
+        defaultLocale="en"
+        fields={fields}
+        value={value}
+        onChange={setValue}
+        problems={problems}
+      />
+    )
   }
 
-  return { seen, ...render(<Harness />) }
+  // With a query client, because one of the controls is a reference picker and
+  // the documents it offers come from the API like everything else.
+  return { seen, ...renderWithProviders(<Harness />) }
 }
 
 describe('a form generated from a simple schema', () => {
@@ -62,7 +75,7 @@ describe('a form generated from a simple schema', () => {
     expect(screen.getByRole('checkbox', { name: 'featured' })).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'tags' })).toBeInTheDocument()
     expect(screen.getByRole('group', { name: 'Hero' })).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: 'Target' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Target' })).toBeInTheDocument()
   })
 
   it('shows what the body already holds', () => {
@@ -80,7 +93,8 @@ describe('a form generated from a simple schema', () => {
     expect(screen.getByRole('spinbutton', { name: 'order' })).toHaveValue(3)
     expect(screen.getByText('one')).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'alt' })).toHaveValue('A photo')
-    expect(screen.getByRole('textbox', { name: 'Target' })).toHaveValue('landing/cta')
+    // The key itself, because this environment holds no such document to name.
+    expect(screen.getByRole('combobox', { name: 'Target' })).toHaveValue('landing/cta')
   })
 
   it('writes every edit back into the body it was given', async () => {

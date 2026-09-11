@@ -1,0 +1,279 @@
+import { useId, useMemo, useState } from 'react'
+import { cn } from 'cn'
+import { X } from 'lucide-react'
+import { useAllDocuments } from '@/api/hooks/documents'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { isIndexKey, isSchemaKey } from '@/lib/key'
+import type { FieldWiring } from '@/components/form/field'
+
+/** What `x-quillet.ref` says when any document at all will do. */
+const ANY = '*'
+
+/** What the list says instead of options, in the three states that have none. */
+export const LOADING = 'Loading documents…'
+export const FAILED = 'Could not load documents.'
+export const NO_MATCH = 'No documents match.'
+
+/** One document somebody could point at. */
+interface Candidate {
+  key: string
+  /** The document's own title, or `''` when it has none: then the key is it. */
+  title: string
+  /** Whether that title came from the default locale, which settles ties. */
+  pinned: boolean
+}
+
+/** What an option shows as its first line. */
+function nameOf(candidate: Candidate): string {
+  return candidate.title || candidate.key
+}
+
+interface RefPickerProps {
+  slug: string
+  env: string
+  /** The project's default locale, which is the one a title is read from. */
+  defaultLocale: string
+  /** The schema the target must answer to, or `*` for any document at all. */
+  target: string
+  /** The field's label, so Clear can say which reference it clears. */
+  label: string
+  /** The key the property points at, or `''` when it points nowhere. */
+  value: string
+  onPick: (key: string) => void
+  /** Takes the property off the document entirely. */
+  onClear: () => void
+  wiring: FieldWiring
+  required?: boolean
+}
+
+/**
+ * Which document a reference points at, chosen from the ones that fit.
+ *
+ * A combobox rather than a select (spec §9.4): an environment has as many
+ * documents as a site has pages, and a list you cannot type into stops being
+ * usable somewhere around thirty. It is built by hand rather than out of
+ * `ui/command.tsx` for two reasons — cmdk pins `aria-expanded` to `true` on its
+ * input, which is a lie on a closed combobox and the one attribute the pattern
+ * turns on, and its matching is fuzzy where a key is something people type
+ * exactly.
+ *
+ * The candidates are the whole environment filtered down to what a reference
+ * can actually resolve: json documents, never a folder's `_index` or a schema,
+ * and — unless the property takes anything — only those bound to the schema it
+ * names. Filtering here rather than asking the API for it, because the listing
+ * is the same one the tree already holds and a reference picker should not cost
+ * a round trip per keystroke.
+ */
+export function RefPicker({
+  slug,
+  env,
+  defaultLocale,
+  target,
+  label,
+  value,
+  onPick,
+  onClear,
+  wiring,
+  required,
+}: RefPickerProps) {
+  const documents = useAllDocuments(slug, env, '')
+  const listId = `${useId()}-listbox`
+  const [open, setOpen] = useState(false)
+  /**
+   * What has been typed, or `null` for "nothing yet": the box then shows the
+   * document that is chosen. One state rather than two, so closing the list
+   * always puts the chosen document back — a half-typed search left behind in
+   * the box would read as the value.
+   */
+  const [typed, setTyped] = useState<string | null>(null)
+  const [active, setActive] = useState(0)
+
+  const candidates = useMemo(() => {
+    const byKey = new Map<string, Candidate>()
+    for (const item of documents.items) {
+      if (item.type !== 'json') continue
+      // Neither holds content a reference could resolve: an `_index` is a
+      // folder's settings and a `_schemas/…` body is a rule.
+      if (isIndexKey(item.key) || isSchemaKey(item.key)) continue
+      if (target !== ANY && item.effectiveSchema !== target) continue
+      // The listing is one row per locale and this is a list of documents: a
+      // reference names no locale, so the same key must not be offered twice.
+      // The name shown is the default locale's title where there is one — the
+      // same document called `Hero` in English and `Held` in German is offered
+      // under the name the project is written in — and any other locale's only
+      // for a document that has not been titled there.
+      const pinned = item.locale === defaultLocale
+      const held = byKey.get(item.key)
+      if (held === undefined) {
+        byKey.set(item.key, { key: item.key, title: item.title ?? '', pinned })
+        continue
+      }
+      if (held.pinned) continue
+      if (pinned) {
+        held.title = item.title ?? ''
+        held.pinned = true
+      } else if (held.title === '' && item.title) held.title = item.title
+    }
+    return [...byKey.values()]
+  }, [documents.items, defaultLocale, target])
+
+  const chosen = candidates.find((candidate) => candidate.key === value) ?? null
+  const text = typed ?? (chosen === null ? value : nameOf(chosen))
+
+  const matches = useMemo(() => {
+    const needle = (typed ?? '').trim().toLowerCase()
+    if (needle === '') return candidates
+    return candidates.filter(
+      (candidate) =>
+        candidate.key.toLowerCase().includes(needle) ||
+        candidate.title.toLowerCase().includes(needle),
+    )
+  }, [candidates, typed])
+
+  // Open with nothing to offer is not expanded: there is no list to point
+  // `aria-controls` at, and saying otherwise would announce a listbox that is
+  // not there. The panel below still says why it is empty.
+  const expanded = open && matches.length > 0
+  const at = Math.min(active, matches.length - 1)
+  const optionId = (index: number) => `${listId}-${index}`
+
+  function close() {
+    setOpen(false)
+    setTyped(null)
+    setActive(0)
+  }
+
+  function choose(candidate: Candidate) {
+    onPick(candidate.key)
+    close()
+  }
+
+  function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (!open) {
+        setOpen(true)
+        return
+      }
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      setActive(Math.max(0, Math.min(matches.length - 1, at + step)))
+      return
+    }
+    if (event.key === 'Enter' && expanded) {
+      // Only while the list is open: Enter in a closed box belongs to whatever
+      // form the field is in, not to a picker that is showing nothing.
+      event.preventDefault()
+      const candidate = matches[at]
+      if (candidate) choose(candidate)
+      return
+    }
+    if (event.key === 'Escape' && open) {
+      event.preventDefault()
+      close()
+    }
+  }
+
+  // Only once the listing has an answer: a key that is merely still loading,
+  // or one the request never arrived for, is not a key that is missing.
+  const missing = value !== '' && chosen === null && !documents.isPending && !documents.isError
+
+  return (
+    <div className="relative flex flex-col gap-1">
+      <div className="flex items-center gap-1">
+        <Input
+          {...wiring}
+          role="combobox"
+          aria-expanded={expanded}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={expanded ? optionId(at) : undefined}
+          aria-required={required || undefined}
+          autoComplete="off"
+          spellCheck={false}
+          value={text}
+          onChange={(event) => {
+            setTyped(event.target.value)
+            setOpen(true)
+            setActive(0)
+          }}
+          onFocus={() => setOpen(true)}
+          // And on a click too: after Escape the box still has focus, and a
+          // person clicking the thing they just closed means to open it again.
+          onClick={() => setOpen(true)}
+          // A click on an option would otherwise blur the box first and close
+          // the list out from under the pointer — see `onMouseDown` below.
+          onBlur={close}
+          onKeyDown={onKeyDown}
+        />
+        {value === '' ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={`Clear ${label}`}
+            onClick={() => {
+              onClear()
+              close()
+            }}
+          >
+            <X aria-hidden="true" />
+          </Button>
+        )}
+      </div>
+
+      {missing ? (
+        <p className="text-xs text-muted-foreground">
+          {target === ANY
+            ? 'This document was not found.'
+            : `This document was not found or does not use the ${target} schema.`}
+        </p>
+      ) : null}
+
+      {open ? (
+        <div className="absolute top-full right-0 left-0 z-20 mt-1 rounded-md border bg-popover p-1 shadow-md">
+          {documents.isPending ? (
+            <p className="px-2 py-1.5 text-sm text-muted-foreground">{LOADING}</p>
+          ) : documents.isError ? (
+            // Said in the list and nowhere else: the field still holds its
+            // value, and a banner would make a failed listing look like a
+            // failed document.
+            <p className="px-2 py-1.5 text-sm text-muted-foreground">{FAILED}</p>
+          ) : matches.length === 0 ? (
+            <p className="px-2 py-1.5 text-sm text-muted-foreground">{NO_MATCH}</p>
+          ) : (
+            <ul id={listId} role="listbox" aria-label={label} className="max-h-60 overflow-y-auto">
+              {matches.map((candidate, index) => (
+                <li
+                  key={candidate.key}
+                  id={optionId(index)}
+                  role="option"
+                  aria-selected={candidate.key === value}
+                  className={cn(
+                    'cursor-default rounded-sm px-2 py-1.5',
+                    index === at && 'bg-muted',
+                  )}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => choose(candidate)}
+                >
+                  <span className="block truncate text-sm">{nameOf(candidate)}</span>
+                  {/* Full contrast on the active row: muted grey on the muted
+                      highlight is 4.34:1, which is under the bar at this size.
+                      The same trade `ui/command.tsx` makes for its own items. */}
+                  <span
+                    className={cn(
+                      'block truncate font-mono text-xs',
+                      index === at ? 'text-foreground' : 'text-muted-foreground',
+                    )}
+                  >
+                    {candidate.key}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : null}
+    </div>
+  )
+}

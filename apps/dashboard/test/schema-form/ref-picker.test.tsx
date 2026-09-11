@@ -1,0 +1,237 @@
+import { useState } from 'react'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { delay, http, HttpResponse } from 'msw'
+import { RefField } from '@/components/schema-form/ref-field'
+import { FAILED, LOADING, NO_MATCH } from '@/components/schema-form/ref-picker'
+import { fx } from '../msw/fixtures'
+import { server } from '../msw/server'
+import { documentId, state } from '../msw/state'
+import { renderWithProviders } from '../render'
+import type { LeafSpec } from '@/lib/schema-form/simple-schema'
+
+type RefSpec = Extract<LeafSpec, { kind: 'ref' }>
+
+const LIST = '/api/v1/projects/:project/envs/:env/documents'
+
+function spec(overrides: Partial<RefSpec> = {}): RefSpec {
+  return {
+    kind: 'ref',
+    name: 'target',
+    label: 'Target',
+    required: false,
+    target: 'hero',
+    ...overrides,
+  }
+}
+
+/**
+ * The picker over a property something else owns, which is the arrangement the
+ * generated form is in: the draft holds the body, the field draws it and hands
+ * every edit straight back. `seen.value` is the property as it would be saved.
+ */
+function renderField(fieldSpec: RefSpec, initial?: unknown) {
+  const seen: { value: unknown } = { value: initial }
+
+  function Harness() {
+    const [value, setValue] = useState<unknown>(initial)
+    seen.value = value
+    return (
+      <RefField
+        slug="acme"
+        env="main"
+        defaultLocale="en"
+        spec={fieldSpec}
+        value={value}
+        onChange={(next) => setValue(next)}
+      />
+    )
+  }
+
+  return { seen, ...renderWithProviders(<Harness />) }
+}
+
+/**
+ * The box, once the environment's documents have arrived behind it.
+ *
+ * Opened and closed again to wait for them: the list is the only thing on
+ * screen that says a listing is still in flight, so a test that did not look
+ * at it would go on to assert about candidates that had not arrived.
+ */
+async function openPicker(fieldSpec: RefSpec = spec(), initial?: unknown) {
+  const rendered = renderField(fieldSpec, initial)
+  const input = screen.getByRole('combobox', { name: 'Target' })
+  await userEvent.click(input)
+  await waitFor(() => expect(screen.queryByText(LOADING)).toBeNull())
+  await userEvent.keyboard('{Escape}')
+  return { ...rendered, input }
+}
+
+/**
+ * Two more documents to choose between: one bound to the same schema as the
+ * seeded `landing/hero`, one bound to another, and one that is not json at all.
+ */
+beforeEach(() => {
+  for (const document of [
+    fx.documentView({ key: 'promos/spring', title: 'Spring promo', schema: 'hero', content: {} }),
+    fx.documentView({ key: 'promos/summer', title: null, schema: 'cta', content: {} }),
+    fx.documentView({ key: 'notes/plain', type: 'text', title: 'A note', content: 'words' }),
+  ]) {
+    state.documents.set(documentId(document.key, document.locale), document)
+  }
+})
+
+describe('the reference picker', () => {
+  it('is a combobox that says what it controls and what it has open', async () => {
+    const { input } = await openPicker()
+    expect(input).toHaveAttribute('aria-expanded', 'false')
+    expect(input).toHaveAttribute('aria-autocomplete', 'list')
+    expect(input).toHaveAttribute('aria-controls')
+    expect(screen.queryByRole('listbox')).toBeNull()
+
+    await userEvent.click(input)
+
+    expect(input).toHaveAttribute('aria-expanded', 'true')
+    const list = screen.getByRole('listbox')
+    expect(input.getAttribute('aria-controls')).toBe(list.id)
+    // The active option is named rather than focused: focus stays in the box
+    // being typed into, which is the whole of the combobox pattern. The list
+    // opens on its first option, so Enter always has something to take.
+    const options = within(list).getAllByRole('option')
+    expect(input.getAttribute('aria-activedescendant')).toBe(options[0].id)
+
+    await userEvent.keyboard('{ArrowDown}')
+    expect(input.getAttribute('aria-activedescendant')).toBe(options[1].id)
+  })
+
+  it('offers only the json documents bound to the schema the property names', async () => {
+    const { input } = await openPicker()
+    await userEvent.click(input)
+
+    const options = within(screen.getByRole('listbox')).getAllByRole('option')
+    expect(options.map((option) => option.textContent)).toEqual([
+      'Herolanding/hero',
+      'Spring promopromos/spring',
+    ])
+  })
+
+  it('offers every document a person could point at when the target is any', async () => {
+    const { input } = await openPicker(spec({ target: '*' }))
+    await userEvent.click(input)
+
+    const options = within(screen.getByRole('listbox')).getAllByRole('option')
+    // Folder settings, schemas and anything that is not json are not documents
+    // a reference can resolve; an untitled one is offered as its key.
+    expect(options.map((option) => option.textContent)).toEqual([
+      'Herolanding/hero',
+      'Spring promopromos/spring',
+      'promos/summerpromos/summer',
+    ])
+  })
+
+  it('chooses with the keyboard alone, and writes `$ref`', async () => {
+    const { input, seen } = await openPicker()
+    await userEvent.click(input)
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+
+    expect(seen.value).toEqual({ $ref: 'promos/spring' })
+    expect(input).toHaveValue('Spring promo')
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
+  it('keeps everything else the property was carrying', async () => {
+    const { input, seen } = await openPicker(spec(), { $ref: 'landing/hero', label: 'Spring' })
+    await userEvent.click(input)
+    await userEvent.click(screen.getByRole('option', { name: /Spring promo/ }))
+
+    expect(seen.value).toEqual({ $ref: 'promos/spring', label: 'Spring' })
+  })
+
+  it('filters by title and by key, whatever the case', async () => {
+    const { input } = await openPicker()
+    await userEvent.click(input)
+    await userEvent.type(input, 'SPRING')
+    expect(within(screen.getByRole('listbox')).getAllByRole('option')).toHaveLength(1)
+
+    await userEvent.clear(input)
+    await userEvent.type(input, 'landing/')
+    const options = within(screen.getByRole('listbox')).getAllByRole('option')
+    expect(options).toHaveLength(1)
+    expect(options[0]).toHaveTextContent('landing/hero')
+  })
+
+  it('says so when nothing matches, and stays open', async () => {
+    const { input } = await openPicker()
+    await userEvent.click(input)
+    await userEvent.type(input, 'nothing like this')
+
+    expect(screen.getByText(NO_MATCH)).toBeInTheDocument()
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(input).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('closes on Escape and puts the chosen document back in the box', async () => {
+    const { input } = await openPicker(spec(), { $ref: 'landing/hero' })
+    expect(input).toHaveValue('Hero')
+
+    await userEvent.click(input)
+    await userEvent.type(input, 'spring')
+    await userEvent.keyboard('{Escape}')
+
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(input).toHaveValue('Hero')
+  })
+
+  it('takes the property off the document when the reference is cleared', async () => {
+    const { seen } = await openPicker(spec(), { $ref: 'landing/hero' })
+    await userEvent.click(screen.getByRole('button', { name: 'Clear Target' }))
+
+    expect(seen.value).toBeUndefined()
+    expect(screen.getByRole('combobox', { name: 'Target' })).toHaveValue('')
+  })
+
+  it('keeps a key it cannot account for, and says what is wrong with it', async () => {
+    const { input, seen } = await openPicker(spec(), { $ref: 'landing/gone' })
+
+    expect(input).toHaveValue('landing/gone')
+    expect(
+      await screen.findByText('This document was not found or does not use the hero schema.'),
+    ).toBeInTheDocument()
+    expect(seen.value).toEqual({ $ref: 'landing/gone' })
+  })
+
+  it('is usable while the documents are still on their way', async () => {
+    server.use(
+      http.get(LIST, async () => {
+        await delay(40)
+        return undefined
+      }),
+    )
+    renderField(spec())
+
+    const input = screen.getByRole('combobox', { name: 'Target' })
+    await userEvent.click(input)
+    expect(input).toBeEnabled()
+    expect(screen.getByText(LOADING)).toBeInTheDocument()
+
+    await waitFor(() => expect(screen.queryByText(LOADING)).toBeNull())
+    expect(within(screen.getByRole('listbox')).getAllByRole('option').length).toBeGreaterThan(0)
+  })
+
+  it('says the list could not be loaded, and still holds its value', async () => {
+    server.use(
+      http.get(LIST, () =>
+        HttpResponse.json({ error: 'internal', message: 'Broke.' }, { status: 500 }),
+      ),
+    )
+    renderField(spec(), { $ref: 'landing/hero' })
+
+    const input = screen.getByRole('combobox', { name: 'Target' })
+    await userEvent.click(input)
+    expect(await screen.findByText(FAILED)).toBeInTheDocument()
+    // No banner and no blanked field: the property still points where it did.
+    expect(input).toHaveValue('landing/hero')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+})

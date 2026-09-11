@@ -35,6 +35,14 @@ function orNothing(content: Content): Content | undefined {
 }
 
 interface SchemaFormProps {
+  /**
+   * Which environment the body belongs to, for the one field that needs more
+   * than the schema to be drawn: a reference is chosen from real documents.
+   */
+  slug: string
+  env: string
+  /** The locale a reference's candidates are named in. */
+  defaultLocale: string
   fields: FieldSpec[]
   /** The body as JSON — the draft's parse, never a copy the form keeps. */
   value: unknown
@@ -54,7 +62,15 @@ interface SchemaFormProps {
  * them rather than a second copy of them. That is also why a property the
  * schema never mentioned survives an edit: the body is spread, not rebuilt.
  */
-export function SchemaForm({ fields, value, onChange, problems }: SchemaFormProps) {
+export function SchemaForm({
+  slug,
+  env,
+  defaultLocale,
+  fields,
+  value,
+  onChange,
+  problems,
+}: SchemaFormProps) {
   const content = isObject(value) ? value : {}
   const placed = useMemo(() => placeProblems(fields, problems), [fields, problems])
 
@@ -64,6 +80,9 @@ export function SchemaForm({ fields, value, onChange, problems }: SchemaFormProp
         field.kind === 'object' ? (
           <ObjectFieldSet
             key={field.name}
+            slug={slug}
+            env={env}
+            defaultLocale={defaultLocale}
             spec={field}
             value={content[field.name]}
             error={placed.byField.get(field.name)}
@@ -73,6 +92,9 @@ export function SchemaForm({ fields, value, onChange, problems }: SchemaFormProp
         ) : (
           <LeafField
             key={field.name}
+            slug={slug}
+            env={env}
+            defaultLocale={defaultLocale}
             spec={field}
             value={content[field.name]}
             error={placed.byField.get(field.name)}
@@ -85,6 +107,9 @@ export function SchemaForm({ fields, value, onChange, problems }: SchemaFormProp
 }
 
 interface ObjectFieldSetProps {
+  slug: string
+  env: string
+  defaultLocale: string
   spec: ObjectSpec
   value: unknown
   onChange: (next: Content | undefined) => void
@@ -101,7 +126,16 @@ interface ObjectFieldSetProps {
  * announces as the hero's title without the label having to repeat the group's
  * name.
  */
-function ObjectFieldSet({ spec, value, onChange, error, errorFor }: ObjectFieldSetProps) {
+function ObjectFieldSet({
+  slug,
+  env,
+  defaultLocale,
+  spec,
+  value,
+  onChange,
+  error,
+  errorFor,
+}: ObjectFieldSetProps) {
   const id = useId()
   const helpId = `${id}-help`
   const errorId = `${id}-error`
@@ -120,6 +154,9 @@ function ObjectFieldSet({ spec, value, onChange, error, errorFor }: ObjectFieldS
       {spec.fields.map((sub) => (
         <LeafField
           key={sub.name}
+          slug={slug}
+          env={env}
+          defaultLocale={defaultLocale}
           spec={sub}
           value={held[sub.name]}
           error={errorFor(sub.name)}

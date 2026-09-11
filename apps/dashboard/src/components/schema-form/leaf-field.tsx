@@ -41,6 +41,11 @@ function inputType(format: string | undefined): string {
 }
 
 interface LeafFieldProps {
+  /** Which environment's documents a reference may point at, and in whose
+   * locale they are named. */
+  slug: string
+  env: string
+  defaultLocale: string
   spec: LeafSpec
   value: unknown
   /** The property's new value, or `undefined` to take it off the body. */
@@ -57,9 +62,27 @@ interface LeafFieldProps {
  * checkbox is the one exception, because an unticked box is a real `false` and
  * there is no third state to draw.
  */
-export function LeafField({ spec, value, onChange, error }: LeafFieldProps) {
+export function LeafField({
+  slug,
+  env,
+  defaultLocale,
+  spec,
+  value,
+  onChange,
+  error,
+}: LeafFieldProps) {
   if (spec.kind === 'ref') {
-    return <RefField spec={spec} value={value} onChange={onChange} error={error} />
+    return (
+      <RefField
+        slug={slug}
+        env={env}
+        defaultLocale={defaultLocale}
+        spec={spec}
+        value={value}
+        onChange={onChange}
+        error={error}
+      />
+    )
   }
   if (spec.kind === 'array') {
     return <ArrayField spec={spec} value={value} onChange={onChange} error={error} />
