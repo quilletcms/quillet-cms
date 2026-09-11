@@ -159,6 +159,9 @@ function OpenDocument({
       // document itself — the panel is simply absent until there is something
       // to compare against.
       defaultContent={isDefault ? undefined : source.data?.content}
+      // Pending is a fetch in flight, not a locale with no document: a 404
+      // settles it too, and settles it as "nothing to inherit".
+      defaultPending={!isDefault && source.isPending}
     />
   )
 }

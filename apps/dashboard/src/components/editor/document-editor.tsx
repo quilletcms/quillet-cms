@@ -12,6 +12,7 @@ import { copy } from '@/lib/copy'
 import { locate } from '@/lib/json-locate'
 import { isObject } from '@/lib/json-schema-problems'
 import { isIndexKey, isSchemaKey } from '@/lib/key'
+import { attributeInherited, deepMergeWithFallbacks } from '@/lib/merge'
 import { placeProblems } from '@/lib/schema-form/field-problems'
 import { analyseSchema } from '@/lib/schema-form/simple-schema'
 import { compileSchema, mergeProblems, problemSegments, validate } from '@/lib/schema-validate'
@@ -62,6 +63,12 @@ interface DocumentEditorProps {
   defaultLocale: string
   /** The default locale's content, only when this is a translation of it. */
   defaultContent?: unknown
+  /**
+   * Whether the default locale is still being fetched. Nothing is checked
+   * until it lands: a translation measured on its raw body for one round trip
+   * would flash the very problems this screen exists not to show.
+   */
+  defaultPending?: boolean
 }
 
 /**
@@ -80,6 +87,7 @@ export function DocumentEditor({
   refetch,
   defaultLocale,
   defaultContent,
+  defaultPending = false,
 }: DocumentEditorProps) {
   const draft = useDocumentDraft({ slug, env, document: doc, refetch })
   const [metadataDirty, setMetadataDirty] = useState(false)
@@ -149,10 +157,35 @@ export function DocumentEditor({
   // From the parsed draft rather than the text: while the text is not JSON
   // there is no body to check, and the parse error the editor already shows is
   // the only thing worth saying about it.
-  const clientProblems = useMemo(
-    () => (compiled !== null && draft.valid ? validate(compiled, draft.content) : []),
-    [compiled, draft.valid, draft.content],
-  )
+  //
+  // A translation is checked on what a reader would actually be served (spec
+  // §4.9): its fields over the default locale's draft, merged by the rule the
+  // API validates with (ruling 14). Checking the raw body would report every
+  // untranslated required field as missing — which is precisely the document
+  // "Start the translation" creates, and the API accepts it. A failure the
+  // translation did not cause is worded after the locale it came from, under
+  // the same path, so the row and the marker still point at where the field
+  // would go. Without a default-locale document there is nothing to inherit,
+  // and the raw body is the whole story.
+  const clientProblems = useMemo(() => {
+    if (compiled === null || !draft.valid || defaultPending) return []
+    if (!inherits) return validate(compiled, draft.content)
+    const resolved = deepMergeWithFallbacks(defaultContent, draft.content)
+    return attributeInherited(
+      validate(compiled, resolved.merged),
+      draft.content,
+      resolved.fallbacks,
+      defaultLocale,
+    )
+  }, [
+    compiled,
+    draft.valid,
+    draft.content,
+    defaultPending,
+    inherits,
+    defaultContent,
+    defaultLocale,
+  ])
   const problems = useMemo(
     () => mergeProblems(clientProblems, draft.fieldErrors),
     [clientProblems, draft.fieldErrors],

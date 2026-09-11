@@ -100,3 +100,69 @@ test('says what the schema is missing, before and after the save is refused', as
   await save.click()
   await expect(page.getByText('Saved.')).toBeVisible()
 })
+
+/**
+ * A translation is checked on the page a reader gets — its fields over the
+ * default locale's (spec §4.9, Q22) — both in the browser as it is typed and
+ * by the API when it is saved. The user-facing bug this fixes: starting a
+ * translation in a schema-bound folder produced `{}`, and `{}` has no `title`.
+ */
+test('accepts a translation started under a schema, and names where a missing field lives', async ({
+  page,
+}) => {
+  const slug = await aProjectThatValidates(page.request)
+  await page.goto(`/p/${slug}/docs/landing/hero?locale=de`)
+
+  // The empty document the offer creates is one the API takes, because `en`
+  // has the title: no refusal, and nothing for the browser to flag either.
+  await page.getByRole('button', { name: 'Start the de translation' }).click()
+  await expect(page.getByRole('button', { name: 'Save' })).toBeVisible()
+  await expect(page.getByText('Could not start the translation')).toHaveCount(0)
+  await page.getByRole('tab', { name: 'JSON' }).click()
+  await expect(page.getByRole('textbox', { name: 'Document content' })).toHaveText('{}')
+  await expect(page.getByRole('region', { name: /problem/ })).toHaveCount(0)
+
+  // The rule moves on: the schema now wants a field the default locale never
+  // had. The API refuses `en`'s raw body for it, so the default locale is the
+  // one place it can be added — and that is what the translation's editor has
+  // to say, under the field it is about.
+  await putDocument(page.request, {
+    slug,
+    key: '_schemas/page',
+    type: 'json',
+    content: {
+      ...STRICT,
+      properties: { ...STRICT.properties, summary: { type: 'string' } },
+      required: ['title', 'summary'],
+    },
+  })
+  await page.reload()
+  const problems = page.getByRole('region', { name: '1 problem' })
+  await expect(problems).toBeVisible()
+  await expect(problems).toContainText('Inherited from en: Missing `summary`.')
+
+  // Saved anyway, and refused by the API in the same words — the browser and
+  // the server measured the same merge and wrote the same sentence.
+  await typeIntoEditor(page, '{"title": "Hallo"}')
+  await expect(problems).toContainText('Inherited from en: Missing `summary`.')
+  const refused = page.waitForResponse(
+    (response) => response.request().method() === 'PUT' && response.status() === 422,
+  )
+  await page.getByRole('button', { name: 'Save' }).click()
+  await refused
+  await expect(page.getByRole('region', { name: '1 problem' })).toContainText(
+    'Inherited from en: Missing `summary`.',
+  )
+
+  // A field the translation gets wrong itself is its own: no locale named.
+  await typeIntoEditor(page, '{"title": 7}')
+  await expect(page.getByRole('region', { name: '2 problems' })).toContainText('Must be a string.')
+  await expect(page.getByRole('region', { name: '2 problems' })).not.toContainText(
+    'Inherited from en: Must be a string.',
+  )
+
+  // And the default locale is measured on its own body, unattributed.
+  await page.goto(`/p/${slug}/docs/landing/hero`)
+  await expect(page.getByRole('region', { name: '1 problem' })).toContainText('Missing `summary`.')
+  await expect(page.getByRole('region', { name: '1 problem' })).not.toContainText('Inherited from')
+})

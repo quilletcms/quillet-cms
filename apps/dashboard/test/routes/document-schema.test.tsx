@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { forEachDiagnostic } from '@codemirror/lint'
 import { EditorView } from '@codemirror/view'
 import { http, HttpResponse } from 'msw'
 import { preferJsonView, renderRoute } from '../render'
@@ -302,5 +303,106 @@ describe('a refusal that has been dealt with', () => {
     await userEvent.click(saveButton())
     await screen.findByText('Saved.')
     expect(screen.queryByText(SERVER_SAYS)).toBeNull()
+  })
+})
+
+/** `landing/hero` in a locale that inherits from `en`. */
+const HERO_DE = '/p/acme/docs/landing/hero?locale=de'
+
+/** Every lint marker the editor is holding, in document order. */
+function markersIn(container: HTMLElement) {
+  const view = EditorView.findFromDOM(container.querySelector('.cm-editor') as HTMLElement)
+  const found: { from: number; to: number; message: string }[] = []
+  if (view)
+    forEachDiagnostic(view.state, (d, from, to) => found.push({ from, to, message: d.message }))
+  return found
+}
+
+/**
+ * A translation is measured on the body a reader gets — its fields over the
+ * default locale's — and a failure the translation did not cause says which
+ * locale it came from (Q22, ruling 14). The same rule the API and the double
+ * apply to the save, asked a keystroke at a time.
+ */
+describe('schema problems in a translation', () => {
+  beforeEach(() => {
+    state.documents.set(
+      documentId('landing/hero', 'de'),
+      fx.documentView({ locale: 'de', title: 'Held', content: {} }),
+    )
+  })
+
+  it('does not report a required field the default locale supplies', async () => {
+    const { container } = await renderRoute(HERO_DE)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    // Something to wait on: the default locale has arrived when its panel has.
+    await screen.findByRole('region', { name: 'Inherited fields' })
+
+    retype(container, '{}')
+
+    // `en` has `title`, so the page a reader gets has it too — which is exactly
+    // the document "Start the translation" creates.
+    await waitFor(() => expect(saveButton()).toBeDisabled())
+    expect(screen.queryByRole('region', { name: /problem/ })).toBeNull()
+    expect(markersIn(container)).toEqual([])
+  })
+
+  it('names the locale a missing field would have come from', async () => {
+    state.documents.get(documentId('landing/hero', 'en'))!.content = { subtitle: 'Hi' }
+    const { container } = await renderRoute(HERO_DE)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    const list = await problems('1 problem')
+    const row = within(list).getByRole('button')
+    expect(row).toHaveTextContent('title')
+    expect(row).toHaveTextContent('Inherited from en: Missing `title`.')
+
+    // And the same sentence in the text, at the nearest place to put the field.
+    await waitFor(() => expect(markersIn(container)).toHaveLength(1))
+    const [marker] = markersIn(container)
+    expect(marker.message).toBe('Inherited from en: Missing `title`.')
+    expect(marker.from).toBe(0)
+    expect(marker.to).toBe(1)
+  })
+
+  it('reports a field the translation itself gets wrong in plain words', async () => {
+    const { container } = await renderRoute(HERO_DE)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    retype(container, '{"title": 7}')
+
+    const list = await problems('1 problem')
+    expect(within(list).getByRole('button')).toHaveTextContent('Must be a string.')
+    expect(list).not.toHaveTextContent('Inherited from')
+  })
+
+  it('checks the raw draft when there is no default-locale document at all', async () => {
+    state.documents.delete(documentId('landing/hero', 'en'))
+    const { container } = await renderRoute(HERO_DE)
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    retype(container, '{}')
+
+    const list = await problems('1 problem')
+    expect(within(list).getByRole('button')).toHaveTextContent('Missing `title`.')
+    expect(list).not.toHaveTextContent('Inherited from')
+  })
+
+  it("lets the server's refusal replace the browser's, path for path", async () => {
+    state.documents.get(documentId('landing/hero', 'en'))!.content = { subtitle: 'Hi' }
+    await renderRoute(HERO_DE)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    await problems('1 problem')
+
+    serverRefusesTheSave({ 'content.title': SERVER_SAYS })
+    // Nothing is dirty, so the save has to be earned: a metadata change is the
+    // one that leaves the body — and the browser's problem about it — alone.
+    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), '!')
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await userEvent.click(saveButton())
+
+    const list = await problems('1 problem')
+    await waitFor(() => expect(list).toHaveTextContent(SERVER_SAYS))
+    expect(list).not.toHaveTextContent('Inherited from')
   })
 })
