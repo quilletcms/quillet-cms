@@ -1,7 +1,7 @@
 import type { ComponentProps, ReactNode } from 'react'
 import { cn } from 'cn'
 import { CircleAlert, CircleCheck, Info, type LucideIcon } from 'lucide-react'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 
 export type BannerTone = 'error' | 'info' | 'success'
 
@@ -25,11 +25,12 @@ interface BannerProps extends Omit<ComponentProps<'div'>, 'title'> {
   title?: ReactNode
   children: ReactNode
   /**
-   * Something to do about it — Reload, Retry, Restore them — drawn beside the
-   * message rather than inside it. A live region is read out whole each time
-   * it appears, so a button inside one is announced as part of the news every
-   * time; beside it, the sentence is what interrupts and the button is reached
-   * the ordinary way (spec §9.4).
+   * Something to do about it — Reload, Retry, Restore them — drawn in the box
+   * under the message, so the two read as one thing (spec §9.2), and outside
+   * the live region. A region is read out whole each time it appears, so a
+   * button inside one is announced as part of the news every time; with the
+   * region on the text alone, the sentence is what interrupts and the button
+   * is reached the ordinary way (spec §9.4).
    */
   action?: ReactNode
 }
@@ -51,24 +52,44 @@ export function Banner({
   ...props
 }: BannerProps) {
   const Icon = ICONS[tone]
-  const alert = (
+  const live = tone === 'error' ? 'alert' : 'status'
+  const text = (
+    <>
+      {title ? <AlertTitle>{title}</AlertTitle> : null}
+      <AlertDescription>{children}</AlertDescription>
+    </>
+  )
+  return (
     <Alert
-      role={tone === 'error' ? 'alert' : 'status'}
+      // The box is the region when it holds nothing but the message; with an
+      // action in it the region shrinks to the text, so the box carries no
+      // role and the wrapper below does.
+      role={action ? undefined : live}
       variant={tone === 'error' ? 'destructive' : 'default'}
       data-tone={tone}
-      className={cn(tone === 'success' && 'text-foreground', className)}
+      className={cn(
+        tone === 'success' && 'text-foreground',
+        // The action slot is a row under the text rather than the top-right
+        // corner the primitive reserves room for: "Restore them" is wider
+        // than that corner, and a button over the sentence is no offer.
+        action && 'has-data-[slot=alert-action]:pr-2.5',
+        className,
+      )}
       {...props}
     >
       <Icon aria-hidden="true" />
-      {title ? <AlertTitle>{title}</AlertTitle> : null}
-      <AlertDescription>{children}</AlertDescription>
+      {action ? (
+        <>
+          <div role={live} className="flex flex-col gap-0.5">
+            {text}
+          </div>
+          <AlertAction className="static col-start-2 mt-1.5 flex flex-wrap items-center gap-2">
+            {action}
+          </AlertAction>
+        </>
+      ) : (
+        text
+      )}
     </Alert>
-  )
-  if (!action) return alert
-  return (
-    <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-      {alert}
-      <div className="flex shrink-0 items-center gap-2">{action}</div>
-    </div>
   )
 }

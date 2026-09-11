@@ -103,18 +103,46 @@ describe('Banner', () => {
     )
   })
 
-  // A banner that offers something to do keeps the doing beside the live
-  // region rather than inside it, for the same reason `ErrorState` does.
-  it('keeps its action out of the live region', () => {
+  // A banner that offers something to do keeps the doing inside the box —
+  // the message and its action are one thing (spec §9.2) — and outside the
+  // live region, for the same reason `ErrorState` does: a region is read out
+  // whole each time it appears, and "Retry, button" is not the news.
+  it('keeps its action in the box and out of the live region', () => {
     render(
-      <Banner tone="error" action={<Button>Retry</Button>}>
-        Could not load the schema.
+      <Banner tone="error" title="Could not load the schema" action={<Button>Retry</Button>}>
+        Validation is off until it loads.
       </Banner>,
     )
     const alert = screen.getByRole('alert')
-    expect(alert).toHaveTextContent('Could not load the schema.')
+    expect(alert).toHaveTextContent('Could not load the schema')
+    expect(alert).toHaveTextContent('Validation is off until it loads.')
+    expect(alert).not.toHaveTextContent('Retry')
     expect(within(alert).queryByRole('button')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    const box = alert.closest('[data-slot=alert]')
+    expect(box).not.toBeNull()
+    expect(within(box as HTMLElement).getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+  })
+
+  // Whatever the caller hangs on the banner — a class, a ref, a tabIndex —
+  // lands on the box, with or without an action in it.
+  it('puts its own props on the box whether or not it has an action', () => {
+    const { rerender } = render(
+      <Banner tone="info" className="mt-4" data-testid="banner">
+        Plain.
+      </Banner>,
+    )
+    expect(screen.getByTestId('banner')).toHaveAttribute('data-slot', 'alert')
+    expect(screen.getByTestId('banner')).toHaveClass('mt-4')
+    rerender(
+      <Banner tone="info" className="mt-4" data-testid="banner" action={<Button>Undo</Button>}>
+        With an action.
+      </Banner>,
+    )
+    expect(screen.getByTestId('banner')).toHaveAttribute('data-slot', 'alert')
+    expect(screen.getByTestId('banner')).toHaveClass('mt-4')
+    expect(
+      within(screen.getByTestId('banner')).getByRole('button', { name: 'Undo' }),
+    ).toBeInTheDocument()
   })
 
   // Spec §9.4: colour is never the only thing that says which kind of message

@@ -1,8 +1,10 @@
 import { type Locator, type Page } from '@playwright/test'
 import {
+  createProject,
   expect,
   expectFitsWhenNarrow,
   pathIs,
+  putDocument,
   registerAccount,
   respondWith,
   SERVER_ERROR,
@@ -11,6 +13,7 @@ import {
   signIn,
   stall,
   test,
+  unique,
 } from './helpers'
 
 /**
@@ -225,6 +228,34 @@ for (const editor of EDITORS) {
     })
   })
 }
+
+/**
+ * The fifth state an editor has: somebody else saved first. Real rather than
+ * staged — a second write through the API behind the editor's back, and the
+ * save's `If-Match` is what the API refuses — in a project of its own, because
+ * the seeded one is never written to. What the shot is for: the banner holds
+ * its Reload in the box with the message, and the live region is the message.
+ */
+test.describe('the editor, in conflict', () => {
+  test('conflict', async ({ page }) => {
+    const slug = await createProject(page.request, { slug: `conflict-${unique()}` })
+    await putDocument(page.request, { slug, key: 'notes/plain', type: 'text', content: 'Words.' })
+    await page.goto(`/p/${slug}/docs/notes/plain`)
+    const body = page.getByRole('textbox', { name: 'Document content' })
+    await expect(body).toBeVisible()
+
+    await putDocument(page.request, { slug, key: 'notes/plain', type: 'text', content: 'Theirs.' })
+    await body.fill('Mine.')
+    await page.getByRole('button', { name: 'Save' }).click()
+
+    const alert = page.getByRole('alert')
+    await expect(alert).toContainText('Someone else saved this document')
+    await expect(alert.getByRole('button')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'editor-conflict')
+  })
+})
 
 // --- The history sheet ------------------------------------------------------
 
