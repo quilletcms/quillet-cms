@@ -1,0 +1,275 @@
+import { describe, expect, it } from 'vitest'
+import { fieldOf, humanise, mergeProblems, schemaProblems } from '@/lib/schema-validate'
+
+/**
+ * One of the validator's output units, with only the parts either function
+ * reads. The library also carries `keywordLocation`; nothing in a *sentence*
+ * comes from it — the keyword's own value is passed beside the unit instead —
+ * so a fixture that supplied one would say the opposite.
+ */
+function unit(keyword: string, error: string, instanceLocation = '#') {
+  return { keyword, error, instanceLocation }
+}
+
+/**
+ * The API's own table (`apps/api/test/humanise.spec.ts`), row for row.
+ *
+ * Copied rather than shared: the two run against different validators — ajv on
+ * the server, `@cfworker/json-schema` here — and the whole point is that an
+ * editor reads the same sentence whichever one spoke. A row that drifts here is
+ * a client-side message the server would never send.
+ */
+describe('humanising a validation failure', () => {
+  it.each([
+    [
+      'required',
+      'Instance does not have required property "title".',
+      ['title'],
+      'Missing `title`.',
+    ],
+    [
+      'type',
+      'Instance type "string" is invalid. Expected "number".',
+      'number',
+      'Must be a number.',
+    ],
+    [
+      'type',
+      'Instance type "number" is invalid. Expected "string", "null".',
+      ['string', 'null'],
+      'Must be a string or null.',
+    ],
+    ['enum', 'Instance does not match any of ["a","b"].', ['a', 'b'], 'Use one of: a, b.'],
+    ['minLength', 'String is too short (1 < 3).', 3, 'Use at least 3 characters.'],
+    ['maxLength', 'String is too long (85 > 80).', 80, 'Use at most 80 characters.'],
+    ['minimum', '0 is less than 1.', 1, 'Must be at least 1.'],
+    ['maximum', '11 is greater than 10.', 10, 'Must be at most 10.'],
+    ['pattern', 'String does not match pattern.', '^a', 'Does not match the expected format.'],
+    [
+      'additionalProperties',
+      'Property "extra" does not match additional properties schema.',
+      false,
+      'Unknown field `extra`.',
+    ],
+    [
+      'unevaluatedProperties',
+      'Property "extra" does not match unevaluated properties schema.',
+      false,
+      'Unknown field `extra`.',
+    ],
+    ['format', 'String does not match format "email".', 'email', 'Must be a valid email.'],
+    ['minItems', 'Array has too few items (0 < 1).', 1, 'Use at least 1 item.'],
+    ['minItems', 'Array has too few items (1 < 2).', 2, 'Use at least 2 items.'],
+    ['maxItems', 'Array has too many items (6 > 5).', 5, 'Use at most 5 items.'],
+    ['exclusiveMinimum', '0 is less than 0.', 0, 'Invalid value.'],
+  ])('turns %s into a sentence', (keyword, error, keywordValue, expected) => {
+    expect(humanise(unit(keyword, error), keywordValue)).toBe(expected)
+  })
+
+  it('never quotes the validator at the reader', () => {
+    expect(humanise(unit('unheardOf', 'Instance is bad.'), undefined)).toBe('Invalid value.')
+  })
+
+  /**
+   * The schema is read through the failing keyword's location, and a location
+   * that runs through `$ref` cannot be walked to. The message has to survive
+   * that, so every row above is checked a second time with nothing but what the
+   * library said.
+   */
+  it.each([
+    ['type', 'Instance type "string" is invalid. Expected "number".', 'Must be a number.'],
+    [
+      'type',
+      'Instance type "number" is invalid. Expected "string", "null".',
+      'Must be a string or null.',
+    ],
+    ['enum', 'Instance does not match any of ["a","b"].', 'Use one of: a, b.'],
+    ['minLength', 'String is too short (1 < 3).', 'Use at least 3 characters.'],
+    ['maxLength', 'String is too long (85 > 80).', 'Use at most 80 characters.'],
+    ['minimum', '0 is less than 1.', 'Must be at least 1.'],
+    ['maximum', '11 is greater than 10.', 'Must be at most 10.'],
+    ['minItems', 'Array has too few items (0 < 1).', 'Use at least 1 item.'],
+    ['maxItems', 'Array has too many items (6 > 5).', 'Use at most 5 items.'],
+    ['format', 'String does not match format "email".', 'Must be a valid email.'],
+  ])('says the same about %s with no schema to read', (keyword, error, expected) => {
+    expect(humanise(unit(keyword, error), undefined)).toBe(expected)
+  })
+})
+
+describe('the field a validation failure names', () => {
+  it('dots a JSON pointer under content, array indexes included', () => {
+    expect(fieldOf(unit('type', 'Instance type "number" is invalid.', '#/faq/2/answer'))).toBe(
+      'content.faq.2.answer',
+    )
+  })
+
+  it('names the body itself when the root is what failed', () => {
+    expect(fieldOf(unit('type', 'Instance type "string" is invalid.'))).toBe('content')
+  })
+
+  it('points required and the unknown-field keywords at the property, not its parent', () => {
+    expect(fieldOf(unit('required', 'Instance does not have required property "title".'))).toBe(
+      'content.title',
+    )
+    expect(
+      fieldOf(
+        unit(
+          'additionalProperties',
+          'Property "extra" does not match additional properties schema.',
+          '#/meta',
+        ),
+      ),
+    ).toBe('content.meta.extra')
+    expect(
+      fieldOf(
+        unit(
+          'unevaluatedProperties',
+          'Property "extra" does not match unevaluated properties schema.',
+          '#/meta',
+        ),
+      ),
+    ).toBe('content.meta.extra')
+  })
+
+  it('unescapes the pointer, so a key with a slash in it stays one segment', () => {
+    expect(fieldOf(unit('type', 'Instance type "number" is invalid.', '#/a~1b/~0c'))).toBe(
+      'content.a/b.~c',
+    )
+  })
+})
+
+describe('checking a body against its schema', () => {
+  it.each([
+    [
+      'a missing required property',
+      { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] },
+      {},
+      [{ path: 'content.title', message: 'Missing `title`.' }],
+    ],
+    [
+      'a property of the wrong type',
+      { type: 'object', properties: { title: { type: 'string' } } },
+      { title: 5 },
+      [{ path: 'content.title', message: 'Must be a string.' }],
+    ],
+    [
+      'a body that is not an object at all',
+      { type: 'object', properties: {} },
+      [],
+      [{ path: 'content', message: 'Must be an object.' }],
+    ],
+    [
+      'a field the schema did not name',
+      {
+        type: 'object',
+        properties: { title: { type: 'string' } },
+        additionalProperties: false,
+      },
+      { title: 'Hi', extra: 1 },
+      [{ path: 'content.extra', message: 'Unknown field `extra`.' }],
+    ],
+    [
+      'a value outside an enum',
+      { type: 'object', properties: { tone: { enum: ['warm', 'cool'] } } },
+      { tone: 'hot' },
+      [{ path: 'content.tone', message: 'Use one of: warm, cool.' }],
+    ],
+    [
+      'a string that is too short',
+      { type: 'object', properties: { title: { type: 'string', minLength: 3 } } },
+      { title: 'Hi' },
+      [{ path: 'content.title', message: 'Use at least 3 characters.' }],
+    ],
+    [
+      'a number under the minimum',
+      { type: 'object', properties: { order: { type: 'number', minimum: 1 } } },
+      { order: 0 },
+      [{ path: 'content.order', message: 'Must be at least 1.' }],
+    ],
+    [
+      'an array with too few items',
+      { type: 'object', properties: { tags: { type: 'array', minItems: 1 } } },
+      { tags: [] },
+      [{ path: 'content.tags', message: 'Use at least 1 item.' }],
+    ],
+    [
+      'a string that does not match its pattern',
+      { type: 'object', properties: { slug: { type: 'string', pattern: '^[a-z]+$' } } },
+      { slug: 'NOPE' },
+      [{ path: 'content.slug', message: 'Does not match the expected format.' }],
+    ],
+    [
+      'a value deep inside an array of objects',
+      {
+        type: 'object',
+        properties: {
+          faq: {
+            type: 'array',
+            items: { type: 'object', properties: { answer: { type: 'string' } } },
+          },
+        },
+      },
+      { faq: [{ answer: 'a' }, { answer: 'b' }, { answer: 3 }] },
+      [{ path: 'content.faq.2.answer', message: 'Must be a string.' }],
+    ],
+  ])('reports %s the way the API does', (_what, schema, content, expected) => {
+    expect(schemaProblems(schema, content)).toEqual(expected)
+  })
+
+  it('says nothing about a body that satisfies its schema', () => {
+    const schema = {
+      type: 'object',
+      properties: { title: { type: 'string' } },
+      required: ['title'],
+    }
+    expect(schemaProblems(schema, { title: 'Hello' })).toEqual([])
+  })
+
+  it.each([
+    ['a schema that is not an object', 'hero'],
+    ['a schema that is null', null],
+    ['a schema that is an array', [{ type: 'object' }]],
+    ['a schema the validator cannot compile', { type: 'object', $ref: '#/$defs/nope' }],
+  ])('stays quiet about %s rather than throwing', (_what, schema) => {
+    expect(schemaProblems(schema, { title: 'Hello' })).toEqual([])
+  })
+
+  it('names at most fifty fields, as the API does', () => {
+    const properties: Record<string, unknown> = {}
+    const required: string[] = []
+    for (let n = 0; n < 80; n += 1) {
+      properties[`f${n}`] = { type: 'string' }
+      required.push(`f${n}`)
+    }
+    const problems = schemaProblems({ type: 'object', properties, required }, {})
+    expect(problems).toHaveLength(50)
+  })
+})
+
+describe('merging what the browser found with what the server said', () => {
+  it('lets the server replace the browser at the same path, and sorts by path', () => {
+    const client = [
+      { path: 'content.title', message: 'Missing `title`.' },
+      { path: 'content.body', message: 'Must be a string.' },
+    ]
+    const server = [{ path: 'content.title', message: 'Use at least 3 characters.' }]
+
+    expect(mergeProblems(client, server)).toEqual([
+      { path: 'content.body', message: 'Must be a string.' },
+      { path: 'content.title', message: 'Use at least 3 characters.' },
+    ])
+  })
+
+  it('keeps a server problem the browser knows nothing about', () => {
+    const merged = mergeProblems([], [{ path: 'content.ref', message: 'No such document.' }])
+    expect(merged).toEqual([{ path: 'content.ref', message: 'No such document.' }])
+  })
+
+  it('caps the list at fifty', () => {
+    const client = Array.from({ length: 60 }, (_, n) => ({
+      path: `content.f${String(n).padStart(2, '0')}`,
+      message: 'Invalid value.',
+    }))
+    expect(mergeProblems(client, [])).toHaveLength(50)
+  })
+})
