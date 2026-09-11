@@ -385,6 +385,12 @@ DELETE /projects/:project/keys/:keyId       → revoke
 GET    /projects/:project/envs/:env/documents?prefix=&locale=&type=&limit=&cursor=
 GET    /projects/:project/envs/:env/documents/*key?locale=
 PUT    /projects/:project/envs/:env/documents/*key?locale=   → creates a new version
+                                            Optional If-Match: W/"<contentHash>" — present and
+                                              no longer the head, the save is refused with 409
+                                              `conflict` and nothing is written; a header this
+                                              API could not have issued is a 422 on `_form`.
+                                              Absent is last-write-wins, which is what
+                                              sync/bulk uses `baseHash` for instead.
 DELETE /projects/:project/envs/:env/documents/*key?locale=
 GET    /projects/:project/envs/:env/versions/*key?locale=&limit=&cursor=&bodies=
                                             → { items, nextCursor }, keyset on the version

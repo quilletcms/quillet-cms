@@ -3,9 +3,14 @@ import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
 import { actorRef } from '../auth/actor'
-import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
+import {
+  FieldValidationException,
+  FORM_FIELD,
+  type FieldErrors,
+} from '../common/errors/field-error'
 import { InUseException, MAX_USED_BY, type InUseReferrer } from '../common/errors/in-use'
 import { WriteConflictException } from '../common/errors/write-conflict'
+import { ifMatchHash } from '../common/http/if-match'
 import { isDuplicateKeyOn } from '../db/duplicate-key'
 import {
   brokenSchema,
@@ -70,6 +75,14 @@ export type UpsertInput = {
   /** The schema to bind to. Absent leaves it; `null` goes back to the folder. */
   schema?: string | null
   message?: string
+  /**
+   * The `If-Match` header's raw value, when the request sent one.
+   *
+   * Raw rather than parsed, so the one place that decides what a header means
+   * is the one place that compares it: a caller that parsed it first would have
+   * to decide, on its own, what an unreadable header means.
+   */
+  ifMatch?: string
 }
 
 /**
@@ -102,14 +115,19 @@ const COULD_NOT_DELETE = 'Could not delete the document.'
 
 /**
  * The half of a write a caller can fix without the database being asked
- * anything: the key grammar, the project's locales, and a body that matches
- * the type it claims.
+ * anything: the `If-Match` header's grammar, the key grammar, the project's
+ * locales, and a body that matches the type it claims.
  *
  * Exported because the batch endpoint runs it over every entry up front. It
  * raises a `FieldValidationException` on the bare field name — `key`, `locale`,
- * `type`, `content` — and the batch re-keys that under the entry's index.
+ * `type`, `content`, or `_form` for the header — and the batch re-keys that
+ * under the entry's index.
  */
 export function prepareWrite(ctx: ContentContext, input: UpsertInput): PreparedWrite {
+  // First, because it is about whether the request may be applied at all: a
+  // body that would have been refused anyway is beside the point when the
+  // condition the caller attached to the save could never be evaluated.
+  assertIfMatchReadable(input.ifMatch)
   const parsed = parseRequestKey(input.key)
   const locale = resolveLocale(ctx.project, input.locale)
   assertContentMatchesType(parsed, input.type, input.content)
@@ -140,6 +158,38 @@ export const MAX_ATTEMPTS = 3
 
 /** What a caller is told when a save lost the race every time it tried. */
 export const SAVE_RACE_LOST = 'Another writer changed this document; try again.'
+
+/**
+ * What a save whose `If-Match` no longer names the head is told.
+ *
+ * 409 `conflict`, the same envelope a lost race gets, because it is the same
+ * situation seen a moment earlier: somebody else wrote, and this caller is
+ * holding a version that is no longer current. The difference is only that the
+ * caller asked to be told rather than finding out by overwriting.
+ */
+export const HEAD_MOVED =
+  'This document has changed since you opened it. Reload it and apply your change again.'
+
+/** What a save whose `If-Match` this API could not have issued is told. */
+export const BAD_IF_MATCH =
+  'Send If-Match as W/"<contentHash>", quoting a contentHash this API gave you. ' +
+  'Leave the header off to save over whatever is there.'
+
+/**
+ * Refuses an `If-Match` this API could not have issued, before anything is read.
+ *
+ * 422 rather than the 409 a mismatch gets, and for the opposite reason: a
+ * validator from somewhere else — `*` and a list included — is a request to
+ * fix, not a race to retry, and answering "reload and try again" would send a
+ * client round a loop that can never end. 422 rather than 400 because that is
+ * what every other input this API understood and refused answers with, and
+ * `_form` because a header has no form input to sit under — which is exactly
+ * what `_form` is for.
+ */
+function assertIfMatchReadable(header: string | undefined): void {
+  if (header === undefined || ifMatchHash(header) !== null) return
+  throw new FieldValidationException({ [FORM_FIELD]: BAD_IF_MATCH }, COULD_NOT_SAVE)
+}
 
 /**
  * The schema in force for one write, settled once and asked twice.
@@ -390,6 +440,23 @@ export class DocumentsService {
           .session(session)
           .exec()
       : null
+
+    // Optimistic concurrency, inside the transaction and against the head this
+    // write is about to append to — read anywhere else, the head could move
+    // between the check and the write it is checking.
+    //
+    // `latest` is `null` for a document that does not exist yet, so any header
+    // at all is refused, which is the right answer: `If-Match` asserts that a
+    // particular version is there. An unreadable header is refused here too,
+    // though `prepareWrite` has already answered 422 for one: this method is
+    // exported as a primitive, and a direct caller that skipped that check must
+    // not get a condition that silently passes.
+    if (input.ifMatch !== undefined) {
+      const expected = ifMatchHash(input.ifMatch)
+      if (expected === null || latest?.contentHash !== expected) {
+        throw new WriteConflictException(HEAD_MOVED)
+      }
+    }
 
     const created = !document
     document ??= (

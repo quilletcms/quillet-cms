@@ -12,6 +12,7 @@ import {
   docs,
   registerAndLogin,
   type DocumentsClient,
+  type PutDocumentBody,
   type TestAuth,
 } from './helpers/factory'
 import { withTestApp, type TestApp } from './setup'
@@ -1071,6 +1072,84 @@ describe('documents', () => {
       } finally {
         sessions.mockRestore()
       }
+    })
+  })
+  /**
+   * Optimistic concurrency, from the one client that has a person waiting on it.
+   *
+   * The editor holds a `contentHash` from the moment it opened the document;
+   * `If-Match` is how it says so, and the only way a save can be refused for
+   * being late rather than silently winning over somebody else's work.
+   */
+  describe('If-Match on a save', () => {
+    let fx: Fixture
+    const key = 'landing/concurrent'
+
+    beforeAll(async () => {
+      fx = await fixture()
+    })
+
+    const put = (body: PutDocumentBody) => fx.api.put(key, 'en', body)
+
+    it('saves when the header names the version the editor was holding', async () => {
+      const first = await put({ type: 'json', content: { v: 1 } }).expect(200)
+      const res = await put({ type: 'json', content: { v: 2 } })
+        .set('If-Match', `W/"${first.body.contentHash}"`)
+        .expect(200)
+      expect(res.body.version).toBe(2)
+    })
+
+    it('refuses when somebody else has saved since', async () => {
+      const stale = (await put({ type: 'json', content: { v: 3 } }).expect(200)).body.contentHash
+      await put({ type: 'json', content: { v: 4 } }).expect(200)
+
+      const res = await put({ type: 'json', content: { v: 5 } })
+        .set('If-Match', `W/"${stale}"`)
+        .expect(409)
+      expect(res.body).toEqual({ error: 'conflict', message: expect.any(String) })
+
+      // Nothing was written: the head is still what the other writer left.
+      const head = await fx.api.get(key, 'en').expect(200)
+      expect(head.body.content).toEqual({ v: 4 })
+      expect(head.body.version).toBe(4)
+    })
+
+    it('refuses a header naming a document that does not exist yet', async () => {
+      await fx.api
+        .put('landing/brand-new', 'en', { type: 'json', content: { v: 1 } })
+        .set('If-Match', `W/"${'a'.repeat(64)}"`)
+        .expect(409)
+      // And the refusal created nothing on the way past.
+      await fx.api.get('landing/brand-new', 'en').expect(404)
+    })
+
+    /**
+     * 422 rather than a 409, and before the transaction: a validator this API
+     * could not have issued is a request to fix rather than a race to retry,
+     * and telling a client to "reload and try again" would send it round a loop
+     * that can never end.
+     */
+    it('refuses a header this API could never have issued', async () => {
+      const res = await put({ type: 'json', content: { v: 6 } })
+        .set('If-Match', 'not-an-etag')
+        .expect(422)
+      expect(res.body.error).toBe('validation_failed')
+      expect(res.body.fields._form).toMatch(/If-Match/)
+
+      // Refused before anything was read, so the head has not moved.
+      const head = await fx.api.get(key, 'en').expect(200)
+      expect(head.body.content).toEqual({ v: 4 })
+    })
+
+    it('refuses `*`, which asks a question a save cannot answer', async () => {
+      await put({ type: 'json', content: { v: 6 } })
+        .set('If-Match', '*')
+        .expect(422)
+    })
+
+    it('behaves exactly as before when the header is absent', async () => {
+      const res = await put({ type: 'json', content: { v: 7 } }).expect(200)
+      expect(res.body.content).toEqual({ v: 7 })
     })
   })
 })

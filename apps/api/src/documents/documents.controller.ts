@@ -184,10 +184,26 @@ export class DocumentsController {
       'Sending content equal to the head is a no-op rather than an empty version, and ' +
       'a `message` sent with it is discarded along with it: a commit message describes ' +
       'a version, and a no-op save has no version for it to sit on. Metadata in the ' +
-      'same request is still applied.',
+      'same request is still applied. Send `If-Match: W/"<contentHash>"` to make the ' +
+      'save conditional on the version you were editing.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: localeQuerySchema,
+    headers: [
+      {
+        name: 'If-Match',
+        description:
+          'The `contentHash` of the version the editor was holding, quoted as ' +
+          '`W/"<contentHash>"`. When present and no longer the head, the save is ' +
+          'refused with 409 `conflict` and nothing is written — a document that does ' +
+          'not exist yet is never the head, so any header at all refuses one. A header ' +
+          'this API could not have issued (`*`, a list, anything but a quoted 64-character ' +
+          'lowercase-hex hash) is a 422 `validation_failed` on `_form` instead, because it ' +
+          'is a request to fix rather than a race to retry. Absent, the save overwrites ' +
+          'whatever is there, which is what a CLI push and every client written before ' +
+          'this header existed do.',
+      },
+    ],
     body: documentBodySchema,
     status: 200,
     response: view('DocumentView'),
@@ -204,7 +220,16 @@ export class DocumentsController {
     if (!parsed.success) {
       throw new FieldValidationException(zodToFields(parsed.error), COULD_NOT_SAVE)
     }
-    return this.documents.upsert(contextOf(req), { ...parsed.data, key: joinKey(key), locale })
+    const ifMatch = req.headers['if-match']
+    return this.documents.upsert(contextOf(req), {
+      ...parsed.data,
+      key: joinKey(key),
+      locale,
+      // Express lowercases header names and may hand back an array for a
+      // repeated one; a repeated `If-Match` is not a question a save asks, so
+      // the first is taken and the service refuses it if it does not parse.
+      ifMatch: Array.isArray(ifMatch) ? ifMatch[0] : ifMatch,
+    })
   }
 
   /**

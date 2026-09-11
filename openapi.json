@@ -1124,7 +1124,7 @@
         ]
       },
       "put": {
-        "description": "Appends a version and moves the draft head. It never publishes: what delivery serves only changes when `publish` says so. Sending content equal to the head is a no-op rather than an empty version, and a `message` sent with it is discarded along with it: a commit message describes a version, and a no-op save has no version for it to sit on. Metadata in the same request is still applied.",
+        "description": "Appends a version and moves the draft head. It never publishes: what delivery serves only changes when `publish` says so. Sending content equal to the head is a no-op rather than an empty version, and a `message` sent with it is discarded along with it: a commit message describes a version, and a no-op save has no version for it to sit on. Metadata in the same request is still applied. Send `If-Match: W/\"<contentHash>\"` to make the save conditional on the version you were editing.",
         "operationId": "documents.put",
         "parameters": [
           {
@@ -1168,6 +1168,15 @@
             "schema": {
               "type": "string",
               "example": "docs/guides/intro"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The `contentHash` of the version the editor was holding, quoted as `W/\"<contentHash>\"`. When present and no longer the head, the save is refused with 409 `conflict` and nothing is written — a document that does not exist yet is never the head, so any header at all refuses one. A header this API could not have issued (`*`, a list, anything but a quoted 64-character lowercase-hex hash) is a 422 `validation_failed` on `_form` instead, because it is a request to fix rather than a race to retry. Absent, the save overwrites whatever is there, which is what a CLI push and every client written before this header existed do.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
