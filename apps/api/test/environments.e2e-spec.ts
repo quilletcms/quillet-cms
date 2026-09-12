@@ -1,5 +1,19 @@
+import { NotFoundException } from '@nestjs/common'
+import { getModelToken } from '@nestjs/mongoose'
+import { Types, type Model } from 'mongoose'
 import request from 'supertest'
 import { KEY_BOUND_TO_OTHER_ENV } from '../src/documents/environment-param'
+import {
+  DocumentVersion,
+  type DocumentVersionDocument,
+} from '../src/documents/schemas/document-version.schema'
+import { Document, type DocumentDocument } from '../src/documents/schemas/document.schema'
+import { EnvironmentDeletionService } from '../src/environments/environment-deletion.service'
+import {
+  Environment,
+  type EnvironmentDocument,
+} from '../src/environments/schemas/environment.schema'
+import { ApiKey, type ApiKeyDocument } from '../src/keys/schemas/api-key.schema'
 import {
   basicAuth,
   createKey,
@@ -160,6 +174,49 @@ describe('environment deletion', () => {
     expect(res.body).toEqual({ error: 'forbidden', message: 'This needs the owner role.' })
   })
 
+  it('aborts the whole cascade when the row is gone by the time it is written', async () => {
+    // The one branch that can abort the transaction, and the one thing that
+    // guarantees a lost race does not commit a half-cascade. "Deleting twice"
+    // below never reaches it: the guard's `byKey` answers 404 first.
+    const created = await http()
+      .post(`/api/v1/projects/${project.slug}/environments`)
+      .set('Cookie', cookie)
+      .send({ key: 'doomed', name: 'Doomed' })
+      .expect(201)
+    const envId: string = created.body.id
+    const doomed = docs(ctx.app, cookie, project.slug, 'doomed')
+    await doomed.put('landing/hero', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
+    await doomed.put('landing/hero', 'en-US', { type: 'json', content: { v: 2 } }).expect(200)
+    await createKey(ctx.app, cookie, project.slug, {
+      name: 'Doomed CI',
+      scopes: ['content:read'],
+      env: 'doomed',
+    })
+
+    const environments = ctx.app.get<Model<EnvironmentDocument>>(getModelToken(Environment.name))
+    const environment = await environments.findById(envId).orFail().exec()
+    // Somebody else's delete lands between the guard's lookup and the write.
+    await environments.deleteOne({ _id: environment._id })
+
+    await expect(ctx.app.get(EnvironmentDeletionService).remove(environment)).rejects.toThrow(
+      NotFoundException,
+    )
+
+    // And nothing the callback had already written survives the abort.
+    const scope = {
+      projectId: new Types.ObjectId(project.id),
+      envId: new Types.ObjectId(envId),
+    }
+    const documents = ctx.app.get<Model<DocumentDocument>>(getModelToken(Document.name))
+    const versions = ctx.app.get<Model<DocumentVersionDocument>>(
+      getModelToken(DocumentVersion.name),
+    )
+    const keys = ctx.app.get<Model<ApiKeyDocument>>(getModelToken(ApiKey.name))
+    expect(await documents.countDocuments(scope)).toBe(1)
+    expect(await versions.countDocuments(scope)).toBe(2)
+    expect(await keys.countDocuments({ ...scope, revokedAt: null })).toBe(1)
+  })
+
   it('deletes the environment, its content and its keys, and forgets its cache', async () => {
     // Warm the delivery cache so there is something to forget.
     const site = delivery(
@@ -191,10 +248,14 @@ describe('environment deletion', () => {
       .set('Cookie', cookie)
       .expect(404)
 
-    // Main's content is untouched.
+    // Main's content is untouched — its history as well as its listing, which
+    // is the half an over-broad `deleteMany` scope would take while leaving
+    // the rows that make the listing look right.
     const main = docs(ctx.app, cookie, project.slug, 'main')
     const listed = await main.list().expect(200)
     expect(listed.body.items.map((item: { key: string }) => item.key)).toEqual(['landing/hero'])
+    const history = await main.versions('landing/hero', 'en-US').expect(200)
+    expect(history.body.items).toHaveLength(1)
 
     // The bound keys are revoked and, their environment being gone, unnamed;
     // the project-wide key still works.
@@ -206,6 +267,13 @@ describe('environment deletion', () => {
     expect(byName.get('Staging site')).toMatchObject({ revokedAt: expect.any(String), env: null })
     expect(byName.get('Staging CI')).toMatchObject({ revokedAt: expect.any(String), env: null })
     expect(byName.get('Anywhere')).toMatchObject({ revokedAt: null })
+    // Asserted by authenticating with it, not only by reading its row: an
+    // over-broad `updateMany` scope would revoke it and still list it as live
+    // in the answer this request had already read.
+    await http()
+      .get(`/api/v1/projects/${project.slug}`)
+      .set('Authorization', basicAuth(anywhere.keyId, anywhere.secret))
+      .expect(200)
     await http()
       .get(`/api/v1/projects/${project.slug}`)
       .set('Authorization', basicAuth(boundCli.keyId, boundCli.secret))

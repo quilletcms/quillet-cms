@@ -71,8 +71,20 @@ export class EnvironmentDeletionService {
    * document's own soft delete: there is no environment left to revive
    * anything into.
    *
+   * One transaction with no ceiling on it, which bounds what this can delete:
+   * an environment with tens of thousands of versions will outrun Mongo's
+   * `transactionLifetimeLimitSeconds` (60s by default), and `withTransaction`
+   * will retry the transient error up to its own 120-second limit before
+   * giving up — a request that hangs and then fails, with the environment
+   * still there. Atomicity is what the design asks for at this size; deleting
+   * in chunks behind a marked-for-deletion flag on the environment row is the
+   * follow-up, and it is a different operation rather than a tuning of this
+   * one.
+   *
    * The event is raised after the commit and awaited, so the 200 is evidence
-   * that no cached answer for this environment is addressable any more.
+   * the purge was attempted. What makes a missed purge harmless — the listener
+   * swallows its failures on purpose — is that every key which could reach
+   * those entries has just been revoked.
    */
   async remove(environment: EnvironmentDocument): Promise<DeletedCounts> {
     if (environment.isDefault) {

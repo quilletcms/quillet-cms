@@ -42,7 +42,10 @@ import { Project, ProjectSchema, type ProjectDocument } from './schemas/project.
     // For `ActorGuard`, which must run in front of `ProjectRoleGuard`, and for
     // the `User` model the member list joins against.
     AuthModule,
-    // For `KeysService`, which `KeysController` below is the front of.
+    // For `KeysService`, which `KeysController` below is the front of, and for
+    // the `ApiKey` model it exports: `EnvironmentDeletionService` revokes the
+    // keys bound to a deleted environment inside that deletion's own
+    // transaction, which a call into `KeysService` could not join.
     KeysModule,
     MongooseModule.forFeature([
       { name: Project.name, schema: ProjectSchema },
