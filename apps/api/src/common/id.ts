@@ -9,11 +9,14 @@ import type { Types } from 'mongoose'
  * background pass built itself. The three services that used to import it from
  * each other now agree by construction.
  *
- * A query does **not** get to treat the two forms as one. `projectId` and
- * `envId` are declared with the BSON `ObjectId` class, which mongoose reads as
- * `Mixed` — so no filter built from one of these is cast on the way to the
- * driver, and a string compared to a stored `ObjectId` matches nothing, with no
- * error to say so. Every filter turns one into an `ObjectId` first
- * (`documentFilterIn`, `FoldersService`, `versionAtByKey`).
+ * A query may treat the two forms as one, and that is a property of the
+ * *schemas* rather than of this type: every id path is declared
+ * `SchemaTypes.ObjectId` (`object-id-paths.spec.ts` asserts each of them), so
+ * mongoose casts a filter built from either form before it reaches the driver.
+ * It was not always so — declaring a path with the BSON `ObjectId` class makes
+ * mongoose read it as `Mixed`, which casts nothing, and a string compared to a
+ * stored `ObjectId` then matches no row with no error to say so. The filters
+ * that cast explicitly (`documentFilterIn`, `FoldersService`, `versionAtByKey`,
+ * `bodiesIn`) do it to say what they mean, not because they must.
  */
 export type IdLike = string | Types.ObjectId

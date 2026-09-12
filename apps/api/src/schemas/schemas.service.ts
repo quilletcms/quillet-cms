@@ -569,8 +569,8 @@ export class SchemasService {
   ): Promise<Map<string, Record<string, unknown>>> {
     const rows = await this.documents
       .find({
-        // Cast for the reason `documentFilterIn` gives: the two id paths are
-        // Mixed, so a scope carrying them as text would match no row.
+        // Cast for the reason `documentFilterIn` gives: a scope carries either
+        // form, and the filter says which one it compares.
         projectId: new Types.ObjectId(scope.projectId),
         envId: new Types.ObjectId(scope.envId),
         deletedAt: null,

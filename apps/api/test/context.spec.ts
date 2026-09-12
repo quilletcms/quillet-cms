@@ -10,9 +10,12 @@ const SCOPE = {
 
 describe('documentFilterIn', () => {
   it('compares the ids as ids, whichever form the scope carries them in', () => {
-    // `projectId` and `envId` are declared `Types.ObjectId` on the schema and
-    // land as Mixed, so nothing casts a filter for us: a scope of strings —
-    // which is every read on the delivery surface — would match no row at all.
+    // A scope carries either form (`IdLike`), and every read on the delivery
+    // surface carries text, because the ids double as cache keys. The filter
+    // names an `ObjectId` so it says which one it compares — and so it no
+    // longer depends on the id paths being declared as a castable type, which
+    // is what they were missing when a delivery schema read matched no row.
+    // `object-id-paths.spec.ts` is what holds that end up.
     const filter = documentFilterIn(SCOPE, '_schemas/product', 'en-US')
     expect(filter.projectId).toBeInstanceOf(Types.ObjectId)
     expect(filter.envId).toBeInstanceOf(Types.ObjectId)

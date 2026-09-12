@@ -99,13 +99,13 @@ export function documentFilter(
  * `documentFilter`, for a caller that holds a scope rather than a context.
  *
  * The two ids are cast rather than passed on as they arrived, which is what
- * `FoldersService` already does and for the same reason: `projectId` and
- * `envId` are declared with the BSON `ObjectId` class, which mongoose reads as
- * `Mixed`, so nothing casts a filter on the way to the driver. A scope that
- * carries them as text — which is every read on the delivery surface, where the
- * ids double as cache keys — would then be compared to a stored `ObjectId` as
- * a string and match no row at all, silently: a schema read that way answers
- * "no such schema", and every rule that read hangs off is simply not applied.
+ * `FoldersService` already does: `IdLike` is either form, and a filter that
+ * names an `ObjectId` says which one it compares. Mongoose casts a string on
+ * these paths in any case — they are declared `SchemaTypes.ObjectId` — but it
+ * did not while they were declared with the BSON class and so read as `Mixed`,
+ * and every read on the delivery surface arrives here as text, because the ids
+ * double as cache keys. A schema read that matched nothing answered "no such
+ * schema", and every rule hanging off it was silently not applied.
  */
 export function documentFilterIn(
   scope: ContentScope,
