@@ -51,14 +51,21 @@ describe('the project list', () => {
   })
 })
 
+/** Chooses a locale from the catalogue by typing and clicking the match. */
+async function pick(tag: string, typed: string) {
+  await userEvent.type(screen.getByRole('combobox', { name: 'Locales' }), typed)
+  await userEvent.click(await screen.findByRole('option', { name: new RegExp(`· ${tag}$`) }))
+}
+
 describe('creating a project', () => {
   it('creates a project and attaches a duplicate-slug error to the slug field', async () => {
     const { router } = await renderRoute('/projects/new')
     await userEvent.type(screen.getByLabelText('Name'), 'Acme')
     // The fixture project already holds this slug.
     await userEvent.type(screen.getByLabelText('Slug'), 'acme')
-    await userEvent.type(screen.getByLabelText('Default locale'), 'en-US')
-    await userEvent.type(screen.getByLabelText('Locales'), 'en-US, de-DE')
+    await pick('en-US', 'engl')
+    await pick('de-DE', 'germ')
+    await userEvent.selectOptions(screen.getByLabelText('Default locale'), 'en-US')
     await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
 
     await waitFor(() =>
@@ -75,17 +82,15 @@ describe('creating a project', () => {
     expect(state.projects.map((project) => project.slug)).toEqual(['acme', 'acme-2'])
   })
 
-  it('refuses a default locale the project does not have, without asking the server', async () => {
+  it('refuses to create a project with no locale, without asking the server', async () => {
     await renderRoute('/projects/new')
     await userEvent.type(screen.getByLabelText('Name'), 'Beta')
     await userEvent.type(screen.getByLabelText('Slug'), 'beta')
-    await userEvent.type(screen.getByLabelText('Default locale'), 'fr-FR')
-    await userEvent.type(screen.getByLabelText('Locales'), 'en-US, de-DE')
     await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
 
     await waitFor(() =>
-      expect(screen.getByLabelText('Default locale')).toHaveAccessibleDescription(
-        /Choose one of the project locales as the default\./,
+      expect(screen.getByRole('combobox', { name: 'Locales' })).toHaveAccessibleDescription(
+        /Choose at least one locale\./,
       ),
     )
     expect(state.projects).toHaveLength(1)
@@ -98,8 +103,8 @@ describe('creating a project', () => {
     )
     await userEvent.type(screen.getByLabelText('Name'), 'Beta')
     await userEvent.type(screen.getByLabelText('Slug'), 'Not A Slug')
-    await userEvent.type(screen.getByLabelText('Default locale'), 'en-US')
-    await userEvent.type(screen.getByLabelText('Locales'), 'en-US')
+    await pick('en-US', 'engl')
+    await userEvent.selectOptions(screen.getByLabelText('Default locale'), 'en-US')
     await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
 
     await waitFor(() =>

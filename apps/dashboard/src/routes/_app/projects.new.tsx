@@ -1,9 +1,12 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { z } from 'zod'
+import { useLocales } from '@/api/hooks/locales'
 import { useCreateProject } from '@/api/hooks/projects'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
+import { asLocaleRefusal, underLocales, wiringOf } from '@/components/settings/locale-fields'
+import { DefaultLocaleSelect, LocalePicker } from '@/components/settings/locale-picker'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { copy } from '@/lib/copy'
@@ -12,10 +15,8 @@ import { copy } from '@/lib/copy'
 const SLUG = /^[a-z0-9][a-z0-9-]*$/
 
 /**
- * The form's inputs and the project's shape are not the same thing: locales are
- * typed as one line and sent as a list, which is what the `transform` is for.
- * `useApiForm` hands the mutation what the schema parsed, so the split happens
- * once, here, rather than in the submit handler.
+ * The form's inputs and the project's shape are the same thing now that
+ * locales are chosen rather than typed: the picker holds a list and sends it.
  *
  * The default-locale rule is checked twice on purpose — here, so a mistake is
  * caught while the person is still looking at the field, and again by the API,
@@ -30,22 +31,16 @@ const schema = z
       .min(2, 'Use at least 2 characters.')
       .max(64, 'Use at most 64 characters.')
       .regex(SLUG, 'Use lowercase letters, numbers and hyphens, starting with a letter or number.'),
-    defaultLocale: z.string().min(1, 'Enter the locale documents are written in first.'),
-    locales: z.string().transform((value) =>
-      value
-        .split(',')
-        .map((locale) => locale.trim())
-        .filter(Boolean),
-    ),
+    defaultLocale: z.string().min(1, 'Choose the locale documents are written in first.'),
+    locales: z.array(z.string()).min(1, 'Choose at least one locale.'),
   })
-  .refine((values) => values.locales.length > 0, {
-    path: ['locales'],
-    message: 'List at least one locale.',
-  })
-  .refine((values) => values.locales.includes(values.defaultLocale), {
-    path: ['defaultLocale'],
-    message: 'Choose one of the project locales as the default.',
-  })
+  .refine(
+    (values) => values.locales.length === 0 || values.locales.includes(values.defaultLocale),
+    {
+      path: ['defaultLocale'],
+      message: 'Choose one of the project locales as the default.',
+    },
+  )
 
 export const Route = createFileRoute('/_app/projects/new')({
   component: NewProjectPage,
@@ -55,10 +50,15 @@ function NewProjectPage() {
   const navigate = useNavigate()
   const create = useCreateProject()
 
+  const catalogue = useLocales()
   const { form, submit, banner, pending } = useApiForm({
     schema,
-    defaultValues: { name: '', slug: '', defaultLocale: '', locales: '' },
-    mutate: (values) => create.mutateAsync(values),
+    defaultValues: { name: '', slug: '', defaultLocale: '', locales: [] as string[] },
+    mutate: (values) =>
+      create.mutateAsync(values).catch((err: unknown) => {
+        throw asLocaleRefusal(err)
+      }),
+    fields: underLocales,
     // The slug the API answered with, not the one that was typed: the server is
     // the authority on what the project is called, and it is what the next URL
     // has to be built from. Straight into the project rather than back to the
@@ -67,6 +67,7 @@ function NewProjectPage() {
     onSuccess: (project) =>
       void navigate({ to: '/p/$project/docs', params: { project: project.slug } }),
   })
+  const chosen = form.watch('locales')
 
   return (
     <main className="mx-auto flex max-w-lg flex-col gap-6 p-6">
@@ -89,19 +90,33 @@ function NewProjectPage() {
         </Field>
         <Field
           control={form.control}
-          name="defaultLocale"
-          label="Default locale"
-          help="The locale every other one falls back to, for example en."
+          name="locales"
+          label="Locales"
+          help="Every locale this project is written in. Search the list by name or tag."
         >
-          {(field) => <Input autoComplete="off" spellCheck={false} {...field} />}
+          {(field) => (
+            // The watched value rather than the field's own: `Field` types its
+            // render props across every path in the form, so `field.value` is
+            // the union of what any of them holds. `chosen` is the same state,
+            // read at the one path, and comes back as the list it is.
+            <LocalePicker
+              value={chosen}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+              label="Locales"
+              wiring={wiringOf(field)}
+            />
+          )}
         </Field>
         <Field
           control={form.control}
-          name="locales"
-          label="Locales"
-          help="Every locale this project has, separated by commas — en, de."
+          name="defaultLocale"
+          label="Default locale"
+          help="The locale every other one falls back to."
         >
-          {(field) => <Input autoComplete="off" spellCheck={false} {...field} />}
+          {(field) => (
+            <DefaultLocaleSelect locales={chosen} catalogue={catalogue.data} {...field} />
+          )}
         </Field>
         <div className="flex items-center gap-3">
           <Button type="submit" disabled={pending}>

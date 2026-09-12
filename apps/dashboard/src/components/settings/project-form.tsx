@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { z } from 'zod'
+import { useLocales } from '@/api/hooks/locales'
 import { useUpdateProject } from '@/api/hooks/projects'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
@@ -8,6 +9,8 @@ import { useApiForm } from '@/components/form/use-api-form'
 import { Banner } from '@/components/states/banner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { asLocaleRefusal, underLocales, wiringOf } from './locale-fields'
+import { DefaultLocaleSelect, LocalePicker } from './locale-picker'
 import type { components } from '@/api/schema'
 
 type ProjectView = components['schemas']['ProjectView']
@@ -17,7 +20,7 @@ const DEFAULT_NOT_LISTED = 'Choose one of the project locales as the default.'
 
 /**
  * And its sentence for the other way round — the same rule broken from the
- * other side, which is why the message is different: dropping `en` from the
+ * other side, which is why the message is different: dropping `en-US` from the
  * list is a mistake about the list, not about the default.
  */
 const keepDefault = (locale: string) =>
@@ -36,19 +39,11 @@ function projectSchema(currentDefault: string) {
   return z
     .object({
       name: z.string().trim().min(1, 'Enter a name for the project.'),
-      defaultLocale: z.string().trim().min(1, 'Enter the locale documents are written in first.'),
-      locales: z.string().transform((value) =>
-        value
-          .split(',')
-          .map((locale) => locale.trim())
-          .filter(Boolean),
-      ),
+      defaultLocale: z.string().min(1, 'Choose the locale documents are written in first.'),
+      locales: z.array(z.string()).min(1, 'Choose at least one locale.'),
     })
     .superRefine((values, ctx) => {
-      if (values.locales.length === 0) {
-        ctx.addIssue({ code: 'custom', path: ['locales'], message: 'List at least one locale.' })
-        return
-      }
+      if (values.locales.length === 0) return
       if (values.locales.includes(values.defaultLocale)) return
       if (values.defaultLocale === currentDefault) {
         ctx.addIssue({
@@ -67,14 +62,18 @@ function projectSchema(currentDefault: string) {
  * one, because it is the project's URL and every key, cached response and
  * checked-out working copy points at it.
  *
+ * The locales are chosen from the catalogue rather than typed, and a locale
+ * the API will not let go — one with documents in it — is refused under the
+ * same field, with the first of those documents named.
+ *
  * The router is invalidated on the way out rather than only the query cache:
  * the shell reads the project from its loader, so without it the sidebar and
- * the breadcrumb would go on showing the old name until the next navigation —
- * the one place a rename is most obviously wrong.
+ * the breadcrumb would go on showing the old name until the next navigation.
  */
 export function ProjectForm({ project }: { project: ProjectView }) {
   const router = useRouter()
   const update = useUpdateProject(project.slug)
+  const catalogue = useLocales()
   const [saved, setSaved] = useState(false)
   const schema = useMemo(() => projectSchema(project.defaultLocale), [project.defaultLocale])
 
@@ -83,24 +82,28 @@ export function ProjectForm({ project }: { project: ProjectView }) {
     defaultValues: {
       name: project.name,
       defaultLocale: project.defaultLocale,
-      locales: project.locales.join(', '),
+      locales: project.locales,
     },
     mutate: (values) => {
       // The confirmation is about the save that just happened, so it goes as
       // soon as another one is under way.
       setSaved(false)
-      return update.mutateAsync(values)
+      return update.mutateAsync(values).catch((err: unknown) => {
+        throw asLocaleRefusal(err)
+      })
     },
+    fields: underLocales,
     onSuccess: (updated) => {
       setSaved(true)
       form.reset({
         name: updated.name,
         defaultLocale: updated.defaultLocale,
-        locales: updated.locales.join(', '),
+        locales: updated.locales,
       })
       void router.invalidate()
     },
   })
+  const chosen = form.watch('locales')
 
   return (
     <div className="flex flex-col gap-4">
@@ -112,19 +115,33 @@ export function ProjectForm({ project }: { project: ProjectView }) {
         </Field>
         <Field
           control={form.control}
-          name="defaultLocale"
-          label="Default locale"
-          help="The locale every other one falls back to, for example en."
+          name="locales"
+          label="Locales"
+          help="Every locale this project is written in. Search the list by name or tag."
         >
-          {(field) => <Input autoComplete="off" spellCheck={false} {...field} />}
+          {(field) => (
+            // The watched value rather than the field's own: `Field` types its
+            // render props across every path in the form, so `field.value` is
+            // the union of what any of them holds. `chosen` is the same state,
+            // read at the one path, and comes back as the list it is.
+            <LocalePicker
+              value={chosen}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+              label="Locales"
+              wiring={wiringOf(field)}
+            />
+          )}
         </Field>
         <Field
           control={form.control}
-          name="locales"
-          label="Locales"
-          help="Every locale this project has, separated by commas — en, de."
+          name="defaultLocale"
+          label="Default locale"
+          help="The locale every other one falls back to."
         >
-          {(field) => <Input autoComplete="off" spellCheck={false} {...field} />}
+          {(field) => (
+            <DefaultLocaleSelect locales={chosen} catalogue={catalogue.data} {...field} />
+          )}
         </Field>
         <Button type="submit" disabled={pending}>
           Save changes

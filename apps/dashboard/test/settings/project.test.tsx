@@ -1,16 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { http, HttpResponse } from 'msw'
+import { delay, http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
 import { fx } from '../msw/fixtures'
 import { server } from '../msw/server'
-import { state } from '../msw/state'
+import { documentId, state } from '../msw/state'
+import { FAILED, LOADING } from '@/components/settings/locale-picker'
 import { copy } from '@/lib/copy'
 
-/** How many times the API was asked to change the project. */
-function patches() {
-  return state.projects.map((project) => project.name).join()
+/** The chip list, which is the value of the Locales field as a person sees it. */
+const chips = () => screen.getByRole('list', { name: 'Chosen locales' })
+
+/** Chooses a locale from the catalogue by typing and clicking the match. */
+async function pick(tag: string, typed: string) {
+  const box = await screen.findByRole('combobox', { name: 'Locales' })
+  await userEvent.type(box, typed)
+  await userEvent.click(await screen.findByRole('option', { name: new RegExp(`· ${tag}$`) }))
 }
 
 describe('/settings (the project itself)', () => {
@@ -46,38 +52,191 @@ describe('/settings (the project itself)', () => {
     await waitFor(() => expect(within(sidebar).getByText('Acme Corp')).toBeInTheDocument())
   })
 
+  it('shows the project’s locales as named chips, with the default chosen among them', async () => {
+    await renderRoute('/p/acme/settings')
+    expect(
+      await screen.findByRole('button', { name: 'Remove English (United States)' }),
+    ).toBeInTheDocument()
+    expect(
+      within(chips()).getByRole('button', { name: 'Remove German (Germany)' }),
+    ).toBeInTheDocument()
+    const defaultLocale = screen.getByLabelText('Default locale') as HTMLSelectElement
+    expect(defaultLocale.value).toBe('en-US')
+    expect([...defaultLocale.options].map((option) => option.textContent)).toEqual([
+      'English (United States) (en-US)',
+      'German (Germany) (de-DE)',
+    ])
+  })
+
+  it('adds a locale from the catalogue, by name, and saves it', async () => {
+    await renderRoute('/p/acme/settings')
+    await pick('fr-FR', 'fren')
+    expect(
+      within(chips()).getByRole('button', { name: 'Remove French (France)' }),
+    ).toBeInTheDocument()
+    // Chosen locales leave the list of offers.
+    await userEvent.type(screen.getByRole('combobox', { name: 'Locales' }), 'fr')
+    expect(screen.queryByRole('option', { name: /· fr-FR$/ })).toBeNull()
+    expect(screen.getByRole('option', { name: /· fr-CA$/ })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByText('Saved.')).toBeInTheDocument()
+    expect(state.projects[0].locales).toEqual(['en-US', 'de-DE', 'fr-FR'])
+  })
+
+  it('picks from the keyboard alone', async () => {
+    await renderRoute('/p/acme/settings')
+    const box = await screen.findByRole('combobox', { name: 'Locales' })
+    await userEvent.type(box, 'japan')
+    expect(box).toHaveAttribute('aria-expanded', 'true')
+    await userEvent.keyboard('{ArrowDown}')
+    expect(box).toHaveAttribute(
+      'aria-activedescendant',
+      screen.getByRole('option', { name: /· ja-JP$/ }).id,
+    )
+    await userEvent.keyboard('{Enter}')
+    expect(
+      within(chips()).getByRole('button', { name: 'Remove Japanese (Japan)' }),
+    ).toBeInTheDocument()
+    expect(box).toHaveValue('')
+    expect(box).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('moves the default to another chosen locale', async () => {
+    await renderRoute('/p/acme/settings')
+    await userEvent.selectOptions(await screen.findByLabelText('Default locale'), 'de-DE')
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByText('Saved.')).toBeInTheDocument()
+    expect(state.projects[0].defaultLocale).toBe('de-DE')
+  })
+
   it('refuses to drop the locale that is still the default, under Locales', async () => {
     await renderRoute('/p/acme/settings')
-    const locales = await screen.findByLabelText('Locales')
-    await userEvent.clear(locales)
-    await userEvent.type(locales, 'de-DE')
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Remove English (United States)' }),
+    )
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
     // The API's own sentence, said before the round trip that would say it.
     await waitFor(() =>
-      expect(screen.getByLabelText('Locales')).toHaveAccessibleDescription(
+      expect(screen.getByRole('combobox', { name: 'Locales' })).toHaveAccessibleDescription(
         /Keep en-US: it is the project's default locale\. Change the default locale first\./,
       ),
     )
-    expect(patches()).toBe('Acme')
     expect(state.projects[0].locales).toEqual(['en-US', 'de-DE'])
   })
 
-  it('refuses a default locale the project does not have, under Default locale', async () => {
+  it('says a locale still has documents, under Locales, naming the first of them', async () => {
     await renderRoute('/p/acme/settings')
-    const defaultLocale = await screen.findByLabelText('Default locale')
-    await userEvent.clear(defaultLocale)
-    await userEvent.type(defaultLocale, 'fr-FR')
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove German (Germany)' }))
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
-    // The other half of the same rule: moving the default is a mistake about
-    // the default, so the message goes where the person was typing.
     await waitFor(() =>
-      expect(screen.getByLabelText('Default locale')).toHaveAccessibleDescription(
-        /Choose one of the project locales as the default\./,
+      expect(screen.getByRole('combobox', { name: 'Locales' })).toHaveAccessibleDescription(
+        /Remove the 1 document in de-DE first\. Among them: landing\/hero\./,
       ),
     )
-    expect(state.projects[0].defaultLocale).toBe('en-US')
+    expect(screen.queryByTestId('form-banner')).toBeNull()
+    expect(state.projects[0].locales).toEqual(['en-US', 'de-DE'])
+  })
+
+  // The picker only offers what the catalogue holds, so this is the API having
+  // the last word — a tag it stopped serving between the page loading and the
+  // save, say. It keys such a refusal by position, and there is one input for
+  // the whole list, so the message has to be moved onto it rather than left to
+  // the banner.
+  it('places a refusal keyed by position under Locales, not in the banner', async () => {
+    server.use(
+      http.patch('/api/v1/projects/:project', () =>
+        HttpResponse.json(
+          {
+            error: 'validation_failed',
+            message: 'Could not update the project.',
+            fields: { 'locales.2': 'Choose a locale from the list.' },
+          },
+          { status: 422 },
+        ),
+      ),
+    )
+    await renderRoute('/p/acme/settings')
+    await pick('fr-FR', 'fren')
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Locales' })).toHaveAccessibleDescription(
+        /Choose a locale from the list\./,
+      ),
+    )
+    expect(screen.queryByTestId('form-banner')).toBeNull()
+  })
+
+  it('lets a locale go once nothing is written in it', async () => {
+    state.documents.delete(documentId('landing/hero', 'de-DE'))
+    await renderRoute('/p/acme/settings')
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove German (Germany)' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByText('Saved.')).toBeInTheDocument()
+    expect(state.projects[0].locales).toEqual(['en-US'])
+  })
+
+  it('keeps the chips editable while the catalogue loads', async () => {
+    server.use(http.get('/api/v1/locales', async () => delay('infinite')))
+    await renderRoute('/p/acme/settings')
+    // Without names the chips fall back to the tag — still removable.
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove de-DE' }))
+    expect(screen.queryByRole('button', { name: 'Remove de-DE' })).toBeNull()
+    await userEvent.click(screen.getByRole('combobox', { name: 'Locales' }))
+    // The picker's own live region; the page may hold other status regions.
+    expect(screen.getAllByRole('status').map((region) => region.textContent)).toContain(LOADING)
+  })
+
+  it('says when the catalogue could not be loaded, under the field, and tries again', async () => {
+    let attempts = 0
+    server.use(
+      http.get('/api/v1/locales', () => {
+        attempts += 1
+        if (attempts === 1) {
+          return HttpResponse.json(
+            { error: 'internal', message: 'No list today.' },
+            { status: 500 },
+          )
+        }
+        return HttpResponse.json({
+          items: [
+            {
+              tag: 'de-DE',
+              name: 'German (Germany)',
+              nativeName: 'Deutsch (Deutschland)',
+              direction: 'ltr',
+            },
+            {
+              tag: 'en-US',
+              name: 'English (United States)',
+              nativeName: 'English (United States)',
+              direction: 'ltr',
+            },
+            {
+              tag: 'fr-FR',
+              name: 'French (France)',
+              nativeName: 'français (France)',
+              direction: 'ltr',
+            },
+          ],
+        })
+      }),
+    )
+    await renderRoute('/p/acme/settings')
+    const box = await screen.findByRole('combobox', { name: 'Locales' })
+    await waitFor(() => expect(box).toHaveAccessibleDescription(new RegExp(FAILED)))
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: copy.tryAgain }))
+    await waitFor(() => expect(box).not.toHaveAccessibleDescription(new RegExp(FAILED)))
+    await pick('fr-FR', 'fr')
+    expect(
+      within(chips()).getByRole('button', { name: 'Remove French (France)' }),
+    ).toBeInTheDocument()
   })
 
   it('says the role could not be worked out, rather than that you are not an owner', async () => {
