@@ -1,3 +1,4 @@
+import { NO_SINGLETONS, singletonNameOf } from '../schemas/singletons'
 import type { DocumentVersion } from './schemas/document-version.schema'
 
 /** Whether `searchable` was decided by the document or inherited from a folder. */
@@ -8,15 +9,16 @@ export type SearchableSource = (typeof SEARCHABLE_SOURCES)[number]
 /**
  * Where the schema in force was named.
  *
- * Three answers, because they are three different things to do something
- * about: `document` — this very row names it; `key` — the *default locale's*
- * row names it and this one inherits, which is every translation the CLI and
- * the dashboard write; `folder` — an ancestor `_index` decided it. A
- * translator holding a translation has to be told which, and `document`
- * covering the first two would say that the row in front of them names a
- * schema it does not.
+ * Four answers, because they are four different things to do something about:
+ * `document` — this very row names it; `key` — the *default locale's* row
+ * names it and this one inherits, which is every translation the CLI and the
+ * dashboard write; `folder` — an ancestor `_index` decided it; `singleton` —
+ * the key *is* the binding, because it is `_singletons/<name>` and `<name>` is
+ * a singleton component (§6.6). A translator holding a translation has to be
+ * told which, and `document` covering the first two would say that the row in
+ * front of them names a schema it does not.
  */
-export const SCHEMA_SOURCES = ['document', 'key', 'folder'] as const
+export const SCHEMA_SOURCES = ['document', 'key', 'folder', 'singleton'] as const
 
 export type SchemaSource = (typeof SCHEMA_SOURCES)[number]
 
@@ -30,12 +32,19 @@ export type SchemaBinding = {
 /**
  * The schema in force for a document, and where it came from.
  *
- * The one place the rule lives: a document's own name wins, the *key*'s
- * binding — the default locale's row — comes next, a folder's `defaultSchema`
- * fills the gap, and `schemaSource` says which kind of answer it was. Both the
- * management view and the delivery listing item are built from it, and a
- * second copy would let the two surfaces disagree about what a body was
- * checked against.
+ * The one place the rule lives, in this order of authority: a key under
+ * `_singletons/` whose name is still a singleton component *is* that
+ * component's instance, whatever the row or the folder says (§6.6) — the
+ * binding is the key, which is why a `schema` on one is refused rather than
+ * ignored. Otherwise the document's own name wins, the *key*'s binding — the
+ * default locale's row — comes next, and a folder's `defaultSchema` fills the
+ * gap. Both the management view and the delivery listing item are built from
+ * it, and a second copy would let the two surfaces disagree about what a body
+ * was checked against.
+ *
+ * `key` is taken rather than derived because only the key can say the first
+ * one: the row carries no mark, and `_singletons/settings` has to report
+ * `settings` on every surface that draws it.
  *
  * `defaultLocaleSchema` is what makes a binding a property of the key rather
  * than of one locale. `schema:` is sent on the save that establishes a
@@ -46,16 +55,34 @@ export type SchemaBinding = {
  * locale's row, which is every listing: those report a binding rather than
  * enforce one.
  *
- * `schemaSource` distinguishes the three: `document` is this row's own name,
- * `key` is the default locale's row, `folder` is an ancestor's
- * `defaultSchema`. The three are the three places to go and change it, which
- * is the question a reader is really asking.
+ * `schemaSource` distinguishes the four: `singleton` is the key itself,
+ * `document` is this row's own name, `key` is the default locale's row,
+ * `folder` is an ancestor's `defaultSchema`. The four are the four places to go
+ * and change it, which is the question a reader is really asking.
  */
 export function effectiveSchemaOf(
-  document: { type: string; schemaName: string | null },
+  document: { key: string; type: string; schemaName: string | null },
   folderDefaultSchema: string | null,
   defaultLocaleSchema: string | null = null,
+  /**
+   * The names that are singleton components right now.
+   *
+   * A set rather than a lookup, because every caller resolves a page of rows at
+   * once and already reads the environment's schemas for the folder settings.
+   * Left out — which is every caller that cannot be looking at a `_singletons/`
+   * key — the implicit binding is simply not applied, and the three other
+   * answers are unchanged. Which is also what §6.6 asks for when the flag goes
+   * off: the singleton stays where it is, a legal instance at a reserved key,
+   * bound to nothing.
+   */
+  singletons: ReadonlySet<string> = NO_SINGLETONS,
 ): SchemaBinding {
+  if (document.type === 'json') {
+    const name = singletonNameOf(document.key)
+    if (name !== null && singletons.has(name)) {
+      return { effectiveSchema: name, schemaSource: 'singleton' }
+    }
+  }
   // `?? null` rather than the stored value: a row written before this field
   // existed carries no `schemaName` at all, and a view may never serve
   // `undefined`.
@@ -167,6 +194,16 @@ export type DocumentViewParts = {
    * answer.
    */
   defaultLocaleSchema: string | null
+  /**
+   * The environment's singleton component names, for a view that could be
+   * drawing a `_singletons/` key.
+   *
+   * Optional because it costs a read of the environment's schema bodies and
+   * only a key under the reserved folder can be answered differently by it
+   * (§6.6): every caller reads it exactly when the page it is building holds
+   * one, which is never on the overwhelming majority of them.
+   */
+  singletons?: ReadonlySet<string>
 }
 
 /**
@@ -175,7 +212,12 @@ export type DocumentViewParts = {
  * to the client, and the leak would be silent.
  */
 export function toDocumentView(row: DocumentRow, parts: DocumentViewParts): DocumentView {
-  const binding = effectiveSchemaOf(row, parts.folderDefaultSchema, parts.defaultLocaleSchema)
+  const binding = effectiveSchemaOf(
+    row,
+    parts.folderDefaultSchema,
+    parts.defaultLocaleSchema,
+    parts.singletons,
+  )
 
   return {
     key: row.key,

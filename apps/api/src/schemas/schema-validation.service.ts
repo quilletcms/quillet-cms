@@ -10,11 +10,12 @@ import {
   DocumentVersion,
   type DocumentVersionDocument,
 } from '../documents/schemas/document-version.schema'
+import { boundTo, type BoundDeps, type BoundRow } from '../documents/bound'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
-import { effectiveSchemaOf } from '../documents/views'
 import { embedGraphOf } from './composition'
 import { brokenSchema, publishSchemaFirst, SCHEMAS_PREFIX, schemaNameOf } from './schema-key'
 import { SchemasService, type SchemaMode } from './schemas.service'
+import { isSingletonSchema } from './singletons'
 import { validateBody } from './validate'
 import type { SchemasView, ValidateResponse, ValidateResult } from './views'
 
@@ -33,34 +34,8 @@ export const NO_SUCH_SCHEMA = 'No such schema.'
  */
 export const MAX_VALIDATED = 500
 
-/**
- * How many documents the scan behind it may read.
- *
- * A folder-inherited binding cannot be expressed as a query — `defaultSchema`
- * lives in an `_index` body, and the nearest ancestor that names one wins — so
- * the inherited half of the answer is a scan that resolves each key's folder
- * settings and keeps what matches. This bounds what one report costs; it is
- * four times the number of documents it could ever name.
- */
-const MAX_SCANNED = 4 * MAX_VALIDATED
-
 /** A version pointer as a row carries it: set, cleared, or never written. */
 type IdOrNull = Types.ObjectId | null
-
-/** The fields of a document row these actions read, and nothing else. */
-type Candidate = {
-  key: string
-  locale: string
-  type: string
-  schemaName?: string | null
-  /** The stored label, reported as it is: this action derives nothing. */
-  preview?: string | null
-  currentVersionId?: IdOrNull
-  publishedVersionId?: IdOrNull
-}
-
-/** One scanned row, with the binding resolved once for both callers. */
-type Bound = Candidate & { effectiveSchema: string | null }
 
 /** What the listing reads off a schema's own document row. */
 type SchemaRowFacts = {
@@ -91,13 +66,6 @@ function fieldCountOf(body: Record<string, unknown> | undefined): number {
   const properties = body?.properties
   if (properties === null || typeof properties !== 'object' || Array.isArray(properties)) return 0
   return Object.keys(properties).length
-}
-
-/** Whether the component says it has exactly one instance (§6.6). */
-function isSingletonSchema(body: Record<string, unknown> | undefined): boolean {
-  const keyword = body?.['x-quillet']
-  if (keyword === null || typeof keyword !== 'object' || Array.isArray(keyword)) return false
-  return (keyword as { singleton?: unknown }).singleton === true
 }
 
 /** A version's number from the map the listing loaded, or `null` for no pointer. */
@@ -152,7 +120,7 @@ export class SchemaValidationService {
       throw new FieldValidationException({ schema: brokenSchema(name) }, COULD_NOT_VALIDATE)
     }
 
-    const bound = await this.boundTo(ctx, name)
+    const bound = await this.instancesOf(ctx, name)
     const contents = await this.contentsOf(bound, mode)
     const defaultLocale = ctx.project.defaultLocale
     const bases = await this.basesOf(
@@ -333,92 +301,31 @@ export class SchemaValidationService {
   /** How many documents each schema is in force for, over the bounded scan. */
   private async countBySchema(ctx: ContentContext): Promise<Map<string, number>> {
     const counts = new Map<string, number>()
-    for (const { effectiveSchema } of await this.scan(ctx)) {
+    for (const { effectiveSchema } of await boundTo(this.scanDeps, null, ctx)) {
       if (effectiveSchema === null) continue
       counts.set(effectiveSchema, (counts.get(effectiveSchema) ?? 0) + 1)
     }
     return counts
   }
 
-  /** The documents whose effective schema is `name`, in key order. */
-  private async boundTo(ctx: ContentContext, name: string): Promise<Candidate[]> {
-    const bound: Candidate[] = []
-    for (const row of await this.scan(ctx)) {
-      if (bound.length >= MAX_VALIDATED) break
-      if (row.effectiveSchema === name) bound.push(row)
-    }
-    return bound
+  /**
+   * The documents whose effective schema is `name`, in key order, capped at
+   * what one report may name.
+   *
+   * The cap is this action's rather than the scan's: `MAX_SCANNED` bounds what
+   * the read costs and `MAX_VALIDATED` bounds what a person is asked to read.
+   */
+  private async instancesOf(ctx: ContentContext, name: string): Promise<BoundRow[]> {
+    return (await boundTo(this.scanDeps, null, ctx, [name])).slice(0, MAX_VALIDATED)
   }
 
-  /**
-   * The bounded scan itself: the environment's json documents in key order,
-   * each with the schema actually in force for it.
-   *
-   * One implementation for both callers. A binding that is inherited from a
-   * folder cannot be filtered in the database, so the alternative to a scan is
-   * an index on a value that lives in another document's body — and the
-   * alternative to sharing it is two answers to "does an inherited binding
-   * count" that drift the first time either is touched.
-   */
-  private async scan(ctx: ContentContext): Promise<Bound[]> {
-    const rows = await this.documents
-      .find({
-        projectId: ctx.project._id,
-        envId: ctx.environment._id,
-        deletedAt: null,
-        // Only a json document has a body a schema could describe.
-        type: 'json',
-      })
-      .sort({ key: 1, locale: 1 })
-      .limit(MAX_SCANNED)
-      .select({
-        key: 1,
-        locale: 1,
-        type: 1,
-        schemaName: 1,
-        preview: 1,
-        currentVersionId: 1,
-        publishedVersionId: 1,
-      })
-      .lean<Candidate[]>()
-      .exec()
-
-    // The *current* folder settings whichever mode was asked for, exactly as
-    // publishing reads them: `effectiveSchema` is what the dashboard shows
-    // beside a document and what its last save was measured against, so it is
-    // also what "which documents does this schema describe" has to mean. Only
-    // the version of the schema, and of each body, follows the mode.
-    const settings = await this.folders.effectiveSettingsFor(
-      ctx.project._id,
-      ctx.environment._id,
-      rows.map((row) => row.key),
-      ctx.project.defaultLocale,
-    )
-
-    // The binding is the key's rather than one locale's: a translation saved
-    // without a `schema:` of its own is bound by the default locale's row, so
-    // this scan has to find it there too or it would report a document as
-    // bound to nothing that a save measures against the schema. The rows are
-    // already here — every locale of every json key, in key order — so it
-    // costs no query.
-    const boundByKey = new Map(
-      rows
-        .filter((row) => row.locale === ctx.project.defaultLocale)
-        .map((row) => [row.key, row.schemaName ?? null]),
-    )
-
-    return rows.map((row) => ({
-      ...row,
-      effectiveSchema: effectiveSchemaOf(
-        { type: row.type, schemaName: row.schemaName ?? null },
-        settings.get(row.key)?.defaultSchema ?? null,
-        boundByKey.get(row.key) ?? null,
-      ).effectiveSchema,
-    }))
+  /** What the shared scan needs, in the one place this service assembles it. */
+  private get scanDeps(): BoundDeps {
+    return { documents: this.documents, folders: this.folders, schemas: this.schemas }
   }
 
   /** Their bodies, in one query, by version id. */
-  private async contentsOf(bound: Candidate[], mode: SchemaMode): Promise<Map<string, unknown>> {
+  private async contentsOf(bound: BoundRow[], mode: SchemaMode): Promise<Map<string, unknown>> {
     const ids = bound
       .map((document) =>
         mode === 'published' ? document.publishedVersionId : document.currentVersionId,

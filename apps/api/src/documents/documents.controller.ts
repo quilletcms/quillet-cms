@@ -137,7 +137,13 @@ export class DocumentsController {
       'document’s current body, trimmed and cut to 120 characters, or `null`. It is ' +
       'derived on every save from the schema version the save was measured against: ' +
       'changing a component’s preview field relabels an instance on its next save, not ' +
-      'on the change. The dashboard labels an instance `preview ?? title ?? key`.',
+      'on the change. The dashboard labels an instance `preview ?? title ?? key`. ' +
+      '`_singletons/<name>` holds the one instance of a singleton component — a ' +
+      'component whose body carries `x-quillet.singleton: true`. Its `effectiveSchema` ' +
+      'is that component whatever the row or the folder says and `schemaSource` is ' +
+      '`singleton`; a `schema` on it is refused, and creating the component’s instance ' +
+      'anywhere else is too. Unlike `_schemas/`, the folder is served and listed by ' +
+      'delivery.',
 
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
@@ -167,7 +173,13 @@ export class DocumentsController {
       'document’s current body, trimmed and cut to 120 characters, or `null`. It is ' +
       'derived on every save from the schema version the save was measured against: ' +
       'changing a component’s preview field relabels an instance on its next save, not ' +
-      'on the change. The dashboard labels an instance `preview ?? title ?? key`.',
+      'on the change. The dashboard labels an instance `preview ?? title ?? key`. ' +
+      '`_singletons/<name>` holds the one instance of a singleton component — a ' +
+      'component whose body carries `x-quillet.singleton: true`. Its `effectiveSchema` ' +
+      'is that component whatever the row or the folder says and `schemaSource` is ' +
+      '`singleton`; a `schema` on it is refused, and creating the component’s instance ' +
+      'anywhere else is too. Unlike `_schemas/`, the folder is served and listed by ' +
+      'delivery.',
 
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
@@ -255,7 +267,13 @@ export class DocumentsController {
       'document’s current body, trimmed and cut to 120 characters, or `null`. It is ' +
       'derived on every save from the schema version the save was measured against: ' +
       'changing a component’s preview field relabels an instance on its next save, not ' +
-      'on the change. The dashboard labels an instance `preview ?? title ?? key`.',
+      'on the change. The dashboard labels an instance `preview ?? title ?? key`. ' +
+      '`_singletons/<name>` holds the one instance of a singleton component — a ' +
+      'component whose body carries `x-quillet.singleton: true`. Its `effectiveSchema` ' +
+      'is that component whatever the row or the folder says and `schemaSource` is ' +
+      '`singleton`; a `schema` on it is refused, and creating the component’s instance ' +
+      'anywhere else is too. Unlike `_schemas/`, the folder is served and listed by ' +
+      'delivery.',
 
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
@@ -319,6 +337,11 @@ export class DocumentsController {
       'Soft: the document stops being served, its history stays, and a later write ' +
       'to the same key brings it back where it left off. Refused with 409 `in_use` ' +
       'while live content still references the key — the references route says what. ' +
+      'Deleting a component (`_schemas/<name>`) is refused with 409 `in_use` and the ' +
+      'message `This component is in use.` while anything is bound to it — a live json ' +
+      'document by its own `schema`, by a folder’s `defaultSchema` or by being its ' +
+      'singleton, or another component that embeds or references it; `usedBy` names the ' +
+      'first 50, sorted by key then locale. ' +
       'The folder’s `syncSource` is decided before the document is looked for, so an ' +
       'actor the folder refuses hears the same 403 whether or not the key exists: the ' +
       '404 is not an existence oracle for a folder the caller may not read.',

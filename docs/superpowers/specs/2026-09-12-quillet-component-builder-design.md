@@ -426,7 +426,7 @@ Today's `in_use` guard reads `refs[]`, so deleting `_schemas/hero` while `landin
 
 ### 8.6 The `_singletons/` folder
 
-`key.util.ts` reserves `_singletons` beside `_schemas` and `_index`; `isFolderPrefix` accepts `_singletons/`; a key under it is exactly one segment deep and must name an existing component with `singleton: true` (422 `key`: *"`_singletons/<name>` needs a singleton component called `<name>`."*). Delivery serves and lists it. `effectiveSchemaOf` answers the name with `schemaSource: 'singleton'`. The instance rule of §6.6 runs in `prepareWrite` for json writes whose effective schema is a singleton.
+`key.util.ts` reserves `_singletons` beside `_schemas` and `_index`; `isFolderPrefix` accepts `_singletons/`; a key under it is exactly one segment deep and must name an existing component with `singleton: true` (422 `key`: *"`_singletons/<name>` needs a singleton component called `<name>`."*). Delivery serves and lists it. `effectiveSchemaOf` answers the name with `schemaSource: 'singleton'`, and stops doing so when the flag goes off: `_singletons/<name>` is then a legal instance at a reserved key, bound to nothing, exactly as §6.6 says. Only the key grammar can be pure, so the instance rule of §6.6 runs in `writeInSession` rather than in `prepareWrite`: whether the component exists and carries the flag is a question about the environment, and it has to be asked in the session so a push that writes the component and its singleton together sees both. `prepareWrite` keeps the half that needs nothing read — the key names exactly one component, and the document is json.
 
 ### 8.7 Types
 

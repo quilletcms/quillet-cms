@@ -31,6 +31,18 @@ export const INDEX_SEGMENT = '_index'
 export const SCHEMAS_SEGMENT = '_schemas'
 
 /**
+ * The reserved top-level folder that holds an environment's singletons.
+ *
+ * The third hole in `SEGMENT`, and named here for the reason the second one
+ * is: the grammar exists to make a leading underscore unspellable, and every
+ * segment that carries one is reserved by this file. Unlike `_schemas/`, the
+ * folder is **served by delivery** — `GET /d/v1/…/content/_singletons/settings`
+ * is how a site reads its settings (§6.6) — so all this file does is let the
+ * key exist.
+ */
+export const SINGLETONS_SEGMENT = '_singletons'
+
+/**
  * Every key sorts before this, and no key sorts after it: `SEGMENT` restricts
  * keys to lowercase ASCII, so one character above the whole range closes a
  * prefix scan without a regular expression. Here rather than beside either
@@ -140,12 +152,16 @@ export function parseKey(raw: string): ParsedKey {
       }
       return
     }
-    // Only at the root, and only as a folder: `_schemas` is one place in an
+    // Only at the root, and only as a folder: each of these is one place in an
     // environment rather than a name anything may take, and a document *called*
     // `_schemas` would be a schema folder nothing could ever be stored in.
-    if (seg === SCHEMAS_SEGMENT && i === 0) {
+    if ((seg === SCHEMAS_SEGMENT || seg === SINGLETONS_SEGMENT) && i === 0) {
       if (last) {
-        throw new InvalidKeyError('"_schemas" is a folder; a schema lives at _schemas/<name>.')
+        throw new InvalidKeyError(
+          seg === SCHEMAS_SEGMENT
+            ? '"_schemas" is a folder; a schema lives at _schemas/<name>.'
+            : '"_singletons" is a folder; a singleton lives at _singletons/<name>.',
+        )
       }
       return
     }

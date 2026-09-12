@@ -2002,4 +2002,427 @@ describe('component settings, end to end', () => {
       ])
     })
   })
+  describe('singletons', () => {
+    const SETTINGS = {
+      type: 'object',
+      title: 'Settings',
+      properties: { title: { type: 'string' }, locale: { type: 'string' } },
+      required: ['title'],
+      additionalProperties: false,
+      'x-quillet': { preview: 'title', order: ['title', 'locale'], singleton: true },
+    }
+
+    /** The plain version of it: same shape, no flag. */
+    const PLAIN_SETTINGS = {
+      ...SETTINGS,
+      'x-quillet': { preview: 'title', order: ['title', 'locale'] },
+    }
+
+    async function singleton(): Promise<Fixture> {
+      const it = await fixture()
+      await it.api
+        .put('_schemas/settings', 'en-US', { type: 'json', content: SETTINGS })
+        .expect(200)
+      return it
+    }
+
+    it('binds `_singletons/<name>` to its component implicitly, and says so', async () => {
+      const { api } = await singleton()
+      const res = await api
+        .put('_singletons/settings', 'en-US', { type: 'json', content: { title: 'Acme' } })
+        .expect(200)
+      expect(res.body).toMatchObject({
+        key: '_singletons/settings',
+        schema: null,
+        effectiveSchema: 'settings',
+        schemaSource: 'singleton',
+        preview: 'Acme',
+      })
+      // And on every surface that draws it, not only on the write's answer.
+      expect((await api.get('_singletons/settings', 'en-US').expect(200)).body).toMatchObject({
+        effectiveSchema: 'settings',
+        schemaSource: 'singleton',
+      })
+      const listed = await api.list({ prefix: '_singletons/' }).expect(200)
+      expect(listed.body.items).toEqual([
+        expect.objectContaining({
+          key: '_singletons/settings',
+          effectiveSchema: 'settings',
+          schemaSource: 'singleton',
+        }),
+      ])
+
+      // The binding is the key's, so the body is measured against it.
+      const bad = await api
+        .put('_singletons/settings', 'en-US', { type: 'json', content: { title: 42 } })
+        .expect(422)
+      expect(bad.body.fields).toEqual({ 'content.title': 'Must be a string.' })
+    })
+
+    it('refuses a key under `_singletons/` that names no singleton component', async () => {
+      const { api } = await singleton()
+      let res = await api
+        .put('_singletons/nope', 'en-US', { type: 'json', content: {} })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        key: '`_singletons/nope` needs a singleton component called `nope`.',
+      })
+      // A component that exists but is not a singleton is the same refusal.
+      await api.put('_schemas/cta', 'en-US', { type: 'json', content: CTA }).expect(200)
+      res = await api.put('_singletons/cta', 'en-US', { type: 'json', content: {} }).expect(422)
+      expect(res.body.fields).toEqual({
+        key: '`_singletons/cta` needs a singleton component called `cta`.',
+      })
+      // And so is a key two segments deep.
+      res = await api
+        .put('_singletons/settings/extra', 'en-US', { type: 'json', content: {} })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        key: 'A singleton lives directly under _singletons/, one segment deep.',
+      })
+      // A singleton is a json document, like the schema it is an instance of.
+      res = await api
+        .put('_singletons/settings', 'en-US', { type: 'md', content: '# x' })
+        .expect(422)
+      expect(res.body.fields).toEqual({ type: 'A singleton is a json document.' })
+    })
+
+    it('refuses a `schema` on a singleton’s own key', async () => {
+      const { api } = await singleton()
+      await api.put('_schemas/cta', 'en-US', { type: 'json', content: CTA }).expect(200)
+      const res = await api
+        .put('_singletons/settings', 'en-US', {
+          type: 'json',
+          schema: 'cta',
+          content: { title: 'x' },
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({ schema: 'A singleton is bound to its component.' })
+    })
+
+    it('refuses a second instance, wherever it is bound from', async () => {
+      const { api } = await singleton()
+      await api
+        .put('_singletons/settings', 'en-US', { type: 'json', content: { title: 'Acme' } })
+        .expect(200)
+
+      const named = await api
+        .put('pages/also', 'en-US', { type: 'json', schema: 'settings', content: { title: 'x' } })
+        .expect(422)
+      expect(named.body.fields).toEqual({
+        schema: '`settings` is a singleton; its one instance is `_singletons/settings`.',
+      })
+
+      // Inherited from a folder: there is no `schema` field to point at.
+      await api
+        .put('conf/_index', 'en-US', { type: 'json', content: { defaultSchema: 'settings' } })
+        .expect(200)
+      const inherited = await api
+        .put('conf/a', 'en-US', { type: 'json', content: { title: 'x' } })
+        .expect(422)
+      expect(inherited.body.fields).toEqual({
+        content: '`settings` is a singleton; its one instance is `_singletons/settings`.',
+      })
+    })
+
+    it('refuses a second instance in a push, at the entry that names it', async () => {
+      const { api, cli } = await singleton()
+      await api
+        .put('_singletons/settings', 'en-US', { type: 'json', content: { title: 'Acme' } })
+        .expect(200)
+      const res = await cli
+        .bulk({
+          documents: [
+            {
+              key: 'pages/also',
+              locale: 'en-US',
+              type: 'json',
+              schema: 'settings',
+              content: { title: 'x' },
+            },
+          ],
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'documents.0.schema':
+          '`settings` is a singleton; its one instance is `_singletons/settings`.',
+      })
+    })
+
+    it('refuses turning the flag on while instances exist elsewhere, and counts them', async () => {
+      const { api } = await fixture()
+      await api
+        .put('_schemas/settings', 'en-US', { type: 'json', content: PLAIN_SETTINGS })
+        .expect(200)
+      for (const key of ['conf/a', 'conf/b', 'conf/c']) {
+        await api
+          .put(key, 'en-US', { type: 'json', schema: 'settings', content: { title: key } })
+          .expect(200)
+      }
+      const res = await api
+        .put('_schemas/settings', 'en-US', { type: 'json', content: SETTINGS })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'content.x-quillet.singleton':
+          'Delete the other instances first: 3 documents use this component.',
+      })
+    })
+
+    it('counts one instance in the singular, and allows the flag once they are gone', async () => {
+      const { api } = await fixture()
+      await api
+        .put('_schemas/settings', 'en-US', { type: 'json', content: PLAIN_SETTINGS })
+        .expect(200)
+      await api
+        .put('conf/a', 'en-US', { type: 'json', schema: 'settings', content: { title: 'a' } })
+        .expect(200)
+      const res = await api
+        .put('_schemas/settings', 'en-US', { type: 'json', content: SETTINGS })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'content.x-quillet.singleton':
+          'Delete the other instances first: 1 document uses this component.',
+      })
+      // The component's own singleton is not one of the others.
+      await api.del('conf/a', 'en-US').expect(204)
+      await api.put('_schemas/settings', 'en-US', { type: 'json', content: SETTINGS }).expect(200)
+      await api
+        .put('_singletons/settings', 'en-US', { type: 'json', content: { title: 'Acme' } })
+        .expect(200)
+      await api.put('_schemas/settings', 'en-US', { type: 'json', content: SETTINGS }).expect(200)
+    })
+
+    it('leaves the singleton where it is when the flag goes off', async () => {
+      const { api } = await singleton()
+      await api
+        .put('_singletons/settings', 'en-US', { type: 'json', content: { title: 'Acme' } })
+        .expect(200)
+      await api
+        .put('_schemas/settings', 'en-US', { type: 'json', content: PLAIN_SETTINGS })
+        .expect(200)
+      const res = await api.get('_singletons/settings', 'en-US').expect(200)
+      // A legal instance at a reserved key, with no implicit binding left.
+      expect(res.body).toMatchObject({ effectiveSchema: null, schemaSource: null })
+    })
+
+    it('has one document per locale, and `translatable` applies', async () => {
+      const { api } = await singleton()
+      const shared = {
+        ...SETTINGS,
+        properties: {
+          title: { type: 'string' },
+          locale: { type: 'string', 'x-quillet': { translatable: false } },
+        },
+      }
+      await api.put('_schemas/settings', 'en-US', { type: 'json', content: shared }).expect(200)
+      await api
+        .put('_singletons/settings', 'en-US', {
+          type: 'json',
+          content: { title: 'Acme', locale: 'en-US' },
+        })
+        .expect(200)
+      const res = await api
+        .put('_singletons/settings', 'de-DE', {
+          type: 'json',
+          content: { title: 'Acme DE', locale: 'de-DE' },
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'content.locale': 'This field is shared across locales; edit it in `en-US`.',
+      })
+      // Without it, the translation is a document of its own.
+      await api
+        .put('_singletons/settings', 'de-DE', { type: 'json', content: { title: 'Acme DE' } })
+        .expect(200)
+    })
+
+    it('is served and listed by delivery, unlike `_schemas/`', async () => {
+      const { api, d } = await singleton()
+      await api
+        .put('_singletons/settings', 'en-US', { type: 'json', content: { title: 'Acme' } })
+        .expect(200)
+      await api.publish([{ key: '_schemas/settings' }, { key: '_singletons/settings' }]).expect(200)
+
+      const served = await d.content('_singletons/settings').expect(200)
+      expect(served.body).toMatchObject({
+        key: '_singletons/settings',
+        content: { title: 'Acme' },
+      })
+
+      const listed = await d.list({ prefix: '_singletons/' }).expect(200)
+      expect(listed.body.items).toEqual([
+        expect.objectContaining({ key: '_singletons/settings', schema: 'settings' }),
+      ])
+      // And in a listing of the whole environment — two levels deep, because
+      // the folder is one — where `_schemas/` is not.
+      const all = await d.list({ depth: 2 }).expect(200)
+      expect(all.body.items.some((i: { key: string }) => i.key.startsWith('_singletons/'))).toBe(
+        true,
+      )
+      expect(all.body.items.some((i: { key: string }) => i.key.startsWith('_schemas/'))).toBe(false)
+    })
+
+    it('is an ordinary content prefix for sync', async () => {
+      const { api, cli } = await singleton()
+      await cli
+        .bulk({
+          documents: [
+            {
+              key: '_singletons/settings',
+              locale: 'en-US',
+              type: 'json',
+              content: { title: 'Pushed' },
+            },
+          ],
+        })
+        .expect(200)
+      expect((await api.get('_singletons/settings', 'en-US').expect(200)).body.content).toEqual({
+        title: 'Pushed',
+      })
+      const diff = await cli.diff({ scope: [{ prefix: '' }], documents: [] }).expect(200)
+      expect(diff.body.results).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ key: '_singletons/settings', status: 'missing-local' }),
+        ]),
+      )
+      // And nameable as a scope of its own, which needs the folder to be a prefix.
+      const scoped = await cli
+        .diff({ scope: [{ prefix: '_singletons/' }], documents: [] })
+        .expect(200)
+      expect(scoped.body.results).toEqual([
+        expect.objectContaining({ key: '_singletons/settings' }),
+      ])
+    })
+  })
+
+  describe('deleting a bound component', () => {
+    async function bound(): Promise<Fixture> {
+      const it = await fixture()
+      await it.api.put('_schemas/cta', 'en-US', { type: 'json', content: CTA }).expect(200)
+      await it.api.put('_schemas/hero', 'en-US', { type: 'json', content: HERO }).expect(200)
+      return it
+    }
+
+    it('refuses while a document names it directly', async () => {
+      const { api } = await bound()
+      await api
+        .put('blocks/a', 'en-US', { type: 'json', schema: 'hero', content: { headline: 'Hi' } })
+        .expect(200)
+      const res = await api.del('_schemas/hero', 'en-US').expect(409)
+      expect(res.body).toEqual({
+        error: 'in_use',
+        message: 'This component is in use.',
+        usedBy: [{ key: 'blocks/a', locale: 'en-US' }],
+      })
+    })
+
+    it('refuses while a folder binds it, and names the documents', async () => {
+      const { api } = await bound()
+      await api
+        .put('blocks/_index', 'en-US', { type: 'json', content: { defaultSchema: 'hero' } })
+        .expect(200)
+      await api.put('blocks/b', 'en-US', { type: 'json', content: { headline: 'Hi' } }).expect(200)
+      const res = await api.del('_schemas/hero', 'en-US').expect(409)
+      expect(res.body.usedBy).toEqual([{ key: 'blocks/b', locale: 'en-US' }])
+    })
+
+    it('refuses while a translation of it is all that is left', async () => {
+      const { api } = await bound()
+      await api
+        .put('blocks/a', 'en-US', { type: 'json', schema: 'hero', content: { headline: 'Hi' } })
+        .expect(200)
+      await api
+        .put('blocks/a', 'de-DE', { type: 'json', content: { headline: 'Hallo' } })
+        .expect(200)
+      const res = await api.del('_schemas/hero', 'en-US').expect(409)
+      // The binding is the key's, so both locales are instances of it.
+      expect(res.body.usedBy).toEqual([
+        { key: 'blocks/a', locale: 'de-DE' },
+        { key: 'blocks/a', locale: 'en-US' },
+      ])
+    })
+
+    it('refuses while another component embeds or references it', async () => {
+      const { api } = await bound()
+      const embeds = await api.del('_schemas/cta', 'en-US').expect(409)
+      expect(embeds.body.usedBy).toEqual([{ key: '_schemas/hero', locale: 'en-US' }])
+
+      await api
+        .put('_schemas/page', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            properties: { related: { type: 'object', 'x-quillet': { ref: 'hero' } } },
+          },
+        })
+        .expect(200)
+      const references = await api.del('_schemas/hero', 'en-US').expect(409)
+      expect(references.body.usedBy).toEqual([{ key: '_schemas/page', locale: 'en-US' }])
+    })
+
+    it('refuses while its singleton exists', async () => {
+      const { api } = await fixture()
+      await api
+        .put('_schemas/settings', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            properties: { title: { type: 'string' } },
+            'x-quillet': { order: ['title'], singleton: true },
+          },
+        })
+        .expect(200)
+      await api
+        .put('_singletons/settings', 'en-US', { type: 'json', content: { title: 'Acme' } })
+        .expect(200)
+      const res = await api.del('_schemas/settings', 'en-US').expect(409)
+      expect(res.body.usedBy).toEqual([{ key: '_singletons/settings', locale: 'en-US' }])
+    })
+
+    it('allows it once nothing is bound, and allows the whole batch that clears it', async () => {
+      const { api, cli } = await bound()
+      await api
+        .put('blocks/a', 'en-US', { type: 'json', schema: 'hero', content: { headline: 'Hi' } })
+        .expect(200)
+      // The dependants go in the same push, so there is nothing left to refuse.
+      await cli
+        .bulk({
+          deletions: [
+            { key: 'blocks/a', locale: 'en-US' },
+            { key: '_schemas/hero', locale: 'en-US' },
+          ],
+        })
+        .expect(200)
+      await api.get('_schemas/hero', 'en-US').expect(404)
+
+      // `cta` is free now that `hero` is gone.
+      await api.del('_schemas/cta', 'en-US').expect(204)
+    })
+
+    it('refuses the whole batch when a dependant stays', async () => {
+      const { api, cli } = await bound()
+      await api
+        .put('blocks/a', 'en-US', { type: 'json', schema: 'hero', content: { headline: 'Hi' } })
+        .expect(200)
+      const res = await cli
+        .bulk({
+          documents: [{ key: 'notes/x', locale: 'en-US', type: 'json', content: {} }],
+          deletions: [{ key: '_schemas/hero', locale: 'en-US' }],
+        })
+        .expect(409)
+      expect(res.body).toMatchObject({ error: 'in_use', message: 'This component is in use.' })
+      // Nothing applied.
+      await api.get('notes/x', 'en-US').expect(404)
+      await api.get('_schemas/hero', 'en-US').expect(200)
+    })
+
+    it('says nothing about a document that points at it, which is the other guard', async () => {
+      const { api } = await bound()
+      // A plain document under no schema at all: deleting `cta` is refused for
+      // `hero` embedding it and for nothing else.
+      await api.put('notes/x', 'en-US', { type: 'json', content: {} }).expect(200)
+      const res = await api.del('_schemas/cta', 'en-US').expect(409)
+      expect(res.body.usedBy).toEqual([{ key: '_schemas/hero', locale: 'en-US' }])
+    })
+  })
 })

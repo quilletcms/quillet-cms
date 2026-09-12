@@ -18,6 +18,7 @@ import { SCHEMA_CHANGED, type SchemaChangedEvent } from '../schemas/schemas.even
 import { sanitiseAt } from '../schemas/sanitise'
 import { newSchemaBatchCache, SchemasService } from '../schemas/schemas.service'
 import { defaultLocaleBodies, mergedBody, type LocaleBases, type ResolvedBody } from './bases'
+import { singletonsFor } from './bound'
 import { contentHash } from './content-hash'
 import { scopeOf, type ContentContext } from './context'
 import { FoldersService } from './folders.service'
@@ -483,12 +484,24 @@ export class PublishingService {
       : []
     const contentOf = new Map(versions.map((version) => [String(version._id), version.content]))
 
-    const settings = await this.folders.effectiveSettingsFor(
-      ctx.project._id,
-      ctx.environment._id,
-      publishable.map((document) => document.key),
-      ctx.project.defaultLocale,
-    )
+    const [settings, singletons] = await Promise.all([
+      this.folders.effectiveSettingsFor(
+        ctx.project._id,
+        ctx.environment._id,
+        publishable.map((document) => document.key),
+        ctx.project.defaultLocale,
+      ),
+      // Only for a batch that holds one: a key under `_singletons/` is bound
+      // by its key (§6.6), and a publish that resolved it to nothing would
+      // serve a singleton nobody had measured — the same hole a translation
+      // bound to nothing was.
+      singletonsFor(
+        this.schemas,
+        scopeOf(ctx),
+        publishable.map((document) => document.key),
+        { session },
+      ),
+    ])
     // The schemas this very call is making live, so a batch that publishes a
     // schema and the pages under it measures those pages against the schema it
     // is about to serve rather than the one it is replacing.
@@ -557,9 +570,10 @@ export class PublishingService {
       // page and its translation published together are one decision.
       const inBatch = batchByIdentity.get(identityOf(document.key, ctx.project.defaultLocale))
       const { effectiveSchema } = effectiveSchemaOf(
-        { type: document.type, schemaName: document.schemaName ?? null },
+        { key: document.key, type: document.type, schemaName: document.schemaName ?? null },
         settings.get(document.key)?.defaultSchema ?? null,
         inBatch?.schemaName ?? bases.get(document.key)?.schemaName ?? null,
+        singletons,
       )
       if (effectiveSchema === null) continue
 

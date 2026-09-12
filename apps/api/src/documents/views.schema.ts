@@ -25,13 +25,15 @@ export const documentViewSchema = z
     /** What *this row* names; null when the binding comes from somewhere else. */
     schema: z.string().nullable(),
     /**
-     * The one actually in force: this row's name, else the default locale's row
-     * for the key, else the folder's `defaultSchema`. Null for md and text.
+     * The one actually in force: the component this key is the singleton of,
+     * else this row's name, else the default locale's row for the key, else the
+     * folder's `defaultSchema`. Null for md and text.
      */
     effectiveSchema: z.string().nullable(),
     /**
      * Null exactly when `effectiveSchema` is; otherwise where the name came
-     * from — this row, the key's default-locale row, or a folder.
+     * from — this row, the key's default-locale row, a folder, or the key
+     * itself where it is a singleton's.
      */
     schemaSource: z.enum(SCHEMA_SOURCES).nullable(),
     preview: z
@@ -59,11 +61,12 @@ export const documentViewSchema = z
       'the binding of the *key*: this row’s `schema` where it names one, otherwise the ' +
       'default locale’s row for the key, otherwise the folder’s `defaultSchema` — which ' +
       'is what the body was measured against, so it is what a form should be drawn from. ' +
-      '`schemaSource` says which of the three it was: `document` for this row’s own ' +
+      '`schemaSource` says which of the four it was: `document` for this row’s own ' +
       '`schema`, `key` for the default locale’s row, `folder` for an ancestor ' +
-      '`_index`’s `defaultSchema`. A translation written without `schema:` reads as ' +
-      '`key`, so a translator is told the binding lives on another row rather than on ' +
-      'the one in front of them.',
+      '`_index`’s `defaultSchema`, and `singleton` for a key under `_singletons/`, ' +
+      'which *is* its component’s one instance and outranks all three. A translation ' +
+      'written without `schema:` reads as `key`, so a translator is told the binding ' +
+      'lives on another row rather than on the one in front of them.',
   })
 
 /** `DocumentPage`: one page of a listing, and where to resume. */

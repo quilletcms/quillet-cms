@@ -15,6 +15,16 @@ export const IN_USE =
   'This document is referenced by other documents; remove those references first.'
 
 /**
+ * The sentence a component in use gets, beside `IN_USE` for a document.
+ *
+ * Its own words because it is its own situation: a document is *pointed at* and
+ * a component is *bound to*, and "remove those references first" is advice
+ * nobody bound to a component can act on — what they do is stop using it, or
+ * delete the instances (§8.5).
+ */
+export const COMPONENT_IN_USE = 'This component is in use.'
+
+/**
  * How many referrers one refusal names.
  *
  * A component used by four hundred pages is a fact somebody has to act on
@@ -38,8 +48,14 @@ export const MAX_USED_BY = 50
  * way to go and change it.
  */
 export class InUseException extends HttpException {
-  constructor(usedBy: InUseReferrer[]) {
-    const body: InUseBody = { error: 'in_use', message: IN_USE, usedBy }
+  /**
+   * `message` because there are two situations and one envelope: a document
+   * something points at, and a component something is bound to (§8.5). One
+   * machine code, so a client branches on `error` once and reads the sentence
+   * for the rest.
+   */
+  constructor(usedBy: InUseReferrer[], message: string = IN_USE) {
+    const body: InUseBody = { error: 'in_use', message, usedBy }
     super(body, HttpStatus.CONFLICT)
   }
 }

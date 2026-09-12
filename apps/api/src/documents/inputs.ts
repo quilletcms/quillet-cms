@@ -16,6 +16,13 @@ import {
   reservedSchemaName,
   schemaNameOf,
 } from '../schemas/schema-key'
+import {
+  BAD_SINGLETON_KEY,
+  SINGLETON_IS_JSON,
+  SINGLETONS_PREFIX,
+  isSingletonKey,
+  singletonNameOf,
+} from '../schemas/singletons'
 import { DOCUMENT_TYPES } from './folder-settings'
 import { InvalidKeyError, isValidKey, parseKey, type ParsedKey } from './key.util'
 
@@ -177,6 +184,28 @@ export function assertSchemaDocument(
   if (fields) throw new FieldValidationException(fields, COULD_NOT_SAVE)
 }
 
+/**
+ * The half of the `_singletons/` rule that needs nothing read: the key names
+ * exactly one component, and the document is json.
+ *
+ * Whether that component *exists* and carries `singleton: true` is a question
+ * about the environment, so it lives in `writeInSession` with every other
+ * refusal that reads one (§8.6). The spec puts the whole rule in
+ * `prepareWrite`; this is the half that can be there.
+ *
+ * A no-op for the folder's own `_index`, exactly as `assertSchemaDocument` is:
+ * that is folder settings, which the whole tree already understands.
+ */
+export function assertSingletonKey(parsed: ParsedKey, input: { type: string }): void {
+  if (!isSingletonKey(parsed.key) || parsed.isIndex) return
+  if (singletonNameOf(parsed.key) === null) {
+    throw new FieldValidationException({ key: BAD_SINGLETON_KEY }, COULD_NOT_SAVE)
+  }
+  if (input.type !== 'json') {
+    throw new FieldValidationException({ type: SINGLETON_IS_JSON }, COULD_NOT_SAVE)
+  }
+}
+
 /** What a prefix that names no folder is told, wherever it is rejected. */
 export const BAD_PREFIX = 'Use a folder path ending in a slash, such as docs/guides/.'
 
@@ -187,14 +216,15 @@ export const BAD_PREFIX = 'Use a folder path ending in a slash, such as docs/gui
  * prefix can only ever name a folder a key could actually live in — and the
  * `$gte`/`$lt` range built from it cannot be steered outside the environment.
  *
- * `_schemas/` is the one folder that has to be named rather than derived: the
- * grammar refuses a bare `_schemas` on purpose, so that nothing can be stored
- * *at* it, and that is exactly what stops the folder from being spellable as a
- * prefix. It is a real folder with real documents in it, so a listing, a sync
- * scope and a delivery listing must all be able to say so.
+ * `_schemas/` and `_singletons/` are the two folders that have to be named
+ * rather than derived: the grammar refuses the bare segment on purpose, so
+ * that nothing can be stored *at* it, and that is exactly what stops the folder
+ * from being spellable as a prefix. Both are real folders with real documents
+ * in them, so a listing, a sync scope and a delivery listing must all be able
+ * to say so.
  */
 export function isFolderPrefix(raw: string): boolean {
-  if (raw === SCHEMAS_PREFIX) return true
+  if (raw === SCHEMAS_PREFIX || raw === SINGLETONS_PREFIX) return true
   return raw === '' || (raw.endsWith('/') && isValidKey(raw.slice(0, -1)))
 }
 

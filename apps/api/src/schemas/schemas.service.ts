@@ -39,6 +39,7 @@ import {
   type SchemaDescent,
 } from './schema-paths'
 import { SCHEMAS_PREFIX, schemaNameOf } from './schema-key'
+import { isSingletonSchema } from './singletons'
 import { bareRefsIn, forEachSchemaNode } from './schema-walk'
 import { SCHEMA_CHANGED, type SchemaChangedEvent } from './schemas.events'
 import { validateBody } from './validate'
@@ -93,6 +94,15 @@ export type SchemaCheck =
  */
 export type SchemaBatchCache = {
   names?: Set<string>
+  /**
+   * Which of those names are singleton components (§6.6).
+   *
+   * Memoised beside `names` and for the same reason: every json write asks it —
+   * the key's implicit binding and the "one instance" refusals are read from
+   * it — and the answer is one read of the environment's schema bodies, which a
+   * push of five hundred documents must not make five hundred times.
+   */
+  singletons?: Set<string>
   /** The bodies themselves, so two questions about one schema are one read. */
   stored: Map<string, StoredSchema | null>
   compiled: Map<string, CompiledSchema | null>
@@ -107,6 +117,7 @@ export function newSchemaBatchCache(): SchemaBatchCache {
 export function forgetSchemaBatchCache(cache: SchemaBatchCache | undefined): void {
   if (!cache) return
   cache.names = undefined
+  cache.singletons = undefined
   cache.stored.clear()
   cache.compiled.clear()
   cache.paths.clear()
@@ -633,6 +644,23 @@ export class SchemasService {
       bodies.set(name, content as Record<string, unknown>)
     }
     return bodies
+  }
+
+  /**
+   * The names of the components that carry `x-quillet.singleton: true`.
+   *
+   * One read of the environment's schema bodies, memoised on the batch cache
+   * where the caller has one. It is the current draft's flag on every surface,
+   * delivery included, for the reason the binding is (api R11): it is what the
+   * last save was measured against.
+   */
+  async singletonsIn(scope: ContentScope, options: SchemaReadOptions = {}): Promise<Set<string>> {
+    if (options.cache?.singletons) return options.cache.singletons
+    const bodies = await this.bodiesIn(scope, 'current', options)
+    const names = new Set<string>()
+    for (const [name, body] of bodies) if (isSingletonSchema(body)) names.add(name)
+    if (options.cache) options.cache.singletons = names
+    return names
   }
 
   /**

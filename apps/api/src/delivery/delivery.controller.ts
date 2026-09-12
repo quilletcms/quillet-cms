@@ -173,7 +173,10 @@ export class DeliveryController {
       'The navigation under a prefix: the prefix’s own `_index` as `folder`, the ' +
       'folders below it as their published `_index` describes them, and the items in ' +
       'it. Each of the three is null or empty rather than absent when there is ' +
-      'nothing to say. Bodies are deliberately absent.',
+      'nothing to say. Bodies are deliberately absent. ' +
+      'The reserved folder `_singletons/` is listed like any other — `_singletons/<name>` ' +
+      'is the one instance of the component `<name>` and reports it as its `schema`, ' +
+      'which is how a site reads its settings — while `_schemas/` never appears.',
     auth: [KEY_AUTH],
     params: ['project', 'env'],
     query: listQuerySchema,

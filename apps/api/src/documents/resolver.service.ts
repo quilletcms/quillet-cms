@@ -7,6 +7,7 @@ import {
   SchemasService,
   type SchemaBatchCache,
 } from '../schemas/schemas.service'
+import { singletonsFor } from './bound'
 import { contentHash } from './content-hash'
 import type { ContentScope } from './context'
 import type { DocumentType } from './folder-settings'
@@ -453,7 +454,15 @@ export class ResolverService {
             )
           ).get(key)?.defaultSchema ?? null)
         : null
-    const { effectiveSchema } = effectiveSchemaOf(row, folderDefault, defaultLocaleSchema)
+    // Only for a key under `_singletons/`, which is bound by its key whatever
+    // its row says (§6.6): every other key on this surface pays nothing.
+    const singletons = await singletonsFor(this.schemas, ctx, [key])
+    const { effectiveSchema } = effectiveSchemaOf(
+      { ...row, key },
+      folderDefault,
+      defaultLocaleSchema,
+      singletons,
+    )
     if (effectiveSchema === null) return NO_SHARED_PATHS
     return this.schemas.sharedPaths(ctx, effectiveSchema, 'published', { cache: session.cache })
   }

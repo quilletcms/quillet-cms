@@ -68,6 +68,22 @@ describe('parseKey', () => {
     expect(() => parseKey('docs/_schemas/hero')).toThrow(InvalidKeyError)
   })
 
+  it.each([
+    ['_singletons/settings', true],
+    ['_singletons/site-config', true],
+    ['_singletons', false],
+    ['_singletons/a/b', true],
+    ['_singletons/_index', true],
+    ['pages/_singletons', false],
+  ])('the grammar accepts %s: %s', (key, ok) => {
+    expect(isValidKey(key)).toBe(ok)
+  })
+
+  it('names the folder’s reserved segment only at the root', () => {
+    expect(() => parseKey('_singletons')).toThrow(InvalidKeyError)
+    expect(() => parseKey('pages/_singletons/x')).toThrow(InvalidKeyError)
+  })
+
   it('rejects a key longer than 512 characters', () => {
     const segment = 'a'.repeat(63)
     // 8 segments of 63 characters plus 7 slashes is 511 — one more character is
