@@ -22,10 +22,10 @@ import { RequireRole } from './guards/require-role.decorator'
 import { ProjectsService } from './projects.service'
 import { toProjectView, type ProjectView } from './views'
 
-// BCP-47 shaped: a 2-3 letter language, then any number of subtags. Deliberately
-// looser than the registry — nobody should have to wait for a release to use a
-// tag we did not think of — but tight enough that `locales` cannot become a
-// place to store arbitrary strings.
+// BCP-47 shaped: a 2-3 letter language, then any number of subtags. The grammar
+// only; whether a tag is one a project may *use* is the catalogue's question,
+// answered in `ProjectsService` — where a tag the project already holds is
+// exempt, which a schema cannot know.
 const LOCALE_PATTERN = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/
 
 const slug = z
@@ -106,8 +106,9 @@ export class ProjectsController {
     description:
       'The caller becomes its owner, and a default `main` environment is created ' +
       'alongside it. A session only: a key is issued for one project and cannot ' +
-      'make another. `settings` is opaque to the API and capped at 64 KB ' +
-      'serialised; a larger one is a 422 on `settings`.',
+      'make another. `locales` and `defaultLocale` must come from `GET /locales`; ' +
+      'a tag outside it is a 422 on `locales.N` or `defaultLocale`. `settings` is ' +
+      'opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`.',
     auth: [SESSION_AUTH],
     body: createProjectSchema,
     status: 201,
@@ -179,8 +180,10 @@ export class ProjectsController {
     description:
       'Owners only, and never the slug: the slug is the project’s URL, and renaming ' +
       'it would break every link, key and cached response pointing at the old one. ' +
-      '`settings` is opaque to the API and capped at 64 KB serialised; a larger one ' +
-      'is a 422 on `settings`.',
+      'A locale being *added* must come from `GET /locales` (422 on `locales.N`); one ' +
+      'the project already holds is kept as it is. The default locale cannot be ' +
+      'removed without moving it first. `settings` is opaque to the API and capped ' +
+      'at 64 KB serialised; a larger one is a 422 on `settings`.',
     auth: [SESSION_AUTH],
     params: ['project'],
     body: updateProjectSchema,

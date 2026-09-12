@@ -2,9 +2,10 @@ import { Injectable } from '@nestjs/common'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import { Types, type Connection, type Model } from 'mongoose'
-import { FieldValidationException } from '../common/errors/field-error'
+import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
 import { isDuplicateKeyOn } from '../db/duplicate-key'
 import { EnvironmentsService } from '../environments/environments.service'
+import { CHOOSE_FROM_LIST, isKnownLocale } from '../locales/catalogue'
 import { MembershipsService } from './memberships.service'
 import { PROJECT_LOCALES_CHANGED, type ProjectLocalesChangedEvent } from './projects.events'
 import { type Role } from './roles'
@@ -52,7 +53,10 @@ export class ProjectsService {
    */
   async create(userId: string, input: CreateProjectInput): Promise<ProjectDocument> {
     // Checked before the session opens: a rule the caller can fix by editing
-    // the form should not cost a transaction.
+    // the form should not cost a transaction. The catalogue first, then the
+    // relation between the two fields: a tag that is not a locale at all is
+    // the more fundamental complaint.
+    this.assertCatalogued(input.locales, input.defaultLocale, new Set(), COULD_NOT_CREATE)
     this.assertDefaultIsListed(
       input.defaultLocale,
       input.locales,
@@ -133,6 +137,13 @@ export class ProjectsService {
     const locales = input.locales ?? project.locales
     const defaultLocale = input.defaultLocale ?? project.defaultLocale
 
+    // Only what is being *added* is held to the catalogue. A tag the project
+    // already holds — one that predates the list, or one a later release
+    // pruned — survives every save that leaves it alone, so the list can
+    // change without a migration and a project is never locked out of
+    // renaming itself.
+    this.assertCatalogued(locales, defaultLocale, new Set(project.locales), COULD_NOT_UPDATE)
+
     // The message goes on the field the caller would have to change, which
     // depends on which of the two they were moving.
     if (input.defaultLocale !== undefined) {
@@ -196,6 +207,28 @@ export class ProjectsService {
       { [field]: 'Choose one of the project locales as the default.' },
       message,
     )
+  }
+
+  /**
+   * Every tag not already on the project must be in the catalogue. All the
+   * offending indices at once, so a form with three typos is told three things
+   * rather than one per round trip.
+   */
+  private assertCatalogued(
+    locales: string[],
+    defaultLocale: string,
+    known: ReadonlySet<string>,
+    message: string,
+  ): void {
+    const fields: FieldErrors = {}
+    locales.forEach((locale, index) => {
+      if (!known.has(locale) && !isKnownLocale(locale))
+        fields[`locales.${index}`] = CHOOSE_FROM_LIST
+    })
+    if (!known.has(defaultLocale) && !isKnownLocale(defaultLocale)) {
+      fields.defaultLocale = CHOOSE_FROM_LIST
+    }
+    if (Object.keys(fields).length > 0) throw new FieldValidationException(fields, message)
   }
 }
 

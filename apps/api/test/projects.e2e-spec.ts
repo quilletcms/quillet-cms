@@ -4,7 +4,7 @@ import request from 'supertest'
 import { CATALOGUE_ETAG } from '../src/locales/locales.controller'
 import { MAX_SETTINGS_BYTES } from '../src/projects/projects.controller'
 import { Membership } from '../src/projects/schemas/membership.schema'
-import { Project } from '../src/projects/schemas/project.schema'
+import { Project, type ProjectDocument } from '../src/projects/schemas/project.schema'
 import {
   basicAuth,
   createKey,
@@ -557,5 +557,47 @@ describe('the locale catalogue and project locales', () => {
     expect(res.headers.etag).toBe(CATALOGUE_ETAG)
     expect(res.headers['cache-control']).toBe('public, max-age=3600')
     expect(res.text ?? '').toBe('')
+  })
+
+  it('refuses a locale outside the catalogue on create, by index and on the default', async () => {
+    const res = await http()
+      .post('/api/v1/projects')
+      .set('Cookie', cookie)
+      .send({ slug: 'off-list', name: 'Off list', defaultLocale: 'xx', locales: ['en', 'xx'] })
+      .expect(422)
+    expect(res.body.fields).toEqual({
+      'locales.1': 'Choose a locale from the list.',
+      defaultLocale: 'Choose a locale from the list.',
+    })
+  })
+
+  it('refuses a tag added on update, and keeps one the project already had', async () => {
+    // A tag that predates the catalogue, written past the API on purpose: the
+    // rule is about what is *added*, and a project must not be locked out of
+    // renaming itself because of a locale nobody can pick any more.
+    const projects = ctx.app.get<Model<ProjectDocument>>(getModelToken(Project.name))
+    await projects.updateOne({ slug: project.slug }, { $set: { locales: ['en', 'de', 'xx'] } })
+
+    const kept = await http()
+      .patch(`/api/v1/projects/${project.slug}`)
+      .set('Cookie', cookie)
+      .send({ name: 'Kept', locales: ['en', 'de', 'xx', 'fr'] })
+      .expect(200)
+    expect(kept.body.locales).toEqual(['en', 'de', 'xx', 'fr'])
+
+    const refused = await http()
+      .patch(`/api/v1/projects/${project.slug}`)
+      .set('Cookie', cookie)
+      .send({ locales: ['en', 'de', 'xx', 'fr', 'yy'] })
+      .expect(422)
+    expect(refused.body.fields).toEqual({ 'locales.4': 'Choose a locale from the list.' })
+
+    // Dropping the stray tag is allowed: nothing was ever written in it.
+    const dropped = await http()
+      .patch(`/api/v1/projects/${project.slug}`)
+      .set('Cookie', cookie)
+      .send({ locales: ['en', 'de', 'fr'] })
+      .expect(200)
+    expect(dropped.body.locales).toEqual(['en', 'de', 'fr'])
   })
 })
