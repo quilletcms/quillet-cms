@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { QueryClient } from '@tanstack/react-query'
 import { createMemoryHistory, createRouter } from '@tanstack/react-router'
 import { routeTree } from '@/routeTree.gen'
 
@@ -38,7 +39,13 @@ function apiAppRoutes(): string[] {
  * neither appears.
  */
 function routerTopLevelSegments(): string[] {
-  const router = createRouter({ routeTree, history: createMemoryHistory() })
+  // The root route declares a context, so a router cannot be built without
+  // one — a client nothing here will ever query is what the type needs.
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory(),
+    context: { queryClient: new QueryClient() },
+  })
   const segments = new Set<string>()
   for (const fullPath of Object.keys(router.routesByPath)) {
     const first = fullPath.split('/').find((segment) => segment !== '')
