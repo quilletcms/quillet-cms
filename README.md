@@ -626,6 +626,30 @@ the two in step.
 | `JSON_BODY_LIMIT`               | `10mb`  | Largest request body read. Over it is a 413.                                             |
 | `SHUTDOWN_GRACE_MS`             | `10000` | How long a shutdown waits for in-flight requests.                                        |
 
+Assets have a group of their own. The five `ASSET_S3_*` variables are read
+**only** when `ASSET_BACKEND=s3`, and are then required together — under `disk`
+they are ignored, which is why [`.env.example`](.env.example) can ship them
+filled in for a local MinIO beside `ASSET_BACKEND=disk`.
+
+| Variable                            | Default            | What it does                                                                              |
+| ----------------------------------- | ------------------ | ----------------------------------------------------------------------------------------- |
+| `ASSET_BACKEND`                     | `disk`             | `disk` (a mounted volume) or `s3` (any S3-compatible bucket).                             |
+| `ASSET_DISK_ROOT`                   | `data/assets`      | The `disk` root. Relative to `apps/api`, and gitignored. Checked writable at boot.        |
+| `ASSET_S3_ENDPOINT`                 | —                  | e.g. `https://fra1.digitaloceanspaces.com`. Read only under `s3`.                         |
+| `ASSET_S3_REGION`                   | `us-east-1`        | Spaces ignores it; the SDK requires one. Read only under `s3`.                            |
+| `ASSET_S3_BUCKET`                   | —                  | The bucket. Read only under `s3`.                                                         |
+| `ASSET_S3_ACCESS_KEY_ID`            | —                  | Secret. Read only under `s3`.                                                             |
+| `ASSET_S3_SECRET_ACCESS_KEY`        | —                  | Secret. Read only under `s3`.                                                             |
+| `ASSET_S3_FORCE_PATH_STYLE`         | `false`            | `true` for MinIO and most self-hosted stores. Read only under `s3`.                       |
+| `ASSET_S3_PREFIX`                   | ``                 | Key prefix inside the bucket, no leading slash. Read only under `s3`.                     |
+| `ASSET_PUBLIC_URL`                  | ``                 | A CDN in front of `/d/v1/*/assets/*`. Must not end in a slash; `BASE_URL` when unset.     |
+| `ASSET_MAX_BYTES`                   | `25mb`             | The largest single upload. Over it is a 413.                                              |
+| `ASSET_PROJECT_QUOTA_BYTES`         | `5gb`              | How much one project may hold; `0` is unlimited.                                          |
+| `ASSET_MIME_ALLOWLIST`              | see `.env.example` | Comma-separated media types an upload may _sniff_ as. The declared type is never trusted. |
+| `ASSET_IMAGE_WIDTHS`                | `320,…,2560`       | The `w=` values a variant may be asked at. Anything else is a 422.                        |
+| `ASSET_UPLOAD_RATE_LIMIT`           | `60`               | Uploads per actor per window.                                                             |
+| `ASSET_UPLOAD_RATE_LIMIT_WINDOW_MS` | `60000`            | Length of that window.                                                                    |
+
 Turbo runs tasks in strict environment mode, so anything the API reads also has
 to appear in `globalPassThroughEnv` in `turbo.json` to survive `npm run dev` at
 the root. A test enforces that too.

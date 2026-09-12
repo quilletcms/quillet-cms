@@ -74,6 +74,15 @@ export class Document {
   @Prop({ type: [String], default: [] })
   refs!: string[]
 
+  /**
+   * The distinct, sorted asset ids the *current* version points at with
+   * `{ "$asset": … }`. Derived on every save exactly as `refs` is; never
+   * settable; empty for a schema document. The index below carries no `envId`
+   * on purpose: "may this asset be deleted" is asked across every environment.
+   */
+  @Prop({ type: [String], default: [] })
+  assets!: string[]
+
   /** The draft head — the version an editor sees. */
   @Prop({ type: Types.ObjectId, default: null })
   currentVersionId!: Types.ObjectId | null
@@ -115,3 +124,6 @@ DocumentSchema.index({ projectId: 1, envId: 1, tags: 1 })
 // Who points at a key: the deletion guard, the references endpoint, and the
 // cache invalidation that has to follow a publish through a reference.
 DocumentSchema.index({ projectId: 1, envId: 1, refs: 1 })
+// Which documents use an asset: the deletion guard and the Used by panel, both
+// of which ask about the project rather than about one environment of it.
+DocumentSchema.index({ projectId: 1, assets: 1 })

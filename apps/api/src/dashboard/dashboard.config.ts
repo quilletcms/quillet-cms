@@ -12,15 +12,19 @@ import { apiDirectory } from '../openapi/workspace'
 export const DASHBOARD_DIST_DEFAULT = '../dashboard/dist'
 
 /**
- * `DASHBOARD_DIST` as an absolute path.
+ * A configured path as an absolute one.
  *
  * A relative value is resolved against `apps/api` — the package that reads it —
  * and not against the working directory, which is whatever `turbo`, `nest
  * start` or a container entrypoint happened to leave it as. That is also what
  * makes one written-down default work from `src` under ts-jest and from `dist`
  * after `nest build`: `apiDirectory()` walks up to the package either way.
+ *
+ * `DASHBOARD_DIST` was the first path settled this way and `ASSET_DISK_ROOT`
+ * is the second, so the rule lives in one function rather than in two that
+ * would drift.
  */
-export function resolveDashboardDist(value: string): string {
+export function resolveAgainstApi(value: string): string {
   if (isAbsolute(value)) return value
   try {
     return resolve(apiDirectory(), value)
@@ -28,10 +32,13 @@ export function resolveDashboardDist(value: string): string {
     // A layout this file cannot recognise — no `package.json` above it. Falling
     // back to the working directory keeps a relative value meaningful; if it
     // resolves to nothing, the dashboard is simply not served, which is a
-    // supported way to run the API.
+    // supported way to run the API, and the asset store says so at boot.
     return resolve(process.cwd(), value)
   }
 }
+
+/** What this function was called when `DASHBOARD_DIST` was the only path it settled. */
+export const resolveDashboardDist = resolveAgainstApi
 
 /**
  * Whether there is a dashboard to serve at `dist`.

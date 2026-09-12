@@ -24,10 +24,18 @@ const EXPECTED: Record<string, Record<string, number>[]> = {
     { projectId: 1, envId: 1, key: 1, locale: 1 },
     { projectId: 1, envId: 1, key: 1 },
     { projectId: 1, envId: 1, tags: 1 },
+    // Without `envId` on purpose: "may this asset be deleted" is asked across
+    // every environment of the project at once.
+    { projectId: 1, assets: 1 },
   ],
   document_versions: [
     { documentId: 1, number: -1 },
     { documentId: 1, publishedAt: -1 },
+  ],
+  assets: [
+    { projectId: 1, sha256: 1 },
+    { projectId: 1, createdAt: 1, _id: 1 },
+    { projectId: 1, mime: 1, createdAt: 1, _id: 1 },
   ],
 }
 
@@ -35,6 +43,8 @@ const EXPECTED: Record<string, Record<string, number>[]> = {
 const UNIQUE = [
   { projectId: 1, envId: 1, key: 1, locale: 1 },
   { documentId: 1, number: -1 },
+  // The dedup rule: one row per set of bytes per project.
+  { projectId: 1, sha256: 1 },
 ]
 
 function isUnique(key: Record<string, number>): boolean {

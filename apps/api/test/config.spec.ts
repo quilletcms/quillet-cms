@@ -81,6 +81,95 @@ describe('parseConfig', () => {
     )
   })
 
+  it('defaults the asset settings to the disk backend and the documented limits', () => {
+    const { assets } = parseConfig(valid)
+    expect(assets.backend).toBe('disk')
+    expect(assets.diskRoot).toBe(resolve(apiDirectory(), 'data/assets'))
+    expect(assets.s3).toBeNull()
+    expect(assets.publicUrl).toBeNull()
+    expect(assets.maxBytes).toBe(25 * 1024 * 1024)
+    expect(assets.projectQuotaBytes).toBe(5 * 1024 * 1024 * 1024)
+    expect(assets.mimeAllowlist).toEqual([
+      'image/jpeg',
+      'image/png',
+      'image/gif',
+      'image/webp',
+      'image/avif',
+      'image/svg+xml',
+      'application/pdf',
+      'video/mp4',
+      'video/webm',
+      'audio/mpeg',
+      'font/woff2',
+    ])
+    expect(assets.imageWidths).toEqual([320, 640, 960, 1280, 1920, 2560])
+    expect(assets.uploadRateLimit).toBe(60)
+    expect(assets.uploadRateLimitWindowMs).toBe(60_000)
+  })
+
+  it('requires the whole s3 group together, one issue per variable, and ignores it under disk', () => {
+    expect(() => parseConfig({ ...valid, ASSET_BACKEND: 's3' })).toThrow(
+      /ASSET_S3_ENDPOINT[\s\S]*ASSET_S3_BUCKET[\s\S]*ASSET_S3_ACCESS_KEY_ID[\s\S]*ASSET_S3_SECRET_ACCESS_KEY/,
+    )
+    // `.env.example` ships the S3 lines filled in beside `ASSET_BACKEND=disk`,
+    // so a set S3 variable under `disk` is not a misconfiguration.
+    expect(parseConfig({ ...valid, ASSET_S3_BUCKET: 'b' }).assets.s3).toBeNull()
+    const s3 = parseConfig({
+      ...valid,
+      ASSET_BACKEND: 's3',
+      ASSET_S3_ENDPOINT: 'http://localhost:9000',
+      ASSET_S3_BUCKET: 'quillet-test',
+      ASSET_S3_ACCESS_KEY_ID: 'quillet',
+      ASSET_S3_SECRET_ACCESS_KEY: 'quillet-local',
+      ASSET_S3_FORCE_PATH_STYLE: 'true',
+      ASSET_S3_PREFIX: 'cms',
+    }).assets
+    expect(s3.s3).toEqual({
+      endpoint: 'http://localhost:9000',
+      region: 'us-east-1',
+      bucket: 'quillet-test',
+      accessKeyId: 'quillet',
+      secretAccessKey: 'quillet-local',
+      forcePathStyle: true,
+      prefix: 'cms',
+    })
+  })
+
+  it('parses byte sizes, widths and the allow-list, and refuses what it cannot read', () => {
+    const parsed = parseConfig({
+      ...valid,
+      ASSET_MAX_BYTES: '512kb',
+      ASSET_PROJECT_QUOTA_BYTES: '0',
+      ASSET_IMAGE_WIDTHS: '640, 320,640',
+      ASSET_MIME_ALLOWLIST: 'image/png, application/pdf',
+      ASSET_PUBLIC_URL: 'https://cdn.example.com',
+    }).assets
+    expect(parsed.maxBytes).toBe(512 * 1024)
+    expect(parsed.projectQuotaBytes).toBe(0)
+    expect(parsed.imageWidths).toEqual([320, 640])
+    expect(parsed.mimeAllowlist).toEqual(['image/png', 'application/pdf'])
+    expect(parsed.publicUrl).toBe('https://cdn.example.com')
+    expect(() => parseConfig({ ...valid, ASSET_MAX_BYTES: 'big' })).toThrow(/ASSET_MAX_BYTES/)
+    expect(() => parseConfig({ ...valid, ASSET_IMAGE_WIDTHS: '320,abc' })).toThrow(
+      /ASSET_IMAGE_WIDTHS/,
+    )
+    expect(() => parseConfig({ ...valid, ASSET_PUBLIC_URL: 'https://cdn.example.com/' })).toThrow(
+      /ASSET_PUBLIC_URL/,
+    )
+    expect(() => parseConfig({ ...valid, ASSET_MIME_ALLOWLIST: 'png' })).toThrow(
+      /ASSET_MIME_ALLOWLIST/,
+    )
+  })
+
+  it('takes an absolute asset root as given, and resolves a relative one', () => {
+    expect(parseConfig({ ...valid, ASSET_DISK_ROOT: '/data/assets' }).assets.diskRoot).toBe(
+      '/data/assets',
+    )
+    expect(parseConfig({ ...valid, ASSET_DISK_ROOT: 'var/assets' }).assets.diskRoot).toBe(
+      resolve(apiDirectory(), 'var/assets'),
+    )
+  })
+
   it('rejects a proxy hop count that is not a whole number of hops', () => {
     // `true` is the setting that would trust the whole forwarded chain, and it
     // must not be reachable by writing it in the environment.

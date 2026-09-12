@@ -41,6 +41,14 @@ export class Project {
   @Prop({ type: Number, default: 0 })
   membersVersion!: number
 
+  /**
+   * The sum of `size` over the project's assets, kept by upload and delete in
+   * one `findOneAndUpdate` each — which is what lets the quota be checked and
+   * reserved atomically rather than aggregated on every listing.
+   */
+  @Prop({ type: Number, default: 0 })
+  assetBytes!: number
+
   /** Added by `timestamps: true`; declared so callers can see it exists. */
   createdAt!: Date
 

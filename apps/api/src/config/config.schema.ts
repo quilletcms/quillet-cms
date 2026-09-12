@@ -5,7 +5,8 @@ import {
   DELIVERY_RATE_LIMIT_DEFAULT,
   DELIVERY_RATE_LIMIT_WINDOW_MS_DEFAULT,
 } from '../auth/rate-limit'
-import { DASHBOARD_DIST_DEFAULT, resolveDashboardDist } from '../dashboard/dashboard.config'
+import { parseByteSize } from '../common/bytes'
+import { DASHBOARD_DIST_DEFAULT, resolveAgainstApi } from '../dashboard/dashboard.config'
 
 /**
  * The default request body ceiling.
@@ -19,10 +20,57 @@ export const JSON_BODY_LIMIT_DEFAULT = '10mb'
 /** The default patience of a graceful shutdown, in milliseconds. */
 export const SHUTDOWN_GRACE_MS_DEFAULT = 10_000
 
+/**
+ * What an upload may sniff as, by default (§5.2).
+ *
+ * An allow-list rather than a deny-list: the types a CMS is for are a short
+ * list, and anything outside it — a renamed executable above all — is refused
+ * by not being on it rather than by being recognised.
+ */
+export const ASSET_MIME_ALLOWLIST_DEFAULT = [
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+  'image/svg+xml',
+  'application/pdf',
+  'video/mp4',
+  'video/webm',
+  'audio/mpeg',
+  'font/woff2',
+]
+
+/** The `w=` values a variant may be asked at, ascending (§7.1). */
+export const ASSET_IMAGE_WIDTHS_DEFAULT = [320, 640, 960, 1280, 1920, 2560]
+
+/** Relative to `apps/api`, and gitignored — see `.gitignore`. */
+export const ASSET_DISK_ROOT_DEFAULT = 'data/assets'
+
+/** `type/subtype`, which is all the allow-list is ever compared against. */
+const MIME_TYPE = /^[a-z]+\/[a-z0-9.+-]+$/
+
+/**
+ * A size written the way `JSON_BODY_LIMIT` is — `25mb`, `512kb`, a byte count.
+ *
+ * A transform rather than a `z.coerce.number()`, so a deployment writes the
+ * limit in the units the README states it in and a typo is named rather than
+ * quietly read as some other number.
+ */
+const byteSize = (fallback: string) =>
+  z
+    .string()
+    .default(fallback)
+    .transform((text, ctx) => {
+      const bytes = parseByteSize(text)
+      if (bytes === null) ctx.addIssue({ code: 'custom', message: 'use a byte size such as 25mb' })
+      return bytes ?? 0
+    })
+
 // `z.url()` is the zod 4 spelling of the URL format check. It parses with the
 // WHATWG URL parser, so it accepts any scheme — `mongodb://`, `mongodb+srv://`
 // and `redis://` included — and rejects strings that are not URLs at all.
-const schema = z.object({
+const shape = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   MONGO_URI: z.url(),
   REDIS_URL: z.url(),
@@ -63,6 +111,87 @@ const schema = z.object({
   // is not an error for the directory to be missing: the API then serves no
   // dashboard and says so once at boot.
   DASHBOARD_DIST: z.string().min(1).default(DASHBOARD_DIST_DEFAULT),
+  // Where an asset's bytes live. `disk` is a mounted volume; `s3` is any
+  // S3-compatible bucket. Nothing outside `assets/store/` knows which is running.
+  ASSET_BACKEND: z.enum(['disk', 's3']).default('disk'),
+  // A relative path resolves against `apps/api`, as `DASHBOARD_DIST` does. The
+  // Docker image sets none, so a container without a volume fails at boot
+  // rather than writing into a read-only layer.
+  ASSET_DISK_ROOT: z.string().min(1).default(ASSET_DISK_ROOT_DEFAULT),
+  // The S3 group. Required together under `s3` and ignored under `disk` — see
+  // the `superRefine` below for why it is not refused.
+  ASSET_S3_ENDPOINT: z.url().optional(),
+  ASSET_S3_REGION: z.string().min(1).default('us-east-1'),
+  ASSET_S3_BUCKET: z.string().min(1).optional(),
+  ASSET_S3_ACCESS_KEY_ID: z.string().min(1).optional(),
+  ASSET_S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+  ASSET_S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('false'),
+  ASSET_S3_PREFIX: z
+    .string()
+    .regex(/^(?!\/)[^\s]*$/, 'no leading slash')
+    .default(''),
+  // A CDN in front of `/d/v1/*/assets/*`. No trailing slash, because every URL
+  // this API hands out is built by concatenating a path onto it.
+  ASSET_PUBLIC_URL: z
+    .union([z.literal(''), z.url().refine((u) => !u.endsWith('/'), 'must not end in a slash')])
+    .default(''),
+  ASSET_MAX_BYTES: byteSize('25mb'),
+  // `0` is unlimited.
+  ASSET_PROJECT_QUOTA_BYTES: byteSize('5gb'),
+  ASSET_MIME_ALLOWLIST: z
+    .string()
+    .default(ASSET_MIME_ALLOWLIST_DEFAULT.join(','))
+    .transform((text) =>
+      text
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean),
+    )
+    .refine(
+      (list) => list.length > 0 && list.every((t) => MIME_TYPE.test(t)),
+      'comma-separated media types',
+    ),
+  // Deduplicated and sorted here rather than at every use: the effective-width
+  // rule reads them in order, and a deployment should not have to.
+  ASSET_IMAGE_WIDTHS: z
+    .string()
+    .default(ASSET_IMAGE_WIDTHS_DEFAULT.join(','))
+    .transform((text) =>
+      [...new Set(text.split(',').map((t) => Number(t.trim())))].sort((a, b) => a - b),
+    )
+    .refine(
+      (list) => list.length > 0 && list.every((w) => Number.isInteger(w) && w > 0),
+      'comma-separated positive integers',
+    ),
+  // Counted per actor — a session user or a CLI key — rather than per address.
+  ASSET_UPLOAD_RATE_LIMIT: z.coerce.number().int().positive().default(60),
+  ASSET_UPLOAD_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
+})
+
+/** What an `s3` backend cannot be configured without. */
+const S3_REQUIRED = [
+  'ASSET_S3_ENDPOINT',
+  'ASSET_S3_BUCKET',
+  'ASSET_S3_ACCESS_KEY_ID',
+  'ASSET_S3_SECRET_ACCESS_KEY',
+] as const
+
+/**
+ * The S3 group is required together under `s3` and *ignored* under `disk`
+ * rather than refused.
+ *
+ * `.env.example` ships the S3 lines filled in for the compose MinIO beside
+ * `ASSET_BACKEND=disk`, because `env-example.spec.ts` requires every variable
+ * the schema reads to carry a non-empty value — so refusing a set S3 variable
+ * under `disk` would mean the committed template could not boot. One issue per
+ * missing variable, so a misconfiguration is fixed in one pass.
+ */
+const schema = shape.superRefine((v, ctx) => {
+  if (v.ASSET_BACKEND !== 's3') return
+  for (const name of S3_REQUIRED) {
+    if (!v[name])
+      ctx.addIssue({ code: 'custom', path: [name], message: 'required when ASSET_BACKEND=s3' })
+  }
 })
 
 /**
@@ -72,7 +201,7 @@ const schema = z.object({
  * and left out of the template is a deployment that boots and then falls over
  * on its first request.
  */
-export const CONFIG_VARIABLES: readonly string[] = Object.keys(schema.shape)
+export const CONFIG_VARIABLES: readonly string[] = Object.keys(shape.shape)
 
 export type AppConfig = {
   port: number
@@ -90,6 +219,34 @@ export type AppConfig = {
   shutdownGraceMs: number
   /** Absolute, whatever was written in the environment. */
   dashboardDist: string
+  assets: AssetConfig
+}
+
+export type S3Config = {
+  endpoint: string
+  region: string
+  bucket: string
+  accessKeyId: string
+  secretAccessKey: string
+  forcePathStyle: boolean
+  prefix: string
+}
+
+export type AssetConfig = {
+  backend: 'disk' | 's3'
+  /** Absolute, resolved against `apps/api` like `dashboardDist`. */
+  diskRoot: string
+  /** The bucket's settings under `s3`, and `null` under `disk`. */
+  s3: S3Config | null
+  /** A CDN origin in front of the delivery routes, or `null` for `BASE_URL`. */
+  publicUrl: string | null
+  maxBytes: number
+  /** `0` is unlimited. */
+  projectQuotaBytes: number
+  mimeAllowlist: string[]
+  imageWidths: number[]
+  uploadRateLimit: number
+  uploadRateLimitWindowMs: number
 }
 
 export class ConfigError extends Error {
@@ -128,6 +285,31 @@ export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
     deliveryRateLimitWindowMs: v.DELIVERY_RATE_LIMIT_WINDOW_MS,
     jsonBodyLimit: v.JSON_BODY_LIMIT,
     shutdownGraceMs: v.SHUTDOWN_GRACE_MS,
-    dashboardDist: resolveDashboardDist(v.DASHBOARD_DIST),
+    dashboardDist: resolveAgainstApi(v.DASHBOARD_DIST),
+    assets: {
+      backend: v.ASSET_BACKEND,
+      diskRoot: resolveAgainstApi(v.ASSET_DISK_ROOT),
+      // Built only under `s3`: `superRefine` above has already established
+      // that every part of it is there, which is what makes this cast-free.
+      s3:
+        v.ASSET_BACKEND === 's3'
+          ? {
+              endpoint: v.ASSET_S3_ENDPOINT!,
+              region: v.ASSET_S3_REGION,
+              bucket: v.ASSET_S3_BUCKET!,
+              accessKeyId: v.ASSET_S3_ACCESS_KEY_ID!,
+              secretAccessKey: v.ASSET_S3_SECRET_ACCESS_KEY!,
+              forcePathStyle: v.ASSET_S3_FORCE_PATH_STYLE === 'true',
+              prefix: v.ASSET_S3_PREFIX,
+            }
+          : null,
+      publicUrl: v.ASSET_PUBLIC_URL || null,
+      maxBytes: v.ASSET_MAX_BYTES,
+      projectQuotaBytes: v.ASSET_PROJECT_QUOTA_BYTES,
+      mimeAllowlist: v.ASSET_MIME_ALLOWLIST,
+      imageWidths: v.ASSET_IMAGE_WIDTHS,
+      uploadRateLimit: v.ASSET_UPLOAD_RATE_LIMIT,
+      uploadRateLimitWindowMs: v.ASSET_UPLOAD_RATE_LIMIT_WINDOW_MS,
+    },
   }
 }

@@ -1,0 +1,67 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose'
+import { Types, type HydratedDocument } from 'mongoose'
+
+/**
+ * One immutable binary of a project, and the words around it.
+ *
+ * Project-scoped, not environment-scoped (§2): a logo is the same file on
+ * `main` and `staging`, and a promotion must not copy binaries. The bytes never
+ * change; `name` and `alt` are the only mutable fields and are not versioned.
+ */
+@Schema({ collection: 'assets', timestamps: true })
+export class Asset {
+  /** The asset id — `newAssetId()` — which is also `id` on the wire. */
+  @Prop({ type: String, required: true })
+  _id!: string
+
+  @Prop({ type: Types.ObjectId, required: true })
+  projectId!: Types.ObjectId
+
+  @Prop({ required: true })
+  name!: string
+
+  /** What the bytes *are*, as sniffed — never what the client declared. */
+  @Prop({ required: true })
+  mime!: string
+
+  @Prop({ required: true })
+  size!: number
+
+  /** Lower-case hex of the stored bytes; the dedup key within a project. */
+  @Prop({ required: true })
+  sha256!: string
+
+  /** Pixels, orientation applied, for `image/*` only. */
+  @Prop({ type: Number, default: null })
+  width!: number | null
+
+  @Prop({ type: Number, default: null })
+  height!: number | null
+
+  /** A GIF with more than one frame. Served as uploaded, never resized. */
+  @Prop({ default: false })
+  animated!: boolean
+
+  @Prop({ type: String, default: null })
+  alt!: string | null
+
+  /** Where the adapter keeps the original. Stored so the layout may change under future assets. */
+  @Prop({ required: true })
+  storageKey!: string
+
+  /** `user:<userId>` or `key:<keyId>`, as `Document.createdBy`. */
+  @Prop({ required: true })
+  createdBy!: string
+
+  createdAt!: Date
+  updatedAt!: Date
+}
+
+export type AssetDocument = HydratedDocument<Asset>
+export const AssetSchema = SchemaFactory.createForClass(Asset)
+
+// The dedup rule, and what settles two simultaneous uploads of one file.
+AssetSchema.index({ projectId: 1, sha256: 1 }, { unique: true })
+// The listing's keyset, plain and filtered by type.
+AssetSchema.index({ projectId: 1, createdAt: 1, _id: 1 })
+AssetSchema.index({ projectId: 1, mime: 1, createdAt: 1, _id: 1 })

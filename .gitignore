@@ -22,5 +22,8 @@ apps/dashboard/blob-report/
 # Helm subchart tarballs: fetched by `helm dependency build`, pinned by Chart.lock.
 charts/quillet/charts/
 
+# The default ASSET_DISK_ROOT
+apps/api/data/
+
 # Agent worktrees
 .claude/worktrees/

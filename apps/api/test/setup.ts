@@ -4,6 +4,9 @@ import { Test } from '@nestjs/testing'
 import type Redis from 'ioredis'
 import type { Connection } from 'mongoose'
 import { randomBytes } from 'node:crypto'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { AppModule } from '../src/app.module'
 import { configureApp } from '../src/app.setup'
 import { REDIS } from '../src/db/redis.module'
@@ -114,6 +117,22 @@ const HARNESS_ENV = [
   'JSON_BODY_LIMIT',
   'SHUTDOWN_GRACE_MS',
   'DASHBOARD_DIST',
+  'ASSET_BACKEND',
+  'ASSET_DISK_ROOT',
+  'ASSET_S3_ENDPOINT',
+  'ASSET_S3_REGION',
+  'ASSET_S3_BUCKET',
+  'ASSET_S3_ACCESS_KEY_ID',
+  'ASSET_S3_SECRET_ACCESS_KEY',
+  'ASSET_S3_FORCE_PATH_STYLE',
+  'ASSET_S3_PREFIX',
+  'ASSET_PUBLIC_URL',
+  'ASSET_MAX_BYTES',
+  'ASSET_PROJECT_QUOTA_BYTES',
+  'ASSET_MIME_ALLOWLIST',
+  'ASSET_IMAGE_WIDTHS',
+  'ASSET_UPLOAD_RATE_LIMIT',
+  'ASSET_UPLOAD_RATE_LIMIT_WINDOW_MS',
 ]
 
 /**
@@ -123,11 +142,21 @@ const HARNESS_ENV = [
  */
 export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp> {
   let app: INestApplication | undefined
+  /**
+   * An asset root of this application's own, removed when it closes.
+   *
+   * The default would be `apps/api/data/assets` in the checkout, so every suite
+   * that uploads anything would be writing into the working tree and reading
+   * back what a previous run left there. A temporary directory per boot is the
+   * same isolation the Mongo database and the Redis database already get.
+   */
+  let assetRoot: string | undefined
 
   try {
     // Cleared first: jest reuses a worker process across test files, so a
     // variable one suite overrode would otherwise still be set for the next.
     for (const key of HARNESS_ENV) delete process.env[key]
+    assetRoot = mkdtempSync(join(tmpdir(), 'quillet-assets-'))
     Object.assign(
       process.env,
       {
@@ -148,6 +177,8 @@ export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp
         // happened to have run a build. What the API answers must not depend
         // on that.
         DASHBOARD_DIST: '/nonexistent/quillet-dashboard-dist',
+        // Never the configured default, which is inside the checkout.
+        ASSET_DISK_ROOT: assetRoot,
       },
       options.env ?? {},
     )
@@ -187,8 +218,9 @@ export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp
     // server is bound to.
     await app.listen(0, '127.0.0.1')
 
-    // Narrowed alias: `app` stays a `let` only so the catch below can close it.
+    // Narrowed aliases: both stay `let` only so the catch below can clean up.
     const booted = app
+    const root = assetRoot
     const redis = booted.get<Redis>(REDIS)
     // Flushing this worker's own database gives every suite a clean cache.
     await redis.flushdb()
@@ -207,6 +239,8 @@ export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp
           // The suite is over; nothing here is worth failing it for.
         } finally {
           await booted.close()
+          // After `close()`, not before: a shutdown hook may still be writing.
+          rmSync(root, { recursive: true, force: true })
         }
       },
     }
@@ -216,6 +250,7 @@ export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp
     // keeps retrying forever and jest never exits. (The usual cause of getting
     // here is Redis not running.)
     await app?.close().catch(() => undefined)
+    if (assetRoot) rmSync(assetRoot, { recursive: true, force: true })
     // Rethrown with a heading rather than passed through. A boot that fails
     // quietly leaves the suite running against a half-built application, whose
     // routes answer 404 — a failure that looks like a bug in whatever endpoint

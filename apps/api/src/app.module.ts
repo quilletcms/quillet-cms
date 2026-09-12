@@ -2,6 +2,7 @@ import { Module, RequestMethod, type MiddlewareConsumer, type NestModule } from 
 import { APP_FILTER } from '@nestjs/core'
 import { EventEmitterModule } from '@nestjs/event-emitter'
 import { ShutdownService } from './app/lifecycle'
+import { AssetsModule } from './assets/assets.module'
 import { AuthModule } from './auth/auth.module'
 import { FieldErrorFilter } from './common/errors/field-error.filter'
 import { JsonBodyMiddleware } from './common/http/json-body.middleware'
@@ -34,6 +35,7 @@ import { SyncModule } from './sync/sync.module'
     LocalesModule,
     ProjectsModule,
     DocumentsModule,
+    AssetsModule,
     DeliveryModule,
     SyncModule,
     // Last, so every API route is registered before the dashboard's catch-all
