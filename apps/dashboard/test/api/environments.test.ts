@@ -121,6 +121,7 @@ describe('useDeleteEnvironment', () => {
     for (const key of seeded) queryClient.setQueryData(key, 'cached')
     queryClient.setQueryData(qk.documents('acme', 'main', {}), 'cached')
     queryClient.setQueryData(qk.environments('acme'), [])
+    queryClient.setQueryData(qk.keys('acme'), [])
 
     await result.current.mutateAsync('staging')
 
@@ -132,6 +133,9 @@ describe('useDeleteEnvironment', () => {
       expect(queryClient.getQueryState(qk.environments('acme'))?.isInvalidated).toBe(true),
     )
     expect(queryClient.getQueryData(qk.environments('acme'))).toEqual([])
+    // The keys too: the API revokes every key bound to the environment on the
+    // way out, so a cached key list is wrong about which keys still work.
+    expect(queryClient.getQueryState(qk.keys('acme'))?.isInvalidated).toBe(true)
   })
 
   it('leaves the cache alone when the delete was refused', async () => {

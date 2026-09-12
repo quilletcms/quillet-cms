@@ -260,22 +260,24 @@ function DeleteEnvironment({
   // keeps `isError` true while a refetch after an error is in flight, and that
   // moment should read as counting rather than as the failure it is replacing.
   let description: ReactNode
+  let retry: ReactNode = null
   if (counts.isSuccess) {
     description = `${whatGoes(counts.data.documents, counts.data.keys)} This cannot be undone.`
   } else if (counts.isError && !counts.isFetching) {
-    description = (
-      <>
-        Could not count what goes with it.{' '}
-        <Button
-          type="button"
-          variant="link"
-          size="sm"
-          className="h-auto p-0"
-          onClick={() => void counts.refetch()}
-        >
-          {copy.tryAgain}
-        </Button>
-      </>
+    // The API's own sentence after ours, because they are different news: a
+    // 404 here is somebody else having deleted it first, and pressing Try
+    // again will never succeed — which "could not count" alone does not say.
+    description = `Could not count what goes with it. ${errorMessage(counts.error)}`
+    retry = (
+      <Button
+        type="button"
+        variant="link"
+        size="sm"
+        className="h-auto p-0"
+        onClick={() => void counts.refetch()}
+      >
+        {copy.tryAgain}
+      </Button>
     )
   } else {
     description = 'Counting its documents and keys…'
@@ -286,7 +288,8 @@ function DeleteEnvironment({
       open={open}
       onOpenChange={(next) => {
         setOpen(next)
-        if (!next) setFailure(null)
+        if (next) gone.current = false
+        else setFailure(null)
       }}
       onCloseAutoFocus={(event) => {
         if (!gone.current) return
@@ -301,6 +304,7 @@ function DeleteEnvironment({
       title={`Delete ${environment.key}?`}
       target={`${environment.name} · ${environment.key}`}
       description={description}
+      action={retry}
       confirmLabel="Delete environment"
       confirmDisabled={!counts.isSuccess}
       error={failure}
@@ -315,8 +319,16 @@ function DeleteEnvironment({
           throw err
         }
         gone.current = true
-        if (current) {
-          await navigate({ to: '.', search: (previous) => ({ ...previous, env: defaultEnv }) })
+        // Past the point where anything can be reported: the environment is
+        // gone, so a navigation that somehow refused must not be shown as a
+        // delete that failed — that is a modal over a row nobody can see.
+        try {
+          if (current) {
+            await navigate({ to: '.', search: (previous) => ({ ...previous, env: defaultEnv }) })
+          }
+        } catch {
+          // The shell resolves an unknown `?env=` to the default anyway, so the
+          // screen is still right; only the address bar is behind.
         }
         void router.invalidate()
       }}

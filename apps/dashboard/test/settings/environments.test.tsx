@@ -6,6 +6,7 @@ import { renderRoute } from '../render'
 import { fx } from '../msw/fixtures'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
+import { qk } from '@/api/keys'
 import { copy } from '@/lib/copy'
 
 async function openNewEnvironment() {
@@ -111,7 +112,7 @@ describe('/settings/environments — deleting one', () => {
 
   it('names what goes before asking, then the row is gone', async () => {
     bindKeyToStaging()
-    await renderRoute('/p/acme/settings/environments')
+    const { router } = await renderRoute('/p/acme/settings/environments')
     await userEvent.click(await screen.findByRole('button', { name: 'Delete Staging' }))
     const dialog = screen.getByRole('dialog', { name: 'Delete staging?' })
     expect(within(dialog).getByText('Staging · staging')).toBeInTheDocument()
@@ -127,6 +128,36 @@ describe('/settings/environments — deleting one', () => {
     expect(within(page).queryByText('Staging')).toBeNull()
     expect(state.environments.map((environment) => environment.key)).toEqual(['main'])
     expect(state.keys.find((key) => key.keyId === 'qk_staging')?.revokedAt).not.toBeNull()
+    // Deleting an environment nobody is looking at moves nobody anywhere.
+    expect(router.state.location.search).toEqual({})
+    expect(router.state.location.pathname).toBe('/p/acme/settings/environments')
+  })
+
+  it('shows the keys it revoked as revoked, on the screen that lists them', async () => {
+    bindKeyToStaging()
+    // The key list is read first, so it is in the cache when the delete
+    // happens. The app keeps an answer fresh for five seconds
+    // (`src/router.tsx`), which is what makes a stale list reachable at all;
+    // the test client has no such window, so it is given one here or the
+    // remount below would refetch and hide a missing invalidation.
+    const { queryClient } = await renderRoute('/p/acme/settings/keys')
+    expect(await screen.findByRole('button', { name: 'Revoke Staging CI' })).toBeInTheDocument()
+    queryClient.setQueryDefaults(qk.keys('acme'), { staleTime: 5_000 })
+
+    await userEvent.click(screen.getByRole('link', { name: 'Environments' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Staging' }))
+    const dialog = screen.getByRole('dialog')
+    await within(dialog).findByText(/go with it/)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete environment' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    await userEvent.click(screen.getByRole('link', { name: 'Keys' }))
+    const page = screen.getByRole('main')
+    const row = (await within(page).findByText('Staging CI')).closest('tr') as HTMLElement
+    await waitFor(() => expect(within(row).getByText('Revoked')).toBeInTheDocument())
+    expect(within(row).queryByRole('button', { name: 'Revoke Staging CI' })).toBeNull()
+    // And no longer scoped to an environment that does not exist.
+    expect(within(row).getByText('Every environment')).toBeInTheDocument()
   })
 
   it('is opened and confirmed with the keyboard alone', async () => {
@@ -212,6 +243,29 @@ describe('/settings/environments — deleting one', () => {
     await userEvent.click(screen.getByRole('combobox', { name: 'Environment' }))
     expect(await screen.findByRole('option', { name: 'Main' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'Staging' })).toBeNull()
+  })
+
+  it('says what the API said when the count failed, with the retry beside it', async () => {
+    server.use(
+      http.get('/api/v1/projects/:project/environments/:env', () =>
+        HttpResponse.json({ error: 'not_found', message: 'No such environment.' }, { status: 404 }),
+      ),
+    )
+    await renderRoute('/p/acme/settings/environments')
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Staging' }))
+    const dialog = screen.getByRole('dialog')
+
+    // Somebody else deleted it first: a bare "could not count" reads as a
+    // glitch worth pressing Try again for, and this one never will succeed.
+    expect(
+      await within(dialog).findByText('Could not count what goes with it. No such environment.'),
+    ).toBeInTheDocument()
+
+    // The retry is a button a screen reader reaches as a button: inside the
+    // dialog's described region it would be announced as part of the sentence.
+    expect(dialog).toHaveAccessibleDescription(/No such environment\./)
+    expect(dialog).not.toHaveAccessibleDescription(new RegExp(copy.tryAgain))
+    expect(within(dialog).getByRole('button', { name: copy.tryAgain })).toBeInTheDocument()
   })
 
   it('keeps a refusal inside the dialog', async () => {

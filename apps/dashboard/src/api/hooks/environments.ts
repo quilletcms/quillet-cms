@@ -58,6 +58,12 @@ export function useCreateEnvironment(slug: string) {
  * environment that no longer exists, which is a spinner followed by an error
  * for a page nobody can reach any more. The list is invalidated, because it is
  * what still exists.
+ *
+ * So is the key list, which the delete changes without being asked to: the API
+ * revokes every key bound to the environment and leaves it in the listing with
+ * a `revokedAt` and no environment at all. A cached key list would show those
+ * keys as live, and scoped to something that no longer exists, on the screen an
+ * owner is most likely to open next.
  */
 export function useDeleteEnvironment(slug: string) {
   const queryClient = useQueryClient()
@@ -66,7 +72,11 @@ export function useDeleteEnvironment(slug: string) {
       (await api.DELETE(ENVIRONMENT, { params: { path: { project: slug, env } } })).data!,
     onSuccess: (_deleted, env) => {
       forgetEnvironment(queryClient, slug, env)
-      return queryClient.invalidateQueries({ queryKey: qk.environments(slug) })
+      return Promise.all(
+        [qk.environments(slug), qk.keys(slug)].map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      )
     },
   })
 }

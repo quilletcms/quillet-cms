@@ -679,6 +679,13 @@ export const handlers: RequestHandler[] = [
     }
     state.environments.splice(index, 1)
     state.environmentDocuments.delete(key)
+    // The API's own `deleted.documents` counts every row it removed — the
+    // soft-deleted and the folder `_index` included — and its `versions` are
+    // counted in their own right, so both can exceed what the `GET` above
+    // reported. Here they are the same number only because a second
+    // environment's documents are a figure in `state` rather than rows to
+    // count; nothing reads them yet, and a screen that does should not learn
+    // its arithmetic from this handler.
     return HttpResponse.json({ deleted: { documents, versions: documents, keys } })
   }),
 

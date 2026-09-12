@@ -29,6 +29,17 @@ interface ConfirmDialogProps {
   title: string
   /** What happens after confirming, in the person's terms. */
   description?: ReactNode
+  /**
+   * A control that belongs to the question rather than to the answer — the
+   * retry for something the dialog could not find out, above all.
+   *
+   * Rendered beneath the description and *outside* it, because
+   * `DialogDescription` is what Radix wires as the dialog's
+   * `aria-describedby`: a screen reader reads that target as flat text, so a
+   * button in there is announced as part of the sentence rather than as
+   * something that can be pressed.
+   */
+  action?: ReactNode
   confirmLabel: string
   /** The exact thing being destroyed, shown verbatim (spec §9.2). */
   target: string
@@ -77,6 +88,7 @@ export function ConfirmDialog({
   onOpenChange,
   title,
   description,
+  action,
   confirmLabel,
   target,
   error = null,
@@ -137,6 +149,8 @@ export function ConfirmDialog({
             {description ? <span className="mt-1 block">{description}</span> : null}
           </DialogDescription>
         </DialogHeader>
+
+        {action ? <div className="-mt-2 text-sm">{action}</div> : null}
 
         {/* Between what is about to happen and the button that would do it,
             because that is the order the decision is made in. `Banner`'s error
