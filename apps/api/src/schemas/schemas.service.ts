@@ -563,7 +563,22 @@ export class SchemasService {
 
     const above = deepestEmbedder(name, graph)
     for (const edge of graph.get(name) ?? []) {
-      const depth = above + 1 + depthOf(edge.name, graph)
+      const below = depthOf(edge.name, graph)
+      // A component with no depth is one on a cycle of its own, which this save
+      // is not part of — `cycleFrom` above only finds cycles through `name`, so
+      // the only way to be here is a body stored before these rules were, which
+      // is the migration case. The author gets the shape that is actually wrong
+      // rather than "Infinity levels deep", on their own edge, because deleting
+      // it is the one fix available to them.
+      if (!Number.isFinite(below)) {
+        const beneath = cycleFrom(edge.name, graph)
+        if (beneath) {
+          return {
+            [`content.${edge.path.join('.')}`]: wouldCycle(edge.name, beneath.through),
+          }
+        }
+      }
+      const depth = above + 1 + below
       if (depth <= MAX_EMBED_DEPTH) continue
       return { [`content.${edge.path.join('.')}`]: wouldNest(edge.name, depth) }
     }

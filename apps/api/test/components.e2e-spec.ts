@@ -7,6 +7,7 @@ import {
   delivery,
   docs,
   registerAndLogin,
+  seedDocument,
   sync,
   type DeliveryClient,
   type DocumentsClient,
@@ -239,6 +240,36 @@ describe('component settings, end to end', () => {
       .expect(422)
     expect(through.body.fields).toEqual({
       'content.properties.s.$ref': '`page` would contain itself through `section`.',
+    })
+  })
+
+  it('names a cycle it meets below, rather than counting to Infinity', async () => {
+    const { api, projectId, envId } = await fixture()
+    // Past the write path on purpose: the API refuses to store a cycle, so the
+    // only way one can be in an environment is data written before the rule
+    // was — and the author saving above it must not be told the nesting is
+    // "Infinity levels deep", which is what measuring a cycle comes to.
+    for (const [key, ref] of [
+      ['_schemas/loop-a', 'loop-b'],
+      ['_schemas/loop-b', 'loop-a'],
+    ] as const) {
+      await seedDocument(app, {
+        projectId,
+        envId,
+        key,
+        content: { type: 'object', properties: { next: { $ref: ref } } },
+      })
+    }
+
+    const res = await api
+      .put('_schemas/holder', 'en-US', {
+        type: 'json',
+        content: { type: 'object', properties: { x: { $ref: 'loop-a' } } },
+      })
+      .expect(422)
+    // The author's own edge, and the shape that is actually wrong below it.
+    expect(res.body.fields).toEqual({
+      'content.properties.x.$ref': '`loop-a` would contain itself through `loop-b`.',
     })
   })
 
