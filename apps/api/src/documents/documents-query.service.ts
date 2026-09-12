@@ -1,8 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import type { Model, QueryFilter, Types } from 'mongoose'
+import { linkRefsOf } from '../schemas/links'
 import { collectReferences } from '../schemas/references'
-import { documentFilter, type ContentContext } from './context'
+import { SchemasService } from '../schemas/schemas.service'
+import { documentFilter, scopeOf, type ContentContext } from './context'
 import { FoldersService } from './folders.service'
 import {
   decodeCursor,
@@ -18,6 +20,7 @@ import { ABOVE_EVERY_KEY, INDEX_KEY } from './key.util'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
 import {
+  effectiveSchemaOf,
   toDocumentView,
   toVersionView,
   withContent,
@@ -89,6 +92,7 @@ export class DocumentsQueryService {
     @InjectModel(DocumentVersion.name)
     private readonly versions: Model<DocumentVersionDocument>,
     private readonly folders: FoldersService,
+    private readonly schemas: SchemasService,
   ) {}
 
   /** One document with its current body, or 404. */
@@ -212,10 +216,18 @@ export class DocumentsQueryService {
         refs: parsed.key,
         deletedAt: null,
       })
-      .select({ key: 1, locale: 1, currentVersionId: 1 })
+      .select({ key: 1, locale: 1, type: 1, schemaName: 1, currentVersionId: 1 })
       .sort({ key: 1, locale: 1 })
       .limit(MAX_REFERENCES)
-      .lean<{ key: string; locale: string; currentVersionId?: Types.ObjectId | null }[]>()
+      .lean<
+        {
+          key: string
+          locale: string
+          type: string
+          schemaName?: string | null
+          currentVersionId?: Types.ObjectId | null
+        }[]
+      >()
       .exec()
 
     const versionIds = rows
@@ -230,10 +242,40 @@ export class DocumentsQueryService {
       : []
     const contentOf = new Map(versions.map((version) => [String(version._id), version.content]))
 
+    // The referrers' own bindings, for the link paths below: a component in a
+    // folder whose `_index` names `hero` is a hero, even though nothing on the
+    // row says so.
+    const settings = await this.folders.effectiveSettingsFor(
+      ctx.project._id,
+      ctx.environment._id,
+      rows.map((row) => row.key),
+      ctx.project.defaultLocale,
+    )
+    /** Link patterns per schema name, so one schema is descended once. */
+    const linksBySchema = new Map<string, string[]>()
+    const linksFor = async (name: string): Promise<string[]> => {
+      const known = linksBySchema.get(name)
+      if (known) return known
+      const paths = await this.schemas.linkPaths(scopeOf(ctx), name, 'current')
+      linksBySchema.set(name, paths)
+      return paths
+    }
+
     const usedBy: ReferencesView['usedBy'] = []
     for (const row of rows) {
       const content = row.currentVersionId ? contentOf.get(String(row.currentVersionId)) : undefined
-      for (const reference of collectReferences(content)) {
+      const { effectiveSchema } = effectiveSchemaOf(
+        { type: row.type, schemaName: row.schemaName ?? null },
+        settings.get(row.key)?.defaultSchema ?? null,
+      )
+      // A link is a pointer the schema marked rather than a `{ "$ref": … }` in
+      // the body (§8.4), so the places one document points at another are the
+      // two lists together.
+      const places = [
+        ...collectReferences(content),
+        ...(effectiveSchema ? linkRefsOf(content, await linksFor(effectiveSchema)) : []),
+      ]
+      for (const reference of places) {
         if (reference.key !== parsed.key) continue
         if (usedBy.length >= MAX_REFERENCES) return { usedBy }
         usedBy.push({ key: row.key, locale: row.locale, path: reference.path })

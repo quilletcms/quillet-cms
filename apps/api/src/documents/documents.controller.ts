@@ -200,7 +200,16 @@ export class DocumentsController {
       'decidable where two components have the same shape, and what gives the generated ' +
       'types a discriminant. An embedded component’s body may carry it; a *group* — an ' +
       'inline object with `properties` of its own — may not, because a group is not a ' +
-      'component and has no name, which is how a reader tells the two apart.',
+      'component and has no name, which is how a reader tells the two apart. ' +
+      'A `_component` on a group is refused whether or not the group closes itself. ' +
+      'A rich text field — `x-quillet.widget: "richtext"` — is sanitised before the body ' +
+      'is validated or hashed: the tags `p br strong em u s a h1–h6 ul ol li blockquote ' +
+      'pre code hr`, `href` and `title` on a link, and the schemes `http https mailto tel`. ' +
+      'Everything else is dropped and its text kept, `maxLength` is measured afterwards, ' +
+      'and sanitising is idempotent — so the answer carries the stored body and a pull ' +
+      'after a push converges. A link field holds `{ label?, href }` or `{ label?, ref }`, ' +
+      'exactly one of the two; a `ref` names a live json document, joins `refs[]` and is ' +
+      'served exactly as written.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: localeQuerySchema,
@@ -296,7 +305,8 @@ export class DocumentsController {
       'still answers: the question is about the referrers. Under `references/` ' +
       'rather than `documents/{key}/references`, for the reason `versions/` is: a ' +
       'suffix after a wildcard key is ambiguous with the perfectly legal key ' +
-      '`docs/references`.',
+      '`docs/references`. ' +
+      'A link’s `ref` is reported here too, at the link’s own path.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: localeQuerySchema,

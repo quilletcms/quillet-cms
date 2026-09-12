@@ -1,3 +1,4 @@
+import { linkRefsOf, validateLinks } from '../src/schemas/links'
 import {
   collectReferences,
   isReference,
@@ -278,5 +279,77 @@ describe('finding the reference properties of a schema', () => {
   it('is empty for a schema with nothing marked, and for one that is not an object', async () => {
     expect(await referencePropertiesOf({ type: 'object', properties: {} }, resolve)).toEqual([])
     expect(await referencePropertiesOf({ type: 'string' }, resolve)).toEqual([])
+  })
+})
+
+describe('links', () => {
+  const patterns = ['cta.link', 'sections.*.link']
+
+  it('accepts exactly one of href and ref, with an optional label', () => {
+    expect(
+      validateLinks(
+        { cta: { link: { label: 'Shop', href: 'https://example.test' } } },
+        patterns,
+        'a',
+      ),
+    ).toBeNull()
+    expect(validateLinks({ cta: { link: { ref: 'support/contact' } } }, patterns, 'a')).toBeNull()
+  })
+
+  it('refuses neither, both, and a scheme outside the four', () => {
+    expect(validateLinks({ cta: { link: {} } }, patterns, 'a')).toEqual({
+      'content.cta.link': 'A link needs either `href` or `ref`.',
+    })
+    expect(
+      validateLinks({ cta: { link: { href: 'https://x.test', ref: 'a/b' } } }, patterns, 'a'),
+    ).toEqual({ 'content.cta.link': 'A link needs either `href` or `ref`.' })
+    expect(validateLinks({ cta: { link: { href: 'javascript:x' } } }, patterns, 'a')).toEqual({
+      'content.cta.link': 'Use an http, https, mailto or tel address.',
+    })
+    expect(validateLinks({ cta: { link: { href: 'not a url' } } }, patterns, 'a')).toEqual({
+      'content.cta.link': 'Use an http, https, mailto or tel address.',
+    })
+  })
+
+  it('bounds the label and refuses a shape that is not a link at all', () => {
+    expect(
+      validateLinks(
+        { cta: { link: { href: 'https://x.test', label: 'x'.repeat(201) } } },
+        patterns,
+        'a',
+      ),
+    ).toEqual({ 'content.cta.link': 'Use at most 200 characters in a link label.' })
+    expect(validateLinks({ cta: { link: 'https://x.test' } }, patterns, 'a')).toEqual({
+      'content.cta.link': 'A link is an object with a label and either an href or a ref.',
+    })
+    expect(
+      validateLinks({ cta: { link: { href: 'https://x.test', extra: 1 } } }, patterns, 'a'),
+    ).toEqual({
+      'content.cta.link': 'A link is an object with a label and either an href or a ref.',
+    })
+  })
+
+  it('refuses a ref the reference rules refuse, on the link’s own path', () => {
+    expect(validateLinks({ cta: { link: { ref: 'a' } } }, patterns, 'a')).toEqual({
+      'content.cta.link': 'A document cannot reference itself.',
+    })
+    expect(validateLinks({ cta: { link: { ref: '_schemas/hero' } } }, patterns, 'a')).toEqual({
+      'content.cta.link': 'Reserved documents cannot be referenced.',
+    })
+  })
+
+  it('collects every link ref as a reference, with the link’s path', () => {
+    expect(
+      linkRefsOf(
+        {
+          cta: { link: { ref: 'support/contact' } },
+          sections: [{ link: { href: 'https://x.test' } }, { link: { ref: 'support/faq' } }],
+        },
+        patterns,
+      ),
+    ).toEqual([
+      { path: 'cta.link', key: 'support/contact' },
+      { path: 'sections.1.link', key: 'support/faq' },
+    ])
   })
 })

@@ -558,8 +558,11 @@ describe('component settings, end to end', () => {
           content: { address: { _component: 'address', city: 'Berlin' } },
         })
         .expect(422)
+      // Its own sentence rather than ajv's "Unknown field": the group closes
+      // itself here, and the refusal has to read the same way as on one that
+      // does not (§4.2, an orchestrator ruling — see `COMPONENT_ON_GROUP`).
       expect(res.body.fields).toEqual({
-        'content.address._component': 'Unknown field `_component`.',
+        'content.address._component': '`_component` names a component; this field is a group.',
       })
     })
 
@@ -587,6 +590,203 @@ describe('component settings, end to end', () => {
           fields: {},
         }),
       ])
+    })
+  })
+
+  describe('rich text and links', () => {
+    const ARTICLE = {
+      type: 'object',
+      properties: {
+        body: { type: 'string', 'x-quillet': { widget: 'richtext' }, maxLength: 40 },
+        more: { type: 'object', 'x-quillet': { widget: 'link' } },
+        blocks: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { prose: { type: 'string', 'x-quillet': { widget: 'richtext' } } },
+            additionalProperties: false,
+          },
+        },
+        specs: {
+          type: 'object',
+          properties: { weight: { type: 'string' } },
+        },
+      },
+      additionalProperties: false,
+    }
+
+    async function articles(): Promise<Fixture> {
+      const it = await fixture()
+      await it.api.put('_schemas/article', 'en-US', { type: 'json', content: ARTICLE }).expect(200)
+      await it.api.put('support/contact', 'en-US', { type: 'json', content: { x: 1 } }).expect(200)
+      return it
+    }
+
+    it('stores the sanitised body, hashes it, and serves it', async () => {
+      const { api, d } = await articles()
+      const res = await api
+        .put('docs/a', 'en-US', {
+          type: 'json',
+          schema: 'article',
+          content: {
+            body: '<p onclick="steal()">Hi<script>steal()</script></p>',
+            blocks: [{ prose: '<img src="x"><p>Two</p>' }],
+          },
+        })
+        .expect(200)
+      expect(res.body.content).toEqual({ body: '<p>Hi</p>', blocks: [{ prose: '<p>Two</p>' }] })
+
+      // Idempotent: re-sending the sanitised body appends no version.
+      const again = await api
+        .put('docs/a', 'en-US', { type: 'json', schema: 'article', content: res.body.content })
+        .expect(200)
+      expect(again.body.version).toBe(res.body.version)
+      expect(again.body.contentHash).toBe(res.body.contentHash)
+
+      await api.publish([{ key: '_schemas/article' }, { key: 'docs/a' }]).expect(200)
+      const served = await d.content('docs/a').expect(200)
+      expect(served.body.content).toEqual({ body: '<p>Hi</p>', blocks: [{ prose: '<p>Two</p>' }] })
+    })
+
+    it('measures maxLength after sanitising', async () => {
+      const { api } = await articles()
+      // 41 characters of markup and five of prose: accepted, because the
+      // attributes are gone before the length is measured.
+      await api
+        .put('docs/b', 'en-US', {
+          type: 'json',
+          schema: 'article',
+          content: { body: '<p class="a b c d e f g h i j k">Short</p>' },
+        })
+        .expect(200)
+      const res = await api
+        .put('docs/c', 'en-US', {
+          type: 'json',
+          schema: 'article',
+          content: { body: `<p>${'x'.repeat(40)}</p>` },
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({ 'content.body': 'Use at most 40 characters.' })
+    })
+
+    it('sanitises a push the same way', async () => {
+      const { api, cli } = await articles()
+      await cli
+        .bulk({
+          documents: [
+            {
+              key: 'docs/pushed',
+              locale: 'en-US',
+              type: 'json',
+              schema: 'article',
+              content: { body: '<p><iframe src="x"></iframe>Pushed</p>' },
+            },
+          ],
+        })
+        .expect(200)
+      const res = await api.get('docs/pushed', 'en-US').expect(200)
+      expect(res.body.content).toEqual({ body: '<p>Pushed</p>' })
+    })
+
+    it('accepts exactly one of href and ref, and refuses the rest', async () => {
+      const { api } = await articles()
+      await api
+        .put('docs/link-ok', 'en-US', {
+          type: 'json',
+          schema: 'article',
+          content: { more: { label: 'Contact', ref: 'support/contact' } },
+        })
+        .expect(200)
+
+      for (const [value, message] of [
+        [{}, 'A link needs either `href` or `ref`.'],
+        [
+          { href: 'https://x.test', ref: 'support/contact' },
+          'A link needs either `href` or `ref`.',
+        ],
+        [{ href: 'javascript:x' }, 'Use an http, https, mailto or tel address.'],
+        [{ ref: 'support/missing' }, 'No document at "support/missing".'],
+        [{ ref: '_schemas/article' }, 'Reserved documents cannot be referenced.'],
+      ] as const) {
+        const res = await api
+          .put('docs/link-bad', 'en-US', {
+            type: 'json',
+            schema: 'article',
+            content: { more: value },
+          })
+          .expect(422)
+        expect(res.body.fields).toEqual({ 'content.more': message })
+      }
+    })
+
+    it('puts a link’s target in refs, guards the delete, and never inlines it', async () => {
+      const { api, d, cookie, slug } = await articles()
+      await api
+        .put('docs/linked', 'en-US', {
+          type: 'json',
+          schema: 'article',
+          content: { more: { label: 'Contact', ref: 'support/contact' } },
+        })
+        .expect(200)
+
+      const used = await request(app.getHttpServer())
+        .get(`/api/v1/projects/${slug}/envs/main/references/support/contact`)
+        .set('Cookie', cookie)
+        .expect(200)
+      expect(used.body.usedBy).toEqual([
+        expect.objectContaining({ key: 'docs/linked', locale: 'en-US', path: 'more' }),
+      ])
+
+      const refused = await api.del('support/contact', 'en-US').expect(409)
+      expect(refused.body).toMatchObject({
+        error: 'in_use',
+        usedBy: [{ key: 'docs/linked', locale: 'en-US' }],
+      })
+
+      await api
+        .publish([{ key: '_schemas/article' }, { key: 'support/contact' }, { key: 'docs/linked' }])
+        .expect(200)
+      const served = await d.content('docs/linked').expect(200)
+      // A link wants the target's key for the site to route, not its body (§8.4).
+      expect(served.body.content).toEqual({ more: { label: 'Contact', ref: 'support/contact' } })
+      expect(served.body._meta.refs).toEqual([])
+    })
+
+    it('refuses a `_component` on a group, open or closed', async () => {
+      const { api } = await articles()
+      // `specs` is an inline object with no `additionalProperties: false`, so
+      // ajv accepts the stray field and this rule is the only refusal.
+      const open = await api
+        .put('docs/stray', 'en-US', {
+          type: 'json',
+          schema: 'article',
+          content: { specs: { _component: 'specs', weight: '2kg' } },
+        })
+        .expect(422)
+      expect(open.body.fields).toEqual({
+        'content.specs._component': '`_component` names a component; this field is a group.',
+      })
+
+      // The closed one says the same thing, rather than ajv's "Unknown field".
+      const shut = await api
+        .put('docs/stray', 'en-US', {
+          type: 'json',
+          schema: 'article',
+          content: { blocks: [{ _component: 'block', prose: '<p>Hi</p>' }] },
+        })
+        .expect(422)
+      expect(shut.body.fields).toEqual({
+        'content.blocks.0._component': '`_component` names a component; this field is a group.',
+      })
+
+      // The body's own root still carries it: that is what the injection is for.
+      await api
+        .put('docs/named', 'en-US', {
+          type: 'json',
+          schema: 'article',
+          content: { _component: 'article', body: '<p>Hi</p>' },
+        })
+        .expect(200)
     })
   })
 })

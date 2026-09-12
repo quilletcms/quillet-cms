@@ -99,7 +99,14 @@ export class SyncController {
       'a 413 rather than being truncated. A write that brings a deleted key back ' +
       'reports `updated` even when the bytes are unchanged and no version is appended: ' +
       'the key is serving again, and `unchanged` would have a lock file record nothing ' +
-      'about a change the push had just made.',
+      'about a change the push had just made. ' +
+      'A rich text field — `x-quillet.widget: "richtext"` — is sanitised before the body ' +
+      'is validated or hashed: the tags `p br strong em u s a h1–h6 ul ol li blockquote ' +
+      'pre code hr`, `href` and `title` on a link, and the schemes `http https mailto tel`. ' +
+      'Everything else is dropped and its text kept, `maxLength` is measured afterwards, ' +
+      'and sanitising is idempotent — so a pull after a push converges. A link field ' +
+      'holds `{ label?, href }` or `{ label?, ref }`, exactly one of the two; a `ref` ' +
+      'names a live json document, joins `refs[]` and is served exactly as written.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     body: bulkSchema,

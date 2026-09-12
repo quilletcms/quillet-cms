@@ -23,6 +23,8 @@ import {
   typeNameKeyOf,
   typeNameOf,
 } from '../schemas/schema-key'
+import { strayComponentsAt } from '../schemas/composition'
+import { linkRefsOf, validateLinks } from '../schemas/links'
 import {
   collectReferences,
   noDocumentAt,
@@ -34,6 +36,7 @@ import {
   refusedReference,
   type ContentReference,
 } from '../schemas/references'
+import { sanitiseAt } from '../schemas/sanitise'
 import { SCHEMA_CHANGED, type SchemaChangedEvent } from '../schemas/schemas.events'
 import {
   forgetSchemaBatchCache,
@@ -42,7 +45,7 @@ import {
 } from '../schemas/schemas.service'
 import { defaultLocaleBodies, mergedBody, type LocaleBases, type ResolvedBody } from './bases'
 import { contentHash } from './content-hash'
-import { documentFilter, type ContentContext } from './context'
+import { documentFilter, scopeOf, type ContentContext } from './context'
 import { FOLDER_SETTINGS_CHANGED, type FolderSettingsChangedEvent } from './folders.events'
 import { FoldersService, type EffectiveFolderSettings } from './folders.service'
 import {
@@ -450,6 +453,21 @@ export class DocumentsService {
       effective.defaultSchema,
     )
 
+    // Before the body is validated and before it is hashed (§8.2): the stored
+    // body *is* the sanitised one, so `maxLength` is measured on what will be
+    // served, `contentHash` is taken over it, and the answer the editor
+    // replaces its draft with carries it. The prepared input is rewritten
+    // rather than a second body threaded through — a retry re-runs this
+    // transaction with the same `PreparedWrite`, and sanitising is idempotent,
+    // which is the same property that makes a pull after a push converge.
+    if (input.type === 'json' && definesSchema === null && effectiveSchema !== null) {
+      const richtext = await this.schemas.richtextPaths(scopeOf(ctx), effectiveSchema, 'current', {
+        session,
+        cache,
+      })
+      input.content = sanitiseAt(input.content, richtext)
+    }
+
     // After the policy and before the hash, so a body nobody may write is
     // refused for that reason rather than for its contents, and a body that is
     // refused costs no version.
@@ -771,6 +789,21 @@ export class DocumentsService {
     const effectiveSchema = binding.effectiveSchema
     if (effectiveSchema === null) return
 
+    // Before ajv, and on the body as written rather than on the merge: a
+    // `_component` on a group is a property the *author* put there, and an
+    // inherited one was refused when the default locale was saved. Before,
+    // because ajv catches the same mistake only where the group happens to
+    // close itself — and then as "Unknown field `_component`", which says
+    // nothing about why that name in particular is not theirs to use.
+    const strays = strayComponentsAt(
+      input.content,
+      await this.schemas.groupPaths(scopeOf(ctx), effectiveSchema, 'current', {
+        session,
+        cache: binding.cache,
+      }),
+    )
+    if (strays) throw new FieldValidationException(strays, COULD_NOT_SAVE)
+
     const resolved = await this.resolvedBody(session, ctx, parsed.key, locale, input.content, bases)
     const check = await this.schemas.check(ctx, effectiveSchema, 'current', resolved.body, {
       session,
@@ -835,8 +868,6 @@ export class DocumentsService {
     if (input.type !== 'json' || binding.definesSchema !== null) return []
 
     const references = collectReferences(input.content)
-    if (references.length === 0) return []
-
     const refused: FieldErrors = {}
     for (const reference of references) {
       const reason = refusedReference(reference.key, parsed.key)
@@ -846,16 +877,41 @@ export class DocumentsService {
       throw new FieldValidationException(refused, COULD_NOT_SAVE)
     }
 
-    if (binding.effectiveSchema !== null) {
-      const properties = await this.schemas.referenceProperties(
-        ctx,
-        binding.effectiveSchema,
-        'current',
-        { session, cache: binding.cache },
-      )
-      await this.assertTargets(session, ctx, locale, references, properties)
-    }
-    return refKeysOf(references)
+    // No early return on an empty list: a body whose only pointer is a link
+    // holds no `{ "$ref": … }` and still has a target to check.
+    if (binding.effectiveSchema === null) return refKeysOf(references)
+
+    const links = await this.schemas.linkPaths(scopeOf(ctx), binding.effectiveSchema, 'current', {
+      session,
+      cache: binding.cache,
+    })
+    // After ajv has agreed each link is an object and before any target is
+    // read: a malformed link is the caller's to fix and should cost no query.
+    const bad = validateLinks(input.content, links, parsed.key)
+    if (bad) throw new FieldValidationException(bad, COULD_NOT_SAVE)
+
+    // A link says only "a document", which is exactly what `"*"` asks: it must
+    // exist and it must be json. Which component it happens to be is the
+    // site's business rather than the schema's (§8.4).
+    const linked = linkRefsOf(input.content, links)
+    const properties = await this.schemas.referenceProperties(
+      ctx,
+      binding.effectiveSchema,
+      'current',
+      { session, cache: binding.cache },
+    )
+    await this.assertTargets(
+      session,
+      ctx,
+      locale,
+      references,
+      properties,
+      linked.map((reference) => ({ ...reference, ref: '*' })),
+    )
+    // A link's target is a reference for every purpose but delivery: it is in
+    // `refs[]`, so the delete guard and the references route cover it, and
+    // `collectReferences` never sees it because it is not a `{ "$ref": … }`.
+    return refKeysOf([...references, ...linked])
   }
 
   /**
@@ -874,13 +930,22 @@ export class DocumentsService {
     locale: string,
     references: ContentReference[],
     properties: Awaited<ReturnType<SchemasService['referenceProperties']>>,
+    /**
+     * References the schema typed by something other than `x-quillet.ref` —
+     * today, links. Appended rather than merged into `references` so the
+     * locale rule, the one query and the `notJson` sentence are shared while
+     * the two kinds keep their own paths.
+     */
+    extra: (ContentReference & { ref: string })[] = [],
   ): Promise<void> {
-    if (properties.length === 0) return
-    const typed = references
-      .map((reference) => ({ ...reference, ref: referenceNameAt(properties, reference.path) }))
-      .filter(
-        (reference): reference is ContentReference & { ref: string } => reference.ref !== null,
-      )
+    const typed = [
+      ...references
+        .map((reference) => ({ ...reference, ref: referenceNameAt(properties, reference.path) }))
+        .filter(
+          (reference): reference is ContentReference & { ref: string } => reference.ref !== null,
+        ),
+      ...extra,
+    ]
     if (typed.length === 0) return
 
     const defaultLocale = ctx.project.defaultLocale
