@@ -23,6 +23,7 @@ import {
 import { environmentViewSchema } from '../environments/views.schema'
 import { livenessSchema, readinessSchema } from '../health/views.schema'
 import { keyViewSchema, mintedKeyViewSchema } from '../keys/views.schema'
+import { localeCatalogueSchema, localeViewSchema } from '../locales/views.schema'
 import { memberViewSchema, projectViewSchema } from '../projects/views.schema'
 import {
   schemaSummarySchema,
@@ -65,6 +66,8 @@ export const RESPONSE_VIEWS = {
   EnvironmentView: environmentViewSchema,
   KeyView: keyViewSchema,
   Liveness: livenessSchema,
+  LocaleCatalogue: localeCatalogueSchema,
+  LocaleView: localeViewSchema,
   MemberView: memberViewSchema,
   MintedKeyView: mintedKeyViewSchema,
   ProjectView: projectViewSchema,

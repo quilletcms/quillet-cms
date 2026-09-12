@@ -12,6 +12,7 @@ import {
 import { environmentViewSchema } from '../src/environments/views.schema'
 import { livenessSchema, readinessSchema } from '../src/health/views.schema'
 import { keyViewSchema, mintedKeyViewSchema } from '../src/keys/views.schema'
+import { localeCatalogueSchema } from '../src/locales/views.schema'
 import { memberViewSchema, projectViewSchema } from '../src/projects/views.schema'
 import { bulkResponseSchema, diffResponseSchema } from '../src/sync/views.schema'
 import {
@@ -122,6 +123,14 @@ describe('the documented response shapes', () => {
       .set('Cookie', owner.cookie)
     expect(read.status).toBe(200)
     expectMatches(projectViewSchema, read.body)
+  })
+
+  it('answers the locale catalogue as `LocaleCatalogue` describes', async () => {
+    const catalogue = await request(app.getHttpServer())
+      .get('/api/v1/locales')
+      .set('Cookie', owner.cookie)
+    expect(catalogue.status).toBe(200)
+    expectMatches(localeCatalogueSchema, catalogue.body)
   })
 
   it('answers member routes as `MemberView` describes', async () => {

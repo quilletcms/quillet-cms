@@ -14,6 +14,7 @@ import { RedisModule } from './db/redis.module'
 import { DocumentsModule } from './documents/documents.module'
 import { HealthController } from './health/health.controller'
 import { KeysModule } from './keys/keys.module'
+import { LocalesModule } from './locales/locales.module'
 import { ProjectsModule } from './projects/projects.module'
 import { SyncModule } from './sync/sync.module'
 
@@ -30,6 +31,7 @@ import { SyncModule } from './sync/sync.module'
     RedisModule,
     KeysModule,
     AuthModule,
+    LocalesModule,
     ProjectsModule,
     DocumentsModule,
     DeliveryModule,

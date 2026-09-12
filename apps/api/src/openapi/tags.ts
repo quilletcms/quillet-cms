@@ -12,6 +12,7 @@ export const TAGS = [
     description: 'Registering, signing in, and the session cookie the dashboard uses.',
   },
   { name: 'projects', description: 'Projects: their slug, their locales and their settings.' },
+  { name: 'locales', description: 'The locales a project may be authored in.' },
   { name: 'members', description: 'Who works on a project, and at which role.' },
   { name: 'environments', description: 'The parallel copies of a project’s content.' },
   { name: 'keys', description: 'Minting, listing and revoking a project’s API keys.' },

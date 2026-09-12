@@ -21,6 +21,7 @@ const ROUTES = [
   '/api/v1/auth/logout',
   '/api/v1/auth/me',
   '/api/v1/auth/register',
+  '/api/v1/locales',
   '/api/v1/projects',
   '/api/v1/projects/{project}',
   '/api/v1/projects/{project}/environments',
@@ -169,9 +170,10 @@ describe('the OpenAPI contract', () => {
       ).toBe(`${where}: ${ok.join(',')}`)
       found.push(where)
     }
-    // The two delivery reads and the types module, so a route that silently
-    // stopped documenting its 304 cannot pass this by having no 304 at all.
-    expect(found).toHaveLength(3)
+    // The two delivery reads, the types module and the locale catalogue, so a
+    // route that silently stopped documenting its 304 cannot pass this by
+    // having no 304 at all.
+    expect(found).toHaveLength(4)
     expect(found.filter((where) => where.includes('/d/v1/')).length).toBe(2)
   })
 

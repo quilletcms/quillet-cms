@@ -294,6 +294,98 @@
         ]
       }
     },
+    "/api/v1/locales": {
+      "get": {
+        "description": "Every locale `POST /projects` and `PATCH /projects/{project}` accept in `locales` and `defaultLocale`, alphabetised by tag, with an English name, the language’s own name for itself and its writing direction. Any session or key may read it. The list is compiled into the API and changes only with a release, so the answer is cached for an hour and a client holding the `ETag` spends a 304 to learn nothing has changed.",
+        "operationId": "locales.list",
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "One or more ETags this client already holds, or `*`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The catalogue.",
+            "headers": {
+              "ETag": {
+                "description": "Strong, over the exact bytes served; changes only with a release.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`public, max-age=3600`: the same list for everyone, for an hour.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocaleCatalogue"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The copy the caller already holds is current. The `ETag` and `Cache-Control` are the same as on a 200, so a cache keeps holding it for the same hour.",
+            "headers": {
+              "ETag": {
+                "description": "Strong, over the exact bytes served; changes only with a release.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`public, max-age=3600`: the same list for everyone, for an hour.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "basic": []
+          }
+        ],
+        "summary": "List the locales a project may use",
+        "tags": [
+          "locales"
+        ]
+      }
+    },
     "/api/v1/projects": {
       "post": {
         "description": "The caller becomes its owner, and a default `main` environment is created alongside it. A session only: a key is issued for one project and cannot make another. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`.",
@@ -3982,6 +4074,10 @@
       "description": "Projects: their slug, their locales and their settings."
     },
     {
+      "name": "locales",
+      "description": "The locales a project may be authored in."
+    },
+    {
       "name": "members",
       "description": "Who works on a project, and at which role."
     },
@@ -4718,6 +4814,51 @@
         ],
         "additionalProperties": false,
         "description": "The process is up and serving."
+      },
+      "LocaleCatalogue": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LocaleView"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false,
+        "description": "Every locale a project may choose, alphabetised by tag. The list is data compiled into the API and changes only with a release, which is why the answer is cached for an hour and carries a strong ETag."
+      },
+      "LocaleView": {
+        "type": "object",
+        "properties": {
+          "tag": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nativeName": {
+            "type": "string"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "ltr",
+              "rtl"
+            ]
+          }
+        },
+        "required": [
+          "tag",
+          "name",
+          "nativeName",
+          "direction"
+        ],
+        "additionalProperties": false,
+        "description": "One locale a project may be authored in."
       },
       "MemberView": {
         "type": "object",

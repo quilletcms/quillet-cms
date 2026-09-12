@@ -1,10 +1,17 @@
 import { getModelToken } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
 import request from 'supertest'
+import { CATALOGUE_ETAG } from '../src/locales/locales.controller'
 import { MAX_SETTINGS_BYTES } from '../src/projects/projects.controller'
 import { Membership } from '../src/projects/schemas/membership.schema'
 import { Project } from '../src/projects/schemas/project.schema'
-import { basicAuth, createKey, createProject, registerAndLogin } from './helpers/factory'
+import {
+  basicAuth,
+  createKey,
+  createProject,
+  registerAndLogin,
+  type TestProject,
+} from './helpers/factory'
 import { withTestApp } from './setup'
 
 describe('projects', () => {
@@ -500,5 +507,55 @@ describe('project creation transaction', () => {
       .set('Cookie', cookie)
       .send({ slug: 'rollback', name: 'Rollback', defaultLocale: 'en', locales: ['en'] })
       .expect(201)
+  })
+})
+
+describe('the locale catalogue and project locales', () => {
+  let ctx: Awaited<ReturnType<typeof withTestApp>>
+  const http = () => request(ctx.app.getHttpServer())
+
+  let cookie: string[]
+  let project: TestProject
+
+  beforeAll(async () => {
+    ctx = await withTestApp()
+    cookie = (await registerAndLogin(ctx.app)).cookie
+    project = await createProject(ctx.app, cookie, { slug: 'catalogue', locales: ['en', 'de'] })
+  })
+  afterAll(async () => {
+    await ctx?.close()
+  })
+
+  it('serves the catalogue to a session and to a key, cached for an hour', async () => {
+    const res = await http().get('/api/v1/locales').set('Cookie', cookie).expect(200)
+    expect(res.headers['cache-control']).toBe('public, max-age=3600')
+    expect(res.headers.etag).toBe(CATALOGUE_ETAG)
+    expect(res.headers.etag).toMatch(/^"[0-9a-f]{32}"$/)
+    expect(res.body.items).toEqual(
+      expect.arrayContaining([
+        { tag: 'de', name: 'German', nativeName: 'Deutsch', direction: 'ltr' },
+        { tag: 'ar', name: 'Arabic', nativeName: 'العربية', direction: 'rtl' },
+      ]),
+    )
+    const tags = res.body.items.map((item: { tag: string }) => item.tag)
+    expect(tags).toEqual([...tags].sort())
+
+    const key = await createKey(ctx.app, cookie, project.slug)
+    await http()
+      .get('/api/v1/locales')
+      .set('Authorization', basicAuth(key.keyId, key.secret))
+      .expect(200)
+    await http().get('/api/v1/locales').expect(401)
+  })
+
+  it('answers 304 to a client that already holds the catalogue', async () => {
+    const res = await http()
+      .get('/api/v1/locales')
+      .set('Cookie', cookie)
+      .set('If-None-Match', CATALOGUE_ETAG)
+      .expect(304)
+    expect(res.headers.etag).toBe(CATALOGUE_ETAG)
+    expect(res.headers['cache-control']).toBe('public, max-age=3600')
+    expect(res.text ?? '').toBe('')
   })
 })
