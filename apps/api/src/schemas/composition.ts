@@ -1,3 +1,5 @@
+import type { FieldErrors } from '../common/errors/field-error'
+import { valuesAt } from './schema-paths'
 import { bareRefsIn } from './schema-walk'
 
 /**
@@ -55,6 +57,50 @@ export function withComponent(body: unknown, name: string): unknown {
     ...copy,
     properties: { [COMPONENT_KEY]: { const: name }, ...(properties as object) },
   }
+}
+
+/**
+ * What a `_component` on a group is told.
+ *
+ * The property is the API's, injected on the root of every *component* and
+ * nowhere else (§4.2), so one sitting on an inline object is a field nothing
+ * will ever read: the dashboard draws no control for it, the generated types
+ * have no discriminant there, and a delivery client switching on it would
+ * switch on something the author typed by hand. The sentence names both halves
+ * because the fix is one of two things — move the fields into a component of
+ * their own, or delete the property.
+ *
+ * Refused here rather than left to ajv, which catches it only where the group
+ * happens to carry `additionalProperties: false` — and then as "Unknown field
+ * `_component`", which is true of `_compnent` too and says nothing about why
+ * this particular name is not the author's to use (an orchestrator ruling).
+ */
+export const COMPONENT_ON_GROUP = '`_component` names a component; this field is a group.'
+
+/**
+ * Every group in a body that carries a `_component`, or `null` when none does.
+ *
+ * `groups` is the pattern list one descent of the effective schema produced
+ * (`SchemaDescent.groups`), so the question is asked exactly where the schema
+ * says a group is: the body root and every component root are absent from that
+ * list, which is what makes the ones left over the places the property is
+ * nobody's.
+ *
+ * Keyed by the *property*, as `additionalProperties` is, so the message lands
+ * on the field an editor would delete rather than on the object holding it.
+ */
+export function strayComponentsAt(content: unknown, groups: readonly string[]): FieldErrors | null {
+  const fields: FieldErrors = {}
+  // `nested`, because a group holds groups: an object one level down is as
+  // much a group as the one that holds it, and the property is nobody's there
+  // either.
+  for (const { path, value } of valuesAt(content, groups, { nested: true })) {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) continue
+    if (!Object.hasOwn(value, COMPONENT_KEY)) continue
+    // Never the root: a group is always at a path, so there is a field to name.
+    fields[`content.${path}.${COMPONENT_KEY}`] ??= COMPONENT_ON_GROUP
+  }
+  return Object.keys(fields).length > 0 ? fields : null
 }
 
 /** One component naming another, and the path in the schema that names it. */

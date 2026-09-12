@@ -1,10 +1,12 @@
 import {
   COMPONENT_KEY,
+  COMPONENT_ON_GROUP,
   MAX_EMBED_DEPTH,
   cycleFrom,
   deepestEmbedder,
   depthOf,
   embedGraphOf,
+  strayComponentsAt,
   withComponent,
   wouldCycle,
   wouldNest,
@@ -149,5 +151,40 @@ describe('the embed graph', () => {
     expect(wouldNest('card', MAX_EMBED_DEPTH + 1)).toBe(
       'Embedding `card` here would nest components 6 levels deep; the limit is 5.',
     )
+  })
+})
+
+describe('a stray `_component` in a body', () => {
+  const groups = ['address', 'rows.*', 'rows.*.inner']
+
+  it('is refused at the group that carries it, wherever the group sits', () => {
+    expect(
+      strayComponentsAt(
+        {
+          address: { _component: 'address', city: 'Berlin' },
+          rows: [{ label: 'One' }, { _component: 'row', inner: { _component: 'inner' } }],
+        },
+        groups,
+      ),
+    ).toEqual({
+      'content.address._component': COMPONENT_ON_GROUP,
+      'content.rows.1._component': COMPONENT_ON_GROUP,
+      'content.rows.1.inner._component': COMPONENT_ON_GROUP,
+    })
+  })
+
+  it('says nothing about the root, a component, or a group without one', () => {
+    // The root and every component root carry `_component` by injection
+    // (§4.2), so neither is in the group list at all.
+    expect(
+      strayComponentsAt({ _component: 'page', address: { city: 'Berlin' } }, groups),
+    ).toBeNull()
+    expect(strayComponentsAt({ cta: { _component: 'cta' } }, groups)).toBeNull()
+    expect(strayComponentsAt({ address: { city: 'Berlin' } }, groups)).toBeNull()
+    expect(strayComponentsAt({ address: { _component: 'a' } }, [])).toBeNull()
+  })
+
+  it('ignores a group the body did not put an object at', () => {
+    expect(strayComponentsAt({ address: 'Berlin', rows: 'none' }, groups)).toBeNull()
   })
 })
