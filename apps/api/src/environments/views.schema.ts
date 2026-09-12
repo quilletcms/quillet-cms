@@ -13,3 +13,17 @@ export const environmentViewSchema = z
     createdAt: isoDateTime,
   })
   .meta({ description: 'One environment: a parallel copy of a project’s content.' })
+
+/** `EnvironmentDetailView`: the environment with what it holds. */
+export const environmentDetailViewSchema = environmentViewSchema
+  .extend({
+    /** Live documents in every locale; a deleted document is not counted. */
+    documents: z.number().int().nonnegative(),
+    /** Keys bound to this environment that have not been revoked. */
+    keys: z.number().int().nonnegative(),
+  })
+  .meta({
+    description:
+      'One environment and what it holds — what a client names before asking whether ' +
+      'to delete it.',
+  })

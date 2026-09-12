@@ -3,6 +3,7 @@ import { InjectModel, MongooseModule } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
 import { AuthModule } from '../auth/auth.module'
 import { Document, DocumentSchema } from '../documents/schemas/document.schema'
+import { EnvironmentDeletionService } from '../environments/environment-deletion.service'
 import { EnvironmentsController } from '../environments/environments.controller'
 import { EnvironmentsService } from '../environments/environments.service'
 import {
@@ -42,14 +43,20 @@ import { Project, ProjectSchema, type ProjectDocument } from './schemas/project.
       { name: Project.name, schema: ProjectSchema },
       { name: Membership.name, schema: MembershipSchema },
       { name: Environment.name, schema: EnvironmentSchema },
-      // Read, never written, from here: the locale-in-use check. Registered a
-      // second time on the same connection, which Mongoose treats as the same
-      // model.
+      // Read for the locale-in-use check and the environment's document count.
+      // Registered a second time on the same connection, which Mongoose treats
+      // as the same model.
       { name: Document.name, schema: DocumentSchema },
     ]),
   ],
   controllers: [ProjectsController, MembersController, EnvironmentsController, KeysController],
-  providers: [ProjectsService, MembershipsService, EnvironmentsService, ProjectRoleGuard],
+  providers: [
+    ProjectsService,
+    MembershipsService,
+    EnvironmentsService,
+    EnvironmentDeletionService,
+    ProjectRoleGuard,
+  ],
   // Every content route resolves its project through the guard and its
   // environment through `EnvironmentsService`.
   exports: [

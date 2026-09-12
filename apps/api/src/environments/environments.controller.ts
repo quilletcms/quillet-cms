@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common'
+import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common'
 import type { Request } from 'express'
 import { z } from 'zod'
 import { ActorGuard } from '../auth/guards/actor.guard'
@@ -9,8 +9,14 @@ import { view, viewArray } from '../openapi/components'
 import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard, projectOf } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
+import { EnvironmentDeletionService } from './environment-deletion.service'
 import { EnvironmentsService } from './environments.service'
-import { toEnvironmentView, type EnvironmentView } from './views'
+import {
+  toEnvironmentDetailView,
+  toEnvironmentView,
+  type EnvironmentDetailView,
+  type EnvironmentView,
+} from './views'
 
 const createEnvironmentSchema = z.object({
   key: z
@@ -31,7 +37,10 @@ const createEnvironmentSchema = z.object({
 @UseGuards(ActorGuard, ProjectRoleGuard)
 @ApiResource('environments')
 export class EnvironmentsController {
-  constructor(private readonly environments: EnvironmentsService) {}
+  constructor(
+    private readonly environments: EnvironmentsService,
+    private readonly deletion: EnvironmentDeletionService,
+  ) {}
 
   @Get()
   @RequireRole('viewer')
@@ -85,5 +94,26 @@ export class EnvironmentsController {
       parsed.data.name,
     )
     return toEnvironmentView(created)
+  }
+
+  @Get(':env')
+  @RequireRole('viewer')
+  @ApiRoute({
+    id: 'environments.get',
+    summary: 'Read an environment',
+    description:
+      'One environment, with how many live documents and unrevoked keys it holds — ' +
+      'what a client names before asking whether to delete it. Any member or key of ' +
+      'the project may read it, as with the list.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'env'],
+    status: 200,
+    response: view('EnvironmentDetailView'),
+    responseDescription: 'The environment and its counts.',
+    errors: ['forbidden', 'notFound'],
+  })
+  async read(@Req() req: Request, @Param('env') env: string): Promise<EnvironmentDetailView> {
+    const environment = await this.environments.byKey(projectOf(req)._id.toString(), env)
+    return toEnvironmentDetailView(environment, await this.deletion.counts(environment))
   }
 }

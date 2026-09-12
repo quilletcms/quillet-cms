@@ -9,7 +9,10 @@ import {
   publishResponseSchema,
   versionPageSchema,
 } from '../src/documents/views.schema'
-import { environmentViewSchema } from '../src/environments/views.schema'
+import {
+  environmentDetailViewSchema,
+  environmentViewSchema,
+} from '../src/environments/views.schema'
 import { livenessSchema, readinessSchema } from '../src/health/views.schema'
 import { keyViewSchema, mintedKeyViewSchema } from '../src/keys/views.schema'
 import { localeCatalogueSchema } from '../src/locales/views.schema'
@@ -141,12 +144,18 @@ describe('the documented response shapes', () => {
     expectMatches(z.array(memberViewSchema), list.body)
   })
 
-  it('answers environment routes as `EnvironmentView` describes', async () => {
+  it('answers environment routes as `EnvironmentView` and its detail describe', async () => {
     const list = await request(app.getHttpServer())
       .get(`/api/v1/projects/${project.slug}/environments`)
       .set('Cookie', owner.cookie)
     expect(list.status).toBe(200)
     expectMatches(z.array(environmentViewSchema), list.body)
+
+    const detail = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${project.slug}/environments/main`)
+      .set('Cookie', owner.cookie)
+    expect(detail.status).toBe(200)
+    expectMatches(environmentDetailViewSchema, detail.body)
   })
 
   it('answers key routes as `KeyView` and `MintedKeyView` describe', async () => {

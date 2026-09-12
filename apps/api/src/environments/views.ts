@@ -19,3 +19,20 @@ export function toEnvironmentView(environment: EnvironmentDocument): Environment
     createdAt: environment.createdAt,
   }
 }
+
+/** What an environment holds, for a client to name before asking whether to delete it. */
+export type EnvironmentCounts = {
+  /** Live documents: every key in every locale, deleted ones excluded. */
+  documents: number
+  /** Keys bound to this environment that still authenticate. */
+  keys: number
+}
+
+export type EnvironmentDetailView = EnvironmentView & EnvironmentCounts
+
+export function toEnvironmentDetailView(
+  environment: EnvironmentDocument,
+  counts: EnvironmentCounts,
+): EnvironmentDetailView {
+  return { ...toEnvironmentView(environment), ...counts }
+}
