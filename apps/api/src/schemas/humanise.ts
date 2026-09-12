@@ -1,5 +1,7 @@
 import type { ErrorObject } from 'ajv'
-import { COMPONENT_KEY } from './composition'
+import { COMPONENT_KEY, SAY_WHICH_COMPONENT } from './composition'
+
+export { SAY_WHICH_COMPONENT }
 
 /** What a body that matched none of a `oneOf`'s branches is told. */
 export const NO_SHAPE_MATCHED = 'This value does not match any of the allowed shapes.'
@@ -27,7 +29,12 @@ export function humanise(error: ErrorObject): string {
   const params = error.params as Record<string, unknown>
   switch (error.keyword) {
     case 'required':
-      return `Missing \`${String(params.missingProperty)}\`.`
+      // The marker is the compiler's, required only on a block of a list that
+      // names several components (§4.2), so its absence is not a field the
+      // author forgot — it is the list asking which of its components this is.
+      return params.missingProperty === COMPONENT_KEY
+        ? SAY_WHICH_COMPONENT
+        : `Missing \`${String(params.missingProperty)}\`.`
     case 'type':
       return `Must be ${article(types(params.type))}.`
     case 'enum':
@@ -118,7 +125,11 @@ function blockNamesOf(error: ErrorObject): string[] {
 export function fieldOf(error: ErrorObject): string {
   const params = error.params as Record<string, unknown>
   const segments = ['content', ...pointerSegments(error.instancePath)]
-  if (error.keyword === 'required') segments.push(String(params.missingProperty))
+  // …except the marker, which the block itself has to supply: the author
+  // never wrote a `_component` input and cannot be pointed at one.
+  if (error.keyword === 'required' && params.missingProperty !== COMPONENT_KEY) {
+    segments.push(String(params.missingProperty))
+  }
   if (error.keyword === 'additionalProperties') segments.push(String(params.additionalProperty))
   if (error.keyword === 'unevaluatedProperties') segments.push(String(params.unevaluatedProperty))
   return segments.join('.')

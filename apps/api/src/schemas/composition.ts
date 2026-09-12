@@ -1,6 +1,6 @@
 import type { FieldErrors } from '../common/errors/field-error'
-import { COMPONENT_KEY, valuesAt, type PatternLike } from './schema-paths'
-import { bareRefsIn } from './schema-walk'
+import { branchNamesOf, COMPONENT_KEY, valuesAt, type PatternLike } from './schema-paths'
+import { bareRefsIn, forEachSchemaNode } from './schema-walk'
 
 // The discriminant itself is declared in `schema-paths`, which is where it
 // earns its keep: two components in one block list describe the same paths,
@@ -50,6 +50,66 @@ export function withComponent(body: unknown, name: string): unknown {
     ...copy,
     properties: { [COMPONENT_KEY]: { const: name }, ...(properties as object) },
   }
+}
+
+/**
+ * What a block of a several-component list that names nothing is told.
+ *
+ * The marker is optional everywhere else — an embedded component's body may
+ * carry it or not, and a list of one component has nothing to tell apart — but
+ * a list of several is the one place its absence costs something real. Which
+ * component a block is decides whose rules it is under: whether `body` is
+ * prose to sanitise or source to leave alone, whether `more` is a link to
+ * check, whether `meta` is a group or a component of its own (§4.2). Without
+ * it the API has to guess, and every way of guessing is wrong for somebody's
+ * body — so the block is asked (an orchestrator ruling, reversing the earlier
+ * decision that the marker is always optional).
+ *
+ * At the block rather than at `_component`: the control that has to change is
+ * the block, and the property it is missing is one the author never wrote and
+ * cannot see.
+ */
+export const SAY_WHICH_COMPONENT = 'Say which component this block is.'
+
+/**
+ * A copy of a schema in which every several-component block list requires the
+ * marker.
+ *
+ * A copy, and only in the *compiled* one: `BLOCKS_BY_NAME` keeps a stored
+ * block list to bare component names, so the requirement is the compiler's
+ * addition rather than something an author writes or the dashboard round
+ * trips. `required` beside a `$ref` is exactly what 2020-12 made legal — a
+ * `$ref` no longer replaces its siblings — so the branch keeps pointing at the
+ * component and gains one rule of its own. Two keywords come with it, both
+ * because `strict` will not compile a `required` without them and neither
+ * saying anything new: `type: "object"`, which a component's root is or it was
+ * never storable (`ROOT_MUST_BE_OBJECT`), and the marker's own `const`, which
+ * `withComponent` has already put on the schema being pointed at. Declaring it
+ * on the branch has a second use — the branch is now decidable on its own,
+ * without resolving the `$ref` at all.
+ *
+ * On the branch wrapper rather than on the component: the same component is
+ * often a field somewhere else, where the marker means nothing and stays
+ * optional.
+ *
+ * `branchNamesOf` is the reader, so "is this a block list of several
+ * components" has one answer here and in the walk that discriminates the
+ * bodies — two spellings of it and a body would be sorted by a marker nothing
+ * required.
+ */
+export function withNamedBlocks(body: unknown): unknown {
+  const copy = structuredClone(body)
+  forEachSchemaNode(copy, (node) => {
+    const names = branchNamesOf(node.oneOf)
+    if (names === null || names.length < 2) return
+    node.oneOf = (node.oneOf as Record<string, unknown>[]).map((branch, index) => ({
+      ...branch,
+      type: 'object',
+      properties: { [COMPONENT_KEY]: { const: names[index] } },
+      required: [COMPONENT_KEY],
+    }))
+  })
+  return copy
 }
 
 /**

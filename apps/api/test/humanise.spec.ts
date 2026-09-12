@@ -1,5 +1,5 @@
 import type { ErrorObject } from 'ajv'
-import { fieldOf, humanise } from '../src/schemas/humanise'
+import { fieldOf, humanise, SAY_WHICH_COMPONENT } from '../src/schemas/humanise'
 
 /**
  * One ajv error, with only the parts either function reads.
@@ -85,6 +85,16 @@ describe('the field an ajv error names', () => {
 
   it('names the body itself when the root is what failed', () => {
     expect(fieldOf(error('type', { type: 'object' }))).toBe('content')
+  })
+
+  it('asks an unnamed block which component it is, at the block', () => {
+    // A block list of several components requires the marker (§4.2), so this
+    // `required` is the one that is not about a field the author forgot: it is
+    // about which of the list's components the block is, and the control that
+    // fixes it is the block itself.
+    const missing = error('required', { missingProperty: '_component' }, '/sections/2')
+    expect(humanise(missing)).toBe(SAY_WHICH_COMPONENT)
+    expect(fieldOf(missing)).toBe('content.sections.2')
   })
 
   it('points required and the unknown-field keywords at the property, not its parent', () => {

@@ -202,6 +202,11 @@ export class DocumentsController {
       'inline object with `properties` of its own — may not, because a group is not a ' +
       'component and has no name, which is how a reader tells the two apart. ' +
       'A `_component` on a group is refused whether or not the group closes itself. ' +
+      'In a block list that names two or more components it is **required**: which ' +
+      'component a block is decides whose rules that block is under, so a block that ' +
+      'leaves it out is refused with "Say which component this block is." at the block’s ' +
+      'own path. A list that names one component keeps it optional — every block in it is ' +
+      'that component. ' +
       'A rich text field — `x-quillet.widget: "richtext"` — is sanitised before the body ' +
       'is validated or hashed: the tags `p br strong em u s a h1–h6 ul ol li blockquote ' +
       'pre code hr`, `href` and `title` on a link, and the schemes `http https mailto tel`. ' +

@@ -445,8 +445,13 @@ async function descend(node: unknown, path: string[], at: Descent): Promise<void
  * `{ "$ref": "<name>" }` and nothing else per branch — which is exactly what
  * `BLOCKS_BY_NAME` refuses anything but, and the only form whose branches a
  * body can tell apart.
+ *
+ * Exported for the compiler, which asks the same question of the same node to
+ * decide where `_component` is required: the walk and the compiled copy have
+ * to agree about what a block list is, or a body would be discriminated by a
+ * marker nothing made it carry.
  */
-function branchNamesOf(oneOf: unknown): string[] | null {
+export function branchNamesOf(oneOf: unknown): string[] | null {
   if (!Array.isArray(oneOf) || oneOf.length === 0) return null
   const names: string[] = []
   for (const branch of oneOf) {

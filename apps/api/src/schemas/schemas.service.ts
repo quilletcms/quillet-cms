@@ -25,6 +25,7 @@ import {
   MAX_EMBED_DEPTH,
   withComponent,
   wouldCycle,
+  withNamedBlocks,
   wouldNest,
 } from './composition'
 import { referencePropertiesIn, type ReferenceProperty } from './references'
@@ -752,11 +753,13 @@ export class SchemasService {
       // compiled: the property is what makes a `oneOf` of components decidable,
       // and the schemas it decides between are the *referenced* ones (§4.2).
       for (const [name, body] of referenced) {
-        ajv.addSchema(withComponent(withoutIds(body), name) as object, name)
+        ajv.addSchema(withComponent(withNamedBlocks(withoutIds(body)), name) as object, name)
       }
       // One stripped copy, registered and compiled: two calls with two copies
       // would put the same schema in the registry twice.
-      const own = self ? (withComponent(withoutIds(content), self) as object) : withoutIds(content)
+      const own = self
+        ? (withComponent(withNamedBlocks(withoutIds(content)), self) as object)
+        : (withNamedBlocks(withoutIds(content)) as object)
       if (self) ajv.addSchema(own, self)
       return { ok: true, validate: ajv.compile(own) }
     } catch (err) {

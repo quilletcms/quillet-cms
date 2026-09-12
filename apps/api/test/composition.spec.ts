@@ -8,6 +8,7 @@ import {
   embedGraphOf,
   strayComponentsAt,
   withComponent,
+  withNamedBlocks,
   wouldCycle,
   wouldNest,
 } from '../src/schemas/composition'
@@ -186,5 +187,85 @@ describe('a stray `_component` in a body', () => {
 
   it('ignores a group the body did not put an object at', () => {
     expect(strayComponentsAt({ address: 'Berlin', rows: 'none' }, groups)).toBeNull()
+  })
+})
+
+describe('withNamedBlocks', () => {
+  const listOf = (...names: string[]) => ({
+    type: 'object',
+    properties: {
+      blocks: { type: 'array', items: { oneOf: names.map((name) => ({ $ref: name })) } },
+    },
+  })
+
+  it('requires the marker where a list names several components', () => {
+    expect(withNamedBlocks(listOf('quote', 'snippet'))).toEqual({
+      type: 'object',
+      properties: {
+        blocks: {
+          type: 'array',
+          items: {
+            oneOf: [
+              // `type` and the `const` because ajv will not compile a
+              // `required` for a property the branch itself never declares.
+              {
+                $ref: 'quote',
+                type: 'object',
+                properties: { [COMPONENT_KEY]: { const: 'quote' } },
+                required: [COMPONENT_KEY],
+              },
+              {
+                $ref: 'snippet',
+                type: 'object',
+                properties: { [COMPONENT_KEY]: { const: 'snippet' } },
+                required: [COMPONENT_KEY],
+              },
+            ],
+          },
+        },
+      },
+    })
+  })
+
+  it('leaves a list of one component alone: there is nothing to tell apart', () => {
+    expect(withNamedBlocks(listOf('quote'))).toEqual(listOf('quote'))
+  })
+
+  it('leaves a `oneOf` that is not a list of components alone', () => {
+    const either = {
+      type: 'object',
+      properties: {
+        either: { oneOf: [{ type: 'string' }, { type: 'object', properties: {} }] },
+      },
+    }
+    expect(withNamedBlocks(either)).toEqual(either)
+  })
+
+  it('reaches a list inside a `$defs`, and copies rather than rewrites', () => {
+    const body = {
+      type: 'object',
+      properties: { rows: { $ref: '#/$defs/row' } },
+      $defs: {
+        row: { type: 'array', items: { oneOf: [{ $ref: 'a' }, { $ref: 'b' }] } },
+      },
+    }
+    const compiled = withNamedBlocks(body) as { $defs: { row: { items: { oneOf: unknown[] } } } }
+    expect(compiled.$defs.row.items.oneOf).toEqual([
+      {
+        $ref: 'a',
+        type: 'object',
+        properties: { [COMPONENT_KEY]: { const: 'a' } },
+        required: [COMPONENT_KEY],
+      },
+      {
+        $ref: 'b',
+        type: 'object',
+        properties: { [COMPONENT_KEY]: { const: 'b' } },
+        required: [COMPONENT_KEY],
+      },
+    ])
+    // The stored body is what the author wrote, and `BLOCKS_BY_NAME` keeps it
+    // to bare names: the requirement exists only in the compiled copy.
+    expect(body.$defs.row.items.oneOf).toEqual([{ $ref: 'a' }, { $ref: 'b' }])
   })
 })

@@ -489,8 +489,12 @@ describe('component settings, end to end', () => {
           content: { blocks: [{ label: 'Go', href: '/go' }] },
         })
         .expect(422)
+      // The marker is required in a list of several components now (§4.2, an
+      // orchestrator ruling), so an unnamed block is asked for it rather than
+      // told which shapes it could have matched. A block naming a component
+      // the list does not offer still gets the list — see the case below.
       expect(unnamed.body.fields).toEqual({
-        'content.blocks.0': 'Must be one of: cta, button — say which with `_component`.',
+        'content.blocks.0': 'Say which component this block is.',
       })
     })
 
@@ -940,6 +944,59 @@ describe('component settings, end to end', () => {
         'content.blocks.0.meta._component':
           '`_component` names a component; this field is a group.',
       })
+    })
+
+    it('makes a block say which component it is, and keeps a code field intact', async () => {
+      const { api } = await listed()
+      // Unnamed, in a list of two: refused at the block itself, because the
+      // block is the control that has to say (§4.2).
+      const unnamed = await api
+        .put('docs/unnamed', 'en-US', {
+          type: 'json',
+          schema: 'doc',
+          content: { blocks: [{ body: '<div onclick="x">Source</div>' }] },
+        })
+        .expect(422)
+      expect(unnamed.body.fields['content.blocks.0']).toBe('Say which component this block is.')
+      // Refused means nothing was stored, so the concern this closes — a
+      // `code` field sanitised by the union of the branches, before the hash,
+      // with no error — has no body to happen to.
+      await api.get('docs/unnamed', 'en-US').expect(404)
+
+      // Named, and the source survives exactly as written.
+      const named = await api
+        .put('docs/unnamed', 'en-US', {
+          type: 'json',
+          schema: 'doc',
+          content: { blocks: [{ _component: 'snippet', body: '<div onclick="x">Source</div>' }] },
+        })
+        .expect(200)
+      expect(named.body.content.blocks[0].body).toBe('<div onclick="x">Source</div>')
+      const stored = await api.get('docs/unnamed', 'en-US').expect(200)
+      expect(stored.body.content.blocks[0].body).toBe('<div onclick="x">Source</div>')
+    })
+
+    it('leaves the marker optional in a list of one component', async () => {
+      const { api } = await fixture()
+      await api.put('_schemas/cta', 'en-US', { type: 'json', content: CTA }).expect(200)
+      await api
+        .put('_schemas/one', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            properties: { blocks: { type: 'array', items: { oneOf: [{ $ref: 'cta' }] } } },
+            additionalProperties: false,
+          },
+        })
+        .expect(200)
+      // Every block in it is a `cta`, so there is nothing a marker would say.
+      await api
+        .put('docs/one', 'en-US', {
+          type: 'json',
+          schema: 'one',
+          content: { blocks: [{ label: 'Go', link: { href: 'https://x.test' } }] },
+        })
+        .expect(200)
     })
 
     it('refuses a link only where the component declares one', async () => {
