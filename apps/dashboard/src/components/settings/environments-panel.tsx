@@ -1,8 +1,15 @@
-import { useState } from 'react'
+import { useRef, useState, type ReactNode, type Ref } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { z } from 'zod'
-import { environmentsQuery, useCreateEnvironment } from '@/api/hooks/environments'
+import { errorMessage } from '@/api/errors'
+import {
+  environmentQuery,
+  environmentsQuery,
+  useCreateEnvironment,
+  useDeleteEnvironment,
+} from '@/api/hooks/environments'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
@@ -22,6 +29,10 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { copy } from '@/lib/copy'
+import type { components } from '@/api/schema'
+
+type EnvironmentView = components['schemas']['EnvironmentView']
 
 /** The API's slug grammar, the same one a project's own key is held to. */
 const KEY = /^[a-z0-9][a-z0-9-]*$/
@@ -38,19 +49,26 @@ const schema = z.object({
 
 interface EnvironmentsPanelProps {
   slug: string
-  /** Whether the person may add one. Owners may; everybody else only reads. */
+  /** Whether the person may add or delete one. Owners may; everybody else only reads. */
   canManage: boolean
 }
 
 /**
  * The environments a project publishes into (spec §9.1).
  *
- * There is no delete and no rename, because the API offers neither: an
- * environment is what published content is addressed by, and taking one away
- * would strand every deployment reading from it.
+ * There is no rename, because the API offers none: the key is what published
+ * content is addressed by. There is a delete, for every environment but the
+ * default one, and it takes everything in the environment with it — so the
+ * confirmation counts what goes before it asks.
  */
 export function EnvironmentsPanel({ slug, canManage }: EnvironmentsPanelProps) {
   const environments = useQuery(environmentsQuery(slug))
+  // Where focus goes when a row has just deleted itself: its own Delete button
+  // leaves with the row, so the default — back to whatever opened the dialog —
+  // is a node that is on its way out of the document, and focus lands on the
+  // body at the top of the page. This is the one control on the panel that is
+  // always there for somebody who is allowed to delete.
+  const addEnvironment = useRef<HTMLButtonElement>(null)
 
   if (environments.isPending) return <LoadingState label="Loading environments" />
   if (environments.isError) {
@@ -61,7 +79,7 @@ export function EnvironmentsPanel({ slug, canManage }: EnvironmentsPanelProps) {
     <div className="flex flex-col gap-4">
       {canManage ? (
         <div className="flex justify-end">
-          <NewEnvironmentDialog slug={slug} />
+          <NewEnvironmentDialog slug={slug} triggerRef={addEnvironment} />
         </div>
       ) : null}
 
@@ -84,6 +102,14 @@ export function EnvironmentsPanel({ slug, canManage }: EnvironmentsPanelProps) {
                 <Badge variant="secondary" className="ml-auto">
                   Default
                 </Badge>
+              ) : canManage ? (
+                <div className="ml-auto">
+                  <DeleteEnvironment
+                    slug={slug}
+                    environment={environment}
+                    onGone={() => addEnvironment.current?.focus()}
+                  />
+                </div>
               ) : null}
             </li>
           ))}
@@ -99,12 +125,19 @@ export function EnvironmentsPanel({ slug, canManage }: EnvironmentsPanelProps) {
  * The content is unmounted with the dialog, so a key that was refused and then
  * abandoned is not still sitting in the box the next time it opens.
  */
-function NewEnvironmentDialog({ slug }: { slug: string }) {
+function NewEnvironmentDialog({
+  slug,
+  triggerRef,
+}: {
+  slug: string
+  /** So a deleted row's focus has somewhere to go — see the panel's ref. */
+  triggerRef?: Ref<HTMLButtonElement>
+}) {
   const [open, setOpen] = useState(false)
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="sm">
+        <Button size="sm" ref={triggerRef}>
           <Plus aria-hidden="true" />
           New environment
         </Button>
@@ -155,5 +188,104 @@ function NewEnvironmentForm({ slug, onDone }: { slug: string; onDone: () => void
         </Button>
       </DialogFooter>
     </ApiForm>
+  )
+}
+
+/** "Its 42 documents and 2 keys go with it." */
+function whatGoes(documents: number, keys: number): string {
+  const count = (n: number, noun: string) => `${n} ${n === 1 ? noun : `${noun}s`}`
+  return `Its ${count(documents, 'document')} and ${count(keys, 'key')} go with it.`
+}
+
+interface DeleteEnvironmentProps {
+  slug: string
+  environment: EnvironmentView
+  /** Called on the way out of a delete that worked, to place focus. */
+  onGone: () => void
+}
+
+/**
+ * The last stop before an environment and everything in it is gone.
+ *
+ * The counts are asked for when the dialog opens, not when the list renders:
+ * a list of five environments should not cost five extra requests for a
+ * question nobody has asked yet. Until they arrive the button is held —
+ * "delete 42 documents" is a different decision from "delete", and the
+ * dialog must not let the second be made in place of the first. A count
+ * that failed is retried from inside the dialog, for the same reason a
+ * refusal is shown there: a modal covers the page behind it.
+ */
+function DeleteEnvironment({ slug, environment, onGone }: DeleteEnvironmentProps) {
+  const [open, setOpen] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  // A ref rather than state: it is read from a focus event that Radix fires on
+  // the way out of the dialog, and a render is not guaranteed to have landed
+  // between the delete resolving and that event.
+  const gone = useRef(false)
+  const counts = useQuery({ ...environmentQuery(slug, environment.key), enabled: open })
+  const remove = useDeleteEnvironment(slug)
+
+  // Success first, then a failure that is not already being retried: TanStack
+  // keeps `isError` true while a refetch after an error is in flight, and that
+  // moment should read as counting rather than as the failure it is replacing.
+  let description: ReactNode
+  if (counts.isSuccess) {
+    description = `${whatGoes(counts.data.documents, counts.data.keys)} This cannot be undone.`
+  } else if (counts.isError && !counts.isFetching) {
+    description = (
+      <>
+        Could not count what goes with it.{' '}
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          className="h-auto p-0"
+          onClick={() => void counts.refetch()}
+        >
+          {copy.tryAgain}
+        </Button>
+      </>
+    )
+  } else {
+    description = 'Counting its documents and keys…'
+  }
+
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (!next) setFailure(null)
+      }}
+      onCloseAutoFocus={(event) => {
+        if (!gone.current) return
+        event.preventDefault()
+        onGone()
+      }}
+      trigger={
+        <Button variant="ghost" size="sm" aria-label={`Delete ${environment.name}`}>
+          Delete
+        </Button>
+      }
+      title={`Delete ${environment.key}?`}
+      target={`${environment.name} · ${environment.key}`}
+      description={description}
+      confirmLabel="Delete environment"
+      confirmDisabled={!counts.isSuccess}
+      error={failure}
+      onConfirm={async () => {
+        setFailure(null)
+        try {
+          await remove.mutateAsync(environment.key)
+        } catch (err) {
+          // Rethrown so the dialog stays open: the message belongs where the
+          // button that failed is, not on a page hidden behind it.
+          setFailure(errorMessage(err))
+          throw err
+        }
+        gone.current = true
+      }}
+      destructive
+    />
   )
 }

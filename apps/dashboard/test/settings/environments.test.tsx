@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { delay, http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
+import { fx } from '../msw/fixtures'
+import { server } from '../msw/server'
 import { state } from '../msw/state'
+import { copy } from '@/lib/copy'
 
 async function openNewEnvironment() {
   await userEvent.click(await screen.findByRole('button', { name: 'New environment' }))
@@ -61,5 +65,137 @@ describe('/settings/environments', () => {
     await renderRoute('/p/acme/settings/environments')
     expect(await screen.findByText('Staging')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'New environment' })).toBeNull()
+  })
+})
+
+/** A key bound to staging, so the dialog has a key to count. */
+function bindKeyToStaging() {
+  state.keys.push({
+    ...fx.keyView,
+    id: 'k2',
+    keyId: 'qk_staging',
+    name: 'Staging CI',
+    env: 'staging',
+  })
+}
+
+/**
+ * Tabs until the given control has focus, the way a keyboard user arrives.
+ *
+ * The cap is generous because the walk starts at the top of the document: the
+ * skip link, the sidebar, the environment switcher and the settings tabs all
+ * come before the list. It is a cap rather than a count so a control added to
+ * the chrome does not break a test about this page.
+ */
+async function tabTo(target: HTMLElement): Promise<void> {
+  for (let step = 0; step < 40 && document.activeElement !== target; step++) {
+    await userEvent.tab()
+  }
+  expect(target).toHaveFocus()
+}
+
+describe('/settings/environments — deleting one', () => {
+  it('offers Delete on every environment but main, and to owners only', async () => {
+    await renderRoute('/p/acme/settings/environments')
+    expect(await screen.findByRole('button', { name: 'Delete Staging' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete Main' })).toBeNull()
+  })
+
+  it('shows no Delete to somebody who is not an owner', async () => {
+    state.me = { id: 'u2', email: 'dana@example.com', name: 'Dana' }
+    state.role = 'editor'
+    await renderRoute('/p/acme/settings/environments')
+    expect(await screen.findByText('Staging')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Delete/ })).toBeNull()
+  })
+
+  it('names what goes before asking, then the row is gone', async () => {
+    bindKeyToStaging()
+    await renderRoute('/p/acme/settings/environments')
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Staging' }))
+    const dialog = screen.getByRole('dialog', { name: 'Delete staging?' })
+    expect(within(dialog).getByText('Staging · staging')).toBeInTheDocument()
+    expect(
+      await within(dialog).findByText(
+        'Its 42 documents and 1 key go with it. This cannot be undone.',
+      ),
+    ).toBeInTheDocument()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete environment' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const page = screen.getByRole('main')
+    expect(within(page).queryByText('Staging')).toBeNull()
+    expect(state.environments.map((environment) => environment.key)).toEqual(['main'])
+    expect(state.keys.find((key) => key.keyId === 'qk_staging')?.revokedAt).not.toBeNull()
+  })
+
+  it('is opened and confirmed with the keyboard alone', async () => {
+    await renderRoute('/p/acme/settings/environments')
+    const trigger = await screen.findByRole('button', { name: 'Delete Staging' })
+    await tabTo(trigger)
+    await userEvent.keyboard('{Enter}')
+
+    const dialog = await screen.findByRole('dialog')
+    await within(dialog).findByText(/go with it/)
+    const confirm = within(dialog).getByRole('button', { name: 'Delete environment' })
+    await tabTo(confirm)
+    await userEvent.keyboard('{Enter}')
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(state.environments.map((environment) => environment.key)).toEqual(['main'])
+    // The button that opened the dialog left with the row, so focus cannot go
+    // back to it: it lands on the panel's own control instead, rather than on
+    // the body — which for a keyboard user is the top of the document again.
+    expect(screen.getByRole('button', { name: 'New environment' })).toHaveFocus()
+  })
+
+  it('holds the button until the counts are in, and lets a failed count be retried', async () => {
+    let attempts = 0
+    server.use(
+      http.get('/api/v1/projects/:project/environments/:env', async () => {
+        attempts += 1
+        if (attempts === 1) {
+          return HttpResponse.json(
+            { error: 'internal', message: 'Could not count.' },
+            { status: 500 },
+          )
+        }
+        await delay(50)
+        return HttpResponse.json({ ...fx.environments[1], documents: 3, keys: 0 })
+      }),
+    )
+    await renderRoute('/p/acme/settings/environments')
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Staging' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByRole('button', { name: 'Delete environment' })).toBeDisabled()
+    expect(
+      await within(dialog).findByText(/Could not count what goes with it\./),
+    ).toBeInTheDocument()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: copy.tryAgain }))
+    expect(within(dialog).getByText('Counting its documents and keys…')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Delete environment' })).toBeDisabled()
+    expect(
+      await within(dialog).findByText(
+        'Its 3 documents and 0 keys go with it. This cannot be undone.',
+      ),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Delete environment' })).toBeEnabled()
+  })
+
+  it('keeps a refusal inside the dialog', async () => {
+    server.use(
+      http.delete('/api/v1/projects/:project/environments/:env', () =>
+        HttpResponse.json({ error: 'internal', message: 'Not today.' }, { status: 500 }),
+      ),
+    )
+    await renderRoute('/p/acme/settings/environments')
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Staging' }))
+    const dialog = screen.getByRole('dialog')
+    await within(dialog).findByText(/go with it/)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete environment' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Not today.')
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(state.environments).toHaveLength(2)
   })
 })
