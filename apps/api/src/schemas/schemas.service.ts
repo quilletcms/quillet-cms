@@ -23,6 +23,7 @@ import {
   depthOf,
   embedGraphOf,
   MAX_EMBED_DEPTH,
+  withComponent,
   wouldCycle,
   wouldNest,
 } from './composition'
@@ -666,7 +667,10 @@ export class SchemasService {
    * `self` is the name the schema being compiled is known by, registered
    * alongside the rest so a recursive schema can name itself — and registered
    * from the body in hand rather than from the database, which on a save is a
-   * version behind.
+   * version behind. It is also the name this schema's own `_component` is a
+   * `const` of; a compile with no `self` — which no current caller makes, since
+   * both `compileDraft` and `compileNamed` pass a name — gets none, because a
+   * body with no name has nothing to be the `const` of.
    */
   private async compile(
     scope: ContentScope,
@@ -678,10 +682,15 @@ export class SchemasService {
     const referenced = await this.resolveRefs(scope, content, mode, options, self)
     const ajv = createAjv()
     try {
-      for (const [name, body] of referenced) ajv.addSchema(withoutIds(body), name)
+      // `_component` on every schema in the registry, not only on the one being
+      // compiled: the property is what makes a `oneOf` of components decidable,
+      // and the schemas it decides between are the *referenced* ones (§4.2).
+      for (const [name, body] of referenced) {
+        ajv.addSchema(withComponent(withoutIds(body), name) as object, name)
+      }
       // One stripped copy, registered and compiled: two calls with two copies
       // would put the same schema in the registry twice.
-      const own = withoutIds(content)
+      const own = self ? (withComponent(withoutIds(content), self) as object) : withoutIds(content)
       if (self) ajv.addSchema(own, self)
       return { ok: true, validate: ajv.compile(own) }
     } catch (err) {

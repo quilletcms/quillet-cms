@@ -189,7 +189,18 @@ export class DocumentsController {
       'A translation is measured against the body a reader will get: this locale’s ' +
       'fields merged over the default locale’s current draft, which is how delivery ' +
       'resolves it. So an empty translation of a page with a required field is ' +
-      'accepted, and one that sets that field to the wrong type is not.',
+      'accepted, and one that sets that field to the wrong type is not. ' +
+      '`_component` is reserved. When the API compiles a schema it adds ' +
+      '`properties._component: { "const": "<the schema’s own name>" }` to the compiled ' +
+      'copy — first, so the generated interface leads with it; never in `required`, so a ' +
+      'body may omit it; on every schema it loads, not only the one being compiled. ' +
+      'Stored bodies are untouched and `additionalProperties: false` is unaffected, ' +
+      'because the property is in `properties`. A body that carries it must name the ' +
+      'schema it is being checked against. That is what makes a block list’s `oneOf` ' +
+      'decidable where two components have the same shape, and what gives the generated ' +
+      'types a discriminant. An embedded component’s body may carry it; a *group* — an ' +
+      'inline object with `properties` of its own — may not, because a group is not a ' +
+      'component and has no name, which is how a reader tells the two apart.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: localeQuerySchema,

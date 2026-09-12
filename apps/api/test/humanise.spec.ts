@@ -37,6 +37,35 @@ describe('humanising an ajv error', () => {
   it('never quotes ajv at the reader', () => {
     expect(humanise(error('unheardOf', {}))).toBe('Invalid value.')
   })
+
+  it('names the components a block list allows, and how to say which', () => {
+    // What ajv reports for a `oneOf` in `items` position, with `verbose: true`:
+    // `parentSchema` is the node that holds the `oneOf`, so the names are there.
+    const failure = {
+      keyword: 'oneOf',
+      instancePath: '/sections/0',
+      schemaPath: '#/properties/sections/items/oneOf',
+      params: { passingSchemas: null },
+      message: 'must match exactly one schema in oneOf',
+      parentSchema: { oneOf: [{ $ref: 'hero' }, { $ref: 'cta' }, { $ref: 'faq' }] },
+    } as unknown as ErrorObject
+
+    expect(fieldOf(failure)).toBe('content.sections.0')
+    expect(humanise(failure)).toBe('Must be one of: hero, cta, faq — say which with `_component`.')
+  })
+
+  it('falls back to a plain sentence when the branches are not bare names', () => {
+    const failure = {
+      keyword: 'oneOf',
+      instancePath: '/sections/0',
+      schemaPath: '#/properties/sections/items/oneOf',
+      params: { passingSchemas: null },
+      message: 'must match exactly one schema in oneOf',
+      parentSchema: { oneOf: [{ type: 'string' }, { type: 'number' }] },
+    } as unknown as ErrorObject
+
+    expect(humanise(failure)).toBe('This value does not match any of the allowed shapes.')
+  })
 })
 
 describe('the field an ajv error names', () => {

@@ -32,6 +32,13 @@ export function createAjv(): Ajv2020 {
     allErrors: true,
     unicodeRegExp: true,
     allowUnionTypes: true,
+    // The block-list sentence (§4.2) has to name the components a `oneOf`
+    // allowed, and `params.passingSchemas` does not carry them. `verbose`
+    // attaches the failing node itself to each error, so `parentSchema.oneOf`
+    // is where `humanise` reads the names from. The cost is three references
+    // per error object on a body that was going to be refused anyway, and
+    // `validate.ts` caps what is reported at 50 paths.
+    verbose: true,
   })
   addFormats(ajv, [...SCHEMA_FORMATS])
   ajv.addKeyword(xQuilletKeyword)

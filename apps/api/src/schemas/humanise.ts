@@ -1,4 +1,12 @@
 import type { ErrorObject } from 'ajv'
+import { COMPONENT_KEY } from './composition'
+
+/** What a body that matched none of a `oneOf`'s branches is told. */
+export const NO_SHAPE_MATCHED = 'This value does not match any of the allowed shapes.'
+
+/** What a block that could be any of several components is told. */
+export const mustBeOneOf = (names: string[]): string =>
+  `Must be one of: ${names.join(', ')} — say which with \`${COMPONENT_KEY}\`.`
 
 /**
  * One ajv error as a sentence somebody can act on.
@@ -49,9 +57,39 @@ export function humanise(error: ErrorObject): string {
       return `Unknown field \`${String(params.unevaluatedProperty)}\`.`
     case 'format':
       return `Must be a valid ${String(params.format)}.`
+    case 'oneOf': {
+      // A block list is the one place a `oneOf` is legal (§4.2), so its
+      // branches are bare component names and the sentence can name them —
+      // which is also the fix: the item has to say which one it is. `verbose`
+      // is what puts the node on the error; anything else falls back.
+      const names = blockNamesOf(error)
+      return names.length > 0 ? mustBeOneOf(names) : NO_SHAPE_MATCHED
+    }
     default:
       return 'Invalid value.'
   }
+}
+
+/**
+ * The components a failed `oneOf` was choosing between, or nothing.
+ *
+ * Read from the schema node ajv attached rather than from `params`, which
+ * carries only which branches passed. Every branch has to be a bare name for
+ * the list to mean anything: a `oneOf` of inline objects is refused on save
+ * (§4.2) but a body stored before that rule existed still has to produce a
+ * sentence rather than a half-written one.
+ */
+function blockNamesOf(error: ErrorObject): string[] {
+  const branches = (error as { parentSchema?: { oneOf?: unknown } }).parentSchema?.oneOf
+  if (!Array.isArray(branches)) return []
+  const names = branches.map((branch) =>
+    branch !== null && typeof branch === 'object' && !Array.isArray(branch)
+      ? (branch as { $ref?: unknown }).$ref
+      : undefined,
+  )
+  return names.every((name): name is string => typeof name === 'string')
+    ? names.map((name) => name.replace(/^#\/\$defs\//, ''))
+    : []
 }
 
 /**

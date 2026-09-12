@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common'
+import request from 'supertest'
 import { EnvironmentsService } from '../src/environments/environments.service'
 import {
   basicAuth,
@@ -324,5 +325,206 @@ describe('component settings, end to end', () => {
     expect(saved.body.content).toEqual({})
     await api.publish([{ key: '_schemas/greeting' }, { key: 'notes/a' }]).expect(200)
     expect((await d.content('notes/a').expect(200)).body.content).toEqual({})
+  })
+
+  describe('_component', () => {
+    /** `cta`, `hero` and `page` saved and published, plus a folder bound to `page`. */
+    async function pages(): Promise<Fixture> {
+      const it = await fixture()
+      await it.api.put('_schemas/cta', 'en-US', { type: 'json', content: CTA }).expect(200)
+      await it.api.put('_schemas/hero', 'en-US', { type: 'json', content: HERO }).expect(200)
+      await it.api.put('_schemas/page', 'en-US', { type: 'json', content: PAGE }).expect(200)
+      await it.api
+        .put('landing/_index', 'en-US', { type: 'json', content: { defaultSchema: 'page' } })
+        .expect(200)
+      return it
+    }
+
+    const SPRING = {
+      title: 'Spring sale',
+      sections: [
+        {
+          _component: 'hero',
+          headline: 'Everything is 20% off',
+          cta: { label: 'Shop now', link: { href: 'https://shop.example/sale' } },
+        },
+        { _component: 'cta', label: 'Questions?', link: { href: 'mailto:hi@example.test' } },
+      ],
+    }
+
+    it('accepts a body that names each block and stores it exactly as sent', async () => {
+      const { api } = await pages()
+      const res = await api
+        .put('landing/spring', 'en-US', { type: 'json', content: SPRING })
+        .expect(200)
+      expect(res.body.content).toEqual(SPRING)
+      // The property is the compiler's, never the stored schema's.
+      const schema = await api.get('_schemas/page', 'en-US').expect(200)
+      expect(Object.keys(schema.body.content.properties)).toEqual(['title', 'sections'])
+
+      // And the body the hash is taken over is the one that was sent: sending
+      // it again is the no-op a save of the head is, which it would not be if
+      // compiling had reached the object on its way past.
+      const again = await api
+        .put('landing/spring', 'en-US', { type: 'json', content: SPRING })
+        .expect(200)
+      expect(again.body.version).toBe(res.body.version)
+      expect(again.body.contentHash).toBe(res.body.contentHash)
+    })
+
+    it('refuses a block that claims to be a component it is not', async () => {
+      const { api } = await pages()
+      const res = await api
+        .put('landing/wrong', 'en-US', {
+          type: 'json',
+          content: { title: 'x', sections: [{ _component: 'cta', headline: 'not a cta' }] },
+        })
+        .expect(422)
+      // `cta` is what the block says it is, so `cta`'s own rules are what refuse it.
+      expect(res.body.fields).toMatchObject({
+        'content.sections.0.label': 'Missing `label`.',
+        'content.sections.0.headline': 'Unknown field `headline`.',
+      })
+    })
+
+    it('tells two overlapping components apart by name, and says so when nothing does', async () => {
+      const { api } = await fixture()
+      const shape = {
+        type: 'object',
+        properties: { label: { type: 'string' }, href: { type: 'string' } },
+        required: ['label', 'href'],
+        additionalProperties: false,
+      }
+      await api.put('_schemas/cta', 'en-US', { type: 'json', content: shape }).expect(200)
+      await api.put('_schemas/button', 'en-US', { type: 'json', content: shape }).expect(200)
+      await api
+        .put('_schemas/row', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            properties: {
+              blocks: { type: 'array', items: { oneOf: [{ $ref: 'cta' }, { $ref: 'button' }] } },
+            },
+            additionalProperties: false,
+          },
+        })
+        .expect(200)
+
+      const named = await api
+        .put('rows/a', 'en-US', {
+          type: 'json',
+          schema: 'row',
+          content: { blocks: [{ _component: 'button', label: 'Go', href: '/go' }] },
+        })
+        .expect(200)
+      expect(named.body.content.blocks[0]._component).toBe('button')
+
+      const unnamed = await api
+        .put('rows/b', 'en-US', {
+          type: 'json',
+          schema: 'row',
+          content: { blocks: [{ label: 'Go', href: '/go' }] },
+        })
+        .expect(422)
+      expect(unnamed.body.fields).toEqual({
+        'content.blocks.0': 'Must be one of: cta, button — say which with `_component`.',
+      })
+    })
+
+    it('lets a block list of one component accept an item with no name', async () => {
+      const { api } = await fixture()
+      await api.put('_schemas/cta', 'en-US', { type: 'json', content: CTA }).expect(200)
+      await api
+        .put('_schemas/row', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            properties: { blocks: { type: 'array', items: { oneOf: [{ $ref: 'cta' }] } } },
+            additionalProperties: false,
+          },
+        })
+        .expect(200)
+      await api
+        .put('rows/one', 'en-US', {
+          type: 'json',
+          schema: 'row',
+          content: { blocks: [{ label: 'Go', link: { href: 'https://example.test' } }] },
+        })
+        .expect(200)
+    })
+
+    it('marks an embedded component and not a group, which is how a reader tells them apart', async () => {
+      const { api } = await fixture()
+      await api.put('_schemas/cta', 'en-US', { type: 'json', content: CTA }).expect(200)
+      await api
+        .put('_schemas/card', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            properties: {
+              // A group: an inline object, one level of nesting inside *this*
+              // schema, which is not a component and has no name to be the
+              // `const` of.
+              address: {
+                type: 'object',
+                properties: { city: { type: 'string' } },
+                additionalProperties: false,
+              },
+              // An embedded component: its own schema, its own `_component`.
+              cta: { $ref: 'cta' },
+            },
+            additionalProperties: false,
+          },
+        })
+        .expect(200)
+
+      // Both are objects in the body, and only one may say what it is.
+      await api
+        .put('cards/a', 'en-US', {
+          type: 'json',
+          schema: 'card',
+          content: {
+            address: { city: 'Berlin' },
+            cta: { _component: 'cta', label: 'Go', link: { href: 'https://x.test' } },
+          },
+        })
+        .expect(200)
+      const res = await api
+        .put('cards/b', 'en-US', {
+          type: 'json',
+          schema: 'card',
+          content: { address: { _component: 'address', city: 'Berlin' } },
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'content.address._component': 'Unknown field `_component`.',
+      })
+    })
+
+    it('holds through a publish and through the validate action', async () => {
+      const { api, cookie, slug } = await pages()
+      await api.put('landing/spring', 'en-US', { type: 'json', content: SPRING }).expect(200)
+      await api
+        .publish([
+          { key: '_schemas/cta' },
+          { key: '_schemas/hero' },
+          { key: '_schemas/page' },
+          { key: 'landing/spring' },
+        ])
+        .expect(200)
+
+      const report = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${slug}/envs/main/schemas/page/validate?mode=published`)
+        .set('Cookie', cookie)
+        .expect(200)
+      expect(report.body.results).toEqual([
+        expect.objectContaining({
+          key: 'landing/spring',
+          locale: 'en-US',
+          valid: true,
+          fields: {},
+        }),
+      ])
+    })
   })
 })

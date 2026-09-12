@@ -66,7 +66,18 @@ export class SchemasController {
       '`_index` body cannot be counted by a query, so it is found by the same scan the ' +
       'validate action uses, over the first 2000 json keys of the environment in key ' +
       'order. A larger environment under-reports the counts rather than costing a full ' +
-      'walk for a listing.',
+      'walk for a listing. ' +
+      '`_component` is reserved. When the API compiles a schema it adds ' +
+      '`properties._component: { "const": "<the schema’s own name>" }` to the compiled ' +
+      'copy — first, so the generated interface leads with it; never in `required`, so a ' +
+      'body may omit it; on every schema it loads, not only the one being compiled. ' +
+      'Stored bodies are untouched and `additionalProperties: false` is unaffected, ' +
+      'because the property is in `properties`. A body that carries it must name the ' +
+      'schema it is being checked against. That is what makes a block list’s `oneOf` ' +
+      'decidable where two components have the same shape, and what gives the generated ' +
+      'types a discriminant. An embedded component’s body may carry it; a *group* — an ' +
+      'inline object with `properties` of its own — may not, because a group is not a ' +
+      'component and has no name, which is how a reader tells the two apart.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     status: 200,
