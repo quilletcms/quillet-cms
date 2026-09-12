@@ -30,11 +30,20 @@ export type Probe =
   | { outcome: 'unreadable' }
   | { outcome: 'too-large' }
 
-/** Dimensions as a viewer sees them: EXIF orientation 5–8 swaps the axes. */
+/**
+ * Dimensions as a viewer sees them: EXIF orientation 5–8 swaps the axes.
+ *
+ * `limitInputPixels: false` here and `MAX_PIXELS` on `stripRaster`, which is
+ * where the decode is. With the limit set, `metadata()` *throws* on an
+ * over-limit image rather than reporting one, so the `too-large` arm below
+ * could never run and a 60-megapixel photo was told it could not be read —
+ * where §5.2 step 4 words a sentence about megapixels. Reading a header
+ * decodes nothing, so there is nothing here for the limit to guard.
+ */
 export async function probeImage(path: string): Promise<Probe> {
   let meta: sharp.Metadata
   try {
-    meta = await sharp(path, { limitInputPixels: MAX_PIXELS }).metadata()
+    meta = await sharp(path, { limitInputPixels: false }).metadata()
   } catch {
     return { outcome: 'unreadable' }
   }

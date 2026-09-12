@@ -134,7 +134,17 @@ export class AssetsService {
         }
         ;({ width, height, animated } = probe)
         if (isStrippable(mime) && !animated) {
-          const stripped = await stripRaster(file.path, mime)
+          // `probeImage` only reads a header, which parses on a file whose
+          // pixels do not; the strip pass is the first thing to decode, and a
+          // truncated or corrupt photo throws out of `sharp` there. That is an
+          // everyday upload rather than an attack, and §5.2 step 4 words the
+          // answer — so it is caught here rather than reported as `internal`.
+          let stripped: string
+          try {
+            stripped = await stripRaster(file.path, mime)
+          } catch {
+            throw new FieldValidationException({ file: UNREADABLE_IMAGE }, COULD_NOT_UPLOAD)
+          }
           temps.push(stripped)
           stored = {
             path: stripped,

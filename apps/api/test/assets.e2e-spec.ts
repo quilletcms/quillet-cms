@@ -232,6 +232,18 @@ describe('the asset management api', () => {
       })
     })
 
+    it('refuses a raster it cannot decode, header and all', async () => {
+      const { api } = await fixture()
+      const res = await api.upload('truncated.jpg').expect(422)
+      expect(res.body.fields).toEqual({ file: 'This image could not be read.' })
+    })
+
+    it('refuses an image over fifty megapixels by the sentence that names them', async () => {
+      const { api } = await fixture()
+      const res = await api.upload('huge.png').expect(422)
+      expect(res.body.fields).toEqual({ file: 'Images may be at most 50 megapixels.' })
+    })
+
     it('refuses no file, two files, a long alt and a non-multipart body', async () => {
       const { api, cookie, slug } = await fixture()
       let res = await request(app.getHttpServer())
