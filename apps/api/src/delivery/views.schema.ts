@@ -116,7 +116,10 @@ export const deliveryItemSchema = z
   .meta({
     description:
       'Everything needed to draw a link, and nothing that would let a reader ' +
-      'reconstruct the body.',
+      'reconstruct the body. `schema` is the binding of the *key*: the item’s own ' +
+      'row where it names one, otherwise the default locale’s row for the key, ' +
+      'otherwise the folder’s `defaultSchema` — so an item that resolved to a ' +
+      'translation reports what its body was measured against rather than nothing.',
   })
 
 /** `DeliveryListing`: what `GET /list` answers. */

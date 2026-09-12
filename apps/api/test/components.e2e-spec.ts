@@ -1450,6 +1450,8 @@ describe('component settings, end to end', () => {
           type: 'array',
           items: { type: 'string', 'x-quillet': { translatable: false } },
         },
+        // A pointer path: one path whose value is an object.
+        more: { type: 'object', 'x-quillet': { widget: 'link', translatable: false } },
       },
       required: ['name', 'sku'],
       additionalProperties: false,
@@ -1467,6 +1469,7 @@ describe('component settings, end to end', () => {
             sku: 'A-1',
             specs: { weight: '4kg', note: 'Oak' },
             sizes: ['S', 'M'],
+            more: { label: 'Shop', href: 'https://shop.test' },
           },
         })
         .expect(200)
@@ -1478,10 +1481,16 @@ describe('component settings, end to end', () => {
       const res = await api
         .put('shop/chair', 'de-DE', {
           type: 'json',
-          content: { name: 'Stuhl', sku: 'B-2', specs: { weight: '9kg' } },
+          content: {
+            name: 'Stuhl',
+            sku: 'B-2',
+            specs: { weight: '9kg' },
+            more: { label: 'Kaufen', href: 'https://shop.test/de' },
+          },
         })
         .expect(422)
       expect(res.body.fields).toEqual({
+        'content.more': 'This field is shared across locales; edit it in `en-US`.',
         'content.sku': 'This field is shared across locales; edit it in `en-US`.',
         'content.specs.weight': 'This field is shared across locales; edit it in `en-US`.',
       })
@@ -1509,6 +1518,8 @@ describe('component settings, end to end', () => {
         sku: 'A-1',
         specs: { weight: '4kg', note: 'Eiche' },
         sizes: ['S', 'M'],
+        // Whole, rather than field by field: a link is one shared path.
+        more: { label: 'Shop', href: 'https://shop.test' },
       })
       // Shared is not untranslated: `sku` and `specs.weight` are not fallbacks,
       // and `sizes`, which the translation does not hold, is.

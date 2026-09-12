@@ -227,6 +227,24 @@ describe('shared paths', () => {
     ).toEqual({ merged: { sections: [{ sku: 'B-2' }, { sku: 'C-3' }] }, fallbacks: [] })
   })
 
+  it('takes a whole object from the base at a shared pointer path', () => {
+    // A `link`, an `image` and an `x-quillet.ref` are each *one* path whose
+    // value is an object — the only shared paths that are not scalars — so the
+    // base wins the whole of it rather than field by field. Merged, this would
+    // be the base's `href` under the translation's `label`.
+    expect(
+      deepMergeWithFallbacks(
+        { more: { label: 'Shop', href: 'https://shop.test' } },
+        { more: { label: 'Kaufen' } },
+        '',
+        new Set(['more']),
+      ),
+    ).toEqual({
+      merged: { more: { label: 'Shop', href: 'https://shop.test' } },
+      fallbacks: [],
+    })
+  })
+
   it('names the paths an override holds that it may not', () => {
     expect(sharedIn({ sku: 'B-2', name: 'Stuhl' }, new Set(['sku']))).toEqual(['sku'])
     expect(sharedIn({ specs: { weight: '9kg' } }, new Set(['specs.weight']))).toEqual([

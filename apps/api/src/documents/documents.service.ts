@@ -463,6 +463,12 @@ export class DocumentsService {
     // saved without `schema:` on the wire — which is every translation the CLI
     // and the dashboard send — is bound by the row that names one. A batch has
     // read the whole set in one query and hands it down.
+    //
+    // The *body* half of it is speculative for a single `PUT`: only
+    // `schemaName` decides the binding, so the versions query behind this pays
+    // for a merge that a key bound to nothing never performs. Two reads on one
+    // save of one translation, against a pointer-only variant of this reader
+    // for every other caller to ignore.
     const base =
       input.type === 'json' && definesSchema === null && locale !== ctx.project.defaultLocale
         ? (bases ?? (await this.currentBases(session, ctx, [parsed.key])))
@@ -724,7 +730,10 @@ export class DocumentsService {
     // Before the merge, and refused rather than dropped: a push that silently
     // lost what a file says would be diffed as changed on the very next pull,
     // for ever (§5). About the request rather than about the result, which is
-    // why it is in front of the merge and not inside it.
+    // why it is in front of the merge and not inside it — and so before the
+    // bases are read, which is why the sentence can name a default locale this
+    // key has no document in. That reads as the direction it is: the field
+    // belongs to that locale, so the fix is to write it there.
     const held = sharedIn(content, shared)
     if (held.length > 0) {
       const fields: FieldErrors = {}

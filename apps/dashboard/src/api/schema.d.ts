@@ -645,7 +645,7 @@ export interface components {
             description: string | null;
             order: number | null;
         };
-        /** @description Everything needed to draw a link, and nothing that would let a reader reconstruct the body. */
+        /** @description Everything needed to draw a link, and nothing that would let a reader reconstruct the body. `schema` is the binding of the *key*: the item’s own row where it names one, otherwise the default locale’s row for the key, otherwise the folder’s `defaultSchema` — so an item that resolved to a translation reports what its body was measured against rather than nothing. */
         DeliveryItem: {
             key: string;
             locale: string;

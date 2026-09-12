@@ -80,17 +80,22 @@ export function deepMergeWithFallbacks(
    * `fallbacks` — it is not untranslated, it is shared, and a translator's
    * "still in English" list must not fill up with fields they cannot edit.
    *
-   * Every path in the set is a leaf or a whole group the schema named, so a
-   * shared field inside an object the base does not hold at all is the one
-   * case the base cannot win: there is no base object to take it from, and the
-   * override's is kept whole as it always is. A save is refused for exactly
-   * that body, so only one stored before the flag existed can reach it.
+   * Every path in the set is a leaf or a pointer — a `link`, an `image`, a
+   * reference — so a shared field inside an object the base does not hold at
+   * all is the one case the base cannot win: there is no base object to take it
+   * from, and the override's is kept whole as it always is. A save is refused
+   * for exactly that body, so only one stored before the flag existed can
+   * reach it.
    */
   shared: SharedPaths = NO_SHARED_PATHS,
 ): MergeResult {
-  // At a shared path the base is the answer and there is nothing to report:
-  // checked before the two-objects test, because a shared *group* is one
-  // decision about everything under it.
+  // At a shared path the base is the answer and there is nothing to report.
+  // Checked before the two-objects test, because a shared path's value is not
+  // always a scalar: a `link`, an `image` and an `x-quillet.ref` are each *one*
+  // path whose value is an object, and merging into one of those would produce
+  // a link with the base's `href` and the translation's `label`. (A shared
+  // group is not this case — the descent names its leaves rather than the
+  // object, so each of them is decided on its own.)
   if (path !== '' && shared.has(path)) return { merged: base, fallbacks: [] }
 
   // Two things that are not both objects have nothing to merge: the override
