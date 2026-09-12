@@ -149,7 +149,7 @@ export async function contentContext(
   describe('what a write reports about metadata', () => {
     it('says whether the metadata moved, separately from the body', async () => {
       const { cookie, user } = await registerAndLogin(app)
-      const project = await createProject(app, cookie)
+      const project = await createProject(app, cookie, { defaultLocale: 'en-US', locales: ['en-US'] })
       const ctx = await contentContext(app, { projectId: project.id, envKey: 'main', userId: user.id })
       const service = app.get(DocumentsService)
       const connection = app.get<Connection>(getConnectionToken())
@@ -205,9 +205,9 @@ export async function contentContext(
   describe('publishInSession, the half a promotion reuses', () => {
     it('decides and writes in the caller’s session, and hands the events back rather than raising them', async () => {
       const { cookie, user } = await registerAndLogin(app)
-      const project = await createProject(app, cookie)
+      const project = await createProject(app, cookie, { defaultLocale: 'en-US', locales: ['en-US'] })
       const api = docs(app, cookie, project.slug, 'main')
-      await api.put('landing/hero', 'en', { type: 'json', content: { v: 1 } }).expect(200)
+      await api.put('landing/hero', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
       const ctx = await contentContext(app, { projectId: project.id, envKey: 'main', userId: user.id })
 
       const seen: PublishChangedEvent[] = []
@@ -223,7 +223,7 @@ export async function contentContext(
           .publishInSession(
             session,
             ctx,
-            [{ parsed: parseKey('landing/hero'), locale: 'en', at: 'entries.0' }],
+            [{ parsed: parseKey('landing/hero'), locale: 'en-US', at: 'entries.0' }],
             new Date(),
           )
         // Abandoned on purpose: the caller owns the transaction, and a publish
@@ -235,31 +235,31 @@ export async function contentContext(
       }
 
       expect(batch?.results).toEqual([
-        expect.objectContaining({ key: 'landing/hero', locale: 'en', version: 1, status: 'published' }),
+        expect.objectContaining({ key: 'landing/hero', locale: 'en-US', version: 1, status: 'published' }),
       ])
       expect(batch?.changed).toEqual([
-        { projectId: project.id, envId: ctx.environment._id.toString(), key: 'landing/hero', locale: 'en' },
+        { projectId: project.id, envId: ctx.environment._id.toString(), key: 'landing/hero', locale: 'en-US' },
       ])
       expect(batch?.schemas).toEqual([])
       expect(seen).toEqual([])
-      const read = await api.get('landing/hero', 'en').expect(200)
+      const read = await api.get('landing/hero', 'en-US').expect(200)
       expect(read.body.publishedVersion).toBeNull()
     })
 
     it('keys a refusal under the prefix the caller named', async () => {
       const { cookie, user } = await registerAndLogin(app)
-      const project = await createProject(app, cookie)
+      const project = await createProject(app, cookie, { defaultLocale: 'en-US', locales: ['en-US'] })
       const api = docs(app, cookie, project.slug, 'main')
       // A schema still in draft, and a page bound to it: the save accepts the
       // page against the draft, and the publish refuses it against nothing.
       await api
-        .put('_schemas/hero', 'en', {
+        .put('_schemas/hero', 'en-US', {
           type: 'json',
           content: { type: 'object', properties: { title: { type: 'string' } } },
         })
         .expect(200)
       await api
-        .put('landing/page', 'en', { type: 'json', content: { title: 'x' }, schema: 'hero' })
+        .put('landing/page', 'en-US', { type: 'json', content: { title: 'x' }, schema: 'hero' })
         .expect(200)
       const ctx = await contentContext(app, { projectId: project.id, envKey: 'main', userId: user.id })
 
@@ -273,7 +273,7 @@ export async function contentContext(
           .publishInSession(
             session,
             ctx,
-            [{ parsed: parseKey('landing/page'), locale: 'en', at: 'entries.4' }],
+            [{ parsed: parseKey('landing/page'), locale: 'en-US', at: 'entries.4' }],
             new Date(),
             'Could not promote.',
           )
@@ -1317,11 +1317,11 @@ describe('missingRefsOf', () => {
 describe('mergePage', () => {
   it('merges the two sides in key and locale order and pairs the same identity', () => {
     const { page, more } = mergePage(
-      { heads: [head('a', 'de', '1'), head('b', 'en', '2')], frontier: null },
-      { heads: [head('a', 'en', '3'), head('b', 'en', '4')], frontier: null },
+      { heads: [head('a', 'de-DE', '1'), head('b', 'en-US', '2')], frontier: null },
+      { heads: [head('a', 'en-US', '3'), head('b', 'en-US', '4')], frontier: null },
       10,
     )
-    expect(page.map((pair) => `${pair.key}@${pair.locale}`)).toEqual(['a@de', 'a@en', 'b@en'])
+    expect(page.map((pair) => `${pair.key}@${pair.locale}`)).toEqual(['a@de-DE', 'a@en-US', 'b@en-US'])
     expect(page[2]).toMatchObject({ source: { hash: '2' }, target: { hash: '4' } })
     expect(more).toBe(false)
   })
@@ -1330,8 +1330,8 @@ describe('mergePage', () => {
     // The source has more past `c`; the target's `d` and `e` cannot be judged
     // yet, since the source may hold rows between `c` and `d`.
     const { page, more } = mergePage(
-      { heads: [head('a', 'en', '1'), head('c', 'en', '1')], frontier: { key: 'c', locale: 'fr' } },
-      { heads: [head('d', 'en', '1'), head('e', 'en', '1')], frontier: null },
+      { heads: [head('a', 'en-US', '1'), head('c', 'en-US', '1')], frontier: { key: 'c', locale: 'fr-FR' } },
+      { heads: [head('d', 'en-US', '1'), head('e', 'en-US', '1')], frontier: null },
       2,
     )
     expect(page.map((pair) => pair.key)).toEqual(['a', 'c'])
@@ -1340,8 +1340,8 @@ describe('mergePage', () => {
 
   it('reports more when the merge alone overflows the limit', () => {
     const { page, more } = mergePage(
-      { heads: [head('a', 'en', '1'), head('b', 'en', '1')], frontier: null },
-      { heads: [head('c', 'en', '1'), head('d', 'en', '1')], frontier: null },
+      { heads: [head('a', 'en-US', '1'), head('b', 'en-US', '1')], frontier: null },
+      { heads: [head('c', 'en-US', '1'), head('d', 'en-US', '1')], frontier: null },
       3,
     )
     expect(page.map((pair) => pair.key)).toEqual(['a', 'b', 'c'])
@@ -1351,8 +1351,8 @@ describe('mergePage', () => {
 
 describe('the compare cursor', () => {
   it('round-trips a key and a locale', () => {
-    const cursor = encodeCursor({ key: 'landing/hero', locale: 'de' })
-    expect(decodeCompareCursor(cursor)).toEqual({ key: 'landing/hero', locale: 'de' })
+    const cursor = encodeCursor({ key: 'landing/hero', locale: 'de-DE' })
+    expect(decodeCompareCursor(cursor)).toEqual({ key: 'landing/hero', locale: 'de-DE' })
     expect(decodeCompareCursor(null)).toBeNull()
     expect(decodeCompareCursor(undefined)).toBeNull()
   })
@@ -1460,7 +1460,7 @@ type Fixture = {
 }
 
 /** The result for one key in one locale, so a table-shaped assertion reads as one. */
-function byKey(items: CompareItem[], key: string, locale = 'en'): CompareItem | undefined {
+function byKey(items: CompareItem[], key: string, locale = 'en-US'): CompareItem | undefined {
   return items.find((item) => item.key === key && item.locale === locale)
 }
 
@@ -1481,7 +1481,7 @@ describe('environment promotion', () => {
   })
 
   /** A fresh owner, a project with `main` and `staging`, and clients for both. */
-  async function fixture(locales: string[] = ['en', 'de']): Promise<Fixture> {
+  async function fixture(locales: string[] = ['en-US', 'de-DE']): Promise<Fixture> {
     const { cookie, user } = await registerAndLogin(app)
     const project = await createProject(app, cookie, { defaultLocale: locales[0], locales })
     const staging = await createEnvironment(app, cookie, project.slug, {
@@ -1548,14 +1548,14 @@ describe('environment promotion', () => {
       await fx.write('main', 'landing/same', { a: 1, b: 2 })
       await fx.write('staging', 'landing/same', { b: 2, a: 1 })
       // The same body under a different title: unchanged, and the metadata differs.
-      await fx.write('main', 'landing/titled', { v: 1 }, 'en', { title: 'Old' })
-      await fx.write('staging', 'landing/titled', { v: 1 }, 'en', { title: 'New' })
+      await fx.write('main', 'landing/titled', { v: 1 }, 'en-US', { title: 'Old' })
+      await fx.write('staging', 'landing/titled', { v: 1 }, 'en-US', { title: 'New' })
       // Deleted in staging: absent on that side, so removed.
       await fx.write('staging', 'landing/gone', { v: 1 })
-      await fx.staging.del('landing/gone', 'en').expect(204)
+      await fx.staging.del('landing/gone', 'en-US').expect(204)
       await fx.write('main', 'landing/gone', { v: 1 })
       // A translation, in staging only.
-      await fx.write('staging', 'landing/hero', { v: 2 }, 'de')
+      await fx.write('staging', 'landing/hero', { v: 2 }, 'de-DE')
       // Outside the scope on both sides.
       await fx.write('staging', 'blog/post', { v: 1 })
       // Folder settings and a schema, in staging only.
@@ -1580,7 +1580,7 @@ describe('environment promotion', () => {
         targetHash: heroMain.hash,
         metadataDiffers: false,
       })
-      expect(byKey(items, 'landing/hero', 'de')).toMatchObject({ status: 'added' })
+      expect(byKey(items, 'landing/hero', 'de-DE')).toMatchObject({ status: 'added' })
       expect(byKey(items, 'landing/cta')).toMatchObject({
         status: 'added',
         sourceVersion: 1,
@@ -1668,10 +1668,10 @@ describe('environment promotion', () => {
 
     it('narrows by locale, and never reports a locale outside the scope', async () => {
       const res = await fx.api
-        .compare({ from: 'staging', scope: [{ prefix: 'landing/', locales: ['de'] }] })
+        .compare({ from: 'staging', scope: [{ prefix: 'landing/', locales: ['de-DE'] }] })
         .expect(200)
       const items = res.body.items as CompareItem[]
-      expect(items.map((item) => `${item.key}@${item.locale}`)).toEqual(['landing/hero@de'])
+      expect(items.map((item) => `${item.key}@${item.locale}`)).toEqual(['landing/hero@de-DE'])
     })
 
     it('writes nothing at all', async () => {
@@ -1698,10 +1698,10 @@ describe('environment promotion', () => {
       expect(cursor.body.fields).toEqual({ cursor: 'Start again from the first page.' })
 
       const locale = await fx.api
-        .compare({ from: 'staging', scope: [{ prefix: 'landing/', locales: ['fr'] }] })
+        .compare({ from: 'staging', scope: [{ prefix: 'landing/', locales: ['fr-FR'] }] })
         .expect(422)
       expect(locale.body.fields).toEqual({
-        'scope.0.locales': 'This project does not have a fr locale.',
+        'scope.0.locales': 'This project does not have a fr-FR locale.',
       })
 
       const prefix = await fx.api
@@ -1745,7 +1745,7 @@ describe('environment promotion', () => {
         projectId: new Types.ObjectId(large.projectId),
         envId: new Types.ObjectId(large.stagingId),
         key: `bulk/${index}`,
-        locale: 'en',
+        locale: 'en-US',
         type: 'json',
         createdBy: 'user:000000000000000000000000',
       }))
@@ -2969,7 +2969,7 @@ export class PromotionsModule implements OnApplicationBootstrap {
 - [ ] **Step 7: Regenerate the contract, run the tests, lint**
 
 Run: `npm run openapi && npm test -w apps/api -- promotion-classify promotion.e2e views.e2e openapi.spec sync.e2e` then `npm test -w apps/api && npm run lint`.
-Expected: PASS everywhere; `openapi.json` now carries `POST /api/v1/projects/{project}/envs/{env}/compare`, the `promotions` tag and the nine components.
+Expected: PASS everywhere; `openapi.json` now carries `POST /api/v1/projects/{project}/envs/{env}/compare`, the `promotions` tag and the nine components. Confirm in the generated request body that `limit` is `"type": "integer"` (it is a JSON number in the body, and `z.number().int()` emits `integer`) and that `summary` is `nullable` — the dashboard drains pages on exactly those two facts.
 
 - [ ] **Step 8: Commit**
 
@@ -3010,20 +3010,20 @@ describe('orderWrites', () => {
   it('hoists folder settings, then schemas, then the rest — default locale first in each', () => {
     const ordered = orderWrites(
       [
-        write('landing/hero', 'de'),
-        write('_schemas/hero', 'en'),
-        write('landing/_index', 'de'),
-        write('landing/hero', 'en'),
-        write('landing/_index', 'en'),
-        write('_schemas/_index', 'en'),
+        write('landing/hero', 'de-DE'),
+        write('_schemas/hero', 'en-US'),
+        write('landing/_index', 'de-DE'),
+        write('landing/hero', 'en-US'),
+        write('landing/_index', 'en-US'),
+        write('_schemas/_index', 'en-US'),
       ],
-      'en',
+      'en-US',
     )
     const keys = (group: { parsed: { key: string }; locale: string }[]) =>
       group.map((entry) => `${entry.parsed.key}@${entry.locale}`)
-    expect(keys(ordered.indexes)).toEqual(['landing/_index@en', '_schemas/_index@en', 'landing/_index@de'])
-    expect(keys(ordered.schemaDocuments)).toEqual(['_schemas/hero@en'])
-    expect(keys(ordered.rest)).toEqual(['landing/hero@en', 'landing/hero@de'])
+    expect(keys(ordered.indexes)).toEqual(['landing/_index@en-US', '_schemas/_index@en-US', 'landing/_index@de-DE'])
+    expect(keys(ordered.schemaDocuments)).toEqual(['_schemas/hero@en-US'])
+    expect(keys(ordered.rest)).toEqual(['landing/hero@en-US', 'landing/hero@de-DE'])
   })
 })
 
@@ -3031,11 +3031,11 @@ describe('countsOf', () => {
   it('totals the statuses, and counts what went live', () => {
     expect(
       countsOf([
-        { key: 'a', locale: 'en', status: 'created', version: 1, publishStatus: 'published' },
-        { key: 'b', locale: 'en', status: 'updated', version: 4, publishStatus: 'published' },
-        { key: 'c', locale: 'en', status: 'unchanged', version: 2, publishStatus: 'unchanged' },
-        { key: 'd', locale: 'en', status: 'deleted', version: null, publishStatus: null },
-        { key: 'e', locale: 'en', status: 'not-found', version: null, publishStatus: null },
+        { key: 'a', locale: 'en-US', status: 'created', version: 1, publishStatus: 'published' },
+        { key: 'b', locale: 'en-US', status: 'updated', version: 4, publishStatus: 'published' },
+        { key: 'c', locale: 'en-US', status: 'unchanged', version: 2, publishStatus: 'unchanged' },
+        { key: 'd', locale: 'en-US', status: 'deleted', version: null, publishStatus: null },
+        { key: 'e', locale: 'en-US', status: 'not-found', version: null, publishStatus: null },
       ]),
     ).toEqual({ created: 1, updated: 1, unchanged: 1, deleted: 1, notFound: 1, published: 2 })
   })
@@ -3087,7 +3087,7 @@ Add to the imports: `EventEmitter2` from `@nestjs/event-emitter`, `PUBLISH_CHANG
         .promote({
           from: 'staging',
           entries: [
-            { key: 'landing/hero', locale: 'en' },
+            { key: 'landing/hero', locale: 'en-US' },
             { key: 'landing/cta' },
             { key: 'landing/same' },
             { key: 'landing/old' },
@@ -3097,23 +3097,23 @@ Add to the imports: `EventEmitter2` from `@nestjs/event-emitter`, `PUBLISH_CHANG
         .expect(200)
       expect(res.body.promotion).toMatch(/^[0-9a-f]{24}$/)
       expect(res.body.results).toEqual([
-        { key: 'landing/hero', locale: 'en', status: 'updated', version: 2, publishStatus: null },
-        { key: 'landing/cta', locale: 'en', status: 'created', version: 1, publishStatus: null },
-        { key: 'landing/same', locale: 'en', status: 'unchanged', version: 1, publishStatus: null },
-        { key: 'landing/old', locale: 'en', status: 'deleted', version: null, publishStatus: null },
-        { key: 'landing/never', locale: 'en', status: 'not-found', version: null, publishStatus: null },
+        { key: 'landing/hero', locale: 'en-US', status: 'updated', version: 2, publishStatus: null },
+        { key: 'landing/cta', locale: 'en-US', status: 'created', version: 1, publishStatus: null },
+        { key: 'landing/same', locale: 'en-US', status: 'unchanged', version: 1, publishStatus: null },
+        { key: 'landing/old', locale: 'en-US', status: 'deleted', version: null, publishStatus: null },
+        { key: 'landing/never', locale: 'en-US', status: 'not-found', version: null, publishStatus: null },
       ])
 
       // The target's own next number, a draft, the defaulted message, and
       // where it came from.
-      const hero = await fx.main.get('landing/hero', 'en').expect(200)
+      const hero = await fx.main.get('landing/hero', 'en-US').expect(200)
       expect(hero.body).toMatchObject({
         version: 2,
         content: { v: 2 },
         contentHash: heroStaging.hash,
         publishedVersion: null,
       })
-      const history = await fx.main.versions('landing/hero', 'en').expect(200)
+      const history = await fx.main.versions('landing/hero', 'en-US').expect(200)
       expect(history.body.items[0]).toMatchObject({ number: 2, message: 'Promoted from staging' })
       const promoted = await versions
         .findOne({ envId: new Types.ObjectId(fx.mainId), contentHash: heroStaging.hash })
@@ -3125,7 +3125,7 @@ Add to the imports: `EventEmitter2` from `@nestjs/event-emitter`, `PUBLISH_CHANG
         fromVersion: heroStaging.version,
       })
       expect(String(promoted?.origin?.promotionId)).toBe(res.body.promotion)
-      await fx.main.get('landing/old', 'en').expect(404)
+      await fx.main.get('landing/old', 'en-US').expect(404)
 
       // A record with the counts, in the same transaction.
       const record = await records.findById(res.body.promotion).lean().exec()
@@ -3142,7 +3142,7 @@ Add to the imports: `EventEmitter2` from `@nestjs/event-emitter`, `PUBLISH_CHANG
       expect(record?.entries).toHaveLength(5)
       expect(record?.entries[3]).toEqual({
         key: 'landing/old',
-        locale: 'en',
+        locale: 'en-US',
         status: 'deleted',
         version: null,
         published: false,
@@ -3153,8 +3153,8 @@ Add to the imports: `EventEmitter2` from `@nestjs/event-emitter`, `PUBLISH_CHANG
     })
 
     it('copies the metadata, and says updated when only the metadata moved', async () => {
-      await fx.write('main', 'landing/titled', { v: 1 }, 'en', { title: 'Old', tags: ['a'] })
-      await fx.write('staging', 'landing/titled', { v: 1 }, 'en', {
+      await fx.write('main', 'landing/titled', { v: 1 }, 'en-US', { title: 'Old', tags: ['a'] })
+      await fx.write('staging', 'landing/titled', { v: 1 }, 'en-US', {
         title: 'New',
         tags: ['b'],
         order: 7,
@@ -3164,7 +3164,7 @@ Add to the imports: `EventEmitter2` from `@nestjs/event-emitter`, `PUBLISH_CHANG
         .promote({ from: 'staging', entries: [{ key: 'landing/titled' }], message: 'Titles' })
         .expect(200)
       expect(res.body.results[0]).toMatchObject({ status: 'updated', version: 1 })
-      const read = await fx.main.get('landing/titled', 'en').expect(200)
+      const read = await fx.main.get('landing/titled', 'en-US').expect(200)
       expect(read.body).toMatchObject({
         title: 'New',
         tags: ['b'],
@@ -3174,7 +3174,7 @@ Add to the imports: `EventEmitter2` from `@nestjs/event-emitter`, `PUBLISH_CHANG
       })
       // No version was appended for a body that did not move, so the message
       // had nowhere to go — as a PUT discards it.
-      const history = await fx.main.versions('landing/titled', 'en').expect(200)
+      const history = await fx.main.versions('landing/titled', 'en-US').expect(200)
       expect(history.body.items).toHaveLength(1)
 
       const again = await fx.api
@@ -3185,8 +3185,8 @@ Add to the imports: `EventEmitter2` from `@nestjs/event-emitter`, `PUBLISH_CHANG
 
     it('revives a deleted target, and announces it as live again', async () => {
       await fx.write('main', 'landing/back', { v: 1 })
-      await fx.main.publish([{ key: 'landing/back', locale: 'en' }]).expect(200)
-      await fx.main.del('landing/back', 'en').expect(204)
+      await fx.main.publish([{ key: 'landing/back', locale: 'en-US' }]).expect(200)
+      await fx.main.del('landing/back', 'en-US').expect(204)
       await fx.write('staging', 'landing/back', { v: 1 })
 
       const seen: PublishChangedEvent[] = []
@@ -3201,9 +3201,9 @@ Add to the imports: `EventEmitter2` from `@nestjs/event-emitter`, `PUBLISH_CHANG
         app.get(EventEmitter2).off(PUBLISH_CHANGED, listener)
       }
       expect(seen).toEqual([
-        { projectId: fx.projectId, envId: fx.mainId, key: 'landing/back', locale: 'en' },
+        { projectId: fx.projectId, envId: fx.mainId, key: 'landing/back', locale: 'en-US' },
       ])
-      const read = await fx.main.get('landing/back', 'en').expect(200)
+      const read = await fx.main.get('landing/back', 'en-US').expect(200)
       expect(read.body.publishedVersion).toBe(1)
     })
 
@@ -3240,8 +3240,8 @@ Add to the imports: `EventEmitter2` from `@nestjs/event-emitter`, `PUBLISH_CHANG
         error: 'base_mismatch',
         message: 'Another writer changed these documents; compare again and retry.',
         conflicts: [
-          { key: 'landing/a', locale: 'en', remoteVersion: 3, remoteHash: movedA.hash },
-          { key: 'landing/b', locale: 'en', remoteVersion: 3, remoteHash: movedB.hash },
+          { key: 'landing/a', locale: 'en-US', remoteVersion: 3, remoteHash: movedA.hash },
+          { key: 'landing/b', locale: 'en-US', remoteVersion: 3, remoteHash: movedB.hash },
         ],
       })
       expect(await snapshot(fx.mainId)).toEqual(before)
@@ -3250,7 +3250,7 @@ Add to the imports: `EventEmitter2` from `@nestjs/event-emitter`, `PUBLISH_CHANG
       expect(await records.countDocuments({ toEnvId: new Types.ObjectId(fx.mainId) })).toBe(
         recordsBefore,
       )
-      await fx.main.get('landing/c', 'en').expect(404)
+      await fx.main.get('landing/c', 'en-US').expect(404)
     })
 
     it('a null base against an existing head is a conflict, and no base at all is a force', async () => {
@@ -3272,9 +3272,9 @@ Add to the imports: `EventEmitter2` from `@nestjs/event-emitter`, `PUBLISH_CHANG
         .promote({ from: 'staging', entries: [{ key: 'landing/moving', sourceHash: first.hash }] })
         .expect(409)
       expect(res.body.conflicts).toEqual([
-        { key: 'landing/moving', locale: 'en', remoteVersion: 2, remoteHash: second.hash },
+        { key: 'landing/moving', locale: 'en-US', remoteVersion: 2, remoteHash: second.hash },
       ])
-      await fx.main.get('landing/moving', 'en').expect(404)
+      await fx.main.get('landing/moving', 'en-US').expect(404)
       await fx.api
         .promote({ from: 'staging', entries: [{ key: 'landing/moving', sourceHash: second.hash }] })
         .expect(200)
@@ -3295,14 +3295,14 @@ Add to the imports: `EventEmitter2` from `@nestjs/event-emitter`, `PUBLISH_CHANG
       await fx.write('staging', '_schemas/hero', HERO)
       await fx.write('staging', 'heroes/_index', { defaultSchema: 'hero' })
       await fx.write('staging', 'heroes/one', { title: 'One' })
-      await fx.write('staging', 'heroes/one', {}, 'de')
+      await fx.write('staging', 'heroes/one', {}, 'de-DE')
 
       // Sent in the worst order on purpose: the write order is the service's.
       const res = await fx.api
         .promote({
           from: 'staging',
           entries: [
-            { key: 'heroes/one', locale: 'de' },
+            { key: 'heroes/one', locale: 'de-DE' },
             { key: 'heroes/one' },
             { key: 'heroes/_index' },
             { key: '_schemas/hero' },
@@ -3315,7 +3315,7 @@ Add to the imports: `EventEmitter2` from `@nestjs/event-emitter`, `PUBLISH_CHANG
         'created',
         'created',
       ])
-      const one = await fx.main.get('heroes/one', 'en').expect(200)
+      const one = await fx.main.get('heroes/one', 'en-US').expect(200)
       expect(one.body).toMatchObject({ effectiveSchema: 'hero', schemaSource: 'folder' })
     })
 
@@ -3323,14 +3323,14 @@ Add to the imports: `EventEmitter2` from `@nestjs/event-emitter`, `PUBLISH_CHANG
       const res = await fx.api
         .promote({
           from: 'staging',
-          scope: [{ prefix: 'landing/', locales: ['en'] }],
+          scope: [{ prefix: 'landing/', locales: ['en-US'] }],
           entries: [
             { key: 'landing/hero' },
             { key: 'landing/hero' },
             { key: 'blog/post' },
-            { key: 'landing/hero', locale: 'de' },
+            { key: 'landing/hero', locale: 'de-DE' },
             { key: '../escape' },
-            { key: 'landing/x', locale: 'fr' },
+            { key: 'landing/x', locale: 'fr-FR' },
           ],
         })
         .expect(422)
@@ -3340,7 +3340,7 @@ Add to the imports: `EventEmitter2` from `@nestjs/event-emitter`, `PUBLISH_CHANG
         'entries.2.key': 'This document is outside the folders you named.',
         'entries.3.locale': 'This locale is outside the scope you named.',
         'entries.4.key': expect.stringContaining('not a valid path segment'),
-        'entries.5.locale': 'This project does not have a fr locale.',
+        'entries.5.locale': 'This project does not have a fr-FR locale.',
       })
 
       const over = await fx.api
@@ -3363,11 +3363,11 @@ Add to the imports: `EventEmitter2` from `@nestjs/event-emitter`, `PUBLISH_CHANG
 
       it('makes every written entry live at one instant, and delivery serves it', async () => {
         await px.write('main', 'landing/hero', { v: 1 })
-        await px.main.publish([{ key: 'landing/hero', locale: 'en' }]).expect(200)
+        await px.main.publish([{ key: 'landing/hero', locale: 'en-US' }]).expect(200)
         const site = await px.delivery()
         // A cached answer for the old head, which the promotion has to retire.
-        await site.content('landing/hero', { locale: 'en' }).expect(200)
-        const cached = `q:c:${px.projectId}:${px.mainId}:landing/hero:en:3`
+        await site.content('landing/hero', { locale: 'en-US' }).expect(200)
+        const cached = `q:c:${px.projectId}:${px.mainId}:landing/hero:en-US:3`
         expect(await harness.redis.exists(cached)).toBe(1)
 
         await px.write('staging', 'landing/hero', { v: 2 })
@@ -3380,12 +3380,12 @@ Add to the imports: `EventEmitter2` from `@nestjs/event-emitter`, `PUBLISH_CHANG
           })
           .expect(200)
         expect(res.body.results).toEqual([
-          { key: 'landing/hero', locale: 'en', status: 'updated', version: 2, publishStatus: 'published' },
-          { key: 'landing/cta', locale: 'en', status: 'created', version: 1, publishStatus: 'published' },
+          { key: 'landing/hero', locale: 'en-US', status: 'updated', version: 2, publishStatus: 'published' },
+          { key: 'landing/cta', locale: 'en-US', status: 'created', version: 1, publishStatus: 'published' },
         ])
 
-        const hero = await px.main.versions('landing/hero', 'en').expect(200)
-        const cta = await px.main.versions('landing/cta', 'en').expect(200)
+        const hero = await px.main.versions('landing/hero', 'en-US').expect(200)
+        const cta = await px.main.versions('landing/cta', 'en-US').expect(200)
         expect(hero.body.items[0].publishedAt).toBe(cta.body.items[0].publishedAt)
         expect(hero.body.items[1].unpublishedAt).toBe(hero.body.items[0].publishedAt)
         const record = await records.findById(res.body.promotion).lean().exec()
@@ -3393,12 +3393,12 @@ Add to the imports: `EventEmitter2` from `@nestjs/event-emitter`, `PUBLISH_CHANG
         expect(record?.counts.published).toBe(2)
 
         expect(await harness.redis.exists(cached)).toBe(0)
-        const served = await site.content('landing/hero', { locale: 'en' }).expect(200)
+        const served = await site.content('landing/hero', { locale: 'en-US' }).expect(200)
         expect(served.body.content).toEqual({ v: 2 })
         // One millisecond before the promotion, the old version was live.
         const before = new Date(new Date(hero.body.items[0].publishedAt).getTime() - 1)
         const then = await site
-          .content('landing/hero', { locale: 'en', at: before.toISOString() })
+          .content('landing/hero', { locale: 'en-US', at: before.toISOString() })
           .expect(200)
         expect(then.body.content).toEqual({ v: 1 })
       })
@@ -3424,19 +3424,19 @@ Add to the imports: `EventEmitter2` from `@nestjs/event-emitter`, `PUBLISH_CHANG
           })
           .expect(422)
         expect(res.body.fields).toEqual({ 'entries.1.schema': 'Publish the schema "hero" first.' })
-        await px.main.get('heroes/one', 'en').expect(404)
-        await px.main.get('heroes/_index', 'en').expect(404)
+        await px.main.get('heroes/one', 'en-US').expect(404)
+        await px.main.get('heroes/_index', 'en-US').expect(404)
       })
 
       it('a draft promotion leaves the delivery cache alone', async () => {
         const site = await px.delivery()
-        await site.content('landing/cta', { locale: 'en' }).expect(200)
-        const cached = `q:c:${px.projectId}:${px.mainId}:landing/cta:en:3`
+        await site.content('landing/cta', { locale: 'en-US' }).expect(200)
+        const cached = `q:c:${px.projectId}:${px.mainId}:landing/cta:en-US:3`
         expect(await harness.redis.exists(cached)).toBe(1)
         await px.write('staging', 'landing/cta', { v: 2 })
         await px.api.promote({ from: 'staging', entries: [{ key: 'landing/cta' }] }).expect(200)
         expect(await harness.redis.exists(cached)).toBe(1)
-        const served = await site.content('landing/cta', { locale: 'en' }).expect(200)
+        const served = await site.content('landing/cta', { locale: 'en-US' }).expect(200)
         expect(served.body.content).toEqual({ v: 1 })
       })
     })
@@ -3450,10 +3450,10 @@ Add to the imports: `EventEmitter2` from `@nestjs/event-emitter`, `PUBLISH_CHANG
 ```ts
   it('answers the promote route as `PromoteResponse` describes', async () => {
     const staged = docs(app, owner.cookie, project.slug, 'staging')
-    expect((await staged.put('docs/guides/promoted', 'en', { type: 'md', content: '# P' })).status).toBe(200)
+    expect((await staged.put('docs/guides/promoted', 'en-US', { type: 'md', content: '# P' })).status).toBe(200)
     const promoted = await promotions(app, owner.cookie, project.slug, 'main').promote({
       from: 'staging',
-      entries: [{ key: 'docs/guides/promoted', locale: 'en' }],
+      entries: [{ key: 'docs/guides/promoted', locale: 'en-US' }],
     })
     expect(promoted.status).toBe(200)
     expectMatches(promoteResponseSchema, promoted.body)
@@ -4371,8 +4371,8 @@ describe('planClone', () => {
     const projectId = new Types.ObjectId()
     const orphan = new Types.ObjectId()
     await connection.collection('documents').insertMany([
-      { projectId, envId: orphan, key: 'a', locale: 'en', type: 'json', createdBy: 'user:0' },
-      { projectId, envId: orphan, key: 'b', locale: 'en', type: 'json', createdBy: 'user:0' },
+      { projectId, envId: orphan, key: 'a', locale: 'en-US', type: 'json', createdBy: 'user:0' },
+      { projectId, envId: orphan, key: 'b', locale: 'en-US', type: 'json', createdBy: 'user:0' },
     ])
     expect(await findOrphanedEnvironments(connection)).toEqual([
       { projectId: String(projectId), count: 2 },
@@ -4432,7 +4432,7 @@ describe('cloning an environment', () => {
 
   async function fixture(): Promise<Fixture> {
     const { cookie } = await registerAndLogin(app)
-    const project = await createProject(app, cookie, { locales: ['en', 'de'] })
+    const project = await createProject(app, cookie, { locales: ['en-US', 'de-DE'] })
     const main = docs(app, cookie, project.slug, 'main')
     const mainId = (
       await documents.db.collection('environments').findOne({ key: 'main', projectId: new Types.ObjectId(project.id) })
@@ -4458,7 +4458,7 @@ describe('cloning an environment', () => {
           projectId: pid,
           envId: eid,
           key: `bulk/${String(index).padStart(5, '0')}`,
-          locale: 'en',
+          locale: 'en-US',
           type: 'json',
           createdBy: 'user:000000000000000000000000',
           currentVersionId: versionId,
@@ -4484,7 +4484,7 @@ describe('cloning an environment', () => {
   /** Every version of one document in one environment, oldest first. */
   async function versionsOf(envId: string, key: string) {
     const row = await documents
-      .findOne({ envId: new Types.ObjectId(envId), key, locale: 'en' })
+      .findOne({ envId: new Types.ObjectId(envId), key, locale: 'en-US' })
       .lean()
       .exec()
     if (!row) return []
@@ -4496,34 +4496,34 @@ describe('cloning an environment', () => {
     beforeAll(async () => {
       fx = await fixture()
       // A: published, then edited — a published head and a different draft.
-      await fx.main.put('landing/a', 'en', { type: 'json', content: { v: 1 }, title: 'A' }).expect(200)
-      await fx.main.publish([{ key: 'landing/a', locale: 'en' }]).expect(200)
-      await fx.main.put('landing/a', 'en', { type: 'json', content: { v: 2 } }).expect(200)
+      await fx.main.put('landing/a', 'en-US', { type: 'json', content: { v: 1 }, title: 'A' }).expect(200)
+      await fx.main.publish([{ key: 'landing/a', locale: 'en-US' }]).expect(200)
+      await fx.main.put('landing/a', 'en-US', { type: 'json', content: { v: 2 } }).expect(200)
       // B: published, current.
-      await fx.main.put('landing/b', 'en', { type: 'md', content: '# B', tags: ['x'] }).expect(200)
-      await fx.main.publish([{ key: 'landing/b', locale: 'en' }]).expect(200)
+      await fx.main.put('landing/b', 'en-US', { type: 'md', content: '# B', tags: ['x'] }).expect(200)
+      await fx.main.publish([{ key: 'landing/b', locale: 'en-US' }]).expect(200)
       // C: never published.
-      await fx.main.put('landing/c', 'en', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.main.put('landing/c', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
       // D: deleted.
-      await fx.main.put('landing/d', 'en', { type: 'json', content: { v: 1 } }).expect(200)
-      await fx.main.del('landing/d', 'en').expect(204)
+      await fx.main.put('landing/d', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.main.del('landing/d', 'en-US').expect(204)
       // A page whose published head points at one component and whose draft at another.
-      await fx.main.put('components/hero-a', 'en', { type: 'json', content: { t: 'a' } }).expect(200)
-      await fx.main.put('components/hero-b', 'en', { type: 'json', content: { t: 'b' } }).expect(200)
+      await fx.main.put('components/hero-a', 'en-US', { type: 'json', content: { t: 'a' } }).expect(200)
+      await fx.main.put('components/hero-b', 'en-US', { type: 'json', content: { t: 'b' } }).expect(200)
       await fx.main
-        .put('pages/home', 'en', { type: 'json', content: { hero: { $ref: 'components/hero-a' } } })
+        .put('pages/home', 'en-US', { type: 'json', content: { hero: { $ref: 'components/hero-a' } } })
         .expect(200)
-      await fx.main.publish([{ key: 'pages/home', locale: 'en' }]).expect(200)
+      await fx.main.publish([{ key: 'pages/home', locale: 'en-US' }]).expect(200)
       await fx.main
-        .put('pages/home', 'en', { type: 'json', content: { hero: { $ref: 'components/hero-b' } } })
+        .put('pages/home', 'en-US', { type: 'json', content: { hero: { $ref: 'components/hero-b' } } })
         .expect(200)
       // Folder settings and a schema.
-      await fx.main.put('landing/_index', 'en', { type: 'json', content: { title: 'Landing' } }).expect(200)
-      await fx.main.publish([{ key: 'landing/_index', locale: 'en' }]).expect(200)
+      await fx.main.put('landing/_index', 'en-US', { type: 'json', content: { title: 'Landing' } }).expect(200)
+      await fx.main.publish([{ key: 'landing/_index', locale: 'en-US' }]).expect(200)
       await fx.main
-        .put('_schemas/hero', 'en', { type: 'json', content: { type: 'object' } })
+        .put('_schemas/hero', 'en-US', { type: 'json', content: { type: 'object' } })
         .expect(200)
-      await fx.main.publish([{ key: '_schemas/hero', locale: 'en' }]).expect(200)
+      await fx.main.publish([{ key: '_schemas/hero', locale: 'en-US' }]).expect(200)
     })
 
     it('copies every published head as v1 and leaves drafts behind', async () => {
@@ -4535,19 +4535,19 @@ describe('cloning an environment', () => {
       expect(preview).toMatchObject({ key: 'preview', name: 'Preview', isDefault: false })
       const cloned = docs(app, fx.cookie, fx.project.slug, 'preview')
 
-      const a = await cloned.get('landing/a', 'en').expect(200)
+      const a = await cloned.get('landing/a', 'en-US').expect(200)
       expect(a.body).toMatchObject({
         version: 1,
         publishedVersion: 1,
         content: { v: 1 },
         title: 'A',
       })
-      const b = await cloned.get('landing/b', 'en').expect(200)
+      const b = await cloned.get('landing/b', 'en-US').expect(200)
       expect(b.body).toMatchObject({ type: 'md', version: 1, publishedVersion: 1, tags: ['x'] })
-      await cloned.get('landing/c', 'en').expect(404)
-      await cloned.get('landing/d', 'en').expect(404)
-      expect((await cloned.get('landing/_index', 'en').expect(200)).body.publishedVersion).toBe(1)
-      expect((await cloned.get('_schemas/hero', 'en').expect(200)).body.publishedVersion).toBe(1)
+      await cloned.get('landing/c', 'en-US').expect(404)
+      await cloned.get('landing/d', 'en-US').expect(404)
+      expect((await cloned.get('landing/_index', 'en-US').expect(200)).body.publishedVersion).toBe(1)
+      expect((await cloned.get('_schemas/hero', 'en-US').expect(200)).body.publishedVersion).toBe(1)
 
       const history = await versionsOf(preview.id, 'landing/a')
       expect(history).toHaveLength(1)
@@ -4590,7 +4590,7 @@ describe('cloning an environment', () => {
         includeDrafts: true,
       })
       const cloned = docs(app, fx.cookie, fx.project.slug, 'drafts')
-      const a = await cloned.get('landing/a', 'en').expect(200)
+      const a = await cloned.get('landing/a', 'en-US').expect(200)
       expect(a.body).toMatchObject({ version: 2, publishedVersion: 1, content: { v: 2 } })
       const history = await versionsOf(preview.id, 'landing/a')
       expect(history.map((version) => [version.number, version.publishedAt !== null])).toEqual([
@@ -4598,7 +4598,7 @@ describe('cloning an environment', () => {
         [2, false],
       ])
       expect(history[1].origin).toMatchObject({ kind: 'clone', fromVersion: 2 })
-      const c = await cloned.get('landing/c', 'en').expect(200)
+      const c = await cloned.get('landing/c', 'en-US').expect(200)
       expect(c.body).toMatchObject({ version: 1, publishedVersion: null })
       const home = await documents
         .findOne({ envId: new Types.ObjectId(preview.id), key: 'pages/home' })
@@ -4614,13 +4614,13 @@ describe('cloning an environment', () => {
         env: 'preview',
       })
       const site = delivery(app, fx.project.slug, 'preview', basicAuth(key.keyId, key.secret))
-      const a = await site.content('landing/a', { locale: 'en' }).expect(200)
+      const a = await site.content('landing/a', { locale: 'en-US' }).expect(200)
       expect(a.body.content).toEqual({ v: 1 })
-      await site.content('landing/c', { locale: 'en' }).expect(404)
+      await site.content('landing/c', { locale: 'en-US' }).expect(404)
     })
 
     it('leaves the source untouched', async () => {
-      const a = await fx.main.get('landing/a', 'en').expect(200)
+      const a = await fx.main.get('landing/a', 'en-US').expect(200)
       expect(a.body).toMatchObject({ version: 2, publishedVersion: 1 })
       expect(await versionsOf(fx.mainId, 'landing/a')).toHaveLength(2)
     })
@@ -4670,7 +4670,7 @@ describe('cloning an environment', () => {
         projectId: new Types.ObjectId(large.project.id),
         envId: new Types.ObjectId(large.mainId),
         key: `bulk/${index}`,
-        locale: 'en',
+        locale: 'en-US',
         type: 'json',
         createdBy: 'user:000000000000000000000000',
       }))
@@ -5473,11 +5473,11 @@ rows under an environment that is gone, and deletes none."
 
 **Files:**
 - Create: `apps/api/src/promotions/promotions-query.service.ts`, `apps/api/src/promotions/promotion-rate-limit.guard.ts`
-- Modify: `apps/api/src/promotions/{promotions.controller.ts, promotions.module.ts}`, `apps/api/src/projects/projects.module.ts`, `apps/api/src/environments/environments.controller.ts`, `apps/api/src/documents/{views.ts, views.schema.ts}`, `apps/api/src/auth/rate-limit.ts`, `apps/api/src/config/config.schema.ts`, `apps/api/src/openapi/parameters.ts`, `.env.example`, `turbo.json`, `apps/api/test/setup.ts`, `apps/api/test/{config.spec.ts, openapi.spec.ts, views.e2e-spec.ts, promotion.e2e-spec.ts}`
+- Modify: `apps/api/src/promotions/{promotions.controller.ts, promotions.module.ts}`, `apps/api/src/projects/projects.module.ts`, `apps/api/src/environments/environments.controller.ts`, `apps/api/src/documents/{views.ts, views.schema.ts}`, `apps/api/src/auth/rate-limit.ts`, `apps/api/src/config/config.schema.ts`, `apps/api/src/openapi/parameters.ts`, `.env.example`, `turbo.json`, `apps/api/test/setup.ts`, `apps/api/test/{config.spec.ts, openapi.spec.ts, views.e2e-spec.ts, promotion.e2e-spec.ts}`, `docs/superpowers/specs/2026-09-12-quillet-environment-promotion-design.md` (§3.3)
 - Regenerate: `openapi.json`
 
 **Interfaces:**
-- Produces: `PromotionsQueryService.list(ctx, { limit, cursor? }): Promise<PromotionPage>`, `.byId(ctx, id): Promise<PromotionView>`; `PromotionRateLimitGuard`; `PROMOTION_RATE_LIMIT_DEFAULT = 60`, `PROMOTION_RATE_LIMIT_WINDOW_MS_DEFAULT = 60_000`; `AppConfig.promotionRateLimit`, `AppConfig.promotionRateLimitWindowMs`; `DocumentVersionView.promotedFrom: { env: string; version: number } | null`; the `id` path parameter; operations `promotions.list`, `promotions.get`.
+- Produces: `PromotionsQueryService.list(ctx, { limit, cursor? }): Promise<PromotionPage>`, `.byId(ctx, id): Promise<PromotionView>`; `PromotionRateLimitGuard`; `PROMOTION_RATE_LIMIT_DEFAULT = 60`, `PROMOTION_RATE_LIMIT_WINDOW_MS_DEFAULT = 60_000`; `AppConfig.promotionRateLimit`, `AppConfig.promotionRateLimitWindowMs`; `DocumentVersionView.promotedFrom: { kind: OriginKind; env: string; version: number } | null`; the `id` path parameter; operations `promotions.list`, `promotions.get`.
 - Consumes: `Promotion` model, `DocumentVersion.origin` (Task 1); `promotionsQuerySchema`, `decodePromotionCursor`, `encodePromotionCursor`, `isRecordId`, `NO_SUCH_PROMOTION`, `COULD_NOT_LIST_PROMOTIONS`, `toPromotionSummaryView`, `toPromotionView`, `PromotionRow`, `parse` (Task 2); `RateLimitGuard.with`, `actorRef`, `NOT_SIGNED_IN`, `CONFIG_VARIABLES`.
 
 - [ ] **Step 1: Write the failing tests**
@@ -5582,7 +5582,7 @@ in `trusts no proxy and ships the default…`, and in `reads the proxy hop count
       expect(res.body).toMatchObject({
         id: ids[1],
         publish: true,
-        entries: [{ key: 'landing/two', locale: 'en', status: 'created', version: 1, published: true }],
+        entries: [{ key: 'landing/two', locale: 'en-US', status: 'created', version: 1, published: true }],
       })
 
       const missing = await fx.api.get(new Types.ObjectId().toHexString()).expect(404)
@@ -5618,11 +5618,16 @@ in `trusts no proxy and ships the default…`, and in `reads the proxy hop count
     })
 
     it('shows where a version came from in the history', async () => {
-      const promoted = await fx.main.versions('landing/two', 'en').expect(200)
-      expect(promoted.body.items[0]).toMatchObject({ number: 1, promotedFrom: { env: 'staging', version: 1 } })
-      const cloned = await docs(app, fx.cookie, fx.slug, 'preview').versions('landing/one', 'en').expect(200)
-      expect(cloned.body.items[0]).toMatchObject({ promotedFrom: { env: 'staging', version: 1 } })
-      const saved = await fx.staging.versions('landing/one', 'en').expect(200)
+      const promoted = await fx.main.versions('landing/two', 'en-US').expect(200)
+      expect(promoted.body.items[0]).toMatchObject({
+        number: 1,
+        promotedFrom: { kind: 'promote', env: 'staging', version: 1 },
+      })
+      const cloned = await docs(app, fx.cookie, fx.slug, 'preview').versions('landing/one', 'en-US').expect(200)
+      expect(cloned.body.items[0]).toMatchObject({
+        promotedFrom: { kind: 'clone', env: 'staging', version: 1 },
+      })
+      const saved = await fx.staging.versions('landing/one', 'en-US').expect(200)
       expect(saved.body.items[0].promotedFrom).toBeNull()
     })
 
@@ -5676,7 +5681,7 @@ in `trusts no proxy and ships the default…`, and in `reads the proxy hop count
         .expect(403)
       expect(refused.body).toEqual({ error: 'forbidden', message: 'This needs the content:publish scope.' })
       // Before anything was read or written.
-      await fx.main.get('landing/hero', 'en').expect(404)
+      await fx.main.get('landing/hero', 'en-US').expect(404)
       expect(await records.countDocuments({ toEnvId: new Types.ObjectId(fx.mainId) })).toBe(recordsBefore)
       expect(await snapshot(fx.stagingId)).toEqual(source)
 
@@ -5731,7 +5736,10 @@ and, **as the last block of the file** (its own application flushes this worker'
       own = await withTestApp({ env: { PROMOTION_RATE_LIMIT: String(LIMIT) } })
       const owner = await registerAndLogin(own.app)
       cookie = owner.cookie
-      const project = await createProject(own.app, cookie)
+      const project = await createProject(own.app, cookie, {
+        defaultLocale: 'en-US',
+        locales: ['en-US'],
+      })
       slug = project.slug
       await createEnvironment(own.app, cookie, slug, { key: 'staging', name: 'Staging' })
     })
@@ -5927,27 +5935,37 @@ export class PromotionsQueryService {
 
 ```ts
   /**
-   * Where a promoted or cloned version came from — the source environment's
-   * key and the version number it held there — or `null` for a version a save
-   * wrote. The history list draws it as "Promoted from staging (v7)".
+   * Where a promoted or cloned version came from — which of the two it was,
+   * the source environment's key and the version number it held there — or
+   * `null` for a version a save wrote. The history list draws it as "Promoted
+   * from staging (v7)" or "Cloned from main (v3)" from `kind`, without parsing
+   * the message. `origin` without the ids (§3.3).
    */
-  promotedFrom: { env: string; version: number } | null
+  promotedFrom: { kind: OriginKind; env: string; version: number } | null
 ```
 
-and `toVersionView` sets it before `...(withBody …)`:
+(`type OriginKind` joins the import from `./schemas/document-version.schema`), and `toVersionView` sets it before `...(withBody …)`:
 
 ```ts
     promotedFrom: version.origin
-      ? { env: version.origin.fromEnvKey, version: version.origin.fromVersion }
+      ? {
+          kind: version.origin.kind,
+          env: version.origin.fromEnvKey,
+          version: version.origin.fromVersion,
+        }
       : null,
 ```
 
-`apps/api/src/documents/views.schema.ts` — `documentVersionViewSchema` gains, after `unpublishedAt`:
+`apps/api/src/documents/views.schema.ts` — import `ORIGIN_KINDS` from `./schemas/document-version.schema`; `documentVersionViewSchema` gains, after `unpublishedAt`:
 
 ```ts
-    /** The source environment and version a promotion or clone copied this from; null for a saved version. */
-    promotedFrom: z.strictObject({ env: z.string(), version: z.number() }).nullable(),
+    /** What copied this version here — a promotion or a clone — and from which environment and version; null for a saved version. */
+    promotedFrom: z
+      .strictObject({ kind: z.enum(ORIGIN_KINDS), env: z.string(), version: z.number() })
+      .nullable(),
 ```
+
+`docs/superpowers/specs/2026-09-12-quillet-environment-promotion-design.md` §3.3 — the field reads `promotedFrom: { kind: promote | clone, env: string, version: number } | null` with the sentence "`kind` is carried so the history can say "Cloned from main (v3)" against "Promoted from staging (v7)" without parsing the message" (the dashboard plan draws it from `kind`).
 
 - [ ] **Step 4: The rate limit — constants, configuration, guard, wiring**
 
@@ -6056,7 +6074,7 @@ Expected: PASS; `openapi.json` gains the two listing routes, the `id` parameter,
 - [ ] **Step 6: Commit**
 
 ```bash
-git add apps/api/src apps/api/test openapi.json .env.example turbo.json
+git add apps/api/src apps/api/test openapi.json .env.example turbo.json docs/superpowers/specs/2026-09-12-quillet-environment-promotion-design.md
 git commit -m "feat(api): the promotion audit trail, promotedFrom, and one budget across the three
 
 GET …/promotions lists the records into an environment newest first,
@@ -6120,7 +6138,7 @@ Then, before the rate-limit block:
         await fx.write(env, '_schemas/page', PAGE)
         await fx.write(env, 'pages/_index', { defaultSchema: 'page' })
       }
-      await fx.write('staging', 'components/hero-a', { title: 'A' }, 'en', { schema: 'hero' })
+      await fx.write('staging', 'components/hero-a', { title: 'A' }, 'en-US', { schema: 'hero' })
       await fx.write('staging', 'pages/home', { hero: { $ref: 'components/hero-a' } })
     })
 
@@ -6131,7 +6149,7 @@ Then, before the rate-limit block:
       expect(res.body.fields).toEqual({
         'entries.0.content.hero': 'No document at "components/hero-a".',
       })
-      await fx.main.get('pages/home', 'en').expect(404)
+      await fx.main.get('pages/home', 'en-US').expect(404)
     })
 
     it('accepts it when the component is written earlier in the same call', async () => {
@@ -6161,6 +6179,7 @@ Then, before the rate-limit block:
         projectId: fx.projectId,
         envId: fx.stagingId,
         key: 'pages/wrong',
+        locale: 'en-US',
         content: { hero: { $ref: 'components/plain' } },
       })
       const res = await fx.api
@@ -6189,7 +6208,7 @@ Then, before the rate-limit block:
       await fx.write('staging', '_schemas/hero', HERO)
       await fx.write('staging', 'heroes/_index', { defaultSchema: 'hero' })
       await fx.write('staging', 'heroes/one', { title: 'One' })
-      await fx.write('staging', 'heroes/bound', { title: 'Bound' }, 'en', { schema: 'hero' })
+      await fx.write('staging', 'heroes/bound', { title: 'Bound' }, 'en-US', { schema: 'hero' })
     })
 
     it('refuses a folder default the target lacks, per entry, naming the fix, and writes nothing', async () => {
@@ -6200,8 +6219,8 @@ Then, before the rate-limit block:
         'entries.1.schema': 'No schema "hero" in main; promote _schemas/hero with it.',
       })
       // The `_index` landed inside the transaction and went with it.
-      await fx.main.get('heroes/_index', 'en').expect(404)
-      await fx.main.get('heroes/one', 'en').expect(404)
+      await fx.main.get('heroes/_index', 'en-US').expect(404)
+      await fx.main.get('heroes/one', 'en-US').expect(404)
     })
 
     it('refuses a document’s own binding the target lacks, the same way', async () => {
@@ -6219,7 +6238,7 @@ Then, before the rate-limit block:
       // `_index` (§8.3).
       const res = await fx.api.promote({ from: 'staging', entries: [{ key: 'heroes/one' }] }).expect(200)
       expect(res.body.results[0]).toMatchObject({ status: 'created' })
-      const one = await fx.main.get('heroes/one', 'en').expect(200)
+      const one = await fx.main.get('heroes/one', 'en-US').expect(200)
       expect(one.body).toMatchObject({ effectiveSchema: null, schemaSource: null })
     })
 
@@ -6245,41 +6264,41 @@ Then, before the rate-limit block:
   describe('locales not in the project', () => {
     let fx: Fixture
     beforeAll(async () => {
-      fx = await fixture(['en', 'de'])
+      fx = await fixture(['en-US', 'de-DE'])
       await fx.write('staging', 'landing/hero', { v: 1 })
-      await fx.write('staging', 'landing/hero', { v: 1 }, 'de')
-      await fx.write('main', 'landing/hero', { v: 1 }, 'de')
+      await fx.write('staging', 'landing/hero', { v: 1 }, 'de-DE')
+      await fx.write('main', 'landing/hero', { v: 1 }, 'de-DE')
       // The catalogue loses `de`: the write the locales-environments plan
       // routes this through is `PATCH /projects/{slug}` today.
       await request(app.getHttpServer())
         .patch(`/api/v1/projects/${fx.slug}`)
         .set('Cookie', fx.cookie)
-        .send({ locales: ['en'] })
+        .send({ locales: ['en-US'] })
         .expect(200)
     })
 
     it('leaves rows in a retired locale out of both sides of a compare', async () => {
       const res = await fx.api.compare({ from: 'staging', scope: [{ prefix: 'landing/' }] }).expect(200)
       const items = res.body.items as CompareItem[]
-      expect(items.map((item) => `${item.key}@${item.locale}`)).toEqual(['landing/hero@en'])
+      expect(items.map((item) => `${item.key}@${item.locale}`)).toEqual(['landing/hero@en-US'])
       expect(res.body.summary).toEqual({ added: 1, changed: 0, removed: 0, unchanged: 0 })
     })
 
     it('cannot name a retired locale in a scope or an entry', async () => {
       const scoped = await fx.api
-        .compare({ from: 'staging', scope: [{ prefix: 'landing/', locales: ['de'] }] })
+        .compare({ from: 'staging', scope: [{ prefix: 'landing/', locales: ['de-DE'] }] })
         .expect(422)
-      expect(scoped.body.fields).toEqual({ 'scope.0.locales': 'This project does not have a de locale.' })
+      expect(scoped.body.fields).toEqual({ 'scope.0.locales': 'This project does not have a de-DE locale.' })
       const entry = await fx.api
-        .promote({ from: 'staging', entries: [{ key: 'landing/hero', locale: 'de' }] })
+        .promote({ from: 'staging', entries: [{ key: 'landing/hero', locale: 'de-DE' }] })
         .expect(422)
-      expect(entry.body.fields).toEqual({ 'entries.0.locale': 'This project does not have a de locale.' })
+      expect(entry.body.fields).toEqual({ 'entries.0.locale': 'This project does not have a de-DE locale.' })
       // Neither copied nor deleted: the row in main is still there, untouched.
       expect(
         await documents.countDocuments({
           envId: new Types.ObjectId(fx.mainId),
           key: 'landing/hero',
-          locale: 'de',
+          locale: 'de-DE',
           deletedAt: null,
         }),
       ).toBe(1)
@@ -6292,7 +6311,7 @@ Then, before the rate-limit block:
       fx = await fixture()
       await fx.write('staging', '_schemas/hero', HERO)
       await fx.write('staging', 'landing/_index', { defaultSchema: 'hero', searchable: false })
-      await fx.write('staging', 'landing/_index', {}, 'de')
+      await fx.write('staging', 'landing/_index', {}, 'de-DE')
       await fx.write('staging', 'landing/page', { title: 'Page' })
     })
 
@@ -6311,7 +6330,7 @@ Then, before the rate-limit block:
             from: 'staging',
             entries: [
               { key: 'landing/page' },
-              { key: 'landing/_index', locale: 'de' },
+              { key: 'landing/_index', locale: 'de-DE' },
               { key: 'landing/_index' },
               { key: '_schemas/hero' },
             ],
@@ -6322,7 +6341,7 @@ Then, before the rate-limit block:
         app.get(EventEmitter2).off(FOLDER_SETTINGS_CHANGED, onSettings)
         app.get(EventEmitter2).off(SCHEMA_CHANGED, onSchema)
       }
-      const page = await fx.main.get('landing/page', 'en').expect(200)
+      const page = await fx.main.get('landing/page', 'en-US').expect(200)
       expect(page.body).toMatchObject({
         effectiveSchema: 'hero',
         schemaSource: 'folder',
@@ -6339,12 +6358,12 @@ Then, before the rate-limit block:
     })
 
     it('deletes an _index the source no longer holds, like any document', async () => {
-      await fx.staging.del('landing/_index', 'en').expect(204)
+      await fx.staging.del('landing/_index', 'en-US').expect(204)
       const res = await fx.api
         .promote({ from: 'staging', entries: [{ key: 'landing/_index' }] })
         .expect(200)
       expect(res.body.results[0]).toMatchObject({ status: 'deleted', version: null })
-      const page = await fx.main.get('landing/page', 'en').expect(200)
+      const page = await fx.main.get('landing/page', 'en-US').expect(200)
       expect(page.body).toMatchObject({ effectiveSchema: null, searchable: true })
     })
   })
@@ -6367,7 +6386,7 @@ Then, before the rate-limit block:
         .promote({ from: 'staging', entries: [{ key: 'landing/moving', baseHash: null }] })
         .expect(200)
       expect(res.body.results[0]).toMatchObject({ status: 'created', version: 1 })
-      const read = await fx.main.get('landing/moving', 'en').expect(200)
+      const read = await fx.main.get('landing/moving', 'en-US').expect(200)
       expect(read.body).toMatchObject({ content: { v: 2 }, contentHash: newer.hash })
       expect(shown?.sourceHash).not.toBe(newer.hash)
     })
@@ -6388,7 +6407,7 @@ Then, before the rate-limit block:
       } finally {
         spy.mockRestore()
       }
-      await fx.main.get('landing/raced', 'en').expect(404)
+      await fx.main.get('landing/raced', 'en-US').expect(404)
       expect(await records.countDocuments({ toEnvId: new Types.ObjectId(fx.mainId) })).toBe(0)
     })
   })
@@ -6413,10 +6432,10 @@ Then, before the rate-limit block:
       expect(res.body).toEqual({
         error: 'in_use',
         message: expect.any(String),
-        usedBy: [{ key: 'pages/home', locale: 'en' }],
+        usedBy: [{ key: 'pages/home', locale: 'en-US' }],
       })
-      await fx.main.get('landing/extra', 'en').expect(404)
-      await fx.main.get('components/hero-a', 'en').expect(200)
+      await fx.main.get('landing/extra', 'en-US').expect(404)
+      await fx.main.get('components/hero-a', 'en-US').expect(200)
     })
 
     it('allows the deletion when the referrer stops referencing it in the same call', async () => {
@@ -6428,10 +6447,10 @@ Then, before the rate-limit block:
         })
         .expect(200)
       expect(res.body.results).toEqual([
-        { key: 'components/hero-a', locale: 'en', status: 'deleted', version: null, publishStatus: null },
-        { key: 'pages/home', locale: 'en', status: 'updated', version: 2, publishStatus: null },
+        { key: 'components/hero-a', locale: 'en-US', status: 'deleted', version: null, publishStatus: null },
+        { key: 'pages/home', locale: 'en-US', status: 'updated', version: 2, publishStatus: null },
       ])
-      await fx.main.get('components/hero-a', 'en').expect(404)
+      await fx.main.get('components/hero-a', 'en-US').expect(404)
     })
 
     it('answers not-found on the second run', async () => {
@@ -6458,20 +6477,20 @@ Then, before the rate-limit block:
 
     it('does not refuse deleting a schema that documents are bound to; the next save is refused', async () => {
       await fx.write('main', '_schemas/hero', HERO)
-      await fx.write('main', 'heroes/one', { title: 'One' }, 'en', { schema: 'hero' })
+      await fx.write('main', 'heroes/one', { title: 'One' }, 'en-US', { schema: 'hero' })
       const res = await fx.api
         .promote({ from: 'staging', entries: [{ key: '_schemas/hero' }] })
         .expect(200)
       expect(res.body.results[0]).toMatchObject({ status: 'deleted' })
       const save = await fx.main
-        .put('heroes/one', 'en', { type: 'json', content: { title: 'Two' } })
+        .put('heroes/one', 'en-US', { type: 'json', content: { title: 'Two' } })
         .expect(422)
       expect(save.body.fields.schema).toBe('This project has no schema named "hero".')
     })
 
     it('announces a deletion as a change to what is live, after the commit', async () => {
       await fx.write('main', 'landing/going', { v: 1 })
-      await fx.main.publish([{ key: 'landing/going', locale: 'en' }]).expect(200)
+      await fx.main.publish([{ key: 'landing/going', locale: 'en-US' }]).expect(200)
       const seen: PublishChangedEvent[] = []
       const listener = (event: PublishChangedEvent) => seen.push(event)
       app.get(EventEmitter2).on(PUBLISH_CHANGED, listener)
@@ -6481,7 +6500,7 @@ Then, before the rate-limit block:
         app.get(EventEmitter2).off(PUBLISH_CHANGED, listener)
       }
       expect(seen).toEqual([
-        { projectId: fx.projectId, envId: fx.mainId, key: 'landing/going', locale: 'en' },
+        { projectId: fx.projectId, envId: fx.mainId, key: 'landing/going', locale: 'en-US' },
       ])
     })
   })
@@ -6583,10 +6602,10 @@ curl -s -X POST http://localhost:3000/api/v1/projects/handbook/environments -b c
 
 ```bash
 curl -s -X PUT \
-  "http://localhost:3000/api/v1/projects/handbook/envs/staging/documents/guides/intro?locale=en" \
+  "http://localhost:3000/api/v1/projects/handbook/envs/staging/documents/guides/intro?locale=en-US" \
   -u "$CLI" -H 'Content-Type: application/json' \
   -d '{"type":"md","content":"# Introduction\n\nWelcome to the handbook, second edition."}'
-# {"key":"guides/intro","locale":"en","version":2,"contentHash":"7c1d…", ... }
+# {"key":"guides/intro","locale":"en-US","version":2,"contentHash":"7c1d…", ... }
 ```
 
 **3. Compare.** The route is addressed to the *target*; the source is in the
@@ -6599,7 +6618,7 @@ curl -s -X POST "http://localhost:3000/api/v1/projects/handbook/envs/main/compar
   -d '{"from":"staging","scope":[{"prefix":"guides/"}]}'
 # {"from":"staging","to":"main",
 #  "summary":{"added":0,"changed":1,"removed":0,"unchanged":0},
-#  "items":[{"key":"guides/intro","locale":"en","status":"changed","type":"md","targetType":"md",
+#  "items":[{"key":"guides/intro","locale":"en-US","status":"changed","type":"md","targetType":"md",
 #            "title":"Introduction","sourceVersion":2,"sourceHash":"7c1d…",
 #            "targetVersion":1,"targetHash":"aace0321…","metadataDiffers":false,"missingRefs":[]}],
 #  "nextCursor":null}
@@ -6613,10 +6632,10 @@ every promoted head live at one instant; it needs `content:publish`.
 curl -s -X POST "http://localhost:3000/api/v1/projects/handbook/envs/main/promote" \
   -u "$CLI" -H 'Content-Type: application/json' \
   -d '{"from":"staging","scope":[{"prefix":"guides/"}],
-       "entries":[{"key":"guides/intro","locale":"en","baseHash":"aace0321…"}],
+       "entries":[{"key":"guides/intro","locale":"en-US","baseHash":"aace0321…"}],
        "publish":true,"message":"Second edition"}'
 # {"promotion":"66f1a2b3c4d5e6f7a8b9c0d1",
-#  "results":[{"key":"guides/intro","locale":"en","status":"updated","version":2,"publishStatus":"published"}]}
+#  "results":[{"key":"guides/intro","locale":"en-US","status":"updated","version":2,"publishStatus":"published"}]}
 
 curl -s "http://localhost:3000/d/v1/handbook/main/content/guides/intro" -u "$DELIVERY"
 # {"key":"guides/intro", ... ,"content":"# Introduction\n\nWelcome to the handbook, second edition.",
@@ -6624,7 +6643,7 @@ curl -s "http://localhost:3000/d/v1/handbook/main/content/guides/intro" -u "$DEL
 ```
 
 The version `main` now holds is its own — number 2 in `main`'s history, with
-`"promotedFrom":{"env":"staging","version":2}` on it — and `staging` is
+`"promotedFrom":{"kind":"promote","env":"staging","version":2}` on it — and `staging` is
 byte-for-byte what it was.
 
 **5. A stale base is refused.** Edit `guides/intro` in `main`, then promote
@@ -6634,10 +6653,10 @@ is named.
 ```bash
 curl -s -X POST "http://localhost:3000/api/v1/projects/handbook/envs/main/promote" \
   -u "$CLI" -H 'Content-Type: application/json' \
-  -d '{"from":"staging","entries":[{"key":"guides/intro","locale":"en","baseHash":"aace0321…"}]}'
+  -d '{"from":"staging","entries":[{"key":"guides/intro","locale":"en-US","baseHash":"aace0321…"}]}'
 # HTTP 409
 # {"error":"base_mismatch","message":"Another writer changed these documents; compare again and retry.",
-#  "conflicts":[{"key":"guides/intro","locale":"en","remoteVersion":3,"remoteHash":"91e0…"}]}
+#  "conflicts":[{"key":"guides/intro","locale":"en-US","remoteVersion":3,"remoteHash":"91e0…"}]}
 ```
 
 A key the source no longer holds is a deletion in the target — refused with
@@ -6676,6 +6695,8 @@ Append to the table in §14 of `docs/superpowers/specs/2026-09-12-quillet-enviro
 | "Written earlier in this same call" | Earlier in the *request*: within each of the three write groups (`_index`, `_schemas/`, the rest) entries are applied in request order, exactly as a push applies them, so a typed reference's target must precede the page that names it or be live in the target already. The dashboard sends selections in key order and the CLI shape (§13) will; a caller that sends a page before its component is refused with the save's sentence (§8.2). |
 | The source's own conflicts | A stale `sourceHash` and a stale `baseHash` are one 409 `base_mismatch`, listing the source conflicts first; nothing in the source is named as a "remote" except its head (§8.7). |
 | A clone's record | `publish: false`, `scope: null`, `message: "Cloned from <from>"`, `counts.created` the documents written, `entries: []` (§3.1, §6.2). |
+| `promotedFrom.kind` | `VersionView.promotedFrom` carries `kind` (`promote` \| `clone`) beside `env` and `version`, so the history says "Cloned from main (v3)" against "Promoted from staging (v7)" from the field rather than by parsing the message; §3.3 amended in Task 5 (the dashboard plan's request). |
+| Locales in every example | Region-qualified — `en-US`, `de-DE`, `uk-UA` — as the locale catalogue the locales-environments plan introduced spells them; every fixture and every README example here uses those. |
 ```
 
 Also amend §5.4's route list sentence to read `errors: ['forbiddenBatch', 'notFound', 'baseMismatch', 'payloadTooLarge', 'rateLimited', 'unavailable', 'validation']` — "the push's list plus the limiter's two".
