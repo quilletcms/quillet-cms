@@ -16,6 +16,14 @@ export const qk = {
     ['documents', slug, env, params] as const,
   document: (slug: string, env: string, key: string, locale: string) =>
     ['document', slug, env, key, locale] as const,
+  /**
+   * A folder's settings, read off its `_index` — its own key, and not the
+   * `_index` document's: the two hold different shapes, and a cache entry that
+   * was a `FolderMeta` for the tree and a `DocumentView` for the editor was
+   * whichever had asked first, with the other one crashing on it.
+   */
+  folder: (slug: string, env: string, path: string, locale: string) =>
+    ['folder', slug, env, path, locale] as const,
   versions: (slug: string, env: string, key: string, locale: string) =>
     ['versions', slug, env, key, locale] as const,
   schemas: (slug: string, env: string) => ['schemas', slug, env] as const,

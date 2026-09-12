@@ -11,7 +11,7 @@ import {
 import { api } from '../client'
 import { isApiError } from '../errors'
 import { qk } from '../keys'
-import { INDEX_SEGMENT } from '@/lib/key'
+import { folderOf, INDEX_SEGMENT, isIndexKey } from '@/lib/key'
 import type { components, operations } from '../schema'
 
 type DocumentView = components['schemas']['DocumentView']
@@ -186,7 +186,7 @@ function readFolderMeta(document: DocumentView): FolderMeta {
  */
 export const folderMetaQuery = (slug: string, env: string, path: string, locale: string) =>
   queryOptions({
-    queryKey: qk.document(slug, env, `${path}${INDEX_SEGMENT}`, locale),
+    queryKey: qk.folder(slug, env, path, locale),
     queryFn: async (): Promise<FolderMeta | null> => {
       try {
         const document = (
@@ -252,6 +252,22 @@ function invalidateDocument(
   void queryClient.invalidateQueries({ queryKey: qk.versions(slug, env, key, locale) })
   void queryClient.invalidateQueries({ queryKey: ['references', slug, env] })
   void queryClient.invalidateQueries({ queryKey: qk.schemas(slug, env) })
+  invalidateFolderOf(queryClient, slug, env, { key, locale })
+}
+
+/**
+ * The folder settings a write to an `_index` changed — the title the tree
+ * shows, the order it sorts by, the type a new document starts as. Only for
+ * an `_index`: any other key leaves its folder's settings as they were.
+ */
+function invalidateFolderOf(
+  queryClient: ReturnType<typeof useQueryClient>,
+  slug: string,
+  env: string,
+  { key, locale }: DocumentTarget,
+) {
+  if (!isIndexKey(key)) return
+  void queryClient.invalidateQueries({ queryKey: qk.folder(slug, env, folderOf(key), locale) })
 }
 
 /** What a save sends: the document, its body, and optionally the head it expects. */
@@ -358,6 +374,8 @@ export function useRenameDocument(slug: string, env: string) {
       for (const locale of locales) {
         void queryClient.invalidateQueries({ queryKey: qk.document(slug, env, from, locale) })
         void queryClient.invalidateQueries({ queryKey: qk.document(slug, env, to, locale) })
+        invalidateFolderOf(queryClient, slug, env, { key: from, locale })
+        invalidateFolderOf(queryClient, slug, env, { key: to, locale })
       }
     },
   })

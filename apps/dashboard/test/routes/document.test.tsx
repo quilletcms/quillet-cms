@@ -236,6 +236,22 @@ describe('the document editor', () => {
     expect(screen.queryByRole('combobox', { name: 'Schema' })).not.toBeInTheDocument()
   })
 
+  // The tree reads `landing/_index` as the folder's settings, the editor reads
+  // it as a document, and the two used to share one cache entry: whichever
+  // asked first answered the other, and the editor crashed on a `FolderMeta`
+  // with no `key`. So the tree goes first here, and the editor must still open.
+  it('opens a folder’s settings after the tree has already read them', async () => {
+    const { router, queryClient } = await renderRoute('/p/acme/docs?prefix=landing/')
+    await screen.findByRole('tree', { name: 'Documents' })
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+
+    await act(() => router.navigate({ href: '/p/acme/docs/landing/_index?locale=en' }))
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    expect(screen.getByText(/^Folder settings\./, { selector: 'p' })).toBeInTheDocument()
+    expect(screen.queryByText(copy.somethingWentWrong)).not.toBeInTheDocument()
+  })
+
   it('takes Ctrl+S away from the browser even with nothing to save', async () => {
     await renderRoute(HERO)
     await screen.findByRole('textbox', { name: 'Document content' })
