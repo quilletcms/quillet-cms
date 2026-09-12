@@ -21,7 +21,9 @@ import { useRouterState } from '@tanstack/react-router'
  * current and leaves the person on it, and leaving a folder from an open
  * document is a hop the tree has already promised to land on a row — a promise
  * it keeps in the same commit as the address changes when the level is cached,
- * which is exactly when this would take the row's focus a moment later.
+ * which is exactly when this would take the row's focus a moment later. Nor
+ * from the frame the tree parks focus in while a level it has not read yet
+ * loads: the promise is the same, only kept a moment later.
  */
 export function useRouteFocus(target: RefObject<HTMLElement | null>): void {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
@@ -30,7 +32,9 @@ export function useRouteFocus(target: RefObject<HTMLElement | null>): void {
   useEffect(() => {
     if (seen.current === pathname) return
     seen.current = pathname
-    if (document.activeElement?.closest('[role="tree"]')) return
+    // The tree's rows, or the frame around them that holds focus for the
+    // moment between one level and the next (`DocumentTree`).
+    if (document.activeElement?.closest('[role="tree"], [data-slot="document-tree"]')) return
     target.current?.focus({ preventScroll: true })
   }, [pathname, target])
 }

@@ -148,19 +148,30 @@ export function DocumentTree({ project, env, urlEnv, prefix, openKey }: Document
     [leaves, project, env, urlEnv, claimRow],
   )
 
-  if (documents.isPending) return <LoadingState label="Loading documents" />
-
-  if (documents.isError) {
-    return <ErrorState error={documents.error} onRetry={() => void documents.refetch()} />
-  }
+  // Where focus waits between levels when nothing else can hold it. The rows
+  // of the level being left go with it, and so does the up link once the
+  // root is reached — and a removed element's focus falls to `<body>`, the
+  // top of the page. The frame outlives every level, so the up link hands
+  // focus to it for the moment before the first row of the level above is
+  // there to take it (`focusFirst`, the same promise the arrows make).
+  const frame = useRef<HTMLDivElement>(null)
 
   return (
-    <div className="flex flex-col gap-2">
+    <div
+      ref={frame}
+      tabIndex={-1}
+      data-slot="document-tree"
+      className="flex flex-col gap-2 outline-none"
+    >
       {prefix ? (
         <Link
           to="/p/$project/docs"
           params={{ project: project.slug }}
           search={searchFor(parentPrefix(prefix))}
+          onClick={() => {
+            focusFirst()
+            frame.current?.focus()
+          }}
           className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           <CornerLeftUp aria-hidden="true" className="size-3.5" />
@@ -168,7 +179,11 @@ export function DocumentTree({ project, env, urlEnv, prefix, openKey }: Document
         </Link>
       ) : null}
 
-      {rows.length === 0 ? (
+      {documents.isPending ? (
+        <LoadingState label="Loading documents" />
+      ) : documents.isError ? (
+        <ErrorState error={documents.error} onRetry={() => void documents.refetch()} />
+      ) : rows.length === 0 ? (
         <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed p-4">
           <p className="text-sm text-muted-foreground">No documents yet</p>
           <NewDocumentDialog

@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
+import { gate } from '../msw/gate'
 import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 import { fx, type DocumentPage, type DocumentView } from '../msw/fixtures'
@@ -406,6 +407,55 @@ describe('the document tree keyboard', () => {
     await waitFor(() => expect(document.activeElement).toHaveAttribute('role', 'treeitem'))
     expect(document.activeElement).toHaveAttribute('aria-expanded', 'false')
     expect(items()).toContain(document.activeElement)
+  })
+
+  // "Up one level" is a link over the rows rather than a row, so the tree's
+  // own key handling never sees it. Enter on it changes the level like a left
+  // arrow does, and has to land like one: on the first row of the level
+  // above, never on `<body>` — which is where focus falls when the link goes
+  // with its level, and where a keyboard user would restart the page from.
+  it('keeps focus in the tree after Enter on “Up one level”, while the level above loads', async () => {
+    // The root has not been read yet, and is held until the test lets go.
+    const root = gate()
+    server.use(
+      http.get(LIST, async ({ request }) => {
+        if (new URL(request.url).searchParams.get('prefix')) return undefined
+        await root.held
+        return undefined
+      }),
+    )
+    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await screen.findByRole('treeitem', { name: 'hero' })
+    const up = screen.getByRole('link', { name: 'Up one level' })
+
+    up.focus()
+    await userEvent.keyboard('{Enter}')
+
+    await screen.findByRole('status', { name: 'Loading documents' })
+    expect(document.body).not.toHaveFocus()
+
+    root.release()
+    // A row of the root, not `<body>`. Which row is the first is settled a
+    // moment after the rows themselves — the root sorts by `_index` order
+    // once the folder settings arrive — so the level is the assertion.
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('role', 'treeitem'))
+    expect(items()).toContain(document.activeElement)
+    expect(screen.queryByRole('link', { name: 'Up one level' })).toBeNull()
+  })
+
+  it('lands on the first row of a level above that is already drawn', async () => {
+    await renderRoute('/p/acme/docs')
+    const landing = await screen.findByRole('treeitem', { name: 'landing' })
+    landing.focus()
+    await userEvent.keyboard('{ArrowRight}')
+    await waitFor(() => expect(document.activeElement).toHaveAccessibleName('hero'))
+
+    const up = screen.getByRole('link', { name: 'Up one level' })
+    up.focus()
+    await userEvent.keyboard('{Enter}')
+
+    await waitFor(() => expect(document.activeElement).toBe(items()[0]))
+    expect(document.body).not.toHaveFocus()
   })
 
   it('starts each level at its first row', async () => {
