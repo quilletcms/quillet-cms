@@ -30,6 +30,12 @@ const shell = getRouteApi('/_app/p/$project')
  * a prefix that is not a folder has nothing under it, and the tree at the
  * root is where somebody can find what they were looking for.
  *
+ * `unknown` rather than `string`, because the router's search parser decodes
+ * anything JSON-shaped before this runs: `?prefix=123` arrives as a number,
+ * `?prefix=null` as `null`, `?prefix=true` as a boolean. A schema that asked
+ * for a string first would refuse those before the transform had its say —
+ * and refusing is the error page this exists to avoid.
+ *
  * Optional rather than defaulted to `''`: a default is written back into the
  * location, so every address under the shell would grow a `?prefix=` it never
  * asked for — including the ones that are not about a folder at all. The root
@@ -37,9 +43,11 @@ const shell = getRouteApi('/_app/p/$project')
  */
 const search = z.object({
   prefix: z
-    .string()
+    .unknown()
     .optional()
-    .transform((prefix) => (prefix !== undefined && isValidPrefix(prefix) ? prefix : undefined)),
+    .transform((prefix) =>
+      typeof prefix === 'string' && isValidPrefix(prefix) ? prefix : undefined,
+    ),
 })
 
 export const Route = createFileRoute('/_app/p/$project/docs')({

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
@@ -198,28 +198,33 @@ describe('the document tree', () => {
     expect(await screen.findByRole('treeitem', { name: 'old_index' })).toBeInTheDocument()
     expect(screen.getByRole('treeitem', { name: 're_indexing' })).toBeInTheDocument()
     expect(items()).toHaveLength(2)
+  })
 
-    // And the settings document itself is still nowhere in its own folder.
-    cleanup()
+  it('still hides the settings document in its own folder', async () => {
     await renderRoute('/p/acme/docs?prefix=landing%2F')
     expect(await screen.findByRole('treeitem', { name: 'hero' })).toBeInTheDocument()
     expect(items()).toHaveLength(1)
   })
 
-  it('treats an invalid ?prefix= as the root rather than crashing', async () => {
-    // Not a folder: no trailing slash, and a leading one. The tree opens at
-    // the root, and nothing on screen says something went wrong.
-    await renderRoute('/p/acme/docs?prefix=/nope')
-    expect(await screen.findByRole('treeitem', { name: /Documentation/ })).toBeInTheDocument()
-    expect(items().map((item) => item.textContent)).toEqual([
-      'Documentation2',
-      '_schemas2',
-      'landing1',
-      'notes2',
-    ])
-    expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.queryByText(copy.somethingWentWrong)).toBeNull()
-  })
+  // Not a folder: no trailing slash and a leading one — and three values the
+  // router's search parser hands over as JSON rather than as strings, so a
+  // schema that asked for a string before looking at the value would throw
+  // into the error boundary. The tree opens at the root every time, and
+  // nothing on screen says something went wrong.
+  for (const prefix of ['/nope', '123', 'null', 'true']) {
+    it(`treats an invalid ?prefix=${prefix} as the root rather than crashing`, async () => {
+      await renderRoute(`/p/acme/docs?prefix=${prefix}`)
+      expect(await screen.findByRole('treeitem', { name: /Documentation/ })).toBeInTheDocument()
+      expect(items().map((item) => item.textContent)).toEqual([
+        'Documentation2',
+        '_schemas2',
+        'landing1',
+        'notes2',
+      ])
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(screen.queryByText(copy.somethingWentWrong)).toBeNull()
+    })
+  }
 
   it('offers somewhere to start when the project has no documents', async () => {
     state.documents.clear()

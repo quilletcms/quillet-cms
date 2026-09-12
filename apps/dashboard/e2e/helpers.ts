@@ -276,6 +276,11 @@ export function pathIs(pathname: string): (url: URL) => boolean {
  * whatever the page spends getting there — a route still compiling, a slow
  * worker — is not taken out of the time the shot has. A caller that only wants
  * the state and not a picture of it leaves it out and gets the plain delay.
+ *
+ * Per request, not per call: a second request to the same URL after the state
+ * has gone waits out `ms` for a locator that will not show and then holds for
+ * `ms` again. Bounded and swallowed, so slower rather than wrong — and no
+ * caller re-requests within a test today.
  */
 export async function stall(
   page: Page,
