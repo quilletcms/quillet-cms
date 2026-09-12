@@ -7,8 +7,8 @@ authoring, keys and publishing, and a cached public read API under `/d/v1` that
 serves published content with locale fallback and `ETag`-based conditional
 requests.
 
-This repository is the API and its OpenAPI contract. The dashboard, the browser
-SDK and the CLI are separate.
+This repository is the API, its OpenAPI contract and the dashboard
+(`apps/dashboard`). The browser SDK and the CLI are separate.
 
 ## Prerequisites
 
@@ -67,6 +67,49 @@ npm run e2e -w apps/dashboard   # the browser suite (see Browser verification)
 was built on already had unrelated containers on 6379 and 6380. `REDIS_URL` in
 `.env.example` matches. Tests take the same default and can be pointed
 elsewhere with `TEST_REDIS_URL`.
+
+## Testing the prototype
+
+A walk through the dashboard in a browser, about twenty minutes from a fresh
+checkout. Every address, button and sentence below is the one on screen; each
+step is one action, followed by what you should see. Two `curl` steps use the
+key a step above prints once.
+
+1. **Start the stack.** `docker compose up -d`, then `set -a && . ./.env && set +a && npm run dev` — the API answers on http://localhost:3000 (`curl http://localhost:3000/readyz` prints `{"status":"ok","mongo":"up","redis":"up"}`) and the dashboard on http://localhost:5173.
+2. **Open http://localhost:5173** — you are sent to **Sign in** (`/login`).
+3. **Press "Create one"** under the form — **Create account**. Fill Name, Email and a Password of at least 12 characters, press **Create account** — back on **Sign in** with the notice "Account created — sign in to continue."
+4. **Sign in** — **Projects**, "No projects yet", with a **Create a project** button.
+5. **Create the project:** Name `Handbook`, Slug `handbook`, Default locale `en`, Locales `en, de`, press **Create project** — `/p/handbook/docs`: a sidebar with the **Environment** select on "Main", the sections Documents, Schemas and Settings, and "No documents yet" beside a **New document** button.
+6. **New document:** Key `landing/hero`, Type **Structured**, press **Create document** — the editor opens at `/p/handbook/docs/landing/hero` on `{}`; the tree opens the `landing` folder (an **Up one level** link over its one row, `hero`), the breadcrumb reads "Handbook / landing / hero", and the top bar holds `v1`, **Save**, a **Draft** pill, **Publish** and **History**.
+7. **Replace the text** with `{"title": "Hello", "cta": "Go"}` and press **Save** (or Ctrl/Cmd+S) — "Saved." above the editor and `v2` beside Save (v1 is the empty document the dialog created).
+8. **Press Publish** — the pill reads **Published v2**, and a ⋮ button beside it (**Publishing actions**) holds **Unpublish**.
+9. **Press Pretty-print**, then delete the colon after `"title"` — a red sentence above the editor, "Line 2, column 11: a colon was expected after the property name.", a marker under the spot in the text, and Save unavailable. Put the colon back and press **Save** — "Saved.", and still `v2`: reformatting is not a change to the content, so no version is added.
+10. **A Markdown document:** press **Up one level**, then **New document**: Key `guides/intro`, Type **Markdown**, **Create document** — a **Write** pane beside a **Preview** pane (two tabs of the same names on a window 1024 px wide or narrower); type `# Introduction` and the preview draws the heading; **Save**.
+11. **A plain-text document:** **Up one level**, **New document**: Key `notes/plain`, Type **Plain text** — a monospaced text area and nothing else; type a line and **Save**.
+12. **Open `landing/hero` again and press the locale switcher** in the top bar (it reads **en**), then choose **de (not translated)** — "This document has no de translation yet." over the en document, read-only.
+13. **Press "Start the de translation"** — the editor opens on `{}` and the panel **2 fields inherited from en** lists `title` and `cta`, each with an **Inherited from en** badge.
+14. **Press `title` in that panel** — it leaves the list (**1 field inherited from en**) and `"title": "Hello"` is in the text; change it to `"Hallo"` and **Save** — "Saved."
+15. **Open `guides/intro` in `de`** the same way — the same offer, this time with an **Inherited from en** badge over the read-only body: a Markdown or text document falls back as a whole.
+16. **Press Schemas** in the sidebar — "No schemas yet" and a **New schema** button. Press it: Name `hero`, and replace the schema text with `{"type":"object","properties":{"title":{"type":"string"},"cta":{"type":"string"}},"required":["title"],"additionalProperties":false}` — the line under the editor reads "Checked against the specification as you type"; press **Create schema** — it opens in the ordinary editor at `_schemas/hero`.
+17. **Press Publish** on the schema — **Published v1**. A document bound to a schema can only be published once the schema is live.
+18. **Bind from the Details panel:** open `landing/hero` (en). Under **Details**, the **Schema** select reads **None**; choose `hero` and **Save** — the editor gains a **Form / JSON** toggle and opens on **Form**, with a `title` box and a `cta` box.
+19. **Bind from the folder:** press `landing` in the breadcrumb, then **New document** — the Key box is pre-filled with `landing/`; make it `landing/_index`, **Create document** — the editor says "Folder settings. Set `defaultSchema` to a schema name to validate every JSON document in this folder."; type `{"title": "Landing", "defaultSchema": "hero"}` and **Save** — at the root of the tree the folder is now called **Landing**. Back in `landing/hero`, the Schema select's first option reads **Inherit from folder**; choose it and **Save** — it reads **Inherited from folder: hero** and the form is still there.
+20. **Press Schemas** — the table lists `hero`, draft `v1`, published `v1`, in force for `1` document; press **Validate all** — a **Validation results** sheet listing `landing/hero (en)` as "Valid".
+21. **Problems in the JSON view:** back in `landing/hero`, press **JSON** and delete the `"title"` line — **1 problem** under the editor: `title` "Missing `title`.", with a marker in the text; press the row and the cursor goes to it. Press **Save** anyway — the API refuses it and the same sentence stays in the list, with no banner.
+22. **Problems in the form view:** put the line back and press **Form** (while the text is not JSON the tab is unavailable and says "Fix the JSON first."); clear the `title` box and **Save** — "Missing `title`." under the box. Type the title back.
+23. **A component slot:** Schemas → **New schema** `page` with `{"type":"object","properties":{"title":{"type":"string"},"hero":{"type":"object","x-quillet":{"ref":"hero","label":"Hero"}}},"required":["title"]}`, **Create schema**, **Publish**. Then **Documents** → **New document** `pages/home` (Structured) — it opens on `{}`. The page comes first, while its folder is unbound: the dialog creates an empty document, and a folder already bound to a schema with a required field refuses one with the schema's first complaint. Now **Up one level**, **New document** `pages/_index` with `{"defaultSchema": "page"}`, **Save**.
+24. **Open `pages/home`** — it opens as a form. Type `Home` in `title`; **Hero** is a combobox: press it, choose `landing/hero`, **Save** — "Saved."
+25. **Open `landing/hero`** — the **Used by** panel lists `pages/home` with `hero` under it (the slot). Hover the `hero` row in the tree and press its ⋮ (**Actions for hero**) — **Rename (F2)** and **Delete (Del)** are dimmed; pressing Delete opens the reason, "This document is referenced by other documents; remove those references first. pages/home.", with **Delete document** unavailable.
+26. **Publish `pages/home`** from its editor (**Published v2**), and the de translation of `landing/hero` from its — switch the locale to **de**, **Publish** (**Published v2**).
+27. **A delivery key:** **Settings** → **Keys** → **New key**: Name `Website`, Kind **Delivery**, Environment `Main (main)`, press **Create key** — **Your new key** shows the **Secret** once, with `Website · qk_…` under it. Copy both halves, then press **I have copied the secret** — the key is in the table with a **Revoke** button and no secret.
+28. **Read it through delivery:** `curl -s -u 'qk_…:qs_…' http://localhost:3000/d/v1/handbook/main/content/pages/home` — `content.hero` is the hero's body inlined, `{"title":"Hello","cta":"Go"}`, and `_meta.refs[0].key` is `landing/hero`. Add `?locale=de` — `content.hero.title` is `Hallo` and `_meta.refs[0].resolvedLocale` is `de`, while the page itself reports `"fallbackLocale":"en"` and `"fallbacks":["*"]`: it has no de version of its own.
+29. **A conflicting edit:** open `landing/hero` in two tabs, both on **JSON**. In the first, change `cta` and **Save**. In the second, change `title` and **Save** — a red banner, "This document moved on — Someone else saved this document — reload to see their version, then reapply your change.", with **Reload** inside it.
+30. **Press Reload** — **Discard your changes?** names `landing/hero`; press **Discard and reload** — the first tab's text, and a notice "Your previous edits were discarded." with **Restore them** beside it; press that — your text is back, unsaved, and **Save** now lands.
+31. **Press History** — a sheet lists v4 down to v1, **Published** on v2, each with who wrote it ("you") and the note it was saved with, if any. Press **View** on `v1` — "Viewing v1 — the current draft is v4" with **Back to draft** and **Restore as new draft**; press Restore — refused: "Could not restore this version". v1 is the empty document the dialog created, and the folder's schema now requires a title.
+32. **Open History again and press View on `v2`** — "Viewing v2 — the current draft is v4"; press **Restore as new draft** — back on the draft at `v5`, whose History entry reads "Restored v2".
+33. **Keyboard:** on any project page press Tab once — **Skip to content** appears in the top-left corner; Enter puts focus in the content area. Tab on through the sidebar until a row of the tree has focus (the folders come first, `_schemas` among them): ↓ and ↑ move between rows, → opens a folder (focus lands on its first row), ← goes up a level, Enter opens a document (its row stays focused and is marked as the current page), F2 opens **Rename this document**, Delete opens **Delete this document?**, and Shift+F10 opens the row's menu — **Rename (F2)** and **Delete (Del)**; Escape closes each and puts focus back on the row.
+34. **A locale the project does not have:** change the address to `…/docs/landing/hero?locale=fr` — "This project has no fr locale." with an **Open the en version** button, and nothing fetched behind it.
+35. **Roles:** register a second account in a private window. As the owner: **Settings** → **Members** → **Add member**, that email, Role `viewer`, **Add member** — the person is listed with a `viewer` badge. Signed in as them: **Settings** says "Only an owner can change this", there is no **Keys** tab, **Members** says "You can't see the member list", and editing a document then pressing **Save** answers with a banner above the editor, "Could not save this document — This needs the editor role."
 
 ## The first project, end to end
 
@@ -428,6 +471,44 @@ the tree's rename and delete are taken away with the reason on the button — a
 rename is a copy and a delete, and the API refuses both with a 409 rather than
 leave a page pointing at nothing.
 
+Four things the v1 follow-ups changed are visible on these screens:
+
+- **The caller's role comes from the project.** `ProjectView.role` says what
+  the signed-in person may do, so a settings screen answers a non-owner before
+  it asks for anything: **Keys** is absent from the Settings tabs for anybody
+  but an owner and says "You can't manage API keys" when reached by address,
+  **Members** says "You can't see the member list" to a viewer, and the project
+  form says "Only an owner can change this". A write is still the API's to
+  refuse — a viewer who edits a document and saves is told "Could not save this
+  document — This needs the editor role." above the editor, not in the Details
+  column.
+- **Every save carries `If-Match`.** The editor sends the hash of the version it
+  loaded, then of each version it saved, so a document changed elsewhere is
+  refused with a 409 rather than overwritten. The screen says "This document
+  moved on" with **Reload** in the box; with anything unsaved the reload asks
+  "Discard your changes?" first, and afterwards offers the discarded text back
+  ("Your previous edits were discarded." — **Restore them**). A restore from
+  History sends no `If-Match`, on purpose: it is writing old bytes over new ones.
+- **A translation is checked on what a reader would get.** A non-default locale
+  is validated against its fields merged over the default locale's draft — in
+  the browser as it is typed and by the API on save — so a translation started
+  as `{}` under a schema with required fields is accepted, and a field the
+  default locale is missing is reported under its own path as "Inherited from
+  en: Missing `summary`." from both ends.
+- **Version history pages.** `GET …/versions/{key}` answers fifty at a time and
+  without bodies; the History sheet drains every page, and only the version
+  viewer asks for bodies.
+
+Smaller ones, in the same release: a `?locale=` the project does not have is a
+state ("This project has no fr locale.") rather than an empty switcher; a JSON
+parse error is said in plain words ("Line 2, column 11: a colon was expected
+after the property name.") with a marker in the text; an untranslated Markdown
+or text document carries the **Inherited from en** badge over its read-only
+body; each document row in the tree has a menu (⋮, or Shift+F10) offering
+**Rename (F2)** and **Delete (Del)**, and the open document's row is marked as
+the current page; the first Tab on any project page is **Skip to content**, and
+following a section link moves focus to what arrived.
+
 ## Browser verification
 
 The dashboard's screens are checked in a real browser, at two widths, against a
@@ -457,18 +538,29 @@ The one thing to know: `reuseExistingServer` is on, so a dev server **you**
 already have on :3000 or :5173 is used as it is, with whatever environment it
 was started with. Stop those first if you want the isolated database.
 
-The suite is eight files:
+The worker's shared seed — two projects, an owner and an editor — is read-only
+and binds no folder to a schema. A spec that needs the form view, a schema's
+refusal or a schema's document count calls `bindLandingSchema(request, slug,
+name)` from `e2e/seeders.ts` on a project of its own: it writes `landing/_index`
+with `defaultSchema`, which changes what every document under `landing/` is.
 
-| File                       | What it proves                                                                                                                                                                                                                                       |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `flow.spec.ts`             | One person registers, creates a project, writes and publishes a document, translates one field of it, mints a delivery key — and a `GET /d/v1/…?locale=de` with that key reports `fallbacks: ["cta"]`.                                               |
-| `states.spec.ts`           | Every screen of §9.1 in its loading, empty, error and populated state. At 1024 px each populated screen must also fit without a horizontal scrollbar.                                                                                                |
-| `a11y.spec.ts`             | Zero `wcag2a`/`wcag2aa` violations on every screen, plus the keyboard path through the document tree to Save.                                                                                                                                        |
-| `schemas.spec.ts`          | The Schemas page's own gestures: a validation report in a sheet, the types file handed to the browser as a download, and a new schema written and opened.                                                                                            |
-| `editor-schema.spec.ts`    | A document that breaks its schema is told so while it is typed and again when the API refuses the save, in one list that points at the field.                                                                                                        |
-| `form-view.spec.ts`        | One draft behind both views, a 422 landing under the field it is about, and the one sentence a schema no form can be drawn from gets instead.                                                                                                        |
-| `references.spec.ts`       | A reference picked in the form is inlined by delivery, listed under Used by, and refuses to be renamed or deleted while it is.                                                                                                                       |
-| `component-states.spec.ts` | Every screen the schemas and references work added — the Schemas page, both editor views, the New schema dialog, the picker, Used by, the refusal — in each state it has, at both widths, fitting 1024 px and axe-clean in every state but the wait. |
+The suite is nine files:
+
+| File                       | What it proves                                                                                                                                                                                                                                                                                                                                   |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `flow.spec.ts`             | One person registers, creates a project, writes and publishes a document, translates one field of it, mints a delivery key — and a `GET /d/v1/…?locale=de` with that key reports `fallbacks: ["cta"]`.                                                                                                                                           |
+| `states.spec.ts`           | Every screen of §9.1 in its loading, empty, error and populated state. At 1024 px each populated screen must also fit without a horizontal scrollbar.                                                                                                                                                                                            |
+| `a11y.spec.ts`             | Zero `wcag2a`/`wcag2aa` violations on every screen, plus the keyboard path through the document tree to Save.                                                                                                                                                                                                                                    |
+| `schemas.spec.ts`          | The Schemas page's own gestures: a validation report in a sheet, the types file handed to the browser as a download, and a new schema written and opened.                                                                                                                                                                                        |
+| `editor-schema.spec.ts`    | A document that breaks its schema is told so while it is typed and again when the API refuses the save, in one list that points at the field.                                                                                                                                                                                                    |
+| `form-view.spec.ts`        | One draft behind both views, a 422 landing under the field it is about, and the one sentence a schema no form can be drawn from gets instead.                                                                                                                                                                                                    |
+| `references.spec.ts`       | A reference picked in the form is inlined by delivery, listed under Used by, and refuses to be renamed or deleted while it is.                                                                                                                                                                                                                   |
+| `component-states.spec.ts` | Every screen the schemas and references work added — the Schemas page, both editor views, the New schema dialog, the picker, Used by, the refusal — in each state it has, at both widths, fitting 1024 px and axe-clean in every state but the wait.                                                                                             |
+| `followup-states.spec.ts`  | The states the v1 follow-ups added — the role refusals on Keys and Members, a save refused above the editor, the conflict's reload and the edit it offers back, a translation's inherited problem, the unknown-locale state, a schema closure cut off at its bound, a history of more than one page — photographed at both widths and axe-clean. |
+
+Every populated screen is also measured: at 1024 px it must not scroll
+sideways, inside the project shell it must not scroll as a whole (only the
+content area does), and a dialog or a popup must fit the window both ways.
 
 Screenshots land in `apps/dashboard/screenshots/`, named
 `<screen>-<state>-<width>.png`. They are gitignored on purpose: they are what a
@@ -742,6 +834,7 @@ change in behaviour — they were true before and undocumented.
 
 ```
 apps/api            the API
+apps/dashboard      the dashboard, built by Vite and served by the API at /
 packages/*          shared eslint and tsconfig
 openapi.json        the generated contract
 docker-compose.yml  Mongo (replica set) and Redis
