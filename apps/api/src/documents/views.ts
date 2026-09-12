@@ -86,6 +86,11 @@ export type DocumentView = {
   effectiveSchema: string | null
   /** `null` exactly when `effectiveSchema` is. */
   schemaSource: SchemaSource | null
+  /**
+   * The value of the component's preview field in this document's current
+   * body, cut to 120 characters, or `null` (§8.3).
+   */
+  preview: string | null
   version: number | null
   contentHash: string | null
   publishedVersion: number | null
@@ -112,6 +117,12 @@ export type DocumentRow = {
   searchable: boolean | null
   /** Named as it is stored; the view calls it `schema`. */
   schemaName: string | null
+  /**
+   * Derived on save from the body and the schema in force, and read straight
+   * out. Optional in the type, not on the wire: a row written before the field
+   * existed carries none at all, and the view answers `null` for it.
+   */
+  preview?: string | null
   createdBy: string
   createdAt: Date
   updatedAt: Date
@@ -162,6 +173,9 @@ export function toDocumentView(row: DocumentRow, parts: DocumentViewParts): Docu
     schema: row.schemaName ?? null,
     effectiveSchema: binding.effectiveSchema,
     schemaSource: binding.schemaSource,
+    // A row written before this field existed carries none, and a view may
+    // never serve `undefined`.
+    preview: row.preview ?? null,
     version: parts.current?.number ?? null,
     contentHash: parts.current?.contentHash ?? null,
     publishedVersion: parts.published?.number ?? null,
@@ -186,6 +200,12 @@ export type ReferenceUse = {
    * but `{ "$ref": … }`.
    */
   path: string
+  /**
+   * The referrer's own label (§8.3), so the "Used by" panel can name a page by
+   * its headline rather than by its key alone. `null` where the referrer's
+   * component names no preview field, or its body does not fill it.
+   */
+  preview: string | null
 }
 
 /**

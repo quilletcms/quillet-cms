@@ -1395,7 +1395,9 @@ describe('component settings, end to end', () => {
         .get(`/api/v1/projects/${slug}/envs/main/references/support/contact`)
         .set('Cookie', cookie)
         .expect(200)
-      expect(res.body.usedBy).toEqual([{ key: 'notes/one', locale: 'de-DE', path: 'more' }])
+      expect(res.body.usedBy).toEqual([
+        { key: 'notes/one', locale: 'de-DE', path: 'more', preview: null },
+      ])
     })
 
     it('accepts a reference to a translated target, in either locale', async () => {
@@ -1724,6 +1726,229 @@ describe('component settings, end to end', () => {
       } finally {
         reads.mockRestore()
       }
+    })
+  })
+  describe('preview and the component listing', () => {
+    async function library(): Promise<Fixture> {
+      const it = await fixture()
+      await it.api.put('_schemas/cta', 'en-US', { type: 'json', content: CTA }).expect(200)
+      await it.api.put('_schemas/hero', 'en-US', { type: 'json', content: HERO }).expect(200)
+      return it
+    }
+
+    it('derives a preview on save and carries it on the view, the listing and the references', async () => {
+      const { api, cookie, slug } = await library()
+      const saved = await api
+        .put('blocks/a', 'en-US', {
+          type: 'json',
+          schema: 'hero',
+          content: { headline: '  Everything is 20% off  ' },
+        })
+        .expect(200)
+      expect(saved.body.preview).toBe('Everything is 20% off')
+
+      const read = await api.get('blocks/a', 'en-US').expect(200)
+      expect(read.body.preview).toBe('Everything is 20% off')
+
+      const listed = await api.list({ prefix: 'blocks/' }).expect(200)
+      expect(listed.body.items).toEqual([
+        expect.objectContaining({ key: 'blocks/a', preview: 'Everything is 20% off' }),
+      ])
+
+      const report = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${slug}/envs/main/schemas/hero/validate`)
+        .set('Cookie', cookie)
+        .expect(200)
+      expect(report.body.results).toEqual([
+        expect.objectContaining({ key: 'blocks/a', preview: 'Everything is 20% off' }),
+      ])
+
+      // And the panel that says who points at it names the referrer by its own
+      // label rather than by its key.
+      await api
+        .put('_schemas/card', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            title: 'Card',
+            properties: {
+              headline: { type: 'string' },
+              target: { type: 'object', 'x-quillet': { ref: 'hero' } },
+            },
+            required: ['headline'],
+            additionalProperties: false,
+            'x-quillet': { preview: 'headline', order: ['headline', 'target'] },
+          },
+        })
+        .expect(200)
+      await api
+        .put('pages/home', 'en-US', {
+          type: 'json',
+          schema: 'card',
+          content: { headline: 'The landing page', target: { $ref: 'blocks/a' } },
+        })
+        .expect(200)
+      const used = await request(app.getHttpServer())
+        .get(`/api/v1/projects/${slug}/envs/main/references/blocks/a`)
+        .set('Cookie', cookie)
+        .expect(200)
+      expect(used.body.usedBy).toEqual([
+        { key: 'pages/home', locale: 'en-US', path: 'target', preview: 'The landing page' },
+      ])
+    })
+
+    it('answers null where the field is empty, absent or not text, and cuts at 120', async () => {
+      const { api } = await library()
+      const empty = await api
+        .put('blocks/b', 'en-US', { type: 'json', schema: 'hero', content: { headline: '' } })
+        .expect(200)
+      expect(empty.body.preview).toBeNull()
+
+      const long = await api
+        .put('blocks/c', 'en-US', {
+          type: 'json',
+          schema: 'hero',
+          content: { headline: 'x'.repeat(200) },
+        })
+        .expect(200)
+      expect(long.body.preview).toHaveLength(120)
+
+      // No schema, no preview.
+      const unbound = await api
+        .put('free/d', 'en-US', { type: 'json', content: { headline: 'Hi' } })
+        .expect(200)
+      expect(unbound.body.preview).toBeNull()
+
+      // And a component is not an instance of itself: a schema document's own
+      // body is measured by the meta-schema, which has no preview field.
+      const component = await api.get('_schemas/hero', 'en-US').expect(200)
+      expect(component.body.preview).toBeNull()
+    })
+
+    it('reads the body as written, so a translation that omits the field has none', async () => {
+      const { api } = await library()
+      await api
+        .put('blocks/t', 'en-US', {
+          type: 'json',
+          schema: 'hero',
+          content: { headline: 'Everything is 20% off' },
+        })
+        .expect(200)
+      // The translation is bound by the key and validated against the merge,
+      // but its label is a fact about *this* row — the dashboard falls back to
+      // the title and then to the key.
+      const translated = await api
+        .put('blocks/t', 'de-DE', { type: 'json', content: {} })
+        .expect(200)
+      expect(translated.body.preview).toBeNull()
+      expect(translated.body.effectiveSchema).toBe('hero')
+
+      const own = await api
+        .put('blocks/t', 'de-DE', { type: 'json', content: { headline: 'Alles 20% günstiger' } })
+        .expect(200)
+      expect(own.body.preview).toBe('Alles 20% günstiger')
+
+      const listed = await api.list({ prefix: 'blocks/' }).expect(200)
+      expect(
+        listed.body.items.map((item: { locale: string; preview: string | null }) => [
+          item.locale,
+          item.preview,
+        ]),
+      ).toEqual([
+        ['de-DE', 'Alles 20% günstiger'],
+        ['en-US', 'Everything is 20% off'],
+      ])
+    })
+
+    it('relabels an instance on its next save, not on the schema change', async () => {
+      const { api } = await library()
+      await api
+        .put('blocks/e', 'en-US', { type: 'json', schema: 'hero', content: { headline: 'First' } })
+        .expect(200)
+      await api
+        .put('_schemas/hero', 'en-US', {
+          type: 'json',
+          content: {
+            ...HERO,
+            'x-quillet': { order: HERO['x-quillet'].order },
+          },
+        })
+        .expect(200)
+      // Unchanged until somebody saves the instance.
+      expect((await api.get('blocks/e', 'en-US').expect(200)).body.preview).toBe('First')
+      const resaved = await api
+        .put('blocks/e', 'en-US', { type: 'json', content: { headline: 'Second' } })
+        .expect(200)
+      expect(resaved.body.preview).toBeNull()
+    })
+
+    it('reports each component’s title, field count, embeds and singleton flag', async () => {
+      const { api, cookie, slug } = await library()
+      await api.put('_schemas/page', 'en-US', { type: 'json', content: PAGE }).expect(200)
+      await api
+        .put('_schemas/settings', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            title: 'Settings',
+            properties: { locale: { type: 'string' } },
+            'x-quillet': { order: ['locale'], singleton: true },
+          },
+        })
+        .expect(200)
+
+      const res = await request(app.getHttpServer())
+        .get(`/api/v1/projects/${slug}/envs/main/schemas`)
+        .set('Cookie', cookie)
+        .expect(200)
+      expect(res.body.items).toEqual([
+        expect.objectContaining({
+          name: 'cta',
+          title: 'CTA',
+          fields: 2,
+          embeds: [],
+          singleton: false,
+        }),
+        expect.objectContaining({
+          name: 'hero',
+          title: 'Hero',
+          fields: 2,
+          embeds: ['cta'],
+          singleton: false,
+        }),
+        expect.objectContaining({
+          name: 'page',
+          title: 'Page',
+          fields: 2,
+          embeds: ['cta', 'hero'],
+          singleton: false,
+        }),
+        expect.objectContaining({
+          name: 'settings',
+          title: 'Settings',
+          fields: 1,
+          embeds: [],
+          singleton: true,
+        }),
+      ])
+    })
+
+    it('falls back to the document’s title where the body has none', async () => {
+      const { api, cookie, slug } = await fixture()
+      await api
+        .put('_schemas/bare', 'en-US', {
+          type: 'json',
+          title: 'From the metadata',
+          content: { type: 'object', properties: {} },
+        })
+        .expect(200)
+      const res = await request(app.getHttpServer())
+        .get(`/api/v1/projects/${slug}/envs/main/schemas`)
+        .set('Cookie', cookie)
+        .expect(200)
+      expect(res.body.items).toEqual([
+        expect.objectContaining({ name: 'bare', title: 'From the metadata', fields: 0 }),
+      ])
     })
   })
 })

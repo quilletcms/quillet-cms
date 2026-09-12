@@ -12,6 +12,7 @@ import {
 } from '../documents/schemas/document-version.schema'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
 import { effectiveSchemaOf } from '../documents/views'
+import { embedGraphOf } from './composition'
 import { brokenSchema, publishSchemaFirst, SCHEMAS_PREFIX, schemaNameOf } from './schema-key'
 import { SchemasService, type SchemaMode } from './schemas.service'
 import { validateBody } from './validate'
@@ -52,12 +53,52 @@ type Candidate = {
   locale: string
   type: string
   schemaName?: string | null
+  /** The stored label, reported as it is: this action derives nothing. */
+  preview?: string | null
   currentVersionId?: IdOrNull
   publishedVersionId?: IdOrNull
 }
 
 /** One scanned row, with the binding resolved once for both callers. */
 type Bound = Candidate & { effectiveSchema: string | null }
+
+/** What the listing reads off a schema's own document row. */
+type SchemaRowFacts = {
+  version: number | null
+  publishedVersion: number | null
+  title: string | null
+}
+
+/**
+ * A schema body's root `title`, or `null`.
+ *
+ * The root's own, never an inner one: `json-schema-to-typescript` names an
+ * interface from the root `title` and the generator strips the inner ones
+ * (§2.1), so the root is the only one that names the component.
+ */
+function rootTitleOf(body: Record<string, unknown> | undefined): string | null {
+  const title = body?.title
+  return typeof title === 'string' && title !== '' ? title : null
+}
+
+/**
+ * How many fields the component declares at its root.
+ *
+ * A count rather than the names: the library row says "4 fields", and a page
+ * of forty components has no use for forty property lists.
+ */
+function fieldCountOf(body: Record<string, unknown> | undefined): number {
+  const properties = body?.properties
+  if (properties === null || typeof properties !== 'object' || Array.isArray(properties)) return 0
+  return Object.keys(properties).length
+}
+
+/** Whether the component says it has exactly one instance (§6.6). */
+function isSingletonSchema(body: Record<string, unknown> | undefined): boolean {
+  const keyword = body?.['x-quillet']
+  if (keyword === null || typeof keyword !== 'object' || Array.isArray(keyword)) return false
+  return (keyword as { singleton?: unknown }).singleton === true
+}
 
 /** A version's number from the map the listing loaded, or `null` for no pointer. */
 function numberOf(numbers: Map<string, number>, id: IdOrNull | undefined): number | null {
@@ -148,6 +189,10 @@ export class SchemaValidationService {
         // this action exists: a translation listed as broken for a field it
         // does not hold should say which locale to go and fix.
         fields: fields ? attributeFallbacks(fields, content, served.fallbacks, defaultLocale) : {},
+        // The label derived on this row's last save (§8.3), read rather than
+        // recomputed: this action writes nothing, and the Instances sheet it
+        // doubles as names each row the way every other listing does.
+        preview: document.preview ?? null,
       })
     }
     return { results }
@@ -190,21 +235,43 @@ export class SchemaValidationService {
     const names = [...(await this.schemas.namesIn(ctx))].sort()
     if (names.length === 0) return { items: [] }
 
-    const [versions, documents] = await Promise.all([
+    const [rows, documents, bodies] = await Promise.all([
       this.versionNumbersOf(ctx, names),
       this.countBySchema(ctx),
+      // One read for every body, because three of the four fields below are
+      // facts about the body and a read per name would be a fan-out on the
+      // page the dashboard opens with.
+      this.schemas.bodiesIn(scopeOf(ctx), 'current'),
     ])
+    const graph = embedGraphOf(bodies)
+
     return {
-      items: names.map((name) => ({
-        name,
-        ...(versions.get(name) ?? { version: null, publishedVersion: null }),
-        documents: documents.get(name) ?? 0,
-      })),
+      items: names.map((name) => {
+        const row = rows.get(name)
+        const body = bodies.get(name)
+        return {
+          name,
+          version: row?.version ?? null,
+          publishedVersion: row?.publishedVersion ?? null,
+          documents: documents.get(name) ?? 0,
+          // The body's own title first: it is what the file says, and the
+          // builder copies it onto the document's metadata on every save — so
+          // a document title that disagrees is one a code-first push wrote.
+          title: rootTitleOf(body) ?? row?.title ?? null,
+          fields: fieldCountOf(body),
+          // Deduplicated and sorted, because this is a label ("Embeds cta,
+          // link") and a courtesy check before a delete: a component embedded
+          // at two paths is embedded once as far as either is concerned.
+          embeds: [...new Set((graph.get(name) ?? []).map((edge) => edge.name))].sort(),
+          singleton: isSingletonSchema(body),
+        }
+      }),
     }
   }
 
   /**
-   * The current and published version *numbers* of each named schema.
+   * The current and published version *numbers* of each named schema, and the
+   * `title` on its row.
    *
    * Two queries for the whole list rather than two per schema: the pointers
    * live on the document row and the numbers on the versions they point at, and
@@ -213,7 +280,7 @@ export class SchemaValidationService {
   private async versionNumbersOf(
     ctx: ContentContext,
     names: string[],
-  ): Promise<Map<string, { version: number | null; publishedVersion: number | null }>> {
+  ): Promise<Map<string, SchemaRowFacts>> {
     const rows = await this.documents
       .find({
         projectId: ctx.project._id,
@@ -223,8 +290,18 @@ export class SchemaValidationService {
         locale: ctx.project.defaultLocale,
         deletedAt: null,
       })
-      .select({ key: 1, currentVersionId: 1, publishedVersionId: 1 })
-      .lean<{ key: string; currentVersionId?: IdOrNull; publishedVersionId?: IdOrNull }[]>()
+      // `title` rides along rather than costing a query of its own: it is the
+      // listing's fallback for a body that carries no root `title`, and these
+      // are the very rows it lives on.
+      .select({ key: 1, title: 1, currentVersionId: 1, publishedVersionId: 1 })
+      .lean<
+        {
+          key: string
+          title?: string | null
+          currentVersionId?: IdOrNull
+          publishedVersionId?: IdOrNull
+        }[]
+      >()
       .exec()
 
     const ids = rows
@@ -240,13 +317,14 @@ export class SchemaValidationService {
       for (const version of found) numbers.set(String(version._id), version.number)
     }
 
-    const byName = new Map<string, { version: number | null; publishedVersion: number | null }>()
+    const byName = new Map<string, SchemaRowFacts>()
     for (const row of rows) {
       const name = schemaNameOf(row.key)
       if (name === null) continue
       byName.set(name, {
         version: numberOf(numbers, row.currentVersionId),
         publishedVersion: numberOf(numbers, row.publishedVersionId),
+        title: row.title ?? null,
       })
     }
     return byName
@@ -298,6 +376,7 @@ export class SchemaValidationService {
         locale: 1,
         type: 1,
         schemaName: 1,
+        preview: 1,
         currentVersionId: 1,
         publishedVersionId: 1,
       })

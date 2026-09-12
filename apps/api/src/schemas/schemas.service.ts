@@ -29,6 +29,7 @@ import {
   withNamedBlocks,
   wouldNest,
 } from './composition'
+import { previewFieldOf } from './preview'
 import { referencePropertiesIn, type ReferenceProperty } from './references'
 import {
   descendSchema,
@@ -515,6 +516,23 @@ export class SchemasService {
     options: SchemaReadOptions = {},
   ): Promise<QualifiedPattern[]> {
     return (await this.describe(scope, name, mode, options)).groups
+  }
+
+  /**
+   * The schema's preview field, read through the batch's own schema cache.
+   *
+   * A read rather than a projection of the descent: the setting is on the root
+   * body and the descent walks the fields under it, so this is the one question
+   * about a schema that the walk has no answer to.
+   */
+  async previewFieldFor(
+    scope: ContentScope,
+    name: string,
+    mode: SchemaMode,
+    options: SchemaReadOptions = {},
+  ): Promise<string | null> {
+    const stored = await this.readSchema(scope, name, mode, options)
+    return stored ? previewFieldOf(stored.content) : null
   }
 
   /** Where a schema says a body carries references, and what each must point at. */

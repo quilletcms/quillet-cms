@@ -74,6 +74,23 @@ export class Document {
   @Prop({ type: [String], default: [] })
   refs!: string[]
 
+  /**
+   * The label this document's *current* body gives it, or `null`.
+   *
+   * Derived on every save from the effective schema's `x-quillet.preview`, the
+   * way `refs` is derived from the same body: a listing carries no bodies, and
+   * shipping one per row to draw a tree is exactly what `refs` exists to
+   * avoid. Not indexed — it is read out of rows a listing already has, never
+   * filtered on.
+   *
+   * The body as written rather than the merge a translation resolves to, for
+   * the reason `refs` is: it is a fact about this row. A translation that does
+   * not carry the preview field has none, and the dashboard's label falls back
+   * to the title and then to the key.
+   */
+  @Prop({ type: String, default: null })
+  preview!: string | null
+
   /** The draft head — the version an editor sees. */
   @Prop({ type: SchemaTypes.ObjectId, default: null })
   currentVersionId!: Types.ObjectId | null

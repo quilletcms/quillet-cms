@@ -77,7 +77,12 @@ export class SchemasController {
       'decidable where two components have the same shape, and what gives the generated ' +
       'types a discriminant. An embedded component’s body may carry it; a *group* — an ' +
       'inline object with `properties` of its own — may not, because a group is not a ' +
-      'component and has no name, which is how a reader tells the two apart.',
+      'component and has no name, which is how a reader tells the two apart. ' +
+      '`title` is the draft body’s root `title`, the document’s `title` where the body ' +
+      'has none, and `null` where neither does; `fields` counts the root properties; ' +
+      '`embeds` names the components this one reaches by bare `$ref`, direct only and ' +
+      'sorted, which is what makes a dependency visible before a delete is refused; ' +
+      '`singleton` is `x-quillet.singleton`.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     status: 200,
@@ -108,7 +113,9 @@ export class SchemasController {
       'resolving each one’s folder settings: an environment larger than that may not be ' +
       'reported in full. ' +
       'A translation is reported against its resolved body, exactly as a save and a ' +
-      'publish measure it, so an untranslated field is not a failure.',
+      'publish measure it, so an untranslated field is not a failure. ' +
+      'Each entry carries the document’s `preview` — its stored label, derived on its ' +
+      'last save — so this report doubles as the list of what exists.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'name'],
     query: validateQuerySchema,

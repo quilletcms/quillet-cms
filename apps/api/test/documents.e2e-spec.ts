@@ -817,6 +817,7 @@ describe('documents', () => {
         'key',
         'locale',
         'order',
+        'preview',
         'publishedVersion',
         'schema',
         'schemaSource',

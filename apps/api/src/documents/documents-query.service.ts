@@ -222,7 +222,7 @@ export class DocumentsQueryService {
         refs: parsed.key,
         deletedAt: null,
       })
-      .select({ key: 1, locale: 1, type: 1, schemaName: 1, currentVersionId: 1 })
+      .select({ key: 1, locale: 1, type: 1, schemaName: 1, preview: 1, currentVersionId: 1 })
       .sort({ key: 1, locale: 1 })
       .limit(MAX_REFERENCES)
       .lean<
@@ -231,6 +231,7 @@ export class DocumentsQueryService {
           locale: string
           type: string
           schemaName?: string | null
+          preview?: string | null
           currentVersionId?: Types.ObjectId | null
         }[]
       >()
@@ -292,7 +293,15 @@ export class DocumentsQueryService {
       for (const reference of places) {
         if (reference.key !== parsed.key) continue
         if (usedBy.length >= MAX_REFERENCES) return { usedBy }
-        usedBy.push({ key: row.key, locale: row.locale, path: reference.path })
+        // The referrer's own label, off the row this scan already read: the
+        // panel this answers is a list of pages somebody is about to open, and
+        // a key is not what they recognise them by.
+        usedBy.push({
+          key: row.key,
+          locale: row.locale,
+          path: reference.path,
+          preview: row.preview ?? null,
+        })
       }
     }
     return { usedBy }

@@ -25,6 +25,7 @@ import {
 } from '../schemas/schema-key'
 import { strayComponentsAt } from '../schemas/composition'
 import { linkRefsOf, validateLinks } from '../schemas/links'
+import { previewOf } from '../schemas/preview'
 import {
   collectReferences,
   noDocumentAt,
@@ -599,6 +600,23 @@ export class DocumentsService {
     // Derived from the body rather than from the request: `refs` is what this
     // version points at, so it moves with the content and with nothing else.
     document.refs = refs
+    // Derived from the same body and from the schema version this write was
+    // validated against (§8.3). A known bound, stated in the route
+    // description: changing a component's preview field relabels an instance on
+    // its next save, not on the change.
+    //
+    // `input.content` is the body *as written*, exactly as `refs` is taken from
+    // it: the label is a fact about this row, so a translation that omits the
+    // preview field has none rather than borrowing the default locale's.
+    document.preview = previewOf(
+      input.content,
+      effectiveSchema === null || input.type !== 'json' || definesSchema !== null
+        ? null
+        : await this.schemas.previewFieldFor(scopeOf(ctx), effectiveSchema, 'current', {
+            session,
+            cache: batch,
+          }),
+    )
     // A write to a deleted key revives it: the caller asked for this
     // content to exist at this key, which is exactly what undelete means.
     const revived = document.deletedAt !== null

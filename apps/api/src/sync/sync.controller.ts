@@ -123,7 +123,12 @@ export class SyncController {
       'A list naming one component leaves it optional. So a list that gains a second ' +
       'component needs `_component` added to the blocks already stored under it — until ' +
       'then a push carrying them is refused, one message per block, and nothing stored ' +
-      'is changed or lost.',
+      'is changed or lost. ' +
+      'Every write here also derives the document’s `preview` — the value of the ' +
+      'component’s `x-quillet.preview` field in the body being written, trimmed and cut ' +
+      'to 120 characters — from the schema version the write was measured against. It ' +
+      'is what labels an instance in a listing, a picker and a validate report, so a ' +
+      'push relabels what it writes and nothing else.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     body: bulkSchema,

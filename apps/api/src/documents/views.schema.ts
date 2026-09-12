@@ -31,6 +31,15 @@ export const documentViewSchema = z
     effectiveSchema: z.string().nullable(),
     /** Null exactly when `effectiveSchema` is; `document` covers both rows. */
     schemaSource: z.enum(SCHEMA_SOURCES).nullable(),
+    preview: z
+      .string()
+      .nullable()
+      .meta({
+        description:
+          'The value of the component’s preview field in this document’s current body, ' +
+          'cut to 120 characters, or `null`. The dashboard labels an instance ' +
+          '`preview ?? title ?? key`.',
+      }),
     /** The draft head — what the dashboard edits — or null before the first write. */
     version: z.number().nullable(),
     contentHash: z.string().nullable(),
@@ -92,6 +101,15 @@ export const referenceUseSchema = z
      * body *is* the reference — a json document may be nothing else.
      */
     path: z.string(),
+    preview: z
+      .string()
+      .nullable()
+      .meta({
+        description:
+          'The value of the component’s preview field in the *referrer’s* current body, ' +
+          'cut to 120 characters, or `null`. The dashboard labels an instance ' +
+          '`preview ?? title ?? key`.',
+      }),
   })
   .meta({
     description:

@@ -1256,10 +1256,28 @@ describe('schema documents', () => {
 
       const res = await list(slug, cookie).expect(200)
       expect(res.body.items).toEqual([
-        { name: 'card', version: 2, publishedVersion: 1, documents: 1 },
+        {
+          name: 'card',
+          version: 2,
+          publishedVersion: 1,
+          documents: 1,
+          title: null,
+          fields: 2,
+          embeds: [],
+          singleton: false,
+        },
         // Bound by `landing/_index`'s `defaultSchema`, which nothing on the
         // row itself says: the count resolves the inherited binding.
-        { name: 'hero', version: 1, publishedVersion: null, documents: 1 },
+        {
+          name: 'hero',
+          version: 1,
+          publishedVersion: null,
+          documents: 1,
+          title: null,
+          fields: 2,
+          embeds: [],
+          singleton: false,
+        },
       ])
     })
 
@@ -1275,7 +1293,16 @@ describe('schema documents', () => {
 
       const res = await list(slug, cookie).expect(200)
       expect(res.body.items).toEqual([
-        { name: 'hero', version: 1, publishedVersion: null, documents: 2 },
+        {
+          name: 'hero',
+          version: 1,
+          publishedVersion: null,
+          documents: 2,
+          title: null,
+          fields: 2,
+          embeds: [],
+          singleton: false,
+        },
       ])
     })
   })

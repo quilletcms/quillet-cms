@@ -132,7 +132,13 @@ export class DocumentsController {
       'Drafts included, bodies excluded: a page of a hundred documents would ' +
       'otherwise carry a hundred bodies to draw a tree. Page with `cursor`, which is ' +
       'opaque and encodes both the key and the locale it stopped at. Folder ' +
-      '`_index` documents are not content and never appear here.',
+      '`_index` documents are not content and never appear here. ' +
+      '`preview` is the value of the component’s `x-quillet.preview` field in this ' +
+      'document’s current body, trimmed and cut to 120 characters, or `null`. It is ' +
+      'derived on every save from the schema version the save was measured against: ' +
+      'changing a component’s preview field relabels an instance on its next save, not ' +
+      'on the change. The dashboard labels an instance `preview ?? title ?? key`.',
+
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     query: listQuerySchema,
@@ -155,7 +161,14 @@ export class DocumentsController {
   @ApiRoute({
     id: 'documents.get',
     summary: 'Read a document',
-    description: 'The draft head, body included — what the dashboard edits.',
+    description:
+      'The draft head, body included — what the dashboard edits. ' +
+      '`preview` is the value of the component’s `x-quillet.preview` field in this ' +
+      'document’s current body, trimmed and cut to 120 characters, or `null`. It is ' +
+      'derived on every save from the schema version the save was measured against: ' +
+      'changing a component’s preview field relabels an instance on its next save, not ' +
+      'on the change. The dashboard labels an instance `preview ?? title ?? key`.',
+
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: localeQuerySchema,
@@ -237,7 +250,13 @@ export class DocumentsController {
       '`false`, or a `$ref` to a pointer (`#/…`). Each of them can put a field where the ' +
       'walk that finds rich text, links, references and groups cannot report it, so the ' +
       'shape is refused rather than stored and half-enforced; one schema points at ' +
-      'another by name, and §3.7 already calls all of these uneditable as a form.',
+      'another by name, and §3.7 already calls all of these uneditable as a form. ' +
+      '`preview` is the value of the component’s `x-quillet.preview` field in this ' +
+      'document’s current body, trimmed and cut to 120 characters, or `null`. It is ' +
+      'derived on every save from the schema version the save was measured against: ' +
+      'changing a component’s preview field relabels an instance on its next save, not ' +
+      'on the change. The dashboard labels an instance `preview ?? title ?? key`.',
+
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: localeQuerySchema,
@@ -334,7 +353,13 @@ export class DocumentsController {
       'rather than `documents/{key}/references`, for the reason `versions/` is: a ' +
       'suffix after a wildcard key is ambiguous with the perfectly legal key ' +
       '`docs/references`. ' +
-      'A link’s `ref` is reported here too, at the link’s own path.',
+      'A link’s `ref` is reported here too, at the link’s own path. ' +
+      '`preview` is the value of the component’s `x-quillet.preview` field in the ' +
+      '*referrer’s* current body, trimmed and cut to 120 characters, or `null`. It is ' +
+      'derived on every save from the schema version the save was measured against: ' +
+      'changing a component’s preview field relabels an instance on its next save, not ' +
+      'on the change. The dashboard labels an instance `preview ?? title ?? key`.',
+
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: localeQuerySchema,
