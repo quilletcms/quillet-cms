@@ -25,6 +25,7 @@ import {
   missingFromOrder,
   notAField,
   notAFieldOfObject,
+  refOrWidget,
   validateSchemaDocument,
 } from '../src/schemas/meta-validation'
 
@@ -389,6 +390,35 @@ describe('the component settings', () => {
     }
 
     expect(sharedValidator()).toEqual(before)
+  })
+
+  it('refuses a property that is both a reference and a widget', () => {
+    // Two contradictory instructions for one control: the dashboard would have
+    // to guess between a Reference picker and a media field (§3.8).
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { hero: { type: 'object', 'x-quillet': { ref: 'hero', widget: 'image' } } },
+      }),
+    ).toEqual({ 'content.properties.hero.x-quillet': refOrWidget('image') })
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { hero: { type: 'object', 'x-quillet': { ref: 'hero', widget: 'link' } } },
+      }),
+    ).toEqual({ 'content.properties.hero.x-quillet': refOrWidget('link') })
+  })
+
+  it('takes only `true` for singleton', () => {
+    for (const singleton of [false, 'yes']) {
+      expect(
+        validateSchemaDocument({
+          type: 'object',
+          properties: { headline: { type: 'string' } },
+          'x-quillet': { order: ['headline'], singleton },
+        }),
+      ).toEqual({ 'content.x-quillet.singleton': 'Leave singleton out unless it is true.' })
+    }
   })
 
   it('reserves `_component` as an author’s property, at any depth', () => {

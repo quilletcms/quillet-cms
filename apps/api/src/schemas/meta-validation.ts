@@ -101,6 +101,21 @@ export const missingFromOrder = (name: string): string => `List every field: "${
 export const ORDER_NEEDS_PROPERTIES = 'order belongs on an object with properties.'
 export const SINGLETON_IS_ROOT = "singleton is a setting of the component's root."
 export const CODE_NEEDS_LANGUAGE = 'code needs a language.'
+
+/**
+ * What a property that is both a reference and a widget is told.
+ *
+ * §8.1's `widget` row ends "`ref` and a widget on one property stay refused",
+ * which describes behaviour that never existed — nothing refused them before
+ * this, so the sentence had to be minted (an orchestrator ruling, recorded in
+ * this task's report; Task 7's spec pass rewords "stay refused" to "are
+ * refused"). A reference points at another document and a widget draws a value
+ * in this one: a property asking for both hands the dashboard a Reference
+ * picker and a media control for one field, and §3.8's round trip would have to
+ * guess which the author meant.
+ */
+export const refOrWidget = (widget: string): string =>
+  `A field is either a reference or a ${widget} field, not both.`
 export const LANGUAGE_NEEDS_CODE = 'language needs widget "code".'
 
 /** The object rule file storage stated, widened by `video` and `link` (§8.1). */
@@ -643,6 +658,13 @@ function checkXQuillet(
   const keyword = parsed.data
   const type = object.type
 
+  // First, because it is the one contradiction the others cannot describe: a
+  // property asking for both says two things about one control, and every
+  // sentence below would be answering only half of it.
+  if (keyword.ref !== undefined && keyword.widget !== undefined) {
+    at(fields, path, refOrWidget(keyword.widget))
+    return
+  }
   if (keyword.ref !== undefined && type !== 'object') at(fields, path, REF_NEEDS_OBJECT)
   if (keyword.widget !== undefined) {
     if (OBJECT_WIDGETS.includes(keyword.widget) && type !== 'object') {
