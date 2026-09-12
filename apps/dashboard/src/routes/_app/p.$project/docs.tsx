@@ -30,11 +30,14 @@ const shell = getRouteApi('/_app/p/$project')
  * a prefix that is not a folder has nothing under it, and the tree at the
  * root is where somebody can find what they were looking for.
  *
- * `unknown` rather than `string`, because the router's search parser decodes
- * anything JSON-shaped before this runs: `?prefix=123` arrives as a number,
- * `?prefix=null` as `null`, `?prefix=true` as a boolean. A schema that asked
- * for a string first would refuse those before the transform had its say —
- * and refusing is the error page this exists to avoid.
+ * Anything at all is accepted on the way in, because the router's search
+ * parser decodes anything JSON-shaped before this runs: `?prefix=123` arrives
+ * as a number, `?prefix=null` as `null`, `?prefix=true` as a boolean. A schema
+ * that asked for a string first would refuse those before the transform had
+ * its say — and refusing is the error page this exists to avoid. `z.custom`
+ * with no check is how that is said without loosening the *type*: `z.unknown`
+ * would let a `Link` set `prefix: 42` and compile, and the input stays
+ * `string | undefined` for every `search={…}` in the app.
  *
  * Optional rather than defaulted to `''`: a default is written back into the
  * location, so every address under the shell would grow a `?prefix=` it never
@@ -43,7 +46,7 @@ const shell = getRouteApi('/_app/p/$project')
  */
 const search = z.object({
   prefix: z
-    .unknown()
+    .custom<string | undefined>()
     .optional()
     .transform((prefix) =>
       typeof prefix === 'string' && isValidPrefix(prefix) ? prefix : undefined,

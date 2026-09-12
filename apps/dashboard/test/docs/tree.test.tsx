@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { Link } from '@tanstack/react-router'
 import { http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
 import { gate } from '../msw/gate'
@@ -226,6 +227,19 @@ describe('the document tree', () => {
       expect(screen.queryByText(copy.somethingWentWrong)).toBeNull()
     })
   }
+
+  // The type side of the same rule: a `Link` that sets `prefix` to anything
+  // but a string does not compile. Checked by `tsc` rather than at run time —
+  // an unused `@ts-expect-error` is itself an error, so this fails the moment
+  // the search schema loosens its input again.
+  it('refuses a prefix that is not a string, at the type level', () => {
+    const fine = (
+      <Link to="/p/$project/docs" params={{ project: 'acme' }} search={{ prefix: 'docs/' }} />
+    )
+    // @ts-expect-error a number is not a folder
+    const bad = <Link to="/p/$project/docs" params={{ project: 'acme' }} search={{ prefix: 42 }} />
+    expect([fine, bad]).toHaveLength(2)
+  })
 
   it('offers somewhere to start when the project has no documents', async () => {
     state.documents.clear()
