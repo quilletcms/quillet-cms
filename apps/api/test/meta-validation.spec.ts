@@ -19,6 +19,7 @@ import {
   SCHEMA_ID,
   SINGLETON_IS_ROOT,
   TITLE_TOO_LONG,
+  TRANSLATABLE_IS_FIELD,
   WIDGET_CHOICES,
   WIDGET_NEEDS_OBJECT,
   listedTwice,
@@ -395,18 +396,38 @@ describe('the component settings', () => {
   it('refuses a property that is both a reference and a widget', () => {
     // Two contradictory instructions for one control: the dashboard would have
     // to guess between a Reference picker and a media field (§3.8).
+    for (const widget of ['image', 'link', 'video', 'file']) {
+      expect(
+        validateSchemaDocument({
+          type: 'object',
+          properties: { hero: { type: 'object', 'x-quillet': { ref: 'hero', widget } } },
+        }),
+      ).toEqual({ 'content.properties.hero.x-quillet': refOrWidget(widget) })
+    }
+  })
+
+  it('reads the refusal aloud, article and all', () => {
+    // The sentence is shown to a person, so it takes the article the widget
+    // needs rather than a fixed `a`.
+    expect(refOrWidget('image')).toBe('A field is either a reference or an image field, not both.')
+    for (const widget of ['richtext', 'code', 'video', 'link', 'file']) {
+      expect(refOrWidget(widget)).toBe(
+        `A field is either a reference or a ${widget} field, not both.`,
+      )
+    }
+  })
+
+  it('keeps translatable on a field, not on the component', () => {
+    // §8.1 places the flag on "any property". The root is not a property, and
+    // §5 gives it no meaning there, so a root flag is a whole component somebody
+    // meant to mark one field of.
     expect(
       validateSchemaDocument({
         type: 'object',
-        properties: { hero: { type: 'object', 'x-quillet': { ref: 'hero', widget: 'image' } } },
+        properties: { headline: { type: 'string' } },
+        'x-quillet': { order: ['headline'], translatable: false },
       }),
-    ).toEqual({ 'content.properties.hero.x-quillet': refOrWidget('image') })
-    expect(
-      validateSchemaDocument({
-        type: 'object',
-        properties: { hero: { type: 'object', 'x-quillet': { ref: 'hero', widget: 'link' } } },
-      }),
-    ).toEqual({ 'content.properties.hero.x-quillet': refOrWidget('link') })
+    ).toEqual({ 'content.x-quillet': TRANSLATABLE_IS_FIELD })
   })
 
   it('takes only `true` for singleton', () => {

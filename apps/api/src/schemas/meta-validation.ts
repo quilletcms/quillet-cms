@@ -113,9 +113,31 @@ export const CODE_NEEDS_LANGUAGE = 'code needs a language.'
  * in this one: a property asking for both hands the dashboard a Reference
  * picker and a media control for one field, and §3.8's round trip would have to
  * guess which the author meant.
+ *
+ * The article is chosen rather than fixed, because the sentence is read by a
+ * person: `image` is the one widget in the list that takes `an`, and a rule
+ * about the first letter keeps that true of whatever the list gains next.
  */
 export const refOrWidget = (widget: string): string =>
-  `A field is either a reference or a ${widget} field, not both.`
+  `A field is either a reference or ${articleFor(widget)} ${widget} field, not both.`
+
+/** `a` or `an`, by the sound the word starts with. */
+function articleFor(word: string): string {
+  return 'aeiou'.includes(word.charAt(0).toLowerCase()) ? 'an' : 'a'
+}
+
+/**
+ * What a root `x-quillet.translatable` is told.
+ *
+ * §8.1 places the flag on "any property" and words no refusal for anywhere
+ * else, so this is the plan's own sentence (an orchestrator ruling). The root
+ * is not a property: §5 gives the flag no meaning there, and a component marked
+ * whole is one somebody meant to mark a field of — which is worth saying while
+ * they still have it open, because the alternative is a flag the translation
+ * view silently never reads. It names both halves of what the flag does, since
+ * `false` is the value an author actually writes.
+ */
+export const TRANSLATABLE_IS_FIELD = 'Only a field can be translatable or shared.'
 export const LANGUAGE_NEEDS_CODE = 'language needs widget "code".'
 
 /** The object rule file storage stated, widened by `video` and `link` (§8.1). */
@@ -678,9 +700,14 @@ function checkXQuillet(
     at(fields, [...path, 'language'], LANGUAGE_NEEDS_CODE)
   }
 
-  // Two settings of the component itself. Placed rather than validated
-  // everywhere: a `preview` on a group would name a field the listing cannot
-  // read, and a `singleton` below the root would be a rule about a property.
+  // Placement, in both directions. Two of these are settings of the component
+  // and one is a setting of a field: a `preview` on a group would name a field
+  // the listing cannot read, a `singleton` below the root would be a rule about
+  // a property, and a `translatable` on the root is a whole component marked
+  // where §5 reads nothing.
+  if (keyword.translatable !== undefined && isRoot) {
+    at(fields, path, TRANSLATABLE_IS_FIELD)
+  }
   if (keyword.singleton !== undefined && !isRoot) {
     at(fields, [...path, 'singleton'], SINGLETON_IS_ROOT)
   }
