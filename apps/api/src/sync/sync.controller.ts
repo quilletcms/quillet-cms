@@ -106,7 +106,13 @@ export class SyncController {
       'Everything else is dropped and its text kept, `maxLength` is measured afterwards, ' +
       'and sanitising is idempotent — so a pull after a push converges. A link field ' +
       'holds `{ label?, href }` or `{ label?, ref }`, exactly one of the two; a `ref` ' +
-      'names a live json document, joins `refs[]` and is served exactly as written.',
+      'names a live json document, joins `refs[]` and is served exactly as written. ' +
+      'A block of a list that names two or more components must say which one it is, ' +
+      'with `_component`: which component a block is decides whose rules it is under. ' +
+      'A list naming one component leaves it optional. So a list that gains a second ' +
+      'component needs `_component` added to the blocks already stored under it — until ' +
+      'then a push carrying them is refused, one message per block, and nothing stored ' +
+      'is changed or lost.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     body: bulkSchema,

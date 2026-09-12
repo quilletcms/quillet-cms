@@ -92,6 +92,12 @@ export const SAY_WHICH_COMPONENT = 'Say which component this block is.'
  * often a field somewhere else, where the marker means nothing and stays
  * optional.
  *
+ * The wrapper's `properties` holds the marker and nothing else, ever. The
+ * block's real shape is entirely behind the `$ref`, so a field added here
+ * would land on the wrapper rather than on the component — and the
+ * component's own `additionalProperties: false` would then refuse the body
+ * with `Unknown field …` filed on the block, nowhere near the edit.
+ *
  * `branchNamesOf` is the reader, so "is this a block list of several
  * components" has one answer here and in the walk that discriminates the
  * bodies — two spellings of it and a body would be sorted by a marker nothing

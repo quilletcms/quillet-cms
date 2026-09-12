@@ -206,7 +206,10 @@ export class DocumentsController {
       'component a block is decides whose rules that block is under, so a block that ' +
       'leaves it out is refused with "Say which component this block is." at the block’s ' +
       'own path. A list that names one component keeps it optional — every block in it is ' +
-      'that component. ' +
+      'that component — so a list that *gains* a second component needs `_component` ' +
+      'added to the blocks already stored under it: until then those bodies are refused ' +
+      'by this route and by `publish`, one message per block, and nothing about them is ' +
+      'changed or lost. ' +
       'A rich text field — `x-quillet.widget: "richtext"` — is sanitised before the body ' +
       'is validated or hashed: the tags `p br strong em u s a h1–h6 ul ol li blockquote ' +
       'pre code hr`, `href` and `title` on a link, and the schemes `http https mailto tel`. ' +
