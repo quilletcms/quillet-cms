@@ -106,17 +106,73 @@ describe('the disk store', () => {
     }
   })
 
-  it('serves nothing for a key that is a symlink rather than a file', async () => {
+  /**
+   * A refusal rather than a `null`, so that tampering cannot be mistaken for
+   * "no such asset": a 404 would hide a link somebody planted under the root,
+   * and the route this feeds serves bytes to anyone with the URL.
+   */
+  it('refuses a key that is a symlink out of the root rather than serving it', async () => {
     const outside = await mkdtemp(join(tmpdir(), 'quillet-outside-'))
     try {
       await writeFile(join(outside, 'secret.txt'), 'secret')
       await mkdir(join(root, 'p4', 'a1'), { recursive: true })
       await symlink(join(outside, 'secret.txt'), join(root, 'p4', 'a1', 'original'))
-      expect(await store.head('p4/a1/original')).toBeNull()
-      expect(await store.get('p4/a1/original')).toBeNull()
+      await expect(store.head('p4/a1/original')).rejects.toThrow(/outside the asset root/)
+      await expect(store.get('p4/a1/original')).rejects.toThrow(/outside the asset root/)
     } finally {
       await rm(outside, { recursive: true, force: true })
     }
+  })
+
+  /**
+   * A *dangling* link is the shape a containment walk is most likely to miss:
+   * `realpath` answers `ENOENT` for one, so a guard that decides existence that
+   * way reads it as "nothing here", climbs to a parent that really is inside
+   * the root, and approves the write. `mkdir` happens to refuse all three of
+   * these afterwards — which is the point: containment must rest on the guard
+   * that exists to enforce it, not on an incidental errno from the call after
+   * it. Each case asserts the guard's own wording for that reason.
+   */
+  describe('a dangling symlink under the root', () => {
+    let outside: string
+
+    beforeEach(async () => {
+      outside = await mkdtemp(join(tmpdir(), 'quillet-outside-'))
+    })
+    afterEach(() => rm(outside, { recursive: true, force: true }))
+
+    it('is refused as the asset-level directory', async () => {
+      const source = join(root, 'incoming.bin')
+      await writeFile(source, Buffer.from('hello'))
+      await mkdir(join(root, 'p5'), { recursive: true })
+      await symlink(join(outside, 'newdir'), join(root, 'p5', 'a1'))
+      await expect(
+        store.put('p5/a1/original', { path: source, size: 5, mime: 'text/plain' }),
+      ).rejects.toThrow(/outside the asset root/)
+      expect(await readdir(outside)).toEqual([])
+    })
+
+    it('is refused as the first path component', async () => {
+      const source = join(root, 'incoming.bin')
+      await writeFile(source, Buffer.from('hello'))
+      await symlink(join(outside, 'newproject'), join(root, 'p6'))
+      await expect(
+        store.put('p6/a1/original', { path: source, size: 5, mime: 'text/plain' }),
+      ).rejects.toThrow(/outside the asset root/)
+      expect(await readdir(outside)).toEqual([])
+    })
+
+    it("is refused even when its target's parent exists", async () => {
+      const source = join(root, 'incoming.bin')
+      await writeFile(source, Buffer.from('hello'))
+      await mkdir(join(outside, 'holder'), { recursive: true })
+      await mkdir(join(root, 'p7'), { recursive: true })
+      await symlink(join(outside, 'holder', 'a1'), join(root, 'p7', 'a1'))
+      await expect(
+        store.put('p7/a1/original', { path: source, size: 5, mime: 'text/plain' }),
+      ).rejects.toThrow(/outside the asset root/)
+      expect(await readdir(join(outside, 'holder'))).toEqual([])
+    })
   })
 
   it('fails boot when the root cannot be used', async () => {

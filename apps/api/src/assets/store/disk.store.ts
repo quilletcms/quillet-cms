@@ -63,20 +63,24 @@ export class DiskAssetStore implements AssetStore {
     const root = await this.realRoot()
     let probe = path
     for (;;) {
-      const real = await realpathOrNull(probe)
-      if (real !== null) {
-        if (real !== root && !real.startsWith(root + sep)) {
+      const real = await resolvePath(probe)
+      if (real === null) {
+        const parent = dirname(probe)
+        // Walked past the filesystem root without finding anything, so the
+        // asset root itself is gone and there is nothing under it to reach.
+        if (parent === probe) {
           throw new Error(`Asset path "${path}" resolves outside the asset root`)
         }
-        return
+        probe = parent
+        continue
       }
-      const parent = dirname(probe)
-      // Walked past the filesystem root without finding anything, so the asset
-      // root itself is gone and there is nothing under it to reach.
-      if (parent === probe) {
+      // Something is here. Either it resolves under the root, or this call does
+      // not happen: an unresolvable link is one whose target nobody can vouch
+      // for, which is the same answer as one pointing somewhere else.
+      if (real === UNRESOLVABLE || (real !== root && !real.startsWith(root + sep))) {
         throw new Error(`Asset path "${path}" resolves outside the asset root`)
       }
-      probe = parent
+      return
     }
   }
 
@@ -110,14 +114,17 @@ export class DiskAssetStore implements AssetStore {
 
   async head(key: string): Promise<{ size: number } | null> {
     const path = this.pathOf(key)
+    // Before the `lstat`, not after: `lstat` follows every ancestor, so a key
+    // under an escaping link directory would otherwise be measured outside the
+    // root and only then refused. Reads are guarded as closely as writes —
+    // §10 makes everything under this root publicly served.
+    await this.assertWithinRoot(path)
     try {
-      // `lstat` rather than `stat`: a key that is a symlink is not an asset
-      // this store wrote, and following it is how a reader would be served a
-      // file from outside the root.
+      // `lstat` rather than `stat` so that a key which is itself a link inside
+      // the root — pointing at something that is not an asset — reads as
+      // nothing rather than as whatever it names.
       const info = await lstat(path)
-      if (!info.isFile()) return null
-      await this.assertWithinRoot(path)
-      return { size: info.size }
+      return info.isFile() ? { size: info.size } : null
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
       throw err
@@ -143,15 +150,35 @@ export class DiskAssetStore implements AssetStore {
   }
 }
 
-/** `realpath`, with "there is nothing there" as a value rather than as a throw. */
-async function realpathOrNull(path: string): Promise<string | null> {
+/** A path that is there but cannot be followed: a dangling link, or a loop. */
+const UNRESOLVABLE = Symbol('UNRESOLVABLE')
+
+/**
+ * Where a path really is — `null` when nothing is there at all.
+ *
+ * Existence is decided with `lstat` and *then* resolved, rather than with
+ * `realpath` alone, because `realpath` answers `ENOENT` for a **dangling**
+ * symlink. A link with no target is very much there, and it is precisely the
+ * ancestor a containment walk must not climb past: read as "nothing here", the
+ * walk would carry on to a parent that really is inside the root and approve
+ * the write. So a path that is present but unresolvable is its own answer, and
+ * the caller refuses it — it is not under the root by any reading.
+ */
+async function resolvePath(path: string): Promise<string | typeof UNRESOLVABLE | null> {
   try {
-    return await realpath(path)
+    await lstat(path)
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code
     // `ENOTDIR` is the same answer through a different door: an ancestor is a
     // file, so nothing below it exists either.
     if (code === 'ENOENT' || code === 'ENOTDIR') return null
+    throw err
+  }
+  try {
+    return await realpath(path)
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'ELOOP') return UNRESOLVABLE
     throw err
   }
 }
