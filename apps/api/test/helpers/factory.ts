@@ -113,8 +113,8 @@ export async function createProject(
   const body = {
     slug: overrides.slug ?? `project-${process.env.JEST_WORKER_ID ?? '1'}-${++sequence}`,
     name: overrides.name ?? 'Test Project',
-    defaultLocale: overrides.defaultLocale ?? 'en',
-    locales: overrides.locales ?? ['en'],
+    defaultLocale: overrides.defaultLocale ?? 'en-US',
+    locales: overrides.locales ?? ['en-US'],
     ...(overrides.settings ? { settings: overrides.settings } : {}),
   }
 
@@ -210,7 +210,7 @@ export type SeedDocumentOptions = {
   /** Whatever the body should hold, valid or not — see `seedDocument`. */
   content: unknown
   type?: string
-  /** Defaults to `en`, which is what `createProject` gives a project. */
+  /** Defaults to `en-US`, which is what `createProject` gives a project. */
   locale?: string
 }
 
@@ -224,7 +224,7 @@ export type SeedDocumentOptions = {
  */
 export async function seedDocument(
   app: INestApplication,
-  { projectId, envId, key, content, type = 'json', locale = 'en' }: SeedDocumentOptions,
+  { projectId, envId, key, content, type = 'json', locale = 'en-US' }: SeedDocumentOptions,
 ): Promise<{ documentId: string; versionId: string }> {
   const documents = app.get<Model<DocumentDocument>>(getModelToken(DocumentSchemaClass.name))
   const versions = app.get<Model<DocumentVersionDocument>>(
@@ -269,7 +269,7 @@ export type SeedIndexOptions = {
    * service has to survive.
    */
   settings: unknown
-  /** Defaults to `en`, which is what `createProject` gives a project. */
+  /** Defaults to `en-US`, which is what `createProject` gives a project. */
   locale?: string
 }
 
@@ -284,7 +284,7 @@ export type SeedIndexOptions = {
  */
 export async function seedIndex(
   app: INestApplication,
-  { projectId, envId, folder, settings, locale = 'en' }: SeedIndexOptions,
+  { projectId, envId, folder, settings, locale = 'en-US' }: SeedIndexOptions,
 ): Promise<{ documentId: string; versionId: string }> {
   return seedDocument(app, {
     projectId,

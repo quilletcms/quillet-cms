@@ -81,7 +81,7 @@ describe('publishing', () => {
    * publish, which is exactly the abort that has to happen *after* the batch has
    * already changed something.
    */
-  async function seedEmptyDocument(fx: Fixture, key: string, locale = 'en'): Promise<void> {
+  async function seedEmptyDocument(fx: Fixture, key: string, locale = 'en-US'): Promise<void> {
     const documents = app.get<Model<DocumentDocument>>(getModelToken(DocumentSchemaClass.name))
     await documents.create({
       projectId: new Types.ObjectId(fx.projectId),
@@ -102,7 +102,7 @@ describe('publishing', () => {
   })
 
   /** A fresh owner, project and `main` environment. */
-  async function fixture(locales: string[] = ['en', 'de']): Promise<Fixture> {
+  async function fixture(locales: string[] = ['en-US', 'de-DE']): Promise<Fixture> {
     const { cookie } = await registerAndLogin(app)
     const project = await createProject(app, cookie, { defaultLocale: locales[0], locales })
     const envId = (await app.get(EnvironmentsService).byKey(project.id, 'main'))._id.toString()
@@ -130,30 +130,30 @@ describe('publishing', () => {
     })
 
     it('publishes the current version and marks the previous one unpublished at the same instant', async () => {
-      await fx.api.put('landing/hero', 'en', { type: 'json', content: { v: 1 } }).expect(200)
-      const first = await fx.api.publish([{ key: 'landing/hero', locale: 'en' }]).expect(200)
+      await fx.api.put('landing/hero', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
+      const first = await fx.api.publish([{ key: 'landing/hero', locale: 'en-US' }]).expect(200)
       expect(first.body.results).toEqual([
         {
           key: 'landing/hero',
-          locale: 'en',
+          locale: 'en-US',
           version: 1,
           publishedAt: expect.any(String),
           status: 'published',
         },
       ])
 
-      await fx.api.put('landing/hero', 'en', { type: 'json', content: { v: 2 } }).expect(200)
-      await fx.api.publish([{ key: 'landing/hero', locale: 'en' }]).expect(200)
+      await fx.api.put('landing/hero', 'en-US', { type: 'json', content: { v: 2 } }).expect(200)
+      await fx.api.publish([{ key: 'landing/hero', locale: 'en-US' }]).expect(200)
 
-      const versions = await fx.api.versions('landing/hero', 'en').expect(200)
+      const versions = await fx.api.versions('landing/hero', 'en-US').expect(200)
       const [v2, v1] = versions.body.items
       expect(v1.unpublishedAt).toBe(v2.publishedAt) // no gap, no overlap
       expect(v2.unpublishedAt).toBeNull()
     })
 
     it('reports the published version alongside the draft head', async () => {
-      await fx.api.put('landing/hero', 'en', { type: 'json', content: { v: 3 } }).expect(200)
-      const res = await fx.api.get('landing/hero', 'en').expect(200)
+      await fx.api.put('landing/hero', 'en-US', { type: 'json', content: { v: 3 } }).expect(200)
+      const res = await fx.api.get('landing/hero', 'en-US').expect(200)
       expect(res.body).toMatchObject({ version: 3, publishedVersion: 2, content: { v: 3 } })
 
       const listed = await fx.api.list({ prefix: 'landing/' }).expect(200)
@@ -165,7 +165,7 @@ describe('publishing', () => {
     })
 
     it('resolves the version that was live at a past instant', async () => {
-      const versions = await fx.api.versions('landing/hero', 'en').expect(200)
+      const versions = await fx.api.versions('landing/hero', 'en-US').expect(200)
       const [, v2, v1] = versions.body.items
 
       const justBefore = new Date(Date.parse(v2.publishedAt) - 1)
@@ -184,12 +184,12 @@ describe('publishing', () => {
     })
 
     it('finds what a since-deleted document served before the delete, and nothing after', async () => {
-      await fx.api.put('landing/retired', 'en', { type: 'json', content: { v: 1 } }).expect(200)
-      await fx.api.publish([{ key: 'landing/retired', locale: 'en' }]).expect(200)
+      await fx.api.put('landing/retired', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.api.publish([{ key: 'landing/retired', locale: 'en-US' }]).expect(200)
       const published = new Date(
-        (await fx.api.versions('landing/retired', 'en').expect(200)).body.items[0].publishedAt,
+        (await fx.api.versions('landing/retired', 'en-US').expect(200)).body.items[0].publishedAt,
       )
-      await fx.api.del('landing/retired', 'en').expect(204)
+      await fx.api.del('landing/retired', 'en-US').expect(204)
 
       // Deleting is a statement about now, not a claim the content was never
       // served: a page that was live on Tuesday was live on Tuesday.
@@ -202,20 +202,20 @@ describe('publishing', () => {
     })
 
     it('publishing an unchanged document is a no-op, not a new interval', async () => {
-      await fx.api.put('landing/steady', 'en', { type: 'json', content: { v: 1 } }).expect(200)
-      await fx.api.publish([{ key: 'landing/steady', locale: 'en' }]).expect(200)
-      const before = await fx.api.versions('landing/steady', 'en').expect(200)
+      await fx.api.put('landing/steady', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.api.publish([{ key: 'landing/steady', locale: 'en-US' }]).expect(200)
+      const before = await fx.api.versions('landing/steady', 'en-US').expect(200)
 
-      const again = await fx.api.publish([{ key: 'landing/steady', locale: 'en' }]).expect(200)
+      const again = await fx.api.publish([{ key: 'landing/steady', locale: 'en-US' }]).expect(200)
       expect(again.body.results[0]).toMatchObject({ version: 1, status: 'unchanged' })
 
-      const after = await fx.api.versions('landing/steady', 'en').expect(200)
+      const after = await fx.api.versions('landing/steady', 'en-US').expect(200)
       expect(after.body.items[0].publishedAt).toBe(before.body.items[0].publishedAt)
       expect(after.body.items[0].unpublishedAt).toBeNull()
     })
 
     it('never touches the content of a version it publishes', async () => {
-      const versions = await fx.api.versions('landing/hero', 'en', { bodies: 1 }).expect(200)
+      const versions = await fx.api.versions('landing/hero', 'en-US', { bodies: 1 }).expect(200)
       expect(versions.body.items.map((v: { content: unknown }) => v.content)).toEqual([
         { v: 3 },
         { v: 2 },
@@ -228,16 +228,16 @@ describe('publishing', () => {
     let fx: Fixture
     beforeAll(async () => {
       fx = await fixture()
-      await fx.api.put('landing/hero', 'en', { type: 'json', content: { v: 1 } }).expect(200)
-      await fx.api.publish([{ key: 'landing/hero', locale: 'en' }]).expect(200)
+      await fx.api.put('landing/hero', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.api.publish([{ key: 'landing/hero', locale: 'en-US' }]).expect(200)
     })
 
     it('leaves nothing published', async () => {
-      const res = await fx.api.unpublish([{ key: 'landing/hero', locale: 'en' }]).expect(200)
+      const res = await fx.api.unpublish([{ key: 'landing/hero', locale: 'en-US' }]).expect(200)
       expect(res.body.results).toEqual([
         {
           key: 'landing/hero',
-          locale: 'en',
+          locale: 'en-US',
           version: null,
           publishedAt: null,
           status: 'unpublished',
@@ -245,14 +245,14 @@ describe('publishing', () => {
       ])
       expect(await fx.liveAt('landing/hero', null)).toBeNull()
 
-      const doc = await fx.api.get('landing/hero', 'en').expect(200)
+      const doc = await fx.api.get('landing/hero', 'en-US').expect(200)
       expect(doc.body.publishedVersion).toBeNull()
-      const versions = await fx.api.versions('landing/hero', 'en').expect(200)
+      const versions = await fx.api.versions('landing/hero', 'en-US').expect(200)
       expect(versions.body.items[0].unpublishedAt).toEqual(expect.any(String))
     })
 
     it('closes the interval, so a past read still finds what was live then', async () => {
-      const versions = await fx.api.versions('landing/hero', 'en').expect(200)
+      const versions = await fx.api.versions('landing/hero', 'en-US').expect(200)
       const [v1] = versions.body.items
       const whileLive = new Date(Date.parse(v1.unpublishedAt) - 1)
       expect(await fx.liveAt('landing/hero', whileLive)).toMatchObject({ content: { v: 1 } })
@@ -260,15 +260,15 @@ describe('publishing', () => {
     })
 
     it('is a no-op on a document with nothing published', async () => {
-      const res = await fx.api.unpublish([{ key: 'landing/hero', locale: 'en' }]).expect(200)
+      const res = await fx.api.unpublish([{ key: 'landing/hero', locale: 'en-US' }]).expect(200)
       expect(res.body.results[0]).toMatchObject({ status: 'unchanged', version: null })
     })
 
     it('re-publishing the same version opens a fresh interval', async () => {
-      const res = await fx.api.publish([{ key: 'landing/hero', locale: 'en' }]).expect(200)
+      const res = await fx.api.publish([{ key: 'landing/hero', locale: 'en-US' }]).expect(200)
       expect(res.body.results[0]).toMatchObject({ version: 1, status: 'published' })
 
-      const versions = await fx.api.versions('landing/hero', 'en').expect(200)
+      const versions = await fx.api.versions('landing/hero', 'en-US').expect(200)
       expect(versions.body.items[0].unpublishedAt).toBeNull()
       expect(await fx.liveAt('landing/hero', null)).toMatchObject({ content: { v: 1 } })
     })
@@ -278,8 +278,8 @@ describe('publishing', () => {
     let fx: Fixture
     beforeAll(async () => {
       fx = await fixture()
-      await fx.api.put('landing/hero', 'en', { type: 'json', content: { v: 1 } }).expect(200)
-      await fx.api.put('landing/about', 'en', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.api.put('landing/hero', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.api.put('landing/about', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
     })
 
     it('publishes several documents at one instant', async () => {
@@ -308,8 +308,8 @@ describe('publishing', () => {
     })
 
     it('treats a deleted document as missing', async () => {
-      await fx.api.put('landing/gone', 'en', { type: 'json', content: { v: 1 } }).expect(200)
-      await fx.api.del('landing/gone', 'en').expect(204)
+      await fx.api.put('landing/gone', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.api.del('landing/gone', 'en-US').expect(204)
       const res = await fx.api.publish([{ key: 'landing/gone' }]).expect(422)
       expect(res.body.fields['landing/gone']).toMatch(/not found/i)
     })
@@ -328,7 +328,7 @@ describe('publishing', () => {
 
     it('refuses to publish a document whose current version is gone', async () => {
       await fx.api
-        .put('landing/dangling', 'en', { type: 'json', content: { title: 'Hello' } })
+        .put('landing/dangling', 'en-US', { type: 'json', content: { title: 'Hello' } })
         .expect(200)
 
       const documents = app.get<Model<DocumentDocument>>(getModelToken(DocumentSchemaClass.name))
@@ -340,7 +340,7 @@ describe('publishing', () => {
           projectId: new Types.ObjectId(fx.projectId),
           envId: new Types.ObjectId(fx.envId),
           key: 'landing/dangling',
-          locale: 'en',
+          locale: 'en-US',
         })
         .exec()
       // The pointer stays; the version it names does not. Only a half-failed
@@ -369,15 +369,15 @@ describe('publishing', () => {
     })
 
     it('refuses a locale the project does not have', async () => {
-      const res = await fx.api.publish([{ key: 'landing/hero', locale: 'fr' }]).expect(422)
-      expect(res.body.fields.locale).toMatch(/fr/)
+      const res = await fx.api.publish([{ key: 'landing/hero', locale: 'fr-FR' }]).expect(422)
+      expect(res.body.fields.locale).toMatch(/fr-FR/)
     })
 
     it('publishes the default locale when none is named', async () => {
-      await fx.api.put('landing/hero', 'de', { type: 'json', content: { de: true } }).expect(200)
+      await fx.api.put('landing/hero', 'de-DE', { type: 'json', content: { de: true } }).expect(200)
       await fx.api.publish([{ key: 'landing/hero' }]).expect(200)
       expect(await fx.liveAt('landing/hero', null)).toMatchObject({ content: { v: 1 } })
-      expect(await fx.liveAt('landing/hero', null, 'de')).toBeNull()
+      expect(await fx.liveAt('landing/hero', null, 'de-DE')).toBeNull()
     })
   })
 
@@ -391,7 +391,7 @@ describe('publishing', () => {
     beforeAll(async () => {
       fx = await fixture()
       await fx.api
-        .put('_schemas/hero', 'en', {
+        .put('_schemas/hero', 'en-US', {
           type: 'json',
           content: {
             type: 'object',
@@ -402,45 +402,45 @@ describe('publishing', () => {
         })
         .expect(200)
       await fx.api
-        .put('landing/_index', 'en', { type: 'json', content: { defaultSchema: 'hero' } })
+        .put('landing/_index', 'en-US', { type: 'json', content: { defaultSchema: 'hero' } })
         .expect(200)
-      await fx.api.publish([{ key: '_schemas/hero', locale: 'en' }]).expect(200)
-      // `en` holds a draft with `title` and has never been published; `de` is
+      await fx.api.publish([{ key: '_schemas/hero', locale: 'en-US' }]).expect(200)
+      // `en-US` holds a draft with `title` and has never been published; `de-DE` is
       // empty and inherits it.
       await fx.api
-        .put('landing/hero', 'en', { type: 'json', content: { title: 'Hello' } })
+        .put('landing/hero', 'en-US', { type: 'json', content: { title: 'Hello' } })
         .expect(200)
-      await fx.api.put('landing/hero', 'de', { type: 'json', content: {} }).expect(200)
+      await fx.api.put('landing/hero', 'de-DE', { type: 'json', content: {} }).expect(200)
     })
 
     it('refuses a translation whose default locale has not published the field it inherits', async () => {
       // Merged against the draft it is fine; merged against what is live it has
       // no `title` at all, which is what a reader would get.
-      const res = await fx.api.publish([{ key: 'landing/hero', locale: 'de' }]).expect(422)
+      const res = await fx.api.publish([{ key: 'landing/hero', locale: 'de-DE' }]).expect(422)
       expect(res.body.fields['documents.0.content.title']).toBe(
-        'Inherited from en: Missing `title`.',
+        'Inherited from en-US: Missing `title`.',
       )
-      expect(await fx.liveAt('landing/hero', null, 'de')).toBeNull()
+      expect(await fx.liveAt('landing/hero', null, 'de-DE')).toBeNull()
     })
 
     it('does not attribute a failure to a default locale that is not there', async () => {
       await fx.api
-        .put('landing/orphan', 'en', { type: 'json', content: { title: 'Hello' } })
+        .put('landing/orphan', 'en-US', { type: 'json', content: { title: 'Hello' } })
         .expect(200)
-      await fx.api.put('landing/orphan', 'de', { type: 'json', content: {} }).expect(200)
+      await fx.api.put('landing/orphan', 'de-DE', { type: 'json', content: {} }).expect(200)
       // The English page is removed out from under the translation, so there
-      // is no `en` row to inherit from and nobody to send the author to: the
-      // failure is the translation's own, and saying "inherited from en" would
+      // is no `en-US` row to inherit from and nobody to send the author to: the
+      // failure is the translation's own, and saying "inherited from en-US" would
       // name a document this environment does not have.
-      await fx.api.del('landing/orphan', 'en').expect(204)
+      await fx.api.del('landing/orphan', 'en-US').expect(204)
 
-      const res = await fx.api.publish([{ key: 'landing/orphan', locale: 'de' }]).expect(422)
+      const res = await fx.api.publish([{ key: 'landing/orphan', locale: 'de-DE' }]).expect(422)
       expect(res.body.fields['documents.0.content.title']).toBe('Missing `title`.')
     })
 
     it('answers the 500 for a dangling pointer before any 422 about its body', async () => {
       await fx.api
-        .put('landing/corrupt', 'en', { type: 'json', content: { title: 'Hello' } })
+        .put('landing/corrupt', 'en-US', { type: 'json', content: { title: 'Hello' } })
         .expect(200)
       const documents = app.get<Model<DocumentDocument>>(getModelToken(DocumentSchemaClass.name))
       const versions = app.get<Model<DocumentVersionDocument>>(
@@ -451,7 +451,7 @@ describe('publishing', () => {
           projectId: new Types.ObjectId(fx.projectId),
           envId: new Types.ObjectId(fx.envId),
           key: 'landing/corrupt',
-          locale: 'en',
+          locale: 'en-US',
         })
         .exec()
       await versions.deleteOne({ _id: row!.currentVersionId })
@@ -460,27 +460,27 @@ describe('publishing', () => {
       // before the publish decided anything — and a body that is not there
       // validates as `undefined`, which collects a 422 about a field nobody
       // can supply. Corruption has one answer, and it is this one.
-      const res = await fx.api.publish([{ key: 'landing/corrupt', locale: 'en' }]).expect(500)
+      const res = await fx.api.publish([{ key: 'landing/corrupt', locale: 'en-US' }]).expect(500)
       expect(res.body).toEqual({ error: 'internal', message: 'Something went wrong.' })
     })
 
     it('accepts the pair published together', async () => {
       await fx.api
         .publish([
-          { key: 'landing/hero', locale: 'en' },
-          { key: 'landing/hero', locale: 'de' },
+          { key: 'landing/hero', locale: 'en-US' },
+          { key: 'landing/hero', locale: 'de-DE' },
         ])
         .expect(200)
-      expect(await fx.liveAt('landing/hero', null, 'de')).toMatchObject({ content: {} })
+      expect(await fx.liveAt('landing/hero', null, 'de-DE')).toMatchObject({ content: {} })
     })
 
     it('accepts a translation once the default locale is live', async () => {
       await fx.api
-        .put('landing/second', 'en', { type: 'json', content: { title: 'Two' } })
+        .put('landing/second', 'en-US', { type: 'json', content: { title: 'Two' } })
         .expect(200)
-      await fx.api.put('landing/second', 'de', { type: 'json', content: {} }).expect(200)
-      await fx.api.publish([{ key: 'landing/second', locale: 'en' }]).expect(200)
-      await fx.api.publish([{ key: 'landing/second', locale: 'de' }]).expect(200)
+      await fx.api.put('landing/second', 'de-DE', { type: 'json', content: {} }).expect(200)
+      await fx.api.publish([{ key: 'landing/second', locale: 'en-US' }]).expect(200)
+      await fx.api.publish([{ key: 'landing/second', locale: 'de-DE' }]).expect(200)
     })
   })
 
@@ -500,30 +500,30 @@ describe('publishing', () => {
     })
 
     it('fires once per document a publish actually changed', async () => {
-      await fx.api.put('landing/hero', 'en', { type: 'json', content: { v: 1 } }).expect(200)
-      await fx.api.publish([{ key: 'landing/hero', locale: 'en' }]).expect(200)
+      await fx.api.put('landing/hero', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.api.publish([{ key: 'landing/hero', locale: 'en-US' }]).expect(200)
 
       expect(seen).toEqual([
         {
           projectId: fx.projectId,
           envId: fx.envId,
           key: 'landing/hero',
-          locale: 'en',
+          locale: 'en-US',
         },
       ])
     })
 
     it('does not fire for a no-op', async () => {
       seen.length = 0
-      await fx.api.publish([{ key: 'landing/hero', locale: 'en' }]).expect(200)
+      await fx.api.publish([{ key: 'landing/hero', locale: 'en-US' }]).expect(200)
       expect(seen).toEqual([])
     })
 
     it('fires for an unpublish', async () => {
       seen.length = 0
-      await fx.api.unpublish([{ key: 'landing/hero', locale: 'en' }]).expect(200)
+      await fx.api.unpublish([{ key: 'landing/hero', locale: 'en-US' }]).expect(200)
       expect(seen).toEqual([
-        { projectId: fx.projectId, envId: fx.envId, key: 'landing/hero', locale: 'en' },
+        { projectId: fx.projectId, envId: fx.envId, key: 'landing/hero', locale: 'en-US' },
       ])
     })
 
@@ -535,7 +535,7 @@ describe('publishing', () => {
 
     it('stays silent when a later document aborts what an earlier one changed', async () => {
       seen.length = 0
-      await fx.api.put('landing/other', 'en', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.api.put('landing/other', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
       await seedEmptyDocument(fx, 'landing/empty')
 
       // The first document is published inside the transaction, and the second
@@ -555,8 +555,8 @@ describe('publishing', () => {
       }
       app.get(EventEmitter2).on(PUBLISH_CHANGED, slow)
       try {
-        await fx.api.put('landing/slow', 'en', { type: 'json', content: { v: 1 } }).expect(200)
-        await fx.api.publish([{ key: 'landing/slow', locale: 'en' }]).expect(200)
+        await fx.api.put('landing/slow', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
+        await fx.api.publish([{ key: 'landing/slow', locale: 'en-US' }]).expect(200)
         // No polling: the publish does not answer until the subscribers have.
         expect(arrived).toEqual(['landing/slow'])
       } finally {
@@ -568,11 +568,13 @@ describe('publishing', () => {
       const failing = app.get(FailingListener)
       failing.failing = true
       try {
-        await fx.api.put('landing/fragile', 'en', { type: 'json', content: { v: 1 } }).expect(200)
+        await fx.api
+          .put('landing/fragile', 'en-US', { type: 'json', content: { v: 1 } })
+          .expect(200)
         // The transaction is already committed by the time the event goes out,
         // so a broken subscriber must not be able to turn a publish that
         // happened into a 500 that says it did not.
-        await fx.api.publish([{ key: 'landing/fragile', locale: 'en' }]).expect(200)
+        await fx.api.publish([{ key: 'landing/fragile', locale: 'en-US' }]).expect(200)
         expect(await fx.liveAt('landing/fragile', null)).toMatchObject({ content: { v: 1 } })
       } finally {
         failing.failing = false
@@ -584,7 +586,7 @@ describe('publishing', () => {
     let fx: Fixture
     beforeAll(async () => {
       fx = await fixture()
-      await fx.api.put('landing/hero', 'en', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.api.put('landing/hero', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
     })
 
     it('requires the content:publish scope', async () => {
@@ -633,7 +635,7 @@ describe('publishing', () => {
         .expect(200)
       await fx
         .as(publishOnly)
-        .put('landing/hero', 'en', { type: 'json', content: { v: 2 } })
+        .put('landing/hero', 'en-US', { type: 'json', content: { v: 2 } })
         .expect(403)
     })
 
@@ -685,13 +687,13 @@ describe('publishing', () => {
       fx = await fixture()
       cli = await fx.key('content:read', 'content:write', 'content:publish')
       await fx.api
-        .put('blog/_index', 'en', { type: 'json', content: { syncSource: 'dashboard' } })
+        .put('blog/_index', 'en-US', { type: 'json', content: { syncSource: 'dashboard' } })
         .expect(200)
-      await fx.api.put('blog/post', 'en', { type: 'md', content: '# hi' }).expect(200)
+      await fx.api.put('blog/post', 'en-US', { type: 'md', content: '# hi' }).expect(200)
       await fx.api
-        .put('repo/_index', 'en', { type: 'json', content: { syncSource: 'cli' } })
+        .put('repo/_index', 'en-US', { type: 'json', content: { syncSource: 'cli' } })
         .expect(200)
-      await fx.as(cli).put('repo/page', 'en', { type: 'md', content: '# hi' }).expect(200)
+      await fx.as(cli).put('repo/page', 'en-US', { type: 'md', content: '# hi' }).expect(200)
     })
 
     it('refuses a cli key publishing into a dashboard-only folder', async () => {

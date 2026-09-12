@@ -71,7 +71,7 @@ describe('the documented response shapes', () => {
     app = harness.app
 
     owner = await registerAndLogin(app)
-    project = await createProject(app, owner.cookie, { locales: ['en', 'de'] })
+    project = await createProject(app, owner.cookie, { locales: ['en-US', 'de-DE'] })
     cli = await createKey(app, owner.cookie, project.slug, {
       kind: 'cli',
       scopes: ['content:read', 'content:write', 'content:publish'],
@@ -162,7 +162,7 @@ describe('the documented response shapes', () => {
   })
 
   it('answers document routes as `DocumentView`, its page and its history describe', async () => {
-    const written = await content.put('docs/guides/intro', 'en', {
+    const written = await content.put('docs/guides/intro', 'en-US', {
       type: 'md',
       content: '# Intro',
       title: 'Intro',
@@ -171,7 +171,7 @@ describe('the documented response shapes', () => {
     expect(written.status).toBe(200)
     expectMatches(documentViewSchema, written.body)
 
-    const read = await content.get('docs/guides/intro', 'en')
+    const read = await content.get('docs/guides/intro', 'en-US')
     expect(read.status).toBe(200)
     expectMatches(documentViewSchema, read.body)
 
@@ -179,24 +179,24 @@ describe('the documented response shapes', () => {
     expect(listed.status).toBe(200)
     expectMatches(documentPageSchema, listed.body)
 
-    const history = await content.versions('docs/guides/intro', 'en')
+    const history = await content.versions('docs/guides/intro', 'en-US')
     expect(history.status).toBe(200)
     expectMatches(versionPageSchema, history.body)
   })
 
   it('answers publishing routes as `PublishResponse` describes', async () => {
-    const publish = await content.publish([{ key: 'docs/guides/intro', locale: 'en' }])
+    const publish = await content.publish([{ key: 'docs/guides/intro', locale: 'en-US' }])
     expect(publish.status).toBe(200)
     expectMatches(publishResponseSchema, publish.body)
 
-    const unpublish = await content.unpublish([{ key: 'docs/guides/intro', locale: 'en' }])
+    const unpublish = await content.unpublish([{ key: 'docs/guides/intro', locale: 'en-US' }])
     expect(unpublish.status).toBe(200)
     expectMatches(publishResponseSchema, unpublish.body)
   })
 
   it('answers sync routes as `DiffResponse` and `BulkResponse` describe', async () => {
     const pushed = await syncing.bulk({
-      documents: [{ key: 'docs/guides/setup', locale: 'en', type: 'md', content: '# Setup' }],
+      documents: [{ key: 'docs/guides/setup', locale: 'en-US', type: 'md', content: '# Setup' }],
     })
     expect(pushed.status).toBe(200)
     expectMatches(bulkResponseSchema, pushed.body)
@@ -205,17 +205,17 @@ describe('the documented response shapes', () => {
       scope: [{ prefix: 'docs/' }],
       // Shaped like one of ours and equal to nothing: the route refuses anything
       // that is not 64 lowercase hex, so "the file changed" has to be said in hex.
-      documents: [{ key: 'docs/guides/setup', locale: 'en', hash: 'a'.repeat(64) }],
+      documents: [{ key: 'docs/guides/setup', locale: 'en-US', hash: 'a'.repeat(64) }],
     })
     expect(compared.status).toBe(200)
     expectMatches(diffResponseSchema, compared.body)
   })
 
   it('answers delivery routes as `ResolvedDocument` and the listing describe', async () => {
-    const publish = await content.publish([{ key: 'docs/guides/intro', locale: 'en' }])
+    const publish = await content.publish([{ key: 'docs/guides/intro', locale: 'en-US' }])
     expect(publish.status).toBe(200)
 
-    const document = await published.content('docs/guides/intro', { locale: 'en' })
+    const document = await published.content('docs/guides/intro', { locale: 'en-US' })
     expect(document.status).toBe(200)
     expectMatches(resolvedDocumentSchema, document.body)
 

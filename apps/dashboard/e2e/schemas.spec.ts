@@ -79,7 +79,7 @@ test.describe('validating every document a schema is in force for', () => {
 
     const results = page.getByRole('dialog', { name: 'Validation results' })
     await expect(results).toBeVisible()
-    const row = results.getByRole('link', { name: `landing/hero (en)` })
+    const row = results.getByRole('link', { name: `landing/hero (en-US)` })
     await expect(row).toBeVisible()
     // The document satisfies the schema, so the report is clean.
     await expect(results).toContainText('Valid')

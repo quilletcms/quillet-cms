@@ -22,7 +22,7 @@ describe('a write to a document', () => {
     await act(() =>
       result.current.mutateAsync({
         key: 'pages/home',
-        locale: 'en',
+        locale: 'en-US',
         body: { type: 'json', content: { label: 'Go' }, schema: 'cta' },
       }),
     )
@@ -36,7 +36,7 @@ describe('a write to a document', () => {
     const { result, queryClient } = renderHookWithProviders(() => useDeleteDocument('acme', 'main'))
     queryClient.setQueryData(qk.schemas('acme', 'main'), { items: [] })
 
-    await act(() => result.current.mutateAsync({ key: 'docs/intro', locale: 'en' }))
+    await act(() => result.current.mutateAsync({ key: 'docs/intro', locale: 'en-US' }))
 
     await waitFor(() =>
       expect(queryClient.getQueryState(qk.schemas('acme', 'main'))?.isInvalidated).toBe(true),
@@ -49,7 +49,7 @@ describe('a write to a document', () => {
  * into: a list of dates is not a list until it has all of them.
  */
 describe('a document’s history', () => {
-  const id = documentId('docs/intro', 'en')
+  const id = documentId('docs/intro', 'en-US')
 
   function history(count: number) {
     state.versions.set(
@@ -63,7 +63,7 @@ describe('a document’s history', () => {
   it('drains every page before it says it has the history', async () => {
     history(120)
     const { result } = renderHookWithProviders(() =>
-      useVersions('acme', 'main', 'docs/intro', 'en'),
+      useVersions('acme', 'main', 'docs/intro', 'en-US'),
     )
 
     await waitFor(() => expect(result.current.isPending).toBe(false))
@@ -87,7 +87,7 @@ describe('a document’s history', () => {
       }),
     )
     const { result } = renderHookWithProviders(() =>
-      useVersions('acme', 'main', 'docs/intro', 'en'),
+      useVersions('acme', 'main', 'docs/intro', 'en-US'),
     )
 
     await waitFor(() => expect(result.current.isError).toBe(true))
@@ -103,7 +103,7 @@ describe('a document’s history', () => {
   it('carries the bodies only for the caller that asked', async () => {
     history(3)
     const { result } = renderHookWithProviders(() =>
-      useVersions('acme', 'main', 'docs/intro', 'en', { bodies: true }),
+      useVersions('acme', 'main', 'docs/intro', 'en-US', { bodies: true }),
     )
     await waitFor(() => expect(result.current.isPending).toBe(false))
     expect(result.current.items.map((version) => version.content)).toEqual([

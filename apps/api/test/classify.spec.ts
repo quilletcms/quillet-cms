@@ -1,11 +1,11 @@
 import { classify, type DiffStatus, type LocalEntry, type RemoteEntry } from '../src/sync/classify'
 
 /** The remote side every row below compares against, unless it has none. */
-const remote: RemoteEntry = { key: 'landing/hero', locale: 'en', version: 3, hash: 'remote-3' }
+const remote: RemoteEntry = { key: 'landing/hero', locale: 'en-US', version: 3, hash: 'remote-3' }
 
 /** A local entry, with the fields a row cares about spelled out. */
 function local(fields: Partial<LocalEntry>): LocalEntry {
-  return { key: 'landing/hero', locale: 'en', hash: 'remote-3', ...fields }
+  return { key: 'landing/hero', locale: 'en-US', hash: 'remote-3', ...fields }
 }
 
 describe('classify', () => {

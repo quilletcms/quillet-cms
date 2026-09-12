@@ -56,8 +56,8 @@ async function aProjectWithHeroes(request: APIRequestContext): Promise<string> {
   // document whose schema has never been live, because delivery would then be
   // serving a body nothing had checked.
   await publishDocuments(request, slug, [
-    { key: '_schemas/hero', locale: 'en' },
-    { key: '_schemas/page', locale: 'en' },
+    { key: '_schemas/hero', locale: 'en-US' },
+    { key: '_schemas/page', locale: 'en-US' },
   ])
   await putDocument(request, {
     slug,
@@ -128,8 +128,8 @@ test('points a page at a hero, and delivery serves the hero inside the page', as
 
   // --- Read it back the way a site would -----------------------------------
   await publishDocuments(page.request, slug, [
-    { key: 'heroes/spring', locale: 'en' },
-    { key: 'pages/home', locale: 'en' },
+    { key: 'heroes/spring', locale: 'en-US' },
+    { key: 'pages/home', locale: 'en-US' },
   ])
   const minted = await page.request.post(`/api/v1/projects/${slug}/keys`, {
     data: { name: 'Website', kind: 'delivery', scopes: ['content:read'], env: 'main' },
@@ -155,7 +155,7 @@ test('points a page at a hero, and delivery serves the hero inside the page', as
   // the picker wrote a key and a reader gets a document.
   expect(resolved.content).toEqual({ title: 'Home', hero: { title: 'Spring', cta: 'Go' } })
   expect(resolved._meta.refs).toEqual([
-    { path: 'hero', key: 'heroes/spring', resolvedLocale: 'en', version: 1 },
+    { path: 'hero', key: 'heroes/spring', resolvedLocale: 'en-US', version: 1 },
   ])
 })
 

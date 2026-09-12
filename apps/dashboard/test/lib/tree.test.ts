@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildTree, documentPath, leafName, parentPrefix, prefixSegments } from '@/lib/tree'
 import { fx } from '../msw/fixtures'
 
-const d = (key: string, locale = 'en', order = 0) => fx.documentView({ key, locale, order })
+const d = (key: string, locale = 'en-US', order = 0) => fx.documentView({ key, locale, order })
 
 describe('buildTree', () => {
   it('derives one level of folders and documents under a prefix', () => {
@@ -15,13 +15,19 @@ describe('buildTree', () => {
   })
 
   it('collapses locale sets into one document carrying its locales', () => {
-    const { documents } = buildTree([d('landing/hero', 'en'), d('landing/hero', 'de')], 'landing/')
+    const { documents } = buildTree(
+      [d('landing/hero', 'en-US'), d('landing/hero', 'de-DE')],
+      'landing/',
+    )
     expect(documents).toHaveLength(1)
-    expect(documents[0].locales).toEqual(['de', 'en'])
+    expect(documents[0].locales).toEqual(['de-DE', 'en-US'])
   })
 
   it('sorts documents by order then key', () => {
-    const { documents } = buildTree([d('a/z', 'en', 0), d('a/y', 'en', 1), d('a/x', 'en', 0)], 'a/')
+    const { documents } = buildTree(
+      [d('a/z', 'en-US', 0), d('a/y', 'en-US', 1), d('a/x', 'en-US', 0)],
+      'a/',
+    )
     expect(documents.map((x) => x.key)).toEqual(['a/x', 'a/z', 'a/y'])
   })
 
@@ -31,7 +37,10 @@ describe('buildTree', () => {
   })
 
   it('counts a folder once per locale set, not once per row', () => {
-    const { folders } = buildTree([d('docs/guides/a', 'en'), d('docs/guides/a', 'de')], 'docs/')
+    const { folders } = buildTree(
+      [d('docs/guides/a', 'en-US'), d('docs/guides/a', 'de-DE')],
+      'docs/',
+    )
     expect(folders).toEqual([{ path: 'docs/guides/', name: 'guides', count: 1 }])
   })
 

@@ -94,8 +94,8 @@ export async function createProject(
     data: {
       slug: seed.slug,
       name: seed.name ?? 'Acme',
-      defaultLocale: seed.defaultLocale ?? 'en',
-      locales: seed.locales ?? ['en', 'de'],
+      defaultLocale: seed.defaultLocale ?? 'en-US',
+      locales: seed.locales ?? ['en-US', 'de-DE'],
     },
   })
   expect(response.ok(), await detail(`create ${seed.slug}`, response)).toBe(true)
@@ -118,7 +118,7 @@ export interface DocumentSeed {
  * address a document called `landing%2Fhero`, which is a 404.
  */
 export async function putDocument(request: APIRequestContext, seed: DocumentSeed): Promise<void> {
-  const { slug, env = 'main', key, locale = 'en', type, content, title, message } = seed
+  const { slug, env = 'main', key, locale = 'en-US', type, content, title, message } = seed
   const response = await request.put(
     `/api/v1/projects/${slug}/envs/${env}/documents/${key}?locale=${locale}`,
     { data: { type, content, ...(title ? { title } : {}), ...(message ? { message } : {}) } },
@@ -475,7 +475,7 @@ export const test = base.extend<object, { seed: Seed }>({
         title: 'Hero',
         message: 'Reworded the headline',
       })
-      await publishDocuments(request, full, [{ key: 'landing/hero', locale: 'en' }])
+      await publishDocuments(request, full, [{ key: 'landing/hero', locale: 'en-US' }])
 
       // A schema, published once and edited since: the Schemas page needs a
       // row with a live version *and* a draft above it. Permissive on purpose
@@ -494,7 +494,7 @@ export const test = base.extend<object, { seed: Seed }>({
           required: ['title'],
         },
       })
-      await publishDocuments(request, full, [{ key: '_schemas/hero', locale: 'en' }])
+      await publishDocuments(request, full, [{ key: '_schemas/hero', locale: 'en-US' }])
       await putDocument(request, {
         slug: full,
         key: '_schemas/hero',

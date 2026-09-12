@@ -337,29 +337,29 @@ test.describe('a translation', () => {
     page,
     seed,
   }) => {
-    await page.goto(`/p/${seed.full}/docs/guides/intro?locale=de`)
+    await page.goto(`/p/${seed.full}/docs/guides/intro?locale=de-DE`)
     await expect(
-      page.getByRole('heading', { name: 'This document has no de translation yet.' }),
+      page.getByRole('heading', { name: 'This document has no de-DE translation yet.' }),
     ).toBeVisible()
     // The whole document is what is inherited, so the badge sits over the body.
-    await expect(page.getByText('Inherited from en')).toBeVisible()
+    await expect(page.getByText('Inherited from en-US')).toBeVisible()
     // The read-only body is fetched with its editor: the photograph is of the
     // text being served, not of the skeleton drawn while the editor loads.
-    await expect(page.getByRole('textbox', { name: 'en content, read-only' })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'en-US content, read-only' })).toBeVisible()
     await expectFitsWhenNarrow(page)
     await shot(page, 'editor-md-untranslated')
     await axeIsClean(page)
   })
 
   test('of a plain-text document that does not exist yet', async ({ page, seed }) => {
-    await page.goto(`/p/${seed.full}/docs/notes/plain?locale=de`)
+    await page.goto(`/p/${seed.full}/docs/notes/plain?locale=de-DE`)
     await expect(
-      page.getByRole('heading', { name: 'This document has no de translation yet.' }),
+      page.getByRole('heading', { name: 'This document has no de-DE translation yet.' }),
     ).toBeVisible()
-    await expect(page.getByText('Inherited from en')).toBeVisible()
+    await expect(page.getByText('Inherited from en-US')).toBeVisible()
     // The read-only body is fetched with its editor: the photograph is of the
     // text being served, not of the skeleton drawn while the editor loads.
-    await expect(page.getByRole('textbox', { name: 'en content, read-only' })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'en-US content, read-only' })).toBeVisible()
     await expectFitsWhenNarrow(page)
     await shot(page, 'editor-text-untranslated')
     await axeIsClean(page)
@@ -370,7 +370,7 @@ test.describe('a translation', () => {
     await putDocument(page.request, {
       slug,
       key: 'landing/hero',
-      locale: 'de',
+      locale: 'de-DE',
       type: 'json',
       content: {},
     })
@@ -387,13 +387,13 @@ test.describe('a translation', () => {
       },
     })
 
-    await page.goto(`/p/${slug}/docs/landing/hero?locale=de`)
+    await page.goto(`/p/${slug}/docs/landing/hero?locale=de-DE`)
     await page.getByRole('tab', { name: 'JSON' }).click()
     // The text editor is fetched on the way to this view: the photograph is
     // of the text with its marker, not of the skeleton drawn while it loads.
     await expect(page.getByRole('textbox', { name: 'Document content' })).toBeVisible()
     const problems = page.getByRole('region', { name: '1 problem' })
-    await expect(problems).toContainText('Inherited from en: Missing `summary`.')
+    await expect(problems).toContainText('Inherited from en-US: Missing `summary`.')
     // Under the editor, which is under the fold once the editor has taken
     // focus: the sentence is what the photograph is for.
     await problems.scrollIntoViewIfNeeded()
@@ -403,11 +403,11 @@ test.describe('a translation', () => {
   })
 
   test('asked for in a locale the project does not have', async ({ page, seed }) => {
-    await page.goto(`/p/${seed.full}/docs/landing/hero?locale=fr`)
+    await page.goto(`/p/${seed.full}/docs/landing/hero?locale=fr-FR`)
     await expect(
-      page.getByRole('heading', { name: 'This project has no fr locale.' }),
+      page.getByRole('heading', { name: 'This project has no fr-FR locale.' }),
     ).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Open the en version' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Open the en-US version' })).toBeVisible()
     // Nothing was fetched for it: no editor, and no failure dressed as one.
     await expect(page.getByRole('textbox', { name: 'Document content' })).toHaveCount(0)
     await expect(page.getByRole('alert')).toHaveCount(0)

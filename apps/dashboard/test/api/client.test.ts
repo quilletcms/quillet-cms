@@ -32,7 +32,7 @@ describe('api', () => {
       ),
     )
     const call = api.POST('/api/v1/projects', {
-      body: { slug: 'acme', name: 'Acme', defaultLocale: 'en', locales: ['en'] },
+      body: { slug: 'acme', name: 'Acme', defaultLocale: 'en-US', locales: ['en-US'] },
     })
     await expect(call).rejects.toThrow('Could not create the project.')
     await call.catch((err: unknown) => {
@@ -53,10 +53,10 @@ describe('api', () => {
     await api.GET('/api/v1/projects/{project}/envs/{env}/documents/{key}', {
       params: {
         path: { project: 'acme', env: 'main', key: 'docs/intro' },
-        query: { locale: 'en' },
+        query: { locale: 'en-US' },
       },
     })
-    expect(seen).toBe('/api/v1/projects/acme/envs/main/documents/docs/intro?locale=en')
+    expect(seen).toBe('/api/v1/projects/acme/envs/main/documents/docs/intro?locale=en-US')
   })
 
   it('escapes everything in a key that is not a separator', async () => {

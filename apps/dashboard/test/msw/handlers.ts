@@ -471,8 +471,8 @@ export const handlers: RequestHandler[] = [
     const me = session()
     if (isResponse(me)) return me
     const body = (await request.json()) as Partial<ProjectView>
-    const locales = body.locales ?? ['en']
-    const defaultLocale = body.defaultLocale ?? 'en'
+    const locales = body.locales ?? ['en-US']
+    const defaultLocale = body.defaultLocale ?? 'en-US'
     // Before the slug, as in the API: a rule the caller can fix by editing the
     // form is checked before anything that costs a write.
     if (!locales.includes(defaultLocale)) {

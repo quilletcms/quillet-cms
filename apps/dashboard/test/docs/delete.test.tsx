@@ -20,13 +20,13 @@ describe('deleting a document', () => {
   it('names the key, warns that every locale goes, and stays on the folder', async () => {
     const { router, dialog } = await openDialog()
     expect(dialog).toHaveTextContent('landing/hero')
-    expect(dialog).toHaveTextContent('Every locale goes: de, en.')
+    expect(dialog).toHaveTextContent('Every locale goes: de-DE, en-US.')
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete document' }))
 
     await waitFor(() => expect(screen.queryByRole('treeitem', { name: /hero/ })).toBeNull())
-    expect(state.documents.has(documentId('landing/hero', 'en'))).toBe(false)
-    expect(state.documents.has(documentId('landing/hero', 'de'))).toBe(false)
+    expect(state.documents.has(documentId('landing/hero', 'en-US'))).toBe(false)
+    expect(state.documents.has(documentId('landing/hero', 'de-DE'))).toBe(false)
     // Deleting a document is not leaving the folder it was in.
     expect(router.state.location.pathname).toBe('/p/acme/docs')
   })
@@ -34,7 +34,7 @@ describe('deleting a document', () => {
   it('stays open and says how far it got when a locale will not go', async () => {
     server.use(
       http.delete('/api/v1/projects/:project/envs/:env/documents/*', ({ request }) => {
-        if (new URL(request.url).searchParams.get('locale') !== 'en') return undefined
+        if (new URL(request.url).searchParams.get('locale') !== 'en-US') return undefined
         return HttpResponse.json({ error: 'internal', message: BROKE }, { status: 500 })
       }),
     )
@@ -42,16 +42,16 @@ describe('deleting a document', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete document' }))
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      `${BROKE} de was deleted; the rest is still there.`,
+      `${BROKE} de-DE was deleted; the rest is still there.`,
     )
-    expect(state.documents.has(documentId('landing/hero', 'en'))).toBe(true)
+    expect(state.documents.has(documentId('landing/hero', 'en-US'))).toBe(true)
   })
 })
 
 /** A document that points at `landing/hero`, which is what the tree deletes. */
 function seedReferrer() {
   state.documents.set(
-    documentId('pages/home', 'en'),
+    documentId('pages/home', 'en-US'),
     fx.documentView({
       key: 'pages/home',
       title: null,
@@ -80,7 +80,7 @@ describe('deleting a document something points at', () => {
       'This document is referenced by other documents; remove those references first. pages/home.',
     )
     expect(within(dialog).getByRole('button', { name: 'Delete document' })).toBeDisabled()
-    expect(state.documents.has(documentId('landing/hero', 'en'))).toBe(true)
+    expect(state.documents.has(documentId('landing/hero', 'en-US'))).toBe(true)
   })
 
   it('says so on the menu item once it knows, and still explains itself when picked', async () => {
@@ -132,6 +132,6 @@ describe('deleting a document something points at', () => {
       'This document is referenced by other documents; remove those references first. pages/home.',
     )
     expect(screen.getByRole('dialog')).toBeInTheDocument()
-    expect(state.documents.has(documentId('landing/hero', 'en'))).toBe(true)
+    expect(state.documents.has(documentId('landing/hero', 'en-US'))).toBe(true)
   })
 })

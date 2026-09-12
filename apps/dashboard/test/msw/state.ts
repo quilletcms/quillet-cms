@@ -84,7 +84,7 @@ function seed(): HandlerState {
 
   const documents: DocumentView[] = [
     fx.documentView(),
-    fx.documentView({ locale: 'de', title: 'Held', content: { title: 'Hallo' } }),
+    fx.documentView({ locale: 'de-DE', title: 'Held', content: { title: 'Hallo' } }),
     // Published once and edited since: the pair a "you have unpublished
     // changes" badge is made of.
     fx.documentView({

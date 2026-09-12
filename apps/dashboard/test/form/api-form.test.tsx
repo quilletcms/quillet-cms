@@ -316,10 +316,10 @@ describe('useApiForm with a transforming schema', () => {
         }}
       />,
     )
-    await userEvent.type(screen.getByLabelText('Locales'), 'en, de')
+    await userEvent.type(screen.getByLabelText('Locales'), 'en-US, de-DE')
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(mutate).toHaveBeenCalledWith({ locales: ['en', 'de'] }))
-    expect(form.getValues().locales).toBe('en, de')
+    await waitFor(() => expect(mutate).toHaveBeenCalledWith({ locales: ['en-US', 'de-DE'] }))
+    expect(form.getValues().locales).toBe('en-US, de-DE')
   })
 
   it('coerces a text input to the number the API wants', async () => {

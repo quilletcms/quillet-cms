@@ -15,7 +15,7 @@ beforeEach(() => {
 
 describe('the tree while a document is open', () => {
   it('opens the folder the document lives in, without being told', async () => {
-    await renderRoute('/p/acme/docs/docs/intro?locale=en')
+    await renderRoute('/p/acme/docs/docs/intro?locale=en-US')
 
     // `intro` is a row only at the `docs/` level — at the root it is inside a
     // folder — so finding it is finding the tree where the document is.

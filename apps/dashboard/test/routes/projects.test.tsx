@@ -23,7 +23,7 @@ describe('the project list', () => {
     // Slug and locales are on the row because they are what tells two projects
     // with similar names apart.
     expect(link).toHaveTextContent('acme')
-    expect(link).toHaveTextContent('en, de')
+    expect(link).toHaveTextContent('en-US, de-DE')
   })
 
   it('shows the empty state with a create action when there are no projects', async () => {
@@ -57,8 +57,8 @@ describe('creating a project', () => {
     await userEvent.type(screen.getByLabelText('Name'), 'Acme')
     // The fixture project already holds this slug.
     await userEvent.type(screen.getByLabelText('Slug'), 'acme')
-    await userEvent.type(screen.getByLabelText('Default locale'), 'en')
-    await userEvent.type(screen.getByLabelText('Locales'), 'en, de')
+    await userEvent.type(screen.getByLabelText('Default locale'), 'en-US')
+    await userEvent.type(screen.getByLabelText('Locales'), 'en-US, de-DE')
     await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
 
     await waitFor(() =>
@@ -79,8 +79,8 @@ describe('creating a project', () => {
     await renderRoute('/projects/new')
     await userEvent.type(screen.getByLabelText('Name'), 'Beta')
     await userEvent.type(screen.getByLabelText('Slug'), 'beta')
-    await userEvent.type(screen.getByLabelText('Default locale'), 'fr')
-    await userEvent.type(screen.getByLabelText('Locales'), 'en, de')
+    await userEvent.type(screen.getByLabelText('Default locale'), 'fr-FR')
+    await userEvent.type(screen.getByLabelText('Locales'), 'en-US, de-DE')
     await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
 
     await waitFor(() =>
@@ -98,8 +98,8 @@ describe('creating a project', () => {
     )
     await userEvent.type(screen.getByLabelText('Name'), 'Beta')
     await userEvent.type(screen.getByLabelText('Slug'), 'Not A Slug')
-    await userEvent.type(screen.getByLabelText('Default locale'), 'en')
-    await userEvent.type(screen.getByLabelText('Locales'), 'en')
+    await userEvent.type(screen.getByLabelText('Default locale'), 'en-US')
+    await userEvent.type(screen.getByLabelText('Locales'), 'en-US')
     await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
 
     await waitFor(() =>

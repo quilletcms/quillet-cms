@@ -168,9 +168,9 @@ describe('attributeInherited', () => {
       [problem('content.cta', 'Use at least 3 characters.')],
       { title: 'Hallo' },
       ['cta'],
-      'en',
+      'en-US',
     )
-    expect(cta).toEqual(problem('content.cta', 'Inherited from en: Use at least 3 characters.'))
+    expect(cta).toEqual(problem('content.cta', 'Inherited from en-US: Use at least 3 characters.'))
   })
 
   it('attributes everything under an object the translation omitted', () => {
@@ -178,9 +178,9 @@ describe('attributeInherited', () => {
       [problem('content.hero.sub', 'Must be a string.')],
       {},
       ['hero'],
-      'en',
+      'en-US',
     )
-    expect(sub.message).toBe('Inherited from en: Must be a string.')
+    expect(sub.message).toBe('Inherited from en-US: Must be a string.')
   })
 
   it('attributes a required field neither locale holds', () => {
@@ -190,9 +190,9 @@ describe('attributeInherited', () => {
       [problem('content.title', 'Missing `title`.')],
       { subtitle: 'Hi' },
       [],
-      'en',
+      'en-US',
     )
-    expect(title.message).toBe('Inherited from en: Missing `title`.')
+    expect(title.message).toBe('Inherited from en-US: Missing `title`.')
   })
 
   it('leaves a failure the translation itself caused in its own words', () => {
@@ -200,7 +200,7 @@ describe('attributeInherited', () => {
       [problem('content.title', 'Must be a string.')],
       { title: 7 },
       [],
-      'en',
+      'en-US',
     )
     expect(title.message).toBe('Must be a string.')
   })
@@ -214,7 +214,7 @@ describe('attributeInherited', () => {
       ],
       { note: '', badge: null, faq: [{ answer: 1 }] },
       [],
-      'en',
+      'en-US',
     )
     expect(problems.map((entry) => entry.message)).toEqual([
       'Use at least 1 characters.',
@@ -228,9 +228,9 @@ describe('attributeInherited', () => {
       [problem('content.faq.2.answer', 'Must be a string.')],
       { faq: [{ answer: 'a' }] },
       [],
-      'en',
+      'en-US',
     )
-    expect(answer.message).toBe('Inherited from en: Must be a string.')
+    expect(answer.message).toBe('Inherited from en-US: Must be a string.')
   })
 
   it('never rewords a refusal of the body as a whole', () => {
@@ -238,7 +238,7 @@ describe('attributeInherited', () => {
       [problem('content', 'This body does not match its schema.')],
       {},
       [],
-      'en',
+      'en-US',
     )
     expect(body.message).toBe('This body does not match its schema.')
   })
@@ -248,7 +248,7 @@ describe('attributeInherited', () => {
       [problem('content.b', 'x'), problem('content.a', 'y')],
       {},
       [],
-      'en',
+      'en-US',
     )
     expect(problems.map((entry) => entry.path)).toEqual(['content.b', 'content.a'])
   })

@@ -22,7 +22,7 @@ function seed(...documents: DocumentView[]) {
 /**
  * The tree the tests below read: a titled folder with a document and a
  * sub-folder in it, and a second folder holding one document in two locales.
- * The seed already carries `landing/hero` (en, de) and `docs/intro`.
+ * The seed already carries `landing/hero` (en-US, de-DE) and `docs/intro`.
  */
 beforeEach(() => {
   seed(
@@ -134,7 +134,7 @@ describe('the document tree', () => {
   it('shows a document once, however many locales it has', async () => {
     await renderRoute('/p/acme/docs?prefix=landing%2F')
     const hero = await screen.findByRole('treeitem', { name: /hero/ })
-    expect(hero).toHaveTextContent('de · en')
+    expect(hero).toHaveTextContent('de-DE · en-US')
     expect(items()).toHaveLength(1)
   })
 
@@ -159,7 +159,7 @@ describe('the document tree', () => {
     await renderRoute('/p/acme/docs')
 
     expect(await screen.findByRole('treeitem', { name: /beta/ })).toBeInTheDocument()
-    expect(items().map((item) => item.textContent)).toEqual(['alphaen', 'betaen'])
+    expect(items().map((item) => item.textContent)).toEqual(['alphaen-US', 'betaen-US'])
   })
 
   it('drains a listing the double really pages: 150 documents, two pages', async () => {
@@ -169,7 +169,7 @@ describe('the document tree', () => {
     for (let i = 0; i < 150; i++) {
       const key = `bulk/item-${String(i).padStart(3, '0')}`
       state.documents.set(
-        documentId(key, 'en'),
+        documentId(key, 'en-US'),
         fx.documentView({ key, type: 'text', content: key }),
       )
     }

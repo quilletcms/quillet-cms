@@ -42,7 +42,7 @@ beforeEach(() => {
 
 afterEach(() => server.events.removeListener('request:start', record))
 
-/** Opens the rename dialog on `landing/hero`, which exists in en and de. */
+/** Opens the rename dialog on `landing/hero`, which exists in en-US and de-DE. */
 async function openDialog() {
   const rendered = await renderRoute('/p/acme/docs?prefix=landing%2F')
   await chooseRowAction('hero', 'Rename (F2)')
@@ -84,24 +84,24 @@ describe('renaming a document', () => {
 
     // Read, write, remove — per locale, in that order, never interleaved.
     expect(calls.slice(0, 6)).toEqual([
-      'GET landing/hero?locale=de',
-      'PUT landing/hero-2?locale=de',
-      'DELETE landing/hero?locale=de',
-      'GET landing/hero?locale=en',
-      'PUT landing/hero-2?locale=en',
-      'DELETE landing/hero?locale=en',
+      'GET landing/hero?locale=de-DE',
+      'PUT landing/hero-2?locale=de-DE',
+      'DELETE landing/hero?locale=de-DE',
+      'GET landing/hero?locale=en-US',
+      'PUT landing/hero-2?locale=en-US',
+      'DELETE landing/hero?locale=en-US',
     ])
     // And then the editor reads the new key, because that is where a rename
     // lands: the document you were looking at, under the name you gave it.
-    await waitFor(() => expect(calls).toContain('GET landing/hero-2?locale=en'))
+    await waitFor(() => expect(calls).toContain('GET landing/hero-2?locale=en-US'))
 
-    expect(state.documents.has(documentId('landing/hero', 'en'))).toBe(false)
-    expect(state.documents.get(documentId('landing/hero-2', 'de'))).toMatchObject({
+    expect(state.documents.has(documentId('landing/hero', 'en-US'))).toBe(false)
+    expect(state.documents.get(documentId('landing/hero-2', 'de-DE'))).toMatchObject({
       title: 'Held',
       content: { title: 'Hallo' },
     })
     // The new key's first version says where it came from.
-    expect(state.versions.get(documentId('landing/hero-2', 'en'))?.[0]).toMatchObject({
+    expect(state.versions.get(documentId('landing/hero-2', 'en-US'))?.[0]).toMatchObject({
       message: 'Renamed from landing/hero',
     })
   })
@@ -109,8 +109,8 @@ describe('renaming a document', () => {
   it('reports which locales moved when it fails halfway', async () => {
     server.use(
       http.delete('/api/v1/projects/:project/envs/:env/documents/*', ({ request }) => {
-        // `undefined` falls through to the real handler, so `de` still moves.
-        if (new URL(request.url).searchParams.get('locale') !== 'en') return undefined
+        // `undefined` falls through to the real handler, so `de-DE` still moves.
+        if (new URL(request.url).searchParams.get('locale') !== 'en-US') return undefined
         return HttpResponse.json({ error: 'internal', message: BROKE }, { status: 500 })
       }),
     )
@@ -121,12 +121,12 @@ describe('renaming a document', () => {
 
     const banner = await screen.findByTestId('form-banner')
     expect(banner).toHaveTextContent(
-      `${BROKE} de moved to the new key; the rest are still under landing/hero, so both keys now exist.`,
+      `${BROKE} de-DE moved to the new key; the rest are still under landing/hero, so both keys now exist.`,
     )
     // And it is true: both keys exist, which is exactly what the sentence says.
-    expect(state.documents.has(documentId('landing/hero-2', 'de'))).toBe(true)
-    expect(state.documents.has(documentId('landing/hero', 'de'))).toBe(false)
-    expect(state.documents.has(documentId('landing/hero', 'en'))).toBe(true)
+    expect(state.documents.has(documentId('landing/hero-2', 'de-DE'))).toBe(true)
+    expect(state.documents.has(documentId('landing/hero', 'de-DE'))).toBe(false)
+    expect(state.documents.has(documentId('landing/hero', 'en-US'))).toBe(true)
     expect(within(screen.getByRole('dialog')).getByTestId('form-banner')).toBeInTheDocument()
   })
 
@@ -148,11 +148,11 @@ describe('renaming a document', () => {
     // Nothing was read, written or removed: a rename onto an occupied key would
     // have replaced that document's head and then deleted the one being moved.
     expect(calls).toEqual([])
-    expect(state.documents.get(documentId('landing/promo', 'en'))).toMatchObject({
+    expect(state.documents.get(documentId('landing/promo', 'en-US'))).toMatchObject({
       title: 'Promo',
       content: { a: 1 },
     })
-    expect(state.documents.has(documentId('landing/hero', 'en'))).toBe(true)
+    expect(state.documents.has(documentId('landing/hero', 'en-US'))).toBe(true)
   })
 
   it('will not rename while it still does not know which keys are taken', async () => {
@@ -228,7 +228,7 @@ describe('renaming a document something points at', () => {
   /** A document pointing at `landing/hero`, which is the row being renamed. */
   function seedReferrer() {
     state.documents.set(
-      documentId('pages/home', 'en'),
+      documentId('pages/home', 'en-US'),
       fx.documentView({
         key: 'pages/home',
         title: null,
@@ -282,8 +282,8 @@ describe('renaming a document something points at', () => {
     // Nothing was copied and nothing was deleted: the document is where it was,
     // and the new key was never written.
     expect(calls.filter((call) => call.startsWith('PUT'))).toEqual([])
-    expect(state.documents.has(documentId('landing/hero', 'en'))).toBe(true)
-    expect(state.documents.has(documentId('landing/hero-2', 'en'))).toBe(false)
+    expect(state.documents.has(documentId('landing/hero', 'en-US'))).toBe(true)
+    expect(state.documents.has(documentId('landing/hero-2', 'en-US'))).toBe(false)
   })
 
   it('names the referrers when the API refuses the move', async () => {

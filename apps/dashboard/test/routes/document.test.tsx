@@ -9,7 +9,7 @@ import { hash } from '../msw/fixtures'
 import { documentId, state } from '../msw/state'
 import { copy } from '@/lib/copy'
 
-const HERO = '/p/acme/docs/landing/hero?locale=en'
+const HERO = '/p/acme/docs/landing/hero?locale=en-US'
 
 const CONFLICT =
   'Someone else saved this document — reload to see their version, then reapply your change.'
@@ -106,7 +106,7 @@ describe('the document editor', () => {
     await userEvent.click(saveButton())
 
     await waitFor(() => {
-      const saved = state.documents.get(documentId('landing/hero', 'en'))
+      const saved = state.documents.get(documentId('landing/hero', 'en-US'))
       // Parsed, not the text: the API stores JSON, not a string of it.
       expect(saved).toMatchObject({ content: { title: 'Hi' }, version: 2 })
     })
@@ -219,7 +219,7 @@ describe('the document editor', () => {
   it('saves a title on its own, without inventing a version of the text', async () => {
     await renderRoute(HERO)
     await screen.findByRole('textbox', { name: 'Document content' })
-    const before = state.versions.get(documentId('landing/hero', 'en'))?.length
+    const before = state.versions.get(documentId('landing/hero', 'en-US'))?.length
 
     // Only the metadata changes: the content goes up with it, byte for byte.
     await userEvent.type(screen.getByLabelText('Title'), ' v2')
@@ -227,12 +227,12 @@ describe('the document editor', () => {
     await userEvent.click(saveButton())
 
     await waitFor(() => {
-      const saved = state.documents.get(documentId('landing/hero', 'en'))
+      const saved = state.documents.get(documentId('landing/hero', 'en-US'))
       expect(saved).toMatchObject({ title: 'Hero v2', content: { title: 'Hello' }, version: 1 })
     })
     // Still v1, and still one version: the API appends nothing when the bytes
     // are unchanged, and this is the flow that relies on it.
-    expect(state.versions.get(documentId('landing/hero', 'en'))).toHaveLength(before!)
+    expect(state.versions.get(documentId('landing/hero', 'en-US'))).toHaveLength(before!)
     expect(within(topBar()).getByText('v1')).toBeInTheDocument()
     expect(screen.getByText('Saved.')).toBeInTheDocument()
   })
@@ -252,7 +252,7 @@ describe('the document editor', () => {
     await userEvent.click(saveButton())
 
     await waitFor(() => {
-      const saved = state.documents.get(documentId('landing/hero', 'en'))
+      const saved = state.documents.get(documentId('landing/hero', 'en-US'))
       // Stored as the document's own, so it now wins over the folder's default.
       expect(saved).toMatchObject({ schema: 'cta', content: { label: 'Go' } })
     })
@@ -261,7 +261,7 @@ describe('the document editor', () => {
   // `landing/_index` is not a document a schema describes — it is where the
   // folder says which schema describes its neighbours.
   it('says what a folder’s settings are for, and offers them no schema', async () => {
-    await renderRoute('/p/acme/docs/landing/_index?locale=en')
+    await renderRoute('/p/acme/docs/landing/_index?locale=en-US')
     await screen.findByRole('textbox', { name: 'Document content' })
 
     expect(screen.getByText(/^Folder settings\./, { selector: 'p' })).toHaveTextContent(
@@ -279,7 +279,7 @@ describe('the document editor', () => {
     await screen.findByRole('tree', { name: 'Documents' })
     await waitFor(() => expect(queryClient.isFetching()).toBe(0))
 
-    await act(() => router.navigate({ href: '/p/acme/docs/landing/_index?locale=en' }))
+    await act(() => router.navigate({ href: '/p/acme/docs/landing/_index?locale=en-US' }))
     await screen.findByRole('textbox', { name: 'Document content' })
 
     expect(screen.getByText(/^Folder settings\./, { selector: 'p' })).toBeInTheDocument()
@@ -296,7 +296,7 @@ describe('the document editor', () => {
     window.dispatchEvent(event)
     expect(event.defaultPrevented).toBe(true)
     // And nothing was written: there was nothing to write.
-    expect(state.documents.get(documentId('landing/hero', 'en'))?.version).toBe(1)
+    expect(state.documents.get(documentId('landing/hero', 'en-US'))?.version).toBe(1)
   })
 
   it('saves on Ctrl+S without letting the browser take the keystroke', async () => {
@@ -308,7 +308,7 @@ describe('the document editor', () => {
     await userEvent.keyboard('{Control>}s{/Control}')
 
     await waitFor(() =>
-      expect(state.documents.get(documentId('landing/hero', 'en'))).toMatchObject({
+      expect(state.documents.get(documentId('landing/hero', 'en-US'))).toMatchObject({
         content: { title: 'Keyboard' },
       }),
     )
@@ -366,11 +366,11 @@ describe('the document editor', () => {
     const sent = recordIfMatch()
     const { container } = await renderRoute(HERO)
     await screen.findByRole('textbox', { name: 'Document content' })
-    const loaded = state.documents.get(documentId('landing/hero', 'en'))!.contentHash
+    const loaded = state.documents.get(documentId('landing/hero', 'en-US'))!.contentHash
 
     // Somebody else saves in between: the head moves, and the editor is still
     // holding the hash it loaded.
-    state.documents.get(documentId('landing/hero', 'en'))!.contentHash = 'moved-on'
+    state.documents.get(documentId('landing/hero', 'en-US'))!.contentHash = 'moved-on'
     retype(container, '{"title": "Mine"}')
     await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     await userEvent.click(saveButton())
@@ -380,7 +380,7 @@ describe('the document editor', () => {
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument()
     expect(sent.headers).toEqual([`W/"${loaded}"`])
     // And nothing was written over their version.
-    expect(state.documents.get(documentId('landing/hero', 'en'))?.content).toEqual({
+    expect(state.documents.get(documentId('landing/hero', 'en-US'))?.content).toEqual({
       title: 'Hello',
     })
   })
@@ -468,7 +468,7 @@ describe('the document editor', () => {
   })
 
   it('opens a Markdown document in the Markdown editor, preview and all', async () => {
-    await renderRoute('/p/acme/docs/docs/intro?locale=en')
+    await renderRoute('/p/acme/docs/docs/intro?locale=en-US')
 
     expect(await screen.findByRole('textbox', { name: 'Document content' })).toHaveTextContent(
       '# Intro',
@@ -559,8 +559,8 @@ describe('a document that is not there', () => {
   // fallback and the offer to start from it — and this is the sentence it
   // grows out of.
   it('says a translation is missing when the locale is not the default', async () => {
-    await renderRoute('/p/acme/docs/docs/intro?locale=de')
-    expect(await screen.findByText(copy.noTranslationYet('de'))).toBeInTheDocument()
+    await renderRoute('/p/acme/docs/docs/intro?locale=de-DE')
+    expect(await screen.findByText(copy.noTranslationYet('de-DE'))).toBeInTheDocument()
   })
 })
 
@@ -579,17 +579,17 @@ describe("the editor's landmarks", () => {
   // which the first is the parent of the other three. On a translation, so
   // every panel the aside can hold is there.
   it('nests the aside’s panels under its heading, under the page’s', async () => {
-    await renderRoute('/p/acme/docs/landing/hero?locale=de')
+    await renderRoute('/p/acme/docs/landing/hero?locale=de-DE')
     await screen.findByRole('complementary', { name: 'About this document' })
-    await screen.findByRole('heading', { name: /inherited from en/ })
+    await screen.findByRole('heading', { name: /inherited from en-US/ })
 
     const outline = screen
       .getAllByRole('heading')
       .map((heading) => [Number(heading.tagName.slice(1)), heading.textContent])
     expect(outline).toEqual([
-      [1, 'landing/hero (de)'],
+      [1, 'landing/hero (de-DE)'],
       [2, 'About this document'],
-      [3, expect.stringMatching(/inherited from en/)],
+      [3, expect.stringMatching(/inherited from en-US/)],
       [3, 'Used by'],
       [3, 'Details'],
     ])

@@ -31,7 +31,7 @@ describe('the schema handlers', () => {
 
   it('counts a binding the document names itself', async () => {
     state.documents.set(
-      documentId('pages/home', 'en'),
+      documentId('pages/home', 'en-US'),
       fx.documentView({ key: 'pages/home', schema: 'cta', content: { label: 'Go' } }),
     )
     const { data } = await api.GET(SCHEMAS, { params: { path: acme } })
@@ -48,20 +48,20 @@ describe('the schema handlers', () => {
   it('validates every document the schema is in force for, in key order', async () => {
     const { data } = await api.POST(VALIDATE, { params: { path: { ...acme, name: 'hero' } } })
     expect(data?.results).toEqual([
-      { key: 'landing/hero', locale: 'de', valid: true, fields: {} },
-      { key: 'landing/hero', locale: 'en', valid: true, fields: {} },
+      { key: 'landing/hero', locale: 'de-DE', valid: true, fields: {} },
+      { key: 'landing/hero', locale: 'en-US', valid: true, fields: {} },
     ])
   })
 
   it('names a failing field the way the API does', async () => {
     state.documents.set(
-      documentId('landing/hero', 'en'),
+      documentId('landing/hero', 'en-US'),
       fx.documentView({ content: { subtitle: 7 } }),
     )
     const { data } = await api.POST(VALIDATE, { params: { path: { ...acme, name: 'hero' } } })
-    expect(data?.results.find((result) => result.locale === 'en')).toEqual({
+    expect(data?.results.find((result) => result.locale === 'en-US')).toEqual({
       key: 'landing/hero',
-      locale: 'en',
+      locale: 'en-US',
       valid: false,
       fields: { 'content.title': 'Missing `title`.', 'content.subtitle': 'Must be a string.' },
     })
@@ -69,13 +69,13 @@ describe('the schema handlers', () => {
 
   it('names a field the schema does not allow', async () => {
     state.documents.set(
-      documentId('landing/hero', 'en'),
+      documentId('landing/hero', 'en-US'),
       fx.documentView({ content: { title: 'Hello', tagline: 'Extra' } }),
     )
     const { data } = await api.POST(VALIDATE, { params: { path: { ...acme, name: 'hero' } } })
-    expect(data?.results.find((result) => result.locale === 'en')).toEqual({
+    expect(data?.results.find((result) => result.locale === 'en-US')).toEqual({
       key: 'landing/hero',
-      locale: 'en',
+      locale: 'en-US',
       valid: false,
       fields: { 'content.tagline': 'Unknown field `tagline`.' },
     })
@@ -87,13 +87,13 @@ describe('the schema handlers', () => {
     })
     expect(empty.data?.results).toEqual([])
 
-    const id = documentId('landing/hero', 'en')
+    const id = documentId('landing/hero', 'en-US')
     state.documents.set(id, { ...state.documents.get(id)!, publishedVersion: 1 })
     const live = await api.POST(VALIDATE, {
       params: { path: { ...acme, name: 'hero' }, query: { mode: 'published' } },
     })
     expect(live.data?.results).toEqual([
-      { key: 'landing/hero', locale: 'en', valid: true, fields: {} },
+      { key: 'landing/hero', locale: 'en-US', valid: true, fields: {} },
     ])
   })
 
@@ -139,7 +139,7 @@ describe('the schema handlers', () => {
 
   it('takes a schema on a write and answers with the binding it made', async () => {
     const named = await api.PUT(DOCUMENT, {
-      params: { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en' } },
+      params: { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en-US' } },
       // A body `cta` accepts: the binding is measured on the same write.
       body: { type: 'json', content: { label: 'Hi' }, schema: 'cta' },
     })
@@ -150,7 +150,7 @@ describe('the schema handlers', () => {
     })
 
     const inherited = await api.PUT(DOCUMENT, {
-      params: { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en' } },
+      params: { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en-US' } },
       body: { type: 'json', content: { title: 'Hi again' }, schema: null },
     })
     expect(inherited.data).toMatchObject({
@@ -162,11 +162,11 @@ describe('the schema handlers', () => {
 
   it('rebinds a folder’s documents when its `_index` names another default', async () => {
     await api.PUT(DOCUMENT, {
-      params: { path: { ...acme, key: 'landing/_index' }, query: { locale: 'en' } },
+      params: { path: { ...acme, key: 'landing/_index' }, query: { locale: 'en-US' } },
       body: { type: 'json', content: { defaultSchema: 'cta' } },
     })
     const { data } = await api.GET(DOCUMENT, {
-      params: { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en' } },
+      params: { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en-US' } },
     })
     expect(data).toMatchObject({ effectiveSchema: 'cta', schemaSource: 'folder' })
   })
@@ -175,23 +175,23 @@ describe('the schema handlers', () => {
     // A folder's settings live in the default locale; deleting some other
     // locale's copy of the document says nothing about what the folder wants.
     state.documents.set(
-      documentId('landing/_index', 'de'),
-      fx.documentView({ key: 'landing/_index', locale: 'de', title: null, content: {} }),
+      documentId('landing/_index', 'de-DE'),
+      fx.documentView({ key: 'landing/_index', locale: 'de-DE', title: null, content: {} }),
     )
     await api.DELETE(DOCUMENT, {
-      params: { path: { ...acme, key: 'landing/_index' }, query: { locale: 'de' } },
+      params: { path: { ...acme, key: 'landing/_index' }, query: { locale: 'de-DE' } },
     })
     expect(state.folderDefaults.get('landing/')).toBe('hero')
 
     await api.DELETE(DOCUMENT, {
-      params: { path: { ...acme, key: 'landing/_index' }, query: { locale: 'en' } },
+      params: { path: { ...acme, key: 'landing/_index' }, query: { locale: 'en-US' } },
     })
     expect(state.folderDefaults.has('landing/')).toBe(false)
   })
 
   it('reports no effective schema for a folder’s own settings', async () => {
     const { data } = await api.GET(DOCUMENT, {
-      params: { path: { ...acme, key: 'landing/_index' }, query: { locale: 'en' } },
+      params: { path: { ...acme, key: 'landing/_index' }, query: { locale: 'en-US' } },
     })
     expect(data).toMatchObject({ schema: null, effectiveSchema: null, schemaSource: null })
   })
@@ -211,7 +211,7 @@ describe('resetFixtures, on the schema world', () => {
   })
 
   it('seeds a schema document from a copy of the fixture body', async () => {
-    const hero = state.documents.get(documentId('_schemas/hero', 'en'))!
+    const hero = state.documents.get(documentId('_schemas/hero', 'en-US'))!
     // Same schema, its own object: a handler that wrote through this body would
     // otherwise edit the fixture every later test is seeded from.
     expect(hero.content).toEqual(fx.heroSchema)
@@ -230,7 +230,7 @@ describe('the schema hooks', () => {
   })
 
   it('validates one schema, in the mode it was asked for', async () => {
-    const id = documentId('landing/hero', 'en')
+    const id = documentId('landing/hero', 'en-US')
     state.documents.set(id, { ...state.documents.get(id)!, publishedVersion: 1 })
 
     const { result } = renderHookWithProviders(() => useValidateSchema('acme', 'main'))
@@ -238,7 +238,7 @@ describe('the schema hooks', () => {
     expect(current.results).toHaveLength(2)
 
     const live = await act(() => result.current.mutateAsync({ name: 'hero', mode: 'published' }))
-    expect(live.results.map((entry) => entry.locale)).toEqual(['en'])
+    expect(live.results.map((entry) => entry.locale)).toEqual(['en-US'])
   })
 
   it('carries a refusal through as an ApiError', async () => {

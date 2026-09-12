@@ -50,24 +50,24 @@ describe('/settings (the project itself)', () => {
     await renderRoute('/p/acme/settings')
     const locales = await screen.findByLabelText('Locales')
     await userEvent.clear(locales)
-    await userEvent.type(locales, 'de')
+    await userEvent.type(locales, 'de-DE')
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
     // The API's own sentence, said before the round trip that would say it.
     await waitFor(() =>
       expect(screen.getByLabelText('Locales')).toHaveAccessibleDescription(
-        /Keep en: it is the project's default locale\. Change the default locale first\./,
+        /Keep en-US: it is the project's default locale\. Change the default locale first\./,
       ),
     )
     expect(patches()).toBe('Acme')
-    expect(state.projects[0].locales).toEqual(['en', 'de'])
+    expect(state.projects[0].locales).toEqual(['en-US', 'de-DE'])
   })
 
   it('refuses a default locale the project does not have, under Default locale', async () => {
     await renderRoute('/p/acme/settings')
     const defaultLocale = await screen.findByLabelText('Default locale')
     await userEvent.clear(defaultLocale)
-    await userEvent.type(defaultLocale, 'fr')
+    await userEvent.type(defaultLocale, 'fr-FR')
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
     // The other half of the same rule: moving the default is a mistake about
@@ -77,7 +77,7 @@ describe('/settings (the project itself)', () => {
         /Choose one of the project locales as the default\./,
       ),
     )
-    expect(state.projects[0].defaultLocale).toBe('en')
+    expect(state.projects[0].defaultLocale).toBe('en-US')
   })
 
   it('says the role could not be worked out, rather than that you are not an owner', async () => {

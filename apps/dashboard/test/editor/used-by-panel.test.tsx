@@ -64,8 +64,8 @@ describe('the Used by panel', () => {
   })
 
   it('lists one row per place, grouped by the document it is in', async () => {
-    seedReferrer('pages/home', 'en', ['hero', 'footer'])
-    seedReferrer('pages/about', 'de', ['hero'])
+    seedReferrer('pages/home', 'en-US', ['hero', 'footer'])
+    seedReferrer('pages/about', 'de-DE', ['hero'])
     const { panel } = await openHero()
 
     const home = await within(panel).findByRole('link', { name: 'pages/home' })
@@ -76,17 +76,17 @@ describe('the Used by panel', () => {
     expect(within(row).getByText('footer')).toBeInTheDocument()
 
     // The locale is only worth saying where it differs from the one being
-    // edited — every other row would carry the same `en` badge for nothing.
+    // edited — every other row would carry the same `en-US` badge for nothing.
     const about = within(panel).getByRole('link', { name: 'pages/about' })
-    expect(within(about.closest('li') as HTMLElement).getByText('de')).toBeInTheDocument()
-    expect(within(row).queryByText('en')).toBeNull()
-    expect(about).toHaveAttribute('href', expect.stringContaining('locale=de'))
+    expect(within(about.closest('li') as HTMLElement).getByText('de-DE')).toBeInTheDocument()
+    expect(within(row).queryByText('en-US')).toBeNull()
+    expect(about).toHaveAttribute('href', expect.stringContaining('locale=de-DE'))
   })
 
   it('shows fifty places and counts the rest', async () => {
     const usedBy = Array.from({ length: 63 }, (_, at) => ({
       key: `pages/p${at}`,
-      locale: 'en',
+      locale: 'en-US',
       path: `hero.${at}`,
     }))
     server.use(http.get(REFERENCES, () => HttpResponse.json({ usedBy } satisfies ReferencesView)))

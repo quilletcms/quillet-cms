@@ -42,7 +42,10 @@ vi.mock('@/components/docs/tree-node', async (importOriginal) => {
 beforeEach(() => {
   renders.clear()
   for (const key of ['docs/guides/a', 'docs/outro']) {
-    state.documents.set(documentId(key, 'en'), fx.documentView({ key, type: 'md', content: '#' }))
+    state.documents.set(
+      documentId(key, 'en-US'),
+      fx.documentView({ key, type: 'md', content: '#' }),
+    )
   }
 })
 

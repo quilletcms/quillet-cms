@@ -36,18 +36,21 @@ describe('folder settings inheritance', () => {
   // cheapest isolation available and also exercises that scoping.
   beforeEach(async () => {
     const { cookie } = await registerAndLogin(app)
-    const project = await createProject(app, cookie, { defaultLocale: 'en', locales: ['en', 'de'] })
+    const project = await createProject(app, cookie, {
+      defaultLocale: 'en-US',
+      locales: ['en-US', 'de-DE'],
+    })
     projectId = project.id
     envId = (await app.get(EnvironmentsService).byKey(project.id, 'main'))._id.toString()
   })
 
   /** Seeds one folder's `_index` in this test's project. */
-  const seed = (folder: string, settings: unknown, locale = 'en') =>
+  const seed = (folder: string, settings: unknown, locale = 'en-US') =>
     seedIndex(app, { projectId, envId, folder, settings, locale })
 
   /** The settings a document at `key` would inherit. */
   const settings = (key: string): Promise<EffectiveFolderSettings> =>
-    folders.effectiveSettings(projectId, envId, key, 'en')
+    folders.effectiveSettings(projectId, envId, key, 'en-US')
 
   it('inherits the nearest ancestor _index setting', async () => {
     await seed('', { searchable: true })
@@ -102,15 +105,15 @@ describe('folder settings inheritance', () => {
   })
 
   it('reads _index in the project default locale so settings are not per-translation', async () => {
-    await seed('blog/', { syncSource: 'dashboard' }, 'en')
+    await seed('blog/', { syncSource: 'dashboard' }, 'en-US')
     expect(await settings('blog/post')).toMatchObject({ syncSource: 'dashboard' })
   })
 
   it('ignores an _index written in a non-default locale', async () => {
     // A German editor must not be able to relax the folder's policy for German
     // pages only: folder policy belongs to the folder, not to a translation.
-    await seed('blog/', { syncSource: 'cli' }, 'en')
-    await seed('blog/', { syncSource: 'any', searchable: false }, 'de')
+    await seed('blog/', { syncSource: 'cli' }, 'en-US')
+    await seed('blog/', { syncSource: 'any', searchable: false }, 'de-DE')
 
     expect(await settings('blog/post')).toEqual({
       syncSource: 'cli',
@@ -281,7 +284,7 @@ describe('folder settings inheritance', () => {
       projectId,
       other._id.toString(),
       'docs/page',
-      'en',
+      'en-US',
     )
     expect(inOther).toEqual({ searchable: true, syncSource: 'any', defaultSchema: null })
   })

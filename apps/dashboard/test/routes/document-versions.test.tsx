@@ -11,10 +11,10 @@ import { copy } from '@/lib/copy'
 import { readOnlyLabel } from '@/components/editor/content-label'
 
 /** A JSON document at v1 that has never been published. */
-const HERO = '/p/acme/docs/landing/hero?locale=en'
+const HERO = '/p/acme/docs/landing/hero?locale=en-US'
 
 /** A Markdown document at v2 with v1 live: the two-version history. */
-const INTRO = '/p/acme/docs/docs/intro?locale=en'
+const INTRO = '/p/acme/docs/docs/intro?locale=en-US'
 
 const WHEN_V1_WENT_LIVE = '2026-09-09T00:00:00.000Z'
 
@@ -35,7 +35,7 @@ function retype(container: HTMLElement, text: string) {
  * two ways a version list names one are both on screen.
  */
 function historyOfIntro() {
-  state.versions.set(documentId('docs/intro', 'en'), [
+  state.versions.set(documentId('docs/intro', 'en-US'), [
     fx.versionView({ number: 2, contentHash: 'def', content: '# Intro', message: 'Rewrote it' }),
     fx.versionView({
       number: 1,
@@ -106,10 +106,10 @@ describe('publishing from the top bar', () => {
     await publish()
 
     expect(await within(topBar()).findByText('Published v1')).toBeInTheDocument()
-    expect(recorded.body).toEqual({ documents: [{ key: 'landing/hero', locale: 'en' }] })
+    expect(recorded.body).toEqual({ documents: [{ key: 'landing/hero', locale: 'en-US' }] })
     // The German document is a different document with its own history, and
     // publishing this one says nothing about it.
-    expect(state.documents.get(documentId('landing/hero', 'de'))?.publishedVersion).toBeNull()
+    expect(state.documents.get(documentId('landing/hero', 'de-DE'))?.publishedVersion).toBeNull()
 
     // And the history agrees, which is the other half of what a publish moves.
     await userEvent.click(within(topBar()).getByRole('button', { name: 'History' }))
@@ -201,7 +201,7 @@ describe('publishing from the top bar', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Unpublish' }))
 
     await waitFor(() =>
-      expect(recorded.body).toEqual({ documents: [{ key: 'docs/intro', locale: 'en' }] }),
+      expect(recorded.body).toEqual({ documents: [{ key: 'docs/intro', locale: 'en-US' }] }),
     )
   })
 
@@ -217,7 +217,7 @@ describe('publishing from the top bar', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Unpublish' }))
 
     expect(await within(topBar()).findByText('Draft')).toBeInTheDocument()
-    expect(state.documents.get(documentId('docs/intro', 'en'))?.publishedVersion).toBeNull()
+    expect(state.documents.get(documentId('docs/intro', 'en-US'))?.publishedVersion).toBeNull()
 
     // Nothing is live any more, so nothing in the history claims to be — the
     // version keeps its `publishedAt` and gains an `unpublishedAt`, which is
@@ -311,7 +311,7 @@ describe('the history sheet', () => {
   it('lists a history longer than one page, in full', async () => {
     // Sixty: past the fifty the API pages at, so the second page is real.
     state.versions.set(
-      documentId('docs/intro', 'en'),
+      documentId('docs/intro', 'en-US'),
       Array.from({ length: 60 }, (_, i) =>
         fx.versionView({ number: 60 - i, contentHash: `v${60 - i}`, content: '# Intro' }),
       ),
@@ -329,7 +329,7 @@ describe('the history sheet', () => {
   })
 
   it('says so rather than showing a blank panel when there is no history', async () => {
-    state.versions.set(documentId('docs/intro', 'en'), [])
+    state.versions.set(documentId('docs/intro', 'en-US'), [])
     await renderRoute(INTRO)
     await screen.findByRole('textbox', { name: 'Document content' })
 
@@ -356,13 +356,13 @@ describe('viewing a past version', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Restore as new draft' }))
 
     await waitFor(() =>
-      expect(state.documents.get(documentId('docs/intro', 'en'))).toMatchObject({
+      expect(state.documents.get(documentId('docs/intro', 'en-US'))).toMatchObject({
         content: '# First words',
         version: 3,
       }),
     )
     // Appended, never rewritten: v1 is still v1.
-    const history = state.versions.get(documentId('docs/intro', 'en'))
+    const history = state.versions.get(documentId('docs/intro', 'en-US'))
     expect(history?.[0]).toMatchObject({ number: 3, message: 'Restored v1' })
     expect(history?.at(-1)).toMatchObject({ number: 1, content: '# First words' })
 
@@ -377,7 +377,7 @@ describe('viewing a past version', () => {
     historyOfIntro()
     // Metadata the version does not carry and the document does: a restore
     // that sent only the body would let the API's defaults erase all three.
-    const intro = state.documents.get(documentId('docs/intro', 'en'))!
+    const intro = state.documents.get(documentId('docs/intro', 'en-US'))!
     intro.title = 'Introduction, retitled'
     intro.order = 7
     intro.tags = ['guide', 'start-here']

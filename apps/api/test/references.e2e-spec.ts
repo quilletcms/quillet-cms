@@ -53,7 +53,10 @@ describe('document references', () => {
   /** A fresh owner and project, so no test can see another's documents. */
   async function fixture(): Promise<Fixture> {
     const { cookie } = await registerAndLogin(app)
-    const project = await createProject(app, cookie, { defaultLocale: 'en', locales: ['en', 'de'] })
+    const project = await createProject(app, cookie, {
+      defaultLocale: 'en-US',
+      locales: ['en-US', 'de-DE'],
+    })
     return {
       api: docs(app, cookie, project.slug, 'main'),
       cli: sync(app, cookie, project.slug, 'main'),
@@ -65,10 +68,10 @@ describe('document references', () => {
   /** The two schemas above, plus one hero for a page to point at. */
   async function bound(): Promise<Fixture> {
     const it = await fixture()
-    await it.api.put('_schemas/hero', 'en', { type: 'json', content: HERO }).expect(200)
-    await it.api.put('_schemas/page', 'en', { type: 'json', content: PAGE }).expect(200)
+    await it.api.put('_schemas/hero', 'en-US', { type: 'json', content: HERO }).expect(200)
+    await it.api.put('_schemas/page', 'en-US', { type: 'json', content: PAGE }).expect(200)
     await it.api
-      .put('components/hero-a', 'en', { type: 'json', content: { title: 'A' }, schema: 'hero' })
+      .put('components/hero-a', 'en-US', { type: 'json', content: { title: 'A' }, schema: 'hero' })
       .expect(200)
     return it
   }
@@ -84,7 +87,7 @@ describe('document references', () => {
   it('extracts refs on save and lists who uses a document', async () => {
     const it = await bound()
     await it.api
-      .put('pages/home', 'en', {
+      .put('pages/home', 'en-US', {
         type: 'json',
         content: { hero: { $ref: 'components/hero-a' } },
         schema: 'page',
@@ -92,13 +95,13 @@ describe('document references', () => {
       .expect(200)
 
     const res = await references(it, 'components/hero-a').expect(200)
-    expect(res.body).toEqual({ usedBy: [{ key: 'pages/home', locale: 'en', path: 'hero' }] })
+    expect(res.body).toEqual({ usedBy: [{ key: 'pages/home', locale: 'en-US', path: 'hero' }] })
   })
 
   it('reports every path a referrer uses, and forgets one that stopped', async () => {
     const it = await bound()
     await it.api
-      .put('pages/home', 'en', {
+      .put('pages/home', 'en-US', {
         type: 'json',
         content: { hero: { $ref: 'components/hero-a' }, blocks: [{ $ref: 'components/hero-a' }] },
         schema: 'page',
@@ -107,11 +110,13 @@ describe('document references', () => {
 
     let res = await references(it, 'components/hero-a').expect(200)
     expect(res.body.usedBy).toEqual([
-      { key: 'pages/home', locale: 'en', path: 'hero' },
-      { key: 'pages/home', locale: 'en', path: 'blocks.0' },
+      { key: 'pages/home', locale: 'en-US', path: 'hero' },
+      { key: 'pages/home', locale: 'en-US', path: 'blocks.0' },
     ])
 
-    await it.api.put('pages/home', 'en', { type: 'json', content: {}, schema: 'page' }).expect(200)
+    await it.api
+      .put('pages/home', 'en-US', { type: 'json', content: {}, schema: 'page' })
+      .expect(200)
     res = await references(it, 'components/hero-a').expect(200)
     expect(res.body.usedBy).toEqual([])
   })
@@ -120,7 +125,7 @@ describe('document references', () => {
     const it = await bound()
 
     let res = await it.api
-      .put('pages/bad', 'en', {
+      .put('pages/bad', 'en-US', {
         type: 'json',
         content: { hero: { $ref: 'components/missing' } },
         schema: 'page',
@@ -128,9 +133,9 @@ describe('document references', () => {
       .expect(422)
     expect(res.body.fields).toEqual({ 'content.hero': 'No document at "components/missing".' })
 
-    await it.api.put('components/not-a-hero', 'en', { type: 'json', content: {} }).expect(200)
+    await it.api.put('components/not-a-hero', 'en-US', { type: 'json', content: {} }).expect(200)
     res = await it.api
-      .put('pages/bad', 'en', {
+      .put('pages/bad', 'en-US', {
         type: 'json',
         content: { hero: { $ref: 'components/not-a-hero' } },
         schema: 'page',
@@ -141,7 +146,7 @@ describe('document references', () => {
     })
 
     res = await it.api
-      .put('pages/bad', 'en', {
+      .put('pages/bad', 'en-US', {
         type: 'json',
         content: { hero: { $ref: 'pages/bad' } },
         schema: 'page',
@@ -150,7 +155,7 @@ describe('document references', () => {
     expect(res.body.fields).toEqual({ 'content.hero': 'A document cannot reference itself.' })
 
     res = await it.api
-      .put('pages/bad', 'en', {
+      .put('pages/bad', 'en-US', {
         type: 'json',
         content: { hero: { $ref: '_schemas/hero' } },
         schema: 'page',
@@ -159,7 +164,7 @@ describe('document references', () => {
     expect(res.body.fields).toEqual({ 'content.hero': 'Reserved documents cannot be referenced.' })
 
     res = await it.api
-      .put('pages/bad', 'en', {
+      .put('pages/bad', 'en-US', {
         type: 'json',
         content: { hero: { $ref: 'pages/_index' } },
         schema: 'page',
@@ -171,7 +176,7 @@ describe('document references', () => {
   it('checks a reference a schema factored into `$defs`', async () => {
     const it = await bound()
     await it.api
-      .put('_schemas/tiles', 'en', {
+      .put('_schemas/tiles', 'en-US', {
         type: 'json',
         content: {
           type: 'object',
@@ -187,7 +192,7 @@ describe('document references', () => {
       .expect(200)
 
     await it.api
-      .put('pages/tiles', 'en', {
+      .put('pages/tiles', 'en-US', {
         type: 'json',
         content: { tiles: [{ hero: { $ref: 'components/hero-a' } }] },
         schema: 'tiles',
@@ -195,7 +200,7 @@ describe('document references', () => {
       .expect(200)
 
     const res = await it.api
-      .put('pages/tiles', 'en', {
+      .put('pages/tiles', 'en-US', {
         type: 'json',
         content: { tiles: [{ hero: { $ref: 'components/nope' } }] },
         schema: 'tiles',
@@ -208,10 +213,12 @@ describe('document references', () => {
 
   it('reports a body that is nothing but a reference at `content`', async () => {
     const it = await bound()
-    await it.api.put('_schemas/lone', 'en', { type: 'json', content: { ...HERO_REF } }).expect(200)
+    await it.api
+      .put('_schemas/lone', 'en-US', { type: 'json', content: { ...HERO_REF } })
+      .expect(200)
 
     const res = await it.api
-      .put('pages/lone', 'en', {
+      .put('pages/lone', 'en-US', {
         type: 'json',
         content: { $ref: 'components/gone' },
         schema: 'lone',
@@ -220,24 +227,24 @@ describe('document references', () => {
     expect(res.body.fields).toEqual({ content: 'No document at "components/gone".' })
 
     await it.api
-      .put('pages/lone', 'en', { type: 'json', content: { $ref: 'pages/lone' }, schema: 'lone' })
+      .put('pages/lone', 'en-US', { type: 'json', content: { $ref: 'pages/lone' }, schema: 'lone' })
       .expect(422)
 
     await it.api
-      .put('pages/lone', 'en', {
+      .put('pages/lone', 'en-US', {
         type: 'json',
         content: { $ref: 'components/hero-a' },
         schema: 'lone',
       })
       .expect(200)
     const used = await references(it, 'components/hero-a').expect(200)
-    expect(used.body.usedBy).toEqual([{ key: 'pages/lone', locale: 'en', path: '' }])
+    expect(used.body.usedBy).toEqual([{ key: 'pages/lone', locale: 'en-US', path: '' }])
   })
 
   it('checks an array of references, naming each bad element', async () => {
     const it = await bound()
     const res = await it.api
-      .put('pages/list', 'en', {
+      .put('pages/list', 'en-US', {
         type: 'json',
         content: {
           blocks: [{ $ref: 'components/hero-a' }, { $ref: 'components/gone' }],
@@ -251,53 +258,55 @@ describe('document references', () => {
   it('accepts a target that exists only in the default locale', async () => {
     const it = await bound()
     await it.api
-      .put('pages/home', 'de', {
+      .put('pages/home', 'de-DE', {
         type: 'json',
         content: { hero: { $ref: 'components/hero-a' } },
         schema: 'page',
       })
       .expect(200)
     const res = await references(it, 'components/hero-a').expect(200)
-    expect(res.body.usedBy).toEqual([{ key: 'pages/home', locale: 'de', path: 'hero' }])
+    expect(res.body.usedBy).toEqual([{ key: 'pages/home', locale: 'de-DE', path: 'hero' }])
   })
 
   it('refuses deleting a referenced document, in every channel', async () => {
     const it = await bound()
     await it.api
-      .put('pages/home', 'en', {
+      .put('pages/home', 'en-US', {
         type: 'json',
         content: { hero: { $ref: 'components/hero-a' } },
         schema: 'page',
       })
       .expect(200)
 
-    let res = await it.api.del('components/hero-a', 'en').expect(409)
+    let res = await it.api.del('components/hero-a', 'en-US').expect(409)
     expect(res.body).toEqual({
       error: 'in_use',
       message: 'This document is referenced by other documents; remove those references first.',
-      usedBy: [{ key: 'pages/home', locale: 'en' }],
+      usedBy: [{ key: 'pages/home', locale: 'en-US' }],
     })
 
     res = await it.cli
       .bulk({
-        deletions: [{ key: 'components/hero-a', locale: 'en' }],
-        documents: [{ key: 'pages/other', locale: 'en', type: 'json', content: {} }],
+        deletions: [{ key: 'components/hero-a', locale: 'en-US' }],
+        documents: [{ key: 'pages/other', locale: 'en-US', type: 'json', content: {} }],
       })
       .expect(409)
     expect(res.body.error).toBe('in_use')
-    expect(res.body.usedBy).toEqual([{ key: 'pages/home', locale: 'en' }])
+    expect(res.body.usedBy).toEqual([{ key: 'pages/home', locale: 'en-US' }])
     // Nothing was applied: the batch is one decision, exactly as a stale base is.
-    await it.api.get('pages/other', 'en').expect(404)
+    await it.api.get('pages/other', 'en-US').expect(404)
 
     // The reference gone, the delete goes through.
-    await it.api.put('pages/home', 'en', { type: 'json', content: {}, schema: 'page' }).expect(200)
-    await it.api.del('components/hero-a', 'en').expect(204)
+    await it.api
+      .put('pages/home', 'en-US', { type: 'json', content: {}, schema: 'page' })
+      .expect(200)
+    await it.api.del('components/hero-a', 'en-US').expect(204)
   })
 
   it('lets one push stop using a component and remove it', async () => {
     const it = await bound()
     await it.api
-      .put('pages/home', 'en', {
+      .put('pages/home', 'en-US', {
         type: 'json',
         content: { hero: { $ref: 'components/hero-a' } },
         schema: 'page',
@@ -308,17 +317,19 @@ describe('document references', () => {
     // just written, so dropping the reference here is enough.
     await it.cli
       .bulk({
-        documents: [{ key: 'pages/home', locale: 'en', type: 'json', content: {}, schema: 'page' }],
-        deletions: [{ key: 'components/hero-a', locale: 'en' }],
+        documents: [
+          { key: 'pages/home', locale: 'en-US', type: 'json', content: {}, schema: 'page' },
+        ],
+        deletions: [{ key: 'components/hero-a', locale: 'en-US' }],
       })
       .expect(200)
-    await it.api.get('components/hero-a', 'en').expect(404)
+    await it.api.get('components/hero-a', 'en-US').expect(404)
   })
 
   it('lets one push remove a referrer and what it referenced', async () => {
     const it = await bound()
     await it.api
-      .put('pages/home', 'en', {
+      .put('pages/home', 'en-US', {
         type: 'json',
         content: { hero: { $ref: 'components/hero-a' } },
         schema: 'page',
@@ -329,18 +340,18 @@ describe('document references', () => {
       .bulk({
         documents: [],
         deletions: [
-          { key: 'pages/home', locale: 'en' },
-          { key: 'components/hero-a', locale: 'en' },
+          { key: 'pages/home', locale: 'en-US' },
+          { key: 'components/hero-a', locale: 'en-US' },
         ],
       })
       .expect(200)
-    await it.api.get('components/hero-a', 'en').expect(404)
+    await it.api.get('components/hero-a', 'en-US').expect(404)
   })
 
   it('takes any json document for `ref: "*"`, and no other type', async () => {
     const it = await fixture()
     await it.api
-      .put('_schemas/box', 'en', {
+      .put('_schemas/box', 'en-US', {
         type: 'json',
         content: {
           type: 'object',
@@ -348,18 +359,18 @@ describe('document references', () => {
         },
       })
       .expect(200)
-    await it.api.put('components/plain', 'en', { type: 'json', content: {} }).expect(200)
-    await it.api.put('components/prose', 'en', { type: 'md', content: '# hi' }).expect(200)
+    await it.api.put('components/plain', 'en-US', { type: 'json', content: {} }).expect(200)
+    await it.api.put('components/prose', 'en-US', { type: 'md', content: '# hi' }).expect(200)
 
     await it.api
-      .put('pages/box', 'en', {
+      .put('pages/box', 'en-US', {
         type: 'json',
         content: { any: { $ref: 'components/plain' } },
         schema: 'box',
       })
       .expect(200)
     const res = await it.api
-      .put('pages/box', 'en', {
+      .put('pages/box', 'en-US', {
         type: 'json',
         content: { any: { $ref: 'components/prose' } },
         schema: 'box',
@@ -373,7 +384,7 @@ describe('document references', () => {
   it('publishing a typed reference requires a published target', async () => {
     const it = await bound()
     await it.api
-      .put('pages/home', 'en', {
+      .put('pages/home', 'en-US', {
         type: 'json',
         content: { hero: { $ref: 'components/hero-a' } },
         schema: 'page',
@@ -393,18 +404,18 @@ describe('document references', () => {
   it('an untyped $ref is extracted but not checked', async () => {
     const it = await fixture()
     await it.api
-      .put('free/a', 'en', { type: 'json', content: { any: { $ref: 'components/missing' } } })
+      .put('free/a', 'en-US', { type: 'json', content: { any: { $ref: 'components/missing' } } })
       .expect(200)
 
     const res = await references(it, 'components/missing').expect(200)
-    expect(res.body.usedBy).toEqual([{ key: 'free/a', locale: 'en', path: 'any' }])
+    expect(res.body.usedBy).toEqual([{ key: 'free/a', locale: 'en-US', path: 'any' }])
   })
 
   it('takes a schema’s own bare $ref for a schema, not for a document', async () => {
     const it = await fixture()
-    await it.api.put('_schemas/cta', 'en', { type: 'json', content: HERO }).expect(200)
+    await it.api.put('_schemas/cta', 'en-US', { type: 'json', content: HERO }).expect(200)
     await it.api
-      .put('_schemas/page', 'en', {
+      .put('_schemas/page', 'en-US', {
         type: 'json',
         content: { type: 'object', properties: { cta: { $ref: 'cta' } } },
       })

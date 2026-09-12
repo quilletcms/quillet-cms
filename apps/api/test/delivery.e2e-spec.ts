@@ -92,8 +92,8 @@ describe('the delivery api', () => {
 
     const { cookie } = await registerAndLogin(app)
     const project = await createProject(app, cookie, {
-      defaultLocale: 'en',
-      locales: ['en', 'de'],
+      defaultLocale: 'en-US',
+      locales: ['en-US', 'de-DE'],
     })
     await request(app.getHttpServer())
       .post(`/api/v1/projects/${project.slug}/environments`)
@@ -128,24 +128,24 @@ describe('the delivery api', () => {
       cliAuth: basicAuth(cli.keyId, cli.secret),
     }
 
-    // One landing page in two locales, where `de` is missing a field.
-    await live('landing/hero', 'en', { title: 'Hello', cta: 'Old CTA' })
-    await live('landing/hero', 'de', { title: 'Hallo' })
+    // One landing page in two locales, where `de-DE` is missing a field.
+    await live('landing/hero', 'en-US', { title: 'Hello', cta: 'Old CTA' })
+    await live('landing/hero', 'de-DE', { title: 'Hallo' })
     // Written and never published: the whole point of a delivery API.
-    await fx.api.put('landing/draft', 'en', { type: 'json', content: { v: 1 } }).expect(200)
+    await fx.api.put('landing/draft', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
 
     // A documentation tree, with folder metadata and a nested folder.
-    await live('docs/_index', 'en', { title: 'Docs' })
-    await live('docs/guides/_index', 'en', { title: 'Guides', description: 'How-tos', order: 2 })
-    await live('docs/first', 'en', { body: 'first' }, { order: 1, tags: ['guide', 'beta'] })
-    await live('docs/second', 'en', { body: 'second' }, { order: 1, tags: ['guide'] })
-    await live('docs/second', 'de', { body: 'zweite' }, { order: 1, tags: ['guide'] })
-    await live('docs/zzz', 'en', { body: 'zzz' }, { order: 5 })
-    await live('docs/guides/intro', 'en', { body: 'intro' })
-    await live('docs/guides/deep/page', 'en', { body: 'deep' })
+    await live('docs/_index', 'en-US', { title: 'Docs' })
+    await live('docs/guides/_index', 'en-US', { title: 'Guides', description: 'How-tos', order: 2 })
+    await live('docs/first', 'en-US', { body: 'first' }, { order: 1, tags: ['guide', 'beta'] })
+    await live('docs/second', 'en-US', { body: 'second' }, { order: 1, tags: ['guide'] })
+    await live('docs/second', 'de-DE', { body: 'zweite' }, { order: 1, tags: ['guide'] })
+    await live('docs/zzz', 'en-US', { body: 'zzz' }, { order: 5 })
+    await live('docs/guides/intro', 'en-US', { body: 'intro' })
+    await live('docs/guides/deep/page', 'en-US', { body: 'deep' })
     // An unpublished page under a folder nothing else lives in: the folder must
     // not appear, or a listing would leak the existence of unpublished work.
-    await fx.api.put('docs/secret/plan', 'en', { type: 'json', content: { v: 1 } }).expect(200)
+    await fx.api.put('docs/secret/plan', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
   })
 
   afterAll(async () => {
@@ -154,24 +154,24 @@ describe('the delivery api', () => {
 
   describe('reading content', () => {
     it('serves a published document and refuses one that was never published', async () => {
-      const res = await fx.d.content('landing/hero', { locale: 'en' }).expect(200)
+      const res = await fx.d.content('landing/hero', { locale: 'en-US' }).expect(200)
       expect(res.body).toMatchObject({
         key: 'landing/hero',
-        locale: 'en',
+        locale: 'en-US',
         type: 'json',
         content: { title: 'Hello', cta: 'Old CTA' },
       })
-      expect(res.body._meta).toMatchObject({ resolvedLocale: 'en', version: 1 })
+      expect(res.body._meta).toMatchObject({ resolvedLocale: 'en-US', version: 1 })
 
       await fx.d.content('landing/draft').expect(404)
     })
 
     it('falls back to the default locale field by field', async () => {
-      const res = await fx.d.content('landing/hero', { locale: 'de' }).expect(200)
+      const res = await fx.d.content('landing/hero', { locale: 'de-DE' }).expect(200)
       expect(res.body.content).toEqual({ title: 'Hallo', cta: 'Old CTA' })
       expect(res.body._meta).toMatchObject({
-        resolvedLocale: 'de',
-        fallbackLocale: 'en',
+        resolvedLocale: 'de-DE',
+        fallbackLocale: 'en-US',
         fallbacks: ['cta'],
       })
     })
@@ -188,7 +188,7 @@ describe('the delivery api', () => {
     })
 
     it('rejects a locale the project does not have, on the locale field', async () => {
-      const res = await fx.d.content('landing/hero', { locale: 'fr' }).expect(422)
+      const res = await fx.d.content('landing/hero', { locale: 'fr-FR' }).expect(422)
       expect(res.body.fields.locale).toBeDefined()
     })
 
@@ -260,12 +260,12 @@ describe('the delivery api', () => {
 
   describe('etags and cache headers', () => {
     it('returns a stable ETag and answers 304 to a matching If-None-Match', async () => {
-      const first = await fx.d.content('landing/hero', { locale: 'en' }).expect(200)
+      const first = await fx.d.content('landing/hero', { locale: 'en-US' }).expect(200)
       const etag = first.headers.etag as string
       expect(etag).toBe(`W/"${first.body._meta.contentHash}"`)
 
       const again = await fx.d
-        .content('landing/hero', { locale: 'en' })
+        .content('landing/hero', { locale: 'en-US' })
         .set('If-None-Match', etag)
         .expect(304)
       expect(again.text).toBe('')
@@ -273,16 +273,16 @@ describe('the delivery api', () => {
     })
 
     it('honours a list of candidates and the wildcard', async () => {
-      const first = await fx.d.content('landing/hero', { locale: 'en' }).expect(200)
+      const first = await fx.d.content('landing/hero', { locale: 'en-US' }).expect(200)
       const etag = first.headers.etag as string
 
       await fx.d
-        .content('landing/hero', { locale: 'en' })
+        .content('landing/hero', { locale: 'en-US' })
         .set('If-None-Match', `W/"something-else", ${etag}`)
         .expect(304)
-      await fx.d.content('landing/hero', { locale: 'en' }).set('If-None-Match', '*').expect(304)
+      await fx.d.content('landing/hero', { locale: 'en-US' }).set('If-None-Match', '*').expect(304)
       await fx.d
-        .content('landing/hero', { locale: 'en' })
+        .content('landing/hero', { locale: 'en-US' })
         .set('If-None-Match', 'W/"something-else"')
         .expect(200)
     })
@@ -298,14 +298,14 @@ describe('the delivery api', () => {
 
     it('is the same ETag from redis as from mongo', async () => {
       await clearCache(redis)
-      const cold = await fx.d.content('landing/hero', { locale: 'de' }).expect(200)
-      const warm = await fx.d.content('landing/hero', { locale: 'de' }).expect(200)
+      const cold = await fx.d.content('landing/hero', { locale: 'de-DE' }).expect(200)
+      const warm = await fx.d.content('landing/hero', { locale: 'de-DE' }).expect(200)
       expect(warm.headers.etag).toBe(cold.headers.etag)
       expect(warm.body).toEqual(cold.body)
     })
 
     it('lets a shared cache hold a live read, and varies on the credential', async () => {
-      const res = await fx.d.content('landing/hero', { locale: 'en' }).expect(200)
+      const res = await fx.d.content('landing/hero', { locale: 'en-US' }).expect(200)
       expect(res.headers['cache-control']).toBe(
         'public, max-age=60, s-maxage=300, stale-while-revalidate=60',
       )
@@ -320,7 +320,7 @@ describe('the delivery api', () => {
 
     it('stores nothing anywhere for a pinned read', async () => {
       const at = new Date().toISOString()
-      const res = await fx.d.content('landing/hero', { locale: 'en', at }).expect(200)
+      const res = await fx.d.content('landing/hero', { locale: 'en-US', at }).expect(200)
       expect(res.headers['cache-control']).toBe('no-store')
       expect((await fx.d.list({ prefix: 'docs/', at }).expect(200)).headers['cache-control']).toBe(
         'no-store',
@@ -334,12 +334,12 @@ describe('the delivery api', () => {
     })
 
     it('serves the second read from the cache, without touching mongo', async () => {
-      await fx.d.content('landing/hero', { locale: 'en' }).expect(200)
-      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/hero:en:3`)).toBe(1)
+      await fx.d.content('landing/hero', { locale: 'en-US' }).expect(200)
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/hero:en-US:3`)).toBe(1)
 
       const resolve = jest.spyOn(app.get(ResolverService), 'resolve')
       try {
-        const res = await fx.d.content('landing/hero', { locale: 'en' }).expect(200)
+        const res = await fx.d.content('landing/hero', { locale: 'en-US' }).expect(200)
         expect(res.body.content).toEqual({ title: 'Hello', cta: 'Old CTA' })
         expect(resolve).not.toHaveBeenCalled()
       } finally {
@@ -351,12 +351,12 @@ describe('the delivery api', () => {
       await fx.d.list({ prefix: 'docs/' }).expect(200)
       const keys = await redis.keys('q:l2:*')
       expect(keys).toHaveLength(1)
-      expect(keys[0]).toContain(`q:l2:${fx.projectId}:${fx.envId}:0:docs/:1:en:`)
+      expect(keys[0]).toContain(`q:l2:${fx.projectId}:${fx.envId}:0:docs/:1:en-US:`)
     })
 
     it('bypasses the cache entirely for a time-travel read', async () => {
       const at = new Date().toISOString()
-      await fx.d.content('landing/hero', { locale: 'en', at }).expect(200)
+      await fx.d.content('landing/hero', { locale: 'en-US', at }).expect(200)
       await fx.d.list({ prefix: 'docs/', at }).expect(200)
       expect(await redis.keys('q:c:*')).toEqual([])
       expect(await redis.keys('q:l2:*')).toEqual([])
@@ -365,49 +365,49 @@ describe('the delivery api', () => {
     it('reflects a publish immediately, in every locale of the key', async () => {
       // Warm both locales, so the German entry is the one that has to be
       // invalidated by an English publish.
-      await fx.d.content('landing/hero', { locale: 'de' }).expect(200)
-      await fx.d.content('landing/hero', { locale: 'en' }).expect(200)
+      await fx.d.content('landing/hero', { locale: 'de-DE' }).expect(200)
+      await fx.d.content('landing/hero', { locale: 'en-US' }).expect(200)
 
       await fx.api
-        .put('landing/hero', 'en', { type: 'json', content: { title: 'Hello', cta: 'New CTA' } })
+        .put('landing/hero', 'en-US', { type: 'json', content: { title: 'Hello', cta: 'New CTA' } })
         .expect(200)
-      await fx.api.publish([{ key: 'landing/hero', locale: 'en' }]).expect(200)
+      await fx.api.publish([{ key: 'landing/hero', locale: 'en-US' }]).expect(200)
       // Straight after the response, with nothing waited on: the publish awaits
       // its subscribers, so a 200 is already a promise that the cache has
       // forgotten every locale of the key.
-      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/hero:de:3`)).toBe(0)
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/hero:de-DE:3`)).toBe(0)
 
-      const res = await fx.d.content('landing/hero', { locale: 'de' }).expect(200)
+      const res = await fx.d.content('landing/hero', { locale: 'de-DE' }).expect(200)
       expect(res.body.content.cta).toBe('New CTA')
     })
 
     it('reflects an unpublish immediately', async () => {
-      await live('landing/temp', 'en', { v: 1 })
+      await live('landing/temp', 'en-US', { v: 1 })
       await fx.d.content('landing/temp').expect(200)
-      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/temp:en:3`)).toBe(1)
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/temp:en-US:3`)).toBe(1)
 
-      await fx.api.unpublish([{ key: 'landing/temp', locale: 'en' }]).expect(200)
+      await fx.api.unpublish([{ key: 'landing/temp', locale: 'en-US' }]).expect(200)
       // Taking a page down has to reach the cache exactly as putting one up
       // does, or a withdrawn page would stay readable until the TTL expired.
-      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/temp:en:3`)).toBe(0)
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/temp:en-US:3`)).toBe(0)
       await fx.d.content('landing/temp').expect(404)
     })
 
     it('reflects a delete immediately, and drops the key from every listing', async () => {
-      await live('landing/doomed', 'en', { v: 1 })
+      await live('landing/doomed', 'en-US', { v: 1 })
       // Warmed with an *unpinned* read, which is the only kind that caches: a
       // `?at=` read bypasses redis in both directions, so a suite that only
       // ever pinned would prove nothing about invalidation at all.
       await fx.d.content('landing/doomed').expect(200)
-      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/doomed:en:3`)).toBe(1)
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/doomed:en-US:3`)).toBe(1)
       const before = await fx.d.list({ prefix: 'landing/' }).expect(200)
       expect(before.body.items.map((item: { key: string }) => item.key)).toContain('landing/doomed')
 
-      await fx.api.del('landing/doomed', 'en').expect(204)
+      await fx.api.del('landing/doomed', 'en-US').expect(204)
 
       // Deleting is as urgent as unpublishing: the document is gone, and a
       // cached copy of it would outlive it for the whole hour of the TTL.
-      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/doomed:en:3`)).toBe(0)
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/doomed:en-US:3`)).toBe(0)
       await fx.d.content('landing/doomed').expect(404)
       const after = await fx.d.list({ prefix: 'landing/' }).expect(200)
       expect(after.body.items.map((item: { key: string }) => item.key)).not.toContain(
@@ -416,17 +416,17 @@ describe('the delivery api', () => {
     })
 
     it('reflects a deletion pushed through sync/bulk the same way', async () => {
-      await live('landing/pushed', 'en', { v: 1 })
+      await live('landing/pushed', 'en-US', { v: 1 })
       await fx.d.content('landing/pushed').expect(200)
-      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/pushed:en:3`)).toBe(1)
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/pushed:en-US:3`)).toBe(1)
       const before = await fx.d.list({ prefix: 'landing/' }).expect(200)
       expect(before.body.items.map((item: { key: string }) => item.key)).toContain('landing/pushed')
 
       await fx.sync
-        .bulk({ documents: [], deletions: [{ key: 'landing/pushed', locale: 'en' }] })
+        .bulk({ documents: [], deletions: [{ key: 'landing/pushed', locale: 'en-US' }] })
         .expect(200)
 
-      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/pushed:en:3`)).toBe(0)
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/pushed:en-US:3`)).toBe(0)
       await fx.d.content('landing/pushed').expect(404)
       const after = await fx.d.list({ prefix: 'landing/' }).expect(200)
       expect(after.body.items.map((item: { key: string }) => item.key)).not.toContain(
@@ -442,8 +442,8 @@ describe('the delivery api', () => {
      * page that inlines it holds `null` where it goes.
      */
     it('reflects a revive immediately, on the PUT path', async () => {
-      await live('landing/revived', 'en', { v: 1 })
-      await fx.api.del('landing/revived', 'en').expect(204)
+      await live('landing/revived', 'en-US', { v: 1 })
+      await fx.api.del('landing/revived', 'en-US').expect(204)
 
       // The gap, cached: the listing is warmed after the delete, so the entry
       // in redis is one that does not name the key.
@@ -451,40 +451,42 @@ describe('the delivery api', () => {
       expect(gap.body.items.map((item: { key: string }) => item.key)).not.toContain(
         'landing/revived',
       )
-      const stale = await fx.cache.listKey(fx.projectId, fx.envId, 'landing/', 1, 'en')
+      const stale = await fx.cache.listKey(fx.projectId, fx.envId, 'landing/', 1, 'en-US')
       expect(await redis.exists(stale)).toBe(1)
 
       // The bytes it was deleted with, so nothing is appended and the revive
       // is the only thing that happened.
-      await fx.api.put('landing/revived', 'en', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.api.put('landing/revived', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
 
       // Addressed by nothing now: the revive retired the generation the stale
       // entry was written under, exactly as the delete did.
-      expect(await fx.cache.listKey(fx.projectId, fx.envId, 'landing/', 1, 'en')).not.toBe(stale)
+      expect(await fx.cache.listKey(fx.projectId, fx.envId, 'landing/', 1, 'en-US')).not.toBe(stale)
       const after = await fx.d.list({ prefix: 'landing/' }).expect(200)
       expect(after.body.items.map((item: { key: string }) => item.key)).toContain('landing/revived')
       await fx.d.content('landing/revived').expect(200)
     })
 
     it('reflects a revive pushed through sync/bulk the same way', async () => {
-      await live('landing/repushed', 'en', { v: 1 })
-      await fx.api.del('landing/repushed', 'en').expect(204)
+      await live('landing/repushed', 'en-US', { v: 1 })
+      await fx.api.del('landing/repushed', 'en-US').expect(204)
 
       const gap = await fx.d.list({ prefix: 'landing/' }).expect(200)
       expect(gap.body.items.map((item: { key: string }) => item.key)).not.toContain(
         'landing/repushed',
       )
-      const stale = await fx.cache.listKey(fx.projectId, fx.envId, 'landing/', 1, 'en')
+      const stale = await fx.cache.listKey(fx.projectId, fx.envId, 'landing/', 1, 'en-US')
       expect(await redis.exists(stale)).toBe(1)
 
       const res = await fx.sync
         .bulk({
-          documents: [{ key: 'landing/repushed', locale: 'en', type: 'json', content: { v: 1 } }],
+          documents: [
+            { key: 'landing/repushed', locale: 'en-US', type: 'json', content: { v: 1 } },
+          ],
         })
         .expect(200)
       expect(res.body.results[0].status).toBe('updated')
 
-      expect(await fx.cache.listKey(fx.projectId, fx.envId, 'landing/', 1, 'en')).not.toBe(stale)
+      expect(await fx.cache.listKey(fx.projectId, fx.envId, 'landing/', 1, 'en-US')).not.toBe(stale)
       const after = await fx.d.list({ prefix: 'landing/' }).expect(200)
       expect(after.body.items.map((item: { key: string }) => item.key)).toContain(
         'landing/repushed',
@@ -493,24 +495,24 @@ describe('the delivery api', () => {
     })
 
     it('reflects a change to the project locales in what is already cached', async () => {
-      await live('landing/localised', 'en', { title: 'Hello', cta: 'CTA' })
-      await live('landing/localised', 'de', { title: 'Hallo' })
+      await live('landing/localised', 'en-US', { title: 'Hello', cta: 'CTA' })
+      await live('landing/localised', 'de-DE', { title: 'Hallo' })
 
-      const before = await fx.d.content('landing/localised', { locale: 'de' }).expect(200)
+      const before = await fx.d.content('landing/localised', { locale: 'de-DE' }).expect(200)
       expect(before.body.content).toEqual({ title: 'Hallo', cta: 'CTA' })
-      expect(before.body._meta.fallbackLocale).toBe('en')
+      expect(before.body._meta.fallbackLocale).toBe('en-US')
 
       try {
         await request(app.getHttpServer())
           .patch(`/api/v1/projects/${fx.slug}`)
           .set('Cookie', fx.cookie)
-          .send({ defaultLocale: 'de' })
+          .send({ defaultLocale: 'de-DE' })
           .expect(200)
 
-        // `de` is the default now, so there is nothing behind it to fall back
+        // `de-DE` is the default now, so there is nothing behind it to fall back
         // to — an answer the cached entry cannot express, and which therefore
         // has to have been thrown away rather than served.
-        const after = await fx.d.content('landing/localised', { locale: 'de' }).expect(200)
+        const after = await fx.d.content('landing/localised', { locale: 'de-DE' }).expect(200)
         expect(after.body.content).toEqual({ title: 'Hallo' })
         expect(after.body._meta.fallbackLocale).toBeNull()
       } finally {
@@ -519,7 +521,7 @@ describe('the delivery api', () => {
         await request(app.getHttpServer())
           .patch(`/api/v1/projects/${fx.slug}`)
           .set('Cookie', fx.cookie)
-          .send({ defaultLocale: 'en' })
+          .send({ defaultLocale: 'en-US' })
           .expect(200)
       }
     })
@@ -528,7 +530,7 @@ describe('the delivery api', () => {
       const before = await fx.d.list({ prefix: 'landing/' }).expect(200)
       expect(await redis.keys('q:l2:*')).toHaveLength(1)
 
-      await live('landing/newcomer', 'en', { body: 'new' }, { order: 9 })
+      await live('landing/newcomer', 'en-US', { body: 'new' }, { order: 9 })
       expect(await fx.cache.generation(fx.envId)).toBeGreaterThan(0)
 
       const after = await fx.d.list({ prefix: 'landing/' }).expect(200)
@@ -541,7 +543,7 @@ describe('the delivery api', () => {
 
   describe('time travel', () => {
     it('serves what was live before a delete and nothing at or after it', async () => {
-      await live('landing/retired', 'en', { v: 1 })
+      await live('landing/retired', 'en-US', { v: 1 })
       // Unpinned, and first: every read below is `?at=`-pinned and so bypasses
       // redis, which would let a delete that never invalidated anything pass
       // this test. The live read is what puts an entry there to survive.
@@ -549,7 +551,7 @@ describe('the delivery api', () => {
       await tick()
       const before = new Date().toISOString()
       await tick()
-      await fx.api.del('landing/retired', 'en').expect(204)
+      await fx.api.del('landing/retired', 'en-US').expect(204)
 
       await fx.d.content('landing/retired', { at: before }).expect(200)
       await fx.d.content('landing/retired', { at: new Date().toISOString() }).expect(404)
@@ -557,11 +559,11 @@ describe('the delivery api', () => {
     })
 
     it('serves the version that was live at the instant, not the newest', async () => {
-      await live('landing/moving', 'en', { v: 1 })
+      await live('landing/moving', 'en-US', { v: 1 })
       await tick()
       const between = new Date().toISOString()
       await tick()
-      await live('landing/moving', 'en', { v: 2 })
+      await live('landing/moving', 'en-US', { v: 2 })
 
       expect(
         (await fx.d.content('landing/moving', { at: between }).expect(200)).body.content,
@@ -579,7 +581,7 @@ describe('the delivery api', () => {
   describe('listing', () => {
     it('returns a navigation tree without document bodies', async () => {
       const res = await fx.d.list({ prefix: 'docs/', depth: 2 }).expect(200)
-      expect(res.body).toMatchObject({ prefix: 'docs/', locale: 'en' })
+      expect(res.body).toMatchObject({ prefix: 'docs/', locale: 'en-US' })
       expect(res.body.folders[0]).toMatchObject({
         path: 'docs/guides/',
         title: 'Guides',
@@ -642,7 +644,7 @@ describe('the delivery api', () => {
 
     it('ignores an _index that has only been saved, never published', async () => {
       await fx.api
-        .put('landing/_index', 'en', { type: 'json', content: { title: 'Landing' } })
+        .put('landing/_index', 'en-US', { type: 'json', content: { title: 'Landing' } })
         .expect(200)
       // The operative word of the rule is *published*: a draft `_index` names
       // the folder in the dashboard and says nothing to a reader.
@@ -728,15 +730,15 @@ describe('the delivery api', () => {
     })
 
     it('collapses the locales of a key and says which one each item came from', async () => {
-      const res = await fx.d.list({ prefix: 'docs/', locale: 'de' }).expect(200)
+      const res = await fx.d.list({ prefix: 'docs/', locale: 'de-DE' }).expect(200)
       const byKey = new Map(
         res.body.items.map((item: { key: string; locale: string }) => [item.key, item.locale]),
       )
       // Each key appears exactly once, whether or not it is translated.
       expect(res.body.items).toHaveLength(byKey.size)
-      expect(byKey.get('docs/second')).toBe('de')
-      expect(byKey.get('docs/first')).toBe('en')
-      expect(res.body.locale).toBe('de')
+      expect(byKey.get('docs/second')).toBe('de-DE')
+      expect(byKey.get('docs/first')).toBe('en-US')
+      expect(res.body.locale).toBe('de-DE')
     })
 
     it('lists the whole environment when no prefix is given', async () => {
@@ -761,7 +763,7 @@ describe('the delivery api', () => {
     })
 
     it('rejects a locale the project does not have', async () => {
-      const res = await fx.d.list({ locale: 'fr' }).expect(422)
+      const res = await fx.d.list({ locale: 'fr-FR' }).expect(422)
       expect(res.body.fields.locale).toBeDefined()
     })
   })
@@ -794,25 +796,25 @@ describe('the delivery api', () => {
     }
 
     beforeAll(async () => {
-      await live('components/hero-a', 'en', { title: 'A' })
-      await live('components/hero-a', 'de', { title: 'A DE' })
-      await live('pages/home', 'en', { hero: { $ref: 'components/hero-a' } })
-      await live('pages/list', 'en', {
+      await live('components/hero-a', 'en-US', { title: 'A' })
+      await live('components/hero-a', 'de-DE', { title: 'A DE' })
+      await live('pages/home', 'en-US', { hero: { $ref: 'components/hero-a' } })
+      await live('pages/list', 'en-US', {
         blocks: [{ $ref: 'components/hero-a' }, { text: 'plain' }],
       })
-      await live('pages/whole', 'en', { $ref: 'components/hero-a' })
+      await live('pages/whole', 'en-US', { $ref: 'components/hero-a' })
 
       // A chain four documents long, for the depth limit to cut.
-      await live('components/chain-d', 'en', { title: 'D' })
-      await live('components/chain-c', 'en', { next: { $ref: 'components/chain-d' } })
-      await live('components/chain-b', 'en', { next: { $ref: 'components/chain-c' } })
-      await live('pages/chain', 'en', { next: { $ref: 'components/chain-b' } })
+      await live('components/chain-d', 'en-US', { title: 'D' })
+      await live('components/chain-c', 'en-US', { next: { $ref: 'components/chain-d' } })
+      await live('components/chain-b', 'en-US', { next: { $ref: 'components/chain-c' } })
+      await live('pages/chain', 'en-US', { next: { $ref: 'components/chain-b' } })
 
       // One target written and never published, one that does not exist at all.
       await fx.api
-        .put('components/unpublished', 'en', { type: 'json', content: { title: 'X' } })
+        .put('components/unpublished', 'en-US', { type: 'json', content: { title: 'X' } })
         .expect(200)
-      await live('pages/missing', 'en', {
+      await live('pages/missing', 'en-US', {
         draft: { $ref: 'components/unpublished' },
         gone: { $ref: 'components/nowhere' },
       })
@@ -820,29 +822,29 @@ describe('the delivery api', () => {
       // Its own page and its own component: the republish below moves a version
       // number, and a test that shared `pages/home` would depend on the order
       // jest happened to run these in.
-      await live('components/hero-b', 'en', { title: 'B' })
-      await live('pages/etag', 'en', { hero: { $ref: 'components/hero-b' } })
+      await live('components/hero-b', 'en-US', { title: 'B' })
+      await live('pages/etag', 'en-US', { hero: { $ref: 'components/hero-b' } })
 
       // Two hops, for the invalidation that has to climb them.
-      await live('components/leaf', 'en', { title: 'Leaf' })
-      await live('components/mid', 'en', { leaf: { $ref: 'components/leaf' } })
-      await live('pages/deep', 'en', { mid: { $ref: 'components/mid' } })
+      await live('components/leaf', 'en-US', { title: 'Leaf' })
+      await live('components/mid', 'en-US', { leaf: { $ref: 'components/leaf' } })
+      await live('pages/deep', 'en-US', { mid: { $ref: 'components/mid' } })
 
-      await live('_schemas/hero', 'en', HERO)
-      await live('components/bound', 'en', { title: 'Bound' }, { schema: 'hero' })
+      await live('_schemas/hero', 'en-US', HERO)
+      await live('components/bound', 'en-US', { title: 'Bound' }, { schema: 'hero' })
 
       // A reference loop, which is legal to write: neither document names
       // itself, and only resolution has to survive it.
-      await live('pages/cycle-a', 'en', { next: { $ref: 'components/cycle-b' } })
-      await live('components/cycle-b', 'en', { back: { $ref: 'pages/cycle-a' } })
+      await live('pages/cycle-a', 'en-US', { next: { $ref: 'components/cycle-b' } })
+      await live('components/cycle-b', 'en-US', { back: { $ref: 'pages/cycle-a' } })
 
       // A document pointing at itself, which is *not* legal to write — the
       // save refuses it — so it is written underneath the API, which is the
       // only way a row saved before that rule existed could look.
-      await live('pages/selfie', 'en', { me: null })
+      await live('pages/selfie', 'en-US', { me: null })
       const row = await app
         .get<Model<DocumentDocument>>(getModelToken(Document.name))
-        .findOne({ envId: new Types.ObjectId(fx.envId), key: 'pages/selfie', locale: 'en' })
+        .findOne({ envId: new Types.ObjectId(fx.envId), key: 'pages/selfie', locale: 'en-US' })
         .exec()
       await app
         .get<Model<DocumentVersionDocument>>(getModelToken(DocumentVersion.name))
@@ -853,27 +855,27 @@ describe('the delivery api', () => {
         .exec()
 
       // A component with two published versions, and an instant between them.
-      await live('components/pinned', 'en', { title: 'V1' })
-      await live('pages/pinned', 'en', { hero: { $ref: 'components/pinned' } })
+      await live('components/pinned', 'en-US', { title: 'V1' })
+      await live('pages/pinned', 'en-US', { hero: { $ref: 'components/pinned' } })
       await tick()
       pinnedBefore = new Date().toISOString()
       await tick()
-      await live('components/pinned', 'en', { title: 'V2' })
+      await live('components/pinned', 'en-US', { title: 'V2' })
 
       // One component in five slots, and a page with more references than one
       // answer will carry.
-      await live('pages/repeat', 'en', Object.fromEntries(SLOTS.map(slot)))
-      await live('pages/wide', 'en', Object.fromEntries(WIDE.map(slot)))
+      await live('pages/repeat', 'en-US', Object.fromEntries(SLOTS.map(slot)))
+      await live('pages/wide', 'en-US', Object.fromEntries(WIDE.map(slot)))
 
       // Five documents, each pointing forty times at the next. Every slot of
       // `fan/a` re-bases the whole of `fan/b`'s `refs` into the answer, and so
       // does every slot below it: the multiplication a per-read budget does not
       // see. Published leaf first, so each one's targets are live before it is.
-      await live('fan/e', 'en', { title: 'E' })
-      await live('fan/d', 'en', fanned('fan/e'))
-      await live('fan/c', 'en', fanned('fan/d'))
-      await live('fan/b', 'en', fanned('fan/c'))
-      await live('fan/a', 'en', fanned('fan/b'))
+      await live('fan/e', 'en-US', { title: 'E' })
+      await live('fan/d', 'en-US', fanned('fan/e'))
+      await live('fan/c', 'en-US', fanned('fan/d'))
+      await live('fan/b', 'en-US', fanned('fan/c'))
+      await live('fan/a', 'en-US', fanned('fan/b'))
     })
 
     beforeEach(async () => {
@@ -886,7 +888,7 @@ describe('the delivery api', () => {
       const res = await fx.d.content('pages/home').expect(200)
       expect(res.body.content).toEqual({ hero: { title: 'A' } })
       expect(res.body._meta.refs).toEqual([
-        { path: 'hero', key: 'components/hero-a', resolvedLocale: 'en', version: 1 },
+        { path: 'hero', key: 'components/hero-a', resolvedLocale: 'en-US', version: 1 },
       ])
     })
 
@@ -894,7 +896,7 @@ describe('the delivery api', () => {
       const listed = await fx.d.content('pages/list').expect(200)
       expect(listed.body.content).toEqual({ blocks: [{ title: 'A' }, { text: 'plain' }] })
       expect(listed.body._meta.refs).toEqual([
-        { path: 'blocks.0', key: 'components/hero-a', resolvedLocale: 'en', version: 1 },
+        { path: 'blocks.0', key: 'components/hero-a', resolvedLocale: 'en-US', version: 1 },
       ])
 
       // A json body may be nothing but a reference, and then the target *is*
@@ -902,7 +904,7 @@ describe('the delivery api', () => {
       const whole = await fx.d.content('pages/whole').expect(200)
       expect(whole.body.content).toEqual({ title: 'A' })
       expect(whole.body._meta.refs).toEqual([
-        { path: '', key: 'components/hero-a', resolvedLocale: 'en', version: 1 },
+        { path: '', key: 'components/hero-a', resolvedLocale: 'en-US', version: 1 },
       ])
     })
 
@@ -924,7 +926,7 @@ describe('the delivery api', () => {
       // Only what was actually reached: the reference left untouched at the
       // limit is not reported, because nothing was decided about it.
       expect(one.body._meta.refs).toEqual([
-        { path: 'next', key: 'components/chain-b', resolvedLocale: 'en', version: 1 },
+        { path: 'next', key: 'components/chain-b', resolvedLocale: 'en-US', version: 1 },
       ])
 
       const none = await fx.d.content('pages/chain', { refs: 0 }).expect(200)
@@ -936,9 +938,9 @@ describe('the delivery api', () => {
       const deep = await fx.d.content('pages/chain').expect(200)
       expect(deep.body.content).toEqual({ next: { next: { next: { title: 'D' } } } })
       expect(deep.body._meta.refs).toEqual([
-        { path: 'next', key: 'components/chain-b', resolvedLocale: 'en', version: 1 },
-        { path: 'next.next', key: 'components/chain-c', resolvedLocale: 'en', version: 1 },
-        { path: 'next.next.next', key: 'components/chain-d', resolvedLocale: 'en', version: 1 },
+        { path: 'next', key: 'components/chain-b', resolvedLocale: 'en-US', version: 1 },
+        { path: 'next.next', key: 'components/chain-c', resolvedLocale: 'en-US', version: 1 },
+        { path: 'next.next.next', key: 'components/chain-d', resolvedLocale: 'en-US', version: 1 },
       ])
     })
 
@@ -952,9 +954,9 @@ describe('the delivery api', () => {
       await clearCache(redis)
       await fx.d.content('pages/chain', { refs: 1 }).expect(200)
       await fx.d.content('pages/chain').expect(200)
-      expect((await redis.keys('q:c:*:pages/chain:en:*')).sort()).toEqual([
-        `q:c:${fx.projectId}:${fx.envId}:pages/chain:en:1`,
-        `q:c:${fx.projectId}:${fx.envId}:pages/chain:en:3`,
+      expect((await redis.keys('q:c:*:pages/chain:en-US:*')).sort()).toEqual([
+        `q:c:${fx.projectId}:${fx.envId}:pages/chain:en-US:1`,
+        `q:c:${fx.projectId}:${fx.envId}:pages/chain:en-US:3`,
       ])
     })
 
@@ -963,9 +965,9 @@ describe('the delivery api', () => {
       expect(before.body.content.hero.title).toBe('B')
 
       await fx.api
-        .put('components/hero-b', 'en', { type: 'json', content: { title: 'B2' } })
+        .put('components/hero-b', 'en-US', { type: 'json', content: { title: 'B2' } })
         .expect(200)
-      await fx.api.publish([{ key: 'components/hero-b', locale: 'en' }]).expect(200)
+      await fx.api.publish([{ key: 'components/hero-b', locale: 'en-US' }]).expect(200)
 
       // The page was never touched, so only an invalidation that followed the
       // reference — and a hash taken over the inlined body — can move either.
@@ -977,30 +979,30 @@ describe('the delivery api', () => {
     it('follows a publish two hops up the chain of referrers', async () => {
       const before = await fx.d.content('pages/deep').expect(200)
       expect(before.body.content).toEqual({ mid: { leaf: { title: 'Leaf' } } })
-      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:pages/deep:en:3`)).toBe(1)
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:pages/deep:en-US:3`)).toBe(1)
 
       await fx.api
-        .put('components/leaf', 'en', { type: 'json', content: { title: 'Leaf 2' } })
+        .put('components/leaf', 'en-US', { type: 'json', content: { title: 'Leaf 2' } })
         .expect(200)
-      await fx.api.publish([{ key: 'components/leaf', locale: 'en' }]).expect(200)
+      await fx.api.publish([{ key: 'components/leaf', locale: 'en-US' }]).expect(200)
 
       // `pages/deep` does not name `components/leaf` at all: it is reached only
       // by asking who points at `components/mid`, which is the second hop.
-      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:pages/deep:en:3`)).toBe(0)
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:pages/deep:en-US:3`)).toBe(0)
       const after = await fx.d.content('pages/deep').expect(200)
       expect(after.body.content).toEqual({ mid: { leaf: { title: 'Leaf 2' } } })
     })
 
-    it('a de reader gets the de component with fallbacks reported per document', async () => {
-      const res = await fx.d.content('pages/home', { locale: 'de' }).expect(200)
+    it('a de-DE reader gets the de-DE component with fallbacks reported per document', async () => {
+      const res = await fx.d.content('pages/home', { locale: 'de-DE' }).expect(200)
       // The page itself has no German translation and falls back whole...
-      expect(res.body._meta).toMatchObject({ resolvedLocale: 'en', fallbacks: ['*'] })
+      expect(res.body._meta).toMatchObject({ resolvedLocale: 'en-US', fallbacks: ['*'] })
       // ...while the component it points at does have one, and is served in it:
       // each document resolves in its own right, and `refs` says which locale
       // each one landed on.
       expect(res.body.content).toEqual({ hero: { title: 'A DE' } })
       expect(res.body._meta.refs).toEqual([
-        { path: 'hero', key: 'components/hero-a', resolvedLocale: 'de', version: 1 },
+        { path: 'hero', key: 'components/hero-a', resolvedLocale: 'de-DE', version: 1 },
       ])
     })
 
@@ -1058,9 +1060,9 @@ describe('the delivery api', () => {
         next: { back: { next: { back: { $ref: 'pages/cycle-a' } } } },
       })
       expect(cycle.body._meta.refs).toEqual([
-        { path: 'next', key: 'components/cycle-b', resolvedLocale: 'en', version: 1 },
-        { path: 'next.back', key: 'pages/cycle-a', resolvedLocale: 'en', version: 1 },
-        { path: 'next.back.next', key: 'components/cycle-b', resolvedLocale: 'en', version: 1 },
+        { path: 'next', key: 'components/cycle-b', resolvedLocale: 'en-US', version: 1 },
+        { path: 'next.back', key: 'pages/cycle-a', resolvedLocale: 'en-US', version: 1 },
+        { path: 'next.back.next', key: 'components/cycle-b', resolvedLocale: 'en-US', version: 1 },
       ])
 
       // A self-reference never gets as far as the depth: it is refused where
@@ -1077,7 +1079,7 @@ describe('the delivery api', () => {
       // the current component would describe a page that never existed.
       expect(then.body.content).toEqual({ hero: { title: 'V1' } })
       expect(then.body._meta.refs).toEqual([
-        { path: 'hero', key: 'components/pinned', resolvedLocale: 'en', version: 1 },
+        { path: 'hero', key: 'components/pinned', resolvedLocale: 'en-US', version: 1 },
       ])
 
       const now = await fx.d.content('pages/pinned').expect(200)

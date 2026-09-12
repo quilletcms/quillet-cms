@@ -64,7 +64,10 @@ describe('schema documents', () => {
   /** A fresh owner, project, `main` environment and delivery key. */
   async function fixture(): Promise<Fixture> {
     const { cookie } = await registerAndLogin(app)
-    const project = await createProject(app, cookie, { defaultLocale: 'en', locales: ['en', 'de'] })
+    const project = await createProject(app, cookie, {
+      defaultLocale: 'en-US',
+      locales: ['en-US', 'de-DE'],
+    })
     const key = await createKey(app, cookie, project.slug, {
       kind: 'delivery',
       scopes: ['content:read'],
@@ -84,44 +87,44 @@ describe('schema documents', () => {
   /** A project whose `landing/` folder binds every json document to `hero`. */
   async function bound(): Promise<Fixture> {
     const it = await fixture()
-    await it.api.put('_schemas/hero', 'en', { type: 'json', content: HERO }).expect(200)
+    await it.api.put('_schemas/hero', 'en-US', { type: 'json', content: HERO }).expect(200)
     await it.api
-      .put('landing/_index', 'en', { type: 'json', content: { defaultSchema: 'hero' } })
+      .put('landing/_index', 'en-US', { type: 'json', content: { defaultSchema: 'hero' } })
       .expect(200)
     return it
   }
 
   it('stores a JSON Schema under _schemas/<name> in the default locale', async () => {
     const { api } = await fixture()
-    const res = await api.put('_schemas/hero', 'en', { type: 'json', content: HERO }).expect(200)
+    const res = await api.put('_schemas/hero', 'en-US', { type: 'json', content: HERO }).expect(200)
     expect(res.body).toMatchObject({ key: '_schemas/hero', type: 'json', version: 1 })
   })
 
   it('refuses a schema in a non-default locale', async () => {
     const { api } = await fixture()
-    const res = await api.put('_schemas/hero', 'de', { type: 'json', content: HERO }).expect(422)
+    const res = await api.put('_schemas/hero', 'de-DE', { type: 'json', content: HERO }).expect(422)
     expect(res.body.fields).toEqual({ locale: 'A schema exists only in the default locale.' })
   })
 
   it('refuses a nested schema key and a non-json type', async () => {
     const { api } = await fixture()
-    let res = await api.put('_schemas/a/b', 'en', { type: 'json', content: HERO }).expect(422)
+    let res = await api.put('_schemas/a/b', 'en-US', { type: 'json', content: HERO }).expect(422)
     expect(res.body.fields).toEqual({
       key: 'A schema lives directly under _schemas/, one segment deep.',
     })
-    res = await api.put('_schemas/prose', 'en', { type: 'md', content: '# no' }).expect(422)
+    res = await api.put('_schemas/prose', 'en-US', { type: 'md', content: '# no' }).expect(422)
     expect(res.body.fields).toEqual({ type: 'A schema is a json document.' })
   })
 
   it('refuses a schema that is not an object schema, names the path', async () => {
     const { api } = await fixture()
     let res = await api
-      .put('_schemas/bad', 'en', { type: 'json', content: { type: 'string' } })
+      .put('_schemas/bad', 'en-US', { type: 'json', content: { type: 'string' } })
       .expect(422)
     expect(res.body.fields).toEqual({ 'content.type': 'The root of a schema must be an object.' })
 
     res = await api
-      .put('_schemas/bad', 'en', {
+      .put('_schemas/bad', 'en-US', {
         type: 'json',
         content: { ...HERO, properties: { x: { type: 'nope' } } },
       })
@@ -132,7 +135,7 @@ describe('schema documents', () => {
   it('refuses remote $ref, long or invalid patterns, and oversized schemas', async () => {
     const { api } = await fixture()
     let res = await api
-      .put('_schemas/bad', 'en', {
+      .put('_schemas/bad', 'en-US', {
         type: 'json',
         content: { ...HERO, properties: { x: { $ref: 'https://example.com/x.json' } } },
       })
@@ -142,7 +145,7 @@ describe('schema documents', () => {
     })
 
     res = await api
-      .put('_schemas/bad', 'en', {
+      .put('_schemas/bad', 'en-US', {
         type: 'json',
         content: { ...HERO, properties: { x: { type: 'string', pattern: '(' } } },
       })
@@ -152,7 +155,7 @@ describe('schema documents', () => {
     })
 
     res = await api
-      .put('_schemas/bad', 'en', {
+      .put('_schemas/bad', 'en-US', {
         type: 'json',
         content: { ...HERO, properties: { x: { type: 'string', pattern: 'a'.repeat(257) } } },
       })
@@ -162,7 +165,7 @@ describe('schema documents', () => {
     })
 
     const big = { ...HERO, description: 'x'.repeat(65 * 1024) }
-    res = await api.put('_schemas/bad', 'en', { type: 'json', content: big }).expect(422)
+    res = await api.put('_schemas/bad', 'en-US', { type: 'json', content: big }).expect(422)
     expect(res.body.fields).toEqual({ content: 'A schema is at most 64 KB.' })
   })
 
@@ -171,7 +174,7 @@ describe('schema documents', () => {
     const message = 'Do not set $id; Quillet names schemas by their key.'
 
     let res = await api
-      .put('_schemas/bad', 'en', {
+      .put('_schemas/bad', 'en-US', {
         type: 'json',
         content: { ...HERO, properties: { x: { type: 'object', $id: 'cta' } } },
       })
@@ -182,21 +185,21 @@ describe('schema documents', () => {
     // redundant: a root `$id` is how one schema steals a name that is not its
     // own, and the 422 then lands on whichever *other* schema stops compiling.
     res = await api
-      .put('_schemas/hero', 'en', { type: 'json', content: { ...HERO, $id: 'cta' } })
+      .put('_schemas/hero', 'en-US', { type: 'json', content: { ...HERO, $id: 'cta' } })
       .expect(422)
     expect(res.body.fields).toEqual({ 'content.$id': message })
 
     // Even one that only repeats the key: nothing legitimate is lost, and the
     // rule an author has to remember is one rule.
     await api
-      .put('_schemas/hero', 'en', { type: 'json', content: { ...HERO, $id: 'hero' } })
+      .put('_schemas/hero', 'en-US', { type: 'json', content: { ...HERO, $id: 'hero' } })
       .expect(422)
   })
 
   it('compiles around a stored $id that collides with another schema', async () => {
     const { api, projectId, envId } = await fixture()
     await api
-      .put('_schemas/cta', 'en', {
+      .put('_schemas/cta', 'en-US', {
         type: 'json',
         content: { type: 'object', properties: { label: { type: 'string' } } },
       })
@@ -215,7 +218,7 @@ describe('schema documents', () => {
     })
 
     const res = await api
-      .put('pages/a', 'en', { type: 'json', schema: 'page', content: { cta: { label: 'Go' } } })
+      .put('pages/a', 'en-US', { type: 'json', schema: 'page', content: { cta: { label: 'Go' } } })
       .expect(200)
     expect(res.body.version).toBe(1)
   })
@@ -223,14 +226,14 @@ describe('schema documents', () => {
   it('accepts a bare-name $ref and the x-quillet keyword; refuses unknown x-quillet shapes', async () => {
     const { api } = await fixture()
     await api
-      .put('_schemas/cta', 'en', {
+      .put('_schemas/cta', 'en-US', {
         type: 'json',
         content: { type: 'object', properties: { label: { type: 'string' } }, required: ['label'] },
       })
       .expect(200)
 
     await api
-      .put('_schemas/page', 'en', {
+      .put('_schemas/page', 'en-US', {
         type: 'json',
         content: {
           type: 'object',
@@ -244,7 +247,7 @@ describe('schema documents', () => {
       .expect(200)
 
     const res = await api
-      .put('_schemas/page', 'en', {
+      .put('_schemas/page', 'en-US', {
         type: 'json',
         content: {
           type: 'object',
@@ -260,7 +263,7 @@ describe('schema documents', () => {
   it('refuses an x-quillet the keyword has never heard of', async () => {
     const { api } = await fixture()
     const res = await api
-      .put('_schemas/page', 'en', {
+      .put('_schemas/page', 'en-US', {
         type: 'json',
         content: {
           type: 'object',
@@ -274,14 +277,14 @@ describe('schema documents', () => {
   it('accepts the 2020-12 dialect and refuses any other, rather than throwing', async () => {
     const { api, cli } = await fixture()
     await api
-      .put('_schemas/hero', 'en', {
+      .put('_schemas/hero', 'en-US', {
         type: 'json',
         content: { $schema: 'https://json-schema.org/draft/2020-12/schema', ...HERO },
       })
       .expect(200)
 
     const res = await api
-      .put('_schemas/old', 'en', {
+      .put('_schemas/old', 'en-US', {
         type: 'json',
         content: { $schema: 'http://json-schema.org/draft-07/schema#', ...HERO },
       })
@@ -299,7 +302,7 @@ describe('schema documents', () => {
         documents: [
           {
             key: '_schemas/old',
-            locale: 'en',
+            locale: 'en-US',
             type: 'json',
             content: { $schema: 'http://json-schema.org/draft-07/schema#', ...HERO },
           },
@@ -315,7 +318,7 @@ describe('schema documents', () => {
   it('checks a subschema whose property name happens to be a keyword', async () => {
     const { api } = await fixture()
     let res = await api
-      .put('_schemas/bad', 'en', {
+      .put('_schemas/bad', 'en-US', {
         type: 'json',
         content: {
           type: 'object',
@@ -328,7 +331,7 @@ describe('schema documents', () => {
     })
 
     res = await api
-      .put('_schemas/bad', 'en', {
+      .put('_schemas/bad', 'en-US', {
         type: 'json',
         content: {
           type: 'object',
@@ -344,7 +347,7 @@ describe('schema documents', () => {
   it('reads a property called x-quillet as a property, not as the keyword', async () => {
     const { api } = await fixture()
     await api
-      .put('_schemas/page', 'en', {
+      .put('_schemas/page', 'en-US', {
         type: 'json',
         content: { type: 'object', properties: { 'x-quillet': { type: 'string' } } },
       })
@@ -353,8 +356,10 @@ describe('schema documents', () => {
 
   it('refuses a name whose type name collides with another schema', async () => {
     const { api } = await fixture()
-    await api.put('_schemas/faq-item', 'en', { type: 'json', content: HERO }).expect(200)
-    const res = await api.put('_schemas/faqitem', 'en', { type: 'json', content: HERO }).expect(422)
+    await api.put('_schemas/faq-item', 'en-US', { type: 'json', content: HERO }).expect(200)
+    const res = await api
+      .put('_schemas/faqitem', 'en-US', { type: 'json', content: HERO })
+      .expect(422)
     expect(res.body.fields).toEqual({
       key: '"faqitem" and "faq-item" would generate the same type name FaqItem.',
     })
@@ -362,7 +367,7 @@ describe('schema documents', () => {
 
   it('lists, scopes and serves the reserved folder as a folder path', async () => {
     const { api, cli, d } = await fixture()
-    await api.put('_schemas/hero', 'en', { type: 'json', content: HERO }).expect(200)
+    await api.put('_schemas/hero', 'en-US', { type: 'json', content: HERO }).expect(200)
 
     // The management listing: the folder is a folder like any other here.
     const listed = await api.list({ prefix: '_schemas/' }).expect(200)
@@ -374,7 +379,7 @@ describe('schema documents', () => {
         scope: [{ prefix: '_schemas/' }],
         // Shaped like one of ours and equal to nothing: the compare route refuses
         // anything that is not 64 lowercase hex.
-        documents: [{ key: '_schemas/hero', locale: 'en', hash: 'a'.repeat(64) }],
+        documents: [{ key: '_schemas/hero', locale: 'en-US', hash: 'a'.repeat(64) }],
       })
       .expect(200)
     expect(diff.body.results).toHaveLength(1)
@@ -382,7 +387,7 @@ describe('schema documents', () => {
     const pushed = await cli
       .bulk({
         scope: [{ prefix: '_schemas/' }],
-        documents: [{ key: '_schemas/cta', locale: 'en', type: 'json', content: HERO }],
+        documents: [{ key: '_schemas/cta', locale: 'en-US', type: 'json', content: HERO }],
       })
       .expect(200)
     expect(pushed.body.results).toHaveLength(1)
@@ -396,37 +401,39 @@ describe('schema documents', () => {
 
   it.each(['ref', 'schemas'])('refuses the reserved name %s', async (name) => {
     const { api } = await fixture()
-    const res = await api.put(`_schemas/${name}`, 'en', { type: 'json', content: HERO }).expect(422)
+    const res = await api
+      .put(`_schemas/${name}`, 'en-US', { type: 'json', content: HERO })
+      .expect(422)
     expect(res.body.fields).toEqual({ key: `"${name}" is reserved for the generated types.` })
   })
 
   it('keeps the folder itself writable, so _schemas/ can carry a title', async () => {
     const { api } = await fixture()
     await api
-      .put('_schemas/_index', 'en', { type: 'json', content: { title: 'Schemas', order: 9 } })
+      .put('_schemas/_index', 'en-US', { type: 'json', content: { title: 'Schemas', order: 9 } })
       .expect(200)
   })
 
   it('names the effective schema on a delivery listing item', async () => {
     const { api, cli, d } = await fixture()
-    await api.put('_schemas/hero', 'en', { type: 'json', content: HERO }).expect(200)
+    await api.put('_schemas/hero', 'en-US', { type: 'json', content: HERO }).expect(200)
     await api
-      .put('landing/_index', 'en', { type: 'json', content: { defaultSchema: 'hero' } })
+      .put('landing/_index', 'en-US', { type: 'json', content: { defaultSchema: 'hero' } })
       .expect(200)
-    await api.put('landing/a', 'en', { type: 'json', content: { title: 'A' } }).expect(200)
+    await api.put('landing/a', 'en-US', { type: 'json', content: { title: 'A' } }).expect(200)
     await api
-      .put('landing/b', 'en', { type: 'json', content: { title: 'B' }, schema: 'hero' })
+      .put('landing/b', 'en-US', { type: 'json', content: { title: 'B' }, schema: 'hero' })
       .expect(200)
-    await api.put('blog/c', 'en', { type: 'md', content: '# C' }).expect(200)
+    await api.put('blog/c', 'en-US', { type: 'md', content: '# C' }).expect(200)
     await api
       .publish([
         // The schema goes live in the same call as the pages bound to it: a
         // publish measures content against the schema it is about to serve.
-        { key: '_schemas/hero', locale: 'en' },
-        { key: 'landing/_index', locale: 'en' },
-        { key: 'landing/a', locale: 'en' },
-        { key: 'landing/b', locale: 'en' },
-        { key: 'blog/c', locale: 'en' },
+        { key: '_schemas/hero', locale: 'en-US' },
+        { key: 'landing/_index', locale: 'en-US' },
+        { key: 'landing/a', locale: 'en-US' },
+        { key: 'landing/b', locale: 'en-US' },
+        { key: 'blog/c', locale: 'en-US' },
       ])
       .expect(200)
 
@@ -454,9 +461,9 @@ describe('schema documents', () => {
     // current `_index` on every surface, so the listing reports the new one at
     // once. Nothing about it is draft *content* — `landing/a` still serves
     // exactly what was published.
-    await api.put('_schemas/promo', 'en', { type: 'json', content: HERO }).expect(200)
+    await api.put('_schemas/promo', 'en-US', { type: 'json', content: HERO }).expect(200)
     await api
-      .put('landing/_index', 'en', { type: 'json', content: { defaultSchema: 'promo' } })
+      .put('landing/_index', 'en-US', { type: 'json', content: { defaultSchema: 'promo' } })
       .expect(200)
     byKey = await schemas()
     expect(byKey.get('landing/a')).toBe('promo')
@@ -470,7 +477,7 @@ describe('schema documents', () => {
         documents: [
           {
             key: 'landing/_index',
-            locale: 'en',
+            locale: 'en-US',
             type: 'json',
             content: { defaultSchema: 'hero' },
           },
@@ -483,16 +490,16 @@ describe('schema documents', () => {
 
   it('is hidden from delivery', async () => {
     const { api, d } = await fixture()
-    await api.put('_schemas/hero', 'en', { type: 'json', content: HERO }).expect(200)
-    await api.put('landing/hero', 'en', { type: 'json', content: { title: 'Hi' } }).expect(200)
+    await api.put('_schemas/hero', 'en-US', { type: 'json', content: HERO }).expect(200)
+    await api.put('landing/hero', 'en-US', { type: 'json', content: { title: 'Hi' } }).expect(200)
     await api
       .publish([
-        { key: '_schemas/hero', locale: 'en' },
-        { key: 'landing/hero', locale: 'en' },
+        { key: '_schemas/hero', locale: 'en-US' },
+        { key: 'landing/hero', locale: 'en-US' },
       ])
       .expect(200)
 
-    await d.content('_schemas/hero', { locale: 'en' }).expect(404)
+    await d.content('_schemas/hero', { locale: 'en-US' }).expect(404)
 
     // Deep enough to reach `_schemas/hero`, so the filter is what hides it
     // rather than the default one-level listing.
@@ -505,7 +512,7 @@ describe('schema documents', () => {
     it('refuses an invalid save with one message per path', async () => {
       const { api } = await bound()
       const res = await api
-        .put('landing/a', 'en', { type: 'json', content: { cta: 5, extra: true } })
+        .put('landing/a', 'en-US', { type: 'json', content: { cta: 5, extra: true } })
         .expect(422)
       expect(res.body).toMatchObject({
         error: 'validation_failed',
@@ -521,7 +528,7 @@ describe('schema documents', () => {
     it('names a failing field by its dotted path, array indexes included', async () => {
       const { api } = await bound()
       await api
-        .put('_schemas/faq', 'en', {
+        .put('_schemas/faq', 'en-US', {
           type: 'json',
           content: {
             type: 'object',
@@ -540,7 +547,7 @@ describe('schema documents', () => {
         .expect(200)
 
       const res = await api
-        .put('faqs/a', 'en', {
+        .put('faqs/a', 'en-US', {
           type: 'json',
           schema: 'faq',
           content: { faq: [{ answer: 'yes' }, { answer: 'no' }, { answer: 7 }] },
@@ -552,23 +559,25 @@ describe('schema documents', () => {
     it('leaves an unbound document and a non-json one alone', async () => {
       const { api } = await bound()
       // No folder default here, and no `schema` of its own.
-      await api.put('notes/a', 'en', { type: 'json', content: { anything: [1, 2] } }).expect(200)
-      await api.put('landing/prose', 'en', { type: 'md', content: '# not an object' }).expect(200)
+      await api.put('notes/a', 'en-US', { type: 'json', content: { anything: [1, 2] } }).expect(200)
+      await api
+        .put('landing/prose', 'en-US', { type: 'md', content: '# not an object' })
+        .expect(200)
     })
 
     it('validates drafts against the schema draft, and publishes against the published one', async () => {
       const { api } = await bound()
-      await api.put('landing/a', 'en', { type: 'json', content: { title: 'A' } }).expect(200)
+      await api.put('landing/a', 'en-US', { type: 'json', content: { title: 'A' } }).expect(200)
       await api
         .publish([
-          { key: '_schemas/hero', locale: 'en' },
-          { key: 'landing/a', locale: 'en' },
+          { key: '_schemas/hero', locale: 'en-US' },
+          { key: 'landing/a', locale: 'en-US' },
         ])
         .expect(200)
 
       // The draft of the schema gains a required field; what is live has not.
       await api
-        .put('_schemas/hero', 'en', {
+        .put('_schemas/hero', 'en-US', {
           type: 'json',
           content: {
             ...HERO,
@@ -579,16 +588,16 @@ describe('schema documents', () => {
         .expect(200)
 
       let res = await api
-        .put('landing/a', 'en', { type: 'json', content: { title: 'A' } })
+        .put('landing/a', 'en-US', { type: 'json', content: { title: 'A' } })
         .expect(422)
       expect(res.body.fields).toEqual({ 'content.subtitle': 'Missing `subtitle`.' })
       await api
-        .put('landing/a', 'en', { type: 'json', content: { title: 'A', subtitle: 'S' } })
+        .put('landing/a', 'en-US', { type: 'json', content: { title: 'A', subtitle: 'S' } })
         .expect(200)
 
       // Publishing measures against the *published* schema, which has never
       // heard of `subtitle` and forbids what it does not name.
-      res = await api.publish([{ key: 'landing/a', locale: 'en' }]).expect(422)
+      res = await api.publish([{ key: 'landing/a', locale: 'en-US' }]).expect(422)
       expect(res.body).toMatchObject({ message: 'Could not publish.' })
       expect(res.body.fields).toEqual({
         'documents.0.content.subtitle': 'Unknown field `subtitle`.',
@@ -597,20 +606,20 @@ describe('schema documents', () => {
       // Publish the schema too and the same body goes live.
       await api
         .publish([
-          { key: '_schemas/hero', locale: 'en' },
-          { key: 'landing/a', locale: 'en' },
+          { key: '_schemas/hero', locale: 'en-US' },
+          { key: 'landing/a', locale: 'en-US' },
         ])
         .expect(200)
     })
 
     it('refuses publishing a document whose schema has no published version', async () => {
       const { api } = await bound()
-      await api.put('_schemas/fresh', 'en', { type: 'json', content: HERO }).expect(200)
+      await api.put('_schemas/fresh', 'en-US', { type: 'json', content: HERO }).expect(200)
       await api
-        .put('landing/f', 'en', { type: 'json', content: { title: 'F' }, schema: 'fresh' })
+        .put('landing/f', 'en-US', { type: 'json', content: { title: 'F' }, schema: 'fresh' })
         .expect(200)
 
-      const res = await api.publish([{ key: 'landing/f', locale: 'en' }]).expect(422)
+      const res = await api.publish([{ key: 'landing/f', locale: 'en-US' }]).expect(422)
       expect(res.body.fields).toEqual({
         'documents.0.schema': 'Publish the schema "fresh" first.',
       })
@@ -619,19 +628,19 @@ describe('schema documents', () => {
     it('refuses publishing a schema whose bare $ref is unpublished', async () => {
       const { api } = await bound()
       await api
-        .put('_schemas/cta', 'en', {
+        .put('_schemas/cta', 'en-US', {
           type: 'json',
           content: { type: 'object', properties: { label: { type: 'string' } } },
         })
         .expect(200)
       await api
-        .put('_schemas/uses-cta', 'en', {
+        .put('_schemas/uses-cta', 'en-US', {
           type: 'json',
           content: { type: 'object', properties: { cta: { $ref: 'cta' } } },
         })
         .expect(200)
 
-      const res = await api.publish([{ key: '_schemas/uses-cta', locale: 'en' }]).expect(422)
+      const res = await api.publish([{ key: '_schemas/uses-cta', locale: 'en-US' }]).expect(422)
       expect(res.body.fields).toEqual({
         'documents.0.content.properties.cta.$ref': 'Publish the schema "cta" first.',
       })
@@ -639,8 +648,8 @@ describe('schema documents', () => {
       // The two of them together is one decision, and it goes through.
       await api
         .publish([
-          { key: '_schemas/cta', locale: 'en' },
-          { key: '_schemas/uses-cta', locale: 'en' },
+          { key: '_schemas/cta', locale: 'en-US' },
+          { key: '_schemas/uses-cta', locale: 'en-US' },
         ])
         .expect(200)
     })
@@ -650,7 +659,7 @@ describe('schema documents', () => {
       // A format nobody registered, and an unknown keyword: both are valid
       // *documents* by the meta-schema and neither will build under `strict`.
       let res = await api
-        .put('_schemas/addr', 'en', {
+        .put('_schemas/addr', 'en-US', {
           type: 'json',
           content: { type: 'object', properties: { ip: { type: 'string', format: 'ipv4' } } },
         })
@@ -658,7 +667,7 @@ describe('schema documents', () => {
       expect(res.body.fields.content).toMatch(/^This schema does not compile: /)
 
       res = await api
-        .put('_schemas/odd', 'en', {
+        .put('_schemas/odd', 'en-US', {
           type: 'json',
           content: { type: 'object', properties: { x: { type: 'string', nope: 1 } } },
         })
@@ -679,7 +688,7 @@ describe('schema documents', () => {
       })
 
       const res = await api
-        .put('landing/b', 'en', { type: 'json', content: { title: 'B' }, schema: 'broken' })
+        .put('landing/b', 'en-US', { type: 'json', content: { title: 'B' }, schema: 'broken' })
         .expect(422)
       expect(res.body.fields).toEqual({
         schema: 'The schema "broken" does not compile; fix it first.',
@@ -689,10 +698,10 @@ describe('schema documents', () => {
     it('refuses a folder default that names no schema, on the binding', async () => {
       const { api } = await bound()
       await api
-        .put('promo/_index', 'en', { type: 'json', content: { defaultSchema: 'nowhere' } })
+        .put('promo/_index', 'en-US', { type: 'json', content: { defaultSchema: 'nowhere' } })
         .expect(200)
       const res = await api
-        .put('promo/a', 'en', { type: 'json', content: { title: 'A' } })
+        .put('promo/a', 'en-US', { type: 'json', content: { title: 'A' } })
         .expect(422)
       expect(res.body.fields).toEqual({ schema: 'This project has no schema named "nowhere".' })
     })
@@ -700,7 +709,7 @@ describe('schema documents', () => {
     it('refuses a string past the ReDoS budget before ajv ever sees it', async () => {
       const { api } = await bound()
       const res = await api
-        .put('landing/a', 'en', { type: 'json', content: { title: 'x'.repeat(65537) } })
+        .put('landing/a', 'en-US', { type: 'json', content: { title: 'x'.repeat(65537) } })
         .expect(422)
       expect(res.body.fields).toEqual({ 'content.title': 'Use at most 65536 characters.' })
     })
@@ -711,8 +720,8 @@ describe('schema documents', () => {
         .bulk({
           scope: [{ prefix: '' }],
           documents: [
-            { key: 'landing/ok', locale: 'en', type: 'json', content: { title: 'Fine' } },
-            { key: 'landing/bad', locale: 'en', type: 'json', content: { cta: 5 } },
+            { key: 'landing/ok', locale: 'en-US', type: 'json', content: { title: 'Fine' } },
+            { key: 'landing/bad', locale: 'en-US', type: 'json', content: { cta: 5 } },
           ],
         })
         .expect(422)
@@ -720,7 +729,7 @@ describe('schema documents', () => {
         'documents.1.content.title': 'Missing `title`.',
         'documents.1.content.cta': 'Must be a string.',
       })
-      await api.get('landing/ok', 'en').expect(404)
+      await api.get('landing/ok', 'en-US').expect(404)
     })
 
     it('lets a push write a schema and the content it describes in one call', async () => {
@@ -731,7 +740,7 @@ describe('schema documents', () => {
           documents: [
             {
               key: '_schemas/promo',
-              locale: 'en',
+              locale: 'en-US',
               type: 'json',
               content: {
                 type: 'object',
@@ -742,7 +751,7 @@ describe('schema documents', () => {
             },
             {
               key: 'promos/a',
-              locale: 'en',
+              locale: 'en-US',
               type: 'json',
               schema: 'promo',
               content: { headline: 'Hello' },
@@ -755,10 +764,10 @@ describe('schema documents', () => {
 
     it('re-reads a schema after it changes, rather than the copy it compiled', async () => {
       const { api } = await bound()
-      await api.put('landing/a', 'en', { type: 'json', content: { title: 'A' } }).expect(200)
+      await api.put('landing/a', 'en-US', { type: 'json', content: { title: 'A' } }).expect(200)
       // Tightened: the same body must now be refused.
       await api
-        .put('_schemas/hero', 'en', {
+        .put('_schemas/hero', 'en-US', {
           type: 'json',
           content: {
             ...HERO,
@@ -767,61 +776,61 @@ describe('schema documents', () => {
         })
         .expect(200)
       const res = await api
-        .put('landing/a', 'en', { type: 'json', content: { title: 'A2' } })
+        .put('landing/a', 'en-US', { type: 'json', content: { title: 'A2' } })
         .expect(422)
       expect(res.body.fields).toEqual({ 'content.cta': 'Missing `cta`.' })
     })
 
     it('measures a later publish against the schema published since', async () => {
       const { api } = await bound()
-      await api.put('landing/a', 'en', { type: 'json', content: { title: 'A' } }).expect(200)
+      await api.put('landing/a', 'en-US', { type: 'json', content: { title: 'A' } }).expect(200)
       await api
         .publish([
-          { key: '_schemas/hero', locale: 'en' },
-          { key: 'landing/a', locale: 'en' },
+          { key: '_schemas/hero', locale: 'en-US' },
+          { key: 'landing/a', locale: 'en-US' },
         ])
         .expect(200)
 
       // A second body, valid under what is live, and a schema tightened and
       // published on its own afterwards.
-      await api.put('landing/b', 'en', { type: 'json', content: { title: 'B' } }).expect(200)
+      await api.put('landing/b', 'en-US', { type: 'json', content: { title: 'B' } }).expect(200)
       await api
-        .put('_schemas/hero', 'en', {
+        .put('_schemas/hero', 'en-US', {
           type: 'json',
           content: { ...HERO, required: ['title', 'cta'] },
         })
         .expect(200)
-      await api.publish([{ key: '_schemas/hero', locale: 'en' }]).expect(200)
+      await api.publish([{ key: '_schemas/hero', locale: 'en-US' }]).expect(200)
 
       // Nothing compiled from the old published version may answer for the new
       // one: `landing/b` was valid a moment ago and is not any more.
-      const res = await api.publish([{ key: 'landing/b', locale: 'en' }]).expect(422)
+      const res = await api.publish([{ key: 'landing/b', locale: 'en-US' }]).expect(422)
       expect(res.body.fields).toEqual({ 'documents.0.content.cta': 'Missing `cta`.' })
     })
 
     it('names the entry of the request that failed, not the one after dedup', async () => {
       const { api } = await bound()
       await api
-        .put('landing/ok', 'en', { type: 'json', content: { title: 'Fine', cta: 'Go' } })
+        .put('landing/ok', 'en-US', { type: 'json', content: { title: 'Fine', cta: 'Go' } })
         .expect(200)
-      await api.put('landing/bad', 'en', { type: 'json', content: { title: 'B' } }).expect(200)
-      await api.publish([{ key: '_schemas/hero', locale: 'en' }]).expect(200)
+      await api.put('landing/bad', 'en-US', { type: 'json', content: { title: 'B' } }).expect(200)
+      await api.publish([{ key: '_schemas/hero', locale: 'en-US' }]).expect(200)
       // Tightened after `landing/bad` was written, so what is live now refuses it.
       await api
-        .put('_schemas/hero', 'en', {
+        .put('_schemas/hero', 'en-US', {
           type: 'json',
           content: { ...HERO, required: ['title', 'cta'] },
         })
         .expect(200)
-      await api.publish([{ key: '_schemas/hero', locale: 'en' }]).expect(200)
+      await api.publish([{ key: '_schemas/hero', locale: 'en-US' }]).expect(200)
 
       // Three entries, two targets: the repeat collapses, and the failing entry
       // is the third one the caller sent.
       const res = await api
         .publish([
-          { key: 'landing/ok', locale: 'en' },
-          { key: 'landing/ok', locale: 'en' },
-          { key: 'landing/bad', locale: 'en' },
+          { key: 'landing/ok', locale: 'en-US' },
+          { key: 'landing/ok', locale: 'en-US' },
+          { key: 'landing/bad', locale: 'en-US' },
         ])
         .expect(422)
       expect(res.body.fields).toEqual({ 'documents.2.content.cta': 'Missing `cta`.' })
@@ -830,7 +839,7 @@ describe('schema documents', () => {
     it('reads and compiles a schema once for the whole publish batch', async () => {
       const { api } = await bound()
       for (const key of ['landing/a', 'landing/b', 'landing/c']) {
-        await api.put(key, 'en', { type: 'json', content: { title: key } }).expect(200)
+        await api.put(key, 'en-US', { type: 'json', content: { title: key } }).expect(200)
       }
 
       // `schemaOf` is the read every compile starts with, and the batch cache
@@ -842,10 +851,10 @@ describe('schema documents', () => {
       try {
         await api
           .publish([
-            { key: '_schemas/hero', locale: 'en' },
-            { key: 'landing/a', locale: 'en' },
-            { key: 'landing/b', locale: 'en' },
-            { key: 'landing/c', locale: 'en' },
+            { key: '_schemas/hero', locale: 'en-US' },
+            { key: 'landing/a', locale: 'en-US' },
+            { key: 'landing/b', locale: 'en-US' },
+            { key: 'landing/c', locale: 'en-US' },
           ])
           .expect(200)
         expect(reads.mock.calls.filter(([, name]) => name === 'hero')).toHaveLength(1)
@@ -856,9 +865,9 @@ describe('schema documents', () => {
 
     it('validates every document of a schema without changing anything', async () => {
       const { api, cookie, slug, projectId, envId } = await bound()
-      await api.put('landing/a', 'en', { type: 'json', content: { title: 'A' } }).expect(200)
+      await api.put('landing/a', 'en-US', { type: 'json', content: { title: 'A' } }).expect(200)
       await api
-        .put('landing/b', 'en', { type: 'json', content: { title: 'B' }, schema: 'hero' })
+        .put('landing/b', 'en-US', { type: 'json', content: { title: 'B' }, schema: 'hero' })
         .expect(200)
       // Stale: written when `hero` still allowed it.
       await seedDocument(app, { projectId, envId, key: 'landing/c', content: { title: 7 } })
@@ -874,7 +883,7 @@ describe('schema documents', () => {
           result,
         ]),
       )
-      expect(byKey.get('landing/a')).toMatchObject({ locale: 'en', valid: true, fields: {} })
+      expect(byKey.get('landing/a')).toMatchObject({ locale: 'en-US', valid: true, fields: {} })
       expect(byKey.get('landing/b')).toMatchObject({ valid: true })
       expect(byKey.get('landing/c')).toMatchObject({
         valid: false,
@@ -882,22 +891,22 @@ describe('schema documents', () => {
       })
 
       // A report, not a write: the stale document is still exactly as it was.
-      const stale = await api.get('landing/c', 'en').expect(200)
+      const stale = await api.get('landing/c', 'en-US').expect(200)
       expect(stale.body.content).toEqual({ title: 7 })
       expect(stale.body.version).toBe(1)
     })
 
     it('reports against what is live when asked for published mode', async () => {
       const { api, cookie, slug } = await bound()
-      await api.put('landing/a', 'en', { type: 'json', content: { title: 'A' } }).expect(200)
+      await api.put('landing/a', 'en-US', { type: 'json', content: { title: 'A' } }).expect(200)
       await api
         .publish([
-          { key: '_schemas/hero', locale: 'en' },
-          { key: 'landing/a', locale: 'en' },
+          { key: '_schemas/hero', locale: 'en-US' },
+          { key: 'landing/a', locale: 'en-US' },
         ])
         .expect(200)
       // A draft nobody has published: `published` mode must not see it.
-      await api.put('landing/draft', 'en', { type: 'json', content: { title: 'D' } }).expect(200)
+      await api.put('landing/draft', 'en-US', { type: 'json', content: { title: 'D' } }).expect(200)
 
       const res = await request(app.getHttpServer())
         .post(`/api/v1/projects/${slug}/envs/main/schemas/hero/validate?mode=published`)
@@ -908,8 +917,8 @@ describe('schema documents', () => {
 
     it('reports a translation against its resolved body, not its own', async () => {
       const { api, cookie, slug } = await bound()
-      await api.put('landing/hero', 'en', { type: 'json', content: { title: 'A' } }).expect(200)
-      await api.put('landing/hero', 'de', { type: 'json', content: {} }).expect(200)
+      await api.put('landing/hero', 'en-US', { type: 'json', content: { title: 'A' } }).expect(200)
+      await api.put('landing/hero', 'de-DE', { type: 'json', content: {} }).expect(200)
 
       const res = await request(app.getHttpServer())
         .post(`/api/v1/projects/${slug}/envs/main/schemas/hero/validate`)
@@ -922,19 +931,19 @@ describe('schema documents', () => {
           result,
         ]),
       )
-      expect(byIdentity.get('landing/hero@en')).toMatchObject({ valid: true })
-      // Empty, and valid: every field of it falls back to `en`.
-      expect(byIdentity.get('landing/hero@de')).toMatchObject({ valid: true, fields: {} })
+      expect(byIdentity.get('landing/hero@en-US')).toMatchObject({ valid: true })
+      // Empty, and valid: every field of it falls back to `en-US`.
+      expect(byIdentity.get('landing/hero@de-DE')).toMatchObject({ valid: true, fields: {} })
     })
 
     it('attributes an inherited failure to the default locale in the report too', async () => {
       const { api, cookie, slug } = await bound()
-      await api.put('landing/hero', 'en', { type: 'json', content: { title: 'A' } }).expect(200)
-      await api.put('landing/hero', 'de', { type: 'json', content: {} }).expect(200)
+      await api.put('landing/hero', 'en-US', { type: 'json', content: { title: 'A' } }).expect(200)
+      await api.put('landing/hero', 'de-DE', { type: 'json', content: {} }).expect(200)
       // Tightened after both were written: `cta` is now required and is in
-      // neither body, so `de` fails for something only `en` can supply.
+      // neither body, so `de-DE` fails for something only `en-US` can supply.
       await api
-        .put('_schemas/hero', 'en', {
+        .put('_schemas/hero', 'en-US', {
           type: 'json',
           content: { ...HERO, required: ['title', 'cta'] },
         })
@@ -951,23 +960,23 @@ describe('schema documents', () => {
           result,
         ]),
       )
-      expect(byIdentity.get('landing/hero@en')).toMatchObject({
+      expect(byIdentity.get('landing/hero@en-US')).toMatchObject({
         valid: false,
         fields: { 'content.cta': 'Missing `cta`.' },
       })
-      expect(byIdentity.get('landing/hero@de')).toMatchObject({
+      expect(byIdentity.get('landing/hero@de-DE')).toMatchObject({
         valid: false,
-        fields: { 'content.cta': 'Inherited from en: Missing `cta`.' },
+        fields: { 'content.cta': 'Inherited from en-US: Missing `cta`.' },
       })
     })
 
     it('attributes nothing when the default locale is not there to inherit from', async () => {
       const { api, cookie, slug } = await bound()
-      await api.put('landing/hero', 'en', { type: 'json', content: { title: 'A' } }).expect(200)
-      await api.put('landing/hero', 'de', { type: 'json', content: {} }).expect(200)
-      // The English page is removed out from under the translation: `de` now
+      await api.put('landing/hero', 'en-US', { type: 'json', content: { title: 'A' } }).expect(200)
+      await api.put('landing/hero', 'de-DE', { type: 'json', content: {} }).expect(200)
+      // The English page is removed out from under the translation: `de-DE` now
       // merges over nothing, which is also what a reader would be served.
-      await api.del('landing/hero', 'en').expect(204)
+      await api.del('landing/hero', 'en-US').expect(204)
 
       const res = await request(app.getHttpServer())
         .post(`/api/v1/projects/${slug}/envs/main/schemas/hero/validate`)
@@ -980,7 +989,7 @@ describe('schema documents', () => {
           result,
         ]),
       )
-      expect(byIdentity.get('landing/hero@de')).toMatchObject({
+      expect(byIdentity.get('landing/hero@de-DE')).toMatchObject({
         valid: false,
         fields: { 'content.title': 'Missing `title`.' },
       })
@@ -1006,26 +1015,26 @@ describe('schema documents', () => {
 
     it('measures a document against the _index the same push writes', async () => {
       const { api, cli } = await fixture()
-      await api.put('_schemas/hero', 'en', { type: 'json', content: HERO }).expect(200)
+      await api.put('_schemas/hero', 'en-US', { type: 'json', content: HERO }).expect(200)
 
       const res = await cli.bulk({ documents: entries(5) }).expect(422)
       expect(res.body.fields).toEqual({ 'documents.1.content.title': 'Must be a string.' })
 
       // A push is one decision: the `_index` that was accepted goes back with
       // the document that was not.
-      await api.get('landing/_index', 'en').expect(404)
-      await api.get('landing/a', 'en').expect(404)
+      await api.get('landing/_index', 'en-US').expect(404)
+      await api.get('landing/a', 'en-US').expect(404)
 
       const ok = await cli.bulk({ documents: entries('A') }).expect(200)
       expect(ok.body.results).toEqual([
-        { key: 'landing/_index', locale: 'en', status: 'created', version: 1 },
-        { key: 'landing/a', locale: 'en', status: 'created', version: 1 },
+        { key: 'landing/_index', locale: 'en-US', status: 'created', version: 1 },
+        { key: 'landing/a', locale: 'en-US', status: 'created', version: 1 },
       ])
     })
 
     it('measures it against a default the same push removes', async () => {
       const { api, cli } = await fixture()
-      await api.put('_schemas/hero', 'en', { type: 'json', content: HERO }).expect(200)
+      await api.put('_schemas/hero', 'en-US', { type: 'json', content: HERO }).expect(200)
       await cli.bulk({ documents: entries('A') }).expect(200)
 
       // The folder stops naming a schema and its documents stop having to
@@ -1057,7 +1066,7 @@ describe('schema documents', () => {
     async function refChain(): Promise<Fixture> {
       const it = await fixture()
       await it.api
-        .put('_schemas/cta', 'en', {
+        .put('_schemas/cta', 'en-US', {
           type: 'json',
           content: {
             type: 'object',
@@ -1067,14 +1076,14 @@ describe('schema documents', () => {
         })
         .expect(200)
       await it.api
-        .put('_schemas/page', 'en', {
+        .put('_schemas/page', 'en-US', {
           type: 'json',
           content: { type: 'object', properties: { cta: { $ref: 'cta' } } },
         })
         .expect(200)
       // Compiles `page` and caches it, `cta`'s rule and all.
       await it.api
-        .put('pages/a', 'en', { type: 'json', schema: 'page', content: { cta: { label: 'A' } } })
+        .put('pages/a', 'en-US', { type: 'json', schema: 'page', content: { cta: { label: 'A' } } })
         .expect(200)
       return it
     }
@@ -1090,7 +1099,7 @@ describe('schema documents', () => {
       const documents = app.get<Model<DocumentDocument>>(getModelToken(Document.name))
       const versions = app.get<Model<DocumentVersionDocument>>(getModelToken(DocumentVersion.name))
       const row = await documents
-        .findOne({ envId: new Types.ObjectId(envId), key, locale: 'en' })
+        .findOne({ envId: new Types.ObjectId(envId), key, locale: 'en-US' })
         .exec()
       await versions.updateOne({ _id: row?.currentVersionId }, { $set: { content } }).exec()
     }
@@ -1132,7 +1141,11 @@ describe('schema documents', () => {
         // Nothing told this process that `cta` moved — the point of the TTL is
         // that a save on another replica never will.
         const res = await api
-          .put('pages/a', 'en', { type: 'json', schema: 'page', content: { cta: { label: 'B' } } })
+          .put('pages/a', 'en-US', {
+            type: 'json',
+            schema: 'page',
+            content: { cta: { label: 'B' } },
+          })
           .expect(422)
         expect(res.body.fields).toEqual({ 'content.cta.label': 'Must be a number.' })
       } finally {
@@ -1143,25 +1156,27 @@ describe('schema documents', () => {
     it('drops the environment when a schema document is deleted', async () => {
       const { api, envId } = await refChain()
       await api
-        .put('_schemas/spare', 'en', { type: 'json', content: { type: 'object' } })
+        .put('_schemas/spare', 'en-US', { type: 'json', content: { type: 'object' } })
         .expect(200)
       await rewriteInPlace(envId, '_schemas/cta', CTA_NUMERIC)
 
       // A different schema entirely: what is being tested is that a delete
       // invalidates the environment at all, which it did not before.
-      await api.del('_schemas/spare', 'en').expect(204)
+      await api.del('_schemas/spare', 'en-US').expect(204)
 
       const res = await api
-        .put('pages/a', 'en', { type: 'json', schema: 'page', content: { cta: { label: 'B' } } })
+        .put('pages/a', 'en-US', { type: 'json', schema: 'page', content: { cta: { label: 'B' } } })
         .expect(422)
       expect(res.body.fields).toEqual({ 'content.cta.label': 'Must be a number.' })
     })
 
     it('says nothing about a schema a refused push never wrote', async () => {
       const { api, cli } = await fixture()
-      await api.put('components/cta', 'en', { type: 'json', content: { label: 'A' } }).expect(200)
       await api
-        .put('pages/a', 'en', { type: 'json', content: { cta: { $ref: 'components/cta' } } })
+        .put('components/cta', 'en-US', { type: 'json', content: { label: 'A' } })
+        .expect(200)
+      await api
+        .put('pages/a', 'en-US', { type: 'json', content: { cta: { $ref: 'components/cta' } } })
         .expect(200)
 
       const emitter = app.get(EventEmitter2)
@@ -1211,23 +1226,23 @@ describe('schema documents', () => {
       // `hero` exists already, as a draft. A second schema, published, so the
       // two version numbers can be told apart.
       await api
-        .put('_schemas/card', 'en', {
+        .put('_schemas/card', 'en-US', {
           type: 'json',
           content: { type: 'object', properties: { label: { type: 'string' } } },
         })
         .expect(200)
-      await api.publish([{ key: '_schemas/card', locale: 'en' }]).expect(200)
+      await api.publish([{ key: '_schemas/card', locale: 'en-US' }]).expect(200)
       await api
-        .put('cards/a', 'en', { type: 'json', schema: 'card', content: { label: 'A' } })
+        .put('cards/a', 'en-US', { type: 'json', schema: 'card', content: { label: 'A' } })
         .expect(200)
       // A second draft of `card`, so its current and published numbers differ.
       await api
-        .put('_schemas/card', 'en', {
+        .put('_schemas/card', 'en-US', {
           type: 'json',
           content: { type: 'object', properties: { label: { type: 'string' }, n: {} } },
         })
         .expect(200)
-      await api.put('landing/a', 'en', { type: 'json', content: { title: 'A' } }).expect(200)
+      await api.put('landing/a', 'en-US', { type: 'json', content: { title: 'A' } }).expect(200)
 
       const res = await list(slug, cookie).expect(200)
       expect(res.body.items).toEqual([
@@ -1240,11 +1255,13 @@ describe('schema documents', () => {
 
     it('counts a document that inherits the schema from a folder above it', async () => {
       const { api, cookie, slug } = await bound()
-      await api.put('landing/a', 'en', { type: 'json', content: { title: 'A' } }).expect(200)
-      await api.put('landing/deep/b', 'en', { type: 'json', content: { title: 'B' } }).expect(200)
+      await api.put('landing/a', 'en-US', { type: 'json', content: { title: 'A' } }).expect(200)
+      await api
+        .put('landing/deep/b', 'en-US', { type: 'json', content: { title: 'B' } })
+        .expect(200)
       // Neither of these is bound: an `_index` never carries a schema of its
       // own, and a Markdown page has no body a schema could describe.
-      await api.put('landing/prose', 'en', { type: 'md', content: '# no' }).expect(200)
+      await api.put('landing/prose', 'en-US', { type: 'md', content: '# no' }).expect(200)
 
       const res = await list(slug, cookie).expect(200)
       expect(res.body.items).toEqual([

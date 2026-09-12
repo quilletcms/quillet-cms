@@ -24,6 +24,6 @@ describe('fallbackPaths', () => {
   })
 
   it('returns nothing for non-object content', () => {
-    expect(fallbackPaths('# md', '# de')).toEqual([])
+    expect(fallbackPaths('# md', '# de-DE')).toEqual([])
   })
 })

@@ -42,7 +42,7 @@ function renderField(fieldSpec: RefSpec, initial?: unknown) {
       <RefField
         slug="acme"
         env="main"
-        defaultLocale="en"
+        defaultLocale="en-US"
         documentKey="pages/home"
         spec={fieldSpec}
         value={value}
@@ -264,14 +264,14 @@ describe('the reference picker', () => {
   it('falls back to another locale’s title where the default has none', async () => {
     const titled = fx.documentView({
       key: 'promos/winter',
-      locale: 'de',
+      locale: 'de-DE',
       title: 'Winteraktion',
       schema: 'hero',
       content: {},
     })
     state.documents.set(documentId(titled.key, titled.locale), titled)
     state.documents.set(
-      documentId('promos/winter', 'en'),
+      documentId('promos/winter', 'en-US'),
       fx.documentView({ key: 'promos/winter', title: null, schema: 'hero', content: {} }),
     )
 

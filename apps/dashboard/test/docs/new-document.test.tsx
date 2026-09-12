@@ -62,7 +62,7 @@ describe('creating a document', () => {
     // `docs/_index` says `defaultType: 'md'`, so Markdown is preselected.
     expect(screen.getByRole('radio', { name: 'Markdown' })).toBeChecked()
     expect(screen.getByRole('radio', { name: 'Structured' })).not.toBeChecked()
-    expect(screen.getByLabelText('Locale')).toHaveTextContent('en')
+    expect(screen.getByLabelText('Locale')).toHaveTextContent('en-US')
   })
 
   it('creates the document with an empty body of the right shape, and opens it', async () => {
@@ -74,9 +74,9 @@ describe('creating a document', () => {
       expect(router.state.location.pathname).toBe('/p/acme/docs/docs/getting-started'),
     )
     // `toMatchObject`: the docs layout still applies its own `prefix` default.
-    expect(router.state.location.search).toMatchObject({ locale: 'en' })
+    expect(router.state.location.search).toMatchObject({ locale: 'en-US' })
 
-    const created = state.documents.get(documentId('docs/getting-started', 'en'))
+    const created = state.documents.get(documentId('docs/getting-started', 'en-US'))
     expect(created).toMatchObject({ type: 'md', content: '' })
   })
 
@@ -87,7 +87,7 @@ describe('creating a document', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create document' }))
 
     await waitFor(() =>
-      expect(state.documents.get(documentId('docs/settings', 'en'))).toMatchObject({
+      expect(state.documents.get(documentId('docs/settings', 'en-US'))).toMatchObject({
         type: 'json',
         content: {},
       }),
@@ -104,7 +104,7 @@ describe('creating a document', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create document' }))
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs/landing/promo'))
-    expect(state.documents.get(documentId('landing/promo', 'en'))).toMatchObject({
+    expect(state.documents.get(documentId('landing/promo', 'en-US'))).toMatchObject({
       type: 'json',
       content: { title: '' },
     })
@@ -141,7 +141,7 @@ describe('creating a document', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create document' }))
 
     await waitFor(() => expect(key).toHaveAccessibleDescription(/lowercase letters/))
-    expect(state.documents.has(documentId('Docs/X', 'en'))).toBe(false)
+    expect(state.documents.has(documentId('Docs/X', 'en-US'))).toBe(false)
   })
 
   it('refuses a key that is already taken, without asking the server', async () => {
@@ -163,7 +163,7 @@ describe('creating a document', () => {
     // The API's `PUT` is an upsert, so the request that would have "created"
     // this document would in fact have blanked the one that is there.
     expect(seen).toEqual([])
-    expect(state.documents.get(documentId('docs/intro', 'en'))).toMatchObject({
+    expect(state.documents.get(documentId('docs/intro', 'en-US'))).toMatchObject({
       content: '# Intro',
       version: 2,
     })
@@ -176,8 +176,8 @@ describe('creating a document', () => {
     await userEvent.type(key, 'landing/hero')
     await userEvent.click(screen.getByRole('button', { name: 'Create document' }))
 
-    // `landing/hero` exists in en and de; the dialog is offering to create it
-    // in en, and the en copy is exactly what the upsert would have blanked.
+    // `landing/hero` exists in en-US and de-DE; the dialog is offering to create it
+    // in en-US, and the en-US copy is exactly what the upsert would have blanked.
     await waitFor(() => expect(key).toHaveAccessibleDescription(/already exists/))
   })
 

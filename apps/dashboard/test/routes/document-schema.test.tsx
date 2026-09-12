@@ -10,13 +10,13 @@ import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 
 /** `landing/hero`, which the folder binds to the `hero` schema. */
-const HERO = '/p/acme/docs/landing/hero?locale=en'
+const HERO = '/p/acme/docs/landing/hero?locale=en-US'
 
 /** A folder's settings: a body with rules in it, which no schema describes. */
-const SETTINGS = '/p/acme/docs/landing/_index?locale=en'
+const SETTINGS = '/p/acme/docs/landing/_index?locale=en-US'
 
 /** A schema's own body, which is a schema and not something a schema describes. */
-const SCHEMA = '/p/acme/docs/_schemas/hero?locale=en'
+const SCHEMA = '/p/acme/docs/_schemas/hero?locale=en-US'
 
 /**
  * Three schemas that name each other — `page` → `block` → `icon` → `page` —
@@ -48,10 +48,10 @@ function aComposedSchema() {
   ]
   for (const [name, content] of schemas) {
     const key = `_schemas/${name}`
-    state.documents.set(documentId(key, 'en'), fx.documentView({ key, title: null, content }))
+    state.documents.set(documentId(key, 'en-US'), fx.documentView({ key, title: null, content }))
   }
-  const document = state.documents.get(documentId('landing/hero', 'en'))!
-  state.documents.set(documentId('landing/hero', 'en'), { ...document, schema: 'page' })
+  const document = state.documents.get(documentId('landing/hero', 'en-US'))!
+  state.documents.set(documentId('landing/hero', 'en-US'), { ...document, schema: 'page' })
 }
 
 /**
@@ -303,7 +303,7 @@ describe('a refusal that has been dealt with', () => {
     // server's sentence is not on screen any more. Narrower than it was: with
     // `required` gone the browser's own problem goes too, so this no longer
     // shows the server's refusal clearing while a client-side one stays.
-    state.documents.get(documentId('_schemas/hero', 'en'))!.content = {
+    state.documents.get(documentId('_schemas/hero', 'en-US'))!.content = {
       ...structuredClone(fx.heroSchema),
       required: [],
     }
@@ -313,8 +313,8 @@ describe('a refusal that has been dealt with', () => {
   })
 })
 
-/** `landing/hero` in a locale that inherits from `en`. */
-const HERO_DE = '/p/acme/docs/landing/hero?locale=de'
+/** `landing/hero` in a locale that inherits from `en-US`. */
+const HERO_DE = '/p/acme/docs/landing/hero?locale=de-DE'
 
 /** Every lint marker the editor is holding, in document order. */
 function markersIn(container: HTMLElement) {
@@ -334,8 +334,8 @@ function markersIn(container: HTMLElement) {
 describe('schema problems in a translation', () => {
   beforeEach(() => {
     state.documents.set(
-      documentId('landing/hero', 'de'),
-      fx.documentView({ locale: 'de', title: 'Held', content: {} }),
+      documentId('landing/hero', 'de-DE'),
+      fx.documentView({ locale: 'de-DE', title: 'Held', content: {} }),
     )
   })
 
@@ -347,7 +347,7 @@ describe('schema problems in a translation', () => {
 
     retype(container, '{}')
 
-    // `en` has `title`, so the page a reader gets has it too — which is exactly
+    // `en-US` has `title`, so the page a reader gets has it too — which is exactly
     // the document "Start the translation" creates.
     await waitFor(() => expect(saveButton()).toHaveAttribute('aria-disabled', 'true'))
     expect(screen.queryByRole('region', { name: /problem/ })).toBeNull()
@@ -355,19 +355,19 @@ describe('schema problems in a translation', () => {
   })
 
   it('names the locale a missing field would have come from', async () => {
-    state.documents.get(documentId('landing/hero', 'en'))!.content = { subtitle: 'Hi' }
+    state.documents.get(documentId('landing/hero', 'en-US'))!.content = { subtitle: 'Hi' }
     const { container } = await renderRoute(HERO_DE)
     await screen.findByRole('textbox', { name: 'Document content' })
 
     const list = await problems('1 problem')
     const row = within(list).getByRole('button')
     expect(row).toHaveTextContent('title')
-    expect(row).toHaveTextContent('Inherited from en: Missing `title`.')
+    expect(row).toHaveTextContent('Inherited from en-US: Missing `title`.')
 
     // And the same sentence in the text, at the nearest place to put the field.
     await waitFor(() => expect(markersIn(container)).toHaveLength(1))
     const [marker] = markersIn(container)
-    expect(marker.message).toBe('Inherited from en: Missing `title`.')
+    expect(marker.message).toBe('Inherited from en-US: Missing `title`.')
     expect(marker.from).toBe(0)
     expect(marker.to).toBe(1)
   })
@@ -384,7 +384,7 @@ describe('schema problems in a translation', () => {
   })
 
   it('checks the raw draft when there is no default-locale document at all', async () => {
-    state.documents.delete(documentId('landing/hero', 'en'))
+    state.documents.delete(documentId('landing/hero', 'en-US'))
     const { container } = await renderRoute(HERO_DE)
     await screen.findByRole('textbox', { name: 'Document content' })
 
@@ -396,13 +396,13 @@ describe('schema problems in a translation', () => {
   })
 
   it('checks nothing while the default locale cannot be loaded', async () => {
-    // Anything but a 404 is not an answer about `en`: a `{}` draft would be
-    // fine over an `en` that has `title` and refused over one that lacks it,
+    // Anything but a 404 is not an answer about `en-US`: a `{}` draft would be
+    // fine over an `en-US` that has `title` and refused over one that lacks it,
     // and the one sentence that is certainly wrong is the raw body's.
     let failed = 0
     server.use(
       http.get('/api/v1/projects/:project/envs/:env/documents/*', ({ request }) => {
-        if (new URL(request.url).searchParams.get('locale') !== 'en') return undefined
+        if (new URL(request.url).searchParams.get('locale') !== 'en-US') return undefined
         failed += 1
         return HttpResponse.json(
           { error: 'internal', message: 'Something went wrong.' },
@@ -419,12 +419,12 @@ describe('schema problems in a translation', () => {
     // The draft is dirty — the editor has done its work on the keystroke.
     await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
     expect(screen.queryByRole('region', { name: /problem/ })).toBeNull()
-    expect(screen.queryByText(/Inherited from en/)).toBeNull()
+    expect(screen.queryByText(/Inherited from en-US/)).toBeNull()
     expect(markersIn(container)).toEqual([])
   })
 
   it("lets the server's refusal replace the browser's, path for path", async () => {
-    state.documents.get(documentId('landing/hero', 'en'))!.content = { subtitle: 'Hi' }
+    state.documents.get(documentId('landing/hero', 'en-US'))!.content = { subtitle: 'Hi' }
     await renderRoute(HERO_DE)
     await screen.findByRole('textbox', { name: 'Document content' })
     await problems('1 problem')

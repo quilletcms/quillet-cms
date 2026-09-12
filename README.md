@@ -79,36 +79,36 @@ key a step above prints once.
 2. **Open http://localhost:5173** — you are sent to **Sign in** (`/login`).
 3. **Press "Create one"** under the form — **Create account**. Fill Name, Email and a Password of at least 12 characters, press **Create account** — back on **Sign in** with the notice "Account created — sign in to continue."
 4. **Sign in** — **Projects**, "No projects yet", with a **Create a project** button.
-5. **Create the project:** Name `Handbook`, Slug `handbook`, Default locale `en`, Locales `en, de`, press **Create project** — `/p/handbook/docs`: a sidebar with the **Environment** select on "Main", the sections Documents, Schemas and Settings, and "No documents yet" beside a **New document** button.
+5. **Create the project:** Name `Handbook`, Slug `handbook`, Default locale `en-US`, Locales `en-US, de-DE`, press **Create project** — `/p/handbook/docs`: a sidebar with the **Environment** select on "Main", the sections Documents, Schemas and Settings, and "No documents yet" beside a **New document** button.
 6. **New document:** Key `landing/hero`, Type **Structured**, press **Create document** — the editor opens at `/p/handbook/docs/landing/hero` on `{}`; the tree opens the `landing` folder (an **Up one level** link over its one row, `hero`), the breadcrumb reads "Handbook / landing / hero", and the top bar holds `v1`, **Save**, a **Draft** pill, **Publish** and **History**.
 7. **Replace the text** with `{"title": "Hello", "cta": "Go"}` and press **Save** (or Ctrl/Cmd+S) — "Saved." above the editor and `v2` beside Save (v1 is the empty document the dialog created).
 8. **Press Publish** — the pill reads **Published v2**, and a ⋮ button beside it (**Publishing actions**) holds **Unpublish**.
 9. **Press Pretty-print**, then delete the colon after `"title"` — a red sentence above the editor, "Line 2, column 11: a colon was expected after the property name.", a marker under the spot in the text, and Save unavailable. Put the colon back and press **Save** — "Saved.", and still `v2`: reformatting is not a change to the content, so no version is added.
 10. **A Markdown document:** press **Up one level**, then **New document**: Key `guides/intro`, Type **Markdown**, **Create document** — a **Write** pane beside a **Preview** pane (two tabs of the same names on a window 1024 px wide or narrower); type `# Introduction` and the preview draws the heading; **Save**.
 11. **A plain-text document:** **Up one level**, **New document**: Key `notes/plain`, Type **Plain text** — a monospaced text area and nothing else; type a line and **Save**.
-12. **Open `landing/hero` again and press the locale switcher** in the top bar (it reads **en**), then choose **de (not translated)** — "This document has no de translation yet." over the en document, read-only.
-13. **Press "Start the de translation"** — the editor opens on `{}` and the panel **2 fields inherited from en** lists `title` and `cta`, each with an **Inherited from en** badge.
-14. **Press `title` in that panel** — it leaves the list (**1 field inherited from en**) and `"title": "Hello"` is in the text; change it to `"Hallo"` and **Save** — "Saved."
-15. **Open `guides/intro` in `de`** the same way — the same offer, this time with an **Inherited from en** badge over the read-only body: a Markdown or text document falls back as a whole.
+12. **Open `landing/hero` again and press the locale switcher** in the top bar (it reads **en-US**), then choose **de-DE (not translated)** — "This document has no de-DE translation yet." over the en-US document, read-only.
+13. **Press "Start the de-DE translation"** — the editor opens on `{}` and the panel **2 fields inherited from en-US** lists `title` and `cta`, each with an **Inherited from en-US** badge.
+14. **Press `title` in that panel** — it leaves the list (**1 field inherited from en-US**) and `"title": "Hello"` is in the text; change it to `"Hallo"` and **Save** — "Saved."
+15. **Open `guides/intro` in `de-DE`** the same way — the same offer, this time with an **Inherited from en-US** badge over the read-only body: a Markdown or text document falls back as a whole.
 16. **Press Schemas** in the sidebar — "No schemas yet" and a **New schema** button. Press it: Name `hero`, and replace the schema text with `{"type":"object","properties":{"title":{"type":"string"},"cta":{"type":"string"}},"required":["title"],"additionalProperties":false}` — the line under the editor reads "Checked against the specification as you type"; press **Create schema** — it opens in the ordinary editor at `_schemas/hero`.
 17. **Press Publish** on the schema — **Published v1**. A document bound to a schema can only be published once the schema is live.
-18. **Bind from the Details panel:** open `landing/hero` (en). Under **Details**, the **Schema** select reads **None**; choose `hero` and **Save** — the editor gains a **Form / JSON** toggle and opens on **Form**, with a `title` box and a `cta` box.
+18. **Bind from the Details panel:** open `landing/hero` (en-US). Under **Details**, the **Schema** select reads **None**; choose `hero` and **Save** — the editor gains a **Form / JSON** toggle and opens on **Form**, with a `title` box and a `cta` box.
 19. **Bind from the folder:** press `landing` in the breadcrumb, then **New document** — the Key box is pre-filled with `landing/`; make it `landing/_index`, **Create document** — the editor says "Folder settings. Set `defaultSchema` to a schema name to validate every JSON document in this folder."; type `{"title": "Landing", "defaultSchema": "hero"}` and **Save** — at the root of the tree the folder is now called **Landing**. Back in `landing/hero`, the Schema select's first option reads **Inherit from folder**; choose it and **Save** — it reads **Inherited from folder: hero** and the form is still there.
-20. **Press Schemas** — the table lists `hero`, draft `v1`, published `v1`, in force for `1` document; press **Validate all** — a **Validation results** sheet listing `landing/hero (en)` as "Valid".
+20. **Press Schemas** — the table lists `hero`, draft `v1`, published `v1`, in force for `1` document; press **Validate all** — a **Validation results** sheet listing `landing/hero (en-US)` as "Valid".
 21. **Problems in the JSON view:** back in `landing/hero`, press **JSON** and delete the `"title"` line — **1 problem** under the editor: `title` "Missing `title`.", with a marker in the text; press the row and the cursor goes to it. Press **Save** anyway — the API refuses it and the same sentence stays in the list, with no banner.
 22. **Problems in the form view:** put the line back and press **Form** (while the text is not JSON the tab is unavailable and says "Fix the JSON first."); clear the `title` box and **Save** — "Missing `title`." under the box. Type the title back.
 23. **A component slot:** Schemas → **New schema** `page` with `{"type":"object","properties":{"title":{"type":"string"},"hero":{"type":"object","x-quillet":{"ref":"hero","label":"Hero"}}},"required":["title"]}`, **Create schema**, **Publish**. Then **Documents** → **New document** `pages/_index` (Structured), type `{"defaultSchema": "page"}`, **Save**. **Up one level**, **New document** `pages/home` (Structured) — the dialog starts the document from the folder's schema, so it opens on `{"title": ""}` rather than on the `{}` a schema with a required field would have refused.
 24. **`pages/home` opens as a form.** Type `Home` in `title`; **Hero** is a combobox: press it, choose `landing/hero`, **Save** — "Saved."
 25. **Open `landing/hero`** — the **Used by** panel lists `pages/home` with `hero` under it (the slot). Hover the `hero` row in the tree and press its ⋮ (**Actions for hero**) — **Rename (F2)** and **Delete (Del)** are dimmed; pressing Delete opens the reason, "This document is referenced by other documents; remove those references first. pages/home.", with **Delete document** unavailable.
-26. **Publish `pages/home`** from its editor (**Published v2**), and the de translation of `landing/hero` from its — switch the locale to **de**, **Publish** (**Published v2**).
+26. **Publish `pages/home`** from its editor (**Published v2**), and the de-DE translation of `landing/hero` from its — switch the locale to **de-DE**, **Publish** (**Published v2**).
 27. **A delivery key:** **Settings** → **Keys** → **New key**: Name `Website`, Kind **Delivery**, Environment `Main (main)`, press **Create key** — **Your new key** shows the **Secret** once, with `Website · qk_…` under it. Copy both halves, then press **I have copied the secret** — the key is in the table with a **Revoke** button and no secret.
-28. **Read it through delivery:** `curl -s -u 'qk_…:qs_…' http://localhost:3000/d/v1/handbook/main/content/pages/home` — `content.hero` is the hero's body inlined, `{"title":"Hello","cta":"Go"}`, and `_meta.refs[0].key` is `landing/hero`. Add `?locale=de` — `content.hero.title` is `Hallo` and `_meta.refs[0].resolvedLocale` is `de`, while the page itself reports `"fallbackLocale":"en"` and `"fallbacks":["*"]`: it has no de version of its own.
+28. **Read it through delivery:** `curl -s -u 'qk_…:qs_…' http://localhost:3000/d/v1/handbook/main/content/pages/home` — `content.hero` is the hero's body inlined, `{"title":"Hello","cta":"Go"}`, and `_meta.refs[0].key` is `landing/hero`. Add `?locale=de-DE` — `content.hero.title` is `Hallo` and `_meta.refs[0].resolvedLocale` is `de-DE`, while the page itself reports `"fallbackLocale":"en-US"` and `"fallbacks":["*"]`: it has no de-DE version of its own.
 29. **A conflicting edit:** open `landing/hero` in two tabs, both on **JSON**. In the first, change `cta` and **Save**. In the second, change `title` and **Save** — a red banner, "This document moved on — Someone else saved this document — reload to see their version, then reapply your change.", with **Reload** inside it.
 30. **Press Reload** — **Discard your changes?** names `landing/hero`; press **Discard and reload** — the first tab's text, and a notice "Your previous edits were discarded." with **Restore them** beside it; press that — your text is back, unsaved, and **Save** now lands.
 31. **Press History** — a sheet lists v4 down to v1, **Published** on v2, each with who wrote it ("you") and the note it was saved with, if any. Press **View** on `v1` — "Viewing v1 — the current draft is v4" with **Back to draft** and **Restore as new draft**; press Restore — refused, "Could not restore this version — title: Missing `title`.": v1 is the empty document the dialog created, and the folder's schema now requires a title.
 32. **Open History again and press View on `v2`** — "Viewing v2 — the current draft is v4"; press **Restore as new draft** — back on the draft at `v5`, whose History entry reads "Restored v2".
 33. **Keyboard:** on any project page press Tab once — **Skip to content** appears in the top-left corner; Enter puts focus in the content area. Tab on through the sidebar until a row of the tree has focus (the folders come first, `_schemas` among them): ↓ and ↑ move between rows, → opens a folder (focus lands on its first row), ← goes up a level, Enter opens a document (its row stays focused and is marked as the current page), F2 opens **Rename this document**, Delete opens **Delete this document?**, and Shift+F10 opens the row's menu — **Rename (F2)** and **Delete (Del)**; Escape closes each and puts focus back on the row.
-34. **A locale the project does not have:** change the address to `…/docs/landing/hero?locale=fr` — "This project has no fr locale." with an **Open the en version** link, and nothing fetched behind it.
+34. **A locale the project does not have:** change the address to `…/docs/landing/hero?locale=fr-FR` — "This project has no fr-FR locale." with an **Open the en-US version** link, and nothing fetched behind it.
 35. **Roles:** register a second account in a private window. As the owner: **Settings** → **Members** → **Add member**, that email, Role `viewer`, **Add member** — the person is listed with a `viewer` badge. Signed in as them: **Settings** says "Only an owner can change this", there is no **Keys** tab, **Members** says "You can't see the member list", and editing a document then pressing **Save** answers with a banner above the editor, "Could not save this document — This needs the editor role."
 
 ## The first project, end to end
@@ -138,8 +138,8 @@ its owner.
 ```bash
 curl -s -X POST http://localhost:3000/api/v1/projects -b cookies.txt \
   -H 'Content-Type: application/json' \
-  -d '{"slug":"handbook","name":"Handbook","defaultLocale":"en","locales":["en","de"]}'
-# {"id":"...","slug":"handbook","name":"Handbook","defaultLocale":"en","locales":["en","de"],"settings":{},"createdAt":"..."}
+  -d '{"slug":"handbook","name":"Handbook","defaultLocale":"en-US","locales":["en-US","de-DE"]}'
+# {"id":"...","slug":"handbook","name":"Handbook","defaultLocale":"en-US","locales":["en-US","de-DE"],"settings":{},"createdAt":"..."}
 
 curl -s http://localhost:3000/api/v1/projects/handbook/environments -b cookies.txt
 # [{"id":"...","key":"main","name":"Main","isDefault":true,"createdAt":"..."}]
@@ -174,10 +174,10 @@ does not publish.
 
 ```bash
 curl -s -X PUT \
-  "http://localhost:3000/api/v1/projects/handbook/envs/main/documents/guides/intro?locale=en" \
+  "http://localhost:3000/api/v1/projects/handbook/envs/main/documents/guides/intro?locale=en-US" \
   -u "$CLI" -H 'Content-Type: application/json' \
   -d '{"type":"md","content":"# Introduction\n\nWelcome to the handbook.","title":"Introduction","tags":["guide"]}'
-# {"key":"guides/intro","locale":"en","type":"md","version":1,"publishedVersion":null, ... }
+# {"key":"guides/intro","locale":"en-US","type":"md","version":1,"publishedVersion":null, ... }
 ```
 
 Which is why delivery still has nothing to serve:
@@ -194,25 +194,25 @@ invalidates the delivery cache for that environment.
 ```bash
 curl -s -X POST "http://localhost:3000/api/v1/projects/handbook/envs/main/publish" \
   -u "$CLI" -H 'Content-Type: application/json' \
-  -d '{"documents":[{"key":"guides/intro","locale":"en"}]}'
-# {"results":[{"key":"guides/intro","locale":"en","version":1,"publishedAt":"...","status":"published"}]}
+  -d '{"documents":[{"key":"guides/intro","locale":"en-US"}]}'
+# {"results":[{"key":"guides/intro","locale":"en-US","version":1,"publishedAt":"...","status":"published"}]}
 
 curl -s -i "http://localhost:3000/d/v1/handbook/main/content/guides/intro" -u "$DELIVERY"
 # ETag: W/"aace0321bbfceab8..."
 # Vary: Authorization
 # Cache-Control: public, max-age=60, s-maxage=300, stale-while-revalidate=60
 #
-# {"key":"guides/intro","locale":"en","type":"md","content":"# Introduction\n\nWelcome to the handbook.",
-#  "_meta":{"resolvedLocale":"en","fallbackLocale":null,"fallbacks":[],"version":1,"publishedAt":"...","contentHash":"aace0321..."}}
+# {"key":"guides/intro","locale":"en-US","type":"md","content":"# Introduction\n\nWelcome to the handbook.",
+#  "_meta":{"resolvedLocale":"en-US","fallbackLocale":null,"fallbacks":[],"version":1,"publishedAt":"...","contentHash":"aace0321..."}}
 ```
 
 `_meta` reports how the answer was resolved. Asking for a locale with nothing of
 its own comes back with the body that filled the gap, and says so:
 
 ```bash
-curl -s ".../d/v1/handbook/main/content/guides/intro?locale=de" -u "$DELIVERY"
-# {"key":"guides/intro","locale":"de", ... ,"content":"# Introduction\n\nWelcome to the handbook.",
-#  "_meta":{"resolvedLocale":"en","fallbackLocale":"en","fallbacks":["*"], ... }}
+curl -s ".../d/v1/handbook/main/content/guides/intro?locale=de-DE" -u "$DELIVERY"
+# {"key":"guides/intro","locale":"de-DE", ... ,"content":"# Introduction\n\nWelcome to the handbook.",
+#  "_meta":{"resolvedLocale":"en-US","fallbackLocale":"en-US","fallbacks":["*"], ... }}
 ```
 
 ## Schemas and references
@@ -236,15 +236,15 @@ its `hero` property an `x-quillet.ref`: the property holds a reference, and the
 target must be a `hero`.
 
 ```bash
-curl -s -X PUT "$E/documents/_schemas/hero?locale=en" \
+curl -s -X PUT "$E/documents/_schemas/hero?locale=en-US" \
   -u "$CLI" -H 'Content-Type: application/json' \
   -d '{"type":"json","title":"Hero","content":{"type":"object","required":["headline"],
        "additionalProperties":false,"properties":{
          "headline":{"type":"string","minLength":3},
          "blurb":{"type":"string","x-quillet":{"widget":"textarea"}}}}}'
-# {"key":"_schemas/hero","locale":"en","type":"json","title":"Hero", ... ,"version":1,"publishedVersion":null, ... }
+# {"key":"_schemas/hero","locale":"en-US","type":"json","title":"Hero", ... ,"version":1,"publishedVersion":null, ... }
 
-curl -s -X PUT "$E/documents/_schemas/page?locale=en" \
+curl -s -X PUT "$E/documents/_schemas/page?locale=en-US" \
   -u "$CLI" -H 'Content-Type: application/json' \
   -d '{"type":"json","title":"Page","content":{"type":"object","required":["title"],
        "additionalProperties":false,"properties":{
@@ -261,7 +261,7 @@ one for everything under it. `defaultSchema` in `landing/_index` binds every
 `json` document in `landing/` that does not say otherwise.
 
 ```bash
-curl -s -X PUT "$E/documents/landing/_index?locale=en" \
+curl -s -X PUT "$E/documents/landing/_index?locale=en-US" \
   -u "$CLI" -H 'Content-Type: application/json' \
   -d '{"type":"json","content":{"title":"Landing","defaultSchema":"page"}}'
 # {"key":"landing/_index", ... ,"schema":null,"effectiveSchema":null,"schemaSource":null, ... }
@@ -275,7 +275,7 @@ per failing field, keyed by the path in the request that caused it. Every failur
 is reported at once, not just the first.
 
 ```bash
-curl -s -i -X PUT "$E/documents/landing/spring?locale=en" \
+curl -s -i -X PUT "$E/documents/landing/spring?locale=en-US" \
   -u "$CLI" -H 'Content-Type: application/json' \
   -d '{"type":"json","content":{"hero":null}}'
 # HTTP/1.1 422 Unprocessable Entity
@@ -291,13 +291,13 @@ names its schema directly. The page inherits `page` from the folder, and its
 `hero` is a reference — checked at save time against what the schema demands.
 
 ```bash
-curl -s -X PUT "$E/documents/components/heroes/spring-sale?locale=en" \
+curl -s -X PUT "$E/documents/components/heroes/spring-sale?locale=en-US" \
   -u "$CLI" -H 'Content-Type: application/json' \
   -d '{"type":"json","schema":"hero","title":"Spring sale","content":{
        "headline":"Spring sale","blurb":"Everything in the shop, 20% off until April."}}'
 # {"key":"components/heroes/spring-sale", ... ,"schema":"hero","effectiveSchema":"hero","schemaSource":"document", ... }
 
-curl -s -X PUT "$E/documents/landing/spring?locale=en" \
+curl -s -X PUT "$E/documents/landing/spring?locale=en-US" \
   -u "$CLI" -H 'Content-Type: application/json' \
   -d '{"type":"json","title":"Spring","content":{
        "title":"Spring at Quillet","hero":{"$ref":"components/heroes/spring-sale"}}}'
@@ -313,12 +313,12 @@ publishes a schema and the documents measured against it is accepted.
 
 ```bash
 curl -s -X POST "$E/publish" -u "$CLI" -H 'Content-Type: application/json' \
-  -d '{"documents":[{"key":"_schemas/hero","locale":"en"},{"key":"_schemas/page","locale":"en"},
-       {"key":"components/heroes/spring-sale","locale":"en"},{"key":"landing/spring","locale":"en"}]}'
-# {"results":[{"key":"_schemas/hero","locale":"en","version":1,"publishedAt":"...","status":"published"},
+  -d '{"documents":[{"key":"_schemas/hero","locale":"en-US"},{"key":"_schemas/page","locale":"en-US"},
+       {"key":"components/heroes/spring-sale","locale":"en-US"},{"key":"landing/spring","locale":"en-US"}]}'
+# {"results":[{"key":"_schemas/hero","locale":"en-US","version":1,"publishedAt":"...","status":"published"},
 #             {"key":"_schemas/page", ... },
-#             {"key":"components/heroes/spring-sale","locale":"en","version":1, ... },
-#             {"key":"landing/spring","locale":"en","version":1, ... }]}
+#             {"key":"components/heroes/spring-sale","locale":"en-US","version":1, ... },
+#             {"key":"landing/spring","locale":"en-US","version":1, ... }]}
 ```
 
 **6. Read the page.** Delivery replaces each `{"$ref": ...}` with the published
@@ -329,12 +329,12 @@ fallback rules, and `_meta.refs` reports what was reached.
 curl -s -i "http://localhost:3000/d/v1/handbook/main/content/landing/spring" -u "$DELIVERY"
 # ETag: W/"62903f5ebebb587df2236b89832948693f323894b0bbb80eb0d4988b2c02ea11"
 #
-# {"key":"landing/spring","locale":"en","type":"json",
+# {"key":"landing/spring","locale":"en-US","type":"json",
 #  "content":{"title":"Spring at Quillet",
 #             "hero":{"headline":"Spring sale","blurb":"Everything in the shop, 20% off until April."}},
-#  "_meta":{"resolvedLocale":"en","fallbackLocale":null,"fallbacks":[],"version":1,"publishedAt":"...",
+#  "_meta":{"resolvedLocale":"en-US","fallbackLocale":null,"fallbacks":[],"version":1,"publishedAt":"...",
 #           "contentHash":"62903f5ebebb587df2236b89832948693f323894b0bbb80eb0d4988b2c02ea11",
-#           "refs":[{"path":"hero","key":"components/heroes/spring-sale","resolvedLocale":"en","version":1}]}}
+#           "refs":[{"path":"hero","key":"components/heroes/spring-sale","resolvedLocale":"en-US","version":1}]}}
 ```
 
 `?refs=` chooses how deep to follow, 0 to 5, 3 by default; `refs=0` leaves every
@@ -345,13 +345,13 @@ but the body it serves is, and so is its `ETag`. The hash is taken over the
 inlined body, which is what makes that work.
 
 ```bash
-curl -s -X PUT "$E/documents/components/heroes/spring-sale?locale=en" \
+curl -s -X PUT "$E/documents/components/heroes/spring-sale?locale=en-US" \
   -u "$CLI" -H 'Content-Type: application/json' \
   -d '{"type":"json","schema":"hero","title":"Spring sale","content":{
        "headline":"Spring sale, extended","blurb":"Everything in the shop, 20% off until May."}}' > /dev/null
 curl -s -X POST "$E/publish" -u "$CLI" -H 'Content-Type: application/json' \
-  -d '{"documents":[{"key":"components/heroes/spring-sale","locale":"en"}]}'
-# {"results":[{"key":"components/heroes/spring-sale","locale":"en","version":2, ... ,"status":"published"}]}
+  -d '{"documents":[{"key":"components/heroes/spring-sale","locale":"en-US"}]}'
+# {"results":[{"key":"components/heroes/spring-sale","locale":"en-US","version":2, ... ,"status":"published"}]}
 
 curl -s -i "http://localhost:3000/d/v1/handbook/main/content/landing/spring" -u "$DELIVERY"
 # ETag: W/"5a8fe4ab38688c63a9c85edc7f2938e4674e40319a25cc817af7072d7d232a74"
@@ -360,7 +360,7 @@ curl -s -i "http://localhost:3000/d/v1/handbook/main/content/landing/spring" -u 
 #  "content":{"title":"Spring at Quillet",
 #             "hero":{"headline":"Spring sale, extended","blurb":"Everything in the shop, 20% off until May."}},
 #  "_meta":{ ... ,"version":1,"contentHash":"5a8fe4ab...",
-#           "refs":[{"path":"hero","key":"components/heroes/spring-sale","resolvedLocale":"en","version":2}]}}
+#           "refs":[{"path":"hero","key":"components/heroes/spring-sale","resolvedLocale":"en-US","version":2}]}}
 ```
 
 `_meta.version` is still 1 — that is the page's own version, and the page did not
@@ -371,13 +371,13 @@ anyway and watch the API refuse.
 
 ```bash
 curl -s "$E/references/components/heroes/spring-sale" -u "$CLI"
-# {"usedBy":[{"key":"landing/spring","locale":"en","path":"hero"}]}
+# {"usedBy":[{"key":"landing/spring","locale":"en-US","path":"hero"}]}
 
-curl -s -i -X DELETE "$E/documents/components/heroes/spring-sale?locale=en" -u "$CLI"
+curl -s -i -X DELETE "$E/documents/components/heroes/spring-sale?locale=en-US" -u "$CLI"
 # HTTP/1.1 409 Conflict
 #
 # {"error":"in_use","message":"This document is referenced by other documents; remove those references first.",
-#  "usedBy":[{"key":"landing/spring","locale":"en"}]}
+#  "usedBy":[{"key":"landing/spring","locale":"en-US"}]}
 ```
 
 The same refusal applies to a `sync/bulk` deletion, and it fails the whole push
@@ -422,8 +422,8 @@ item's body has without reading it:
 
 ```bash
 curl -s "http://localhost:3000/d/v1/handbook/main/list?prefix=landing/" -u "$DELIVERY"
-# {"prefix":"landing/","locale":"en","folders":[],
-#  "items":[{"key":"landing/spring","locale":"en","type":"json","title":"Spring","order":0,"tags":[],
+# {"prefix":"landing/","locale":"en-US","folders":[],
+#  "items":[{"key":"landing/spring","locale":"en-US","type":"json","title":"Spring","order":0,"tags":[],
 #            "schema":"page","version":1,"publishedAt":"...","contentHash":"c5a8bbe5..."}]}
 ```
 
@@ -494,16 +494,16 @@ Four things the v1 follow-ups changed are visible on these screens:
   the browser as it is typed and by the API on save — so a translation started
   as `{}` under a schema with required fields is accepted, and a field the
   default locale is missing is reported under its own path as "Inherited from
-  en: Missing `summary`." from both ends.
+  en-US: Missing `summary`." from both ends.
 - **Version history pages.** `GET …/versions/{key}` answers fifty at a time and
   without bodies; the History sheet drains every page, and only the version
   viewer asks for bodies.
 
 Smaller ones, in the same release: a `?locale=` the project does not have is a
-state ("This project has no fr locale.") rather than an empty switcher; a JSON
+state ("This project has no fr-FR locale.") rather than an empty switcher; a JSON
 parse error is said in plain words ("Line 2, column 11: a colon was expected
 after the property name.") with a marker in the text; an untranslated Markdown
-or text document carries the **Inherited from en** badge over its read-only
+or text document carries the **Inherited from en-US** badge over its read-only
 body; each document row in the tree has a menu (⋮, or Shift+F10) offering
 **Rename (F2)** and **Delete (Del)**, and the open document's row is marked as
 the current page; the first Tab on any project page is **Skip to content**, and
@@ -548,7 +548,7 @@ The suite is nine files:
 
 | File                       | What it proves                                                                                                                                                                                                                                                                                                                                   |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `flow.spec.ts`             | One person registers, creates a project, writes and publishes a document, translates one field of it, mints a delivery key — and a `GET /d/v1/…?locale=de` with that key reports `fallbacks: ["cta"]`.                                                                                                                                           |
+| `flow.spec.ts`             | One person registers, creates a project, writes and publishes a document, translates one field of it, mints a delivery key — and a `GET /d/v1/…?locale=de-DE` with that key reports `fallbacks: ["cta"]`.                                                                                                                                        |
 | `states.spec.ts`           | Every screen of §9.1 in its loading, empty, error and populated state. At 1024 px each populated screen must also fit without a horizontal scrollbar.                                                                                                                                                                                            |
 | `a11y.spec.ts`             | Zero `wcag2a`/`wcag2aa` violations on every screen, plus the keyboard path through the document tree to Save.                                                                                                                                                                                                                                    |
 | `schemas.spec.ts`          | The Schemas page's own gestures: a validation report in a sheet, the types file handed to the browser as a download, and a new schema written and opened.                                                                                                                                                                                        |

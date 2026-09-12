@@ -72,7 +72,7 @@ describe('creating a schema', () => {
     await userEvent.click(createButton())
 
     await waitFor(() => expect(nameField()).toHaveAccessibleDescription(/lowercase letters/i))
-    expect(state.documents.has(documentId('_schemas/Hero Banner', 'en'))).toBe(false)
+    expect(state.documents.has(documentId('_schemas/Hero Banner', 'en-US'))).toBe(false)
   })
 
   it('refuses a name the environment already holds, without asking the server', async () => {
@@ -178,7 +178,7 @@ describe('creating a schema', () => {
     await userEvent.click(createButton())
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs/_schemas/faq'))
-    expect(state.documents.get(documentId('_schemas/faq', 'en'))).toMatchObject({
+    expect(state.documents.get(documentId('_schemas/faq', 'en-US'))).toMatchObject({
       type: 'json',
       content: { type: 'object', properties: {}, additionalProperties: false },
     })

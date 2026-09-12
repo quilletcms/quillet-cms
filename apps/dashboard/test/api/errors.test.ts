@@ -81,22 +81,22 @@ describe('an in-use refusal', () => {
   it('carries the referrers the API named', async () => {
     const err = await toApiError(
       inUse([
-        { key: 'pages/home', locale: 'en' },
-        { key: 'pages/about', locale: 'de' },
+        { key: 'pages/home', locale: 'en-US' },
+        { key: 'pages/about', locale: 'de-DE' },
       ]),
     )
     expect(err.code).toBe('in_use')
     expect(err.usedBy).toEqual([
-      { key: 'pages/home', locale: 'en' },
-      { key: 'pages/about', locale: 'de' },
+      { key: 'pages/home', locale: 'en-US' },
+      { key: 'pages/about', locale: 'de-DE' },
     ])
   })
 
   it('keeps only the entries shaped like a referrer', async () => {
     const err = await toApiError(
-      inUse([{ key: 'pages/home', locale: 'en' }, 'pages/about', null, { key: 1 }]),
+      inUse([{ key: 'pages/home', locale: 'en-US' }, 'pages/about', null, { key: 1 }]),
     )
-    expect(err.usedBy).toEqual([{ key: 'pages/home', locale: 'en' }])
+    expect(err.usedBy).toEqual([{ key: 'pages/home', locale: 'en-US' }])
   })
 
   it('is an empty list on every other failure', async () => {
@@ -113,7 +113,7 @@ describe('inUseMessage', () => {
       'in_use',
       'This document is referenced by other documents; remove those references first.',
       {},
-      keys.map((key) => ({ key, locale: 'en' })),
+      keys.map((key) => ({ key, locale: 'en-US' })),
     )
 
   it('names the referrers after the API’s own sentence', () => {
@@ -129,8 +129,8 @@ describe('inUseMessage', () => {
 
   it('names a document once, however many locales point from it', () => {
     const error = new ApiError(409, 'in_use', 'Referenced.', {}, [
-      { key: 'pages/home', locale: 'en' },
-      { key: 'pages/home', locale: 'de' },
+      { key: 'pages/home', locale: 'en-US' },
+      { key: 'pages/home', locale: 'de-DE' },
     ])
     expect(inUseMessage(error)).toBe('Referenced. pages/home.')
   })

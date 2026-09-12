@@ -49,7 +49,7 @@ function renderForm(schema: unknown, content: Content = {}, problems: Problem[] 
       <SchemaForm
         slug="acme"
         env="main"
-        defaultLocale="en"
+        defaultLocale="en-US"
         documentKey="pages/home"
         fields={fields}
         value={value}

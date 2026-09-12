@@ -12,7 +12,7 @@ import { expect, PASSWORD, shot, test, typeIntoEditor, unique } from './helpers'
  * the point of the whole file.
  *
  * The last assertion is what makes it worth running. The dashboard marks the
- * fields a `de` draft is inheriting by comparing two drafts in the browser; the
+ * fields a `de-DE` draft is inheriting by comparing two drafts in the browser; the
  * API marks them by merging two *published* documents on the server. They are
  * two implementations of one rule, and this is the only place the two answers
  * are ever put side by side.
@@ -50,8 +50,8 @@ test('a person registers, publishes a document, and a delivery key reads it back
   await page.getByRole('link', { name: 'Create a project' }).click()
   await page.getByLabel('Name').fill('Acme')
   await page.getByLabel('Slug').fill(slug)
-  await page.getByLabel('Default locale').fill('en')
-  await page.getByLabel('Locales').fill('en, de')
+  await page.getByLabel('Default locale').fill('en-US')
+  await page.getByLabel('Locales').fill('en-US, de-DE')
   await page.getByRole('button', { name: 'Create project' }).click()
 
   await expect(page).toHaveURL(new RegExp(`/p/${slug}/docs$`))
@@ -83,22 +83,24 @@ test('a person registers, publishes a document, and a delivery key reads it back
 
   // --- The same document in a locale nobody has written --------------------
   await page.getByRole('combobox', { name: 'Locale' }).click()
-  await page.getByRole('option', { name: 'de (not translated)' }).click()
+  await page.getByRole('option', { name: 'de-DE (not translated)' }).click()
 
   await expect(
-    page.getByRole('heading', { name: 'This document has no de translation yet.' }),
+    page.getByRole('heading', { name: 'This document has no de-DE translation yet.' }),
   ).toBeVisible()
   await shot(page, 'flow-editor-not-translated')
 
   // --- Start the translation ----------------------------------------------
   // The translation opens empty, which is what puts every field on the
   // inherited list: nothing has been translated yet, and the panel says so.
-  await page.getByRole('button', { name: 'Start the de translation' }).click()
+  await page.getByRole('button', { name: 'Start the de-DE translation' }).click()
   const body = page.getByRole('textbox', { name: 'Document content' })
   await expect(body).toContainText('{}')
 
   const inherited = page.getByRole('region', { name: 'Inherited fields' })
-  await expect(inherited.getByRole('heading', { name: '2 fields inherited from en' })).toBeVisible()
+  await expect(
+    inherited.getByRole('heading', { name: '2 fields inherited from en-US' }),
+  ).toBeVisible()
   await expect(inherited.getByRole('button', { name: 'title' })).toBeVisible()
   await expect(inherited.getByRole('button', { name: 'cta' })).toBeVisible()
   await shot(page, 'flow-editor-fallbacks')
@@ -106,7 +108,9 @@ test('a person registers, publishes a document, and a delivery key reads it back
   // Adding a field takes it off the list immediately — measured against the
   // draft, not against what was last published.
   await inherited.getByRole('button', { name: 'title' }).click()
-  await expect(inherited.getByRole('heading', { name: '1 field inherited from en' })).toBeVisible()
+  await expect(
+    inherited.getByRole('heading', { name: '1 field inherited from en-US' }),
+  ).toBeVisible()
   await expect(inherited.getByRole('button', { name: 'cta' })).toBeVisible()
 
   // And now translate it, leaving `cta` to fall back.
@@ -124,8 +128,8 @@ test('a person registers, publishes a document, and a delivery key reads it back
   await page.keyboard.press('Escape')
   await expect(history).toBeHidden()
 
-  // Publishing is per locale: `de` has to be published in its own right before
-  // a reader asking for `de` gets anything but the English document.
+  // Publishing is per locale: `de-DE` has to be published in its own right before
+  // a reader asking for `de-DE` gets anything but the English document.
   await page.getByRole('button', { name: 'Publish', exact: true }).click()
   await expect(page.getByText('Published v2')).toBeVisible()
 
@@ -153,7 +157,7 @@ test('a person registers, publishes a document, and a delivery key reads it back
   // --- Read it back the way a site would -----------------------------------
   const credentials = Buffer.from(`${keyId}:${secret}`).toString('base64')
   const delivered = await request.get(
-    `http://localhost:3000/d/v1/${slug}/main/content/landing/hero?locale=de`,
+    `http://localhost:3000/d/v1/${slug}/main/content/landing/hero?locale=de-DE`,
     { headers: { authorization: `Basic ${credentials}` } },
   )
   expect(delivered.status(), await delivered.text()).toBe(200)
@@ -164,8 +168,8 @@ test('a person registers, publishes a document, and a delivery key reads it back
   }
 
   expect(resolved.content).toEqual({ title: 'Hallo', cta: 'Go' })
-  expect(resolved._meta.resolvedLocale).toBe('de')
-  expect(resolved._meta.fallbackLocale).toBe('en')
+  expect(resolved._meta.resolvedLocale).toBe('de-DE')
+  expect(resolved._meta.fallbackLocale).toBe('en-US')
   // The whole point: the panel said `cta` was inherited, and so does the API.
   expect(resolved._meta.fallbacks).toEqual(['cta'])
 })

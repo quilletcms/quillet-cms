@@ -109,7 +109,7 @@ describe('cli synchronisation', () => {
   })
 
   /** A fresh owner, project and `main` environment. */
-  async function fixture(locales: string[] = ['en', 'de']): Promise<Fixture> {
+  async function fixture(locales: string[] = ['en-US', 'de-DE']): Promise<Fixture> {
     const { cookie } = await registerAndLogin(app)
     const project = await createProject(app, cookie, { defaultLocale: locales[0], locales })
     const envId = (await app.get(EnvironmentsService).byKey(project.id, 'main'))._id.toString()
@@ -170,14 +170,14 @@ describe('cli synchronisation', () => {
             // Untouched on both sides.
             {
               key: 'landing/hero',
-              locale: 'en',
+              locale: 'en-US',
               hash: hero.hash,
               lockHash: hero.hash,
               lockVersion: hero.version,
             },
             {
               key: 'landing/cta',
-              locale: 'en',
+              locale: 'en-US',
               hash: localHash('localchange'),
               lockHash: cta.hash,
               lockVersion: cta.version,
@@ -185,19 +185,19 @@ describe('cli synchronisation', () => {
             // The server moved on while the file stayed put.
             {
               key: 'landing/faq',
-              locale: 'en',
+              locale: 'en-US',
               hash: faq.hash,
               lockHash: faq.hash,
               lockVersion: 1,
             },
             {
               key: 'landing/both',
-              locale: 'en',
+              locale: 'en-US',
               hash: localHash('localchange'),
               lockHash: both.hash,
               lockVersion: 1,
             },
-            { key: 'landing/brand-new', locale: 'en', hash: localHash('newlocal') },
+            { key: 'landing/brand-new', locale: 'en-US', hash: localHash('newlocal') },
           ],
         })
         .expect(200)
@@ -215,8 +215,8 @@ describe('cli synchronisation', () => {
         .diff({
           scope: [{ prefix: 'landing/' }],
           documents: [
-            { key: 'landing/hero', locale: 'en', hash: localHash('x') },
-            { key: 'landing/brand-new', locale: 'en', hash: localHash('newlocal') },
+            { key: 'landing/hero', locale: 'en-US', hash: localHash('x') },
+            { key: 'landing/brand-new', locale: 'en-US', hash: localHash('newlocal') },
           ],
         })
         .expect(200)
@@ -236,7 +236,7 @@ describe('cli synchronisation', () => {
       const res = await fx.cli
         .diff({
           scope: [{ prefix: 'landing/' }],
-          documents: [{ key: 'landing/faq', locale: 'en', hash: localHash('localonly') }],
+          documents: [{ key: 'landing/faq', locale: 'en-US', hash: localHash('localonly') }],
         })
         .expect(200)
       expect(byKey(res.body.results as DiffResult[], 'landing/faq')).toMatchObject({
@@ -270,8 +270,8 @@ describe('cli synchronisation', () => {
         .diff({
           scope: [{ prefix: 'landing/' }],
           documents: [
-            { key: 'landing/hero', locale: 'en', hash: localHash('x') },
-            { key: 'blog/announcement', locale: 'en', hash: localHash('y') },
+            { key: 'landing/hero', locale: 'en-US', hash: localHash('x') },
+            { key: 'blog/announcement', locale: 'en-US', hash: localHash('y') },
           ],
         })
         .expect(422)
@@ -287,7 +287,7 @@ describe('cli synchronisation', () => {
       const res = await fx.cli
         .diff({
           scope: [{ prefix: 'landing/' }],
-          documents: [{ key: 'landing/hero', locale: 'fr', hash: localHash('x') }],
+          documents: [{ key: 'landing/hero', locale: 'fr-FR', hash: localHash('x') }],
         })
         .expect(422)
       expect(res.body.fields['documents.0.locale']).toBeDefined()
@@ -299,13 +299,13 @@ describe('cli synchronisation', () => {
         .diff({
           scope: [{ prefix: '' }],
           documents: [
-            { key: 'landing/hero', locale: 'en', hash: localHash('localchange') },
-            { key: 'landing/never-seen', locale: 'en', hash: localHash('newlocal') },
+            { key: 'landing/hero', locale: 'en-US', hash: localHash('localchange') },
+            { key: 'landing/never-seen', locale: 'en-US', hash: localHash('newlocal') },
           ],
         })
         .expect(200)
       expect(await fx.countVersions('landing/hero')).toBe(before)
-      await fx.api.get('landing/never-seen', 'en').expect(404)
+      await fx.api.get('landing/never-seen', 'en-US').expect(404)
     })
   })
 
@@ -315,20 +315,20 @@ describe('cli synchronisation', () => {
     let heroDe: Remote
 
     beforeAll(async () => {
-      fx = await fixture(['en', 'de'])
-      heroEn = await fx.write('landing/hero', { v: 1 }, 'en')
-      heroDe = await fx.write('landing/hero', { v: 1 }, 'de')
-      await fx.write('landing/cta', { v: 1 }, 'de')
+      fx = await fixture(['en-US', 'de-DE'])
+      heroEn = await fx.write('landing/hero', { v: 1 }, 'en-US')
+      heroDe = await fx.write('landing/hero', { v: 1 }, 'de-DE')
+      await fx.write('landing/cta', { v: 1 }, 'de-DE')
     })
 
     it('never reports a locale outside the scope as missing locally', async () => {
       const res = await fx.cli
         .diff({
-          scope: [{ prefix: 'landing/', locales: ['en'] }],
+          scope: [{ prefix: 'landing/', locales: ['en-US'] }],
           documents: [
             {
               key: 'landing/hero',
-              locale: 'en',
+              locale: 'en-US',
               hash: heroEn.hash,
               lockHash: heroEn.hash,
               lockVersion: heroEn.version,
@@ -338,17 +338,17 @@ describe('cli synchronisation', () => {
         .expect(200)
       const results = res.body.results as DiffResult[]
       expect(results).toEqual([
-        expect.objectContaining({ key: 'landing/hero', locale: 'en', status: 'unchanged' }),
+        expect.objectContaining({ key: 'landing/hero', locale: 'en-US', status: 'unchanged' }),
       ])
-      // Neither hero@de nor cta@de appear — they are another repository's concern.
-      expect(results.some((r) => r.locale === 'de')).toBe(false)
+      // Neither hero@de-DE nor cta@de-DE appear — they are another repository's concern.
+      expect(results.some((r) => r.locale === 'de-DE')).toBe(false)
     })
 
     it('refuses a local entry whose locale the scope does not cover', async () => {
       const res = await fx.cli
         .diff({
-          scope: [{ prefix: 'landing/', locales: ['en'] }],
-          documents: [{ key: 'landing/hero', locale: 'de', hash: heroDe.hash }],
+          scope: [{ prefix: 'landing/', locales: ['en-US'] }],
+          documents: [{ key: 'landing/hero', locale: 'de-DE', hash: heroDe.hash }],
         })
         .expect(422)
       expect(res.body.fields).toEqual({
@@ -358,10 +358,10 @@ describe('cli synchronisation', () => {
 
     it('refuses a scope locale the project does not have', async () => {
       const res = await fx.cli
-        .diff({ scope: [{ prefix: 'landing/', locales: ['fr'] }], documents: [] })
+        .diff({ scope: [{ prefix: 'landing/', locales: ['fr-FR'] }], documents: [] })
         .expect(422)
       expect(res.body.fields).toEqual({
-        'scope.0.locales': 'This project does not have a fr locale.',
+        'scope.0.locales': 'This project does not have a fr-FR locale.',
       })
     })
 
@@ -369,39 +369,39 @@ describe('cli synchronisation', () => {
       const res = await fx.cli
         .diff({
           scope: [
-            { prefix: 'landing/', locales: ['en'] },
-            { prefix: 'landing/', locales: ['de'] },
+            { prefix: 'landing/', locales: ['en-US'] },
+            { prefix: 'landing/', locales: ['de-DE'] },
           ],
           documents: [],
         })
         .expect(200)
       const locales = (res.body.results as DiffResult[]).map((r) => `${r.key}@${r.locale}`).sort()
-      expect(locales).toEqual(['landing/cta@de', 'landing/hero@de', 'landing/hero@en'])
+      expect(locales).toEqual(['landing/cta@de-DE', 'landing/hero@de-DE', 'landing/hero@en-US'])
     })
 
     it('a scoped push refuses entries and deletions outside the scope, applying nothing', async () => {
-      const before = await fx.countVersions('landing/hero', 'de')
+      const before = await fx.countVersions('landing/hero', 'de-DE')
       const res = await fx.cli
         .bulk({
-          scope: [{ prefix: 'landing/', locales: ['en'] }],
-          documents: [{ key: 'landing/hero', locale: 'de', type: 'json', content: { v: 2 } }],
-          deletions: [{ key: 'landing/cta', locale: 'de' }],
+          scope: [{ prefix: 'landing/', locales: ['en-US'] }],
+          documents: [{ key: 'landing/hero', locale: 'de-DE', type: 'json', content: { v: 2 } }],
+          deletions: [{ key: 'landing/cta', locale: 'de-DE' }],
         })
         .expect(422)
       expect(res.body.fields).toEqual({
         'documents.0.locale': 'This locale is outside the scope you named.',
         'deletions.0.locale': 'This locale is outside the scope you named.',
       })
-      expect(await fx.countVersions('landing/hero', 'de')).toBe(before)
+      expect(await fx.countVersions('landing/hero', 'de-DE')).toBe(before)
     })
 
     it('applies an entry the scope covers in both dimensions', async () => {
       const res = await fx.cli
         .bulk({
-          scope: [{ prefix: 'landing/', locales: ['en'] }],
+          scope: [{ prefix: 'landing/', locales: ['en-US'] }],
           documents: [
-            { key: 'landing/hero', locale: 'en', type: 'json', content: { v: 2 } },
-            { key: 'landing/banner', locale: 'en', type: 'json', content: { v: 1 } },
+            { key: 'landing/hero', locale: 'en-US', type: 'json', content: { v: 2 } },
+            { key: 'landing/banner', locale: 'en-US', type: 'json', content: { v: 1 } },
           ],
         })
         .expect(200)
@@ -415,7 +415,7 @@ describe('cli synchronisation', () => {
       const res = await fx.cli
         .bulk({
           scope: [],
-          documents: [{ key: 'landing/hero', locale: 'en', type: 'json', content: { v: 4 } }],
+          documents: [{ key: 'landing/hero', locale: 'en-US', type: 'json', content: { v: 4 } }],
         })
         .expect(422)
       expect(res.body.fields).toEqual({
@@ -426,18 +426,18 @@ describe('cli synchronisation', () => {
     it('a push without a scope is unrestricted, as before', async () => {
       await fx.cli
         .bulk({
-          documents: [{ key: 'landing/hero', locale: 'de', type: 'json', content: { v: 3 } }],
+          documents: [{ key: 'landing/hero', locale: 'de-DE', type: 'json', content: { v: 3 } }],
         })
         .expect(200)
     })
 
     it('the whole-project prefix narrows by locale too', async () => {
       const res = await fx.cli
-        .diff({ scope: [{ prefix: '', locales: ['de'] }], documents: [] })
+        .diff({ scope: [{ prefix: '', locales: ['de-DE'] }], documents: [] })
         .expect(200)
       const results = res.body.results as DiffResult[]
       expect(results.length).toBeGreaterThan(0)
-      expect(results.every((r) => r.locale === 'de')).toBe(true)
+      expect(results.every((r) => r.locale === 'de-DE')).toBe(true)
     })
   })
 
@@ -451,15 +451,21 @@ describe('cli synchronisation', () => {
       const res = await fx.cli
         .bulk({
           documents: [
-            { key: 'guide/intro', locale: 'en', type: 'md', content: '# Intro' },
-            { key: 'guide/next', locale: 'en', type: 'json', content: { step: 2 }, title: 'Next' },
+            { key: 'guide/intro', locale: 'en-US', type: 'md', content: '# Intro' },
+            {
+              key: 'guide/next',
+              locale: 'en-US',
+              type: 'json',
+              content: { step: 2 },
+              title: 'Next',
+            },
           ],
         })
         .expect(200)
 
       expect(res.body.results as BulkResult[]).toEqual([
-        { key: 'guide/intro', locale: 'en', status: 'created', version: 1 },
-        { key: 'guide/next', locale: 'en', status: 'created', version: 1 },
+        { key: 'guide/intro', locale: 'en-US', status: 'created', version: 1 },
+        { key: 'guide/next', locale: 'en-US', status: 'created', version: 1 },
       ])
     })
 
@@ -476,52 +482,52 @@ describe('cli synchronisation', () => {
       // something deep enough to exhaust the stack out of about ten kilobytes.
       // A 500 is the wrong answer to a body a caller can still fix.
       const put = await fx.api
-        .put('deep/put', 'en', { type: 'json', content: nest(200) })
+        .put('deep/put', 'en-US', { type: 'json', content: nest(200) })
         .expect(422)
       expect(put.body.fields).toEqual({ content: 'Nest at most 64 levels.' })
 
       const push = await fx.cli
         .bulk({
-          documents: [{ key: 'deep/push', locale: 'en', type: 'json', content: nest(200) }],
+          documents: [{ key: 'deep/push', locale: 'en-US', type: 'json', content: nest(200) }],
         })
         .expect(422)
       expect(push.body.fields).toEqual({ 'documents.0.content': 'Nest at most 64 levels.' })
 
       // Far past anything a real body nests, so the guard is a backstop rather
       // than a content rule.
-      await fx.api.put('deep/ok', 'en', { type: 'json', content: nest(60) }).expect(200)
+      await fx.api.put('deep/ok', 'en-US', { type: 'json', content: nest(60) }).expect(200)
     })
 
     it('tells an edit apart from a re-push of the same bytes', async () => {
       const res = await fx.cli
         .bulk({
           documents: [
-            { key: 'guide/intro', locale: 'en', type: 'md', content: '# Intro' },
-            { key: 'guide/next', locale: 'en', type: 'json', content: { step: 3 } },
+            { key: 'guide/intro', locale: 'en-US', type: 'md', content: '# Intro' },
+            { key: 'guide/next', locale: 'en-US', type: 'json', content: { step: 3 } },
           ],
         })
         .expect(200)
 
       expect(res.body.results as BulkResult[]).toEqual([
-        { key: 'guide/intro', locale: 'en', status: 'unchanged', version: 1 },
-        { key: 'guide/next', locale: 'en', status: 'updated', version: 2 },
+        { key: 'guide/intro', locale: 'en-US', status: 'unchanged', version: 1 },
+        { key: 'guide/next', locale: 'en-US', status: 'updated', version: 2 },
       ])
     })
 
     it('carries the metadata a document was pushed with', async () => {
-      const res = await fx.api.get('guide/next', 'en').expect(200)
+      const res = await fx.api.get('guide/next', 'en-US').expect(200)
       expect(res.body).toMatchObject({ title: 'Next', version: 2, content: { step: 3 } })
     })
 
     it('publishes nothing: a push is a draft until someone says otherwise', async () => {
-      const res = await fx.api.get('guide/next', 'en').expect(200)
+      const res = await fx.api.get('guide/next', 'en-US').expect(200)
       expect(res.body.publishedVersion).toBeNull()
     })
 
     it('reports a revived document as updated, not unchanged', async () => {
-      const body = { key: 'revive/me', locale: 'en', type: 'json', content: { v: 1 } }
+      const body = { key: 'revive/me', locale: 'en-US', type: 'json', content: { v: 1 } }
       await fx.cli.bulk({ documents: [body] }).expect(200)
-      await fx.api.del('revive/me', 'en').expect(204)
+      await fx.api.del('revive/me', 'en-US').expect(204)
 
       // The same bytes as before the delete: no version is appended, and the
       // document is nonetheless back.
@@ -534,24 +540,24 @@ describe('cli synchronisation', () => {
         version: 1,
       })
 
-      await fx.api.get('revive/me', 'en').expect(200)
+      await fx.api.get('revive/me', 'en-US').expect(200)
     })
 
     it('deletes what the batch names, and says so about a key that was not there', async () => {
       const res = await fx.cli
         .bulk({
           deletions: [
-            { key: 'guide/intro', locale: 'en' },
-            { key: 'guide/never-existed', locale: 'en' },
+            { key: 'guide/intro', locale: 'en-US' },
+            { key: 'guide/never-existed', locale: 'en-US' },
           ],
         })
         .expect(200)
 
       expect(res.body.results as BulkResult[]).toEqual([
-        { key: 'guide/intro', locale: 'en', status: 'deleted', version: null },
-        { key: 'guide/never-existed', locale: 'en', status: 'not-found', version: null },
+        { key: 'guide/intro', locale: 'en-US', status: 'deleted', version: null },
+        { key: 'guide/never-existed', locale: 'en-US', status: 'not-found', version: null },
       ])
-      await fx.api.get('guide/intro', 'en').expect(404)
+      await fx.api.get('guide/intro', 'en-US').expect(404)
     })
 
     it('applies a batch atomically, rejecting the whole batch on one bad document', async () => {
@@ -559,8 +565,8 @@ describe('cli synchronisation', () => {
       const res = await fx.cli
         .bulk({
           documents: [
-            { key: 'guide/next', locale: 'en', type: 'json', content: { step: 99 } },
-            { key: 'Landing/BAD', locale: 'en', type: 'json', content: {} },
+            { key: 'guide/next', locale: 'en-US', type: 'json', content: { step: 99 } },
+            { key: 'Landing/BAD', locale: 'en-US', type: 'json', content: {} },
           ],
         })
         .expect(422)
@@ -577,26 +583,26 @@ describe('cli synchronisation', () => {
       const res = await fx.cli
         .bulk({
           documents: [
-            { key: 'guide/fresh', locale: 'en', type: 'json', content: { a: 1 } },
-            { key: 'guide/next', locale: 'en', type: 'md', content: '# no' },
+            { key: 'guide/fresh', locale: 'en-US', type: 'json', content: { a: 1 } },
+            { key: 'guide/next', locale: 'en-US', type: 'md', content: '# no' },
           ],
         })
         .expect(422)
 
       expect(res.body.fields['documents.1.type']).toBeDefined()
       expect(await fx.countVersions('guide/next')).toBe(before)
-      await fx.api.get('guide/fresh', 'en').expect(404)
+      await fx.api.get('guide/fresh', 'en-US').expect(404)
     })
 
     it('reports every validation error at once rather than one per round trip', async () => {
       const res = await fx.cli
         .bulk({
           documents: [
-            { key: 'Landing/BAD', locale: 'en', type: 'json', content: {} },
-            { key: 'guide/one', locale: 'fr', type: 'json', content: {} },
-            { key: 'guide/two', locale: 'en', type: 'json', content: 'not an object' },
+            { key: 'Landing/BAD', locale: 'en-US', type: 'json', content: {} },
+            { key: 'guide/one', locale: 'fr-FR', type: 'json', content: {} },
+            { key: 'guide/two', locale: 'en-US', type: 'json', content: 'not an object' },
           ],
-          deletions: [{ key: 'guide/../escape', locale: 'en' }],
+          deletions: [{ key: 'guide/../escape', locale: 'en-US' }],
         })
         .expect(422)
 
@@ -611,7 +617,7 @@ describe('cli synchronisation', () => {
     it('holds a folder index to the rules a folder index has', async () => {
       const refused = await fx.cli
         .bulk({
-          documents: [{ key: 'settings/_index', locale: 'en', type: 'md', content: '# no' }],
+          documents: [{ key: 'settings/_index', locale: 'en-US', type: 'md', content: '# no' }],
         })
         .expect(422)
       expect(refused.body.fields['documents.0.type']).toBeDefined()
@@ -621,25 +627,25 @@ describe('cli synchronisation', () => {
           documents: [
             {
               key: 'settings/_index',
-              locale: 'en',
+              locale: 'en-US',
               type: 'json',
               content: { searchable: false, title: 'Settings' },
             },
-            { key: 'settings/page', locale: 'en', type: 'md', content: '# p' },
+            { key: 'settings/page', locale: 'en-US', type: 'md', content: '# p' },
           ],
         })
         .expect(200)
 
       // The `_index` is a document like any other, and it configures its folder
       // from the moment it is committed.
-      const page = await fx.api.get('settings/page', 'en').expect(200)
+      const page = await fx.api.get('settings/page', 'en-US').expect(200)
       expect(page.body).toMatchObject({ searchable: false, searchableSource: 'folder' })
     })
 
     it('accepts a batch at the limit and refuses one past it', async () => {
       const entry = (n: number) => ({
         key: `bulk/page-${n}`,
-        locale: 'en',
+        locale: 'en-US',
         type: 'json',
         content: { n },
       })
@@ -657,13 +663,13 @@ describe('cli synchronisation', () => {
         .bulk({
           documents: Array.from({ length: 400 }, (_, n) => ({
             key: `bulk/page-${n}`,
-            locale: 'en',
+            locale: 'en-US',
             type: 'json',
             content: { n },
           })),
           deletions: Array.from({ length: 101 }, (_, n) => ({
             key: `bulk/gone-${n}`,
-            locale: 'en',
+            locale: 'en-US',
           })),
         })
         .expect(422)
@@ -682,7 +688,7 @@ describe('cli synchronisation', () => {
     beforeAll(async () => {
       fx = await fixture()
       await fx.api
-        .put('_schemas/hero', 'en', {
+        .put('_schemas/hero', 'en-US', {
           type: 'json',
           content: {
             type: 'object',
@@ -693,25 +699,25 @@ describe('cli synchronisation', () => {
         })
         .expect(200)
       await fx.api
-        .put('landing/_index', 'en', { type: 'json', content: { defaultSchema: 'hero' } })
+        .put('landing/_index', 'en-US', { type: 'json', content: { defaultSchema: 'hero' } })
         .expect(200)
     })
 
     it('measures a translation against the default locale the same push writes', async () => {
-      // `de` first, which is the order a caller walking `content/<locale>/`
+      // `de-DE` first, which is the order a caller walking `content/<locale>/`
       // alphabetically sends: the entry that supplies the field comes second.
       const res = await fx.cli
         .bulk({
           documents: [
-            { key: 'landing/a', locale: 'de', type: 'json', content: {} },
-            { key: 'landing/a', locale: 'en', type: 'json', content: { title: 'A' } },
+            { key: 'landing/a', locale: 'de-DE', type: 'json', content: {} },
+            { key: 'landing/a', locale: 'en-US', type: 'json', content: { title: 'A' } },
           ],
         })
         .expect(200)
       // The results are still reported in the order the caller sent them.
       expect((res.body.results as BulkResult[]).map((result) => result.locale)).toEqual([
-        'de',
-        'en',
+        'de-DE',
+        'en-US',
       ])
     })
 
@@ -719,8 +725,8 @@ describe('cli synchronisation', () => {
       const res = await fx.cli
         .bulk({
           documents: [
-            { key: 'landing/b', locale: 'de', type: 'json', content: {} },
-            { key: 'landing/b', locale: 'en', type: 'json', content: {} },
+            { key: 'landing/b', locale: 'de-DE', type: 'json', content: {} },
+            { key: 'landing/b', locale: 'en-US', type: 'json', content: {} },
           ],
         })
         .expect(422)
@@ -737,14 +743,14 @@ describe('cli synchronisation', () => {
           documents: [
             {
               key: 'landing/nested/_index',
-              locale: 'de',
+              locale: 'de-DE',
               type: 'json',
               content: {},
               schema: 'hero',
             },
             {
               key: 'landing/nested/_index',
-              locale: 'en',
+              locale: 'en-US',
               type: 'json',
               content: { title: 'Nested' },
               schema: 'hero',
@@ -753,8 +759,8 @@ describe('cli synchronisation', () => {
         })
         .expect(200)
       expect((res.body.results as BulkResult[]).map((result) => result.locale)).toEqual([
-        'de',
-        'en',
+        'de-DE',
+        'en-US',
       ])
     })
 
@@ -772,11 +778,16 @@ describe('cli synchronisation', () => {
               documents: Array.from({ length: count }, (_, n) => [
                 {
                   key: `landing/${prefix}${n}`,
-                  locale: 'en',
+                  locale: 'en-US',
                   type: 'json' as const,
                   content: { title: `${prefix}${n}` },
                 },
-                { key: `landing/${prefix}${n}`, locale: 'de', type: 'json' as const, content: {} },
+                {
+                  key: `landing/${prefix}${n}`,
+                  locale: 'de-DE',
+                  type: 'json' as const,
+                  content: {},
+                },
               ]).flat(),
             })
             .expect(200)
@@ -818,12 +829,18 @@ describe('cli synchronisation', () => {
           documents: [
             {
               key: 'landing/hero',
-              locale: 'en',
+              locale: 'en-US',
               type: 'json',
               content: { v: 3 },
               baseHash: hero.hash,
             },
-            { key: 'landing/new', locale: 'en', type: 'json', content: { v: 1 }, baseHash: null },
+            {
+              key: 'landing/new',
+              locale: 'en-US',
+              type: 'json',
+              content: { v: 1 },
+              baseHash: null,
+            },
           ],
         })
         .expect(200)
@@ -839,24 +856,29 @@ describe('cli synchronisation', () => {
       const res = await fx.cli
         .bulk({
           documents: [
-            { key: 'landing/cta', locale: 'en', type: 'json', content: { v: 9 } },
+            { key: 'landing/cta', locale: 'en-US', type: 'json', content: { v: 9 } },
             {
               key: 'landing/hero',
-              locale: 'en',
+              locale: 'en-US',
               type: 'json',
               content: { v: 5 },
               baseHash: hero.hash,
             },
           ],
-          deletions: [{ key: 'landing/new', locale: 'en', baseHash: 'f'.repeat(64) }],
+          deletions: [{ key: 'landing/new', locale: 'en-US', baseHash: 'f'.repeat(64) }],
         })
         .expect(409)
       expect(res.body).toEqual({
         error: 'base_mismatch',
         message: 'Another writer changed these documents; pull and retry.',
         conflicts: [
-          { key: 'landing/hero', locale: 'en', remoteVersion: head.version, remoteHash: head.hash },
-          expect.objectContaining({ key: 'landing/new', locale: 'en', remoteVersion: 1 }),
+          {
+            key: 'landing/hero',
+            locale: 'en-US',
+            remoteVersion: head.version,
+            remoteHash: head.hash,
+          },
+          expect.objectContaining({ key: 'landing/new', locale: 'en-US', remoteVersion: 1 }),
         ],
       })
       // Nothing from the batch landed — not even the entry that carried no base.
@@ -867,7 +889,13 @@ describe('cli synchronisation', () => {
       const res = await fx.cli
         .bulk({
           documents: [
-            { key: 'landing/hero', locale: 'en', type: 'json', content: { v: 6 }, baseHash: null },
+            {
+              key: 'landing/hero',
+              locale: 'en-US',
+              type: 'json',
+              content: { v: 6 },
+              baseHash: null,
+            },
           ],
         })
         .expect(409)
@@ -877,7 +905,7 @@ describe('cli synchronisation', () => {
     it('a base on a deletion must match the head too', async () => {
       const head = await fx.write('landing/cta', { v: 2 })
       await fx.cli
-        .bulk({ deletions: [{ key: 'landing/cta', locale: 'en', baseHash: head.hash }] })
+        .bulk({ deletions: [{ key: 'landing/cta', locale: 'en-US', baseHash: head.hash }] })
         .expect(200)
     })
 
@@ -885,7 +913,7 @@ describe('cli synchronisation', () => {
       const res = await fx.cli
         .bulk({
           documents: [
-            { key: 'landing/hero', locale: 'en', type: 'json', content: {}, baseHash: 'nope' },
+            { key: 'landing/hero', locale: 'en-US', type: 'json', content: {}, baseHash: 'nope' },
           ],
         })
         .expect(422)
@@ -922,8 +950,8 @@ describe('cli synchronisation', () => {
       const res = await fx.cli
         .bulk({
           documents: [
-            { key: 'landing/dup', locale: 'en', type: 'json', content: { v: 1 } },
-            { key: 'landing/dup', locale: 'en', type: 'json', content: { v: 2 } },
+            { key: 'landing/dup', locale: 'en-US', type: 'json', content: { v: 1 } },
+            { key: 'landing/dup', locale: 'en-US', type: 'json', content: { v: 2 } },
           ],
         })
         .expect(422)
@@ -936,8 +964,8 @@ describe('cli synchronisation', () => {
       const res = await fx.cli
         .bulk({
           deletions: [
-            { key: 'landing/gone', locale: 'en' },
-            { key: 'landing/gone', locale: 'en' },
+            { key: 'landing/gone', locale: 'en-US' },
+            { key: 'landing/gone', locale: 'en-US' },
           ],
         })
         .expect(422)
@@ -951,19 +979,21 @@ describe('cli synchronisation', () => {
     it('allows a key written and then deleted in the same push, deletion last', async () => {
       await fx.cli
         .bulk({
-          documents: [{ key: 'landing/ephemeral', locale: 'en', type: 'json', content: { v: 1 } }],
-          deletions: [{ key: 'landing/ephemeral', locale: 'en' }],
+          documents: [
+            { key: 'landing/ephemeral', locale: 'en-US', type: 'json', content: { v: 1 } },
+          ],
+          deletions: [{ key: 'landing/ephemeral', locale: 'en-US' }],
         })
         .expect(200)
-      await fx.api.get('landing/ephemeral', 'en').expect(404)
+      await fx.api.get('landing/ephemeral', 'en-US').expect(404)
     })
 
     it('reads every base in one round trip, and still refuses both stale ones', async () => {
       await fx.cli
         .bulk({
           documents: [
-            { key: 'bases/one', locale: 'en', type: 'json', content: { v: 1 } },
-            { key: 'bases/two', locale: 'en', type: 'json', content: { v: 1 } },
+            { key: 'bases/one', locale: 'en-US', type: 'json', content: { v: 1 } },
+            { key: 'bases/two', locale: 'en-US', type: 'json', content: { v: 1 } },
           ],
         })
         .expect(200)
@@ -973,14 +1003,14 @@ describe('cli synchronisation', () => {
           documents: [
             {
               key: 'bases/one',
-              locale: 'en',
+              locale: 'en-US',
               type: 'json',
               content: { v: 2 },
               baseHash: 'f'.repeat(64),
             },
             {
               key: 'bases/two',
-              locale: 'en',
+              locale: 'en-US',
               type: 'json',
               content: { v: 2 },
               baseHash: 'e'.repeat(64),
@@ -1004,7 +1034,7 @@ describe('cli synchronisation', () => {
       fx = await fixture()
       cli = await fx.key('content:read', 'content:write')
       await fx.api
-        .put('dashboard/_index', 'en', { type: 'json', content: { syncSource: 'dashboard' } })
+        .put('dashboard/_index', 'en-US', { type: 'json', content: { syncSource: 'dashboard' } })
         .expect(200)
     })
 
@@ -1013,8 +1043,8 @@ describe('cli synchronisation', () => {
         .as(cli)
         .bulk({
           documents: [
-            { key: 'dashboard/one', locale: 'en', type: 'md', content: '# a' },
-            { key: 'dashboard/two', locale: 'en', type: 'md', content: '# b' },
+            { key: 'dashboard/one', locale: 'en-US', type: 'md', content: '# a' },
+            { key: 'dashboard/two', locale: 'en-US', type: 'md', content: '# b' },
           ],
         })
         .expect(403)
@@ -1026,43 +1056,45 @@ describe('cli synchronisation', () => {
       // Each entry carries the reason its own folder gave, not just a heading.
       expect(res.body.fields['dashboard/one']).toMatch(/only from the dashboard/i)
       // Refused before the transaction opened, so nothing was written at all.
-      await fx.api.get('dashboard/one', 'en').expect(404)
+      await fx.api.get('dashboard/one', 'en-US').expect(404)
     })
 
     it('names a deletion the folder will not accept alongside the writes', async () => {
-      await fx.api.put('dashboard/kept', 'en', { type: 'md', content: '# keep' }).expect(200)
+      await fx.api.put('dashboard/kept', 'en-US', { type: 'md', content: '# keep' }).expect(200)
       const res = await fx
         .as(cli)
         .bulk({
-          documents: [{ key: 'open/page', locale: 'en', type: 'md', content: '# fine' }],
-          deletions: [{ key: 'dashboard/kept', locale: 'en' }],
+          documents: [{ key: 'open/page', locale: 'en-US', type: 'md', content: '# fine' }],
+          deletions: [{ key: 'dashboard/kept', locale: 'en-US' }],
         })
         .expect(403)
 
       expect(Object.keys(res.body.fields)).toEqual(['dashboard/kept'])
-      await fx.api.get('dashboard/kept', 'en').expect(200)
-      await fx.api.get('open/page', 'en').expect(404)
+      await fx.api.get('dashboard/kept', 'en-US').expect(200)
+      await fx.api.get('open/page', 'en-US').expect(404)
     })
 
     it('lets the actor the policy admits write the same batch', async () => {
       await fx.cli
-        .bulk({ documents: [{ key: 'dashboard/one', locale: 'en', type: 'md', content: '# a' }] })
+        .bulk({
+          documents: [{ key: 'dashboard/one', locale: 'en-US', type: 'md', content: '# a' }],
+        })
         .expect(200)
     })
 
     it('refuses a signed-in person a batch in a cli-only folder', async () => {
       await fx.api
-        .put('repo/_index', 'en', { type: 'json', content: { syncSource: 'cli' } })
+        .put('repo/_index', 'en-US', { type: 'json', content: { syncSource: 'cli' } })
         .expect(200)
 
       const res = await fx.cli
-        .bulk({ documents: [{ key: 'repo/page', locale: 'en', type: 'md', content: '# hi' }] })
+        .bulk({ documents: [{ key: 'repo/page', locale: 'en-US', type: 'md', content: '# hi' }] })
         .expect(403)
       expect(Object.keys(res.body.fields)).toEqual(['repo/page'])
 
       await fx
         .as(cli)
-        .bulk({ documents: [{ key: 'repo/page', locale: 'en', type: 'md', content: '# hi' }] })
+        .bulk({ documents: [{ key: 'repo/page', locale: 'en-US', type: 'md', content: '# hi' }] })
         .expect(200)
     })
   })
@@ -1076,7 +1108,7 @@ describe('cli synchronisation', () => {
     it('lets two overlapping pushes both land rather than failing one of them', async () => {
       const keys = ['race/one', 'race/two', 'race/three']
       const push = (n: number) => ({
-        documents: keys.map((key) => ({ key, locale: 'en', type: 'json', content: { n } })),
+        documents: keys.map((key) => ({ key, locale: 'en-US', type: 'json', content: { n } })),
       })
 
       // Both create the same three documents at once. Whichever way the two
@@ -1086,7 +1118,7 @@ describe('cli synchronisation', () => {
       expect([first.status, second.status]).toEqual([200, 200])
 
       for (const key of keys) {
-        const versions = await fx.api.versions(key, 'en').expect(200)
+        const versions = await fx.api.versions(key, 'en-US').expect(200)
         // Two versions, numbered without a gap and without a fork: the loser
         // re-read and appended after the winner instead of failing the push.
         expect(
@@ -1111,17 +1143,19 @@ describe('cli synchronisation', () => {
 
       try {
         const res = await fx.cli
-          .bulk({ documents: [{ key: 'race/retried', locale: 'en', type: 'json', content: {} }] })
+          .bulk({
+            documents: [{ key: 'race/retried', locale: 'en-US', type: 'json', content: {} }],
+          })
           .expect(200)
         expect(res.body.results).toEqual([
-          { key: 'race/retried', locale: 'en', status: 'created', version: 1 },
+          { key: 'race/retried', locale: 'en-US', status: 'created', version: 1 },
         ])
         expect(sessions).toHaveBeenCalledTimes(2)
       } finally {
         sessions.mockRestore()
       }
       // Retried, not merely reported as retried: the batch really was applied.
-      await fx.api.get('race/retried', 'en').expect(200)
+      await fx.api.get('race/retried', 'en-US').expect(200)
     })
 
     it('answers 409 when a push has lost the race as often as it may', async () => {
@@ -1132,7 +1166,7 @@ describe('cli synchronisation', () => {
 
       try {
         const res = await fx.cli
-          .bulk({ documents: [{ key: 'race/four', locale: 'en', type: 'json', content: {} }] })
+          .bulk({ documents: [{ key: 'race/four', locale: 'en-US', type: 'json', content: {} }] })
           .expect(409)
         // A 409 and not a 500: nothing is broken, and the one useful
         // instruction is the one the body carries.
@@ -1163,14 +1197,14 @@ describe('cli synchronisation', () => {
 
       const refused = await fx
         .as(readOnly)
-        .bulk({ documents: [{ key: 'landing/hero', locale: 'en', type: 'json', content: {} }] })
+        .bulk({ documents: [{ key: 'landing/hero', locale: 'en-US', type: 'json', content: {} }] })
         .expect(403)
       expect(refused.body.message).toMatch(/content:write/)
 
       const writer = await fx.key('content:read', 'content:write')
       await fx
         .as(writer)
-        .bulk({ documents: [{ key: 'landing/hero', locale: 'en', type: 'json', content: {} }] })
+        .bulk({ documents: [{ key: 'landing/hero', locale: 'en-US', type: 'json', content: {} }] })
         .expect(200)
     })
 

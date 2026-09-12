@@ -7,7 +7,7 @@ import { withTestApp, type TestApp } from './setup'
 function document(index: number) {
   return {
     key: `docs/page-${index}`,
-    locale: 'en',
+    locale: 'en-US',
     type: 'md',
     content: 'x'.repeat(10 * 1024),
   }
@@ -83,7 +83,7 @@ describe('a body over the configured limit', () => {
 
   it('refuses a single oversized document the same way', async () => {
     const res = await request(app.getHttpServer())
-      .put(`/api/v1/projects/${slug}/envs/main/documents/docs/big?locale=en`)
+      .put(`/api/v1/projects/${slug}/envs/main/documents/docs/big?locale=en-US`)
       .set('Authorization', authorization)
       .send({ type: 'md', content: 'x'.repeat(64 * 1024) })
       .expect(413)
@@ -92,7 +92,7 @@ describe('a body over the configured limit', () => {
 
   it('still accepts a body under the limit', async () => {
     await sync(app, authorization, slug, 'main')
-      .bulk({ documents: [{ key: 'docs/small', locale: 'en', type: 'md', content: 'hi' }] })
+      .bulk({ documents: [{ key: 'docs/small', locale: 'en-US', type: 'md', content: 'hi' }] })
       .expect(200)
   })
 

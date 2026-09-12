@@ -59,7 +59,7 @@ describe('the types endpoint', () => {
   /** A fresh owner and project, so no test can see another's schemas. */
   async function fixture(): Promise<Fixture> {
     const { cookie } = await registerAndLogin(app)
-    const project = await createProject(app, cookie, { defaultLocale: 'en', locales: ['en'] })
+    const project = await createProject(app, cookie, { defaultLocale: 'en-US', locales: ['en-US'] })
     const cli = await createKey(app, cookie, project.slug, {
       kind: 'cli',
       scopes: ['content:read'],
@@ -81,8 +81,8 @@ describe('the types endpoint', () => {
   /** `hero` and `cta`, both published, with `hero` carrying a draft on top. */
   async function published(): Promise<Fixture> {
     const it = await fixture()
-    await it.api.put('_schemas/cta', 'en', { type: 'json', content: CTA }).expect(200)
-    await it.api.put('_schemas/hero', 'en', { type: 'json', content: HERO }).expect(200)
+    await it.api.put('_schemas/cta', 'en-US', { type: 'json', content: CTA }).expect(200)
+    await it.api.put('_schemas/hero', 'en-US', { type: 'json', content: HERO }).expect(200)
     await it.api.publish([{ key: '_schemas/cta' }, { key: '_schemas/hero' }]).expect(200)
     return it
   }
@@ -120,8 +120,8 @@ describe('the types endpoint', () => {
 
   it('serves what is published, and the drafts only when asked for them', async () => {
     const it = await published()
-    await it.api.put('_schemas/hero', 'en', { type: 'json', content: HERO_V2 }).expect(200)
-    await it.api.put('_schemas/badge', 'en', { type: 'json', content: CTA }).expect(200)
+    await it.api.put('_schemas/hero', 'en-US', { type: 'json', content: HERO_V2 }).expect(200)
+    await it.api.put('_schemas/badge', 'en-US', { type: 'json', content: CTA }).expect(200)
 
     const live = await types(it).expect(200)
     expect(live.text).not.toContain('subtitle')
@@ -149,7 +149,7 @@ describe('the types endpoint', () => {
     const drafts = await types(it, true).set('If-None-Match', etag).expect(200)
     expect(drafts.headers.etag).not.toBe(etag)
 
-    await it.api.put('_schemas/hero', 'en', { type: 'json', content: HERO_V2 }).expect(200)
+    await it.api.put('_schemas/hero', 'en-US', { type: 'json', content: HERO_V2 }).expect(200)
     await it.api.publish([{ key: '_schemas/hero' }]).expect(200)
 
     const moved = await types(it).set('If-None-Match', etag).expect(200)

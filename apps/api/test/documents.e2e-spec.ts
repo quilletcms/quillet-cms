@@ -90,7 +90,7 @@ describe('documents', () => {
   })
 
   /** A fresh owner, project and `main` environment. */
-  async function fixture(locales: string[] = ['en', 'de']): Promise<Fixture> {
+  async function fixture(locales: string[] = ['en-US', 'de-DE']): Promise<Fixture> {
     const { cookie } = await registerAndLogin(app)
     const project = await createProject(app, cookie, { defaultLocale: locales[0], locales })
     const envId = (await app.get(EnvironmentsService).byKey(project.id, 'main'))._id.toString()
@@ -115,14 +115,14 @@ describe('documents', () => {
     })
 
     it('creates a document and its first version', async () => {
-      const res = await fx.api.put('landing/hero', 'en', {
+      const res = await fx.api.put('landing/hero', 'en-US', {
         type: 'json',
         content: { title: 'Hi' },
       })
       expect(res.status).toBe(200)
       expect(res.body).toMatchObject({
         key: 'landing/hero',
-        locale: 'en',
+        locale: 'en-US',
         type: 'json',
         version: 1,
         publishedVersion: null,
@@ -136,24 +136,26 @@ describe('documents', () => {
       // locale on the inherited list. Mongoose minimizes empty objects out of a
       // `Mixed` path unless told not to, and a version that came back with no
       // `content` would read as a document nobody had ever written to.
-      const res = await fx.api.put('landing/empty', 'en', { type: 'json', content: {} }).expect(200)
+      const res = await fx.api
+        .put('landing/empty', 'en-US', { type: 'json', content: {} })
+        .expect(200)
       expect(res.body.content).toEqual({})
-      const read = await fx.api.get('landing/empty', 'en').expect(200)
+      const read = await fx.api.get('landing/empty', 'en-US').expect(200)
       expect(read.body.content).toEqual({})
-      const versions = await fx.api.versions('landing/empty', 'en', { bodies: 1 }).expect(200)
+      const versions = await fx.api.versions('landing/empty', 'en-US', { bodies: 1 }).expect(200)
       expect(versions.body.items[0].content).toEqual({})
       // Nested, too: `minimize` reaches all the way down a body.
       const nested = await fx.api
-        .put('landing/empty', 'en', { type: 'json', content: { seo: {} } })
+        .put('landing/empty', 'en-US', { type: 'json', content: { seo: {} } })
         .expect(200)
       expect(nested.body.content).toEqual({ seo: {} })
     })
 
     it('appends a new version on every content change', async () => {
       await fx.api
-        .put('landing/hero', 'en', { type: 'json', content: { title: 'Hello' } })
+        .put('landing/hero', 'en-US', { type: 'json', content: { title: 'Hello' } })
         .expect(200)
-      const versions = await fx.api.versions('landing/hero', 'en', { bodies: 1 }).expect(200)
+      const versions = await fx.api.versions('landing/hero', 'en-US', { bodies: 1 }).expect(200)
       expect(versions.body.items.map((v: { number: number }) => v.number)).toEqual([2, 1])
       // The proof that a version is immutable: v1 still holds what it held.
       expect(versions.body.items[1].content).toEqual({ title: 'Hi' })
@@ -161,7 +163,7 @@ describe('documents', () => {
     })
 
     it('shows the whole version view, and nothing internal', async () => {
-      const versions = await fx.api.versions('landing/hero', 'en', { bodies: 1 }).expect(200)
+      const versions = await fx.api.versions('landing/hero', 'en-US', { bodies: 1 }).expect(200)
       expect(Object.keys(versions.body.items[0]).sort()).toEqual([
         'content',
         'contentHash',
@@ -177,25 +179,25 @@ describe('documents', () => {
 
     it('does not create a version when the content is byte-identical', async () => {
       await fx.api
-        .put('landing/hero', 'en', { type: 'json', content: { title: 'Hello' } })
+        .put('landing/hero', 'en-US', { type: 'json', content: { title: 'Hello' } })
         .expect(200)
-      const versions = await fx.api.versions('landing/hero', 'en').expect(200)
+      const versions = await fx.api.versions('landing/hero', 'en-US').expect(200)
       expect(versions.body.items).toHaveLength(2)
     })
 
     it('does not create a version when only the key order changed', async () => {
       await fx.api
-        .put('landing/ordered', 'en', { type: 'json', content: { a: 1, b: 2 } })
+        .put('landing/ordered', 'en-US', { type: 'json', content: { a: 1, b: 2 } })
         .expect(200)
       const again = await fx.api
-        .put('landing/ordered', 'en', { type: 'json', content: { b: 2, a: 1 } })
+        .put('landing/ordered', 'en-US', { type: 'json', content: { b: 2, a: 1 } })
         .expect(200)
       expect(again.body.version).toBe(1)
     })
 
     it('updates metadata without appending a version', async () => {
       const res = await fx.api
-        .put('landing/hero', 'en', {
+        .put('landing/hero', 'en-US', {
           type: 'json',
           content: { title: 'Hello' },
           title: 'The hero',
@@ -206,54 +208,58 @@ describe('documents', () => {
       expect(res.body).toMatchObject({ title: 'The hero', order: 3, tags: ['landing', 'hero'] })
       expect(res.body.version).toBe(2)
 
-      const versions = await fx.api.versions('landing/hero', 'en').expect(200)
+      const versions = await fx.api.versions('landing/hero', 'en-US').expect(200)
       expect(versions.body.items).toHaveLength(2)
     })
 
     it('records the commit message on the version it belongs to', async () => {
       await fx.api
-        .put('landing/hero', 'en', {
+        .put('landing/hero', 'en-US', {
           type: 'json',
           content: { title: 'Hello again' },
           message: 'Reworded the hero',
         })
         .expect(200)
-      const versions = await fx.api.versions('landing/hero', 'en').expect(200)
+      const versions = await fx.api.versions('landing/hero', 'en-US').expect(200)
       expect(versions.body.items[0]).toMatchObject({ number: 3, message: 'Reworded the hero' })
       expect(versions.body.items[1].message).toBeNull()
     })
 
     it('keeps locales of the same key independent', async () => {
       await fx.api
-        .put('landing/hero', 'de', { type: 'json', content: { title: 'Hallo' } })
+        .put('landing/hero', 'de-DE', { type: 'json', content: { title: 'Hallo' } })
         .expect(200)
-      const en = await fx.api.get('landing/hero', 'en').expect(200)
-      expect(en.body.content).toEqual({ title: 'Hello again' })
-      expect(en.body.version).toBe(3)
+      const english = await fx.api.get('landing/hero', 'en-US').expect(200)
+      expect(english.body.content).toEqual({ title: 'Hello again' })
+      expect(english.body.version).toBe(3)
 
-      const de = await fx.api.get('landing/hero', 'de').expect(200)
-      expect(de.body).toMatchObject({ locale: 'de', version: 1, content: { title: 'Hallo' } })
+      const german = await fx.api.get('landing/hero', 'de-DE').expect(200)
+      expect(german.body).toMatchObject({
+        locale: 'de-DE',
+        version: 1,
+        content: { title: 'Hallo' },
+      })
     })
 
     it('defaults to the project locale when none is given', async () => {
       const created = await fx.api
         .put('landing/no-locale', undefined, { type: 'json', content: { n: 1 } })
         .expect(200)
-      expect(created.body.locale).toBe('en')
+      expect(created.body.locale).toBe('en-US')
       const read = await fx.api.get('landing/no-locale').expect(200)
-      expect(read.body).toMatchObject({ locale: 'en', content: { n: 1 } })
+      expect(read.body).toMatchObject({ locale: 'en-US', content: { n: 1 } })
     })
 
     it('round-trips a key with several segments', async () => {
       const deep = 'docs/guides/getting-started/first-steps'
-      await fx.api.put(deep, 'en', { type: 'md', content: '# First steps' }).expect(200)
-      const read = await fx.api.get(deep, 'en').expect(200)
+      await fx.api.put(deep, 'en-US', { type: 'md', content: '# First steps' }).expect(200)
+      const read = await fx.api.get(deep, 'en-US').expect(200)
       expect(read.body).toMatchObject({ key: deep, type: 'md', content: '# First steps' })
     })
 
     it('answers 404 for a document that was never written', async () => {
-      await fx.api.get('landing/nothing', 'en').expect(404)
-      await fx.api.versions('landing/nothing', 'en').expect(404)
+      await fx.api.get('landing/nothing', 'en-US').expect(404)
+      await fx.api.versions('landing/nothing', 'en-US').expect(404)
     })
   })
 
@@ -263,18 +269,18 @@ describe('documents', () => {
     beforeAll(async () => {
       fx = await fixture()
       for (const n of [1, 2, 3, 4]) {
-        await fx.api.put('landing/history', 'en', { type: 'json', content: { n } }).expect(200)
+        await fx.api.put('landing/history', 'en-US', { type: 'json', content: { n } }).expect(200)
       }
     })
 
     it('answers newest first, without bodies, and says where to resume', async () => {
-      const first = await fx.api.versions('landing/history', 'en', { limit: 2 }).expect(200)
+      const first = await fx.api.versions('landing/history', 'en-US', { limit: 2 }).expect(200)
       expect(first.body.items.map((v: { number: number }) => v.number)).toEqual([4, 3])
       expect(first.body.items[0]).not.toHaveProperty('content')
       expect(first.body.nextCursor).toEqual(expect.any(String))
 
       const second = await fx.api
-        .versions('landing/history', 'en', { limit: 2, cursor: first.body.nextCursor as string })
+        .versions('landing/history', 'en-US', { limit: 2, cursor: first.body.nextCursor as string })
         .expect(200)
       expect(second.body.items.map((v: { number: number }) => v.number)).toEqual([2, 1])
       expect(second.body.nextCursor).toBeNull()
@@ -282,7 +288,7 @@ describe('documents', () => {
 
     it('carries the bodies only when asked', async () => {
       const res = await fx.api
-        .versions('landing/history', 'en', { limit: 1, bodies: 1 })
+        .versions('landing/history', 'en-US', { limit: 1, bodies: 1 })
         .expect(200)
       expect(res.body.items[0].content).toEqual({ n: 4 })
     })
@@ -291,20 +297,20 @@ describe('documents', () => {
       // Over the ceiling, under the floor, and not a whole number at all: one
       // message for all three, because the caller's fix is the same each time.
       for (const limit of [0, 101, 1.5, 'abc']) {
-        const res = await fx.api.versions('landing/history', 'en', { limit }).expect(422)
+        const res = await fx.api.versions('landing/history', 'en-US', { limit }).expect(422)
         expect(res.body.fields).toEqual({ limit: 'Ask for between 1 and 100 versions.' })
       }
     })
 
     it('treats bodies=0 as the absence it is, and refuses anything else', async () => {
       const off = await fx.api
-        .versions('landing/history', 'en', { limit: 1, bodies: 0 })
+        .versions('landing/history', 'en-US', { limit: 1, bodies: 0 })
         .expect(200)
       expect(off.body.items[0]).not.toHaveProperty('content')
 
       // `1` and `0` are the whole vocabulary: a client sending `true` has read a
       // different API, and being told so is better than being quietly ignored.
-      const res = await fx.api.versions('landing/history', 'en', { bodies: 'true' }).expect(422)
+      const res = await fx.api.versions('landing/history', 'en-US', { bodies: 'true' }).expect(422)
       expect(res.body.fields.bodies).toEqual(expect.any(String))
     })
 
@@ -316,7 +322,7 @@ describe('documents', () => {
         Buffer.from(raw).toString('base64url'),
       )
       for (const cursor of ['not-a-cursor', ...forged]) {
-        const res = await fx.api.versions('landing/history', 'en', { cursor }).expect(422)
+        const res = await fx.api.versions('landing/history', 'en-US', { cursor }).expect(422)
         expect(res.body.fields.cursor).toEqual(expect.any(String))
       }
     })
@@ -326,27 +332,33 @@ describe('documents', () => {
     let fx: Fixture
     beforeAll(async () => {
       fx = await fixture()
-      await fx.api.put('landing/hero', 'en', { type: 'json', content: { title: 'Hi' } }).expect(200)
+      await fx.api
+        .put('landing/hero', 'en-US', { type: 'json', content: { title: 'Hi' } })
+        .expect(200)
     })
 
     it('rejects a locale the project does not declare', async () => {
-      const res = await fx.api.put('landing/hero', 'fr', { type: 'json', content: {} }).expect(422)
+      const res = await fx.api
+        .put('landing/hero', 'fr-FR', { type: 'json', content: {} })
+        .expect(422)
       expect(res.body.fields.locale).toMatch(/locale/i)
-      await fx.api.get('landing/hero', 'fr').expect(422)
-      await fx.api.list({ locale: 'fr' }).expect(422)
+      await fx.api.get('landing/hero', 'fr-FR').expect(422)
+      await fx.api.list({ locale: 'fr-FR' }).expect(422)
     })
 
     it('rejects an invalid key with the message on the key field', async () => {
-      const res = await fx.api.put('Landing/Hero', 'en', { type: 'json', content: {} }).expect(422)
+      const res = await fx.api
+        .put('Landing/Hero', 'en-US', { type: 'json', content: {} })
+        .expect(422)
       expect(res.body.fields.key).toBeDefined()
 
       // The two shapes the leading-character rule exists for, on each route
       // that takes a key — one of them forgetting to parse is the whole risk.
       for (const key of ['landing/_private', 'landing/.hidden']) {
-        expect((await fx.api.get(key, 'en').expect(422)).body.fields.key).toBeDefined()
-        await fx.api.versions(key, 'en').expect(422)
-        await fx.api.del(key, 'en').expect(422)
-        await fx.api.put(key, 'en', { type: 'json', content: {} }).expect(422)
+        expect((await fx.api.get(key, 'en-US').expect(422)).body.fields.key).toBeDefined()
+        await fx.api.versions(key, 'en-US').expect(422)
+        await fx.api.del(key, 'en-US').expect(422)
+        await fx.api.put(key, 'en-US', { type: 'json', content: {} }).expect(422)
       }
     })
 
@@ -356,7 +368,7 @@ describe('documents', () => {
       // server cannot rely on one having done so.
       const escaped = await rawGet(
         app,
-        `/api/v1/projects/${fx.slug}/envs/main/documents/landing/%2e%2e/secrets?locale=en`,
+        `/api/v1/projects/${fx.slug}/envs/main/documents/landing/%2e%2e/secrets?locale=en-US`,
         fx.cookie,
       )
       expect(escaped.status).toBe(422)
@@ -365,38 +377,40 @@ describe('documents', () => {
 
     it('rejects a string body for a json document and an object for a md document', async () => {
       const json = await fx.api
-        .put('landing/broken', 'en', { type: 'json', content: 'not an object' })
+        .put('landing/broken', 'en-US', { type: 'json', content: 'not an object' })
         .expect(422)
       expect(json.body.fields.content).toBeDefined()
 
       const md = await fx.api
-        .put('docs/broken', 'en', { type: 'md', content: { not: 'a string' } })
+        .put('docs/broken', 'en-US', { type: 'md', content: { not: 'a string' } })
         .expect(422)
       expect(md.body.fields.content).toBeDefined()
 
-      await fx.api.put('landing/broken', 'en', { type: 'json' }).expect(422)
-      await fx.api.put('landing/broken', 'en', { type: 'json', content: [1, 2] }).expect(422)
+      await fx.api.put('landing/broken', 'en-US', { type: 'json' }).expect(422)
+      await fx.api.put('landing/broken', 'en-US', { type: 'json', content: [1, 2] }).expect(422)
     })
 
     it('refuses to change the type of an existing document', async () => {
       const res = await fx.api
-        .put('landing/hero', 'en', { type: 'md', content: '# no' })
+        .put('landing/hero', 'en-US', { type: 'md', content: '# no' })
         .expect(422)
       expect(res.body.fields.type).toMatch(/json/i)
     })
 
     it('rejects a type it has never heard of', async () => {
-      const res = await fx.api.put('landing/x', 'en', { type: 'yaml', content: 'a: 1' }).expect(422)
+      const res = await fx.api
+        .put('landing/x', 'en-US', { type: 'yaml', content: 'a: 1' })
+        .expect(422)
       expect(res.body.fields.type).toMatch(/json/)
     })
 
     it('insists a folder index is json', async () => {
       const res = await fx.api
-        .put('blog/_index', 'en', { type: 'md', content: '# nope' })
+        .put('blog/_index', 'en-US', { type: 'md', content: '# nope' })
         .expect(422)
       expect(res.body.fields.type).toMatch(/json/i)
       await fx.api
-        .put('blog/_index', 'en', { type: 'json', content: { title: 'Blog' } })
+        .put('blog/_index', 'en-US', { type: 'json', content: { title: 'Blog' } })
         .expect(200)
     })
 
@@ -412,7 +426,7 @@ describe('documents', () => {
       ]
       for (const [extra, field] of cases) {
         const res = await fx.api
-          .put('landing/meta', 'en', { type: 'json', content: { n: 1 }, ...extra })
+          .put('landing/meta', 'en-US', { type: 'json', content: { n: 1 }, ...extra })
           .expect(422)
         expect(res.body.fields[field]).toBeDefined()
       }
@@ -420,7 +434,7 @@ describe('documents', () => {
 
     it('stores each tag once', async () => {
       const res = await fx.api
-        .put('landing/tagged', 'en', { type: 'json', content: {}, tags: ['a', 'b', 'a'] })
+        .put('landing/tagged', 'en-US', { type: 'json', content: {}, tags: ['a', 'b', 'a'] })
         .expect(200)
       expect(res.body.tags).toEqual(['a', 'b'])
     })
@@ -430,41 +444,43 @@ describe('documents', () => {
     let fx: Fixture
     beforeAll(async () => {
       fx = await fixture()
-      await fx.api.put('_index', 'en', { type: 'json', content: { searchable: false } }).expect(200)
+      await fx.api
+        .put('_index', 'en-US', { type: 'json', content: { searchable: false } })
+        .expect(200)
     })
 
     it('inherits the folder setting, and says where it came from', async () => {
-      const res = await fx.api.put('inherits', 'en', { type: 'json', content: {} }).expect(200)
+      const res = await fx.api.put('inherits', 'en-US', { type: 'json', content: {} }).expect(200)
       expect(res.body).toMatchObject({ searchable: false, searchableSource: 'folder' })
     })
 
     it('lets a document override the folder in either direction', async () => {
       const on = await fx.api
-        .put('opted-in', 'en', { type: 'json', content: {}, searchable: true })
+        .put('opted-in', 'en-US', { type: 'json', content: {}, searchable: true })
         .expect(200)
       expect(on.body).toMatchObject({ searchable: true, searchableSource: 'document' })
 
       // The case a `??` on a boolean would get wrong: an explicit `false` under
       // a folder that says `true` is still `false`.
       await fx.api
-        .put('open/_index', 'en', { type: 'json', content: { searchable: true } })
+        .put('open/_index', 'en-US', { type: 'json', content: { searchable: true } })
         .expect(200)
       const off = await fx.api
-        .put('open/opted-out', 'en', { type: 'json', content: {}, searchable: false })
+        .put('open/opted-out', 'en-US', { type: 'json', content: {}, searchable: false })
         .expect(200)
       expect(off.body).toMatchObject({ searchable: false, searchableSource: 'document' })
 
       const inherited = await fx.api
-        .put('open/plain', 'en', { type: 'json', content: {} })
+        .put('open/plain', 'en-US', { type: 'json', content: {} })
         .expect(200)
       expect(inherited.body).toMatchObject({ searchable: true, searchableSource: 'folder' })
     })
 
     it('goes back to inheriting when the override is cleared', async () => {
       await fx.api
-        .put('opted-in', 'en', { type: 'json', content: {}, searchable: null })
+        .put('opted-in', 'en-US', { type: 'json', content: {}, searchable: null })
         .expect(200)
-      const read = await fx.api.get('opted-in', 'en').expect(200)
+      const read = await fx.api.get('opted-in', 'en-US').expect(200)
       expect(read.body).toMatchObject({ searchable: false, searchableSource: 'folder' })
     })
 
@@ -490,9 +506,9 @@ describe('documents', () => {
     let fx: Fixture
     beforeAll(async () => {
       fx = await fixture()
-      await fx.api.put('_schemas/hero', 'en', { type: 'json', content: HERO }).expect(200)
+      await fx.api.put('_schemas/hero', 'en-US', { type: 'json', content: HERO }).expect(200)
       await fx.api
-        .put('landing/_index', 'en', { type: 'json', content: { defaultSchema: 'hero' } })
+        .put('landing/_index', 'en-US', { type: 'json', content: { defaultSchema: 'hero' } })
         .expect(200)
     })
 
@@ -500,7 +516,7 @@ describe('documents', () => {
       // `landing/_index` carries the `defaultSchema` every document under it
       // inherits; it must not report that default as a binding on itself.
       const res = await fx.api
-        .put('landing/_index', 'en', { type: 'json', content: { defaultSchema: 'hero' } })
+        .put('landing/_index', 'en-US', { type: 'json', content: { defaultSchema: 'hero' } })
         .expect(200)
       expect(res.body).toMatchObject({
         schema: null,
@@ -511,7 +527,7 @@ describe('documents', () => {
 
     it('binds a json document to a schema directly or through its folder', async () => {
       let res = await fx.api
-        .put('landing/a', 'en', { type: 'json', content: { title: 'A' } })
+        .put('landing/a', 'en-US', { type: 'json', content: { title: 'A' } })
         .expect(200)
       expect(res.body).toMatchObject({
         schema: null,
@@ -520,7 +536,7 @@ describe('documents', () => {
       })
 
       res = await fx.api
-        .put('landing/b', 'en', { type: 'json', content: { title: 'B' }, schema: 'hero' })
+        .put('landing/b', 'en-US', { type: 'json', content: { title: 'B' }, schema: 'hero' })
         .expect(200)
       expect(res.body).toMatchObject({
         schema: 'hero',
@@ -528,7 +544,7 @@ describe('documents', () => {
         schemaSource: 'document',
       })
 
-      res = await fx.api.put('blog/c', 'en', { type: 'json', content: {} }).expect(200)
+      res = await fx.api.put('blog/c', 'en-US', { type: 'json', content: {} }).expect(200)
       expect(res.body).toMatchObject({
         schema: null,
         effectiveSchema: null,
@@ -538,19 +554,19 @@ describe('documents', () => {
 
     it('refuses a schema on md/text documents and an unknown schema name', async () => {
       let res = await fx.api
-        .put('blog/post', 'en', { type: 'md', content: '# x', schema: 'hero' })
+        .put('blog/post', 'en-US', { type: 'md', content: '# x', schema: 'hero' })
         .expect(422)
       expect(res.body.fields).toEqual({ schema: 'Only json documents can have a schema.' })
 
       res = await fx.api
-        .put('landing/x', 'en', { type: 'json', content: {}, schema: 'nope' })
+        .put('landing/x', 'en-US', { type: 'json', content: {}, schema: 'nope' })
         .expect(422)
       expect(res.body.fields).toEqual({ schema: 'This project has no schema named "nope".' })
     })
 
     it('clears a document schema with null and falls back to the folder', async () => {
       const res = await fx.api
-        .put('landing/b', 'en', { type: 'json', content: { title: 'B' }, schema: null })
+        .put('landing/b', 'en-US', { type: 'json', content: { title: 'B' }, schema: null })
         .expect(200)
       expect(res.body).toMatchObject({
         schema: null,
@@ -561,14 +577,14 @@ describe('documents', () => {
 
     it('leaves the binding alone when a write says nothing about it', async () => {
       await fx.api
-        .put('landing/kept', 'en', { type: 'json', content: {}, schema: 'hero' })
+        .put('landing/kept', 'en-US', { type: 'json', content: {}, schema: 'hero' })
         .expect(200)
       const again = await fx.api
-        .put('landing/kept', 'en', { type: 'json', content: { title: 'Kept' } })
+        .put('landing/kept', 'en-US', { type: 'json', content: { title: 'Kept' } })
         .expect(200)
       expect(again.body).toMatchObject({ schema: 'hero', schemaSource: 'document' })
 
-      const read = await fx.api.get('landing/kept', 'en').expect(200)
+      const read = await fx.api.get('landing/kept', 'en-US').expect(200)
       expect(read.body).toMatchObject({
         schema: 'hero',
         effectiveSchema: 'hero',
@@ -581,29 +597,29 @@ describe('documents', () => {
         'Use lowercase letters, numbers and hyphens, starting with a letter or number.'
 
       let res = await fx.api
-        .put('landing/bad', 'en', { type: 'json', content: {}, schema: 'Hero Banner' })
+        .put('landing/bad', 'en-US', { type: 'json', content: {}, schema: 'Hero Banner' })
         .expect(422)
       expect(res.body.fields).toEqual({ schema: badName })
 
       // Refused here rather than at the `_schemas/<name>` it could never
       // address: no key is 600 characters long.
       res = await fx.api
-        .put('landing/bad', 'en', { type: 'json', content: {}, schema: 'a'.repeat(600) })
+        .put('landing/bad', 'en-US', { type: 'json', content: {}, schema: 'a'.repeat(600) })
         .expect(422)
       expect(res.body.fields).toEqual({ schema: badName })
     })
 
     it('refuses a schema on a schema document, and ignores a defaultSchema on _schemas/', async () => {
       const res = await fx.api
-        .put('_schemas/other', 'en', { type: 'json', content: HERO, schema: 'hero' })
+        .put('_schemas/other', 'en-US', { type: 'json', content: HERO, schema: 'hero' })
         .expect(422)
       expect(res.body.fields).toEqual({ schema: 'A schema document has no schema.' })
 
       await fx.api
-        .put('_schemas/_index', 'en', { type: 'json', content: { defaultSchema: 'hero' } })
+        .put('_schemas/_index', 'en-US', { type: 'json', content: { defaultSchema: 'hero' } })
         .expect(200)
       const written = await fx.api
-        .put('_schemas/plain', 'en', { type: 'json', content: HERO })
+        .put('_schemas/plain', 'en-US', { type: 'json', content: HERO })
         .expect(200)
       expect(written.body).toMatchObject({
         schema: null,
@@ -614,7 +630,7 @@ describe('documents', () => {
 
     it('does not hand a folder default to an md document under the same folder', async () => {
       const res = await fx.api
-        .put('landing/notes', 'en', { type: 'md', content: '# Notes' })
+        .put('landing/notes', 'en-US', { type: 'md', content: '# Notes' })
         .expect(200)
       expect(res.body).toMatchObject({
         schema: null,
@@ -629,19 +645,19 @@ describe('documents', () => {
       // schema exists is where the missing name surfaces — there is nothing to
       // check its body against.
       await fx.api
-        .put('later/_index', 'en', { type: 'json', content: { defaultSchema: 'not-yet' } })
+        .put('later/_index', 'en-US', { type: 'json', content: { defaultSchema: 'not-yet' } })
         .expect(200)
       const refused = await fx.api
-        .put('later/page', 'en', { type: 'json', content: {} })
+        .put('later/page', 'en-US', { type: 'json', content: {} })
         .expect(422)
       expect(refused.body.fields).toEqual({
         schema: 'This project has no schema named "not-yet".',
       })
 
       await fx.api
-        .put('_schemas/not-yet', 'en', { type: 'json', content: { type: 'object' } })
+        .put('_schemas/not-yet', 'en-US', { type: 'json', content: { type: 'object' } })
         .expect(200)
-      const res = await fx.api.put('later/page', 'en', { type: 'json', content: {} }).expect(200)
+      const res = await fx.api.put('later/page', 'en-US', { type: 'json', content: {} }).expect(200)
       expect(res.body).toMatchObject({
         schema: null,
         effectiveSchema: 'not-yet',
@@ -690,26 +706,26 @@ describe('documents', () => {
     beforeAll(async () => {
       fx = await fixture()
       await fx.api
-        .put('_schemas/hero', 'en', { type: 'json', content: { ...HERO, required: ['title'] } })
+        .put('_schemas/hero', 'en-US', { type: 'json', content: { ...HERO, required: ['title'] } })
         .expect(200)
       // On the folder, so both locales of every page under it are bound: a
       // `schema` on the row would bind the one locale that was written with it.
       await fx.api
-        .put('landing/_index', 'en', { type: 'json', content: { defaultSchema: 'hero' } })
+        .put('landing/_index', 'en-US', { type: 'json', content: { defaultSchema: 'hero' } })
         .expect(200)
       await fx.api
-        .put('landing/hero', 'en', { type: 'json', content: { title: 'Hello' } })
+        .put('landing/hero', 'en-US', { type: 'json', content: { title: 'Hello' } })
         .expect(200)
     })
 
     it('accepts an empty translation under a schema with a required field', async () => {
       // Starting a translation is an empty body, and every field falls back.
-      await fx.api.put('landing/hero', 'de', { type: 'json', content: {} }).expect(200)
+      await fx.api.put('landing/hero', 'de-DE', { type: 'json', content: {} }).expect(200)
     })
 
     it('still refuses a translation that sets the field to the wrong type', async () => {
       const res = await fx.api
-        .put('landing/hero', 'de', { type: 'json', content: { title: 7 } })
+        .put('landing/hero', 'de-DE', { type: 'json', content: { title: 7 } })
         .expect(422)
       // The path names the translation's own field, and the message is not
       // attributed anywhere else: the translator wrote this value.
@@ -717,7 +733,9 @@ describe('documents', () => {
     })
 
     it('still refuses the default locale for a field it is missing', async () => {
-      const res = await fx.api.put('landing/other', 'en', { type: 'json', content: {} }).expect(422)
+      const res = await fx.api
+        .put('landing/other', 'en-US', { type: 'json', content: {} })
+        .expect(422)
       expect(res.body.fields['content.title']).toEqual(expect.any(String))
     })
 
@@ -725,10 +743,10 @@ describe('documents', () => {
       // Nothing to merge over, so the translation is measured on its own —
       // which is right: there is no fallback for a reader to receive either.
       const res = await fx.api
-        .put('landing/orphan', 'de', { type: 'json', content: {} })
+        .put('landing/orphan', 'de-DE', { type: 'json', content: {} })
         .expect(422)
       expect(res.body.error).toBe('validation_failed')
-      // And it says so in the translator's own terms: there is no `en`
+      // And it says so in the translator's own terms: there is no `en-US`
       // document to go and fix, so sending them to one would be a dead end.
       expect(res.body.fields).toEqual({ 'content.title': 'Missing `title`.' })
     })
@@ -737,17 +755,17 @@ describe('documents', () => {
       // A page and its translation move together in one push, so a save is
       // measured against drafts throughout (§3.1).
       await fx.api
-        .put('landing/fresh', 'en', { type: 'json', content: { title: 'New' } })
+        .put('landing/fresh', 'en-US', { type: 'json', content: { title: 'New' } })
         .expect(200)
-      await fx.api.put('landing/fresh', 'de', { type: 'json', content: {} }).expect(200)
+      await fx.api.put('landing/fresh', 'de-DE', { type: 'json', content: {} }).expect(200)
     })
 
     it('says which locale a failure the translator cannot fix comes from', async () => {
-      // The schema gained a required field after `en` was written, so the body
-      // `de` falls back to no longer supplies it. `cta` is in neither body: the
-      // translator's editor shows no such input, and the fix is in `en`.
+      // The schema gained a required field after `en-US` was written, so the body
+      // `de-DE` falls back to no longer supplies it. `cta` is in neither body: the
+      // translator's editor shows no such input, and the fix is in `en-US`.
       await fx.api
-        .put('_schemas/hero', 'en', {
+        .put('_schemas/hero', 'en-US', {
           type: 'json',
           content: {
             type: 'object',
@@ -759,9 +777,9 @@ describe('documents', () => {
         .expect(200)
 
       const res = await fx.api
-        .put('landing/hero', 'de', { type: 'json', content: { title: 'Hallo' } })
+        .put('landing/hero', 'de-DE', { type: 'json', content: { title: 'Hallo' } })
         .expect(422)
-      expect(res.body.fields).toEqual({ 'content.cta': 'Inherited from en: Missing `cta`.' })
+      expect(res.body.fields).toEqual({ 'content.cta': 'Inherited from en-US: Missing `cta`.' })
     })
   })
 
@@ -769,14 +787,14 @@ describe('documents', () => {
     let fx: Fixture
     beforeAll(async () => {
       fx = await fixture()
-      await fx.api.put('landing/hero', 'en', { type: 'json', content: { n: 1 } }).expect(200)
-      await fx.api.put('landing/hero', 'de', { type: 'json', content: { n: 2 } }).expect(200)
-      await fx.api.put('landing/pricing', 'en', { type: 'json', content: { n: 3 } }).expect(200)
-      await fx.api.put('docs/intro', 'en', { type: 'md', content: '# Intro' }).expect(200)
+      await fx.api.put('landing/hero', 'en-US', { type: 'json', content: { n: 1 } }).expect(200)
+      await fx.api.put('landing/hero', 'de-DE', { type: 'json', content: { n: 2 } }).expect(200)
+      await fx.api.put('landing/pricing', 'en-US', { type: 'json', content: { n: 3 } }).expect(200)
+      await fx.api.put('docs/intro', 'en-US', { type: 'md', content: '# Intro' }).expect(200)
       await fx.api
-        .put('docs/_index', 'en', { type: 'json', content: { title: 'Docs' } })
+        .put('docs/_index', 'en-US', { type: 'json', content: { title: 'Docs' } })
         .expect(200)
-      await fx.api.put('_index', 'en', { type: 'json', content: { title: 'Root' } }).expect(200)
+      await fx.api.put('_index', 'en-US', { type: 'json', content: { title: 'Root' } }).expect(200)
     })
 
     it('lists documents under a prefix without their bodies', async () => {
@@ -785,7 +803,7 @@ describe('documents', () => {
       expect(res.body.items[0]).toMatchObject({ key: 'landing/hero' })
       expect(
         res.body.items.map((i: { key: string; locale: string }) => `${i.key}:${i.locale}`),
-      ).toEqual(['landing/hero:de', 'landing/hero:en', 'landing/pricing:en'])
+      ).toEqual(['landing/hero:de-DE', 'landing/hero:en-US', 'landing/pricing:en-US'])
       expect(res.body.nextCursor).toBeNull()
     })
 
@@ -821,13 +839,13 @@ describe('documents', () => {
     })
 
     it('filters by locale and by type', async () => {
-      const german = await fx.api.list({ locale: 'de' }).expect(200)
+      const german = await fx.api.list({ locale: 'de-DE' }).expect(200)
       expect(german.body.items.map((i: { key: string }) => i.key)).toEqual(['landing/hero'])
 
       const markdown = await fx.api.list({ type: 'md' }).expect(200)
       expect(markdown.body.items.map((i: { key: string }) => i.key)).toEqual(['docs/intro'])
 
-      const both = await fx.api.list({ type: 'md', locale: 'de' }).expect(200)
+      const both = await fx.api.list({ type: 'md', locale: 'de-DE' }).expect(200)
       expect(both.body.items).toEqual([])
     })
 
@@ -844,10 +862,10 @@ describe('documents', () => {
       // Both locales of `landing/hero`, which a cursor on the key alone would
       // have skipped past.
       expect(seen).toEqual([
-        'docs/intro:en',
-        'landing/hero:de',
-        'landing/hero:en',
-        'landing/pricing:en',
+        'docs/intro:en-US',
+        'landing/hero:de-DE',
+        'landing/hero:en-US',
+        'landing/pricing:en-US',
       ])
     })
 
@@ -880,41 +898,41 @@ describe('documents', () => {
     })
 
     it('stops serving a deleted document without touching its history', async () => {
-      await fx.api.put('landing/hero', 'de', { type: 'json', content: { v: 1 } }).expect(200)
-      await fx.api.put('landing/hero', 'de', { type: 'json', content: { v: 2 } }).expect(200)
-      await fx.api.del('landing/hero', 'de').expect(204)
+      await fx.api.put('landing/hero', 'de-DE', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.api.put('landing/hero', 'de-DE', { type: 'json', content: { v: 2 } }).expect(200)
+      await fx.api.del('landing/hero', 'de-DE').expect(204)
 
-      await fx.api.get('landing/hero', 'de').expect(404)
+      await fx.api.get('landing/hero', 'de-DE').expect(404)
       const list = await fx.api.list({ prefix: 'landing/' }).expect(200)
-      expect(list.body.items.find((i: { locale: string }) => i.locale === 'de')).toBeUndefined()
+      expect(list.body.items.find((i: { locale: string }) => i.locale === 'de-DE')).toBeUndefined()
       // Versions are never deleted, so the history route still answers.
-      const versions = await fx.api.versions('landing/hero', 'de').expect(200)
+      const versions = await fx.api.versions('landing/hero', 'de-DE').expect(200)
       expect(versions.body.items.map((v: { number: number }) => v.number)).toEqual([2, 1])
     })
 
     it('answers 404 for a second delete, and for a key that was never there', async () => {
-      await fx.api.del('landing/hero', 'de').expect(404)
-      await fx.api.del('landing/never', 'de').expect(404)
+      await fx.api.del('landing/hero', 'de-DE').expect(404)
+      await fx.api.del('landing/never', 'de-DE').expect(404)
     })
 
     it('revives the document on the next write, continuing the numbering', async () => {
       const revived = await fx.api
-        .put('landing/hero', 'de', { type: 'json', content: { v: 3 } })
+        .put('landing/hero', 'de-DE', { type: 'json', content: { v: 3 } })
         .expect(200)
       expect(revived.body.version).toBe(3)
-      const versions = await fx.api.versions('landing/hero', 'de').expect(200)
+      const versions = await fx.api.versions('landing/hero', 'de-DE').expect(200)
       expect(versions.body.items.map((v: { number: number }) => v.number)).toEqual([3, 2, 1])
-      await fx.api.get('landing/hero', 'de').expect(200)
+      await fx.api.get('landing/hero', 'de-DE').expect(200)
     })
 
     it('revives it even when the content is the one it was deleted with', async () => {
-      await fx.api.put('landing/same', 'en', { type: 'json', content: { v: 1 } }).expect(200)
-      await fx.api.del('landing/same', 'en').expect(204)
+      await fx.api.put('landing/same', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.api.del('landing/same', 'en-US').expect(204)
       const revived = await fx.api
-        .put('landing/same', 'en', { type: 'json', content: { v: 1 } })
+        .put('landing/same', 'en-US', { type: 'json', content: { v: 1 } })
         .expect(200)
       expect(revived.body.version).toBe(1)
-      await fx.api.get('landing/same', 'en').expect(200)
+      await fx.api.get('landing/same', 'en-US').expect(200)
     })
   })
 
@@ -928,50 +946,52 @@ describe('documents', () => {
 
     it('refuses a cli key writing into a dashboard-only folder', async () => {
       await fx.api
-        .put('blog/_index', 'en', { type: 'json', content: { syncSource: 'dashboard' } })
+        .put('blog/_index', 'en-US', { type: 'json', content: { syncSource: 'dashboard' } })
         .expect(200)
 
       const res = await fx
         .as(cli)
-        .put('blog/post', 'en', { type: 'md', content: '# hi' })
+        .put('blog/post', 'en-US', { type: 'md', content: '# hi' })
         .expect(403)
       expect(res.body.message).toMatch(/dashboard/i)
       expect(res.body.message).toMatch(/blog\//)
     })
 
     it('allows the dashboard to write the same document', async () => {
-      await fx.api.put('blog/post', 'en', { type: 'md', content: '# hi' }).expect(200)
+      await fx.api.put('blog/post', 'en-US', { type: 'md', content: '# hi' }).expect(200)
     })
 
     it('refuses a signed-in person writing into a cli-only folder', async () => {
       await fx.api
-        .put('repo/_index', 'en', { type: 'json', content: { syncSource: 'cli' } })
+        .put('repo/_index', 'en-US', { type: 'json', content: { syncSource: 'cli' } })
         .expect(200)
 
-      const res = await fx.api.put('repo/page', 'en', { type: 'md', content: '# hi' }).expect(403)
+      const res = await fx.api
+        .put('repo/page', 'en-US', { type: 'md', content: '# hi' })
+        .expect(403)
       expect(res.body.message).toMatch(/cli/i)
-      await fx.as(cli).put('repo/page', 'en', { type: 'md', content: '# hi' }).expect(200)
+      await fx.as(cli).put('repo/page', 'en-US', { type: 'md', content: '# hi' }).expect(200)
     })
 
     it('applies to deletes as well as writes', async () => {
-      const refused = await fx.api.del('repo/page', 'en').expect(403)
+      const refused = await fx.api.del('repo/page', 'en-US').expect(403)
       expect(refused.body.message).toMatch(/cli/i)
       // The actor the folder does accept still deletes it.
-      await fx.as(cli).del('repo/page', 'en').expect(204)
+      await fx.as(cli).del('repo/page', 'en-US').expect(204)
     })
 
     it('lets an owner change a cli folder policy from the dashboard', async () => {
       await fx.api
-        .put('locked/_index', 'en', { type: 'json', content: { syncSource: 'cli' } })
+        .put('locked/_index', 'en-US', { type: 'json', content: { syncSource: 'cli' } })
         .expect(200)
 
       // The policy binds the owner's ordinary content like anyone else's...
-      await fx.api.put('locked/page', 'en', { type: 'md', content: '# hi' }).expect(403)
+      await fx.api.put('locked/page', 'en-US', { type: 'md', content: '# hi' }).expect(403)
 
       // ...and not the document that holds the policy itself, or a folder
       // marked `cli` would lock the dashboard out of ever changing it back.
       await fx.api
-        .put('locked/_index', 'en', {
+        .put('locked/_index', 'en-US', {
           type: 'json',
           content: { syncSource: 'cli', searchable: false },
         })
@@ -987,7 +1007,7 @@ describe('documents', () => {
         .expect(201)
 
       const res = await docs(app, editor.cookie, fx.slug, 'main')
-        .put('locked/_index', 'en', { type: 'json', content: { syncSource: 'any' } })
+        .put('locked/_index', 'en-US', { type: 'json', content: { syncSource: 'any' } })
         .expect(403)
       expect(res.body.message).toMatch(/cli/i)
     })
@@ -997,20 +1017,20 @@ describe('documents', () => {
       // still binding — `effectiveSettings` reads the current version.
       const res = await fx
         .as(cli)
-        .put('blog/another', 'en', { type: 'md', content: '# x' })
+        .put('blog/another', 'en-US', { type: 'md', content: '# x' })
         .expect(403)
       expect(res.body.message).toMatch(/dashboard/i)
     })
 
     it('leaves a folder nobody has configured open to both', async () => {
-      await fx.api.put('shared/page', 'en', { type: 'md', content: '# a' }).expect(200)
-      await fx.as(cli).put('shared/page', 'en', { type: 'md', content: '# b' }).expect(200)
+      await fx.api.put('shared/page', 'en-US', { type: 'md', content: '# a' }).expect(200)
+      await fx.as(cli).put('shared/page', 'en-US', { type: 'md', content: '# b' }).expect(200)
     })
 
     it('names a key as the author of what it wrote', async () => {
-      const res = await fx.as(cli).get('shared/page', 'en').expect(200)
+      const res = await fx.as(cli).get('shared/page', 'en-US').expect(200)
       expect(res.body.createdBy).toMatch(/^user:[0-9a-f]{24}$/)
-      const versions = await fx.as(cli).versions('shared/page', 'en').expect(200)
+      const versions = await fx.as(cli).versions('shared/page', 'en-US').expect(200)
       expect(versions.body.items[0].createdBy).toMatch(/^key:qk_/)
     })
   })
@@ -1023,7 +1043,7 @@ describe('documents', () => {
       fx = await fixture()
       cli = await fx.key('content:read', 'content:write')
       await fx.api
-        .put('ui/_index', 'en', { type: 'json', content: { syncSource: 'dashboard' } })
+        .put('ui/_index', 'en-US', { type: 'json', content: { syncSource: 'dashboard' } })
         .expect(200)
     })
 
@@ -1034,11 +1054,11 @@ describe('documents', () => {
      * `PUT` has always checked the other way round.
      */
     it('refuses a key in a dashboard-only folder before it says whether the document exists', async () => {
-      const missing = await fx.as(cli).del('ui/never-existed', 'en').expect(403)
+      const missing = await fx.as(cli).del('ui/never-existed', 'en-US').expect(403)
       expect(missing.body.message).toBe('Folder ui/ accepts changes only from the dashboard.')
 
-      await fx.api.put('ui/real', 'en', { type: 'json', content: { v: 1 } }).expect(200)
-      const existing = await fx.as(cli).del('ui/real', 'en').expect(403)
+      await fx.api.put('ui/real', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
+      const existing = await fx.as(cli).del('ui/real', 'en-US').expect(403)
       expect(existing.body.message).toBe(missing.body.message)
     })
 
@@ -1050,11 +1070,11 @@ describe('documents', () => {
      * is, from 422s alone.
      */
     it('refuses a write to a dashboard-only folder before it says whether the document exists', async () => {
-      await fx.api.put('ui/typed', 'en', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.api.put('ui/typed', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
 
       const missing = await fx
         .as(cli)
-        .put('ui/never-written', 'en', { type: 'md', content: '# hi' })
+        .put('ui/never-written', 'en-US', { type: 'md', content: '# hi' })
         .expect(403)
       expect(missing.body.message).toBe('Folder ui/ accepts changes only from the dashboard.')
 
@@ -1062,13 +1082,13 @@ describe('documents', () => {
       // have: the 422 about the type is the thing the actor must not be told.
       const existing = await fx
         .as(cli)
-        .put('ui/typed', 'en', { type: 'md', content: '# hi' })
+        .put('ui/typed', 'en-US', { type: 'md', content: '# hi' })
         .expect(403)
       expect(existing.body.message).toBe(missing.body.message)
     })
 
     it('still answers 404 for a missing key in a folder the actor may write', async () => {
-      await fx.as(cli).del('open/never-existed', 'en').expect(404)
+      await fx.as(cli).del('open/never-existed', 'en-US').expect(404)
     })
   })
 
@@ -1076,24 +1096,24 @@ describe('documents', () => {
     let fx: Fixture
     beforeAll(async () => {
       fx = await fixture()
-      await fx.api.put('landing/hero', 'en', { type: 'json', content: { n: 1 } }).expect(200)
+      await fx.api.put('landing/hero', 'en-US', { type: 'json', content: { n: 1 } }).expect(200)
     })
 
     it('lets a read-only key read but never write', async () => {
       const read = await fx.key('content:read')
-      await fx.as(read).get('landing/hero', 'en').expect(200)
+      await fx.as(read).get('landing/hero', 'en-US').expect(200)
       await fx.as(read).list().expect(200)
-      await fx.as(read).versions('landing/hero', 'en').expect(200)
+      await fx.as(read).versions('landing/hero', 'en-US').expect(200)
 
-      const refused = await fx.as(read).put('landing/hero', 'en', { type: 'json', content: {} })
+      const refused = await fx.as(read).put('landing/hero', 'en-US', { type: 'json', content: {} })
       expect(refused.status).toBe(403)
       expect(refused.body.message).toMatch(/content:write/)
-      await fx.as(read).del('landing/hero', 'en').expect(403)
+      await fx.as(read).del('landing/hero', 'en-US').expect(403)
     })
 
     it('needs content:read even to read', async () => {
       const publishOnly = await fx.key('content:publish')
-      const refused = await fx.as(publishOnly).get('landing/hero', 'en').expect(403)
+      const refused = await fx.as(publishOnly).get('landing/hero', 'en-US').expect(403)
       expect(refused.body.message).toMatch(/content:read/)
     })
 
@@ -1106,21 +1126,21 @@ describe('documents', () => {
         .expect(201)
 
       const api = docs(app, viewer.cookie, fx.slug, 'main')
-      await api.get('landing/hero', 'en').expect(200)
-      await api.put('landing/hero', 'en', { type: 'json', content: {} }).expect(403)
-      await api.del('landing/hero', 'en').expect(403)
+      await api.get('landing/hero', 'en-US').expect(200)
+      await api.put('landing/hero', 'en-US', { type: 'json', content: {} }).expect(403)
+      await api.del('landing/hero', 'en-US').expect(403)
     })
 
     it('hides the whole environment from someone who is not a member', async () => {
       const stranger = await registerAndLogin(app)
       const api = docs(app, stranger.cookie, fx.slug, 'main')
       await api.list().expect(404)
-      await api.get('landing/hero', 'en').expect(404)
-      await api.put('landing/hero', 'en', { type: 'json', content: {} }).expect(404)
+      await api.get('landing/hero', 'en-US').expect(404)
+      await api.put('landing/hero', 'en-US', { type: 'json', content: {} }).expect(404)
     })
 
     it('answers 404 for an environment the project does not have', async () => {
-      await docs(app, fx.cookie, fx.slug, 'nowhere').get('landing/hero', 'en').expect(404)
+      await docs(app, fx.cookie, fx.slug, 'nowhere').get('landing/hero', 'en-US').expect(404)
       await docs(app, fx.cookie, fx.slug, 'nowhere').list().expect(404)
     })
   })
@@ -1133,12 +1153,12 @@ describe('documents', () => {
 
     it('numbers two simultaneous writes 1 and 2 rather than colliding', async () => {
       const [first, second] = await Promise.all([
-        fx.api.put('race/one', 'en', { type: 'json', content: { n: 1 } }),
-        fx.api.put('race/one', 'en', { type: 'json', content: { n: 2 } }),
+        fx.api.put('race/one', 'en-US', { type: 'json', content: { n: 1 } }),
+        fx.api.put('race/one', 'en-US', { type: 'json', content: { n: 2 } }),
       ])
       expect([first.status, second.status]).toEqual([200, 200])
 
-      const versions = await fx.api.versions('race/one', 'en', { bodies: 1 }).expect(200)
+      const versions = await fx.api.versions('race/one', 'en-US', { bodies: 1 }).expect(200)
       expect(versions.body.items.map((v: { number: number }) => v.number)).toEqual([2, 1])
       // And the hashes are of the two bodies that were sent, in some order.
       expect(
@@ -1148,12 +1168,12 @@ describe('documents', () => {
 
     it('keeps a single version when both writers send the same body', async () => {
       const results = await Promise.all([
-        fx.api.put('race/same', 'en', { type: 'json', content: { n: 1 } }),
-        fx.api.put('race/same', 'en', { type: 'json', content: { n: 1 } }),
+        fx.api.put('race/same', 'en-US', { type: 'json', content: { n: 1 } }),
+        fx.api.put('race/same', 'en-US', { type: 'json', content: { n: 1 } }),
       ])
       expect(results.map((r) => r.status)).toEqual([200, 200])
 
-      const versions = await fx.api.versions('race/same', 'en').expect(200)
+      const versions = await fx.api.versions('race/same', 'en-US').expect(200)
       expect(versions.body.items.map((v: { number: number }) => v.number)).toEqual([1])
     })
 
@@ -1179,7 +1199,7 @@ describe('documents', () => {
 
       try {
         const res = await fx.api
-          .put('race/hopeless', 'en', { type: 'json', content: {} })
+          .put('race/hopeless', 'en-US', { type: 'json', content: {} })
           .expect(409)
         // Nothing is wrong with the request, so it is not a 500 and there is
         // nothing to put under a `fields` map: just the instruction that helps.
@@ -1206,7 +1226,7 @@ describe('documents', () => {
       fx = await fixture()
     })
 
-    const put = (body: PutDocumentBody) => fx.api.put(key, 'en', body)
+    const put = (body: PutDocumentBody) => fx.api.put(key, 'en-US', body)
 
     it('saves when the header names the version the editor was holding', async () => {
       const first = await put({ type: 'json', content: { v: 1 } }).expect(200)
@@ -1229,18 +1249,18 @@ describe('documents', () => {
       expect(res.body).toEqual({ error: 'conflict', message: HEAD_MOVED })
 
       // Nothing was written: the head is still what the other writer left.
-      const head = await fx.api.get(key, 'en').expect(200)
+      const head = await fx.api.get(key, 'en-US').expect(200)
       expect(head.body.content).toEqual({ v: 4 })
       expect(head.body.version).toBe(4)
     })
 
     it('refuses a header naming a document that does not exist yet', async () => {
       await fx.api
-        .put('landing/brand-new', 'en', { type: 'json', content: { v: 1 } })
+        .put('landing/brand-new', 'en-US', { type: 'json', content: { v: 1 } })
         .set('If-Match', `W/"${'a'.repeat(64)}"`)
         .expect(409)
       // And the refusal created nothing on the way past.
-      await fx.api.get('landing/brand-new', 'en').expect(404)
+      await fx.api.get('landing/brand-new', 'en-US').expect(404)
     })
 
     /**
@@ -1257,7 +1277,7 @@ describe('documents', () => {
       expect(res.body.fields._form).toBe(BAD_IF_MATCH)
 
       // Refused before anything was read, so the head has not moved.
-      const head = await fx.api.get(key, 'en').expect(200)
+      const head = await fx.api.get(key, 'en-US').expect(200)
       expect(head.body.content).toEqual({ v: 4 })
     })
 
@@ -1285,25 +1305,25 @@ describe('documents', () => {
     it('refuses a header naming a document somebody has since deleted', async () => {
       const deletedKey = 'landing/deleted-under-me'
       const held = (
-        await fx.api.put(deletedKey, 'en', { type: 'json', content: { v: 1 } }).expect(200)
+        await fx.api.put(deletedKey, 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
       ).body.contentHash
-      await fx.api.del(deletedKey, 'en').expect(204)
+      await fx.api.del(deletedKey, 'en-US').expect(204)
 
       const res = await fx.api
-        .put(deletedKey, 'en', { type: 'json', content: { v: 2 } })
+        .put(deletedKey, 'en-US', { type: 'json', content: { v: 2 } })
         .set('If-Match', `W/"${held}"`)
         .expect(409)
       expect(res.body).toEqual({ error: 'conflict', message: HEAD_MOVED })
 
       // Nothing was revived on the way past.
-      await fx.api.get(deletedKey, 'en').expect(404)
+      await fx.api.get(deletedKey, 'en-US').expect(404)
 
       // And the header-less save still revives, exactly as it always has.
       const revived = await fx.api
-        .put(deletedKey, 'en', { type: 'json', content: { v: 2 } })
+        .put(deletedKey, 'en-US', { type: 'json', content: { v: 2 } })
         .expect(200)
       expect(revived.body.content).toEqual({ v: 2 })
-      await fx.api.get(deletedKey, 'en').expect(200)
+      await fx.api.get(deletedKey, 'en-US').expect(200)
     })
 
     /**
@@ -1316,17 +1336,17 @@ describe('documents', () => {
      */
     it('leaves a matching header’s no-op a no-op, metadata included', async () => {
       const noop = 'landing/conditional-noop'
-      const first = await fx.api.put(noop, 'en', { type: 'json', content: { v: 1 } }).expect(200)
+      const first = await fx.api.put(noop, 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
       const etag = `W/"${first.body.contentHash}"`
 
       const again = await fx.api
-        .put(noop, 'en', { type: 'json', content: { v: 1 } })
+        .put(noop, 'en-US', { type: 'json', content: { v: 1 } })
         .set('If-Match', etag)
         .expect(200)
       expect(again.body.version).toBe(1)
 
       const titled = await fx.api
-        .put(noop, 'en', { type: 'json', content: { v: 1 }, title: 'Unchanged' })
+        .put(noop, 'en-US', { type: 'json', content: { v: 1 }, title: 'Unchanged' })
         .set('If-Match', etag)
         .expect(200)
       expect(titled.body.title).toBe('Unchanged')

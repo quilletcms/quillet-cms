@@ -11,7 +11,7 @@ import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 
 /** `landing/hero`, which the folder binds to the simple `hero` schema. */
-const HERO = '/p/acme/docs/landing/hero?locale=en'
+const HERO = '/p/acme/docs/landing/hero?locale=en-US'
 
 /** A schema that composes another by name, and the one it names. */
 const COMPOSES = {
@@ -31,14 +31,14 @@ const REASON = 'Arrays of objects are not editable as a form yet.'
 /** Replaces the schema `landing/hero` answers to, keeping the binding. */
 function bindTo(content: unknown) {
   const key = '_schemas/hero'
-  const schema = state.documents.get(documentId(key, 'en'))!
-  state.documents.set(documentId(key, 'en'), { ...schema, content })
+  const schema = state.documents.get(documentId(key, 'en-US'))!
+  state.documents.set(documentId(key, 'en-US'), { ...schema, content })
 }
 
 /** Adds a schema to the environment, under the name a `$ref` would use. */
 function schemaNamed(name: string, content: unknown) {
   const key = `_schemas/${name}`
-  state.documents.set(documentId(key, 'en'), fx.documentView({ key, title: null, content }))
+  state.documents.set(documentId(key, 'en-US'), fx.documentView({ key, title: null, content }))
 }
 
 /**
@@ -69,7 +69,7 @@ function holdBack(name: string): { release: () => void; requests: () => number }
 
 /** Gives the document a body of its own, before anything opens it. */
 function documentHolds(content: unknown) {
-  const id = documentId('landing/hero', 'en')
+  const id = documentId('landing/hero', 'en-US')
   state.documents.set(id, fx.documentView({ ...state.documents.get(id)!, content }))
 }
 
@@ -340,19 +340,19 @@ describe('a document whose schema a form cannot be generated from', () => {
 
 describe('the documents that have no second view at all', () => {
   it('offers no toggle where there is no schema to generate one from', async () => {
-    await renderRoute('/p/acme/docs/docs/intro?locale=en')
+    await renderRoute('/p/acme/docs/docs/intro?locale=en-US')
     await screen.findByRole('textbox', { name: 'Document content' })
     expect(screen.queryByRole('tablist', { name: 'Document view' })).toBeNull()
   })
 
   it("offers no toggle for a folder's settings, which no schema describes", async () => {
-    await renderRoute('/p/acme/docs/landing/_index?locale=en')
+    await renderRoute('/p/acme/docs/landing/_index?locale=en-US')
     await screen.findByRole('textbox', { name: 'Document content' })
     expect(screen.queryByRole('tablist', { name: 'Document view' })).toBeNull()
   })
 
   it('offers no toggle for a schema, which is a schema rather than something one describes', async () => {
-    await renderRoute('/p/acme/docs/_schemas/hero?locale=en')
+    await renderRoute('/p/acme/docs/_schemas/hero?locale=en-US')
     await screen.findByRole('textbox', { name: 'Document content' })
     expect(screen.queryByRole('tablist', { name: 'Document view' })).toBeNull()
   })

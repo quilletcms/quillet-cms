@@ -140,8 +140,8 @@ export const fx = {
     id: 'p1',
     slug: 'acme',
     name: 'Acme',
-    defaultLocale: 'en',
-    locales: ['en', 'de'],
+    defaultLocale: 'en-US',
+    locales: ['en-US', 'de-DE'],
     settings: {},
     createdAt: NOW,
     // The caller's own membership rather than a fact about the project. The
@@ -162,7 +162,7 @@ export const fx = {
     const content = 'content' in overrides ? overrides.content : { title: 'Hello' }
     const document: DocumentView = {
       key: 'landing/hero',
-      locale: 'en',
+      locale: 'en-US',
       type: 'json',
       title: 'Hero',
       order: 0,

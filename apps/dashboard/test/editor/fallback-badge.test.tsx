@@ -7,19 +7,19 @@ describe('FallbackBadge', () => {
   // The badge is a `span` with nothing to press, so the only thing that keeps
   // its explanation reachable without a pointer is the tab stop it is given.
   it('reaches the fallback explanation with the keyboard', async () => {
-    render(<FallbackBadge locale="de" defaultLocale="en" />)
+    render(<FallbackBadge locale="de-DE" defaultLocale="en-US" />)
     await userEvent.tab()
-    expect(screen.getByText('Inherited from en')).toHaveFocus()
+    expect(screen.getByText('Inherited from en-US')).toHaveFocus()
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      'This field has no de value; readers get the en value until you add one.',
+      'This field has no de-DE value; readers get the en-US value until you add one.',
     )
   })
 
   it('words the consequence for a whole document when that is what is inherited', async () => {
-    render(<FallbackBadge locale="de" defaultLocale="en" scope="document" />)
+    render(<FallbackBadge locale="de-DE" defaultLocale="en-US" scope="document" />)
     await userEvent.tab()
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      'This document has no de version; readers get the en one until you write it.',
+      'This document has no de-DE version; readers get the en-US one until you write it.',
     )
   })
 })

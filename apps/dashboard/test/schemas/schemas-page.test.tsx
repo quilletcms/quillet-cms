@@ -92,7 +92,7 @@ describe('validating every document a schema is in force for', () => {
   it('reports each one, with the first problem and a way to go and fix it', async () => {
     // `landing/hero` in English loses its title, which its schema requires.
     state.documents.set(
-      documentId('landing/hero', 'en'),
+      documentId('landing/hero', 'en-US'),
       fx.documentView({ content: { subtitle: 7 } }),
     )
     await renderRoute('/p/acme/schemas')
@@ -104,10 +104,10 @@ describe('validating every document a schema is in force for', () => {
 
     const results = await screen.findByRole('dialog', { name: 'Validation results' })
     // The German copy still has its title, so it passes.
-    const german = await within(results).findByRole('link', { name: 'landing/hero (de)' })
+    const german = await within(results).findByRole('link', { name: 'landing/hero (de-DE)' })
     expect(german.closest('li')).toHaveTextContent('Valid')
 
-    const english = within(results).getByRole('link', { name: 'landing/hero (en)' })
+    const english = within(results).getByRole('link', { name: 'landing/hero (en-US)' })
     // The first message, not all of them: this is a report to act on, and the
     // document's own editor is where the rest of them are.
     expect(english.closest('li')).toHaveTextContent('Missing `title`.')

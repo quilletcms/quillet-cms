@@ -42,9 +42,9 @@ describe('resetFixtures', () => {
     expect(state.members[1]).not.toBe(fx.editor)
     expect(state.accounts[0]).not.toBe(fx.user)
 
-    state.projects[0].locales.push('fr')
+    state.projects[0].locales.push('fr-FR')
     state.keys[0].scopes.length = 0
-    expect(fx.project.locales).toEqual(['en', 'de'])
+    expect(fx.project.locales).toEqual(['en-US', 'de-DE'])
     expect(fx.keyView.scopes).toEqual(['content:read', 'content:write'])
   })
 
@@ -55,13 +55,13 @@ describe('resetFixtures', () => {
     fx.project.createdAt = '1999-12-31T00:00:00.000Z'
     try {
       const { data: project } = await api.POST('/api/v1/projects', {
-        body: { slug: 'beta', name: 'Beta', defaultLocale: 'en', locales: ['en'] },
+        body: { slug: 'beta', name: 'Beta', defaultLocale: 'en-US', locales: ['en-US'] },
       })
       expect(project?.createdAt).toBe(NOW)
       const { data: document } = await api.PUT(
         '/api/v1/projects/{project}/envs/{env}/documents/{key}',
         {
-          params: { path: { ...acme, key: 'docs/intro' }, query: { locale: 'en' } },
+          params: { path: { ...acme, key: 'docs/intro' }, query: { locale: 'en-US' } },
           body: { type: 'md', content: '# Later' },
         },
       )
@@ -112,7 +112,7 @@ describe('document handlers', () => {
 
   it('reads a document by its slash key', async () => {
     const { data } = await api.GET(path, {
-      params: { path: { ...acme, key: 'docs/intro' }, query: { locale: 'en' } },
+      params: { path: { ...acme, key: 'docs/intro' }, query: { locale: 'en-US' } },
     })
     expect(data?.title).toBe('Intro')
     expect(data?.publishedVersion).toBe(1)
@@ -126,13 +126,13 @@ describe('document handlers', () => {
 
   it('increments the version and appends history on a write', async () => {
     const { data } = await api.PUT(path, {
-      params: { path: { ...acme, key: 'docs/intro' }, query: { locale: 'en' } },
+      params: { path: { ...acme, key: 'docs/intro' }, query: { locale: 'en-US' } },
       body: { type: 'md', content: '# Intro, revised', message: 'Tidy up' },
     })
     expect(data?.version).toBe(3)
     const { data: versions } = await api.GET(
       '/api/v1/projects/{project}/envs/{env}/versions/{key}',
-      { params: { path: { ...acme, key: 'docs/intro' }, query: { locale: 'en' } } },
+      { params: { path: { ...acme, key: 'docs/intro' }, query: { locale: 'en-US' } } },
     )
     expect(versions?.items[0]).toMatchObject({ number: 3, message: 'Tidy up' })
     expect(versions?.nextCursor).toBeNull()
@@ -154,7 +154,7 @@ describe('document handlers', () => {
     // A request body that is not an object at all: nothing in it has a path,
     // so the one message goes where a form's banner will find it.
     const put = api.PUT(path, {
-      params: { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en' } },
+      params: { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en-US' } },
       body: ['not', 'an', 'object'] as never,
     })
     await expect(put).rejects.toMatchObject({ status: 422, code: 'validation_failed' })
@@ -163,11 +163,11 @@ describe('document handlers', () => {
         _form: 'Invalid input: expected object, received array',
       })
     })
-    expect(state.documents.get('landing/hero@en')?.version).toBe(1)
+    expect(state.documents.get('landing/hero@en-US')?.version).toBe(1)
   })
 
   describe('with an If-Match', () => {
-    const hero = { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en' } }
+    const hero = { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en-US' } }
 
     it('refuses a PUT whose If-Match names a hash that is no longer the head', async () => {
       const put = api.PUT(path, {
@@ -182,11 +182,11 @@ describe('document handlers', () => {
           'This document has changed since you opened it. Reload it and apply your change again.',
       })
       // Nothing was written.
-      expect(state.documents.get('landing/hero@en')?.content).toEqual({ title: 'Hello' })
+      expect(state.documents.get('landing/hero@en-US')?.content).toEqual({ title: 'Hello' })
     })
 
     it('saves when the If-Match names the head, quoted either way', async () => {
-      const head = state.documents.get('landing/hero@en')!.contentHash
+      const head = state.documents.get('landing/hero@en-US')!.contentHash
       const { data } = await api.PUT(path, {
         params: { ...hero, header: { 'If-Match': `W/"${head}"` } },
         body: { type: 'json', content: { title: 'Mine' } },
@@ -205,7 +205,7 @@ describe('document handlers', () => {
         body: { type: 'json', content: { title: 'New' } },
       })
       await expect(put).rejects.toMatchObject({ status: 409, code: 'conflict' })
-      expect(state.documents.has('landing/new@en')).toBe(false)
+      expect(state.documents.has('landing/new@en-US')).toBe(false)
     })
 
     it('refuses an If-Match this API could never have issued, under _form', async () => {
@@ -222,13 +222,13 @@ describe('document handlers', () => {
           )
         })
       }
-      expect(state.documents.get('landing/hero@en')?.version).toBe(1)
+      expect(state.documents.get('landing/hero@en-US')?.version).toBe(1)
     })
   })
 
   it('lists a prefix in one locale, without the bodies', async () => {
     const { data } = await api.GET('/api/v1/projects/{project}/envs/{env}/documents', {
-      params: { path: acme, query: { prefix: 'landing/', locale: 'en' } },
+      params: { path: acme, query: { prefix: 'landing/', locale: 'en-US' } },
     })
     expect(data?.items.map((item) => item.key)).toEqual(['landing/hero'])
     expect(data?.items[0]).not.toHaveProperty('content')
@@ -243,20 +243,20 @@ describe('document handlers', () => {
       })
     // Orders chosen to disagree with the keys: sorting by `order` would put
     // `zeta/last` first and interleave the two locales of `alpha/first`.
-    await put('zeta/last', 'en', -5)
-    await put('alpha/first', 'en', 9)
-    await put('alpha/first', 'de', 7)
+    await put('zeta/last', 'en-US', -5)
+    await put('alpha/first', 'en-US', 9)
+    await put('alpha/first', 'de-DE', 7)
 
     const { data } = await api.GET('/api/v1/projects/{project}/envs/{env}/documents', {
       params: { path: acme, query: { prefix: 'alpha/' } },
     })
     expect(data?.items.map((item) => `${item.key}@${item.locale}`)).toEqual([
-      'alpha/first@de',
-      'alpha/first@en',
+      'alpha/first@de-DE',
+      'alpha/first@en-US',
     ])
 
     const { data: all } = await api.GET('/api/v1/projects/{project}/envs/{env}/documents', {
-      params: { path: acme, query: { locale: 'en' } },
+      params: { path: acme, query: { locale: 'en-US' } },
     })
     // The schemas are documents like any other and are listed like any other;
     // only a folder's `_index` is kept out — the *segment*, so a key with the
@@ -281,13 +281,13 @@ describe('document handlers', () => {
     for (let i = 0; i < 120; i++) {
       const key = `bulk/${String(i).padStart(3, '0')}`
       state.documents.set(
-        documentId(key, 'en'),
+        documentId(key, 'en-US'),
         fx.documentView({ key, type: 'text', content: key }),
       )
     }
     state.documents.set(
-      documentId('bulk/099', 'fr'),
-      fx.documentView({ key: 'bulk/099', locale: 'fr', type: 'text', content: 'fr' }),
+      documentId('bulk/099', 'fr-FR'),
+      fx.documentView({ key: 'bulk/099', locale: 'fr-FR', type: 'text', content: 'fr-FR' }),
     )
 
     const first = (
@@ -296,7 +296,7 @@ describe('document handlers', () => {
       })
     ).data!
     expect(first.items).toHaveLength(100)
-    expect(first.items.at(-1)).toMatchObject({ key: 'bulk/099', locale: 'en' })
+    expect(first.items.at(-1)).toMatchObject({ key: 'bulk/099', locale: 'en-US' })
     expect(first.nextCursor).not.toBeNull()
 
     const second = (
@@ -304,7 +304,7 @@ describe('document handlers', () => {
         params: { path: acme, query: { prefix: 'bulk/', cursor: first.nextCursor! } },
       })
     ).data!
-    expect(second.items[0]).toMatchObject({ key: 'bulk/099', locale: 'fr' })
+    expect(second.items[0]).toMatchObject({ key: 'bulk/099', locale: 'fr-FR' })
     expect(second.items).toHaveLength(21)
     // The last page says so, rather than handing out a cursor to an empty one.
     expect(second.nextCursor).toBeNull()
@@ -312,14 +312,14 @@ describe('document handlers', () => {
     // And the cursor is the API's own spelling: the pair, as JSON, base64url.
     expect(JSON.parse(atob(first.nextCursor!.replace(/-/g, '+').replace(/_/g, '/')))).toEqual([
       'bulk/099',
-      'en',
+      'en-US',
     ])
   })
 
   it('honours a smaller limit, and refuses a cursor or a limit it never issued', async () => {
     const one = (
       await api.GET('/api/v1/projects/{project}/envs/{env}/documents', {
-        params: { path: acme, query: { locale: 'en', limit: '1' } },
+        params: { path: acme, query: { locale: 'en-US', limit: '1' } },
       })
     ).data!
     expect(one.items.map((item) => item.key)).toEqual(['_schemas/cta'])
@@ -351,7 +351,7 @@ describe('document handlers', () => {
     // not a refusal. And the spellings `Number()` accepts are accepted too.
     const empty = (
       await api.GET('/api/v1/projects/{project}/envs/{env}/documents', {
-        params: { path: acme, query: { locale: 'en', limit: '' } },
+        params: { path: acme, query: { locale: 'en-US', limit: '' } },
       })
     ).data!
     expect(empty.items).toHaveLength(6)
@@ -359,7 +359,7 @@ describe('document handlers', () => {
     for (const limit of ['+1', '1.0', '1e0', ' 1']) {
       const spelled = (
         await api.GET('/api/v1/projects/{project}/envs/{env}/documents', {
-          params: { path: acme, query: { locale: 'en', limit } },
+          params: { path: acme, query: { locale: 'en-US', limit } },
         })
       ).data!
       expect(spelled.items.map((item) => item.key)).toEqual(['_schemas/cta'])
@@ -372,7 +372,7 @@ describe('document handlers', () => {
     // rows in the other.
     for (const key of ['sort/a_b', 'sort/a-b', 'sort/a.b', 'sort/a1']) {
       await api.PUT(path, {
-        params: { path: { ...acme, key }, query: { locale: 'en' } },
+        params: { path: { ...acme, key }, query: { locale: 'en-US' } },
         body: { type: 'text', content: key },
       })
     }
@@ -391,12 +391,12 @@ describe('document handlers', () => {
     // Inside the key: the first `/documents/` is the route's own, the second
     // is the key's. Searched from the end, the key would be `intro`.
     await api.PUT(path, {
-      params: { path: { ...acme, key: 'docs/documents/intro' }, query: { locale: 'en' } },
+      params: { path: { ...acme, key: 'docs/documents/intro' }, query: { locale: 'en-US' } },
       body: { type: 'md', content: '# Nested' },
     })
-    expect(state.documents.get('docs/documents/intro@en')?.content).toBe('# Nested')
+    expect(state.documents.get('docs/documents/intro@en-US')?.content).toBe('# Nested')
     const { data } = await api.GET(path, {
-      params: { path: { ...acme, key: 'docs/documents/intro' }, query: { locale: 'en' } },
+      params: { path: { ...acme, key: 'docs/documents/intro' }, query: { locale: 'en-US' } },
     })
     expect(data?.content).toBe('# Nested')
 
@@ -408,12 +408,12 @@ describe('document handlers', () => {
       params: { path: { project: 'documents', env: 'main', key: 'docs/intro' } },
       body: { type: 'md', content: '# In the documents project' },
     })
-    expect(state.documents.get('docs/intro@en')?.content).toBe('# In the documents project')
+    expect(state.documents.get('docs/intro@en-US')?.content).toBe('# In the documents project')
   })
 
   it('keeps a folder’s `_index` out of the listing but readable on its own', async () => {
     await api.PUT(path, {
-      params: { path: { ...acme, key: 'docs/_index' }, query: { locale: 'en' } },
+      params: { path: { ...acme, key: 'docs/_index' }, query: { locale: 'en-US' } },
       body: { type: 'json', content: { searchable: false } },
     })
 
@@ -423,7 +423,7 @@ describe('document handlers', () => {
     expect(data?.items.map((item) => item.key)).toEqual(['docs/intro'])
 
     const { data: index } = await api.GET(path, {
-      params: { path: { ...acme, key: 'docs/_index' }, query: { locale: 'en' } },
+      params: { path: { ...acme, key: 'docs/_index' }, query: { locale: 'en-US' } },
     })
     expect(index?.content).toEqual({ searchable: false })
   })
@@ -442,7 +442,7 @@ describe('version handlers', () => {
 
   it('pages newest first, and never sends bodies unless asked', async () => {
     const first = (
-      await api.GET(versions, { params: { ...intro, query: { locale: 'en', limit: '1' } } })
+      await api.GET(versions, { params: { ...intro, query: { locale: 'en-US', limit: '1' } } })
     ).data!
     expect(first.items.map((item) => item.number)).toEqual([2])
     expect(first.items[0]).not.toHaveProperty('content')
@@ -450,7 +450,7 @@ describe('version handlers', () => {
 
     const second = (
       await api.GET(versions, {
-        params: { ...intro, query: { locale: 'en', limit: '1', cursor: first.nextCursor! } },
+        params: { ...intro, query: { locale: 'en-US', limit: '1', cursor: first.nextCursor! } },
       })
     ).data!
     expect(second.items.map((item) => item.number)).toEqual([1])
@@ -460,13 +460,15 @@ describe('version handlers', () => {
 
   it('includes the bodies with bodies=1', async () => {
     const { data } = await api.GET(versions, {
-      params: { ...intro, query: { locale: 'en', bodies: '1' } },
+      params: { ...intro, query: { locale: 'en-US', bodies: '1' } },
     })
     expect(data?.items.map((item) => item.content)).toEqual(['# Intro', '# Intro'])
   })
 
   it('refuses a cursor it did not hand out, and a limit outside 1..100', async () => {
-    const bad = api.GET(versions, { params: { ...intro, query: { locale: 'en', cursor: 'nope' } } })
+    const bad = api.GET(versions, {
+      params: { ...intro, query: { locale: 'en-US', cursor: 'nope' } },
+    })
     await expect(bad).rejects.toMatchObject({ status: 422 })
     await bad.catch((err: unknown) => {
       expect(isApiError(err) && err.fields.cursor).toBe(
@@ -474,7 +476,7 @@ describe('version handlers', () => {
       )
     })
     for (const limit of ['0', '101', 'ten']) {
-      const call = api.GET(versions, { params: { ...intro, query: { locale: 'en', limit } } })
+      const call = api.GET(versions, { params: { ...intro, query: { locale: 'en-US', limit } } })
       await expect(call).rejects.toMatchObject({ status: 422 })
       await call.catch((err: unknown) => {
         expect(isApiError(err) && err.fields.limit).toBe('Ask for between 1 and 100 versions.')
@@ -482,26 +484,27 @@ describe('version handlers', () => {
     }
     // Present and empty is the default page, as the API's coercion has it.
     const empty = (
-      await api.GET(versions, { params: { ...intro, query: { locale: 'en', limit: '' } } })
+      await api.GET(versions, { params: { ...intro, query: { locale: 'en-US', limit: '' } } })
     ).data!
     expect(empty.items.map((item) => item.number)).toEqual([2, 1])
   })
 
   it('pages at fifty by default', async () => {
-    const id = 'docs/intro@en'
+    const id = 'docs/intro@en-US'
     state.versions.set(
       id,
       Array.from({ length: 120 }, (_, i) =>
         fx.versionView({ number: 120 - i, contentHash: `v${120 - i}`, content: '# Intro' }),
       ),
     )
-    const page = (await api.GET(versions, { params: { ...intro, query: { locale: 'en' } } })).data!
+    const page = (await api.GET(versions, { params: { ...intro, query: { locale: 'en-US' } } }))
+      .data!
     expect(page.items).toHaveLength(50)
     expect(page.items[0].number).toBe(120)
     expect(page.items[49].number).toBe(71)
     const next = (
       await api.GET(versions, {
-        params: { ...intro, query: { locale: 'en', cursor: page.nextCursor! } },
+        params: { ...intro, query: { locale: 'en-US', cursor: page.nextCursor! } },
       })
     ).data!
     expect(next.items[0].number).toBe(70)
@@ -518,15 +521,15 @@ describe('a PUT measured against the schema in force', () => {
 
   it('refuses the default locale on its raw body', async () => {
     const fields = await fieldsOf(
-      api.PUT(path, { params: hero('en'), body: { type: 'json', content: { title: 5 } } }),
+      api.PUT(path, { params: hero('en-US'), body: { type: 'json', content: { title: 5 } } }),
     )
     expect(fields).toEqual({ 'content.title': 'Must be a string.' })
-    expect(state.documents.get('landing/hero@en')?.version).toBe(1)
+    expect(state.documents.get('landing/hero@en-US')?.version).toBe(1)
   })
 
   it('accepts an empty translation of a page whose default locale is whole', async () => {
     const { data } = await api.PUT(path, {
-      params: hero('de'),
+      params: hero('de-DE'),
       body: { type: 'json', content: {} },
     })
     expect(data?.version).toBe(2)
@@ -536,20 +539,20 @@ describe('a PUT measured against the schema in force', () => {
     // The default locale is broken in two ways nothing in the translation can
     // fix: a required field neither body has, and a field of the wrong type
     // the translation does not override.
-    state.documents.get('landing/hero@en')!.content = { subtitle: 7 }
+    state.documents.get('landing/hero@en-US')!.content = { subtitle: 7 }
     const fields = await fieldsOf(
-      api.PUT(path, { params: hero('de'), body: { type: 'json', content: {} } }),
+      api.PUT(path, { params: hero('de-DE'), body: { type: 'json', content: {} } }),
     )
     expect(fields).toEqual({
-      'content.title': 'Inherited from en: Missing `title`.',
-      'content.subtitle': 'Inherited from en: Must be a string.',
+      'content.title': 'Inherited from en-US: Missing `title`.',
+      'content.subtitle': 'Inherited from en-US: Must be a string.',
     })
   })
 
   it('leaves the translation’s own mistakes unattributed', async () => {
     const fields = await fieldsOf(
       api.PUT(path, {
-        params: hero('de'),
+        params: hero('de-DE'),
         body: { type: 'json', content: { title: 5, extra: true } },
       }),
     )
@@ -560,9 +563,9 @@ describe('a PUT measured against the schema in force', () => {
   })
 
   it('measures a translation that overrides the broken field as fixed', async () => {
-    state.documents.get('landing/hero@en')!.content = { title: 12 }
+    state.documents.get('landing/hero@en-US')!.content = { title: 12 }
     const { data } = await api.PUT(path, {
-      params: hero('de'),
+      params: hero('de-DE'),
       body: { type: 'json', content: { title: 'Hallo!' } },
     })
     expect(data?.version).toBe(2)
@@ -573,7 +576,7 @@ describe('a PUT measured against the schema in force', () => {
     // other way round. Binding the document decides which one measures it.
     const fields = await fieldsOf(
       api.PUT(path, {
-        params: hero('en'),
+        params: hero('en-US'),
         body: { type: 'json', content: { title: 'Hello' }, schema: 'cta' },
       }),
     )
@@ -597,7 +600,7 @@ describe('project handlers', () => {
 
   it('refuses a default locale that is not one of the project’s, on create', async () => {
     const call = api.POST('/api/v1/projects', {
-      body: { slug: 'beta', name: 'Beta', defaultLocale: 'fr', locales: ['en', 'de'] },
+      body: { slug: 'beta', name: 'Beta', defaultLocale: 'fr-FR', locales: ['en-US', 'de-DE'] },
     })
     await call.catch((err: unknown) => {
       expect(isApiError(err) && err.message).toBe('Could not create the project.')
@@ -612,7 +615,7 @@ describe('project handlers', () => {
   it('names the default locale’s own field when the default is what moved', async () => {
     const call = api.PATCH('/api/v1/projects/{project}', {
       params: { path: { project: 'acme' } },
-      body: { defaultLocale: 'fr' },
+      body: { defaultLocale: 'fr-FR' },
     })
     await call.catch((err: unknown) => {
       expect(isApiError(err) && err.message).toBe('Could not update the project.')
@@ -626,11 +629,11 @@ describe('project handlers', () => {
   it('names the locale list when the list is what dropped the default', async () => {
     const call = api.PATCH('/api/v1/projects/{project}', {
       params: { path: { project: 'acme' } },
-      body: { locales: ['de'] },
+      body: { locales: ['de-DE'] },
     })
     await call.catch((err: unknown) => {
       expect(isApiError(err) && err.fields.locales).toBe(
-        "Keep en: it is the project's default locale. Change the default locale first.",
+        "Keep en-US: it is the project's default locale. Change the default locale first.",
       )
     })
     await expect(call).rejects.toMatchObject({ status: 422 })
@@ -642,7 +645,7 @@ describe('publishing handlers', () => {
     const call = () =>
       api.POST('/api/v1/projects/{project}/envs/{env}/publish', {
         params: { path: acme },
-        body: { documents: [{ key: 'landing/hero', locale: 'en' }] },
+        body: { documents: [{ key: 'landing/hero', locale: 'en-US' }] },
       })
     expect((await call()).data?.results[0]).toMatchObject({ status: 'published', version: 1 })
     expect((await call()).data?.results[0]).toMatchObject({ status: 'unchanged' })
