@@ -12,8 +12,9 @@ import {
   RouterProvider,
   useNavigate,
 } from '@tanstack/react-router'
-import { delay, http, HttpResponse } from 'msw'
+import { http, HttpResponse } from 'msw'
 import { renderRoute, renderWithProviders } from '../render'
+import { gate } from '../msw/gate'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
 import { fx } from '../msw/fixtures'
@@ -103,9 +104,12 @@ describe('the project shell', () => {
   })
 
   it('says the project is loading, in a page a screen reader can navigate', async () => {
+    // Held until the loading state has been seen, rather than for a number
+    // of milliseconds the render below may or may not fit into.
+    const project = gate()
     server.use(
       http.get('/api/v1/projects/:project', async () => {
-        await delay(40)
+        await project.held
         return HttpResponse.json(fx.project)
       }),
     )
@@ -127,6 +131,7 @@ describe('the project shell', () => {
     expect(await screen.findByRole('status', { name: 'Loading the project' })).toBeInTheDocument()
     expect(statusInMain('status')).toBeInTheDocument()
     // And then the shell itself, once the project arrives.
+    project.release()
     expect(await screen.findByRole('banner')).toBeInTheDocument()
   })
 })

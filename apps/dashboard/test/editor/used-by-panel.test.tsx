@@ -28,12 +28,10 @@ async function openHero() {
 
 describe('the Used by panel', () => {
   it('waits without claiming the document is unreferenced', async () => {
-    server.use(
-      http.get(REFERENCES, async () => {
-        await delay(40)
-        return undefined
-      }),
-    )
+    // Held for as long as the test runs: the populated state is not what this
+    // is about, and a timer that had to outlast the route and the editor's
+    // chunk would not on a loaded machine.
+    server.use(http.get(REFERENCES, () => delay('infinite')))
     const { panel } = await openHero()
 
     expect(within(panel).getByRole('status', { name: 'Loading references' })).toBeInTheDocument()

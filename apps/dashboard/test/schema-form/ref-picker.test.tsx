@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { delay, http, HttpResponse } from 'msw'
+import { http, HttpResponse } from 'msw'
 import { RefField } from '@/components/schema-form/ref-field'
 import { FAILED, LOADING, NO_MATCH } from '@/components/schema-form/ref-picker'
 import { fx } from '../msw/fixtures'
+import { gate } from '../msw/gate'
 import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 import { renderWithProviders } from '../render'
@@ -282,9 +283,12 @@ describe('the reference picker', () => {
   })
 
   it('is usable while the documents are still on their way', async () => {
+    // Held, not delayed: the click below takes as long as the machine takes,
+    // and a timer that was meant to outlast it would not on a loaded one.
+    const listing = gate()
     server.use(
       http.get(LIST, async () => {
-        await delay(40)
+        await listing.held
         return undefined
       }),
     )
@@ -295,6 +299,7 @@ describe('the reference picker', () => {
     expect(input).toBeEnabled()
     expect(screen.getByRole('status')).toHaveTextContent(LOADING)
 
+    listing.release()
     await waitFor(() => expect(screen.queryByText(LOADING)).toBeNull())
     expect(within(screen.getByRole('listbox')).getAllByRole('option').length).toBeGreaterThan(0)
   })
