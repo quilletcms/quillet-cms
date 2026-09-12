@@ -1,10 +1,21 @@
-import { Injectable } from '@nestjs/common'
-import { InjectModel } from '@nestjs/mongoose'
-import type { Model } from 'mongoose'
+import { Injectable, NotFoundException } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
+import { InjectConnection, InjectModel } from '@nestjs/mongoose'
+import type { Connection, Model } from 'mongoose'
+import { FieldValidationException } from '../common/errors/field-error'
+import {
+  DocumentVersion,
+  type DocumentVersionDocument,
+} from '../documents/schemas/document-version.schema'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
 import { ApiKey, type ApiKeyDocument } from '../keys/schemas/api-key.schema'
-import { type EnvironmentDocument } from './schemas/environment.schema'
-import type { EnvironmentCounts } from './views'
+import { ENVIRONMENT_DELETED, type EnvironmentDeletedEvent } from './environments.events'
+import { Environment, type EnvironmentDocument } from './schemas/environment.schema'
+import type { DeletedCounts, EnvironmentCounts } from './views'
+
+export const COULD_NOT_DELETE = 'Could not delete the environment.'
+export const MAIN_CANNOT_BE_DELETED = 'The main environment cannot be deleted.'
+const NO_SUCH_ENVIRONMENT = 'No such environment.'
 
 /**
  * Taking an environment away, with everything addressed to it.
@@ -18,8 +29,13 @@ import type { EnvironmentCounts } from './views'
 @Injectable()
 export class EnvironmentDeletionService {
   constructor(
+    @InjectConnection() private readonly connection: Connection,
+    @InjectModel(Environment.name) private readonly environments: Model<EnvironmentDocument>,
     @InjectModel(Document.name) private readonly documents: Model<DocumentDocument>,
+    @InjectModel(DocumentVersion.name)
+    private readonly versions: Model<DocumentVersionDocument>,
     @InjectModel(ApiKey.name) private readonly keys: Model<ApiKeyDocument>,
+    private readonly events: EventEmitter2,
   ) {}
 
   /** What a person is about to lose, in the two numbers they will recognise. */
@@ -30,5 +46,65 @@ export class EnvironmentDeletionService {
       this.keys.countDocuments({ ...scope, revokedAt: null }).exec(),
     ])
     return { documents, keys }
+  }
+
+  /**
+   * Removes the environment row, every document and version in it, and
+   * revokes every key bound to it — all or nothing.
+   *
+   * One transaction, because every partial outcome is a broken project: an
+   * environment with no row but with documents is content nothing can list,
+   * and a row with no documents but live keys is a credential that opens an
+   * empty door. Keys are revoked rather than deleted, exactly as `DELETE
+   * /keys/{keyId}` does it: a revoked key is evidence, and its `keyId` must
+   * not be free to be minted again. Hard-deletes for the content, unlike a
+   * document's own soft delete: there is no environment left to revive
+   * anything into.
+   *
+   * The event is raised after the commit and awaited, so the 200 is evidence
+   * that no cached answer for this environment is addressable any more.
+   */
+  async remove(environment: EnvironmentDocument): Promise<DeletedCounts> {
+    if (environment.isDefault) {
+      throw new FieldValidationException({ env: MAIN_CANNOT_BE_DELETED }, COULD_NOT_DELETE)
+    }
+    const scope = { projectId: environment.projectId, envId: environment._id }
+
+    const session = await this.connection.startSession()
+    let deleted: DeletedCounts | undefined
+    try {
+      // `withTransaction` rather than a manual start/commit/abort: it retries
+      // the whole callback on the transient errors a replica set raises.
+      await session.withTransaction(async () => {
+        const documents = await this.documents.deleteMany(scope, { session })
+        const versions = await this.versions.deleteMany(scope, { session })
+        const keys = await this.keys.updateMany(
+          { ...scope, revokedAt: null },
+          { $set: { revokedAt: new Date() } },
+          { session },
+        )
+        const row = await this.environments.deleteOne({ _id: environment._id }, { session })
+        // Somebody deleted it between the guard's lookup and this write. The
+        // transaction aborts and the caller hears what a second attempt hears.
+        if (row.deletedCount === 0) throw new NotFoundException(NO_SUCH_ENVIRONMENT)
+        deleted = {
+          documents: documents.deletedCount,
+          versions: versions.deletedCount,
+          keys: keys.modifiedCount,
+        }
+      })
+    } finally {
+      await session.endSession()
+    }
+    // Unreachable: `withTransaction` propagates whatever the callback threw.
+    if (!deleted) throw new Error('The environment transaction committed nothing.')
+
+    const event: EnvironmentDeletedEvent = {
+      projectId: environment.projectId.toString(),
+      envId: environment._id.toString(),
+      key: environment.key,
+    }
+    await this.events.emitAsync(ENVIRONMENT_DELETED, event)
+    return deleted
   }
 }

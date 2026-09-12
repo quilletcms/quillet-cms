@@ -27,3 +27,16 @@ export const environmentDetailViewSchema = environmentViewSchema
       'One environment and what it holds — what a client names before asking whether ' +
       'to delete it.',
   })
+
+/** `EnvironmentDeletion`: what `DELETE …/environments/{env}` removed. */
+export const environmentDeletionSchema = z
+  .strictObject({
+    deleted: z.strictObject({
+      /** Every document row of the environment, deleted-but-recoverable ones included. */
+      documents: z.number().int().nonnegative(),
+      versions: z.number().int().nonnegative(),
+      /** Keys bound to it that were still live and are now revoked. */
+      keys: z.number().int().nonnegative(),
+    }),
+  })
+  .meta({ description: 'What deleting an environment removed, as counts.' })

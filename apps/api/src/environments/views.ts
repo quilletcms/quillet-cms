@@ -30,6 +30,11 @@ export type EnvironmentCounts = {
 
 export type EnvironmentDetailView = EnvironmentView & EnvironmentCounts
 
+/** What a deletion removed. `documents` counts every row, soft-deleted ones included. */
+export type DeletedCounts = { documents: number; versions: number; keys: number }
+
+export type EnvironmentDeletion = { deleted: DeletedCounts }
+
 export function toEnvironmentDetailView(
   environment: EnvironmentDocument,
   counts: EnvironmentCounts,

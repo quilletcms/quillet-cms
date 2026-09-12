@@ -2,6 +2,10 @@ import { Module, type OnApplicationBootstrap } from '@nestjs/common'
 import { InjectModel, MongooseModule } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
 import { AuthModule } from '../auth/auth.module'
+import {
+  DocumentVersion,
+  DocumentVersionSchema,
+} from '../documents/schemas/document-version.schema'
 import { Document, DocumentSchema } from '../documents/schemas/document.schema'
 import { EnvironmentDeletionService } from '../environments/environment-deletion.service'
 import { EnvironmentsController } from '../environments/environments.controller'
@@ -43,10 +47,12 @@ import { Project, ProjectSchema, type ProjectDocument } from './schemas/project.
       { name: Project.name, schema: ProjectSchema },
       { name: Membership.name, schema: MembershipSchema },
       { name: Environment.name, schema: EnvironmentSchema },
-      // Read for the locale-in-use check and the environment's document count.
-      // Registered a second time on the same connection, which Mongoose treats
-      // as the same model.
+      // Read for the locale-in-use check and the environment's document count;
+      // written only by `EnvironmentDeletionService`. Registered a second time
+      // on the same connection, which Mongoose treats as the same model.
       { name: Document.name, schema: DocumentSchema },
+      // Written from here in one place only: `EnvironmentDeletionService`.
+      { name: DocumentVersion.name, schema: DocumentVersionSchema },
     ]),
   ],
   controllers: [ProjectsController, MembersController, EnvironmentsController, KeysController],

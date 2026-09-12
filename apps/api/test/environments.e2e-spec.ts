@@ -3,6 +3,7 @@ import {
   basicAuth,
   createKey,
   createProject,
+  delivery,
   docs,
   registerAndLogin,
   type TestKey,
@@ -15,8 +16,11 @@ describe('environment deletion', () => {
   const http = () => request(ctx.app.getHttpServer())
 
   let cookie: string[]
+  let editorCookie: string[]
   let project: TestProject
   let stagingId: string
+  let boundDelivery: TestKey
+  let boundCli: TestKey
   let anywhere: TestKey
 
   beforeAll(async () => {
@@ -24,6 +28,14 @@ describe('environment deletion', () => {
     const owner = await registerAndLogin(ctx.app)
     cookie = owner.cookie
     project = await createProject(ctx.app, cookie, { slug: 'envs', name: 'Envs' })
+
+    const editor = await registerAndLogin(ctx.app)
+    editorCookie = editor.cookie
+    await http()
+      .post(`/api/v1/projects/${project.slug}/members`)
+      .set('Cookie', cookie)
+      .send({ email: editor.user.email, role: 'editor' })
+      .expect(201)
 
     const created = await http()
       .post(`/api/v1/projects/${project.slug}/environments`)
@@ -42,13 +54,13 @@ describe('environment deletion', () => {
     const main = docs(ctx.app, cookie, project.slug, 'main')
     await main.put('landing/hero', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
 
-    await createKey(ctx.app, cookie, project.slug, {
+    boundDelivery = await createKey(ctx.app, cookie, project.slug, {
       name: 'Staging site',
       kind: 'delivery',
       scopes: ['content:read'],
       env: 'staging',
     })
-    await createKey(ctx.app, cookie, project.slug, {
+    boundCli = await createKey(ctx.app, cookie, project.slug, {
       name: 'Staging CI',
       scopes: ['content:read', 'content:write'],
       env: 'staging',
@@ -89,6 +101,92 @@ describe('environment deletion', () => {
       .expect(200)
     await http()
       .get(`/api/v1/projects/${project.slug}/environments/nope`)
+      .set('Cookie', cookie)
+      .expect(404)
+  })
+
+  it('refuses to delete main, on the env field', async () => {
+    const res = await http()
+      .delete(`/api/v1/projects/${project.slug}/environments/main`)
+      .set('Cookie', cookie)
+      .expect(422)
+    expect(res.body).toEqual({
+      error: 'validation_failed',
+      message: 'Could not delete the environment.',
+      fields: { env: 'The main environment cannot be deleted.' },
+    })
+  })
+
+  it('answers 404 for an environment the project does not have, and 403 for an editor', async () => {
+    await http()
+      .delete(`/api/v1/projects/${project.slug}/environments/nope`)
+      .set('Cookie', cookie)
+      .expect(404)
+    const res = await http()
+      .delete(`/api/v1/projects/${project.slug}/environments/staging`)
+      .set('Cookie', editorCookie)
+      .expect(403)
+    expect(res.body).toEqual({ error: 'forbidden', message: 'This needs the owner role.' })
+  })
+
+  it('deletes the environment, its content and its keys, and forgets its cache', async () => {
+    // Warm the delivery cache so there is something to forget.
+    const site = delivery(
+      ctx.app,
+      project.slug,
+      'staging',
+      basicAuth(boundDelivery.keyId, boundDelivery.secret),
+    )
+    await site.content('landing/hero', { locale: 'en-US' }).expect(200)
+    expect(await ctx.redis.keys(`q:c:${project.id}:${stagingId}:*`)).not.toEqual([])
+    const generationBefore = Number((await ctx.redis.get(`q:gen:${stagingId}`)) ?? 0)
+
+    const res = await http()
+      .delete(`/api/v1/projects/${project.slug}/environments/staging`)
+      .set('Cookie', cookie)
+      .expect(200)
+    expect(res.body).toEqual({ deleted: { documents: 2, versions: 3, keys: 2 } })
+
+    // The row is gone, from the list and by key.
+    const list = await http()
+      .get(`/api/v1/projects/${project.slug}/environments`)
+      .set('Cookie', cookie)
+      .expect(200)
+    expect(list.body.map((env: { key: string }) => env.key)).toEqual(['main'])
+    await http()
+      .get(`/api/v1/projects/${project.slug}/environments/staging`)
+      .set('Cookie', cookie)
+      .expect(404)
+
+    // Main's content is untouched.
+    const main = docs(ctx.app, cookie, project.slug, 'main')
+    const listed = await main.list().expect(200)
+    expect(listed.body.items.map((item: { key: string }) => item.key)).toEqual(['landing/hero'])
+
+    // The bound keys are revoked and, their environment being gone, unnamed;
+    // the project-wide key still works.
+    const keys = await http()
+      .get(`/api/v1/projects/${project.slug}/keys`)
+      .set('Cookie', cookie)
+      .expect(200)
+    const byName = new Map(keys.body.map((key: { name: string }) => [key.name, key]))
+    expect(byName.get('Staging site')).toMatchObject({ revokedAt: expect.any(String), env: null })
+    expect(byName.get('Staging CI')).toMatchObject({ revokedAt: expect.any(String), env: null })
+    expect(byName.get('Anywhere')).toMatchObject({ revokedAt: null })
+    await http()
+      .get(`/api/v1/projects/${project.slug}`)
+      .set('Authorization', basicAuth(boundCli.keyId, boundCli.secret))
+      .expect(401)
+    await site.content('landing/hero', { locale: 'en-US' }).expect(401)
+
+    // And the cache no longer holds an answer for it.
+    expect(await ctx.redis.keys(`q:c:${project.id}:${stagingId}:*`)).toEqual([])
+    expect(Number(await ctx.redis.get(`q:gen:${stagingId}`))).toBe(generationBefore + 1)
+  })
+
+  it('deleting twice answers 404 the second time', async () => {
+    await http()
+      .delete(`/api/v1/projects/${project.slug}/environments/staging`)
       .set('Cookie', cookie)
       .expect(404)
   })

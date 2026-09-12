@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common'
+import { Body, Controller, Delete, Get, Param, Post, Req, UseGuards } from '@nestjs/common'
 import type { Request } from 'express'
 import { z } from 'zod'
 import { ActorGuard } from '../auth/guards/actor.guard'
@@ -14,6 +14,7 @@ import { EnvironmentsService } from './environments.service'
 import {
   toEnvironmentDetailView,
   toEnvironmentView,
+  type EnvironmentDeletion,
   type EnvironmentDetailView,
   type EnvironmentView,
 } from './views'
@@ -115,5 +116,35 @@ export class EnvironmentsController {
   async read(@Req() req: Request, @Param('env') env: string): Promise<EnvironmentDetailView> {
     const environment = await this.environments.byKey(projectOf(req)._id.toString(), env)
     return toEnvironmentDetailView(environment, await this.deletion.counts(environment))
+  }
+
+  /**
+   * Owners only, and never `main`: an environment is what published content is
+   * addressed by, and the one every project starts with is the one every
+   * delivery URL, key and working copy assumes exists.
+   */
+  @Delete(':env')
+  @RequireRole('owner')
+  @ApiRoute({
+    id: 'environments.delete',
+    summary: 'Delete an environment',
+    description:
+      'Owners only. Removes the environment and, in the same transaction, every ' +
+      'document and version in it, and revokes every key bound to it — a revoked key ' +
+      'stays in the key list with a `revokedAt` and, its environment being gone, ' +
+      '`env: null`. After the commit every cached delivery answer for the environment ' +
+      'is retired. `main` cannot be deleted: 422 on `env`. The counts say what went: ' +
+      '`documents` is every row removed, deleted-but-recoverable ones included, so it ' +
+      'may exceed what `GET …/environments/{env}` counted as live.',
+    auth: [SESSION_AUTH],
+    params: ['project', 'env'],
+    status: 200,
+    response: view('EnvironmentDeletion'),
+    responseDescription: 'What was removed.',
+    errors: ['forbidden', 'notFound', 'validation'],
+  })
+  async remove(@Req() req: Request, @Param('env') env: string): Promise<EnvironmentDeletion> {
+    const environment = await this.environments.byKey(projectOf(req)._id.toString(), env)
+    return { deleted: await this.deletion.remove(environment) }
   }
 }

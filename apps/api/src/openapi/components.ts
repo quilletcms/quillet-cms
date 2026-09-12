@@ -20,7 +20,11 @@ import {
   referenceUseSchema,
   versionPageSchema,
 } from '../documents/views.schema'
-import { environmentDetailViewSchema, environmentViewSchema } from '../environments/views.schema'
+import {
+  environmentDeletionSchema,
+  environmentDetailViewSchema,
+  environmentViewSchema,
+} from '../environments/views.schema'
 import { livenessSchema, readinessSchema } from '../health/views.schema'
 import { keyViewSchema, mintedKeyViewSchema } from '../keys/views.schema'
 import { localeCatalogueSchema, localeViewSchema } from '../locales/views.schema'
@@ -63,6 +67,7 @@ export const RESPONSE_VIEWS = {
   DiffResult: diffResultSchema,
   DocumentPage: documentPageSchema,
   DocumentView: documentViewSchema,
+  EnvironmentDeletion: environmentDeletionSchema,
   EnvironmentDetailView: environmentDetailViewSchema,
   EnvironmentView: environmentViewSchema,
   KeyView: keyViewSchema,

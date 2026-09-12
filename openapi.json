@@ -1044,6 +1044,105 @@
         "tags": [
           "environments"
         ]
+      },
+      "delete": {
+        "description": "Owners only. Removes the environment and, in the same transaction, every document and version in it, and revokes every key bound to it — a revoked key stays in the key list with a `revokedAt` and, its environment being gone, `env: null`. After the commit every cached delivery answer for the environment is retired. `main` cannot be deleted: 422 on `env`. The counts say what went: `documents` is every row removed, deleted-but-recoverable ones included, so it may exceed what `GET …/environments/{env}` counted as live.",
+        "operationId": "environments.delete",
+        "parameters": [
+          {
+            "name": "env",
+            "required": true,
+            "in": "path",
+            "description": "The environment’s key within the project.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "main"
+            }
+          },
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug, as it was created — never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What was removed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentDeletion"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Delete an environment",
+        "tags": [
+          "environments"
+        ]
       }
     },
     "/api/v1/projects/{project}/envs/{env}/documents": {
@@ -4706,6 +4805,42 @@
         ],
         "additionalProperties": false,
         "description": "One document in one locale, as the management API sees it."
+      },
+      "EnvironmentDeletion": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "object",
+            "properties": {
+              "documents": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "versions": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "keys": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "documents",
+              "versions",
+              "keys"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "deleted"
+        ],
+        "additionalProperties": false,
+        "description": "What deleting an environment removed, as counts."
       },
       "EnvironmentDetailView": {
         "type": "object",

@@ -187,7 +187,11 @@ export interface paths {
         get: operations["environments.get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete an environment
+         * @description Owners only. Removes the environment and, in the same transaction, every document and version in it, and revokes every key bound to it — a revoked key stays in the key list with a `revokedAt` and, its environment being gone, `env: null`. After the commit every cached delivery answer for the environment is retired. `main` cannot be deleted: 422 on `env`. The counts say what went: `documents` is every row removed, deleted-but-recoverable ones included, so it may exceed what `GET …/environments/{env}` counted as live.
+         */
+        delete: operations["environments.delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -716,6 +720,14 @@ export interface components {
              */
             updatedAt: string;
             content?: unknown;
+        };
+        /** @description What deleting an environment removed, as counts. */
+        EnvironmentDeletion: {
+            deleted: {
+                documents: number;
+                versions: number;
+                keys: number;
+            };
         };
         /** @description One environment and what it holds — what a client names before asking whether to delete it. */
         EnvironmentDetailView: {
@@ -1743,6 +1755,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "environments.delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The environment’s key within the project. */
+                env: string;
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What was removed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvironmentDeletion"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
                 };
             };
             /** @description Something went wrong on our side. */

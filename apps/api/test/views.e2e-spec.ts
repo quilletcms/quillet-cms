@@ -10,6 +10,7 @@ import {
   versionPageSchema,
 } from '../src/documents/views.schema'
 import {
+  environmentDeletionSchema,
   environmentDetailViewSchema,
   environmentViewSchema,
 } from '../src/environments/views.schema'
@@ -144,7 +145,7 @@ describe('the documented response shapes', () => {
     expectMatches(z.array(memberViewSchema), list.body)
   })
 
-  it('answers environment routes as `EnvironmentView` and its detail describe', async () => {
+  it('answers environment routes as `EnvironmentView`, its detail and its deletion describe', async () => {
     const list = await request(app.getHttpServer())
       .get(`/api/v1/projects/${project.slug}/environments`)
       .set('Cookie', owner.cookie)
@@ -156,6 +157,17 @@ describe('the documented response shapes', () => {
       .set('Cookie', owner.cookie)
     expect(detail.status).toBe(200)
     expectMatches(environmentDetailViewSchema, detail.body)
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${project.slug}/environments`)
+      .set('Cookie', owner.cookie)
+      .send({ key: 'scratch', name: 'Scratch' })
+      .expect(201)
+    const removed = await request(app.getHttpServer())
+      .delete(`/api/v1/projects/${project.slug}/environments/scratch`)
+      .set('Cookie', owner.cookie)
+    expect(removed.status).toBe(200)
+    expectMatches(environmentDeletionSchema, removed.body)
   })
 
   it('answers key routes as `KeyView` and `MintedKeyView` describe', async () => {
