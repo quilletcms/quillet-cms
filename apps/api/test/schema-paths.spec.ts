@@ -1,5 +1,6 @@
 import {
   descendSchema,
+  matchesIn,
   pathsWithWidget,
   propertyPathsOf,
   type SchemaPath,
@@ -111,8 +112,8 @@ describe('propertyPathsOf', () => {
       },
       resolve,
     )
-    expect(pathsWithWidget(paths, 'richtext').sort()).toEqual(['a', 'cta.prose'])
-    expect(pathsWithWidget(paths, 'link')).toEqual(['cta.link'])
+    expect(pathsWithWidget(paths, 'richtext')).toEqual([{ path: 'a' }, { path: 'cta.prose' }])
+    expect(pathsWithWidget(paths, 'link')).toEqual([{ path: 'cta.link' }])
   })
 })
 
@@ -134,7 +135,7 @@ describe('the groups the same descent finds', () => {
       resolve,
     )
     // The root and `cta` carry `_component`; the two inline objects do not.
-    expect([...groups].sort()).toEqual(['address', 'rows.*'])
+    expect(groups).toEqual([{ path: 'address' }, { path: 'rows.*' }])
   })
 
   it('counts a pointer’s target as a group, because only a component root is named', async () => {
@@ -146,7 +147,7 @@ describe('the groups the same descent finds', () => {
       },
       resolve,
     )
-    expect(groups).toEqual(['box'])
+    expect(groups).toEqual([{ path: 'box' }])
   })
 
   it('names a group whether or not it closes itself', async () => {
@@ -164,6 +165,137 @@ describe('the groups the same descent finds', () => {
       },
       resolve,
     )
-    expect([...groups].sort()).toEqual(['open', 'shut'])
+    expect(groups).toEqual([{ path: 'open' }, { path: 'shut' }])
+  })
+})
+
+describe('a block list keeps its branches apart', () => {
+  /** Two components with the same three property names and different rules. */
+  const QUOTE: Record<string, unknown> = {
+    type: 'object',
+    properties: {
+      body: { type: 'string', 'x-quillet': { widget: 'richtext' } },
+      more: { type: 'object', 'x-quillet': { widget: 'link' } },
+      rel: { type: 'object', 'x-quillet': { ref: 'cta' } },
+      meta: { type: 'object', properties: { note: { type: 'string' } } },
+    },
+  }
+  const SNIPPET: Record<string, unknown> = {
+    type: 'object',
+    properties: {
+      body: { type: 'string', 'x-quillet': { widget: 'code', language: 'html' } },
+      more: { type: 'string' },
+      rel: { type: 'object', 'x-quillet': { ref: 'hero' } },
+      meta: { $ref: 'cta' },
+    },
+  }
+  const both = async (name: string) =>
+    name === 'quote' ? QUOTE : name === 'snippet' ? SNIPPET : name === 'cta' ? CTA : null
+
+  const list = {
+    type: 'object',
+    properties: {
+      blocks: { type: 'array', items: { oneOf: [{ $ref: 'quote' }, { $ref: 'snippet' }] } },
+    },
+  }
+
+  it('names the component each path belongs to', async () => {
+    const { paths, groups } = await descendSchema(list, both)
+    expect(paths).toEqual(
+      expect.arrayContaining([
+        {
+          path: 'blocks.*.body',
+          widget: 'richtext',
+          translatable: true,
+          branches: [{ at: 'blocks.*', name: 'quote' }],
+        },
+        {
+          path: 'blocks.*.body',
+          widget: 'code',
+          translatable: true,
+          branches: [{ at: 'blocks.*', name: 'snippet' }],
+        },
+        {
+          path: 'blocks.*.rel',
+          ref: 'cta',
+          translatable: true,
+          branches: [{ at: 'blocks.*', name: 'quote' }],
+        },
+        {
+          path: 'blocks.*.rel',
+          ref: 'hero',
+          translatable: true,
+          branches: [{ at: 'blocks.*', name: 'snippet' }],
+        },
+      ]),
+    )
+    // `quote.meta` is a group and `snippet.meta` is an embedded component, so
+    // only one of the two is in the group list — and only for its own branch.
+    expect(groups).toEqual([
+      { path: 'blocks.*.meta', branches: [{ at: 'blocks.*', name: 'quote' }] },
+    ])
+  })
+
+  it('projects a widget with the branch it came from', async () => {
+    const paths = await propertyPathsOf(list, both)
+    expect(pathsWithWidget(paths, 'richtext')).toEqual([
+      { path: 'blocks.*.body', branches: [{ at: 'blocks.*', name: 'quote' }] },
+      // `snippet.meta` is `cta`, whose own `prose` is richtext — under
+      // `snippet`'s branch, not `quote`'s.
+      { path: 'blocks.*.meta.prose', branches: [{ at: 'blocks.*', name: 'snippet' }] },
+    ])
+    expect(pathsWithWidget(paths, 'link')).toEqual([
+      { path: 'blocks.*.more', branches: [{ at: 'blocks.*', name: 'quote' }] },
+      { path: 'blocks.*.meta.link', branches: [{ at: 'blocks.*', name: 'snippet' }] },
+    ])
+  })
+
+  it('leaves a list of one component unqualified: there is nothing to tell apart', async () => {
+    const paths = await propertyPathsOf(
+      {
+        type: 'object',
+        properties: { blocks: { type: 'array', items: { oneOf: [{ $ref: 'quote' }] } } },
+      },
+      both,
+    )
+    expect(pathsWithWidget(paths, 'richtext')).toEqual([{ path: 'blocks.*.body' }])
+    expect(pathsWithWidget(paths, 'link')).toEqual([{ path: 'blocks.*.more' }])
+  })
+
+  it('does not descend a `oneOf` whose branches are not all components', async () => {
+    // No single pattern is true of it, which is the same reason
+    // `patternProperties` is left alone — and there is no `_component` to tell
+    // the branches apart by.
+    const { paths } = await descendSchema(
+      {
+        type: 'object',
+        properties: {
+          either: {
+            oneOf: [
+              { type: 'object', properties: { a: { type: 'string' } } },
+              { type: 'object', properties: { b: { type: 'string' } } },
+            ],
+          },
+        },
+      },
+      both,
+    )
+    expect(paths).toEqual([{ path: 'either', translatable: true }])
+  })
+
+  it('matches a qualified pattern only against the block that names it', () => {
+    const pattern = { path: 'blocks.*.body', branches: [{ at: 'blocks.*', name: 'quote' }] }
+    const body = {
+      blocks: [
+        { _component: 'quote', body: 'a' },
+        { _component: 'snippet', body: 'b' },
+        { body: 'c' },
+      ],
+    }
+    expect(matchesIn(pattern, ['blocks', '0', 'body'], body, 'skip')).toBe(true)
+    expect(matchesIn(pattern, ['blocks', '1', 'body'], body, 'skip')).toBe(false)
+    // A block that names nothing: refuse nothing, but sanitise anyway.
+    expect(matchesIn(pattern, ['blocks', '2', 'body'], body, 'skip')).toBe(false)
+    expect(matchesIn(pattern, ['blocks', '2', 'body'], body, 'apply')).toBe(true)
   })
 })

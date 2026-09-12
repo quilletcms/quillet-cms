@@ -4,6 +4,33 @@ import type { Widget } from './x-quillet'
 /** What a pattern puts where a body has an array index. */
 export const WILDCARD = '*'
 
+/**
+ * The property every block-list item says which component it is with.
+ *
+ * Reserved rather than declared: the API adds it to the compiled copy of every
+ * schema as `{ "const": "<own name>" }` (§4.2), so a stored body may carry it
+ * and `additionalProperties: false` still holds about everything else. That is
+ * what makes a `oneOf` of components decidable — two components that both look
+ * like `{ label, href }` are told apart by name rather than by ajv failing
+ * "must match exactly one" — and what gives the generated types a discriminant
+ * to `switch` on.
+ *
+ * Declared here, and re-exported by `composition`, because it is what makes
+ * *this* file able to keep a block list's branches apart: two components in
+ * one list describe the same path, and the name is the only thing that says
+ * whose rules a given block is under.
+ */
+export const COMPONENT_KEY = '_component'
+
+/**
+ * One block list a path runs through: where the block sits, and which
+ * component that block has to be for this path's rules to apply.
+ *
+ * `at` is a pattern too — `blocks.*` — because a list holds however many
+ * blocks a body puts in it, and each of them names its own component.
+ */
+export type BranchCondition = { at: string; name: string }
+
 /** One place a schema describes a value, and what it says about it. */
 export type SchemaPath = {
   /**
@@ -18,6 +45,36 @@ export type SchemaPath = {
   widget?: Widget
   /** `false` only where the property, or a group above it, says so (§5). */
   translatable: boolean
+  /**
+   * The block lists this path runs through, innermost last.
+   *
+   * Absent unless the path is inside a `oneOf` of *several* components. One
+   * component in a list needs no discriminant — every block in it is that
+   * component — so the common shape stays an unconditional pattern.
+   */
+  branches?: BranchCondition[]
+}
+
+/** A path pattern and the branch conditions that qualify it, if any. */
+export type QualifiedPattern = { path: string; branches?: readonly BranchCondition[] }
+
+/** A pattern as a caller may write it: bare, or qualified by its branches. */
+export type PatternLike = string | QualifiedPattern
+
+/**
+ * What to do at a block that names no component, where the branches disagree.
+ *
+ * `_component` is optional in a body, so an ambiguous block has not said whose
+ * rules it is under. `apply` is for a rule that *removes* something — the
+ * sanitiser, where dropping markup nobody asked for beats storing a script —
+ * and `skip` is for a rule that *refuses*, where the caller would otherwise be
+ * told off for a property their component never declared.
+ */
+export type WhenUnnamed = 'apply' | 'skip'
+
+/** A pattern however it was written. */
+export function qualified(pattern: PatternLike): QualifiedPattern {
+  return typeof pattern === 'string' ? { path: pattern } : pattern
 }
 
 /**
@@ -39,8 +96,12 @@ export type SchemaDescent = {
    * injection (§4.2) — the compiler puts the property on the root of every
    * schema in the registry and nowhere else — so a component root, reached by
    * a bare `$ref`, is not one and the body root is not one either.
+   *
+   * Qualified like the paths are: `quote.meta` may be a group where
+   * `snippet.meta`, at the same path in the same block list, is an embedded
+   * component.
    */
-  groups: string[]
+  groups: QualifiedPattern[]
 }
 
 /** How the walk loads a schema another one names by bare `$ref`. */
@@ -70,7 +131,7 @@ export async function descendSchema(
   resolve: SchemaResolver,
 ): Promise<SchemaDescent> {
   const found: SchemaPath[] = []
-  const groups: string[] = []
+  const groups: QualifiedPattern[] = []
   await descend(schema, [], {
     found,
     groups,
@@ -80,6 +141,7 @@ export async function descendSchema(
     pointers: new Set(),
     translatable: true,
     component: true,
+    branches: [],
   })
   return { paths: found, groups }
 }
@@ -92,9 +154,32 @@ export async function propertyPathsOf(
   return (await descendSchema(schema, resolve)).paths
 }
 
-/** The paths that declare one widget, in walk order. */
-export function pathsWithWidget(paths: readonly SchemaPath[], widget: Widget): string[] {
-  return paths.filter((entry) => entry.widget === widget).map((entry) => entry.path)
+/**
+ * The paths that declare one widget, in walk order, each with its branches.
+ *
+ * Deduplicated: two components in one list declaring the same richtext
+ * property under the same branch condition are one pattern, and a list with
+ * the same entry twice is only misleading to read.
+ */
+export function pathsWithWidget(paths: readonly SchemaPath[], widget: Widget): QualifiedPattern[] {
+  return distinct(
+    paths
+      .filter((entry) => entry.widget === widget)
+      .map((entry) => ({
+        path: entry.path,
+        ...(entry.branches ? { branches: entry.branches } : {}),
+      })),
+  )
+}
+
+/** The same patterns, each kept once. */
+export function distinct(patterns: readonly QualifiedPattern[]): QualifiedPattern[] {
+  const byKey = new Map<string, QualifiedPattern>()
+  for (const pattern of patterns) {
+    const key = `${pattern.path}|${(pattern.branches ?? []).map((b) => `${b.at}=${b.name}`).join(',')}`
+    if (!byKey.has(key)) byKey.set(key, pattern)
+  }
+  return [...byKey.values()]
 }
 
 /**
@@ -111,6 +196,51 @@ export function matchesPattern(path: string, pattern: string): boolean {
   const wanted = pattern.split('.')
   if (segments.length !== wanted.length) return false
   return wanted.every((segment, index) => segment === WILDCARD || segment === segments[index])
+}
+
+/**
+ * Whether a pattern describes this concrete body path, this body's blocks
+ * being what they say they are.
+ *
+ * The path test is `matchesPattern`; the rest is the discriminant. A block
+ * that names a different component is not described by this pattern at all —
+ * which is the whole point of the `_component` const (§4.2): two components in
+ * one list may share a property name and mean different things by it.
+ */
+export function matchesIn(
+  pattern: QualifiedPattern,
+  segments: readonly string[],
+  content: unknown,
+  unnamed: WhenUnnamed,
+): boolean {
+  if (!matchesPattern(segments.join('.'), pattern.path)) return false
+  for (const condition of pattern.branches ?? []) {
+    const depth = condition.at === '' ? 0 : condition.at.split('.').length
+    const block = nodeAt(content, segments.slice(0, depth))
+    if (block === null || typeof block !== 'object' || Array.isArray(block)) {
+      // Nothing to read the name off: ajv's business, and not a place to
+      // decide a rule from.
+      if (unnamed === 'apply') continue
+      return false
+    }
+    const named = (block as Record<string, unknown>)[COMPONENT_KEY]
+    if (typeof named !== 'string') {
+      if (unnamed === 'apply') continue
+      return false
+    }
+    if (named !== condition.name) return false
+  }
+  return true
+}
+
+/** The node a body holds at these concrete segments, or `undefined`. */
+function nodeAt(content: unknown, segments: readonly string[]): unknown {
+  let node = content
+  for (const segment of segments) {
+    if (node === null || typeof node !== 'object') return undefined
+    node = Array.isArray(node) ? node[Number(segment)] : (node as Record<string, unknown>)[segment]
+  }
+  return node
 }
 
 /** One value a body holds at a pattern, and the concrete path it holds it at. */
@@ -131,17 +261,21 @@ export type ValueAt = { path: string; value: unknown }
  * text field is a *value*, and nothing inside one is described by another
  * pattern, so the default stops there. A group is not: a group holds groups,
  * and `address.inner` is as much a group as `address` is.
+ *
+ * `unnamed` decides an ambiguous block; every reader here refuses something,
+ * so `skip` is the default.
  */
 export function valuesAt(
   content: unknown,
-  patterns: readonly string[],
-  { nested = false }: { nested?: boolean } = {},
+  patterns: readonly PatternLike[],
+  { nested = false, unnamed = 'skip' }: { nested?: boolean; unnamed?: WhenUnnamed } = {},
 ): ValueAt[] {
   if (patterns.length === 0) return []
+  const wanted = patterns.map(qualified)
   const found: ValueAt[] = []
   const walk = (node: unknown, path: string[]): void => {
     const dotted = path.join('.')
-    if (path.length > 0 && patterns.some((pattern) => matchesPattern(dotted, pattern))) {
+    if (path.length > 0 && wanted.some((pattern) => matchesIn(pattern, path, content, unnamed))) {
       found.push({ path: dotted, value: node })
       if (!nested) return
     }
@@ -173,13 +307,15 @@ export function valuesAt(
  */
 type Descent = {
   found: SchemaPath[]
-  groups: string[]
+  groups: QualifiedPattern[]
   resolve: SchemaResolver
   /** The schema `#/…` resolves against: whichever one is being walked now. */
   root: unknown
   names: ReadonlySet<string>
   pointers: ReadonlySet<string>
   translatable: boolean
+  /** The block lists opened above this node, innermost last. */
+  branches: BranchCondition[]
   /**
    * Whether this node is the root of a component rather than an inline object.
    *
@@ -213,6 +349,7 @@ async function descend(node: unknown, path: string[], at: Descent): Promise<void
       ...(ref !== null ? { ref } : {}),
       ...(widget !== null ? { widget } : {}),
       translatable,
+      ...(at.branches.length > 0 ? { branches: at.branches } : {}),
     })
     return
   }
@@ -249,7 +386,12 @@ async function descend(node: unknown, path: string[], at: Descent): Promise<void
   if (properties !== null && typeof properties === 'object' && !Array.isArray(properties)) {
     // An object with fields that no `$ref` named and that is not the body's
     // own root: the one place `_component` is nobody's.
-    if (!at.component && path.length > 0) at.groups.push(path.join('.'))
+    if (!at.component && path.length > 0) {
+      at.groups.push({
+        path: path.join('.'),
+        ...(at.branches.length > 0 ? { branches: at.branches } : {}),
+      })
+    }
     for (const [name, value] of Object.entries(properties as Record<string, unknown>)) {
       await descend(value, [...path, name], here)
     }
@@ -269,14 +411,52 @@ async function descend(node: unknown, path: string[], at: Descent): Promise<void
     await descend(schema.items, [...path, WILDCARD], here)
     descended = true
   }
-  if (Array.isArray(schema.oneOf)) {
-    for (const branch of schema.oneOf) await descend(branch, path, here)
+  // Only a list of components, and each branch under its own name. A `oneOf`
+  // of inline objects describes several shapes at once, so no single pattern
+  // is true of it — the same reason `patternProperties` is left alone — and
+  // there is no discriminant to tell the branches apart by. A list of *one*
+  // component needs no condition: every block in it is that component.
+  const branchNames = branchNamesOf(schema.oneOf)
+  if (branchNames !== null) {
+    for (const name of branchNames) {
+      await descend({ $ref: name }, path, {
+        ...here,
+        branches:
+          branchNames.length > 1 ? [...here.branches, { at: path.join('.'), name }] : here.branches,
+      })
+    }
     descended = true
   }
 
   // A leaf: a string, a number, a boolean, or a node the descent has no rule
   // for. The root itself is not one — there is no path to report it under.
-  if (!descended && path.length > 0) at.found.push({ path: path.join('.'), translatable })
+  if (!descended && path.length > 0) {
+    at.found.push({
+      path: path.join('.'),
+      translatable,
+      ...(at.branches.length > 0 ? { branches: at.branches } : {}),
+    })
+  }
+}
+
+/**
+ * The components a `oneOf` lists, or `null` when it is not a list of them.
+ *
+ * `{ "$ref": "<name>" }` and nothing else per branch — which is exactly what
+ * `BLOCKS_BY_NAME` refuses anything but, and the only form whose branches a
+ * body can tell apart.
+ */
+function branchNamesOf(oneOf: unknown): string[] | null {
+  if (!Array.isArray(oneOf) || oneOf.length === 0) return null
+  const names: string[] = []
+  for (const branch of oneOf) {
+    if (branch === null || typeof branch !== 'object' || Array.isArray(branch)) return null
+    const keys = Object.keys(branch)
+    const ref = (branch as { $ref?: unknown }).$ref
+    if (keys.length !== 1 || typeof ref !== 'string' || !SCHEMA_NAME_PATTERN.test(ref)) return null
+    names.push(ref)
+  }
+  return names
 }
 
 /**

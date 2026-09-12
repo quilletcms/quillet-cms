@@ -1,10 +1,13 @@
 import { indexFolderOf } from '../documents/key.util'
 import { isSchemaKey } from './schema-key'
 import {
+  matchesIn,
   matchesPattern,
   propertyPathsOf,
+  type BranchCondition,
   type SchemaPath,
   type SchemaResolver,
+  type WhenUnnamed,
 } from './schema-paths'
 
 /**
@@ -71,7 +74,12 @@ export function refKeysOf(references: ContentReference[]): string[] {
  * shape of an array says nothing about how many entries a body will put in it.
  * `*` stands for one array index — see `matchesPattern`.
  */
-export type ReferenceProperty = { path: string; ref: string }
+export type ReferenceProperty = {
+  path: string
+  ref: string
+  /** The block lists this property sits inside — see `BranchCondition`. */
+  branches?: readonly BranchCondition[]
+}
 
 /**
  * Every `x-quillet.ref` property of a schema, as a pattern into a body.
@@ -95,7 +103,11 @@ export async function referencePropertiesOf(
 export function referencePropertiesIn(paths: readonly SchemaPath[]): ReferenceProperty[] {
   return paths
     .filter((entry): entry is SchemaPath & { ref: string } => entry.ref !== undefined)
-    .map((entry) => ({ path: entry.path, ref: entry.ref }))
+    .map((entry) => ({
+      path: entry.path,
+      ref: entry.ref,
+      ...(entry.branches ? { branches: entry.branches } : {}),
+    }))
 }
 
 export { matchesPattern, type SchemaResolver } from './schema-paths'
@@ -123,9 +135,29 @@ export function referenceNameOf(schema: Record<string, unknown>): string | null 
  * `null` is the schema-less case and stays permissive (§4.1): a `{ "$ref": … }`
  * somewhere the schema never marked is still extracted — so delivery inlines it
  * and a deletion is guarded — and its target is simply not checked.
+ *
+ * `content` is the body the path came out of, and it is what tells two
+ * components in one block list apart: `quote.rel` and `snippet.rel` are the
+ * same path and may name different schemas, so the block's `_component` is
+ * what decides which rule a given reference is under. A property qualified by
+ * a branch is skipped where the body names nothing — an untyped reference is
+ * the permissive case, not a refusal — and a caller with no body in hand gets
+ * only the unqualified properties, for the same reason.
  */
-export function referenceNameAt(properties: ReferenceProperty[], path: string): string | null {
-  return properties.find((property) => matchesPattern(path, property.path))?.ref ?? null
+export function referenceNameAt(
+  properties: readonly ReferenceProperty[],
+  path: string,
+  content?: unknown,
+  unnamed: WhenUnnamed = 'skip',
+): string | null {
+  const segments = path === '' ? [] : path.split('.')
+  return (
+    properties.find((property) =>
+      property.branches
+        ? matchesIn(property, segments, content, unnamed)
+        : matchesPattern(path, property.path),
+    )?.ref ?? null
+  )
 }
 
 /**

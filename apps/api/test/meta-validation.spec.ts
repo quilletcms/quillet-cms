@@ -328,6 +328,14 @@ describe('the component settings', () => {
         properties: { headline: { type: 'string' } },
       }),
     ).toEqual({ 'content.x-quillet.maxBytes': fileSettingNeedsWidget('maxBytes') })
+
+    // Nor is a plain leaf with no widget at all.
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { headline: { type: 'string', 'x-quillet': { accept: ['a/b'] } } },
+      }),
+    ).toEqual({ 'content.properties.headline.x-quillet.accept': fileSettingNeedsWidget('accept') })
   })
 
   it('names the formats it knows, and says what each one stores', () => {

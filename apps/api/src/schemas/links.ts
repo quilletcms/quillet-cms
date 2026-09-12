@@ -1,6 +1,6 @@
 import type { FieldErrors } from '../common/errors/field-error'
 import { referenceField, refusedReference, type ContentReference } from './references'
-import { valuesAt } from './schema-paths'
+import { valuesAt, type PatternLike } from './schema-paths'
 
 /** The schemes an outbound link may use. */
 export const LINK_SCHEMES = ['http', 'https', 'mailto', 'tel'] as const
@@ -33,7 +33,7 @@ type LinkValue = { label?: unknown; href?: unknown; ref?: unknown }
  */
 export function validateLinks(
   content: unknown,
-  patterns: readonly string[],
+  patterns: readonly PatternLike[],
   own: string,
 ): FieldErrors | null {
   const fields: FieldErrors = {}
@@ -87,7 +87,7 @@ export function validateLinks(
  * guard and the references route cover it. The path is the link's own, so the
  * references route can say where the link sits.
  */
-export function linkRefsOf(content: unknown, patterns: readonly string[]): ContentReference[] {
+export function linkRefsOf(content: unknown, patterns: readonly PatternLike[]): ContentReference[] {
   const found: ContentReference[] = []
   for (const { path, value } of valuesAt(content, patterns)) {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) continue

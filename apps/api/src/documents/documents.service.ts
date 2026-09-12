@@ -40,6 +40,7 @@ import { sanitiseAt } from '../schemas/sanitise'
 import { SCHEMA_CHANGED, type SchemaChangedEvent } from '../schemas/schemas.events'
 import {
   forgetSchemaBatchCache,
+  newSchemaBatchCache,
   SchemasService,
   type SchemaBatchCache,
 } from '../schemas/schemas.service'
@@ -414,6 +415,18 @@ export class DocumentsService {
     const envId = ctx.environment._id
     const filter = { projectId, envId, key: parsed.key, locale }
 
+    // One for this write when the caller has none. A batch threads its own,
+    // covering the whole push; a single `PUT` had nothing, so each of the four
+    // questions this method asks of the schema — the rich text paths, the
+    // groups, the link paths and the reference properties — walked it from
+    // scratch and re-read every embedded schema from Mongo *per path it is
+    // reachable down*, inside the transaction. One descent per `(mode, name)`
+    // is the whole point of the walk being one walk. Created here rather than
+    // higher up so it lives exactly as long as this write and cannot go stale:
+    // `withTransaction` may run this callback again, and a fresh cache each
+    // attempt is the same reason `forgetSchemaBatchCache` exists.
+    const batch = cache ?? newSchemaBatchCache()
+
     // First, and before the document is read at all: `assertMayWrite` reads
     // only the folder's settings, so its 403 is the same answer whether or not
     // the key holds anything — and every refusal below this line is not. A
@@ -439,9 +452,9 @@ export class DocumentsService {
     // schemas whose names differ only by a hyphen would generate one type name,
     // and the second of them is a rename rather than a save.
     const definesSchema = schemaNameOf(parsed.key)
-    if (definesSchema !== null) await this.assertTypeNameFree(session, ctx, definesSchema, cache)
+    if (definesSchema !== null) await this.assertTypeNameFree(session, ctx, definesSchema, batch)
 
-    await this.assertSchemaBindable(session, ctx, parsed, input, cache)
+    await this.assertSchemaBindable(session, ctx, parsed, input, batch)
 
     // What the row will hold once this write lands: `schema` absent leaves
     // whatever is there, which is what `applyMetadata` does further down.
@@ -463,7 +476,7 @@ export class DocumentsService {
     if (input.type === 'json' && definesSchema === null && effectiveSchema !== null) {
       const richtext = await this.schemas.richtextPaths(scopeOf(ctx), effectiveSchema, 'current', {
         session,
-        cache,
+        cache: batch,
       })
       input.content = sanitiseAt(input.content, richtext)
     }
@@ -477,7 +490,7 @@ export class DocumentsService {
       parsed,
       locale,
       input,
-      { definesSchema, effectiveSchema, cache },
+      { definesSchema, effectiveSchema, cache: batch },
       bases,
     )
 
@@ -488,7 +501,7 @@ export class DocumentsService {
     const refs = await this.assertReferences(session, ctx, parsed, locale, input, {
       definesSchema,
       effectiveSchema,
-      cache,
+      cache: batch,
     })
 
     const hash = contentHash(input.content)
@@ -584,7 +597,7 @@ export class DocumentsService {
       // validator compiled from the old body is the old rule. Batch-local, so
       // it belongs inside the transaction — unlike the process-wide
       // announcement, which each caller raises once it has committed.
-      forgetSchemaBatchCache(cache)
+      forgetSchemaBatchCache(batch)
     }
 
     return {
@@ -802,7 +815,6 @@ export class DocumentsService {
         cache: binding.cache,
       }),
     )
-    if (strays) throw new FieldValidationException(strays, COULD_NOT_SAVE)
 
     const resolved = await this.resolvedBody(session, ctx, parsed.key, locale, input.content, bases)
     const check = await this.schemas.check(ctx, effectiveSchema, 'current', resolved.body, {
@@ -811,9 +823,12 @@ export class DocumentsService {
     })
     switch (check.outcome) {
       case 'ok':
+        // The strays on their own, if there are any: ajv had nothing to add.
+        if (strays) throw new FieldValidationException(strays, COULD_NOT_SAVE)
         return
       // Only a folder default can be missing here: a document's own `schema` is
-      // refused by `assertSchemaBindable` before this runs.
+      // refused by `assertSchemaBindable` before this runs. The strays are not
+      // reported alongside: nothing measured the body, so a group is a guess.
       case 'missing':
         throw new FieldValidationException(
           { schema: noSuchSchema(effectiveSchema) },
@@ -825,13 +840,21 @@ export class DocumentsService {
           COULD_NOT_SAVE,
         )
       case 'invalid':
+        // One answer for both, so a body with a stray `_component` *and* a
+        // type error costs one round trip rather than two. The strays win a
+        // shared path: on a group that closes itself ajv also has something to
+        // say there, and "`_component` names a component" is the half that
+        // says why that name in particular is not the author's.
         throw new FieldValidationException(
-          attributeFallbacks(
-            check.fields,
-            input.content,
-            resolved.fallbacks,
-            ctx.project.defaultLocale,
-          ),
+          {
+            ...attributeFallbacks(
+              check.fields,
+              input.content,
+              resolved.fallbacks,
+              ctx.project.defaultLocale,
+            ),
+            ...strays,
+          },
           COULD_NOT_SAVE,
         )
     }
@@ -904,6 +927,7 @@ export class DocumentsService {
       session,
       ctx,
       locale,
+      input.content,
       references,
       properties,
       linked.map((reference) => ({ ...reference, ref: '*' })),
@@ -928,6 +952,12 @@ export class DocumentsService {
     session: ClientSession,
     ctx: ContentContext,
     locale: string,
+    /**
+     * The body the references came out of, which is what tells two components
+     * in one block list apart: `quote.rel` and `snippet.rel` are one path and
+     * may name different schemas (§4.2).
+     */
+    content: unknown,
     references: ContentReference[],
     properties: Awaited<ReturnType<SchemasService['referenceProperties']>>,
     /**
@@ -940,7 +970,10 @@ export class DocumentsService {
   ): Promise<void> {
     const typed = [
       ...references
-        .map((reference) => ({ ...reference, ref: referenceNameAt(properties, reference.path) }))
+        .map((reference) => ({
+          ...reference,
+          ref: referenceNameAt(properties, reference.path, content),
+        }))
         .filter(
           (reference): reference is ContentReference & { ref: string } => reference.ref !== null,
         ),

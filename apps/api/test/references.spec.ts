@@ -353,3 +353,25 @@ describe('links', () => {
     ])
   })
 })
+
+describe('a link inside a block list', () => {
+  const patterns = [{ path: 'blocks.*.more', branches: [{ at: 'blocks.*', name: 'quote' }] }]
+
+  it('is checked and collected only in the block that declares it', () => {
+    const body = {
+      blocks: [
+        { _component: 'quote', more: { ref: 'support/contact' } },
+        // `snippet.more` is a plain string at the same path: not a link, and
+        // refusing it would be a refusal for a field nobody declared.
+        { _component: 'snippet', more: 'plain' },
+      ],
+    }
+    expect(validateLinks(body, patterns, 'a')).toBeNull()
+    expect(linkRefsOf(body, patterns)).toEqual([{ path: 'blocks.0.more', key: 'support/contact' }])
+  })
+
+  it('refuses nothing in a block that names no component', () => {
+    expect(validateLinks({ blocks: [{ more: 'plain' }] }, patterns, 'a')).toBeNull()
+    expect(linkRefsOf({ blocks: [{ more: { ref: 'x/y' } }] }, patterns)).toEqual([])
+  })
+})

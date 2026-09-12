@@ -1,19 +1,12 @@
 import type { FieldErrors } from '../common/errors/field-error'
-import { valuesAt } from './schema-paths'
+import { COMPONENT_KEY, valuesAt, type PatternLike } from './schema-paths'
 import { bareRefsIn } from './schema-walk'
 
-/**
- * The property every block-list item says which component it is with.
- *
- * Reserved rather than declared: the API adds it to the compiled copy of every
- * schema as `{ "const": "<own name>" }` (§4.2), so a stored body may carry it
- * and `additionalProperties: false` still holds about everything else. That is
- * what makes a `oneOf` of components decidable — two components that both look
- * like `{ label, href }` are told apart by name rather than by ajv failing
- * "must match exactly one" — and what gives the generated types a
- * discriminant to `switch` on.
- */
-export const COMPONENT_KEY = '_component'
+// The discriminant itself is declared in `schema-paths`, which is where it
+// earns its keep: two components in one block list describe the same paths,
+// and the name is the only thing that says whose rules a block is under.
+// Re-exported from here because this is the file about the injection.
+export { COMPONENT_KEY }
 
 /**
  * How many `$ref` edges deep components may nest (§4.3).
@@ -89,7 +82,10 @@ export const COMPONENT_ON_GROUP = '`_component` names a component; this field is
  * Keyed by the *property*, as `additionalProperties` is, so the message lands
  * on the field an editor would delete rather than on the object holding it.
  */
-export function strayComponentsAt(content: unknown, groups: readonly string[]): FieldErrors | null {
+export function strayComponentsAt(
+  content: unknown,
+  groups: readonly PatternLike[],
+): FieldErrors | null {
   const fields: FieldErrors = {}
   // `nested`, because a group holds groups: an object one level down is as
   // much a group as the one that holds it, and the property is nobody's there

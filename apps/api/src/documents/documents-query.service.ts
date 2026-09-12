@@ -3,7 +3,7 @@ import { InjectModel } from '@nestjs/mongoose'
 import type { Model, QueryFilter, Types } from 'mongoose'
 import { linkRefsOf } from '../schemas/links'
 import { collectReferences } from '../schemas/references'
-import { SchemasService } from '../schemas/schemas.service'
+import { newSchemaBatchCache, SchemasService } from '../schemas/schemas.service'
 import { documentFilter, scopeOf, type ContentContext } from './context'
 import { FoldersService } from './folders.service'
 import {
@@ -251,15 +251,12 @@ export class DocumentsQueryService {
       rows.map((row) => row.key),
       ctx.project.defaultLocale,
     )
-    /** Link patterns per schema name, so one schema is descended once. */
-    const linksBySchema = new Map<string, string[]>()
-    const linksFor = async (name: string): Promise<string[]> => {
-      const known = linksBySchema.get(name)
-      if (known) return known
-      const paths = await this.schemas.linkPaths(scopeOf(ctx), name, 'current')
-      linksBySchema.set(name, paths)
-      return paths
-    }
+    // One cache for the request, as a push and a publish each have: without it
+    // the first descent of every schema name resolves each bare `$ref` from
+    // Mongo once per path it is reachable down — which on a five-level graph is
+    // thousands of reads inside one GET. With it, the whole route costs one
+    // read per distinct `(mode, name)` and each schema is walked once.
+    const cache = newSchemaBatchCache()
 
     const usedBy: ReferencesView['usedBy'] = []
     for (const row of rows) {
@@ -273,7 +270,12 @@ export class DocumentsQueryService {
       // two lists together.
       const places = [
         ...collectReferences(content),
-        ...(effectiveSchema ? linkRefsOf(content, await linksFor(effectiveSchema)) : []),
+        ...(effectiveSchema
+          ? linkRefsOf(
+              content,
+              await this.schemas.linkPaths(scopeOf(ctx), effectiveSchema, 'current', { cache }),
+            )
+          : []),
       ]
       for (const reference of places) {
         if (reference.key !== parsed.key) continue

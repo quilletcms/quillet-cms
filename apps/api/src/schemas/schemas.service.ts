@@ -28,7 +28,12 @@ import {
   wouldNest,
 } from './composition'
 import { referencePropertiesIn, type ReferenceProperty } from './references'
-import { descendSchema, pathsWithWidget, type SchemaDescent } from './schema-paths'
+import {
+  descendSchema,
+  pathsWithWidget,
+  type QualifiedPattern,
+  type SchemaDescent,
+} from './schema-paths'
 import { SCHEMAS_PREFIX, schemaNameOf } from './schema-key'
 import { bareRefsIn, forEachSchemaNode } from './schema-walk'
 import { SCHEMA_CHANGED, type SchemaChangedEvent } from './schemas.events'
@@ -75,6 +80,12 @@ export type SchemaCheck =
  * `forget` is what keeps it honest: a batch may *write* a schema, and every
  * answer taken before that is about the environment as it was. It is the same
  * reaction `SCHEMA_CHANGED` causes in the process-wide cache.
+ *
+ * Every key here is `${mode}:${name}` with no project or environment in it,
+ * which is sound only because one of these never crosses either: a cache is
+ * created per push, per publish, per references request and per single write,
+ * and each of those is one `ContentContext`. Anything that threaded one
+ * through two scopes would serve another environment's `hero`.
  */
 export type SchemaBatchCache = {
   names?: Set<string>
@@ -459,7 +470,7 @@ export class SchemasService {
     name: string,
     mode: SchemaMode,
     options: SchemaReadOptions = {},
-  ): Promise<string[]> {
+  ): Promise<QualifiedPattern[]> {
     return pathsWithWidget((await this.describe(scope, name, mode, options)).paths, 'richtext')
   }
 
@@ -469,7 +480,7 @@ export class SchemasService {
     name: string,
     mode: SchemaMode,
     options: SchemaReadOptions = {},
-  ): Promise<string[]> {
+  ): Promise<QualifiedPattern[]> {
     return pathsWithWidget((await this.describe(scope, name, mode, options)).paths, 'link')
   }
 
@@ -479,7 +490,7 @@ export class SchemasService {
     name: string,
     mode: SchemaMode,
     options: SchemaReadOptions = {},
-  ): Promise<string[]> {
+  ): Promise<QualifiedPattern[]> {
     return (await this.describe(scope, name, mode, options)).groups
   }
 

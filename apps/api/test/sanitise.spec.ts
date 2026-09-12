@@ -39,7 +39,31 @@ describe('sanitiseRichText', () => {
     )
     expect(sanitiseRichText('<a href="javascript:steal()">Go</a>')).toBe('<a>Go</a>')
     expect(sanitiseRichText('<a href="data:text/html,x">Go</a>')).toBe('<a>Go</a>')
-    expect(sanitiseRichText('<a href="/local" target="_blank" rel="x">Go</a>')).toBe('<a>Go</a>')
+    // `target` and `rel` go; the destination stays, because this site serves
+    // its own pages at relative paths (an orchestrator ruling).
+    expect(sanitiseRichText('<a href="/local" target="_blank" rel="x">Go</a>')).toBe(
+      '<a href="/local">Go</a>',
+    )
+  })
+
+  it('keeps a link to this site: a path, a fragment or a query', () => {
+    // Prose cannot hold a Link field, and none of these three can name another
+    // origin — which is what the scheme rule is for (an orchestrator ruling).
+    expect(sanitiseRichText('<a href="#section">Jump</a>')).toBe('<a href="#section">Jump</a>')
+    expect(sanitiseRichText('<a href="?x=1">Filter</a>')).toBe('<a href="?x=1">Filter</a>')
+    expect(sanitiseRichText('<a href="/local">Go</a>')).toBe('<a href="/local">Go</a>')
+    // Protocol-relative is another origin wearing a path, and a backslash is
+    // how a browser is talked into reading one.
+    expect(sanitiseRichText('<a href="//evil.test">Go</a>')).toBe('<a>Go</a>')
+    expect(sanitiseRichText('<a href="/\\evil.test">Go</a>')).toBe('<a>Go</a>')
+    expect(sanitiseRichText('<a href="javascript:x">Go</a>')).toBe('<a>Go</a>')
+    // A bare relative path is neither: it depends on where the prose is
+    // rendered, which the API does not know.
+    expect(sanitiseRichText('<a href="../up">Go</a>')).toBe('<a>Go</a>')
+    for (const href of ['#section', '?x=1', '/local', '//evil.test', 'javascript:x', '../up']) {
+      const once = sanitiseRichText(`<a href="${href}">Go</a>`)
+      expect(sanitiseRichText(once)).toBe(once)
+    }
   })
 
   it('is idempotent, which is what makes a pull after a push converge', () => {
@@ -82,5 +106,35 @@ describe('sanitiseAt', () => {
     const clean = sanitiseAt(body, ['body']) as Record<string, unknown>
     expect(Object.hasOwn(clean, '__proto__')).toBe(true)
     expect(clean.body).toBe('<p>Hi</p>')
+  })
+})
+
+describe('sanitiseAt inside a block list', () => {
+  /** `quote.body` is prose; `snippet.body`, at the same path, is source. */
+  const patterns = [{ path: 'blocks.*.body', branches: [{ at: 'blocks.*', name: 'quote' }] }]
+
+  it('sanitises the block that names the component whose field it is', () => {
+    const body = {
+      blocks: [
+        { _component: 'quote', body: '<p onclick="x">Prose</p>' },
+        { _component: 'snippet', body: '<div onclick="x">Source</div>' },
+      ],
+    }
+    expect(sanitiseAt(body, patterns)).toEqual({
+      blocks: [
+        { _component: 'quote', body: '<p>Prose</p>' },
+        // Untouched: a `code` field holding HTML source is the author's text.
+        { _component: 'snippet', body: '<div onclick="x">Source</div>' },
+      ],
+    })
+  })
+
+  it('sanitises a block that names nothing, because prose is the safe answer', () => {
+    // The discriminant is optional in a body, so an unnamed block in a list of
+    // several is ambiguous: a rule that *removes* markup is applied anyway,
+    // where a rule that refuses is not (see `validateLinks`).
+    expect(sanitiseAt({ blocks: [{ body: '<p onclick="x">Hi</p>' }] }, patterns)).toEqual({
+      blocks: [{ body: '<p>Hi</p>' }],
+    })
   })
 })
