@@ -1,0 +1,92 @@
+import { useState } from 'react'
+import { describe, expect, it } from 'vitest'
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { LocalePicker, NO_MATCH } from '@/components/settings/locale-picker'
+import { FieldLayout } from '@/components/form/field'
+import { renderWithProviders } from '../render'
+
+/** The picker as a field owns it: the value lives outside and every edit comes back. */
+function renderPicker(initial: string[] = ['en-US']) {
+  const seen: { value: string[] } = { value: initial }
+  function Harness() {
+    const [value, setValue] = useState(initial)
+    seen.value = value
+    return (
+      <FieldLayout label="Locales" help="Search the list.">
+        {(wiring) => (
+          <LocalePicker value={value} onChange={setValue} label="Locales" wiring={wiring} />
+        )}
+      </FieldLayout>
+    )
+  }
+  return { seen, ...renderWithProviders(<Harness />) }
+}
+
+describe('the locale picker', () => {
+  it('is a labelled combobox whose help still describes it', () => {
+    renderPicker()
+    const box = screen.getByRole('combobox', { name: 'Locales' })
+    expect(box).toHaveAccessibleDescription('Search the list.')
+    expect(box).toHaveAttribute('aria-expanded', 'false')
+    expect(box).not.toHaveAttribute('aria-controls')
+  })
+
+  it('searches by English name, native name and tag', async () => {
+    renderPicker()
+    const box = screen.getByRole('combobox', { name: 'Locales' })
+    await userEvent.type(box, 'deutsch')
+    expect(await screen.findByRole('option', { name: /· de-CH$/ })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /· de-DE$/ })).toBeInTheDocument()
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+    await userEvent.clear(box)
+    await userEvent.type(box, 'zh-TW')
+    expect(screen.getAllByRole('option')).toHaveLength(1)
+    await userEvent.clear(box)
+    await userEvent.type(box, 'klingon')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(screen.getByRole('status')).toHaveTextContent(NO_MATCH)
+    expect(box).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('aims at the first match, arrows without leaving either end, and Enter picks', async () => {
+    const { seen } = renderPicker()
+    const box = screen.getByRole('combobox', { name: 'Locales' })
+    await userEvent.type(box, 'french')
+    // Typing is aiming: the best match is highlighted before any arrow.
+    const [frCA, frFR] = screen.getAllByRole('option')
+    expect(box).toHaveAttribute('aria-activedescendant', frCA.id)
+    await userEvent.keyboard('{ArrowDown}')
+    expect(box).toHaveAttribute('aria-activedescendant', frFR.id)
+    await userEvent.keyboard('{ArrowDown}')
+    expect(box).toHaveAttribute('aria-activedescendant', frFR.id)
+    await userEvent.keyboard('{ArrowUp}{ArrowUp}')
+    expect(box).toHaveAttribute('aria-activedescendant', frCA.id)
+    await userEvent.keyboard('{Enter}')
+    expect(seen.value).toEqual(['en-US', 'fr-CA'])
+    expect(
+      within(screen.getByRole('list', { name: 'Chosen locales' })).getByText('French (Canada)'),
+    ).toBeInTheDocument()
+  })
+
+  it('leaves Enter to the form while nothing is highlighted, and Escape closes', async () => {
+    const { seen } = renderPicker()
+    const box = screen.getByRole('combobox', { name: 'Locales' })
+    await userEvent.click(box)
+    await screen.findByRole('listbox')
+    expect(box).toHaveAttribute('aria-expanded', 'true')
+    await userEvent.keyboard('{Enter}')
+    expect(seen.value).toEqual(['en-US'])
+    await userEvent.keyboard('{Escape}')
+    expect(box).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
+  it('removes a chip from its own button, and offers the locale again', async () => {
+    const { seen } = renderPicker(['en-US', 'de-DE'])
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove German (Germany)' }))
+    expect(seen.value).toEqual(['en-US'])
+    await userEvent.type(screen.getByRole('combobox', { name: 'Locales' }), 'germ')
+    expect(await screen.findByRole('option', { name: /· de-DE$/ })).toBeInTheDocument()
+  })
+})
