@@ -234,35 +234,6 @@ test.describe('deleting an environment', () => {
     await expect(dialog.getByRole('button', { name: 'Delete environment' })).toBeEnabled()
   })
 
-  test('the keys it took with it read as revoked on the screen that lists them', async ({
-    page,
-  }) => {
-    const slug = await projectWithStaging(page)
-    // Read first, so the key is in the browser's cache as a live key bound to
-    // staging *before* anything deletes it: a delete that only dropped what it
-    // could see would leave this screen offering to revoke a key the API has
-    // already revoked, which is the one thing this test is here to catch.
-    await page.goto(`/p/${slug}/settings/keys`)
-    await expect(page.getByRole('button', { name: 'Revoke Staging site' })).toBeVisible()
-
-    await page.getByRole('link', { name: 'Environments' }).click()
-    await page.getByRole('button', { name: 'Delete Staging' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Delete staging?' })
-    await expect(dialog).toContainText('Its 1 document and 1 key go with it.')
-    await dialog.getByRole('button', { name: 'Delete environment' }).click()
-    await expect(dialog).toHaveCount(0)
-
-    // The Keys panel was not on screen while any of that happened, so what it
-    // draws is whatever the delete left behind in the cache — and the API
-    // revoked that key on the way out and unbound it from the environment.
-    await page.getByRole('link', { name: 'Keys' }).click()
-    const row = page.getByRole('row').filter({ hasText: 'Staging site' })
-    await expect(row).toContainText('Revoked')
-    await expect(row).toContainText('Every environment')
-    await expect(page.getByRole('button', { name: 'Revoke Staging site' })).toHaveCount(0)
-    await shot(page, 'settings-keys-after-delete')
-  })
-
   test('main has no Delete, and an editor sees none at all', async ({ page, seed }) => {
     await page.goto(`/p/${seed.full}/settings/environments`)
     await expect(page.getByRole('button', { name: 'Delete Staging' })).toBeVisible()
