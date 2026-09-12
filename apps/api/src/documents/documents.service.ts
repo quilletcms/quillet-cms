@@ -1047,6 +1047,15 @@ export class DocumentsService {
       // The requesting locale wins where both exist; the default fills the gap.
       if (!byKey.has(row.key) || row.locale === locale) byKey.set(row.key, row)
     }
+    // And what each key is *bound* to, which is the default locale's row
+    // whatever the chosen one says: a schema binds a key, not a locale, and the
+    // row that wins above is the one whose translation names nothing. Off the
+    // query already made, which asked for both locales.
+    const boundByKey = new Map(
+      rows
+        .filter((row) => row.locale === defaultLocale)
+        .map((row) => [row.key, row.schemaName ?? null]),
+    )
     // The target's *own* binding, resolved the way its own view reports it —
     // a component in a folder whose `_index` names `hero` is a hero, even
     // though nothing on the row says so.
@@ -1074,6 +1083,7 @@ export class DocumentsService {
       const { effectiveSchema } = effectiveSchemaOf(
         { type: target.type, schemaName: target.schemaName ?? null },
         settings.get(target.key)?.defaultSchema ?? null,
+        boundByKey.get(target.key) ?? null,
       )
       if (effectiveSchema !== reference.ref) {
         fields[at] ??= notOfSchema(reference.key, reference.ref)

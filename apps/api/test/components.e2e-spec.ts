@@ -1397,6 +1397,39 @@ describe('component settings, end to end', () => {
         .expect(200)
       expect(res.body.usedBy).toEqual([{ key: 'notes/one', locale: 'de-DE', path: 'more' }])
     })
+
+    it('accepts a reference to a translated target, in either locale', async () => {
+      const { api } = await notes()
+      // A typed reference: the target has to *be* a `note`, and the target's
+      // translation names no schema of its own.
+      await api
+        .put('_schemas/board', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            properties: { pinned: { type: 'object', 'x-quillet': { ref: 'note' } } },
+            additionalProperties: false,
+          },
+        })
+        .expect(200)
+      await api
+        .put('notes/one', 'de-DE', { type: 'json', content: { body: '<p>Hallo</p>' } })
+        .expect(200)
+
+      const body = { type: 'json', schema: 'board', content: { pinned: { $ref: 'notes/one' } } }
+      await api.put('boards/a', 'en-US', body).expect(200)
+      // The same body as a translation: the target is looked up in *this*
+      // locale first, and that row names nothing — the binding is its key's.
+      await api.put('boards/a', 'de-DE', { type: 'json', content: body.content }).expect(200)
+
+      // And a link's `ref` goes through the same check.
+      await api
+        .put('notes/one', 'de-DE', {
+          type: 'json',
+          content: { more: { label: 'Kontakt', ref: 'support/contact' } },
+        })
+        .expect(200)
+    })
   })
 
   describe('shared fields', () => {
