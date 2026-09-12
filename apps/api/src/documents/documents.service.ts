@@ -46,6 +46,7 @@ import {
 import { sanitiseAt } from '../schemas/sanitise'
 import {
   deleteOtherInstances,
+  folderCannotDefaultTo,
   isSingletonSchema,
   needsSingletonComponent,
   NO_SINGLETONS,
@@ -65,6 +66,7 @@ import { defaultLocaleBodies, mergedBody, type LocaleBases, type ResolvedBody } 
 import { boundTo, referencesAnyOf, type BoundDeps } from './bound'
 import { contentHash } from './content-hash'
 import { documentFilter, scopeOf, type ContentContext } from './context'
+import { parseFolderSettings } from './folder-settings'
 import { FOLDER_SETTINGS_CHANGED, type FolderSettingsChangedEvent } from './folders.events'
 import { FoldersService, type EffectiveFolderSettings } from './folders.service'
 import {
@@ -498,6 +500,7 @@ export class DocumentsService {
         ? await this.schemas.singletonsIn(scopeOf(ctx), { session, cache: batch })
         : NO_SINGLETONS
     await this.assertUnderSingletons(session, ctx, parsed, input, document, singletons)
+    this.assertFolderDefault(parsed, input, singletons)
 
     // The default locale's draft for this key, where this write could need
     // one. Read here rather than where the merge happens, because the *binding*
@@ -824,6 +827,38 @@ export class DocumentsService {
       .lean<{ _id: Types.ObjectId } | null>()
       .exec()
     return other !== null
+  }
+
+  /**
+   * Refuses a folder that defaults to a singleton component (§6.6).
+   *
+   * A folder default and "exactly one instance" are contradictory statements
+   * whatever the folder holds, so this is a predicate on the `_index` being
+   * written rather than a scan of what is under it — no count, and so no race.
+   * It has to be here rather than in `assertOnlyInstance`: `FoldersService`
+   * gives an `_index` key no `defaultSchema` of its own, so the write that
+   * establishes the folder default has no binding for that predicate to look
+   * at, and nothing re-checks the documents already in the folder. Without it,
+   * naming a singleton on an `_index` made every unbound json document in that
+   * folder a second live instance — and then refused their next save, which is
+   * the one state worse than refusing the `_index`.
+   *
+   * Read from the body as `FoldersService` will read it, so a malformed
+   * `defaultSchema` — which binds nothing — is refused by nobody.
+   */
+  private assertFolderDefault(
+    parsed: ParsedKey,
+    input: UpsertInput,
+    singletons: ReadonlySet<string>,
+  ): void {
+    if (!parsed.isIndex || input.type !== 'json') return
+    const named = parseFolderSettings(input.content).defaultSchema
+    if (named !== undefined && singletons.has(named)) {
+      throw new FieldValidationException(
+        { 'content.defaultSchema': folderCannotDefaultTo(named) },
+        COULD_NOT_SAVE,
+      )
+    }
   }
 
   /**

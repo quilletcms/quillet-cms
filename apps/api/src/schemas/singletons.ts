@@ -69,6 +69,10 @@ export const needsSingletonComponent = (name: string): string =>
 /** What a singleton's own key is told when it names a schema. */
 export const SINGLETON_BOUND = 'A singleton is bound to its component.'
 
+/** What a folder naming a singleton as its `defaultSchema` is told. */
+export const folderCannotDefaultTo = (name: string): string =>
+  `\`${name}\` is a singleton; a folder cannot default to it.`
+
 /** What a second instance of a singleton component is told. */
 export const singletonLivesAt = (name: string): string =>
   `\`${name}\` is a singleton; its one instance is \`${singletonKeyOf(name)}\`.`

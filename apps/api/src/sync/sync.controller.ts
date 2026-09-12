@@ -133,7 +133,7 @@ export class SyncController {
       'the one instance of the component `<name>`, is bound to it by its key, and is ' +
       'covered by the whole-environment scope or by naming the folder. Pushing a ' +
       'second instance of a singleton component, at any other key, is refused at that ' +
-      'entry. ' +
+      'entry, and so is an `_index` naming one as its `defaultSchema`. ' +
       'Deleting a component (`_schemas/<name>`) is refused with 409 `in_use` and the ' +
       'message `This component is in use.` while anything is bound to it — a live json ' +
       'document by its own `schema`, by the default locale’s row for its key, by a ' +

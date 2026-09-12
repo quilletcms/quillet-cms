@@ -272,8 +272,9 @@ export class DocumentsController {
       'component whose body carries `x-quillet.singleton: true`. Its `effectiveSchema` ' +
       'is that component whatever the row or the folder says and `schemaSource` is ' +
       '`singleton`; a `schema` on it is refused, and creating the component’s instance ' +
-      'anywhere else is too. Unlike `_schemas/`, the folder is served and listed by ' +
-      'delivery.',
+      'anywhere else is too — including through a folder, so an `_index` may not name ' +
+      'a singleton as its `defaultSchema`. Unlike `_schemas/`, the folder is served and ' +
+      'listed by delivery.',
 
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
