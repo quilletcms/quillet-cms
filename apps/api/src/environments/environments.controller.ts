@@ -20,6 +20,20 @@ import {
   type EnvironmentView,
 } from './views'
 
+/**
+ * Keys the delivery API has taken for itself.
+ *
+ * `assets` would put `GET /d/v1/acme/assets/list` in two controllers at once:
+ * the delivery controller is `d/v1/:project/:env/…` and the public bytes route
+ * is `d/v1/:project/assets/:id` (§3.4). Registration order decides which of
+ * them Express hands it to, and an environment nobody can read is a worse
+ * answer than a key nobody can create. Beside `SLUG_PATTERN`, where the key is
+ * parsed, so the two rules are read together.
+ */
+export const RESERVED_ENVIRONMENT_KEYS: readonly string[] = ['assets']
+
+export const reservedEnvironmentKey = (key: string): string => `"${key}" is reserved.`
+
 const createEnvironmentSchema = z.object({
   key: z
     .string('Enter a key.')
@@ -27,7 +41,16 @@ const createEnvironmentSchema = z.object({
     .toLowerCase()
     .min(2, 'Use at least 2 characters.')
     .max(64, 'Use at most 64 characters.')
-    .regex(SLUG_PATTERN, BAD_SLUG),
+    .regex(SLUG_PATTERN, BAD_SLUG)
+    // After the lower-casing, so `Assets` is refused too. `superRefine` rather
+    // than `refine`: zod 4 takes a message, not a function of the value, and a
+    // `refine` whose message could not name the key would fall back to the
+    // schema's own error — `Enter a key.` for a key that was very much entered.
+    .superRefine((key, ctx) => {
+      if (RESERVED_ENVIRONMENT_KEYS.includes(key)) {
+        ctx.addIssue({ code: 'custom', message: reservedEnvironmentKey(key) })
+      }
+    }),
   name: z
     .string('Enter a name.')
     .trim()

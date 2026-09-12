@@ -201,6 +201,21 @@ describe('projects', () => {
     expect(res.body.fields.key).toMatch(/already/i)
   })
 
+  /**
+   * `assets` would put `GET /d/v1/quillet/assets/list` in two controllers at
+   * once: the delivery controller is `d/v1/:project/:env/…` and the public
+   * bytes route is `d/v1/:project/assets/:id` (§3.4). The route order decides
+   * it today; this is what stops anyone from creating the ambiguity.
+   */
+  it('reserves "assets" as an environment key', async () => {
+    const res = await http()
+      .post('/api/v1/projects/quillet/environments')
+      .set('Cookie', cookie)
+      .send({ key: 'assets', name: 'Assets' })
+      .expect(422)
+    expect(res.body.fields).toEqual({ key: '"assets" is reserved.' })
+  })
+
   it('rejects an environment key that is not a slug', async () => {
     const res = await http()
       .post('/api/v1/projects/quillet/environments')

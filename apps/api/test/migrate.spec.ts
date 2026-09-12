@@ -1,12 +1,17 @@
 import { NestFactory } from '@nestjs/core'
-import { getConnectionToken } from '@nestjs/mongoose'
-import type { Connection } from 'mongoose'
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose'
+import { Types, type Connection, type Model } from 'mongoose'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { syncEveryIndex } from '../scripts/migrate'
+import { syncEveryIndex, warnReservedEnvironments } from '../scripts/migrate'
 import { AppModule } from '../src/app.module'
+import {
+  Environment,
+  type EnvironmentDocument,
+} from '../src/environments/schemas/environment.schema'
 import { apiDirectory } from '../src/openapi/workspace'
+import { createProject, registerAndLogin } from './helpers/factory'
 import { testMongoUri, testRedisUrl, withTestApp, type TestApp } from './setup'
 
 /**
@@ -127,6 +132,36 @@ describe('the index migration', () => {
     // the migration is the whole schema's, and a model added later must be
     // covered by it without anybody remembering to add it here.
     expect(report.map((entry) => entry.model).sort()).toEqual(Object.keys(connection.models).sort())
+  })
+
+  /**
+   * An environment the delivery API now shadows.
+   *
+   * Not renamed — that is the project owner's decision, and renaming one would
+   * break every delivery URL pointing at it — but named in the job's output,
+   * because until it is renamed `d/v1/{project}/assets/…` belongs to the bytes
+   * route and its content is unreachable. A row written before the key was
+   * reserved is the only way one can exist: the API refuses it now.
+   */
+  it('warns about an environment named assets, per project', async () => {
+    const { cookie } = await registerAndLogin(harness.app)
+    const project = await createProject(harness.app, cookie)
+    const environments = harness.app.get<Model<EnvironmentDocument>>(
+      getModelToken(Environment.name),
+    )
+    await environments.create({
+      projectId: new Types.ObjectId(project.id),
+      key: 'assets',
+      name: 'Old',
+      isDefault: false,
+    })
+
+    expect(await warnReservedEnvironments(connection)).toEqual([
+      { project: project.slug, key: 'assets' },
+    ])
+
+    await environments.deleteMany({ key: 'assets' }).exec()
+    expect(await warnReservedEnvironments(connection)).toEqual([])
   })
 
   it('is idempotent: running it again changes nothing and still succeeds', async () => {

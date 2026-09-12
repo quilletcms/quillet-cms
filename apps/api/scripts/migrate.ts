@@ -1,7 +1,8 @@
 import { NestFactory } from '@nestjs/core'
 import { getConnectionToken } from '@nestjs/mongoose'
-import type { Connection } from 'mongoose'
+import type { Connection, Types } from 'mongoose'
 import { AppModule } from '../src/app.module'
+import { RESERVED_ENVIRONMENT_KEYS } from '../src/environments/environments.controller'
 
 /** What one model's reconciliation did, as one line of the job's output. */
 export type IndexSyncReport = {
@@ -41,6 +42,44 @@ export async function syncEveryIndex(connection: Connection): Promise<IndexSyncR
 }
 
 /**
+ * Environments whose key the delivery API now reserves.
+ *
+ * Not renamed — that is a decision for the project's owner, and renaming one
+ * would break every delivery URL that names it — but named in the job's
+ * output, because their content is unreachable until they are: under
+ * `/d/v1/{project}/assets/…` the bytes route answers, not the environment.
+ *
+ * Read straight off the connection's models rather than through a service:
+ * this runs in an application context with no HTTP surface, and a migration
+ * that booted a controller to ask it a question would be a migration that
+ * fails for a reason having nothing to do with the database.
+ */
+export async function warnReservedEnvironments(
+  connection: Connection,
+): Promise<{ project: string; key: string }[]> {
+  const environments = await connection.models.Environment.find({
+    key: { $in: RESERVED_ENVIRONMENT_KEYS },
+  })
+    .select({ projectId: 1, key: 1 })
+    .lean<{ projectId: Types.ObjectId; key: string }[]>()
+    .exec()
+  if (environments.length === 0) return []
+  const projects = await connection.models.Project.find({
+    _id: { $in: environments.map((environment) => environment.projectId) },
+  })
+    .select({ slug: 1 })
+    .lean<{ _id: Types.ObjectId; slug: string }[]>()
+    .exec()
+  const slugOf = new Map(projects.map((project) => [String(project._id), project.slug]))
+  // The id where a project has gone missing: an orphaned environment is still
+  // worth reporting, and an operator can find it by that.
+  return environments.map((environment) => ({
+    project: slugOf.get(String(environment.projectId)) ?? String(environment.projectId),
+    key: environment.key,
+  }))
+}
+
+/**
  * The deploy-time step spec §12.3 asks for: index creation as an idempotent
  * migration, never implicit on first write.
  *
@@ -68,6 +107,13 @@ async function migrate(): Promise<void> {
     const connection = app.get<Connection>(getConnectionToken())
     for (const report of await syncEveryIndex(connection)) {
       process.stdout.write(`${JSON.stringify({ event: 'index.synced', ...report })}\n`)
+    }
+    // On stdout with everything else, and not a failure: the deployment is
+    // correct, one environment in it is merely unreachable until somebody
+    // renames it. A job that exited non-zero here would stop a rollout over
+    // data it is not allowed to change.
+    for (const shadowed of await warnReservedEnvironments(connection)) {
+      process.stdout.write(`${JSON.stringify({ event: 'environment.reserved', ...shadowed })}\n`)
     }
     process.stdout.write(`${JSON.stringify({ event: 'migrate.complete' })}\n`)
   } finally {
