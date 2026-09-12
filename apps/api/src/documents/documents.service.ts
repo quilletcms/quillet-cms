@@ -497,7 +497,7 @@ export class DocumentsService {
       input.type === 'json' && definesSchema === null
         ? await this.schemas.singletonsIn(scopeOf(ctx), { session, cache: batch })
         : NO_SINGLETONS
-    this.assertUnderSingletons(parsed, input, document, singletons)
+    await this.assertUnderSingletons(session, ctx, parsed, input, document, singletons)
 
     // The default locale's draft for this key, where this write could need
     // one. Read here rather than where the merge happens, because the *binding*
@@ -770,23 +770,60 @@ export class DocumentsService {
    * the environment: a push that writes the component and its singleton
    * together has to see both.
    */
-  private assertUnderSingletons(
+  private async assertUnderSingletons(
+    session: ClientSession,
+    ctx: ContentContext,
     parsed: ParsedKey,
     input: UpsertInput,
     document: DocumentDocument | null,
     singletons: ReadonlySet<string>,
-  ): void {
+  ): Promise<void> {
     const own = singletonNameOf(parsed.key)
     if (own === null) return
     // The key first, so a key that names no singleton at all hears that rather
     // than a sentence about a binding it does not have.
-    const live = document !== null && document.deletedAt === null
-    if (!live && !singletons.has(own)) {
+    if (!singletons.has(own) && !(await this.keyIsLive(session, ctx, parsed.key, document))) {
       throw new FieldValidationException({ key: needsSingletonComponent(own) }, COULD_NOT_SAVE)
     }
     if (input.schema !== undefined && input.schema !== null) {
       throw new FieldValidationException({ schema: SINGLETON_BOUND }, COULD_NOT_SAVE)
     }
+  }
+
+  /**
+   * Whether this key holds a live document in *any* locale.
+   *
+   * The key rather than this row, because a binding is a property of the key
+   * (`effectiveSchemaOf`) and so is "does this instance exist": the first
+   * translation of a leftover instance is not a new document stashed under the
+   * reserved folder, and refusing it froze a whole push over one file a
+   * checkout legitimately held.
+   *
+   * The row this write already read answers it without a query whenever it is
+   * live, which is every save of an existing instance; the query is paid only
+   * on the path that is about to refuse, so an ordinary write never sees it. In
+   * the session, so a push that creates the default locale and its translation
+   * together sees its own first entry.
+   */
+  private async keyIsLive(
+    session: ClientSession,
+    ctx: ContentContext,
+    key: string,
+    document: DocumentDocument | null,
+  ): Promise<boolean> {
+    if (document !== null && document.deletedAt === null) return true
+    const other = await this.documents
+      .findOne({
+        projectId: ctx.project._id,
+        envId: ctx.environment._id,
+        key,
+        deletedAt: null,
+      })
+      .select({ _id: 1 })
+      .session(session)
+      .lean<{ _id: Types.ObjectId } | null>()
+      .exec()
+    return other !== null
   }
 
   /**

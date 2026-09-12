@@ -2393,9 +2393,42 @@ describe('component settings, end to end', () => {
       })
       await api.get('notes/x', 'en-US').expect(200)
 
+      // And translatable: a binding is a property of the key, so a locale this
+      // instance does not have yet is not a new document stashed under the
+      // reserved folder. Through the push too, which is where the refusal used
+      // to take the entries beside it down.
+      const translated = await api
+        .put('_singletons/settings', 'de-DE', { type: 'json', content: { title: 'Acme DE' } })
+        .expect(200)
+      expect(translated.body).toMatchObject({
+        locale: 'de-DE',
+        effectiveSchema: null,
+        schemaSource: null,
+      })
+      await cli
+        .bulk({
+          documents: [
+            {
+              key: '_singletons/settings',
+              locale: 'de-DE',
+              type: 'json',
+              content: { title: 'Pushed DE' },
+            },
+            { key: 'notes/y', locale: 'en-US', type: 'json', content: {} },
+          ],
+        })
+        .expect(200)
+      await api.get('notes/y', 'en-US').expect(200)
+
       // Nothing *new* may be stashed under the reserved folder, which is what
-      // that refusal is for — a revive included.
+      // that refusal is for — a revive included. "New" is of the *key*, so the
+      // instance has to be gone in every locale before it counts as one.
       await api.del('_singletons/settings', 'en-US').expect(204)
+      await api
+        .put('_singletons/settings', 'en-US', { type: 'json', content: { title: 'Back' } })
+        .expect(200)
+      await api.del('_singletons/settings', 'en-US').expect(204)
+      await api.del('_singletons/settings', 'de-DE').expect(204)
       const revived = await api
         .put('_singletons/settings', 'en-US', { type: 'json', content: { title: 'Back' } })
         .expect(422)
