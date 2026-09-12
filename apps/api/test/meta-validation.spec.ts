@@ -341,6 +341,24 @@ describe('the component settings', () => {
     ).toEqual({ 'content.properties.sections.default': NO_DEFAULT_HERE })
   })
 
+  it('keeps the shared validator from holding on to a refused schema body', () => {
+    // `verbose` belongs to the compile path, where `humanise` reads a failed
+    // `oneOf`'s branches off the node ajv attached. On *this* instance — one
+    // per process, for every project on the pod — it would mean the last
+    // schema anybody got wrong stayed reachable through `ajv.errors` until the
+    // next call, and this path quotes ajv's `message` into a 422 besides.
+    expect(
+      validateSchemaDocument({ type: 'object', properties: { x: { type: 'nope' } } }),
+    ).not.toBeNull()
+    const errors = metaValidator().errors ?? []
+    expect(errors.length).toBeGreaterThan(0)
+    for (const error of errors) {
+      expect(error).not.toHaveProperty('data')
+      expect(error).not.toHaveProperty('schema')
+      expect(error).not.toHaveProperty('parentSchema')
+    }
+  })
+
   it('keeps the default check from teaching the shared validator anything', () => {
     // `metaValidator()` is one instance for the whole process, and compiling a
     // property to measure its default both caches the compiled copy and

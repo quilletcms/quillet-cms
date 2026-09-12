@@ -680,7 +680,10 @@ export class SchemasService {
     self?: string,
   ): Promise<CompiledSchema> {
     const referenced = await this.resolveRefs(scope, content, mode, options, self)
-    const ajv = createAjv()
+    // `verbose` here and nowhere else: this instance's errors become the
+    // sentences a *content editor* reads, and the block-list one is read off
+    // the failing schema node (`AjvOptions.verbose`).
+    const ajv = createAjv({ verbose: true })
     try {
       // `_component` on every schema in the registry, not only on the one being
       // compiled: the property is what makes a `oneOf` of components decidable,
