@@ -35,20 +35,56 @@ export function wiringOf(field: FieldWiring): FieldWiring {
   }
 }
 
+/** `locales.3` and nothing else: the position the API keyed a refusal by. */
+const BY_POSITION = /^locales\.(\d+)$/
+
 /**
  * The API's `locales.3` under the one input this form has for locales.
  *
  * `useApiForm` would file `locales.3` as a nested path, which the `Field`
- * drawing the picker never reads. The first message wins, as in `zodToFields`.
+ * drawing the picker never reads — so every such message moves onto `locales`,
+ * where the picker is.
+ *
+ * Moving them there loses what the index was saying, and the index was the
+ * whole naming: the API's sentence is "Choose a locale from the list." for
+ * every offending position, and one of those under a field of chips that all
+ * look fine says nothing anybody can act on. So the tags come back into it,
+ * resolved through the list that was sent — which is why this is a closure
+ * over that list rather than a plain rewriter. Every position is named, not
+ * just the first: the API reports them all at once so that a form with three
+ * stale chips is told three things rather than one per round trip.
+ *
+ * Grouped by sentence rather than assuming there is only one, so a future
+ * refusal that says something else about a position is not folded into this
+ * one. Positions the list has no tag for keep the bare sentence — a body that
+ * disagrees with the contract must not produce `undefined` in a message.
  */
-export function underLocales(fields: Record<string, string>): Record<string, string> {
-  const placed: Record<string, string> = {}
-  for (const [path, message] of Object.entries(fields)) {
-    const key = /^locales\.\d+$/.test(path) ? 'locales' : path
-    placed[key] ??= message
+export const underLocales =
+  (chosen: string[]) =>
+  (fields: Record<string, string>): Record<string, string> => {
+    const placed: Record<string, string> = {}
+    /** Each sentence about a position, and the tags it turned out to be about. */
+    const byMessage = new Map<string, string[]>()
+    for (const [path, message] of Object.entries(fields)) {
+      const position = BY_POSITION.exec(path)
+      if (!position) {
+        placed[path] ??= message
+        continue
+      }
+      const tags = byMessage.get(message) ?? []
+      const tag = chosen[Number(position[1])]
+      if (tag !== undefined) tags.push(tag)
+      byMessage.set(message, tags)
+    }
+    if (byMessage.size > 0) {
+      placed.locales ??= [...byMessage]
+        .map(([message, tags]) =>
+          tags.length === 0 ? message : `${message.replace(/\.$/, '')}: ${tags.join(', ')}.`,
+        )
+        .join(' ')
+    }
+    return placed
   }
-  return placed
-}
 
 /**
  * A 409 `in_use` as a message under Locales.

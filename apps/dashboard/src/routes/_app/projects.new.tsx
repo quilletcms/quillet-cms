@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { z } from 'zod'
 import { useLocales } from '@/api/hooks/locales'
@@ -51,14 +52,39 @@ function NewProjectPage() {
   const create = useCreateProject()
 
   const catalogue = useLocales()
+  /**
+   * Whether somebody has chosen a default themselves.
+   *
+   * Until they have, the form keeps the default in step with the chips: the
+   * first locale picked becomes it, and dropping that chip moves it on to
+   * whichever locale is left. There is no project yet, so there is no default
+   * worth protecting — and a select that sits blank while showing its first
+   * option is the one way left to fail this form with nothing on screen having
+   * looked wrong.
+   *
+   * After they have chosen, it is their decision: dropping the chip it names
+   * is refused on submit, the way the settings form refuses it, rather than
+   * quietly answered with a locale nobody asked for.
+   */
+  const [defaultChosen, setDefaultChosen] = useState(false)
+  /**
+   * The locales the last submit sent, which a 422 keyed by position is about.
+   * A ref for the reason the settings form's docblock gives: `fields` cannot
+   * read a form it is being passed to.
+   */
+  const sent = useRef<string[]>([])
   const { form, submit, banner, pending } = useApiForm({
     schema,
     defaultValues: { name: '', slug: '', defaultLocale: '', locales: [] as string[] },
-    mutate: (values) =>
-      create.mutateAsync(values).catch((err: unknown) => {
+    mutate: (values) => {
+      sent.current = values.locales
+      return create.mutateAsync(values).catch((err: unknown) => {
         throw asLocaleRefusal(err)
-      }),
-    fields: underLocales,
+      })
+    },
+    // Resolved against the list that was actually sent, which is why it is read
+    // through the ref above rather than out of the form.
+    fields: (messages) => underLocales(sent.current)(messages),
     // The slug the API answered with, not the one that was typed: the server is
     // the authority on what the project is called, and it is what the next URL
     // has to be built from. Straight into the project rather than back to the
@@ -101,7 +127,14 @@ function NewProjectPage() {
             // read at the one path, and comes back as the list it is.
             <LocalePicker
               value={chosen}
-              onChange={field.onChange}
+              onChange={(next) => {
+                field.onChange(next)
+                if (defaultChosen) return
+                const current = form.getValues('defaultLocale')
+                if (current === '' || !next.includes(current)) {
+                  form.setValue('defaultLocale', next[0] ?? '')
+                }
+              }}
               onBlur={field.onBlur}
               label="Locales"
               wiring={wiringOf(field)}
@@ -115,7 +148,15 @@ function NewProjectPage() {
           help="The locale every other one falls back to."
         >
           {(field) => (
-            <DefaultLocaleSelect locales={chosen} catalogue={catalogue.data} {...field} />
+            <DefaultLocaleSelect
+              locales={chosen}
+              catalogue={catalogue.data}
+              {...field}
+              onChange={(event) => {
+                setDefaultChosen(true)
+                field.onChange(event)
+              }}
+            />
           )}
         </Field>
         <div className="flex items-center gap-3">

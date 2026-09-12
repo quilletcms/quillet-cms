@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { z } from 'zod'
 import { useLocales } from '@/api/hooks/locales'
@@ -76,6 +76,15 @@ export function ProjectForm({ project }: { project: ProjectView }) {
   const catalogue = useLocales()
   const [saved, setSaved] = useState(false)
   const schema = useMemo(() => projectSchema(project.defaultLocale), [project.defaultLocale])
+  /**
+   * The locales the last submit sent, which a 422 keyed by position is about.
+   *
+   * A ref rather than the watched value because `fields` is part of the options
+   * `useApiForm` is called with: reading the form there would be reading it
+   * inside its own initializer. `mutate` runs first on every submit, so this is
+   * always the list the refusal counted positions in.
+   */
+  const sent = useRef<string[]>(project.locales)
 
   const { form, submit, banner, pending } = useApiForm({
     schema,
@@ -88,11 +97,14 @@ export function ProjectForm({ project }: { project: ProjectView }) {
       // The confirmation is about the save that just happened, so it goes as
       // soon as another one is under way.
       setSaved(false)
+      sent.current = values.locales
       return update.mutateAsync(values).catch((err: unknown) => {
         throw asLocaleRefusal(err)
       })
     },
-    fields: underLocales,
+    // Resolved against the list that was actually sent, which is why it is read
+    // through the ref above rather than out of the form.
+    fields: (messages) => underLocales(sent.current)(messages),
     onSuccess: (updated) => {
       setSaved(true)
       form.reset({

@@ -33,6 +33,12 @@ interface LocalePickerProps {
  * rather than scroll. Search is by English name, native name or tag,
  * case-insensitively, and a locale already chosen is not offered twice.
  *
+ * `aria-controls` is there only while the list is — ARIA 1.2 calls it
+ * required on a combobox, and an IDREF pointing at an element that was never
+ * rendered is a promise to a screen reader that cannot be kept. `ref-picker`
+ * makes the same trade, and a test pins it: do not "fix" it by pointing at a
+ * listbox that is not on the page.
+ *
  * The catalogue's four states are the picker's, not the form's. While it
  * loads the chips are drawn from the tags alone and stay removable; when it
  * fails the sentence goes under the field, wired as a description of the
@@ -93,6 +99,12 @@ export function LocalePicker({ value, onChange, onBlur, label, wiring }: LocaleP
         setOpen(true)
         return
       }
+      // Nothing to aim at is not somewhere to aim: over an empty list — the
+      // catalogue still loading, a search that matched nothing — the ends of
+      // the list are `0` and `-1`, and `-1` survives into
+      // `aria-activedescendant` as an id belonging to no element once the
+      // options arrive.
+      if (matches.length === 0) return
       // The first arrow lands on an end of the list: Down on the first, Up on the last.
       if (at === null) {
         setActive(event.key === 'ArrowDown' ? 0 : matches.length - 1)
@@ -212,6 +224,11 @@ export function LocalePicker({ value, onChange, onBlur, label, wiring }: LocaleP
                     key={locale.tag}
                     id={optionId(index)}
                     role="option"
+                    // The option the keyboard is on, which is what this
+                    // attribute means for a combobox whose focus stays in the
+                    // box (APG's own rule). Never a chosen locale: those are
+                    // filtered out of the offers, and the chips are where they
+                    // are shown.
                     aria-selected={index === at}
                     className={cn(
                       'cursor-default rounded-sm px-2 py-1.5',
@@ -279,11 +296,17 @@ export function DefaultLocaleSelect({ locales, catalogue, ...field }: DefaultLoc
   return (
     <NativeSelect {...field}>
       {options.length === 0 ? <option value="">Choose the locales first</option> : null}
-      {options.map((tag) => (
-        <option key={tag} value={tag}>
-          {localeName(tag, catalogue)} ({tag})
-        </option>
-      ))}
+      {options.map((tag) => {
+        // The tag once, not twice: `localeName` falls back to the tag, which
+        // is what the chips want and what this format would repeat — while
+        // the catalogue loads, and for a tag it turns out not to hold.
+        const name = localeName(tag, catalogue)
+        return (
+          <option key={tag} value={tag}>
+            {name === tag ? tag : `${name} (${tag})`}
+          </option>
+        )
+      })}
     </NativeSelect>
   )
 }

@@ -111,6 +111,38 @@ describe('/settings (the project itself)', () => {
     expect(state.projects[0].defaultLocale).toBe('de-DE')
   })
 
+  // The create form takes the first locale picked as the default; this one
+  // must not, because the project already has one and every document falls
+  // back to it.
+  it('never moves the default itself: the project already has one', async () => {
+    await renderRoute('/p/acme/settings')
+    await pick('fr-FR', 'fren')
+    const defaultLocale = screen.getByLabelText('Default locale') as HTMLSelectElement
+    expect(defaultLocale.value).toBe('en-US')
+    // Not even with its chip gone: the value stays, as an option of its own,
+    // so the refusal below names the locale somebody actually chose.
+    await userEvent.click(screen.getByRole('button', { name: 'Remove English (United States)' }))
+    expect(defaultLocale.value).toBe('en-US')
+  })
+
+  it('refuses a default locale the project does not have, under Default locale', async () => {
+    await renderRoute('/p/acme/settings')
+    // The other half of the same rule, and reachable in two moves: the default
+    // goes to another locale, then that locale's chip goes. Moving the default
+    // is a mistake about the default, so the message goes there.
+    await userEvent.selectOptions(await screen.findByLabelText('Default locale'), 'de-DE')
+    await userEvent.click(screen.getByRole('button', { name: 'Remove German (Germany)' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Default locale')).toHaveAccessibleDescription(
+        /Choose one of the project locales as the default\./,
+      ),
+    )
+    expect(state.projects[0].defaultLocale).toBe('en-US')
+    expect(state.projects[0].locales).toEqual(['en-US', 'de-DE'])
+  })
+
   it('refuses to drop the locale that is still the default, under Locales', async () => {
     await renderRoute('/p/acme/settings')
     await userEvent.click(
@@ -146,14 +178,19 @@ describe('/settings (the project itself)', () => {
   // save, say. It keys such a refusal by position, and there is one input for
   // the whole list, so the message has to be moved onto it rather than left to
   // the banner.
-  it('places a refusal keyed by position under Locales, not in the banner', async () => {
+  it('names the locales a refusal keyed by position is about, under Locales', async () => {
     server.use(
       http.patch('/api/v1/projects/:project', () =>
         HttpResponse.json(
           {
             error: 'validation_failed',
             message: 'Could not update the project.',
-            fields: { 'locales.2': 'Choose a locale from the list.' },
+            // The API reports every offending position at once, and its
+            // sentence names none of them: the index was the naming.
+            fields: {
+              'locales.2': 'Choose a locale from the list.',
+              'locales.3': 'Choose a locale from the list.',
+            },
           },
           { status: 422 },
         ),
@@ -161,11 +198,15 @@ describe('/settings (the project itself)', () => {
     )
     await renderRoute('/p/acme/settings')
     await pick('fr-FR', 'fren')
+    await pick('it-IT', 'ital')
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
+    // One input holds the whole list, so the tags have to come back into the
+    // sentence — otherwise every chip still looks fine and none of them is
+    // the one to remove.
     await waitFor(() =>
       expect(screen.getByRole('combobox', { name: 'Locales' })).toHaveAccessibleDescription(
-        /Choose a locale from the list\./,
+        /Choose a locale from the list: fr-FR, it-IT\./,
       ),
     )
     expect(screen.queryByTestId('form-banner')).toBeNull()
@@ -184,7 +225,13 @@ describe('/settings (the project itself)', () => {
     server.use(http.get('/api/v1/locales', async () => delay('infinite')))
     await renderRoute('/p/acme/settings')
     // Without names the chips fall back to the tag — still removable.
-    await userEvent.click(await screen.findByRole('button', { name: 'Remove de-DE' }))
+    const defaultLocale = (await screen.findByLabelText('Default locale')) as HTMLSelectElement
+    // And the select says the tag once rather than twice.
+    expect([...defaultLocale.options].map((option) => option.textContent)).toEqual([
+      'en-US',
+      'de-DE',
+    ])
+    await userEvent.click(screen.getByRole('button', { name: 'Remove de-DE' }))
     expect(screen.queryByRole('button', { name: 'Remove de-DE' })).toBeNull()
     await userEvent.click(screen.getByRole('combobox', { name: 'Locales' }))
     // The picker's own live region; the page may hold other status regions.

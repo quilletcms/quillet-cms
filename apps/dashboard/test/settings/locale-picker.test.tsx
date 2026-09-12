@@ -1,9 +1,12 @@
 import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { LocalePicker, NO_MATCH } from '@/components/settings/locale-picker'
+import { http, HttpResponse } from 'msw'
+import { LocalePicker, LOADING, NO_MATCH } from '@/components/settings/locale-picker'
 import { FieldLayout } from '@/components/form/field'
+import { fx } from '../msw/fixtures'
+import { server } from '../msw/server'
 import { renderWithProviders } from '../render'
 
 /** The picker as a field owns it: the value lives outside and every edit comes back. */
@@ -80,6 +83,32 @@ describe('the locale picker', () => {
     await userEvent.keyboard('{Escape}')
     expect(box).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
+  // An arrow over an empty list used to aim at `-1`, and the catalogue arriving
+  // turned that into an `aria-activedescendant` pointing at no element at all:
+  // nothing highlighted, Enter doing nothing, and a promise to a screen reader
+  // that cannot be kept until the next arrow press heals it.
+  it('aims at nothing while there is nothing to aim at', async () => {
+    let release: (() => void) | undefined
+    server.use(
+      http.get('/api/v1/locales', async () => {
+        await new Promise<void>((resolve) => {
+          release = resolve
+        })
+        return HttpResponse.json({ items: fx.locales })
+      }),
+    )
+    renderPicker()
+    const box = screen.getByRole('combobox', { name: 'Locales' })
+    await userEvent.click(box)
+    expect(screen.getByRole('status')).toHaveTextContent(LOADING)
+    await userEvent.keyboard('{ArrowUp}')
+
+    await waitFor(() => expect(release).toBeDefined())
+    release?.()
+    await screen.findByRole('listbox')
+    expect(box).not.toHaveAttribute('aria-activedescendant')
   })
 
   it('removes a chip from its own button, and offers the locale again', async () => {

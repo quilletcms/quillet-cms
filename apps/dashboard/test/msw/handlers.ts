@@ -135,7 +135,12 @@ function offCatalogue(
   return fields
 }
 
-/** "Remove the 12 documents in de first." — the API's own wording, one clause per locale. */
+/**
+ * "Remove the 12 documents in de first." — the API's own wording, one clause
+ * per locale. Character-for-character `localeInUseMessage` in
+ * `apps/api/src/projects/locale-in-use.ts`, which a dashboard test cannot
+ * import: change one and change this.
+ */
 function localeInUseMessage(uses: { locale: string; documents: number }[]): string {
   const clauses = uses.map(
     ({ locale, documents }) =>
@@ -547,8 +552,8 @@ export const handlers: RequestHandler[] = [
     if (denied) return denied
     const body = (await request.json()) as Partial<ProjectView>
     const index = state.projects.findIndex((project) => project.slug === slug)
-    const updated: ProjectView = { ...state.projects[index], ...body, slug }
     const previous = state.projects[index]
+    const updated: ProjectView = { ...previous, ...body, slug }
     const off = offCatalogue(updated.locales, updated.defaultLocale, new Set(previous.locales))
     if (Object.keys(off).length > 0) return invalid(off, COULD_NOT_UPDATE_PROJECT)
     // The message goes on the field the caller was moving: naming a default
@@ -577,12 +582,21 @@ export const handlers: RequestHandler[] = [
       const uses = [...counts]
         .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
         .map(([locale, documents]) => ({ locale, documents }))
+      // One entry per environment and key, environments in key order then
+      // keys, then the same fifty-entry cap — as `ProjectsService` groups and
+      // orders them, so a reader that depends on that order can be caught here.
+      const referrers = new Map<string, { env: string; key: string }>()
+      for (const document of live) {
+        referrers.set(`main/${document.key}`, { env: 'main', key: document.key })
+      }
+      const usedBy = [...referrers.values()]
+        .sort((a, b) => {
+          const first = a.env < b.env ? -1 : a.env > b.env ? 1 : 0
+          return first !== 0 ? first : a.key < b.key ? -1 : a.key > b.key ? 1 : 0
+        })
+        .slice(0, 50)
       return HttpResponse.json(
-        {
-          error: 'in_use',
-          message: localeInUseMessage(uses),
-          usedBy: live.slice(0, 50).map((document) => ({ env: 'main', key: document.key })),
-        },
+        { error: 'in_use', message: localeInUseMessage(uses), usedBy },
         { status: 409 },
       )
     }

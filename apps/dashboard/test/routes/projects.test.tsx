@@ -82,6 +82,64 @@ describe('creating a project', () => {
     expect(state.projects.map((project) => project.slug)).toEqual(['acme', 'acme-2'])
   })
 
+  // Nothing exists yet, so there is no default worth keeping: the form takes
+  // the first locale picked and moves it on if that chip goes, until somebody
+  // chooses one themselves. Asserted through what is sent rather than what the
+  // select shows: a `<select>` with nothing selected displays its first option
+  // anyway, which is how a blank default used to look like a chosen one.
+  it('makes the first locale picked the default, without being told', async () => {
+    await renderRoute('/projects/new')
+    await userEvent.type(screen.getByLabelText('Name'), 'Beta')
+    await userEvent.type(screen.getByLabelText('Slug'), 'beta')
+    await pick('en-US', 'engl')
+    // The second one is a locale, not a new default.
+    await pick('de-DE', 'germ')
+    await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
+
+    await waitFor(() => expect(state.projects).toHaveLength(2))
+    expect(state.projects[1].defaultLocale).toBe('en-US')
+    expect(state.projects[1].locales).toEqual(['en-US', 'de-DE'])
+  })
+
+  it('moves that default on when the chip it names goes', async () => {
+    await renderRoute('/projects/new')
+    await userEvent.type(screen.getByLabelText('Name'), 'Beta')
+    await userEvent.type(screen.getByLabelText('Slug'), 'beta')
+    await pick('en-US', 'engl')
+    await pick('de-DE', 'germ')
+    await userEvent.click(screen.getByRole('button', { name: 'Remove English (United States)' }))
+    // And with no locales left there is nothing for it to be, which the select
+    // says rather than showing a locale that is no longer chosen.
+    await userEvent.click(screen.getByRole('button', { name: 'Remove German (Germany)' }))
+    expect(screen.getByLabelText('Default locale')).toHaveDisplayValue('Choose the locales first')
+
+    await pick('de-DE', 'germ')
+    await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
+    await waitFor(() => expect(state.projects).toHaveLength(2))
+    expect(state.projects[1].defaultLocale).toBe('de-DE')
+  })
+
+  it('refuses a default locale the project does not have, without asking the server', async () => {
+    await renderRoute('/projects/new')
+    await userEvent.type(screen.getByLabelText('Name'), 'Beta')
+    await userEvent.type(screen.getByLabelText('Slug'), 'beta')
+    await pick('en-US', 'engl')
+    await pick('de-DE', 'germ')
+    // Chosen by hand, so the form stops keeping it in step: taking away the
+    // chip it names is a mistake to be told about rather than a move to make
+    // on somebody's behalf.
+    await userEvent.selectOptions(screen.getByLabelText('Default locale'), 'de-DE')
+    await userEvent.click(screen.getByRole('button', { name: 'Remove German (Germany)' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Default locale')).toHaveAccessibleDescription(
+        /Choose one of the project locales as the default\./,
+      ),
+    )
+    expect(state.projects).toHaveLength(1)
+  })
+
   it('refuses to create a project with no locale, without asking the server', async () => {
     await renderRoute('/projects/new')
     await userEvent.type(screen.getByLabelText('Name'), 'Beta')
