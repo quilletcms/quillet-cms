@@ -542,6 +542,139 @@ body; each document row in the tree has a menu (⋮, or Shift+F10) offering
 the current page; the first Tab on any project page is **Skip to content**, and
 following a section link moves focus to what arrived.
 
+## Components
+
+A **component** is a reusable shape of content — a hero, a call to action, a page
+made of sections. It is the same thing the previous section calls a schema: the
+dashboard says component, and the API, the files and the code keep saying schema,
+because that is what the thing is underneath.
+
+Four things the API does for a component that it does not do for a bare schema.
+
+**1. A component says how it is presented.** The root carries a `title` (1–80
+characters), an optional `description` — which becomes the doc comment in the
+generated types — a `preview` field naming the text field that labels an
+instance, an explicit field `order`, and `singleton` where there is only ever
+one instance:
+
+```bash
+curl -s -X PUT "$E/documents/_schemas/hero?locale=en-US" \
+  -u "$CLI" -H 'Content-Type: application/json' \
+  -d '{"type":"json","title":"Hero","content":{"type":"object","title":"Hero",
+       "description":"The block at the top of a landing page.",
+       "required":["headline"],"additionalProperties":false,"properties":{
+         "headline":{"type":"string"},
+         "prose":{"type":"string","x-quillet":{"widget":"richtext"}},
+         "cta":{"$ref":"cta"}},
+       "x-quillet":{"preview":"headline","order":["headline","prose","cta"]}}}'
+```
+
+The order is content rather than key position on purpose: `contentHash`
+canonicalises objects by sorted key, so a save that only reordered fields would
+hash equal to the head and be dropped as a no-op — and `sync/diff` would report
+a repository that reordered two fields as unchanged.
+
+**2. Components compose.** A property that is a bare `$ref` embeds another
+component's structure inline; an array whose `items` is a `oneOf` of bare
+`$ref`s is a **block list**, and each item says which component it is with the
+reserved `_component` property. The API adds `_component` to every compiled
+schema as a `const` of its own name, so the `oneOf` is decidable and the
+generated types have a discriminant:
+
+```json
+"sections": [ { "_component": "hero", "headline": "…" }, { "_component": "cta", "label": "…" } ]
+```
+
+A block list that names **several** components requires the marker on every
+block: which component a block is decides whose rules it is under — whether a
+field is prose to sanitise or source to leave alone — and every way of guessing
+is wrong for somebody's body. A block that names none is refused with _"Say
+which component this block is."_ One consequence worth knowing before it
+happens: growing a list from one allowed component to two makes the blocks
+already stored under it unsavable until each one carries `_component`. Adding
+the property to them is the whole migration, and until it is done the API
+refuses the save loudly rather than sorting the blocks by guesswork.
+
+Embedding is bounded at five levels along `$ref` edges and a component may not
+contain itself; both are refused on save, in both directions, with the edge
+named:
+
+```bash
+# {"error":"validation_failed","message":"Could not save the document.",
+#  "fields":{"content.properties.s.$ref":"`page` would contain itself through `section`."}}
+```
+
+A **group** — an inline object with fields of its own — is not a component: it
+is one level of nesting inside this schema, it has no `_component`, and a body
+that puts one there is refused with _"`_component` names a component; this
+field is a group."_ That is how a reader tells the two apart, since both are
+objects in the body.
+
+**3. Some fields are not translated, and some are cleaned up.** A field marked
+`x-quillet: { "translatable": false }` is shared: it exists in the default
+locale only, a body for another locale that holds one is refused, and every
+merge takes the default locale's value there — without listing it as a fallback,
+because it is not untranslated, it is shared. A `richtext` field is sanitised on
+save against a fixed allow-list, so what is stored, served and shown back is the
+same string:
+
+```bash
+curl -s -X PUT "$E/documents/landing/spring?locale=en-US" -u "$CLI" \
+  -H 'Content-Type: application/json' \
+  -d '{"type":"json","content":{"headline":"Spring","prose":"<p onclick=\"steal()\">Hi<script>steal()</script></p>"}}'
+# {"key":"landing/spring", ... ,"content":{"headline":"Spring","prose":"<p>Hi</p>"},
+#  "preview":"Spring", ... }
+```
+
+**4. A component knows what uses it.** `GET …/schemas` reports each one's title,
+field count, what it embeds, whether it is a singleton, both version numbers and
+how many documents it is in force for; deleting one is refused while anything is
+bound to it:
+
+```bash
+curl -s -i -X DELETE "$E/documents/_schemas/hero?locale=en-US" -u "$CLI"
+# HTTP/1.1 409 Conflict
+#
+# {"error":"in_use","message":"This component is in use.",
+#  "usedBy":[{"key":"landing/spring","locale":"en-US"}]}
+```
+
+A **singleton** lives at the reserved key `_singletons/<name>`, is bound to its
+component by that key alone, and — unlike `_schemas/` — is served and listed by
+delivery, which is how a site reads its settings:
+
+```bash
+curl -s "http://localhost:3000/d/v1/handbook/main/content/_singletons/settings" -u "$DELIVERY"
+# {"key":"_singletons/settings","locale":"en-US","type":"json","content":{"title":"Acme"}, ... }
+```
+
+### The files a repository holds
+
+`quillet.config.ts` says `schemas: true`, which is sugar for one sync scope
+entry — `{ prefix: '_schemas/', locales: [defaultLocale] }` — whose files live
+under `quillet/schemas/` and carry no locale suffix, because a schema exists
+only in the default locale:
+
+```
+quillet.config.ts                 sync: [...], schemas: true
+quillet.lock                      unchanged; _schemas/<name> entries are ordinary entries
+content/                          documents, including content/_singletons/settings.en-US.json
+quillet/
+  schemas/
+    page.json                     the exact body of _schemas/page
+    hero.json
+    cta.json
+  types.d.ts                      GET …/types (published); `quillet types --draft` writes ?draft=1
+```
+
+Each file is the body alone. Pushing one is the same `sync/bulk` as everything
+else — meta-validated per entry, refused at `documents.N.content.<path>` — so a
+team may write `quillet/schemas/page.json` by hand, push it, and see it in the
+builder, or build it, pull it and commit it. `quillet/types.d.ts` is generated
+output, written on every pull and never pushed; a `default` is in the schema
+file, which is the one place defaults live — the API validates them and applies
+them nowhere, and delivery serves a body exactly as stored.
+
 ## Browser verification
 
 The dashboard's screens are checked in a real browser, at two widths, against a
@@ -595,6 +728,17 @@ The suite is ten files:
 Every populated screen is also measured: at 1024 px it must not scroll
 sideways, inside the project shell it must not scroll as a whole (only the
 content area does), and a dialog or a popup must fit the window both ways.
+
+**The component walk, by hand.** Playwright covers the screens; the slice is
+called done on one pass a person makes through them, against the local stack,
+because it is the only check that the three halves — builder, API and delivery —
+agree about one piece of content. Write `cta`, `hero` and `page` of the design's
+§4.4 (New schema, then the JSON tab until the builder lands with the dashboard
+half), make a `landing/spring` page with two blocks and an embedded cta,
+translate it, publish both locales, take **Download types** and see `Hero`,
+`Cta` and `sections?: (Hero | Cta)[]` in the file, read the page back from
+delivery in each locale, and try to delete `_schemas/hero` — which is refused,
+naming the page that uses it.
 
 Screenshots land in `apps/dashboard/screenshots/`, named
 `<screen>-<state>-<width>.png`. They are gitignored on purpose: they are what a
