@@ -12,6 +12,21 @@ import type { FieldErrors } from '../common/errors/field-error'
 export type MergeResult = { merged: unknown; fallbacks: string[] }
 
 /**
+ * The paths a schema marks `translatable: false`, dotted and root-relative.
+ *
+ * A set rather than a list because the merge asks about one path per key it
+ * walks, and a set is the only shape that makes that free.
+ */
+export type SharedPaths = ReadonlySet<string>
+
+/** No schema in force, or nothing shared: the same answer, allocated once. */
+export const NO_SHARED_PATHS: SharedPaths = new Set()
+
+/** What a translation that holds a shared field is told (§5). */
+export const sharedField = (defaultLocale: string): string =>
+  `This field is shared across locales; edit it in \`${defaultLocale}\`.`
+
+/**
  * Whether `value` is a JSON object, as opposed to an array, a null or a scalar.
  *
  * Arrays are excluded on purpose: merging them element by element would make a
@@ -52,7 +67,32 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
  * documents that may outlive the call, and merging in place would leave one
  * locale's copy inside the other's version.
  */
-export function deepMergeWithFallbacks(base: unknown, override: unknown, path = ''): MergeResult {
+export function deepMergeWithFallbacks(
+  base: unknown,
+  override: unknown,
+  path = '',
+  /**
+   * The paths the base wins at whatever the override holds (§5).
+   *
+   * A field marked `translatable: false` exists in the default locale only: a
+   * save in another locale is refused for holding one, and a body stored
+   * before the flag was set still has to resolve to the base. Not reported in
+   * `fallbacks` — it is not untranslated, it is shared, and a translator's
+   * "still in English" list must not fill up with fields they cannot edit.
+   *
+   * Every path in the set is a leaf or a whole group the schema named, so a
+   * shared field inside an object the base does not hold at all is the one
+   * case the base cannot win: there is no base object to take it from, and the
+   * override's is kept whole as it always is. A save is refused for exactly
+   * that body, so only one stored before the flag existed can reach it.
+   */
+  shared: SharedPaths = NO_SHARED_PATHS,
+): MergeResult {
+  // At a shared path the base is the answer and there is nothing to report:
+  // checked before the two-objects test, because a shared *group* is one
+  // decision about everything under it.
+  if (path !== '' && shared.has(path)) return { merged: base, fallbacks: [] }
+
   // Two things that are not both objects have nothing to merge: the override
   // wins outright, which is also how a `json` field whose shape changed between
   // locales resolves — the translator's shape, not a hybrid of the two.
@@ -80,7 +120,13 @@ export function deepMergeWithFallbacks(base: unknown, override: unknown, path = 
       Object.hasOwn(base, key) ? base[key] : undefined,
       Object.hasOwn(override, key) ? override[key] : undefined,
       childPath,
+      shared,
     )
+    // A shared key the base does not hold is absent rather than `undefined`:
+    // the base is the whole answer there, and an `undefined` value would
+    // serialise the key away anyway while making the object's shape depend on
+    // which locale was asked for.
+    if (shared.has(childPath) && !Object.hasOwn(base, key)) continue
     // `defineProperty` rather than `merged[key] = …`, for exactly one key:
     // `__proto__`. A plain assignment goes through `Object.prototype`'s
     // accessor, so a literal `"__proto__"` field — which `JSON.parse` accepts
@@ -99,6 +145,20 @@ export function deepMergeWithFallbacks(base: unknown, override: unknown, path = 
     fallbacks.push(...child.fallbacks)
   }
   return { merged, fallbacks }
+}
+
+/**
+ * The shared paths an override actually holds, sorted.
+ *
+ * What a save in a non-default locale is refused for (§5). Refused rather than
+ * dropped, so a push never silently loses what a file says and the next diff
+ * never argues with it.
+ *
+ * Sorted because the refusal is a field map a caller reads top to bottom, and
+ * a set iterates in the order the schema happened to be walked in.
+ */
+export function sharedIn(override: unknown, shared: SharedPaths): string[] {
+  return [...shared].filter((path) => presentIn(override, path)).sort()
 }
 
 /**
@@ -164,7 +224,12 @@ function coveredBy(fallbacks: readonly string[], path: string): boolean {
  * `Object.hasOwn` rather than a truthiness test, for the reason the merge gives:
  * a field the translator deliberately blanked to `''` or `null` is theirs, and
  * attributing its failure to another locale would send them to the wrong
- * editor.
+ * editor. `sharedIn` asks the same question for the same reason — a translator
+ * who blanked a shared field to `''` still wrote it, and the save says so.
+ *
+ * Array indices are walked, which a shared path never contains (`sharedPathsOf`
+ * drops every wildcard, because v1 merges an array whole); a fallback path can,
+ * so the walk handles both.
  */
 function presentIn(override: unknown, path: string): boolean {
   let node = override

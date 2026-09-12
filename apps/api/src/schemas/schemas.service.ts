@@ -11,6 +11,7 @@ import {
   type ContentScope,
 } from '../documents/context'
 import { ABOVE_EVERY_KEY } from '../documents/key.util'
+import { NO_SHARED_PATHS, type SharedPaths } from '../documents/merge'
 import {
   DocumentVersion,
   type DocumentVersionDocument,
@@ -32,6 +33,7 @@ import { referencePropertiesIn, type ReferenceProperty } from './references'
 import {
   descendSchema,
   pathsWithWidget,
+  sharedPathsOf,
   type QualifiedPattern,
   type SchemaDescent,
 } from './schema-paths'
@@ -483,6 +485,26 @@ export class SchemasService {
     options: SchemaReadOptions = {},
   ): Promise<QualifiedPattern[]> {
     return pathsWithWidget((await this.describe(scope, name, mode, options)).paths, 'link')
+  }
+
+  /**
+   * The paths the schema in force marks shared, as a set (§5).
+   *
+   * A scope rather than a `ContentContext`, because delivery is one of the four
+   * surfaces that has to agree about this and holds no context at all. Read
+   * from the same descent the reference properties and the widget paths come
+   * from, in the mode the caller is resolving in: a save merges over the
+   * default locale's draft and delivery merges over what is live, and the
+   * schema version follows the surface exactly as it does everywhere else.
+   */
+  async sharedPaths(
+    scope: ContentScope,
+    name: string,
+    mode: SchemaMode,
+    options: SchemaReadOptions = {},
+  ): Promise<SharedPaths> {
+    const paths = sharedPathsOf((await this.describe(scope, name, mode, options)).paths)
+    return paths.length === 0 ? NO_SHARED_PATHS : new Set(paths)
   }
 
   /** Every inline object of a schema, which is where `_component` is nobody's. */

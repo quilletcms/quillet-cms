@@ -104,6 +104,13 @@ export class SyncController {
       '`schema:` is bound by the default locale’s row — sanitised, validated and ' +
       'reference-checked against it, on save and on publish alike — and a folder’s ' +
       '`defaultSchema` fills the gap only where no row for the key names one. ' +
+      'A field marked `x-quillet.translatable: false` is shared across locales: it ' +
+      'exists in the default locale only, and a body for another locale that holds ' +
+      'one is refused at that path rather than having it dropped — so a push never ' +
+      'silently loses what a file says. Every merge takes the default locale’s value ' +
+      'there, and it is not listed in `_meta.fallbacks`: it is not untranslated, it is ' +
+      'shared. Inside a list or a block list the flag is inert, because an array is ' +
+      'merged whole. ' +
       'A rich text field — `x-quillet.widget: "richtext"` — is sanitised before the body ' +
       'is validated or hashed: the tags `p br strong em u s a h1–h6 ul ol li blockquote ' +
       'pre code hr`, `href` and `title` on a link, and the schemes `http https mailto tel`. ' +

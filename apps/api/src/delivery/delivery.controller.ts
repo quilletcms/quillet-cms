@@ -94,7 +94,11 @@ export class DeliveryController {
       'the same locale in its own right, `null` where the target is not published — ' +
       'and `_meta.refs` lists what was reached. Every answer carries a weak `ETag` ' +
       'taken from the resolved body, references included, so a conditional request ' +
-      'costs a 304. A folder’s `_index` is not content and is never served here.',
+      'costs a 304. A folder’s `_index` is not content and is never served here. ' +
+      'A field marked `x-quillet.translatable: false` is shared across locales: every ' +
+      'merge takes the default locale’s value there, and it is not listed in ' +
+      '`_meta.fallbacks` — it is not untranslated, it is shared. Inside a list or a ' +
+      'block list the flag is inert, because an array is merged whole.',
     auth: [KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: contentQuerySchema,

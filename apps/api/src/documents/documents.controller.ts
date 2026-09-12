@@ -194,6 +194,13 @@ export class DocumentsController {
       '`schema:` is bound by the default locale’s row — sanitised, validated and ' +
       'reference-checked against it, on save and on publish alike — and a folder’s ' +
       '`defaultSchema` fills the gap only where no row for the key names one. ' +
+      'A field marked `x-quillet.translatable: false` is shared across locales: it ' +
+      'exists in the default locale only, and a body for another locale that holds ' +
+      'one is refused at that path rather than having it dropped — so a push never ' +
+      'silently loses what a file says. Every merge takes the default locale’s value ' +
+      'there, and it is not listed in `_meta.fallbacks`: it is not untranslated, it is ' +
+      'shared. Inside a list or a block list the flag is inert, because an array is ' +
+      'merged whole. ' +
       '`_component` is reserved. When the API compiles a schema it adds ' +
       '`properties._component: { "const": "<the schema’s own name>" }` to the compiled ' +
       'copy — first, so the generated interface leads with it; never in `required`, so a ' +

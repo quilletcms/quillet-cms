@@ -3,7 +3,7 @@ import { InjectModel } from '@nestjs/mongoose'
 import type { Model, Types } from 'mongoose'
 import { FieldValidationException } from '../common/errors/field-error'
 import { defaultLocaleBodies, mergedBody, type LocaleBases } from '../documents/bases'
-import type { ContentContext } from '../documents/context'
+import { scopeOf, type ContentContext } from '../documents/context'
 import { FoldersService } from '../documents/folders.service'
 import { attributeFallbacks } from '../documents/merge'
 import {
@@ -120,6 +120,10 @@ export class SchemaValidationService {
       mode,
     )
 
+    // One read for the whole report: every row in it is bound to `name`, so
+    // the shared paths are the same for all of them (§5).
+    const shared = await this.schemas.sharedPaths(scopeOf(ctx), name, mode)
+
     const results: ValidateResult[] = []
     for (const document of bound) {
       const versionId =
@@ -134,7 +138,7 @@ export class SchemaValidationService {
       const served =
         document.locale === defaultLocale
           ? { body: content, fallbacks: null }
-          : mergedBody(bases.has(document.key), bases.get(document.key)?.content, content)
+          : mergedBody(bases.has(document.key), bases.get(document.key)?.content, content, shared)
       const fields = validateBody(compiled.validate, served.body)
       results.push({
         key: document.key,

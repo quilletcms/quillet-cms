@@ -58,7 +58,7 @@ import {
   resolveLocale,
 } from './inputs'
 import { identityOf, indexFolderOf, type ParsedKey } from './key.util'
-import { attributeFallbacks } from './merge'
+import { attributeFallbacks, sharedField, sharedIn, type SharedPaths } from './merge'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from './publishing.events'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
@@ -713,15 +713,27 @@ export class DocumentsService {
     key: string,
     locale: string,
     content: unknown,
+    shared: SharedPaths,
     bases?: LocaleBases,
   ): Promise<ResolvedBody> {
     if (locale === ctx.project.defaultLocale) return { body: content, fallbacks: null }
+
+    // Before the merge, and refused rather than dropped: a push that silently
+    // lost what a file says would be diffed as changed on the very next pull,
+    // for ever (§5). About the request rather than about the result, which is
+    // why it is in front of the merge and not inside it.
+    const held = sharedIn(content, shared)
+    if (held.length > 0) {
+      const fields: FieldErrors = {}
+      for (const path of held) fields[`content.${path}`] = sharedField(ctx.project.defaultLocale)
+      throw new FieldValidationException(fields, COULD_NOT_SAVE)
+    }
 
     // A batch has read every base it needs in one query and keeps the map
     // current as it writes, so an entry of a push costs nothing here; a single
     // `PUT` pays the two reads for the one key it is about.
     const found = bases ?? (await this.currentBases(session, ctx, [key]))
-    return mergedBody(found.has(key), found.get(key)?.content, content)
+    return mergedBody(found.has(key), found.get(key)?.content, content, shared)
   }
 
   /**
@@ -833,7 +845,22 @@ export class DocumentsService {
       }),
     )
 
-    const resolved = await this.resolvedBody(session, ctx, parsed.key, locale, input.content, bases)
+    // Read before the body is resolved, because the merge and the refusal are
+    // the same question asked of the same set: the paths this schema says
+    // belong to the document rather than to one language (§5).
+    const shared = await this.schemas.sharedPaths(scopeOf(ctx), effectiveSchema, 'current', {
+      session,
+      cache: binding.cache,
+    })
+    const resolved = await this.resolvedBody(
+      session,
+      ctx,
+      parsed.key,
+      locale,
+      input.content,
+      shared,
+      bases,
+    )
     const check = await this.schemas.check(ctx, effectiveSchema, 'current', resolved.body, {
       session,
       cache: binding.cache,

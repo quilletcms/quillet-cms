@@ -1,6 +1,6 @@
 import type { ClientSession, Model, Types } from 'mongoose'
 import type { ContentContext } from './context'
-import { deepMergeWithFallbacks } from './merge'
+import { deepMergeWithFallbacks, NO_SHARED_PATHS, type SharedPaths } from './merge'
 import type { DocumentVersionDocument } from './schemas/document-version.schema'
 import type { DocumentDocument } from './schemas/document.schema'
 
@@ -160,8 +160,13 @@ export async function defaultLocaleBodies(
  * from en: …" would send them to a document this environment does not have.
  * `null` fallbacks is what says so.
  */
-export function mergedBody(hasBase: boolean, base: unknown, content: unknown): ResolvedBody {
+export function mergedBody(
+  hasBase: boolean,
+  base: unknown,
+  content: unknown,
+  shared: SharedPaths = NO_SHARED_PATHS,
+): ResolvedBody {
   if (!hasBase) return { body: content, fallbacks: null }
-  const merged = deepMergeWithFallbacks(base, content)
+  const merged = deepMergeWithFallbacks(base, content, '', shared)
   return { body: merged.merged, fallbacks: merged.fallbacks }
 }

@@ -603,6 +603,15 @@ export class PublishingService {
       // which is what `mergedBody` answers `null` fallbacks to; a row that
       // exists but has published nothing is a base of `{}`, so a missing field
       // is reported as inherited from it.
+      // The same set the save refused a shared field for, in the mode this
+      // surface serves under: what a reader gets at a shared path is the
+      // default locale's value, and a body stored before the flag was set
+      // resolves that way too (§5).
+      const shared = await this.schemas.sharedPaths(scopeOf(ctx), effectiveSchema, 'published', {
+        session,
+        cache,
+        alsoPublishing,
+      })
       const served: ResolvedBody =
         document.locale === ctx.project.defaultLocale
           ? { body: stored, fallbacks: null }
@@ -610,6 +619,7 @@ export class PublishingService {
               batched !== null || bases.has(document.key),
               batched !== null ? contentOf.get(String(batched)) : bases.get(document.key)?.content,
               stored,
+              shared,
             )
       const body = served.body
 

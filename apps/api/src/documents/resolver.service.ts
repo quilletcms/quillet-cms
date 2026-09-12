@@ -1,30 +1,30 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
-import type { IdLike } from '../common/id'
 import { collectReferences, refusedReference } from '../schemas/references'
+import { SchemasService } from '../schemas/schemas.service'
 import { contentHash } from './content-hash'
+import type { ContentScope } from './context'
 import type { DocumentType } from './folder-settings'
-import { deepMergeWithFallbacks } from './merge'
+import { FoldersService } from './folders.service'
+import { deepMergeWithFallbacks, NO_SHARED_PATHS, type SharedPaths } from './merge'
 import { PublishingService } from './publishing.service'
 import { MAX_INLINED_REFS, type ResolvedDocument, type ResolvedReference } from './resolved'
 import type { DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
+import { effectiveSchemaOf } from './views'
 
 /**
  * The project and environment a resolution happens in, and the locale that
  * backs every other one.
  *
- * A plain object rather than `ContentContext` because delivery has no
- * membership and no role by the time it gets here — a public request carries a
- * key, a locale and nothing else — and because this is also all a background
- * cache warm has: three values it can hold without a request behind it.
+ * The same three facts `ContentScope` names, under the name delivery has
+ * always called them: this surface holds no `ContentContext` — there is no
+ * actor and no role on it, a public request carries a key and a locale and
+ * nothing else, and a background cache warm has no request at all — and the
+ * schema reads take the scope for exactly that reason.
  */
-export type ResolveContext = {
-  projectId: IdLike
-  envId: IdLike
-  defaultLocale: string
-}
+export type ResolveContext = ContentScope
 
 /** Whole-document fallback: every field came from the other locale. */
 const WHOLE_DOCUMENT = '*'
@@ -32,12 +32,17 @@ const WHOLE_DOCUMENT = '*'
 /** The one type whose locales are merged field by field rather than whole. */
 const MERGEABLE_TYPE = 'json'
 
-/** One locale's published body, with the type the row it came from declares. */
+/** One locale's published body, with what the row it came from declares. */
 type Candidate = {
   version: DocumentVersionDocument
   type: DocumentType
+  /** The schema this row names, or `null` where it inherits one. */
+  schemaName: string | null
   content: unknown
 }
+
+/** The two fields of a document row this surface reads off it. */
+type RowFacts = { type: DocumentType; schemaName: string | null }
 
 /**
  * What one request's worth of resolution shares.
@@ -89,6 +94,8 @@ export class ResolverService {
   constructor(
     @InjectModel(Document.name) private readonly documents: Model<DocumentDocument>,
     private readonly publishing: PublishingService,
+    private readonly folders: FoldersService,
+    private readonly schemas: SchemasService,
   ) {}
 
   /**
@@ -173,14 +180,16 @@ export class ResolverService {
     ])
     if (!requestedVersion && !fallbackVersion) return null
 
-    const typeOf = await this.typesOf([requestedVersion, fallbackVersion])
-    const resolution = this.decide(
-      ctx,
-      key,
-      locale,
-      candidateOf(requestedVersion, typeOf),
-      candidateOf(fallbackVersion, typeOf),
-    )
+    const rowOf = await this.rowsOf([requestedVersion, fallbackVersion])
+    const requested = candidateOf(requestedVersion, rowOf)
+    const fallback = candidateOf(fallbackVersion, rowOf)
+    // Only a merge can be affected, so only a merge pays for the question —
+    // which is every document in the default locale, and so most of them.
+    const shared =
+      requested !== null && fallback !== null && requested.type === MERGEABLE_TYPE
+        ? await this.sharedFor(ctx, key, requested, fallback.schemaName)
+        : NO_SHARED_PATHS
+    const resolution = this.decide(ctx, key, locale, requested, fallback, shared)
     if (!resolution) return null
 
     const { content, refs } = await this.inline(session, key, resolution.content, depth)
@@ -320,6 +329,7 @@ export class ResolverService {
     locale: string,
     requested: Candidate | null,
     fallback: Candidate | null,
+    shared: SharedPaths,
   ): Resolution | null {
     if (!requested) {
       if (!fallback) return null
@@ -358,34 +368,81 @@ export class ResolverService {
     }
     if (requested.type !== MERGEABLE_TYPE) return alone
 
-    const { merged, fallbacks } = deepMergeWithFallbacks(fallback.content, requested.content)
+    const { merged, fallbacks } = deepMergeWithFallbacks(
+      fallback.content,
+      requested.content,
+      '',
+      shared,
+    )
     return { source: requested, resolvedLocale: locale, content: merged, fallbacks }
   }
 
   /**
-   * The type of each version's document, by document id.
+   * The shared paths in force for one key, or nothing.
+   *
+   * The *binding* comes from the rows, as it does on every surface (design
+   * §3.1, api R11) — it is what the last save was measured against, and a
+   * translation that names no schema of its own is bound by the default
+   * locale's row — while the schema *version* is the published one, because
+   * that is the rule delivery is serving under. The folder tree is read only
+   * where neither row names a schema, exactly as the delivery listing reads
+   * it; a save of an `_index` retires the environment's listings, so the answer
+   * does not sit in the cache behind the change.
+   *
+   * An empty set where nothing binds the document: the merge is then v1's,
+   * unchanged.
+   */
+  private async sharedFor(
+    ctx: ResolveContext,
+    key: string,
+    row: RowFacts,
+    defaultLocaleSchema: string | null,
+  ): Promise<SharedPaths> {
+    const folderDefault =
+      (row.schemaName ?? defaultLocaleSchema) === null
+        ? ((
+            await this.folders.effectiveSettingsFor(
+              ctx.projectId,
+              ctx.envId,
+              [key],
+              ctx.defaultLocale,
+            )
+          ).get(key)?.defaultSchema ?? null)
+        : null
+    const { effectiveSchema } = effectiveSchemaOf(row, folderDefault, defaultLocaleSchema)
+    if (effectiveSchema === null) return NO_SHARED_PATHS
+    return this.schemas.sharedPaths(ctx, effectiveSchema, 'published')
+  }
+
+  /**
+   * The type and the schema of each version's document, by document id.
    *
    * A version holds a body and its history; what the body *is* belongs to the
-   * row, so the type takes a lookup of its own. Both locales are fetched in one
+   * row, so both take a lookup of its own. Both locales are fetched in one
    * query rather than one each, and only the locales that turned out to have
    * something published are asked about.
    */
-  private async typesOf(
+  private async rowsOf(
     versions: (DocumentVersionDocument | null)[],
-  ): Promise<Map<string, DocumentType>> {
+  ): Promise<Map<string, RowFacts>> {
     const ids = versions.filter((version) => version !== null).map((version) => version.documentId)
     if (ids.length === 0) return new Map()
 
     const rows = await this.documents
       .find({ _id: { $in: ids } })
-      .select({ type: 1 })
+      .select({ type: 1, schemaName: 1 })
       .exec()
     // Narrowed here rather than on the schema, which stays `string` because a
     // write arrives as one. The `@Prop`'s `enum` and the `z.enum(DOCUMENT_TYPES)`
     // on the request body are what make this safe, and only because every write
     // to `type` goes through `create()`: a write that bypassed validation
     // (`bulkWrite`, an `updateOne` without `runValidators`) would make it a lie.
-    return new Map(rows.map((row) => [String(row._id), row.type as DocumentType]))
+    return new Map(
+      rows.map((row) => [
+        String(row._id),
+        { type: row.type as DocumentType, schemaName: row.schemaName ?? null },
+      ]),
+    )
   }
 }
 
@@ -399,11 +456,11 @@ export class ResolverService {
  */
 function candidateOf(
   version: DocumentVersionDocument | null,
-  typeOf: Map<string, DocumentType>,
+  rowOf: Map<string, RowFacts>,
 ): Candidate | null {
-  const type = version && typeOf.get(String(version.documentId))
-  if (!version || !type) return null
-  return { version, type, content: version.content }
+  const row = version && rowOf.get(String(version.documentId))
+  if (!version || !row) return null
+  return { version, type: row.type, schemaName: row.schemaName, content: version.content }
 }
 
 /**

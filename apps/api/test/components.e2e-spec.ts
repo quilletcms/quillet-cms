@@ -1298,4 +1298,198 @@ describe('component settings, end to end', () => {
       expect(stored.body.content).toEqual({ body: '<p>Hallo</p>' })
     })
   })
+
+  describe('shared fields', () => {
+    const PRODUCT = {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        sku: { type: 'string', pattern: '^[A-Z]-[0-9]$', 'x-quillet': { translatable: false } },
+        specs: {
+          type: 'object',
+          properties: {
+            weight: { type: 'string', 'x-quillet': { translatable: false } },
+            note: { type: 'string' },
+          },
+          additionalProperties: false,
+        },
+        sizes: {
+          type: 'array',
+          items: { type: 'string', 'x-quillet': { translatable: false } },
+        },
+      },
+      required: ['name', 'sku'],
+      additionalProperties: false,
+    }
+
+    async function products(): Promise<Fixture> {
+      const it = await fixture()
+      await it.api.put('_schemas/product', 'en-US', { type: 'json', content: PRODUCT }).expect(200)
+      await it.api
+        .put('shop/chair', 'en-US', {
+          type: 'json',
+          schema: 'product',
+          content: {
+            name: 'Chair',
+            sku: 'A-1',
+            specs: { weight: '4kg', note: 'Oak' },
+            sizes: ['S', 'M'],
+          },
+        })
+        .expect(200)
+      return it
+    }
+
+    it('refuses a shared path in a translation, at its own path', async () => {
+      const { api } = await products()
+      const res = await api
+        .put('shop/chair', 'de-DE', {
+          type: 'json',
+          content: { name: 'Stuhl', sku: 'B-2', specs: { weight: '9kg' } },
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'content.sku': 'This field is shared across locales; edit it in `en-US`.',
+        'content.specs.weight': 'This field is shared across locales; edit it in `en-US`.',
+      })
+    })
+
+    it('accepts the translation without them, and merges the base in', async () => {
+      const { api, d } = await products()
+      await api
+        .put('shop/chair', 'de-DE', {
+          type: 'json',
+          content: { name: 'Stuhl', specs: { note: 'Eiche' } },
+        })
+        .expect(200)
+      await api
+        .publish([
+          { key: '_schemas/product' },
+          { key: 'shop/chair', locale: 'en-US' },
+          { key: 'shop/chair', locale: 'de-DE' },
+        ])
+        .expect(200)
+
+      const served = await d.content('shop/chair', { locale: 'de-DE' }).expect(200)
+      expect(served.body.content).toEqual({
+        name: 'Stuhl',
+        sku: 'A-1',
+        specs: { weight: '4kg', note: 'Eiche' },
+        sizes: ['S', 'M'],
+      })
+      // Shared is not untranslated: `sku` and `specs.weight` are not fallbacks,
+      // and `sizes`, which the translation does not hold, is.
+      expect(served.body._meta.fallbacks).toEqual(['sizes'])
+      expect(served.body._meta.fallbackLocale).toBe('en-US')
+    })
+
+    it('takes the base at a shared path even for a body stored before the flag', async () => {
+      const { api, d, projectId, envId } = await products()
+      // Straight through the models, which is the only way to hold one now.
+      await seedDocument(app, {
+        projectId,
+        envId,
+        key: 'shop/desk',
+        locale: 'en-US',
+        content: { name: 'Desk', sku: 'D-1' },
+      })
+      await seedDocument(app, {
+        projectId,
+        envId,
+        key: 'shop/desk',
+        locale: 'de-DE',
+        content: { name: 'Tisch', sku: 'IGNORED' },
+      })
+      await api
+        .put('shop/_index', 'en-US', { type: 'json', content: { defaultSchema: 'product' } })
+        .expect(200)
+      await api
+        .publish([
+          { key: '_schemas/product' },
+          { key: 'shop/desk', locale: 'en-US' },
+          { key: 'shop/desk', locale: 'de-DE' },
+        ])
+        .expect(200)
+
+      const served = await d.content('shop/desk', { locale: 'de-DE' }).expect(200)
+      expect(served.body.content).toEqual({ name: 'Tisch', sku: 'D-1' })
+      expect(served.body._meta.fallbacks).toEqual([])
+    })
+
+    it('is inert inside an array: the translation’s list is the translation’s', async () => {
+      const { api, d } = await products()
+      await api
+        .put('shop/chair', 'de-DE', { type: 'json', content: { name: 'Stuhl', sizes: ['L'] } })
+        .expect(200)
+      await api
+        .publish([
+          { key: '_schemas/product' },
+          { key: 'shop/chair', locale: 'en-US' },
+          { key: 'shop/chair', locale: 'de-DE' },
+        ])
+        .expect(200)
+      const served = await d.content('shop/chair', { locale: 'de-DE' }).expect(200)
+      expect(served.body.content.sizes).toEqual(['L'])
+    })
+
+    it('refuses the same thing in a push, and reports it per entry', async () => {
+      const { api, cli } = await products()
+      const res = await cli
+        .bulk({
+          documents: [
+            {
+              key: 'shop/chair',
+              locale: 'de-DE',
+              type: 'json',
+              content: { name: 'Stuhl', sku: 'B-2' },
+            },
+          ],
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'documents.0.content.sku': 'This field is shared across locales; edit it in `en-US`.',
+      })
+      await api.get('shop/chair', 'de-DE').expect(404)
+    })
+
+    it('agrees with the validate action', async () => {
+      const { api, cookie, slug, projectId, envId } = await products()
+      await api.put('shop/chair', 'de-DE', { type: 'json', content: { name: 'Stuhl' } }).expect(200)
+      // A translation that *holds* a shared value, which only a body stored
+      // before the flag can do — and one the pattern refuses, so the answer
+      // says which locale's value the report measured.
+      await seedDocument(app, {
+        projectId,
+        envId,
+        key: 'shop/lamp',
+        locale: 'en-US',
+        content: { name: 'Lamp', sku: 'L-1' },
+      })
+      await seedDocument(app, {
+        projectId,
+        envId,
+        key: 'shop/lamp',
+        locale: 'de-DE',
+        content: { name: 'Lampe', sku: 'nope' },
+      })
+      await api
+        .put('shop/_index', 'en-US', { type: 'json', content: { defaultSchema: 'product' } })
+        .expect(200)
+
+      const report = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${slug}/envs/main/schemas/product/validate`)
+        .set('Cookie', cookie)
+        .expect(200)
+      expect(report.body.results).toEqual(
+        expect.arrayContaining([
+          // `sku` is required and the translation does not hold it; the shared
+          // rule is what supplies it, so the translation is valid rather than
+          // "Missing" — and the binding comes from the key, not from the row.
+          expect.objectContaining({ key: 'shop/chair', locale: 'de-DE', valid: true, fields: {} }),
+          // The base's value decides, not the stored one.
+          expect.objectContaining({ key: 'shop/lamp', locale: 'de-DE', valid: true, fields: {} }),
+        ]),
+      )
+    })
+  })
 })

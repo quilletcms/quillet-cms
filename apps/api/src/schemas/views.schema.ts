@@ -16,7 +16,10 @@ export const validateResultSchema = z
     description:
       'One document checked against a schema, and why it failed. For a locale other ' +
       'than the project’s default, `fields` describes the resolved body — this locale ' +
-      'merged over the default’s — because that is what a reader receives.',
+      'merged over the default’s — because that is what a reader receives. A field ' +
+      'marked `x-quillet.translatable: false` is measured with the default locale’s ' +
+      'value, so a translation is never reported broken for one; inside a list or a ' +
+      'block list the flag is inert, because an array is merged whole.',
   })
 
 /** `SchemaSummary`: one schema of an environment, as a listing describes it. */

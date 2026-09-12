@@ -3,6 +3,7 @@ import {
   matchesIn,
   pathsWithWidget,
   propertyPathsOf,
+  sharedPathsOf,
   type SchemaPath,
 } from '../src/schemas/schema-paths'
 
@@ -297,5 +298,41 @@ describe('a block list keeps its branches apart', () => {
     // A block that names nothing: refuse nothing, but sanitise anyway.
     expect(matchesIn(pattern, ['blocks', '2', 'body'], body, 'skip')).toBe(false)
     expect(matchesIn(pattern, ['blocks', '2', 'body'], body, 'apply')).toBe(true)
+  })
+})
+
+describe('sharedPathsOf', () => {
+  it('drops wildcard paths from the shared set, because an array merges whole', async () => {
+    const paths = await propertyPathsOf(
+      {
+        type: 'object',
+        properties: {
+          sku: { type: 'string', 'x-quillet': { translatable: false } },
+          sizes: {
+            type: 'array',
+            items: { type: 'string', 'x-quillet': { translatable: false } },
+          },
+        },
+      },
+      resolve,
+    )
+    expect(sharedPathsOf(paths)).toEqual(['sku'])
+  })
+
+  it('reports a path under a shared group, which inherits the flag', async () => {
+    const paths = await propertyPathsOf(
+      {
+        type: 'object',
+        properties: {
+          specs: {
+            type: 'object',
+            'x-quillet': { translatable: false },
+            properties: { weight: { type: 'string' }, depth: { type: 'string' } },
+          },
+        },
+      },
+      resolve,
+    )
+    expect(sharedPathsOf(paths)).toEqual(['specs.weight', 'specs.depth'])
   })
 })

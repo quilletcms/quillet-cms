@@ -184,6 +184,25 @@ export function pathsWithWidget(paths: readonly SchemaPath[], widget: Widget): Q
   )
 }
 
+/**
+ * The paths a schema marks shared, as paths rather than patterns.
+ *
+ * Wildcards are dropped, and that is the flag being *inert inside an array*
+ * (§5) rather than an omission: v1 merges an array as a whole, so a
+ * translation's `sections` is the translation's, blocks and all, and there is
+ * no element to line a shared field up against. Making one come from the
+ * default locale would need element alignment across locales, which is a
+ * different model (§10).
+ *
+ * Branch conditions go the same way and for the same reason: the only place
+ * one occurs is inside a block list, which is an array.
+ */
+export function sharedPathsOf(paths: readonly SchemaPath[]): string[] {
+  return paths
+    .filter((entry) => !entry.translatable && !entry.path.includes(WILDCARD))
+    .map((entry) => entry.path)
+}
+
 /** The same patterns, each kept once. */
 export function distinct(patterns: readonly QualifiedPattern[]): QualifiedPattern[] {
   const byKey = new Map<string, QualifiedPattern>()
