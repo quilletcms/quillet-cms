@@ -179,6 +179,10 @@ export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp
         DASHBOARD_DIST: '/nonexistent/quillet-dashboard-dist',
         // Never the configured default, which is inside the checkout.
         ASSET_DISK_ROOT: assetRoot,
+        // Effectively unlimited, for the reason the two above are: a suite
+        // uploading its fixtures must not spend the upload budget. The suite
+        // that tests the limit asks for a real one.
+        ASSET_UPLOAD_RATE_LIMIT: '1000',
       },
       options.env ?? {},
     )

@@ -14,13 +14,14 @@ import { ActorGuard } from '../auth/guards/actor.guard'
 import { NOT_SIGNED_IN, SessionGuard } from '../auth/guards/session.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
 import { BAD_SLUG, SLUG_PATTERN } from '../common/slug'
+import { ConfigService } from '../config/config.module'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
 import { view, viewArray } from '../openapi/components'
 import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard, projectOf } from './guards/project-role.guard'
 import { RequireRole } from './guards/require-role.decorator'
 import { ProjectsService } from './projects.service'
-import { toProjectView, type ProjectView } from './views'
+import { toProjectView, type ProjectLimits, type ProjectView } from './views'
 
 // A language and a region, and nothing else: `en-US`, `uk-UA`, `es-419` (a
 // UN M.49 area counts as a region). Never a bare language — content is written
@@ -91,7 +92,15 @@ const updateProjectSchema = z.object({
 @Controller('api/v1/projects')
 @ApiResource('projects')
 export class ProjectsController {
-  constructor(private readonly projects: ProjectsService) {}
+  constructor(
+    private readonly projects: ProjectsService,
+    private readonly config: ConfigService,
+  ) {}
+
+  /** The configured caps every `ProjectView` carries (§5.6), read per response. */
+  private get limits(): ProjectLimits {
+    return { assetMaxBytes: this.config.get().assets.maxBytes }
+  }
 
   /**
    * `SessionGuard` rather than `ActorGuard`, here and on `list` below: these
@@ -126,7 +135,7 @@ export class ProjectsController {
     const project = await this.projects.create(userIdOf(req), parsed.data)
     // The creator is its owner: that is what `create` grants, in the same
     // transaction that makes the project.
-    return toProjectView(project, 'owner')
+    return toProjectView(project, 'owner', this.limits)
   }
 
   /** Only the caller's own projects: membership is the only way to see one. */
@@ -146,7 +155,7 @@ export class ProjectsController {
   })
   async list(@Req() req: Request): Promise<ProjectView[]> {
     const rows = await this.projects.listFor(userIdOf(req))
-    return rows.map(({ project, role }) => toProjectView(project, role))
+    return rows.map(({ project, role }) => toProjectView(project, role, this.limits))
   }
 
   @Get(':project')
@@ -170,7 +179,7 @@ export class ProjectsController {
   read(@Req() req: Request): ProjectView {
     // Both already loaded by the guard, which had to fetch them to authorise at
     // all. `req.membership` is null for a key, which is the answer.
-    return toProjectView(projectOf(req), req.membership?.role ?? null)
+    return toProjectView(projectOf(req), req.membership?.role ?? null, this.limits)
   }
 
   @Patch(':project')
@@ -204,7 +213,7 @@ export class ProjectsController {
     const project = await this.projects.update(projectOf(req), parsed.data)
     // Only an owner reaches this route, and the guard loaded the membership
     // that says so.
-    return toProjectView(project, req.membership?.role ?? null)
+    return toProjectView(project, req.membership?.role ?? null, this.limits)
   }
 }
 

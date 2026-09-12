@@ -1,4 +1,5 @@
 import type { ApiParamOptions } from '@nestjs/swagger'
+import { ASSET_ID_PATTERN } from '../assets/asset-id'
 import { SLUG_PATTERN_SOURCE } from '../common/slug'
 
 /**
@@ -46,6 +47,16 @@ export const PATH_PARAMETERS = {
     required: true,
     description: 'A schema’s name — the segment after `_schemas/`, never the whole key.',
     schema: { type: 'string', pattern: SLUG_PATTERN_SOURCE, example: 'hero' },
+  },
+  id: {
+    name: 'id',
+    required: true,
+    description: 'The asset id: 26 lowercase base32 characters.',
+    schema: {
+      type: 'string',
+      pattern: ASSET_ID_PATTERN.source,
+      example: 'b7k2m9x4q1w8e5r3t6y2u1i8o4',
+    },
   },
   userId: {
     name: 'userId',

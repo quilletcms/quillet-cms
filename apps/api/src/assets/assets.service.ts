@@ -1,0 +1,426 @@
+import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
+import { InjectModel } from '@nestjs/mongoose'
+import { Types, type Model } from 'mongoose'
+import { createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
+import { rm, stat } from 'node:fs/promises'
+import type { Actor } from '../auth/actor'
+import { actorRef } from '../auth/actor'
+import { AssetInUseException, type AssetReferrer } from '../common/errors/asset-in-use'
+import { FieldValidationException } from '../common/errors/field-error'
+import { QuotaExceededException } from '../common/errors/quota-exceeded'
+import { StorageUnavailableException } from '../common/errors/storage-unavailable'
+import { ConfigService } from '../config/config.module'
+import { isDuplicateKeyOn } from '../db/duplicate-key'
+import {
+  DocumentVersion,
+  type DocumentVersionDocument,
+} from '../documents/schemas/document-version.schema'
+import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
+import { Environment, type EnvironmentDocument } from '../environments/schemas/environment.schema'
+import { Project, type ProjectDocument } from '../projects/schemas/project.schema'
+import { isAssetId, newAssetId } from './asset-id'
+import { MAX_ALT_LENGTH, normaliseAssetName } from './asset-name'
+import { collectAssetReferences } from './asset-references'
+import { AssetUrls } from './asset-urls'
+import { ASSET_CHANGED, type AssetChangedEvent } from './assets.events'
+import { isProbed, isStrippable, probeImage, stripRaster } from './image-probe'
+import {
+  COULD_NOT_SAVE,
+  COULD_NOT_UPLOAD,
+  encodeAssetCursor,
+  escapeRegExp,
+  NO_SUCH_ASSET,
+  type ListAssetsQuery,
+  type PatchAssetInput,
+} from './inputs'
+import { Asset, type AssetDocument } from './schemas/asset.schema'
+import { sniffMime } from './sniff'
+import { scanSvg, UNSAFE_SVG } from './svg-scanner'
+import { ASSET_STORE, assetPrefix, originalKey, type AssetStore } from './store/asset-store'
+import type { UploadFile } from './upload-reader'
+import { toAssetView, type AssetPage, type AssetReferencesView, type AssetView } from './views'
+
+/** Who is asking, for which project. Project-level: no environment (§5). */
+export type AssetContext = { project: ProjectDocument; actor: Actor }
+
+export const MAX_USED_BY = 50
+export const MAX_REFERENCES = 200
+
+const NOT_RECOGNISED = 'This file type is not recognised.'
+const notAllowed = (mime: string) => `Files of type "${mime}" are not allowed.`
+const TOO_MANY_PIXELS = 'Images may be at most 50 megapixels.'
+const UNREADABLE_IMAGE = 'This image could not be read.'
+
+async function sha256Of(path: string): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer)
+  return hash.digest('hex')
+}
+
+async function readWholeText(path: string): Promise<string> {
+  const chunks: Buffer[] = []
+  for await (const chunk of createReadStream(path)) chunks.push(chunk as Buffer)
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+@Injectable()
+export class AssetsService {
+  private readonly logger = new Logger(AssetsService.name)
+
+  constructor(
+    @InjectModel(Asset.name) private readonly assets: Model<AssetDocument>,
+    @InjectModel(Project.name) private readonly projects: Model<ProjectDocument>,
+    @InjectModel(Document.name) private readonly documents: Model<DocumentDocument>,
+    @InjectModel(DocumentVersion.name) private readonly versions: Model<DocumentVersionDocument>,
+    @InjectModel(Environment.name) private readonly environments: Model<EnvironmentDocument>,
+    @Inject(ASSET_STORE) private readonly store: AssetStore,
+    private readonly config: ConfigService,
+    private readonly urls: AssetUrls,
+    private readonly events: EventEmitter2,
+  ) {}
+
+  private view(ctx: AssetContext, asset: AssetDocument): AssetView {
+    return toAssetView(
+      asset,
+      this.urls.urlOf(ctx.project.slug, asset._id),
+      this.config.get().assets.imageWidths,
+    )
+  }
+
+  /**
+   * Steps 3–7 of §5.2, in order; step 1 is the guard and step 2 is
+   * `readUpload`. Every temp file is removed on the way out, whatever happened.
+   */
+  async upload(
+    ctx: AssetContext,
+    file: UploadFile,
+    alt: string | undefined,
+  ): Promise<{ view: AssetView; created: boolean }> {
+    if (alt !== undefined && alt.length > MAX_ALT_LENGTH) {
+      throw new FieldValidationException(
+        { alt: `Use at most ${MAX_ALT_LENGTH} characters.` },
+        COULD_NOT_UPLOAD,
+      )
+    }
+    const temps = [file.path]
+    try {
+      const { assets: settings } = this.config.get()
+
+      // 3. Sniff.
+      const mime = await sniffMime(file.path)
+      if (mime === null)
+        throw new FieldValidationException({ file: NOT_RECOGNISED }, COULD_NOT_UPLOAD)
+      if (!settings.mimeAllowlist.includes(mime)) {
+        throw new FieldValidationException({ file: notAllowed(mime) }, COULD_NOT_UPLOAD)
+      }
+      if (mime === 'image/svg+xml' && scanSvg(await readWholeText(file.path)) !== null) {
+        throw new FieldValidationException({ file: UNSAFE_SVG }, COULD_NOT_UPLOAD)
+      }
+
+      // 4. Probe, then the strip pass — `sharp` only ever sees what `file-type` called an image.
+      let width: number | null = null
+      let height: number | null = null
+      let animated = false
+      let stored = { path: file.path, size: file.size, sha256: file.sha256 }
+      if (isProbed(mime)) {
+        const probe = await probeImage(file.path)
+        if (probe.outcome === 'too-large') {
+          throw new FieldValidationException({ file: TOO_MANY_PIXELS }, COULD_NOT_UPLOAD)
+        }
+        if (probe.outcome === 'unreadable') {
+          throw new FieldValidationException({ file: UNREADABLE_IMAGE }, COULD_NOT_UPLOAD)
+        }
+        ;({ width, height, animated } = probe)
+        if (isStrippable(mime) && !animated) {
+          const stripped = await stripRaster(file.path, mime)
+          temps.push(stripped)
+          stored = {
+            path: stripped,
+            size: (await stat(stripped)).size,
+            sha256: await sha256Of(stripped),
+          }
+        }
+      }
+
+      // 5. Dedup: the same bytes are the same asset; the caller's alt is ignored.
+      const projectId = ctx.project._id
+      const existing = await this.assets.findOne({ projectId, sha256: stored.sha256 }).exec()
+      if (existing) return { view: this.view(ctx, existing), created: false }
+
+      // 6. Quota, reserved atomically. A row written before the counter existed has no field yet.
+      const quota = settings.projectQuotaBytes
+      if (quota > 0) {
+        const reserved = await this.projects
+          .findOneAndUpdate(
+            {
+              _id: projectId,
+              $or: [
+                { assetBytes: { $lte: quota - stored.size } },
+                { assetBytes: { $exists: false } },
+              ],
+            },
+            { $inc: { assetBytes: stored.size } },
+          )
+          .exec()
+        if (!reserved) {
+          const now = await this.projects
+            .findById(projectId)
+            .select({ assetBytes: 1 })
+            .lean<{ assetBytes?: number }>()
+            .exec()
+          throw new QuotaExceededException(now?.assetBytes ?? 0, quota)
+        }
+      } else {
+        await this.projects
+          .updateOne({ _id: projectId }, { $inc: { assetBytes: stored.size } })
+          .exec()
+      }
+
+      // 7. Store, then record. Anything that fails from here reverses the reservation.
+      const id = newAssetId()
+      const key = originalKey(projectId.toString(), id)
+      try {
+        await this.put(key, { path: stored.path, size: stored.size, mime })
+        const created = await this.assets.create({
+          _id: id,
+          projectId,
+          name: normaliseAssetName(file.filename, mime),
+          mime,
+          size: stored.size,
+          sha256: stored.sha256,
+          width,
+          height,
+          animated,
+          alt: alt ?? null,
+          storageKey: key,
+          createdBy: actorRef(ctx.actor),
+        })
+        return { view: this.view(ctx, created), created: true }
+      } catch (err) {
+        await this.projects
+          .updateOne({ _id: projectId }, { $inc: { assetBytes: -stored.size } })
+          .exec()
+        await this.store
+          .deletePrefix(assetPrefix(projectId.toString(), id))
+          .catch((reason: unknown) => this.report(key, reason))
+        // The other uploader won the race on `(projectId, sha256)`: theirs is the answer.
+        if (isDuplicateKeyOn(err, 'sha256')) {
+          const winner = await this.assets.findOne({ projectId, sha256: stored.sha256 }).exec()
+          if (winner) return { view: this.view(ctx, winner), created: false }
+        }
+        throw err
+      }
+    } finally {
+      await Promise.all(temps.map((t) => rm(t, { force: true })))
+    }
+  }
+
+  async list(ctx: AssetContext, query: ListAssetsQuery): Promise<AssetPage> {
+    const projectId = ctx.project._id
+    const clauses: Record<string, unknown>[] = [{ projectId }]
+    if (query.q) clauses.push({ name: { $regex: escapeRegExp(query.q), $options: 'i' } })
+    if (query.mime.length > 0) {
+      // A family is a prefix match on the type; a full type is an equality. OR-ed, as the picker hands them over.
+      clauses.push({
+        $or: query.mime.map((m) =>
+          m.endsWith('/*') ? { mime: { $regex: `^${escapeRegExp(m.slice(0, -1))}` } } : { mime: m },
+        ),
+      })
+    }
+    if (query.cursor) {
+      const { createdAt, id } = query.cursor
+      clauses.push({ $or: [{ createdAt: { $lt: createdAt } }, { createdAt, _id: { $lt: id } }] })
+    }
+    const filter = { $and: clauses }
+    const rows = await this.assets
+      .find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(query.limit + 1)
+      .exec()
+    const page = rows.slice(0, query.limit)
+    const last = page.at(-1)
+    const project = await this.projects
+      .findById(projectId)
+      .select({ assetBytes: 1 })
+      .lean<{ assetBytes?: number }>()
+      .exec()
+    const quota = this.config.get().assets.projectQuotaBytes
+    return {
+      items: page.map((row) => this.view(ctx, row)),
+      nextCursor:
+        rows.length > query.limit && last
+          ? encodeAssetCursor({ createdAt: last.createdAt, id: last._id })
+          : null,
+      usage: { bytes: project?.assetBytes ?? 0, quotaBytes: quota > 0 ? quota : null },
+    }
+  }
+
+  /** The row, or a 404 that says nothing about whether the id exists elsewhere. */
+  async rowOf(ctx: AssetContext, id: string): Promise<AssetDocument> {
+    const found = isAssetId(id)
+      ? await this.assets.findOne({ _id: id, projectId: ctx.project._id }).exec()
+      : null
+    if (!found) throw new NotFoundException(NO_SUCH_ASSET)
+    return found
+  }
+
+  async byId(ctx: AssetContext, id: string): Promise<AssetView> {
+    return this.view(ctx, await this.rowOf(ctx, id))
+  }
+
+  /** The rows of `ids` in one project, in one query — what delivery inlines from. */
+  async byIds(projectId: Types.ObjectId | string, ids: string[]): Promise<AssetDocument[]> {
+    if (ids.length === 0) return []
+    return this.assets.find({ projectId: new Types.ObjectId(projectId), _id: { $in: ids } }).exec()
+  }
+
+  async patch(ctx: AssetContext, id: string, input: PatchAssetInput): Promise<AssetView> {
+    const asset = await this.rowOf(ctx, id)
+    if (input.name !== undefined) {
+      const name = normaliseAssetName(input.name, asset.mime)
+      // Normalised then refused when nothing is left: `upload.png` is a fallback for a filename, not for a form.
+      if (input.name.trim().replace(/\p{Cc}/gu, '') === '') {
+        throw new FieldValidationException({ name: 'Enter a name.' }, COULD_NOT_SAVE)
+      }
+      asset.name = name
+    }
+    if (input.alt !== undefined) asset.alt = input.alt
+    await asset.save()
+    await this.announce(ctx, asset._id)
+    return this.view(ctx, asset)
+  }
+
+  async remove(ctx: AssetContext, id: string): Promise<void> {
+    const asset = await this.rowOf(ctx, id)
+    await this.assertUnused(ctx, asset._id)
+    // The bytes first: a row without bytes is a 404 the next request notices, while bytes without a row are an orphan nothing finds.
+    try {
+      await this.store.deletePrefix(assetPrefix(ctx.project._id.toString(), asset._id))
+    } catch (err) {
+      this.report(asset.storageKey, err)
+      throw new StorageUnavailableException()
+    }
+    await this.assets.deleteOne({ _id: asset._id }).exec()
+    await this.projects
+      .updateOne({ _id: ctx.project._id }, { $inc: { assetBytes: -asset.size } })
+      .exec()
+    await this.announce(ctx, asset._id)
+  }
+
+  /** Every live document in every environment whose current version names the asset, at most 50, by env then key. */
+  private async assertUnused(ctx: AssetContext, id: string): Promise<void> {
+    const rows = await this.documents
+      .find({ projectId: ctx.project._id, assets: id, deletedAt: null })
+      .select({ envId: 1, key: 1, locale: 1 })
+      .lean<{ envId: Types.ObjectId; key: string; locale: string }[]>()
+      .exec()
+    if (rows.length === 0) return
+    const envs = await this.envKeys(
+      ctx,
+      rows.map((row) => row.envId),
+    )
+    const usedBy: AssetReferrer[] = rows
+      .map((row) => ({
+        env: envs.get(String(row.envId)) ?? String(row.envId),
+        key: row.key,
+        locale: row.locale,
+      }))
+      .sort(
+        (a, b) =>
+          a.env.localeCompare(b.env) ||
+          a.key.localeCompare(b.key) ||
+          a.locale.localeCompare(b.locale),
+      )
+      .slice(0, MAX_USED_BY)
+    throw new AssetInUseException(usedBy)
+  }
+
+  async references(ctx: AssetContext, id: string): Promise<AssetReferencesView> {
+    await this.rowOf(ctx, id)
+    const rows = await this.documents
+      .find({ projectId: ctx.project._id, assets: id, deletedAt: null })
+      .select({ envId: 1, key: 1, locale: 1, currentVersionId: 1 })
+      .limit(MAX_REFERENCES)
+      .lean<
+        {
+          envId: Types.ObjectId
+          key: string
+          locale: string
+          currentVersionId?: Types.ObjectId | null
+        }[]
+      >()
+      .exec()
+    const envs = await this.envKeys(
+      ctx,
+      rows.map((row) => row.envId),
+    )
+    const versionIds = rows.map((r) => r.currentVersionId).filter((v): v is Types.ObjectId => !!v)
+    const versions = versionIds.length
+      ? await this.versions
+          .find({ _id: { $in: versionIds } })
+          .select({ content: 1 })
+          .lean<{ _id: Types.ObjectId; content?: unknown }[]>()
+          .exec()
+      : []
+    const contentOf = new Map(versions.map((v) => [String(v._id), v.content]))
+    const usedBy: AssetReferencesView['usedBy'] = []
+    for (const row of rows) {
+      const content = row.currentVersionId ? contentOf.get(String(row.currentVersionId)) : undefined
+      for (const reference of collectAssetReferences(content)) {
+        if (reference.id !== id) continue
+        usedBy.push({
+          env: envs.get(String(row.envId)) ?? String(row.envId),
+          key: row.key,
+          locale: row.locale,
+          path: reference.path,
+        })
+      }
+    }
+    usedBy.sort(
+      (a, b) =>
+        a.env.localeCompare(b.env) ||
+        a.key.localeCompare(b.key) ||
+        a.locale.localeCompare(b.locale) ||
+        a.path.localeCompare(b.path),
+    )
+    return { usedBy: usedBy.slice(0, MAX_REFERENCES) }
+  }
+
+  private async envKeys(ctx: AssetContext, ids: Types.ObjectId[]): Promise<Map<string, string>> {
+    const rows = await this.environments
+      .find({
+        projectId: ctx.project._id,
+        _id: { $in: [...new Set(ids.map(String))].map((id) => new Types.ObjectId(id)) },
+      })
+      .select({ key: 1 })
+      .lean<{ _id: Types.ObjectId; key: string }[]>()
+      .exec()
+    return new Map(rows.map((row) => [String(row._id), row.key]))
+  }
+
+  private async put(
+    key: string,
+    file: { path: string; size: number; mime: string },
+  ): Promise<void> {
+    try {
+      await this.store.put(key, file)
+    } catch (err) {
+      this.report(key, err)
+      throw new StorageUnavailableException()
+    }
+  }
+
+  private report(key: string, err: unknown): void {
+    this.logger.error(
+      `Asset store failed on ${key}: ${err instanceof Error ? err.message : String(err)}`,
+    )
+  }
+
+  /** After the write, awaited, as every other post-commit announcement is. */
+  private async announce(ctx: AssetContext, assetId: string): Promise<void> {
+    const event: AssetChangedEvent = { projectId: ctx.project._id.toString(), assetId }
+    await this.events.emitAsync(ASSET_CHANGED, event)
+  }
+}

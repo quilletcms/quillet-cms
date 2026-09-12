@@ -1,6 +1,7 @@
 import { applyDecorators } from '@nestjs/common'
 import {
   ApiBody,
+  ApiConsumes,
   ApiHeader,
   ApiOperation,
   ApiParam,
@@ -9,6 +10,7 @@ import {
   ApiSecurity,
   ApiTags,
   type HeadersObject,
+  type SchemaObject,
 } from '@nestjs/swagger'
 import type { ZodType } from 'zod'
 import { ERROR_RESPONSES, type ErrorName } from './errors'
@@ -58,6 +60,21 @@ export type RouteDoc = {
   query?: ZodType
   /** The zod schema the handler validates the body with. */
   body?: ZodType
+  /**
+   * The media type the request arrives as, when it is not JSON.
+   *
+   * Named by the one route that takes bytes. A generator told nothing would
+   * write a client that posts the upload as JSON, which the route cannot read.
+   */
+  consumes?: string
+  /**
+   * The multipart body's shape, written as OpenAPI rather than as zod.
+   *
+   * `format: binary` has no zod spelling — the handler validates the parts as
+   * they stream rather than parsing an object — so this is the one body the
+   * document describes directly. Mutually exclusive with `body`.
+   */
+  multipart?: SchemaObject
   /** Request headers worth naming — conditional requests, mostly. */
   headers?: readonly { name: string; description: string }[]
   /** The status a successful call answers with. */
@@ -105,7 +122,9 @@ export function ApiRoute(doc: RouteDoc): MethodDecorator & ClassDecorator {
     ...(doc.params ?? []).map((name) => ApiParam(PATH_PARAMETERS[name])),
     ...(doc.query ? queryParameters(doc.query) : []).map((parameter) => ApiQuery(parameter)),
     ...(doc.headers ?? []).map((header) => ApiHeader({ ...header, required: false })),
+    ...(doc.consumes ? [ApiConsumes(doc.consumes)] : []),
     ...(doc.body ? [ApiBody({ required: true, schema: requestSchema(doc.body) })] : []),
+    ...(doc.multipart ? [ApiBody({ required: true, schema: doc.multipart })] : []),
     ApiResponse({
       status: doc.status,
       description: doc.responseDescription,

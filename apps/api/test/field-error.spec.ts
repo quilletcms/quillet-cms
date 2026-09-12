@@ -49,6 +49,13 @@ describe('field-scoped errors', () => {
     expect(zodToFields(parsed.error!)).toEqual({ name: 'Enter a name.' })
   })
 
+  it('files an unknown key of a strict object under that key', () => {
+    const parsed = z
+      .strictObject({ name: z.string() })
+      .safeParse({ name: 'x', colour: 'red', size: 1 })
+    expect(zodToFields(parsed.error!)).toEqual({ colour: 'Unknown field.', size: 'Unknown field.' })
+  })
+
   it('keeps the first issue for a path, so the message does not flap', () => {
     const schema = z.object({
       slug: z

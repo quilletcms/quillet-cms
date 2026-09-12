@@ -47,6 +47,18 @@ export const FORM_FIELD = '_form'
 export function zodToFields(error: ZodError): FieldErrors {
   const fields: FieldErrors = {}
   for (const issue of error.issues) {
+    // A strict object refuses every unknown key in one issue, whose own path
+    // is the *object* — so the generic branch would file "Unrecognized keys:
+    // colour, size" under `_form`, or under the parent field, and a form
+    // could not place it. One message per offending key instead, each under
+    // the key it is about.
+    if (issue.code === 'unrecognized_keys') {
+      for (const key of issue.keys) {
+        const path = [...issue.path, key].join('.')
+        if (!(path in fields)) fields[path] = 'Unknown field.'
+      }
+      continue
+    }
     const path = issue.path.join('.') || FORM_FIELD
     if (!(path in fields)) fields[path] = issue.message
   }

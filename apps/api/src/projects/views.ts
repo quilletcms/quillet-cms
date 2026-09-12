@@ -1,6 +1,15 @@
 import type { Role } from './roles'
 import type { ProjectDocument } from './schemas/project.schema'
 
+/**
+ * The configured caps a client should check before it sends (§5.6).
+ *
+ * On the project rather than on a route of its own: the dashboard already has
+ * the project when it draws the upload form, and a number it hard-coded would
+ * disagree with any operator who changed `ASSET_MAX_BYTES`.
+ */
+export type ProjectLimits = { assetMaxBytes: number }
+
 /** Everything a client may see of a project, and nothing else. */
 export type ProjectView = {
   id: string
@@ -21,6 +30,8 @@ export type ProjectView = {
    * scopes would invent a membership that does not exist.
    */
   role: Role | null
+  /** Not a fact about the project either: what this deployment is configured to accept. */
+  limits: ProjectLimits
 }
 
 /** One row of the member list, joined with the person it refers to. */
@@ -39,7 +50,11 @@ export type MemberView = {
  * `role` is passed in rather than read off the project, because it is not a
  * fact about the project: it is a fact about who is asking.
  */
-export function toProjectView(project: ProjectDocument, role: Role | null): ProjectView {
+export function toProjectView(
+  project: ProjectDocument,
+  role: Role | null,
+  limits: ProjectLimits,
+): ProjectView {
   return {
     id: project._id.toString(),
     slug: project.slug,
@@ -49,5 +64,6 @@ export function toProjectView(project: ProjectDocument, role: Role | null): Proj
     settings: project.settings,
     createdAt: project.createdAt,
     role,
+    limits,
   }
 }

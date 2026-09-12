@@ -1,0 +1,79 @@
+import { randomBytes } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import sharp from 'sharp'
+
+/** The most pixels an upload may hold, and the most a variant will ever decode (§5.2, §7.6). */
+export const MAX_PIXELS = 50_000_000
+
+/** Two transforms per process at once; the queue in `VariantsService` bounds the rest. */
+sharp.concurrency(2)
+
+/** Raster types stored after one orientation-and-strip pass (§7.3). */
+const STRIPPED = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/tiff'])
+/** Raster types a variant can be made of (§7.1); an animated GIF is excluded by the row. */
+const VARIANT_SOURCES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/avif',
+  'image/gif',
+])
+
+export const isStrippable = (mime: string): boolean => STRIPPED.has(mime)
+export const isVariantSource = (mime: string): boolean => VARIANT_SOURCES.has(mime)
+export const isProbed = (mime: string): boolean =>
+  mime.startsWith('image/') && mime !== 'image/svg+xml'
+
+export type Probe =
+  | { outcome: 'ok'; width: number; height: number; animated: boolean }
+  | { outcome: 'unreadable' }
+  | { outcome: 'too-large' }
+
+/** Dimensions as a viewer sees them: EXIF orientation 5–8 swaps the axes. */
+export async function probeImage(path: string): Promise<Probe> {
+  let meta: sharp.Metadata
+  try {
+    meta = await sharp(path, { limitInputPixels: MAX_PIXELS }).metadata()
+  } catch {
+    return { outcome: 'unreadable' }
+  }
+  if (!meta.width || !meta.height) return { outcome: 'unreadable' }
+  if (meta.width * meta.height > MAX_PIXELS) return { outcome: 'too-large' }
+  const swap = (meta.orientation ?? 1) >= 5
+  return {
+    outcome: 'ok',
+    width: swap ? meta.height : meta.width,
+    height: swap ? meta.width : meta.height,
+    animated: (meta.pages ?? 1) > 1,
+  }
+}
+
+/**
+ * One pass: orientation applied, every metadata block gone, the same format
+ * back (§7.3). Writes beside the input and returns the new path; the caller
+ * owns both files.
+ */
+export async function stripRaster(path: string, mime: string): Promise<string> {
+  const out = join(tmpdir(), `quillet-strip-${randomBytes(8).toString('hex')}`)
+  const image = sharp(path, { limitInputPixels: MAX_PIXELS }).rotate()
+  switch (mime) {
+    case 'image/jpeg':
+      image.jpeg({ quality: 92, mozjpeg: true })
+      break
+    case 'image/png':
+      image.png()
+      break
+    case 'image/webp':
+      image.webp({ quality: 90 })
+      break
+    case 'image/avif':
+      image.avif({ quality: 60 })
+      break
+    case 'image/tiff':
+      image.tiff()
+      break
+  }
+  await image.toFile(out)
+  return out
+}

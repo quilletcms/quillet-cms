@@ -1,0 +1,447 @@
+import type { INestApplication } from '@nestjs/common'
+import { getModelToken } from '@nestjs/mongoose'
+import { Types, type Model } from 'mongoose'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import sharp from 'sharp'
+import request from 'supertest'
+import { ASSET_ID_PATTERN } from '../src/assets/asset-id'
+import { Asset, type AssetDocument } from '../src/assets/schemas/asset.schema'
+import { ASSET_STORE, type AssetStore } from '../src/assets/store/asset-store'
+import { UNSAFE_SVG } from '../src/assets/svg-scanner'
+import { Project, type ProjectDocument } from '../src/projects/schemas/project.schema'
+import {
+  assets,
+  basicAuth,
+  createKey,
+  createProject,
+  FIXTURES,
+  registerAndLogin,
+  type AssetsClient,
+} from './helpers/factory'
+import { withTestApp, type TestApp } from './setup'
+
+type Fixture = { api: AssetsClient; cookie: string[]; slug: string; projectId: string }
+
+describe('the asset management api', () => {
+  let harness: TestApp
+  let app: INestApplication
+
+  beforeAll(async () => {
+    harness = await withTestApp()
+    app = harness.app
+  })
+  afterAll(async () => {
+    await harness?.close()
+  })
+
+  async function fixture(): Promise<Fixture> {
+    const { cookie } = await registerAndLogin(app)
+    const project = await createProject(app, cookie)
+    return {
+      api: assets(app, cookie, project.slug),
+      cookie,
+      slug: project.slug,
+      projectId: project.id,
+    }
+  }
+
+  const drain = async (stream: NodeJS.ReadableStream) => {
+    const chunks: Buffer[] = []
+    for await (const chunk of stream) chunks.push(Buffer.from(chunk))
+    return Buffer.concat(chunks)
+  }
+
+  describe('upload', () => {
+    it('stores a PNG with its dimensions and answers the view', async () => {
+      const { api, slug } = await fixture()
+      const res = await api.upload('wide.png', 'A wide blue field').expect(201)
+      expect(res.body).toMatchObject({
+        name: 'wide.png',
+        mime: 'image/png',
+        width: 2400,
+        height: 1350,
+        animated: false,
+        alt: 'A wide blue field',
+        variants: { widths: [320, 640, 960, 1280, 1920], formats: ['webp', 'avif', 'jpeg', 'png'] },
+        createdBy: expect.stringMatching(/^user:/),
+      })
+      expect(res.body.id).toMatch(ASSET_ID_PATTERN)
+      expect(res.body.sha256).toMatch(/^[0-9a-f]{64}$/)
+      expect(res.body.size).toBeGreaterThan(0)
+      expect(res.body.url).toBe(`http://localhost:3000/d/v1/${slug}/assets/${res.body.id}`)
+      expect(res.headers['x-request-id']).toBeDefined()
+    })
+
+    it('answers the same bytes with 200 and the existing record, and stores one row', async () => {
+      const { api, projectId } = await fixture()
+      const first = await api.upload('pixel.png', 'first').expect(201)
+      const second = await api.upload('pixel.png', 'ignored').expect(200)
+      expect(second.body).toEqual(first.body)
+      const rows = app.get<Model<AssetDocument>>(getModelToken(Asset.name))
+      // Cast here rather than handing over the string the API answered:
+      // Mongoose 9 does not cast one to an ObjectId for `countDocuments`, so
+      // the string quietly matches nothing.
+      expect(await rows.countDocuments({ projectId: new Types.ObjectId(projectId) })).toBe(1)
+    })
+
+    it('records the orientation a viewer sees and strips EXIF from the stored bytes', async () => {
+      const { api } = await fixture()
+      const res = await api.upload('rotated.jpg').expect(201)
+      expect(res.body).toMatchObject({ mime: 'image/jpeg', width: 300, height: 400 })
+      const rows = app.get<Model<AssetDocument>>(getModelToken(Asset.name))
+      const row = await rows.findById(res.body.id).lean().exec()
+      const stored = await app.get<AssetStore>(ASSET_STORE).get(row!.storageKey)
+      const meta = await sharp(await drain(stored!.stream)).metadata()
+      expect(meta.width).toBe(300)
+      expect(meta.orientation).toBeUndefined()
+      expect(meta.exif).toBeUndefined()
+      // And the record describes *those* bytes.
+      expect(res.body.size).toBe(stored!.size)
+    })
+
+    it('strips a photo’s EXIF and dedups on the stripped bytes', async () => {
+      const { api } = await fixture()
+      const res = await api.upload('photo.jpg').expect(201)
+      const bytes = readFileSync(join(FIXTURES, 'photo.jpg'))
+      expect(res.body.size).not.toBe(bytes.length)
+      await api.upload('photo.jpg').expect(200)
+    })
+
+    it('sniffs the type and ignores the name: a renamed executable is refused', async () => {
+      const { api } = await fixture()
+      const res = await api.upload('renamed.png').expect(422)
+      expect(res.body.fields).toEqual({
+        file: 'Files of type "application/x-msdownload" are not allowed.',
+      })
+      const unknown = await api.upload('unknown.bin').expect(422)
+      expect(unknown.body.fields).toEqual({ file: 'This file type is not recognised.' })
+      const text = await api.upload([Buffer.from('just text'), 'notes.txt']).expect(422)
+      expect(text.body.fields).toEqual({ file: 'This file type is not recognised.' })
+    })
+
+    it('accepts a clean SVG as-is and refuses a scripted one', async () => {
+      const { api } = await fixture()
+      const ok = await api.upload('clean.svg').expect(201)
+      expect(ok.body).toMatchObject({
+        mime: 'image/svg+xml',
+        width: null,
+        height: null,
+        variants: null,
+      })
+      expect(ok.body.size).toBe(readFileSync(join(FIXTURES, 'clean.svg')).length)
+      const bad = await api.upload('scripted.svg').expect(422)
+      expect(bad.body.fields).toEqual({ file: UNSAFE_SVG })
+    })
+
+    it('marks an animated GIF and stores both GIFs byte for byte', async () => {
+      const { api } = await fixture()
+      const animated = await api.upload('animated.gif').expect(201)
+      expect(animated.body).toMatchObject({
+        mime: 'image/gif',
+        animated: true,
+        variants: null,
+        width: 1,
+        height: 1,
+      })
+      const still = await api.upload('still.gif').expect(201)
+      expect(still.body).toMatchObject({
+        mime: 'image/gif',
+        animated: false,
+        variants: { widths: [], formats: ['webp', 'avif', 'jpeg', 'png'] },
+      })
+      expect(still.body.size).toBe(readFileSync(join(FIXTURES, 'still.gif')).length)
+    })
+
+    it('takes a PDF with no dimensions', async () => {
+      const { api } = await fixture()
+      const res = await api.upload('sample.pdf').expect(201)
+      expect(res.body).toMatchObject({
+        mime: 'application/pdf',
+        width: null,
+        height: null,
+        animated: false,
+        variants: null,
+      })
+    })
+
+    it('refuses no file, two files, a long alt and a non-multipart body', async () => {
+      const { api, cookie, slug } = await fixture()
+      let res = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${slug}/assets`)
+        .set('Cookie', cookie)
+        .field('alt', 'x')
+        .expect(422)
+      expect(res.body.fields).toEqual({ file: 'Choose a file.' })
+      res = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${slug}/assets`)
+        .set('Cookie', cookie)
+        .attach('file', join(FIXTURES, 'pixel.png'))
+        .attach('file', join(FIXTURES, 'sample.pdf'))
+        .expect(422)
+      expect(res.body.fields).toEqual({ _form: 'Upload one file per request.' })
+      res = await api.upload('pixel.png', 'x'.repeat(501)).expect(422)
+      expect(res.body.fields).toEqual({ alt: 'Use at most 500 characters.' })
+      res = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${slug}/assets`)
+        .set('Cookie', cookie)
+        .send({ file: 'x' })
+        .expect(422)
+      expect(res.body.fields).toEqual({ file: 'Choose a file.' })
+    })
+
+    it('refuses a multipart body it cannot parse, on the form', async () => {
+      const { cookie, slug } = await fixture()
+      const res = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${slug}/assets`)
+        .set('Cookie', cookie)
+        .set('Content-Type', 'multipart/form-data; boundary=quillet')
+        .send('--quillet\r\nthis is not a part header\r\n\r\nbody\r\n--quillet--\r\n')
+        .expect(422)
+      expect(res.body.fields).toEqual({ _form: 'This upload could not be read; send it again.' })
+    })
+
+    it('normalises the filename and falls back to upload<ext>', async () => {
+      const { api } = await fixture()
+      const bytes = readFileSync(join(FIXTURES, 'pixel.png'))
+      let res = await api.upload([bytes, '../../etc/  My  Logo.png']).expect(201)
+      expect(res.body.name).toBe('My Logo.png')
+      // Different bytes, so no dedup; a name that normalises to nothing falls
+      // back to the type's extension. Whitespace rather than a control
+      // character: busboy refuses the part header outright for one of those,
+      // which the case below is about.
+      res = await api.upload([readFileSync(join(FIXTURES, 'still.gif')), '   ']).expect(201)
+      expect(res.body.name).toBe('upload.gif')
+    })
+
+    it('is for editors and content:write keys, environment-bound ones included', async () => {
+      const it = await fixture()
+      const viewer = await registerAndLogin(app)
+      await request(app.getHttpServer())
+        .post(`/api/v1/projects/${it.slug}/members`)
+        .set('Cookie', it.cookie)
+        .send({ email: viewer.user.email, role: 'viewer' })
+        .expect(201)
+      await assets(app, viewer.cookie, it.slug).upload('pixel.png').expect(403)
+      await assets(app, viewer.cookie, it.slug).list().expect(200)
+      const bound = await createKey(app, it.cookie, it.slug, {
+        kind: 'cli',
+        scopes: ['content:read', 'content:write'],
+        env: 'main',
+      })
+      await assets(app, basicAuth(bound.keyId, bound.secret), it.slug)
+        .upload('pixel.png')
+        .expect(201)
+      const reader = await createKey(app, it.cookie, it.slug, {
+        kind: 'cli',
+        scopes: ['content:read'],
+      })
+      await assets(app, basicAuth(reader.keyId, reader.secret), it.slug)
+        .upload('sample.pdf')
+        .expect(403)
+      const deliveryKey = await createKey(app, it.cookie, it.slug, {
+        kind: 'delivery',
+        env: 'main',
+      })
+      await assets(app, basicAuth(deliveryKey.keyId, deliveryKey.secret), it.slug)
+        .list()
+        .expect(403)
+    })
+  })
+
+  describe('list', () => {
+    it('pages newest first, searches names and filters by type or family', async () => {
+      const { api } = await fixture()
+      const png = await api.upload('pixel.png').expect(201)
+      const pdf = await api.upload('sample.pdf').expect(201)
+      const svg = await api.upload('clean.svg').expect(201)
+
+      let res = await api.list({ limit: 2 }).expect(200)
+      expect(res.body.items.map((a: { id: string }) => a.id)).toEqual([svg.body.id, pdf.body.id])
+      expect(res.body.usage).toEqual({
+        bytes: png.body.size + pdf.body.size + svg.body.size,
+        quotaBytes: 5 * 1024 * 1024 * 1024,
+      })
+      res = await api.list({ limit: 2, cursor: res.body.nextCursor }).expect(200)
+      expect(res.body.items.map((a: { id: string }) => a.id)).toEqual([png.body.id])
+      expect(res.body.nextCursor).toBeNull()
+
+      res = await api.list({ q: 'SAMPLE' }).expect(200)
+      expect(res.body.items.map((a: { id: string }) => a.id)).toEqual([pdf.body.id])
+      res = await api.list({ mime: 'image/*' }).expect(200)
+      expect(res.body.items.map((a: { id: string }) => a.id)).toEqual([svg.body.id, png.body.id])
+      res = await api.list({ mime: ['image/png', 'application/pdf'] }).expect(200)
+      expect(res.body.items.map((a: { id: string }) => a.id)).toEqual([pdf.body.id, png.body.id])
+      res = await api.list({ q: 'a(b' }).expect(200)
+      expect(res.body.items).toEqual([])
+    })
+
+    it('refuses what it cannot answer, on the field', async () => {
+      const { api } = await fixture()
+      let res = await api.list({ mime: 'png' }).expect(422)
+      expect(res.body.fields).toEqual({
+        mime: 'Use a type like image/png, or a family like image/*.',
+      })
+      res = await api.list({ limit: 0 }).expect(422)
+      expect(res.body.fields).toEqual({ limit: 'Ask for between 1 and 100 assets.' })
+      res = await api.list({ cursor: 'nope' }).expect(422)
+      expect(res.body.fields).toEqual({
+        cursor: 'Use the cursor from the previous page, or leave it out to start again.',
+      })
+      res = await api.list({ q: 'x'.repeat(101) }).expect(422)
+      expect(res.body.fields).toEqual({ q: 'Use at most 100 characters.' })
+      res = await api.list({ mime: Array.from({ length: 21 }, () => 'image/png') }).expect(422)
+      expect(res.body.fields).toEqual({ mime: 'Filter by at most 20 types.' })
+    })
+  })
+
+  describe('get, patch, delete', () => {
+    it('reads one asset, and 404s an unparseable id or another project’s', async () => {
+      const a = await fixture()
+      const b = await fixture()
+      const created = await a.api.upload('pixel.png').expect(201)
+      const res = await a.api.get(created.body.id).expect(200)
+      expect(res.body).toEqual(created.body)
+      for (const id of ['not-an-id', '66f1c0b8a1b2c3d4e5f60718', created.body.id.toUpperCase()]) {
+        const missing = await a.api.get(id).expect(404)
+        expect(missing.body).toEqual({ error: 'not_found', message: 'No such asset.' })
+      }
+      await b.api.get(created.body.id).expect(404)
+      await b.api.patch(created.body.id, { alt: 'x' }).expect(404)
+      await b.api.del(created.body.id).expect(404)
+    })
+
+    it('renames, sets and clears alt, and refuses what it cannot take', async () => {
+      const { api } = await fixture()
+      const created = await api.upload('pixel.png').expect(201)
+      let res = await api
+        .patch(created.body.id, { name: ' logo v2.png ', alt: 'The logo' })
+        .expect(200)
+      expect(res.body).toMatchObject({ name: 'logo v2.png', alt: 'The logo' })
+      res = await api.patch(created.body.id, { alt: null }).expect(200)
+      expect(res.body.alt).toBeNull()
+      res = await api.patch(created.body.id, { name: '  ' }).expect(422)
+      expect(res.body.fields).toEqual({ name: 'Enter a name.' })
+      res = await api.patch(created.body.id, { name: 'x'.repeat(201) }).expect(422)
+      expect(res.body.fields).toEqual({ name: 'Use at most 200 characters.' })
+      res = await api.patch(created.body.id, { alt: 'x'.repeat(501) }).expect(422)
+      expect(res.body.fields).toEqual({ alt: 'Use at most 500 characters.' })
+      res = await api.patch(created.body.id, { mime: 'image/png' }).expect(422)
+      expect(res.body.fields).toEqual({ mime: 'Unknown field.' })
+    })
+
+    it('deletes the row and the bytes, and lowers the counter', async () => {
+      const { api, projectId } = await fixture()
+      const created = await api.upload('wide.png').expect(201)
+      const rows = app.get<Model<AssetDocument>>(getModelToken(Asset.name))
+      const key = (await rows.findById(created.body.id).lean().exec())!.storageKey
+      const store = app.get<AssetStore>(ASSET_STORE)
+      expect(await store.head(key)).not.toBeNull()
+
+      await api.del(created.body.id).expect(204)
+      await api.get(created.body.id).expect(404)
+      expect(await store.head(key)).toBeNull()
+      const projects = app.get<Model<ProjectDocument>>(getModelToken(Project.name))
+      expect((await projects.findById(projectId).lean().exec())!.assetBytes).toBe(0)
+      // The bytes are free to come back as a new asset.
+      const again = await api.upload('wide.png').expect(201)
+      expect(again.body.id).not.toBe(created.body.id)
+    })
+
+    it('answers an empty references list for an unused asset', async () => {
+      const { api } = await fixture()
+      const created = await api.upload('pixel.png').expect(201)
+      const res = await api.references(created.body.id).expect(200)
+      expect(res.body).toEqual({ usedBy: [] })
+    })
+  })
+
+  it('tells the dashboard the cap on the project view', async () => {
+    const { cookie, slug } = await fixture()
+    const res = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${slug}`)
+      .set('Cookie', cookie)
+      .expect(200)
+    expect(res.body.limits).toEqual({ assetMaxBytes: 25 * 1024 * 1024 })
+  })
+})
+
+describe('an upload over the cap', () => {
+  let harness: TestApp
+  let api: AssetsClient
+  beforeAll(async () => {
+    harness = await withTestApp({ env: { ASSET_MAX_BYTES: '64kb' } })
+    const { cookie } = await registerAndLogin(harness.app)
+    const project = await createProject(harness.app, cookie)
+    api = assets(harness.app, cookie, project.slug)
+  })
+  afterAll(() => harness?.close())
+
+  it('is a 413 with the configured cap in its sentence, and leaves nothing behind', async () => {
+    const res = await api.upload('noise.jpg').expect(413)
+    expect(res.body).toEqual({
+      error: 'payload_too_large',
+      message: 'Files may be at most 64 KB.',
+    })
+    const list = await api.list().expect(200)
+    expect(list.body.items).toEqual([])
+    expect(list.body.usage.bytes).toBe(0)
+  })
+
+  it('still takes a file under it', async () => {
+    await api.upload('pixel.png').expect(201)
+  })
+})
+
+describe('a project at its quota', () => {
+  let harness: TestApp
+  let api: AssetsClient
+  beforeAll(async () => {
+    harness = await withTestApp({ env: { ASSET_PROJECT_QUOTA_BYTES: '64kb' } })
+    const { cookie } = await registerAndLogin(harness.app)
+    const project = await createProject(harness.app, cookie)
+    api = assets(harness.app, cookie, project.slug)
+  })
+  afterAll(() => harness?.close())
+
+  it('refuses with 409 quota_exceeded, names the numbers, and reverses the reservation', async () => {
+    const small = await api.upload('pixel.png').expect(201)
+    const res = await api.upload('noise.jpg').expect(409)
+    expect(res.body).toEqual({
+      error: 'quota_exceeded',
+      message: expect.stringMatching(
+        /^This project has used .* of its 64 KB; delete something first\.$/,
+      ),
+      usedBytes: small.body.size,
+      quotaBytes: 64 * 1024,
+    })
+    const list = await api.list().expect(200)
+    expect(list.body.usage).toEqual({ bytes: small.body.size, quotaBytes: 65536 })
+    await api.del(small.body.id).expect(204)
+    await api.upload('still.gif').expect(201)
+  })
+})
+
+describe('the upload rate limit', () => {
+  let harness: TestApp
+  let api: AssetsClient
+  beforeAll(async () => {
+    harness = await withTestApp({
+      env: { ASSET_UPLOAD_RATE_LIMIT: '2', ASSET_UPLOAD_RATE_LIMIT_WINDOW_MS: '60000' },
+    })
+    const { cookie } = await registerAndLogin(harness.app)
+    const project = await createProject(harness.app, cookie)
+    api = assets(harness.app, cookie, project.slug)
+  })
+  afterAll(() => harness?.close())
+
+  it('counts per actor and answers 429 with Retry-After before reading the body', async () => {
+    await api.upload('pixel.png').expect(201)
+    await api.upload('pixel.png').expect(200)
+    const res = await api.upload('sample.pdf').expect(429)
+    expect(res.body).toEqual({ error: 'rate_limited', message: expect.any(String) })
+    expect(res.headers['retry-after']).toBe('60')
+    const list = await api.list().expect(200)
+    expect(list.body.items).toHaveLength(1)
+  })
+})

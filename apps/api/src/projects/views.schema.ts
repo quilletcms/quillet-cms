@@ -2,6 +2,13 @@ import { z } from 'zod'
 import { isoDateTime } from '../openapi/wire'
 import { ROLES } from './roles'
 
+/** `ProjectLimits`: what this deployment accepts, so a client need not guess. */
+export const projectLimitsSchema = z.strictObject({ assetMaxBytes: z.number() }).meta({
+  description:
+    'The configured caps a client should check before it sends: today the largest ' +
+    'single upload, in bytes.',
+})
+
 /**
  * `ProjectView`, as it arrives on the wire.
  *
@@ -21,6 +28,7 @@ export const projectViewSchema = z
     createdAt: isoDateTime,
     /** The caller's own role, or null for an API key, which holds scopes instead. */
     role: z.enum(ROLES).nullable(),
+    limits: projectLimitsSchema,
   })
   .meta({
     description:

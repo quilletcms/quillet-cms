@@ -58,6 +58,7 @@ describe('projects', () => {
       'createdAt',
       'defaultLocale',
       'id',
+      'limits',
       'locales',
       'name',
       'role',

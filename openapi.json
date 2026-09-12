@@ -752,6 +752,728 @@
         ]
       }
     },
+    "/api/v1/projects/{project}/assets": {
+      "post": {
+        "description": "One multipart file part named `file`, an optional text part `alt`. The type is sniffed from the bytes and must be on the allow-list; a raster image is stored after one pass that applies EXIF orientation and strips every metadata block. The same bytes already in the project answer 200 with the existing asset — nothing about it changes. Over the cap is 413; over the project’s quota is 409 `quota_exceeded`; too many uploads is 429 with `Retry-After`.",
+        "operationId": "assets.upload",
+        "parameters": [
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug, as it was created — never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Exactly one file part. Its type is sniffed; the declared one is ignored."
+                  },
+                  "alt": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "description": "Alternative text for an image. Optional."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "These bytes were already in the project; this is that asset.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetView"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The asset that was created — or, on 200, the one that already held these bytes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The project has no room left for this file; nothing was stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotaExceeded"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, 10MB by default, or `ASSET_MAX_BYTES` on an upload; split the request — or shrink the file — and send it again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayloadTooLarge"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the current window.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimited"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The asset store cannot be reached. Retry shortly.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageUnavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "basic": []
+          }
+        ],
+        "summary": "Upload a file",
+        "tags": [
+          "assets"
+        ]
+      },
+      "get": {
+        "description": "Newest first, paged with an opaque `cursor`; `q` searches names, `mime` filters by type or family and may repeat. Every page carries the project’s usage against its quota.",
+        "operationId": "assets.list",
+        "parameters": [
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug, as it was created — never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "A case-insensitive substring of the name.",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "mime",
+            "required": false,
+            "in": "query",
+            "description": "A full type (`image/png`) or a family (`image/*`); repeat it to OR several.",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "1 to 100, 50 by default.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "The `nextCursor` of the previous page. Opaque.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of assets, and the project’s usage.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "basic": []
+          }
+        ],
+        "summary": "List a project’s files",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/assets/{id}": {
+      "get": {
+        "operationId": "assets.get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "The asset id: 26 lowercase base32 characters.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z2-7]{26}$",
+              "example": "b7k2m9x4q1w8e5r3t6y2u1i8o4"
+            }
+          },
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug, as it was created — never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The asset.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "basic": []
+          }
+        ],
+        "summary": "Read one file’s metadata",
+        "tags": [
+          "assets"
+        ]
+      },
+      "patch": {
+        "description": "The only two mutable fields; neither is versioned, and a change reaches every page that embeds the asset on its next read without a publish. `alt: null` clears it.",
+        "operationId": "assets.patch",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "The asset id: 26 lowercase base32 characters.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z2-7]{26}$",
+              "example": "b7k2m9x4q1w8e5r3t6y2u1i8o4"
+            }
+          },
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug, as it was created — never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "alt": {
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The asset as it now stands.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "basic": []
+          }
+        ],
+        "summary": "Rename a file or change its alt text",
+        "tags": [
+          "assets"
+        ]
+      },
+      "delete": {
+        "description": "Hard: the bytes and the row. Refused with 409 `in_use` while any live document in any environment names the asset — the referrers, with their environment, are in the body, and the references route lists them in full.",
+        "operationId": "assets.delete",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "The asset id: 26 lowercase base32 characters.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z2-7]{26}$",
+              "example": "b7k2m9x4q1w8e5r3t6y2u1i8o4"
+            }
+          },
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug, as it was created — never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The asset and its bytes are gone."
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Live content still names this file (`in_use` — remove it from those documents first); nothing was deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetInUse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The asset store cannot be reached. Retry shortly.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageUnavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "basic": []
+          }
+        ],
+        "summary": "Delete a file",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/assets/{id}/references": {
+      "get": {
+        "description": "Every live document in every environment whose current version points at the asset, once per place, capped at 200 and sorted by environment, key, locale and path.",
+        "operationId": "assets.references",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "The asset id: 26 lowercase base32 characters.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z2-7]{26}$",
+              "example": "b7k2m9x4q1w8e5r3t6y2u1i8o4"
+            }
+          },
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug, as it was created — never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where the file is used.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetReferencesView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "basic": []
+          }
+        ],
+        "summary": "List the documents that use a file",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
     "/api/v1/projects/{project}/environments": {
       "get": {
         "operationId": "environments.list",
@@ -1584,7 +2306,7 @@
             }
           },
           "413": {
-            "description": "The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, 10MB by default; split the request and send it again.",
+            "description": "The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, 10MB by default, or `ASSET_MAX_BYTES` on an upload; split the request — or shrink the file — and send it again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2479,7 +3201,7 @@
             }
           },
           "413": {
-            "description": "The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, 10MB by default; split the request and send it again.",
+            "description": "The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, 10MB by default, or `ASSET_MAX_BYTES` on an upload; split the request — or shrink the file — and send it again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4301,6 +5023,10 @@
       "description": "The JSON Schemas content is written against."
     },
     {
+      "name": "assets",
+      "description": "Files shared by every environment of a project: uploading, describing and deleting them."
+    },
+    {
       "name": "publishing",
       "description": "Deciding what the delivery API serves."
     },
@@ -4349,6 +5075,242 @@
         ],
         "additionalProperties": false,
         "description": "The envelope used where the answer is about the request as a whole rather than about a field: 401, plain 403, and 404. `error` is a machine code in every envelope this API serves — `unauthorized`, `forbidden`, `not_found`, or `http_<status>` for a status none of them names — and never a human reason phrase. `message` is the sentence to show somebody."
+      },
+      "AssetInUse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "in_use"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "usedBy": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "env": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "locale": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "env",
+                "key",
+                "locale"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "usedBy"
+        ],
+        "additionalProperties": false,
+        "description": "The file is still named by live content, so it was not deleted. Not the document `InUse` body: an asset is shared by every environment of a project, so each referrer says which environment it is in. `usedBy` names the first 50, sorted by environment, key and locale; the references route lists them in full, with the path of each."
+      },
+      "AssetPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetView"
+            }
+          },
+          "nextCursor": {
+            "nullable": true,
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/AssetUsage"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor",
+          "usage"
+        ],
+        "additionalProperties": false,
+        "description": "A page of a project’s files, newest first, and the project’s usage."
+      },
+      "AssetReferenceUse": {
+        "type": "object",
+        "properties": {
+          "env": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "env",
+          "key",
+          "locale",
+          "path"
+        ],
+        "additionalProperties": false,
+        "description": "One place, in one document of one environment, that names the asset."
+      },
+      "AssetReferencesView": {
+        "type": "object",
+        "properties": {
+          "usedBy": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetReferenceUse"
+            }
+          }
+        },
+        "required": [
+          "usedBy"
+        ],
+        "additionalProperties": false,
+        "description": "Every live document in every environment whose current version points at the asset, once per place, capped at 200 and sorted by environment, key, locale and path."
+      },
+      "AssetUsage": {
+        "type": "object",
+        "properties": {
+          "bytes": {
+            "type": "number"
+          },
+          "quotaBytes": {
+            "nullable": true,
+            "type": "number"
+          }
+        },
+        "required": [
+          "bytes",
+          "quotaBytes"
+        ],
+        "additionalProperties": false,
+        "description": "What this project’s files add up to, against its quota. On every page rather than on a route of its own: the Media page shows both together, and one request is one loading state."
+      },
+      "AssetVariants": {
+        "type": "object",
+        "properties": {
+          "widths": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "formats": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "webp",
+                "avif",
+                "jpeg",
+                "png"
+              ]
+            }
+          }
+        },
+        "required": [
+          "widths",
+          "formats"
+        ],
+        "additionalProperties": false,
+        "description": "The scaled copies this image can be asked for: the configured widths that are not above its own, and the four output formats. Enough to build a `srcset` without knowing the deployment’s configuration."
+      },
+      "AssetView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "mime": {
+            "type": "string"
+          },
+          "size": {
+            "type": "number"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "width": {
+            "nullable": true,
+            "type": "number"
+          },
+          "height": {
+            "nullable": true,
+            "type": "number"
+          },
+          "animated": {
+            "type": "boolean"
+          },
+          "alt": {
+            "nullable": true,
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "variants": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssetVariants"
+              }
+            ]
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "example": "2026-01-31T12:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "mime",
+          "size",
+          "sha256",
+          "width",
+          "height",
+          "animated",
+          "alt",
+          "url",
+          "variants",
+          "createdBy",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false,
+        "description": "One file of a project. The bytes never change — `name` and `alt` are the only mutable fields, and neither is versioned. `url` is public to anyone who has it."
       },
       "BaseMismatch": {
         "type": "object",
@@ -4985,6 +5947,59 @@
         "additionalProperties": false,
         "description": "The document is still referenced by live content, so it was not deleted and a batch containing the deletion applied nothing. `usedBy` names the first 50 referrers; the references route lists them in full, with the path of each."
       },
+      "InlinedAsset": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "mime": {
+            "type": "string"
+          },
+          "size": {
+            "type": "number"
+          },
+          "width": {
+            "nullable": true,
+            "type": "number"
+          },
+          "height": {
+            "nullable": true,
+            "type": "number"
+          },
+          "alt": {
+            "nullable": true,
+            "type": "string"
+          },
+          "variants": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssetVariants"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "name",
+          "mime",
+          "size",
+          "width",
+          "height",
+          "alt",
+          "variants"
+        ],
+        "additionalProperties": false,
+        "description": "An asset as delivery inlines it: everything a page needs to draw an `<img>`, and nothing that describes the upload."
+      },
       "Internal": {
         "type": "object",
         "properties": {
@@ -5320,7 +6335,20 @@
           "message"
         ],
         "additionalProperties": false,
-        "description": "The request body is bigger than `JSON_BODY_LIMIT`. Mechanically actionable, which is why it has an envelope of its own: a client that reads this splits its batch and pushes again."
+        "description": "The request body is bigger than `JSON_BODY_LIMIT`, or `ASSET_MAX_BYTES` on an upload. Mechanically actionable, which is why it has an envelope of its own: a client that reads this splits its batch and pushes again."
+      },
+      "ProjectLimits": {
+        "type": "object",
+        "properties": {
+          "assetMaxBytes": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "assetMaxBytes"
+        ],
+        "additionalProperties": false,
+        "description": "The configured caps a client should check before it sends: today the largest single upload, in bytes."
       },
       "ProjectView": {
         "type": "object",
@@ -5361,6 +6389,9 @@
               "editor",
               "owner"
             ]
+          },
+          "limits": {
+            "$ref": "#/components/schemas/ProjectLimits"
           }
         },
         "required": [
@@ -5371,7 +6402,8 @@
           "locales",
           "settings",
           "createdAt",
-          "role"
+          "role",
+          "limits"
         ],
         "additionalProperties": false,
         "description": "A project: its slug, its locales and its settings. `role` is the caller’s own membership rather than a fact about the project — `null` for an API key, which holds scopes and no role."
@@ -5430,6 +6462,34 @@
         ],
         "additionalProperties": false,
         "description": "What became of one document. `unchanged` means it was already where it was asked to be, which is not the same as failing."
+      },
+      "QuotaExceeded": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "quota_exceeded"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "usedBytes": {
+            "type": "number"
+          },
+          "quotaBytes": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "usedBytes",
+          "quotaBytes"
+        ],
+        "additionalProperties": false,
+        "description": "The project has filled `ASSET_PROJECT_QUOTA_BYTES` and the upload was not stored. The two numbers are on the body as well as in the sentence, so a dashboard can draw the bar without parsing prose. Delete something and try again."
       },
       "RateLimited": {
         "type": "object",
@@ -5698,6 +6758,26 @@
         ],
         "additionalProperties": false,
         "description": "The rate limit counter could not be reached, so the request was refused rather than admitted uncounted. Transient."
+      },
+      "StorageUnavailable": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "unavailable"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message"
+        ],
+        "additionalProperties": false,
+        "description": "The asset store was reachable at boot and is not now, so the bytes were neither written nor removed. Nothing was half-applied. Transient."
       },
       "UserView": {
         "type": "object",

@@ -1,6 +1,6 @@
 import { HttpException, HttpStatus, Inject, Injectable, Logger, type Type } from '@nestjs/common'
 import type { CanActivate, ExecutionContext } from '@nestjs/common'
-import type { Request } from 'express'
+import type { Request, Response } from 'express'
 import type Redis from 'ioredis'
 import { REDIS } from '../../db/redis.module'
 import { ConfigService } from '../../config/config.module'
@@ -101,8 +101,15 @@ export class RateLimitGuard implements CanActivate {
     const req = context.switchToHttp().getRequest<Request>()
     const key = `q:ratelimit:${this.options.keyOf(req, context)}`
 
-    const hits = await this.count(key, this.options.windowMs(config))
+    const windowMs = this.options.windowMs(config)
+    const hits = await this.count(key, windowMs)
     if (hits > this.options.limit(config)) {
+      // Seconds until the window can have rolled over: what a client that
+      // honours the header waits, and what a dashboard shows in its sentence.
+      context
+        .switchToHttp()
+        .getResponse<Response>()
+        .setHeader('Retry-After', String(Math.ceil(windowMs / 1000)))
       throw new HttpException(
         { error: 'rate_limited', message: TOO_MANY },
         HttpStatus.TOO_MANY_REQUESTS,

@@ -18,6 +18,11 @@ export const TAGS = [
   { name: 'keys', description: 'Minting, listing and revoking a project’s API keys.' },
   { name: 'documents', description: 'Reading and writing content, and its version history.' },
   { name: 'schemas', description: 'The JSON Schemas content is written against.' },
+  {
+    name: 'assets',
+    description:
+      'Files shared by every environment of a project: uploading, describing and deleting them.',
+  },
   { name: 'publishing', description: 'Deciding what the delivery API serves.' },
   { name: 'sync', description: 'Comparing and pushing a working copy — the routes the CLI calls.' },
   { name: 'delivery', description: 'The public read API: published content, one environment.' },

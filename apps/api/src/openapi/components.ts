@@ -1,5 +1,14 @@
 import type { ReferenceObject, SchemaObject } from '@nestjs/swagger'
 import type { ZodType } from 'zod'
+import {
+  assetPageSchema,
+  assetReferencesViewSchema,
+  assetReferenceUseSchema,
+  assetUsageSchema,
+  assetVariantsSchema,
+  assetViewSchema,
+  inlinedAssetSchema,
+} from '../assets/views.schema'
 import { userViewSchema } from '../auth/views.schema'
 import {
   deliveryFolderMetaSchema,
@@ -28,7 +37,7 @@ import {
 import { livenessSchema, readinessSchema } from '../health/views.schema'
 import { keyViewSchema, mintedKeyViewSchema } from '../keys/views.schema'
 import { localeCatalogueSchema, localeViewSchema } from '../locales/views.schema'
-import { memberViewSchema, projectViewSchema } from '../projects/views.schema'
+import { memberViewSchema, projectLimitsSchema, projectViewSchema } from '../projects/views.schema'
 import {
   schemaSummarySchema,
   schemasViewSchema,
@@ -57,6 +66,12 @@ import { namedComponents } from './zod-to-openapi'
  * through its parent.
  */
 export const RESPONSE_VIEWS = {
+  AssetPage: assetPageSchema,
+  AssetReferenceUse: assetReferenceUseSchema,
+  AssetReferencesView: assetReferencesViewSchema,
+  AssetUsage: assetUsageSchema,
+  AssetVariants: assetVariantsSchema,
+  AssetView: assetViewSchema,
   BulkResponse: bulkResponseSchema,
   BulkResult: bulkResultSchema,
   DeliveryFolder: deliveryFolderSchema,
@@ -70,12 +85,14 @@ export const RESPONSE_VIEWS = {
   EnvironmentDeletion: environmentDeletionSchema,
   EnvironmentDetailView: environmentDetailViewSchema,
   EnvironmentView: environmentViewSchema,
+  InlinedAsset: inlinedAssetSchema,
   KeyView: keyViewSchema,
   Liveness: livenessSchema,
   LocaleCatalogue: localeCatalogueSchema,
   LocaleView: localeViewSchema,
   MemberView: memberViewSchema,
   MintedKeyView: mintedKeyViewSchema,
+  ProjectLimits: projectLimitsSchema,
   ProjectView: projectViewSchema,
   PublishResponse: publishResponseSchema,
   PublishResult: publishResultSchema,

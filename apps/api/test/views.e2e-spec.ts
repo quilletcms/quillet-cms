@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common'
 import request from 'supertest'
 import { z, type ZodType } from 'zod'
+import { assetPageSchema, assetViewSchema } from '../src/assets/views.schema'
 import { userViewSchema } from '../src/auth/views.schema'
 import { deliveryListViewSchema, resolvedDocumentSchema } from '../src/delivery/views.schema'
 import {
@@ -20,6 +21,7 @@ import { localeCatalogueSchema } from '../src/locales/views.schema'
 import { memberViewSchema, projectViewSchema } from '../src/projects/views.schema'
 import { bulkResponseSchema, diffResponseSchema } from '../src/sync/views.schema'
 import {
+  assets,
   basicAuth,
   createKey,
   createProject,
@@ -27,6 +29,7 @@ import {
   docs,
   registerAndLogin,
   sync,
+  type AssetsClient,
   type DeliveryClient,
   type DocumentsClient,
   type RegisteredUser,
@@ -69,6 +72,7 @@ describe('the documented response shapes', () => {
   let content: DocumentsClient
   let syncing: SyncClient
   let published: DeliveryClient
+  let media: AssetsClient
 
   beforeAll(async () => {
     harness = await withTestApp()
@@ -94,6 +98,7 @@ describe('the documented response shapes', () => {
       'main',
       basicAuth(deliveryKey.keyId, deliveryKey.secret),
     )
+    media = assets(app, owner.cookie, project.slug)
   }, 60_000)
 
   afterAll(async () => {
@@ -243,6 +248,16 @@ describe('the documented response shapes', () => {
     const listing = await published.list({ prefix: 'docs/', depth: 2 })
     expect(listing.status).toBe(200)
     expectMatches(deliveryListViewSchema, listing.body)
+  })
+
+  it('answers asset routes as `AssetView` and `AssetPage` describe', async () => {
+    const uploaded = await media.upload('pixel.png', 'A single black pixel')
+    expect(uploaded.status).toBe(201)
+    expectMatches(assetViewSchema, uploaded.body)
+
+    const listed = await media.list()
+    expect(listed.status).toBe(200)
+    expectMatches(assetPageSchema, listed.body)
   })
 
   it('answers the probes as their schemas describe', async () => {

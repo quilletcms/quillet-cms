@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common'
 import { getModelToken } from '@nestjs/mongoose'
 import { createHash } from 'node:crypto'
+import { join } from 'node:path'
 import { Types, type Model } from 'mongoose'
 import request from 'supertest'
 import { INDEX_SEGMENT } from '../../src/documents/key.util'
@@ -85,6 +86,8 @@ export type TestProject = {
   locales: string[]
   settings: Record<string, unknown>
   createdAt: string
+  /** The configured caps a client checks before it sends. */
+  limits: { assetMaxBytes: number }
 }
 
 export type ProjectOverrides = {
@@ -497,5 +500,60 @@ export function sync(
   return {
     diff: (body) => post(`${base}/diff`, body),
     bulk: (body) => post(`${base}/bulk`, body),
+  }
+}
+
+/** The parameters `GET /assets` understands. `mime` may repeat. */
+export type ListAssetsQuery = {
+  q?: string
+  mime?: string | string[]
+  limit?: number | string
+  cursor?: string
+}
+
+export type AssetsClient = {
+  /** `file` is a fixture name under `test/fixtures/assets/`, or a `[Buffer, filename]` pair. */
+  upload: (file: string | [Buffer, string], alt?: string) => request.Test
+  list: (params?: ListAssetsQuery) => request.Test
+  get: (id: string) => request.Test
+  patch: (id: string, body: unknown) => request.Test
+  del: (id: string) => request.Test
+  references: (id: string) => request.Test
+}
+
+export const FIXTURES = join(__dirname, '..', 'fixtures', 'assets')
+
+/**
+ * The project-level asset routes, as one actor.
+ *
+ * `list` builds its own query string rather than using `query()` above: `mime`
+ * is the one parameter that repeats, and a helper that took a flat record
+ * could not send the second one.
+ */
+export function assets(app: INestApplication, auth: TestAuth, projectSlug: string): AssetsClient {
+  const base = `/api/v1/projects/${projectSlug}/assets`
+  const send = (method: 'get' | 'delete' | 'patch', path: string) =>
+    authorize(request(app.getHttpServer())[method](path), auth)
+  return {
+    upload: (file, alt) => {
+      let req = authorize(request(app.getHttpServer()).post(base), auth)
+      if (alt !== undefined) req = req.field('alt', alt)
+      return typeof file === 'string'
+        ? req.attach('file', join(FIXTURES, file))
+        : req.attach('file', file[0], file[1])
+    },
+    list: (params = {}) => {
+      const search = new URLSearchParams()
+      for (const [name, value] of Object.entries(params)) {
+        if (value === undefined) continue
+        for (const one of Array.isArray(value) ? value : [value]) search.append(name, String(one))
+      }
+      const rendered = search.toString()
+      return send('get', `${base}${rendered ? `?${rendered}` : ''}`)
+    },
+    get: (id) => send('get', `${base}/${id}`),
+    patch: (id, body) => send('patch', `${base}/${id}`).send(body),
+    del: (id) => send('delete', `${base}/${id}`),
+    references: (id) => send('get', `${base}/${id}/references`),
   }
 }

@@ -101,10 +101,41 @@ export const ERROR_SCHEMAS = {
         'environments in key order then keys. Not the document `InUse` body: `usedBy` here ' +
         'is `{ env, key }`, not `{ key, locale }`. Remove or move those documents, then try again.',
     }),
+  AssetInUse: z
+    .object({
+      error: z.literal('in_use'),
+      message: z.string(),
+      usedBy: z.array(z.object({ env: z.string(), key: z.string(), locale: z.string() })),
+    })
+    .meta({
+      description:
+        'The file is still named by live content, so it was not deleted. Not the document ' +
+        '`InUse` body: an asset is shared by every environment of a project, so each referrer ' +
+        'says which environment it is in. `usedBy` names the first 50, sorted by environment, ' +
+        'key and locale; the references route lists them in full, with the path of each.',
+    }),
+  QuotaExceeded: z
+    .object({
+      error: z.literal('quota_exceeded'),
+      message: z.string(),
+      usedBytes: z.number(),
+      quotaBytes: z.number(),
+    })
+    .meta({
+      description:
+        'The project has filled `ASSET_PROJECT_QUOTA_BYTES` and the upload was not stored. ' +
+        'The two numbers are on the body as well as in the sentence, so a dashboard can draw ' +
+        'the bar without parsing prose. Delete something and try again.',
+    }),
+  StorageUnavailable: z.object({ error: z.literal('unavailable'), message: z.string() }).meta({
+    description:
+      'The asset store was reachable at boot and is not now, so the bytes were neither ' +
+      'written nor removed. Nothing was half-applied. Transient.',
+  }),
   PayloadTooLarge: z.object({ error: z.literal('payload_too_large'), message: z.string() }).meta({
     description:
-      'The request body is bigger than `JSON_BODY_LIMIT`. Mechanically ' +
-      'actionable, which is why it has an envelope of its own: a client that ' +
+      'The request body is bigger than `JSON_BODY_LIMIT`, or `ASSET_MAX_BYTES` on an upload. ' +
+      'Mechanically actionable, which is why it has an envelope of its own: a client that ' +
       'reads this splits its batch and pushes again.',
   }),
   RateLimited: z
@@ -216,6 +247,18 @@ export const ERROR_RESPONSES = {
       'documents one body per status and these three share 409.',
     schema: { oneOf: [errorRef('Conflict'), errorRef('BaseMismatch'), errorRef('InUse')] },
   },
+  assetInUse: {
+    status: 409,
+    description:
+      'Live content still names this file (`in_use` — remove it from those documents first); ' +
+      'nothing was deleted.',
+    schema: errorRef('AssetInUse'),
+  },
+  quotaExceeded: {
+    status: 409,
+    description: 'The project has no room left for this file; nothing was stored.',
+    schema: errorRef('QuotaExceeded'),
+  },
   validation: {
     status: 422,
     description: 'The request was understood and refused, field by field.',
@@ -225,7 +268,8 @@ export const ERROR_RESPONSES = {
     status: 413,
     description:
       'The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, ' +
-      '10MB by default; split the request and send it again.',
+      '10MB by default, or `ASSET_MAX_BYTES` on an upload; split the request — or ' +
+      'shrink the file — and send it again.',
     schema: errorRef('PayloadTooLarge'),
   },
   rateLimited: {
@@ -242,6 +286,11 @@ export const ERROR_RESPONSES = {
     status: 503,
     description: 'The rate limit counter is unreachable. Retry shortly.',
     schema: errorRef('ServiceUnavailable'),
+  },
+  storageUnavailable: {
+    status: 503,
+    description: 'The asset store cannot be reached. Retry shortly.',
+    schema: errorRef('StorageUnavailable'),
   },
 } as const satisfies Record<string, ErrorResponse>
 
