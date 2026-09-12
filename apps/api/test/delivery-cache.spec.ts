@@ -101,6 +101,23 @@ describe('the delivery cache', () => {
     })
   })
 
+  describe('invalidateEnvironment', () => {
+    it('forgets one environment’s content and retires its listings, leaving the others alone', async () => {
+      const gone = cache.contentKey('p1', 'e1', 'landing/hero', 'en-US', 0)
+      const kept = cache.contentKey('p1', 'e2', 'landing/hero', 'en-US', 0)
+      await redis.set(gone, '{}')
+      await redis.set(kept, '{}')
+      const before = await cache.generation('e1')
+
+      await cache.invalidateEnvironment('p1', 'e1')
+
+      expect(await redis.exists(gone)).toBe(0)
+      expect(await redis.exists(kept)).toBe(1)
+      expect(await cache.generation('e1')).toBe(before + 1)
+      expect(await cache.generation('e2')).toBe(0)
+    })
+  })
+
   describe('invalidating through references', () => {
     /** Its own project and environment, so no other block's rows are in range. */
     const projectId = new Types.ObjectId().toString()

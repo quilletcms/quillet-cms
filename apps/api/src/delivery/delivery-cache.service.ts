@@ -264,6 +264,22 @@ export class DeliveryCacheService {
   }
 
   /**
+   * Forgets everything cached for one environment, because the environment is
+   * gone.
+   *
+   * The content is purged by pattern and the listings retired by generation,
+   * exactly as `invalidateProject` does for one environment of many. The
+   * generation key itself is kept: it has no expiry on purpose (see
+   * `generation`), and a counter for an id nobody will address again costs a
+   * few bytes, whereas deleting it would let a re-created environment with a
+   * recycled id start at zero under listings that never expired.
+   */
+  async invalidateEnvironment(projectId: string, envId: string): Promise<void> {
+    await this.purge(`q:c:${projectId}:${envId}:*`)
+    await this.bumpGeneration(envId)
+  }
+
+  /**
    * Deletes every key matching `pattern`, in `SCAN` steps.
    *
    * `SCAN` rather than `KEYS`: this runs on the same Redis that holds every

@@ -6,6 +6,10 @@ import {
 } from '../documents/folders.events'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from '../documents/publishing.events'
 import {
+  ENVIRONMENT_DELETED,
+  type EnvironmentDeletedEvent,
+} from '../environments/environments.events'
+import {
   PROJECT_LOCALES_CHANGED,
   type ProjectLocalesChangedEvent,
 } from '../projects/projects.events'
@@ -37,6 +41,11 @@ import { DeliveryCacheService } from './delivery-cache.service'
  * that is read from the current `_index` (design §3.1) — so an editor changing
  * a folder's `defaultSchema` changes what every listing under it says without
  * publishing anything.
+ *
+ * An environment's deletion is the fourth: every cached answer addressed to it
+ * is retired at once, and its keys have already been revoked, so what remains
+ * is only the TTL's worth of entries a reader with a stale key could not reach
+ * anyway.
  */
 @Injectable()
 export class DeliveryInvalidationListener {
@@ -78,6 +87,15 @@ export class DeliveryInvalidationListener {
       await this.cache.invalidateProject(event.projectId, event.envIds)
     } catch (err) {
       this.report(`project ${event.projectId}`, err)
+    }
+  }
+
+  @OnEvent(ENVIRONMENT_DELETED)
+  async onEnvironmentDeleted(event: EnvironmentDeletedEvent): Promise<void> {
+    try {
+      await this.cache.invalidateEnvironment(event.projectId, event.envId)
+    } catch (err) {
+      this.report(`environment ${event.key} (${event.envId})`, err)
     }
   }
 
