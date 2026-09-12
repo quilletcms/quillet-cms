@@ -20,6 +20,17 @@ const HERO = {
   additionalProperties: false,
 }
 
+describe('a closure member named like the root used to be', () => {
+  // The root schema once sat at `<base>__root__`, an address any member called
+  // that would have collided with — the same duplicate, in a smaller hat.
+  it('is still what the document is checked against', () => {
+    const page = { type: 'object', properties: { hero: { $ref: '__root__' } } }
+    expect(schemaProblems(page, { hero: { subtitle: 'Hi' } }, { __root__: HERO })).toEqual([
+      { path: 'content.hero.title', message: 'Missing `title`.' },
+    ])
+  })
+})
+
 describe('a document named after its own schema', () => {
   it('is checked wherever the page is', () => {
     expect(schemaProblems(HERO, { subtitle: 'Hi' }, { hero: HERO })).toEqual([

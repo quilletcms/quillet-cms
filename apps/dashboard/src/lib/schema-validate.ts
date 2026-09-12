@@ -148,8 +148,15 @@ const NOTHING_TO_CHECK: CompiledSchema = { validator: null, schema: null }
  */
 const BASE_URI = 'https://schemas.quillet.invalid/'
 
-/** The root schema's address: never a name, so no member can collide with it. */
-const ROOT_URI = `${BASE_URI}__root__`
+/**
+ * The root schema's address. Off the name space rather than merely unlikely:
+ * `__root__` was a name a member could in principle be registered under, and
+ * the collision would have thrown the same duplicate, caught, and checked the
+ * document against nothing. A query string is not a character a key segment
+ * can hold — and a bare `$ref` resolved against this address still lands on
+ * `BASE_URI + name`, because relative resolution drops the query.
+ */
+const ROOT_URI = `${BASE_URI}?root`
 
 const uriOf = (name: string) => `${BASE_URI}${name}`
 
