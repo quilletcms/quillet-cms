@@ -183,6 +183,37 @@ describe('/settings/environments — deleting one', () => {
     expect(within(dialog).getByRole('button', { name: 'Delete environment' })).toBeEnabled()
   })
 
+  it('moves to main when the environment being looked at is the one deleted', async () => {
+    const { router } = await renderRoute('/p/acme/settings/environments?env=staging')
+    const switcher = screen.getByRole('combobox', { name: 'Environment' })
+    expect(switcher).toHaveTextContent('Staging')
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Staging' }))
+    const dialog = screen.getByRole('dialog')
+    await within(dialog).findByText(/go with it/)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete environment' }))
+
+    await waitFor(() => expect(router.state.location.search).toEqual({ env: 'main' }))
+    expect(router.state.location.pathname).toBe('/p/acme/settings/environments')
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Environment' })).toHaveTextContent('Main'),
+    )
+  })
+
+  it('leaves the switcher with nothing but what still exists', async () => {
+    await renderRoute('/p/acme/settings/environments')
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Staging' }))
+    const dialog = screen.getByRole('dialog')
+    await within(dialog).findByText(/go with it/)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete environment' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    // The shell loaded the list before the delete, so without an invalidation
+    // the switcher would still offer an environment the API no longer has.
+    await userEvent.click(screen.getByRole('combobox', { name: 'Environment' }))
+    expect(await screen.findByRole('option', { name: 'Main' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'Staging' })).toBeNull()
+  })
+
   it('keeps a refusal inside the dialog', async () => {
     server.use(
       http.delete('/api/v1/projects/:project/environments/:env', () =>

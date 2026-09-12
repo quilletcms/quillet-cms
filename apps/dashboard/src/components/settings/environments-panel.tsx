@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode, type Ref } from 'react'
+import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { z } from 'zod'
@@ -51,6 +52,10 @@ interface EnvironmentsPanelProps {
   slug: string
   /** Whether the person may add or delete one. Owners may; everybody else only reads. */
   canManage: boolean
+  /** The environment the rest of the dashboard is looking at, from the shell's loader. */
+  currentEnv: string
+  /** Where to go if that one is deleted: the project's default, `main`. */
+  defaultEnv: string
 }
 
 /**
@@ -61,7 +66,12 @@ interface EnvironmentsPanelProps {
  * default one, and it takes everything in the environment with it — so the
  * confirmation counts what goes before it asks.
  */
-export function EnvironmentsPanel({ slug, canManage }: EnvironmentsPanelProps) {
+export function EnvironmentsPanel({
+  slug,
+  canManage,
+  currentEnv,
+  defaultEnv,
+}: EnvironmentsPanelProps) {
   const environments = useQuery(environmentsQuery(slug))
   // Where focus goes when a row has just deleted itself: its own Delete button
   // leaves with the row, so the default — back to whatever opened the dialog —
@@ -107,6 +117,8 @@ export function EnvironmentsPanel({ slug, canManage }: EnvironmentsPanelProps) {
                   <DeleteEnvironment
                     slug={slug}
                     environment={environment}
+                    current={environment.key === currentEnv}
+                    defaultEnv={defaultEnv}
                     onGone={() => addEnvironment.current?.focus()}
                   />
                 </div>
@@ -200,6 +212,9 @@ function whatGoes(documents: number, keys: number): string {
 interface DeleteEnvironmentProps {
   slug: string
   environment: EnvironmentView
+  /** Whether this is the environment the dashboard is currently looking at. */
+  current: boolean
+  defaultEnv: string
   /** Called on the way out of a delete that worked, to place focus. */
   onGone: () => void
 }
@@ -214,8 +229,22 @@ interface DeleteEnvironmentProps {
  * dialog must not let the second be made in place of the first. A count
  * that failed is retried from inside the dialog, for the same reason a
  * refusal is shown there: a modal covers the page behind it.
+ *
+ * If the environment being deleted is the one the URL names, the URL is
+ * moved to the default before the loader re-runs; it would fall back on its
+ * own, but a `?env=` naming something that was just deleted is a link that
+ * lies, and the person deleting it is the one most likely to share it. The
+ * router is invalidated either way: the shell loaded the list of environments
+ * before any of this, and the switcher it draws them in would otherwise go on
+ * offering one the API no longer has.
  */
-function DeleteEnvironment({ slug, environment, onGone }: DeleteEnvironmentProps) {
+function DeleteEnvironment({
+  slug,
+  environment,
+  current,
+  defaultEnv,
+  onGone,
+}: DeleteEnvironmentProps) {
   const [open, setOpen] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   // A ref rather than state: it is read from a focus event that Radix fires on
@@ -224,6 +253,8 @@ function DeleteEnvironment({ slug, environment, onGone }: DeleteEnvironmentProps
   const gone = useRef(false)
   const counts = useQuery({ ...environmentQuery(slug, environment.key), enabled: open })
   const remove = useDeleteEnvironment(slug)
+  const navigate = useNavigate()
+  const router = useRouter()
 
   // Success first, then a failure that is not already being retried: TanStack
   // keeps `isError` true while a refetch after an error is in flight, and that
@@ -284,6 +315,10 @@ function DeleteEnvironment({ slug, environment, onGone }: DeleteEnvironmentProps
           throw err
         }
         gone.current = true
+        if (current) {
+          await navigate({ to: '.', search: (previous) => ({ ...previous, env: defaultEnv }) })
+        }
+        void router.invalidate()
       }}
       destructive
     />
