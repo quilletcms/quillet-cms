@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { waitFor } from '@testing-library/react'
+import type { QueryClient } from '@tanstack/react-query'
 import { api } from '@/api/client'
-import { forgetEnvironment, useDeleteEnvironment } from '@/api/hooks/environments'
+import {
+  environmentsQuery,
+  forgetEnvironment,
+  useDeleteEnvironment,
+} from '@/api/hooks/environments'
 import { qk } from '@/api/keys'
 import { fx } from '../msw/fixtures'
 import { state } from '../msw/state'
@@ -101,6 +106,12 @@ describe('the environment detail handlers', () => {
   })
 })
 
+/** The environment keys the cache is holding, in the order the list has them. */
+function listedKeys(queryClient: QueryClient): string[] {
+  const listed = queryClient.getQueryData<{ key: string }[]>(qk.environments('acme')) ?? []
+  return listed.map((environment) => environment.key)
+}
+
 describe('useDeleteEnvironment', () => {
   /**
    * Every cached family the deleted environment addressed is dropped, and the
@@ -120,22 +131,46 @@ describe('useDeleteEnvironment', () => {
     ]
     for (const key of seeded) queryClient.setQueryData(key, 'cached')
     queryClient.setQueryData(qk.documents('acme', 'main', {}), 'cached')
-    queryClient.setQueryData(qk.environments('acme'), [])
+    // Through the query rather than by hand: a cache entry written with
+    // `setQueryData` alone has no `queryFn`, so nothing can refetch it — which
+    // is a property of the test, not of the hook.
+    await queryClient.ensureQueryData(environmentsQuery('acme'))
     queryClient.setQueryData(qk.keys('acme'), [])
 
     await result.current.mutateAsync('staging')
 
     for (const key of seeded) expect(queryClient.getQueryData(key)).toBeUndefined()
     expect(queryClient.getQueryData(qk.documents('acme', 'main', {}))).toBe('cached')
-    // The list is what still exists, so it is invalidated rather than dropped:
-    // whoever is watching it refetches, and nobody is left with no list at all.
-    await waitFor(() =>
-      expect(queryClient.getQueryState(qk.environments('acme'))?.isInvalidated).toBe(true),
-    )
-    expect(queryClient.getQueryData(qk.environments('acme'))).toEqual([])
+    // The list is what still exists, so it is refetched rather than dropped:
+    // nobody is left with no list at all.
+    await waitFor(() => expect(listedKeys(queryClient)).toEqual(['main']))
     // The keys too: the API revokes every key bound to the environment on the
-    // way out, so a cached key list is wrong about which keys still work.
+    // way out, so a cached key list is wrong about which keys still work. A
+    // mark rather than a request, because the key list has one screen and
+    // fetches on its way back onto it.
     expect(queryClient.getQueryState(qk.keys('acme'))?.isInvalidated).toBe(true)
+  })
+
+  /**
+   * The list is refreshed whether or not anything is watching it.
+   *
+   * Nothing here renders a component that reads `environmentsQuery`, which is
+   * every delete driven from a screen other than the environments panel — and
+   * an invalidation with no observer is a mark nobody acts on. The shell route
+   * reads the list through `ensureQueryData`, which returns a stale entry
+   * without fetching, so the mark alone would leave the environment switcher
+   * offering something that is gone.
+   */
+  it('refreshes the list with nobody watching it', async () => {
+    const { result, queryClient } = renderHookWithProviders(() => useDeleteEnvironment('acme'))
+    // What the shell route does before any screen under it renders. Nothing
+    // observes the query afterwards, which is the whole of the setup.
+    await queryClient.ensureQueryData(environmentsQuery('acme'))
+    expect(listedKeys(queryClient)).toEqual(['main', 'staging'])
+
+    await result.current.mutateAsync('staging')
+
+    expect(listedKeys(queryClient)).toEqual(['main'])
   })
 
   it('leaves the cache alone when the delete was refused', async () => {

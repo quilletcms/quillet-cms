@@ -56,14 +56,28 @@ export function useCreateEnvironment(slug: string) {
  * Everything cached under that environment is dropped rather than invalidated:
  * an invalidated document query would refetch and get a 404 for an
  * environment that no longer exists, which is a spinner followed by an error
- * for a page nobody can reach any more. The list is invalidated, because it is
+ * for a page nobody can reach any more. The list itself is kept, because it is
  * what still exists.
  *
- * So is the key list, which the delete changes without being asked to: the API
- * revokes every key bound to the environment and leaves it in the listing with
- * a `revokedAt` and no environment at all. A cached key list would show those
- * keys as live, and scoped to something that no longer exists, on the screen an
- * owner is most likely to open next.
+ * Kept and refetched, not merely invalidated, and that distinction is the
+ * point: the shell route reads the list through `ensureQueryData`, which hands
+ * back whatever is cached without asking whether it is stale. An invalidation
+ * only *marks* it, and is turned into a request by whoever is watching the
+ * query — so a delete from a screen that happens to be watching the list looks
+ * right, and the same delete from anywhere else leaves the environment
+ * switcher offering an environment the API no longer has until something else
+ * navigates. A refetch is the answer either way.
+ *
+ * The key list is invalidated, because nothing reads it through a loader: it
+ * has one screen, and a mark is what makes that screen fetch again the next
+ * time it is opened. Refetching it here would be a request for a table nobody
+ * is looking at on every delete.
+ *
+ * The keys matter because the delete changes them without being asked to: the
+ * API revokes every key bound to the environment and leaves it in the listing
+ * with a `revokedAt` and no environment at all. A cached key list would show
+ * those keys as live, and scoped to something that no longer exists, on the
+ * screen an owner is most likely to open next.
  */
 export function useDeleteEnvironment(slug: string) {
   const queryClient = useQueryClient()
@@ -72,11 +86,10 @@ export function useDeleteEnvironment(slug: string) {
       (await api.DELETE(ENVIRONMENT, { params: { path: { project: slug, env } } })).data!,
     onSuccess: (_deleted, env) => {
       forgetEnvironment(queryClient, slug, env)
-      return Promise.all(
-        [qk.environments(slug), qk.keys(slug)].map((queryKey) =>
-          queryClient.invalidateQueries({ queryKey }),
-        ),
-      )
+      return Promise.all([
+        queryClient.refetchQueries({ queryKey: qk.environments(slug) }),
+        queryClient.invalidateQueries({ queryKey: qk.keys(slug) }),
+      ])
     },
   })
 }
