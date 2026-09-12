@@ -34,6 +34,23 @@ export type EffectiveFolderSettings = Required<Pick<FolderSettings, 'searchable'
 export type SettingsSource = 'current' | 'published'
 
 /**
+ * Whether a folder's `defaultSchema` can bind anything at this key.
+ *
+ * The two reserved folders are the exception, and for their own reasons: a
+ * document under `_schemas/` *is* a schema, and one under `_singletons/` is
+ * bound by its key or by nothing (§6.6). So a `defaultSchema` on
+ * `_schemas/_index` or `_singletons/_index` is inert whatever it names.
+ *
+ * One predicate for the three questions that turn on it — what a document
+ * inherits, whether an `_index` may name a singleton, and whether one counts
+ * against turning the flag on — because two of them refusing where the third
+ * ignores is how a document ends up frozen holding a value nothing reads.
+ */
+export function folderDefaultsApplyTo(key: string): boolean {
+  return !isSchemaKey(key) && !isSingletonKey(key)
+}
+
+/**
  * How many `_index` documents `foldersDefaultingTo` may read.
  *
  * One per folder per locale, and it is read on one write in the system — the
@@ -64,11 +81,12 @@ export class FoldersService {
    * (`folderCannotDefaultTo`): turning the flag on is refused while a folder
    * still names the component, so the two values can never coexist and neither
    * write is ever left refusing a body the other one created. Exactly the same
-   * set, which is why it counts *every* `_index` — including the ones under
-   * `_schemas/` and `_singletons/`, whose `defaultSchema` binds nothing at all
-   * (`effectiveSettingsFor` nulls it) and which are refused on write just the
-   * same. A pair of checks that disagreed about which folders count would leave
-   * one of them frozen, which is the whole thing this is here to avoid.
+   * set as that refusal, which is why both skip the reserved folders through
+   * `folderDefaultsApplyTo` — a `defaultSchema` there is inert, so counting it
+   * would be a refusal about nothing, and refusing it on write would freeze a
+   * document over a value nothing reads. A pair of checks that disagreed about
+   * which folders count would leave one of them frozen either way, which is the
+   * whole thing this is here to avoid.
    *
    * Every locale, for the same reason: folder settings are read from the
    * default locale's row, but an `_index` in any locale is refused on write.
@@ -119,6 +137,7 @@ export class FoldersService {
       if (content === undefined) continue
       // Through the same parser the binding is read with, so a malformed
       // `defaultSchema` — which names nothing — counts for nothing here either.
+      if (!folderDefaultsApplyTo(row.key)) continue
       if (parseFolderSettings(content).defaultSchema === name && !naming.includes(row.key)) {
         naming.push(row.key)
       }
@@ -270,13 +289,12 @@ export class FoldersService {
         const settings = settingsByKey.get(folder + INDEX_SEGMENT)
         if (settings) Object.assign(resolved, settings)
       }
-      // None of these three has a body a folder's default could describe: an
-      // `_index` *is* the settings that carry the default, a schema document is
-      // the schema itself, and a key under `_singletons/` is bound by its key
-      // or by nothing at all (§6.6) — so none of them may inherit the default
-      // and report it as a binding of its own. Every other field still inherits
-      // — an `_index` is inside the folder it configures.
-      if (parsed.isIndex || isSchemaKey(key) || isSingletonKey(key)) resolved.defaultSchema = null
+      // None of these has a body a folder's default could describe: an `_index`
+      // *is* the settings that carry the default, and the two reserved folders
+      // are `folderDefaultsApplyTo`'s business — so none of them may inherit
+      // the default and report it as a binding of its own. Every other field
+      // still inherits; an `_index` is inside the folder it configures.
+      if (parsed.isIndex || !folderDefaultsApplyTo(key)) resolved.defaultSchema = null
       byKey.set(key, resolved)
     }
     return byKey

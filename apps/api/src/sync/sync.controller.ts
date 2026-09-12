@@ -133,7 +133,8 @@ export class SyncController {
       'the one instance of the component `<name>`, is bound to it by its key, and is ' +
       'covered by the whole-environment scope or by naming the folder. Pushing a ' +
       'second instance of a singleton component, at any other key, is refused at that ' +
-      'entry, and so is an `_index` naming one as its `defaultSchema` — as is the ' +
+      'entry, and so is an `_index` in an ordinary folder naming one as its ' +
+      '`defaultSchema` — as is the ' +
       'component itself, if the flag goes on while documents are instances of it or an ' +
       '`_index` defaults to it. ' +
       'Deleting a component (`_schemas/<name>`) is refused with 409 `in_use` and the ' +

@@ -69,7 +69,11 @@ import { contentHash } from './content-hash'
 import { documentFilter, scopeOf, type ContentContext } from './context'
 import { parseFolderSettings } from './folder-settings'
 import { FOLDER_SETTINGS_CHANGED, type FolderSettingsChangedEvent } from './folders.events'
-import { FoldersService, type EffectiveFolderSettings } from './folders.service'
+import {
+  folderDefaultsApplyTo,
+  FoldersService,
+  type EffectiveFolderSettings,
+} from './folders.service'
 import {
   assertNotTooDeep,
   assertSchemaDocument,
@@ -853,6 +857,11 @@ export class DocumentsService {
     singletons: ReadonlySet<string>,
   ): void {
     if (!parsed.isIndex || input.type !== 'json') return
+    // A `defaultSchema` under `_schemas/` or `_singletons/` is inert
+    // (`folderDefaultsApplyTo`), so there is nothing here to contradict — and
+    // refusing it would freeze that `_index` over a value nothing reads, which
+    // is the state the flag-on refusal beside this one exists to prevent.
+    if (!folderDefaultsApplyTo(parsed.key)) return
     const named = parseFolderSettings(input.content).defaultSchema
     if (named !== undefined && singletons.has(named)) {
       throw new FieldValidationException(

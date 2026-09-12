@@ -2286,6 +2286,56 @@ describe('component settings, end to end', () => {
       await api.put('_schemas/settings', 'en-US', { type: 'json', content: SETTINGS }).expect(200)
     })
 
+    it('ignores a reserved folder’s own `_index`, which binds nothing either way', async () => {
+      const { api } = await singleton()
+      await api
+        .put('_singletons/settings', 'en-US', { type: 'json', content: { title: 'Acme' } })
+        .expect(200)
+
+      // Accepted under the two reserved folders, where a `defaultSchema` binds
+      // nothing whatever it says — so there is nothing to refuse.
+      await api
+        .put('_singletons/_index', 'en-US', {
+          type: 'json',
+          content: { defaultSchema: 'settings' },
+        })
+        .expect(200)
+      await api
+        .put('_schemas/_index', 'en-US', { type: 'json', content: { defaultSchema: 'settings' } })
+        .expect(200)
+      // And it binds nothing: the key is still the only binding here.
+      expect((await api.get('_singletons/settings', 'en-US').expect(200)).body).toMatchObject({
+        effectiveSchema: 'settings',
+        schemaSource: 'singleton',
+      })
+
+      // Neither one blocks the flag, in either direction — off…
+      await api
+        .put('_schemas/settings', 'en-US', { type: 'json', content: PLAIN_SETTINGS })
+        .expect(200)
+      expect((await api.get('_singletons/settings', 'en-US').expect(200)).body).toMatchObject({
+        effectiveSchema: null,
+        schemaSource: null,
+      })
+      // …and on again.
+      await api.put('_schemas/settings', 'en-US', { type: 'json', content: SETTINGS }).expect(200)
+
+      // While an ordinary folder still blocks it, and still may not name one.
+      await api
+        .put('_schemas/settings', 'en-US', { type: 'json', content: PLAIN_SETTINGS })
+        .expect(200)
+      await api
+        .put('conf/_index', 'en-US', { type: 'json', content: { defaultSchema: 'settings' } })
+        .expect(200)
+      const res = await api
+        .put('_schemas/settings', 'en-US', { type: 'json', content: SETTINGS })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'content.x-quillet.singleton':
+          'Change the folder defaults first: 1 folder defaults to this component.',
+      })
+    })
+
     it('leaves the singleton where it is when the flag goes off', async () => {
       const { api } = await singleton()
       await api
