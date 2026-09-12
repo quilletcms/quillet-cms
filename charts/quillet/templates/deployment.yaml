@@ -1,4 +1,5 @@
 {{- include "quillet.assertGrace" . -}}
+{{- include "quillet.assertAssets" . -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -80,8 +81,20 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- if eq .Values.assets.backend "disk" }}
+            - name: assets
+              mountPath: {{ .Values.assets.disk.mountPath }}
+            {{- end }}
       volumes:
-        # The app writes nowhere on disk, so the root filesystem is read-only.
-        # /tmp is writable anyway: cheap insurance against a library that does.
+        # Uploads and image transforms spool through /tmp: it is load-bearing,
+        # not insurance. Each in-flight upload holds at most one file of
+        # ASSET_MAX_BYTES and removes it when it finishes; an operator setting
+        # `sizeLimit` should allow a few dozen times the cap.
         - name: tmp
           emptyDir: {}
+        {{- if eq .Values.assets.backend "disk" }}
+        # The asset bytes themselves, so the root filesystem stays read-only.
+        - name: assets
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-assets" (include "quillet.fullname" .)) .Values.assets.disk.existingClaim }}
+        {{- end }}

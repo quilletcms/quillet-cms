@@ -33,6 +33,35 @@
         }
       }
     },
+    "assets": {
+      "type": "object",
+      "properties": {
+        "backend": { "enum": ["disk", "s3"], "description": "Where an asset's bytes live." },
+        "s3": {
+          "type": "object",
+          "properties": {
+            "endpoint": { "type": "string" },
+            "bucket": { "type": "string" }
+          }
+        }
+      },
+      "if": {
+        "required": ["backend"],
+        "properties": { "backend": { "const": "s3" } }
+      },
+      "then": {
+        "required": ["s3"],
+        "properties": {
+          "s3": {
+            "required": ["endpoint", "bucket"],
+            "properties": {
+              "endpoint": { "minLength": 1 },
+              "bucket": { "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
     "ingress": {
       "type": "object",
       "properties": {

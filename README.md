@@ -13,13 +13,13 @@ This repository is the API, its OpenAPI contract and the dashboard
 ## Prerequisites
 
 - **Node 26.** The version is pinned in `.nvmrc`, so `nvm use` picks it up.
-- **Docker**, for Mongo and Redis.
+- **Docker**, for Mongo, Redis and MinIO.
 
 ## Getting started
 
 ```bash
 nvm use                      # Node 26
-docker compose up -d         # Mongo (a single-node replica set) and Redis
+docker compose up -d         # Mongo (a single-node replica set), Redis and MinIO
 npm install
 cp .env.example .env         # then put a real SESSION_SECRET in it
 ```
@@ -61,12 +61,33 @@ npm run e2e -w apps/dashboard   # the browser suite (see Browser verification)
 `npm test` boots an in-memory Mongo replica set per Jest worker but uses the
 **real Redis** from `docker-compose.yml`, so the containers have to be up.
 
-### A note on Redis and port 6381
+The asset store's contract suite is the one exception to "the containers have
+to be up": it runs the `disk` adapter always and the `s3` adapter only when
+`TEST_S3_ENDPOINT` names a bucket, logging one line and skipping that half
+otherwise, so a checkout without Docker still passes. Prove the S3 adapter
+with:
 
-`docker-compose.yml` publishes Redis on **6381**, not 6379: the machines this
-was built on already had unrelated containers on 6379 and 6380. `REDIS_URL` in
-`.env.example` matches. Tests take the same default and can be pointed
-elsewhere with `TEST_REDIS_URL`.
+```bash
+TEST_S3_ENDPOINT=http://localhost:9002 npm test -w apps/api -- store.contract
+```
+
+It writes under a random `contract-…` prefix of the compose bucket and deletes
+it afterwards. Point it at a real bucket and it would do the same there, so
+do not.
+
+### A note on published ports: Redis 6381, MinIO 9002
+
+`docker-compose.yml` publishes Redis on **6381**, not 6379, and MinIO on
+**9002** (console **9003**), not 9000: the machines this was built on already
+had unrelated containers on 6379, 6380 and 9000. `REDIS_URL` and
+`ASSET_S3_ENDPOINT` in `.env.example` match. Tests take the same defaults and
+can be pointed elsewhere with `TEST_REDIS_URL` and `TEST_S3_ENDPOINT`.
+
+MinIO's images come from `quay.io/minio/*` rather than Docker Hub, which no
+longer serves `minio/minio` anonymously. The credentials are fixed at
+`quillet` / `quillet-local` and are not secrets: the contract suite has to run
+from a fresh checkout. A one-shot `minio-init` sidecar creates the
+`quillet-test` bucket, the way `mongo-init` initialises the replica set.
 
 ## Testing the prototype
 

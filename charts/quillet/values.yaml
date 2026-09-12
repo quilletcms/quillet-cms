@@ -5,7 +5,10 @@
 # subcharts at the bottom exist for a self-contained evaluation install only.
 
 # How many app pods to run. Ignored when `autoscaling.enabled` is true.
-replicaCount: 2
+# 1 because the default asset backend is disk on a ReadWriteOnce claim, and one
+# filesystem cannot be mounted by two pods on two nodes; raise it with
+# `assets.backend: s3` or a ReadWriteMany claim.
+replicaCount: 1
 
 image:
   # Required. The image built from this repository's Dockerfile,
@@ -38,8 +41,9 @@ podSecurityContext:
   runAsGroup: 1000
   fsGroup: 1000
 
-# Container-level security context. The app writes nowhere on disk, so the root
-# filesystem is read-only; /tmp is an emptyDir for anything that still tries.
+# Container-level security context. The app writes nothing to its root
+# filesystem, so that stays read-only; uploads and image transforms spool
+# through the /tmp emptyDir, and assets land on the claim or in the bucket.
 securityContext:
   allowPrivilegeEscalation: false
   readOnlyRootFilesystem: true
@@ -56,8 +60,9 @@ ingress:
   className: nginx
   # Required when `ingress.enabled`. Must match `config.baseUrl`'s host.
   host: ''
-  # Extra annotations. `proxy-body-size` is derived from `config.jsonBodyLimit`
-  # and `cert-manager.io/cluster-issuer` from `ingress.tls.issuer`.
+  # Extra annotations. `proxy-body-size` is derived from `config.assetMaxBytes`
+  # — the largest body the app accepts — and `cert-manager.io/cluster-issuer`
+  # from `ingress.tls.issuer`.
   annotations: {}
   tls:
     enabled: true
@@ -66,13 +71,14 @@ ingress:
     # Defaults to <fullname>-tls when empty.
     secretName: ''
 
-# One Node process; the memory limit is the one that matters.
+# One Node process; the memory limit is the one that matters. 768Mi because a
+# transform of a 50-megapixel image holds about 200 MB.
 resources:
   requests:
     cpu: 100m
     memory: 256Mi
   limits:
-    memory: 512Mi
+    memory: 768Mi
 
 autoscaling:
   enabled: false
@@ -96,15 +102,58 @@ config:
   # Delivery reads per key per window.
   deliveryRateLimit: 600
   deliveryRateLimitWindowMs: 60000
-  # Largest request body read. Also sets the ingress `proxy-body-size`, so a
-  # `sync/bulk` push is not cut at the edge.
+  # Largest JSON request body read, so a `sync/bulk` push is not cut short.
   jsonBodyLimit: 10mb
   # How long a shutdown waits for in-flight requests. Keep it below
   # `terminationGracePeriodSeconds` minus `lifecycle.preStopSeconds`.
   shutdownGraceMs: 10000
+  # Optional CDN origin in front of /d/v1/*/assets/*. No trailing slash.
+  assetPublicUrl: ''
+  # The largest single upload. Also sets the ingress `proxy-body-size`, so it
+  # must never be set below `jsonBodyLimit`: Helm has no bytes parser to
+  # compare the two spellings, and the smaller of them is what the edge
+  # enforces for every route. Override `ingress.annotations` to decouple them.
+  assetMaxBytes: 25mb
+  # How much one project may hold. `0` is unlimited.
+  assetProjectQuotaBytes: 5gb
+  # The `w=` values a variant may be asked at, ascending.
+  assetImageWidths: '320,640,960,1280,1920,2560'
+  # Uploads per actor per window.
+  assetUploadRateLimit: 60
+  assetUploadRateLimitWindowMs: 60000
 
-# An existing Secret holding MONGO_URI, REDIS_URL and SESSION_SECRET. Wins over
-# `secret` below, and is what external secret management should use.
+# Where an asset's bytes live. Files have no environments: one storage for the
+# whole deployment.
+assets:
+  # disk or s3.
+  backend: disk
+  disk:
+    # Mounted at /data/assets; ASSET_DISK_ROOT is set to match.
+    mountPath: /data/assets
+    # An existing PersistentVolumeClaim. When empty the chart creates one.
+    existingClaim: ''
+    size: 20Gi
+    storageClass: ''
+    # ReadWriteMany is required when replicaCount > 1 or autoscaling is on;
+    # the chart refuses to render otherwise. DOKS block storage is
+    # ReadWriteOnce, which is why s3 is the production backend there.
+    accessMode: ReadWriteOnce
+  s3:
+    # Required under s3, e.g. https://fra1.digitaloceanspaces.com.
+    endpoint: ''
+    # Spaces ignores it; the SDK requires one.
+    region: us-east-1
+    # Required under s3.
+    bucket: ''
+    # true for MinIO and most self-hosted stores.
+    forcePathStyle: false
+    # Key prefix inside the bucket, no leading slash.
+    prefix: ''
+
+# An existing Secret holding MONGO_URI, REDIS_URL and SESSION_SECRET — plus
+# ASSET_S3_ACCESS_KEY_ID and ASSET_S3_SECRET_ACCESS_KEY when `assets.backend`
+# is s3. Wins over `secret` below, and is what external secret management
+# should use.
 existingSecret: ''
 
 # Rendered into a Secret when `existingSecret` is empty. `mongoUri` and
@@ -115,6 +164,11 @@ secret:
   mongoUri: ''
   redisUrl: ''
   sessionSecret: ''
+  # Required when `assets.backend` is s3 and `existingSecret` is empty. An
+  # `existingSecret` must then carry ASSET_S3_ACCESS_KEY_ID and
+  # ASSET_S3_SECRET_ACCESS_KEY itself — nothing can check its contents here.
+  s3AccessKeyId: ''
+  s3SecretAccessKey: ''
 
 # The index migration, run as a pre-install/pre-upgrade hook so the indexes
 # exist before new pods take traffic. Idempotent (`syncIndexes`).

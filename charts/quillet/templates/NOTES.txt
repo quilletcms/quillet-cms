@@ -27,6 +27,15 @@ Two things to check before you trust this deployment:
      in front of the pods. Rate limiting is per client address and reads it back
      that many hops through X-Forwarded-For, so a wrong count either pools every
      caller into one budget or lets a caller mint a fresh one per request.
+  3. ASSET_BACKEND is {{ .Values.assets.backend }}.
+{{- if eq .Values.assets.backend "s3" }}
+     The Secret must hold ASSET_S3_ACCESS_KEY_ID and ASSET_S3_SECRET_ACCESS_KEY —
+     an existingSecret's contents cannot be checked at render time, so a missing
+     key shows up as a failed boot rather than a failed install.
+{{- else }}
+     Assets are on the claim mounted at {{ .Values.assets.disk.mountPath }}; with more than one
+     replica that claim must be ReadWriteMany, since every pod serves every asset.
+{{- end }}
 {{ if .Values.migrate.enabled }}
 The index migration ran as a pre-install/pre-upgrade hook and succeeded — this
 message would not be printed otherwise. Its Job has already been deleted, so

@@ -144,16 +144,38 @@ DELIVERY_RATE_LIMIT: {{ .Values.config.deliveryRateLimit | quote }}
 DELIVERY_RATE_LIMIT_WINDOW_MS: {{ .Values.config.deliveryRateLimitWindowMs | quote }}
 JSON_BODY_LIMIT: {{ .Values.config.jsonBodyLimit | quote }}
 SHUTDOWN_GRACE_MS: {{ .Values.config.shutdownGraceMs | quote }}
+ASSET_BACKEND: {{ .Values.assets.backend | quote }}
+{{- if eq .Values.assets.backend "disk" }}
+ASSET_DISK_ROOT: {{ .Values.assets.disk.mountPath | quote }}
+{{- else }}
+ASSET_S3_ENDPOINT: {{ required "quillet: set assets.s3.endpoint" .Values.assets.s3.endpoint | quote }}
+ASSET_S3_REGION: {{ .Values.assets.s3.region | quote }}
+ASSET_S3_BUCKET: {{ required "quillet: set assets.s3.bucket" .Values.assets.s3.bucket | quote }}
+ASSET_S3_FORCE_PATH_STYLE: {{ .Values.assets.s3.forcePathStyle | quote }}
+ASSET_S3_PREFIX: {{ .Values.assets.s3.prefix | quote }}
+{{- end }}
+ASSET_PUBLIC_URL: {{ .Values.config.assetPublicUrl | quote }}
+ASSET_MAX_BYTES: {{ .Values.config.assetMaxBytes | quote }}
+ASSET_PROJECT_QUOTA_BYTES: {{ .Values.config.assetProjectQuotaBytes | quote }}
+ASSET_IMAGE_WIDTHS: {{ .Values.config.assetImageWidths | quote }}
+ASSET_UPLOAD_RATE_LIMIT: {{ .Values.config.assetUploadRateLimit | quote }}
+ASSET_UPLOAD_RATE_LIMIT_WINDOW_MS: {{ .Values.config.assetUploadRateLimitWindowMs | quote }}
 {{- end }}
 
 {{/*
-The three secret values, derived from the subcharts when those are enabled and
+The secret values, derived from the subcharts when those are enabled and
 otherwise required outright. Shared by the Secret and the hook's copy of it.
+The bucket credentials join them only under `s3`; under `disk` there is no
+bucket to reach and requiring them would fail every disk install.
 */}}
 {{- define "quillet.secretData" -}}
 MONGO_URI: {{ include "quillet.mongoUri" . | default .Values.secret.mongoUri | required "quillet: set existingSecret, secret.mongoUri, or mongodb.enabled" | quote }}
 REDIS_URL: {{ include "quillet.redisUrl" . | default .Values.secret.redisUrl | required "quillet: set existingSecret, secret.redisUrl, or redis.enabled" | quote }}
 SESSION_SECRET: {{ .Values.secret.sessionSecret | required "quillet: set existingSecret or secret.sessionSecret" | quote }}
+{{- if eq .Values.assets.backend "s3" }}
+ASSET_S3_ACCESS_KEY_ID: {{ .Values.secret.s3AccessKeyId | required "quillet: set existingSecret or secret.s3AccessKeyId" | quote }}
+ASSET_S3_SECRET_ACCESS_KEY: {{ .Values.secret.s3SecretAccessKey | required "quillet: set existingSecret or secret.s3SecretAccessKey" | quote }}
+{{- end }}
 {{- end }}
 
 {{/*
@@ -171,11 +193,15 @@ added. Same dict as `secretName`.
 */}}
 {{- define "quillet.env" -}}
 {{- $secret := include "quillet.secretName" . -}}
+{{- $keys := list "MONGO_URI" "REDIS_URL" "SESSION_SECRET" -}}
+{{- if eq .root.Values.assets.backend "s3" -}}
+{{- $keys = concat $keys (list "ASSET_S3_ACCESS_KEY_ID" "ASSET_S3_SECRET_ACCESS_KEY") -}}
+{{- end -}}
 - name: PORT
   value: "3000"
 - name: DASHBOARD_DIST
   value: /app/apps/dashboard/dist
-{{- range $key := list "MONGO_URI" "REDIS_URL" "SESSION_SECRET" }}
+{{- range $key := $keys }}
 - name: {{ $key }}
   valueFrom:
     secretKeyRef:
@@ -196,5 +222,16 @@ rollout, with no symptom at install time. Included from deployment.yaml.
 {{- define "quillet.assertGrace" -}}
 {{- if le (int .Values.terminationGracePeriodSeconds) (add (div (int .Values.config.shutdownGraceMs) 1000) (int .Values.lifecycle.preStopSeconds)) -}}
 {{- fail "quillet: terminationGracePeriodSeconds must exceed config.shutdownGraceMs + lifecycle.preStopSeconds" -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Disk storage is one filesystem shared by every replica. A ReadWriteOnce claim
+cannot be mounted by two pods on two nodes, so the chart refuses the
+combination rather than rendering a rollout that half the pods fail.
+*/}}
+{{- define "quillet.assertAssets" -}}
+{{- if and (eq .Values.assets.backend "disk") (ne .Values.assets.disk.accessMode "ReadWriteMany") (or (gt (int .Values.replicaCount) 1) .Values.autoscaling.enabled) -}}
+{{- fail "quillet: assets.backend=disk needs assets.disk.accessMode=ReadWriteMany when replicaCount > 1 or autoscaling is enabled" -}}
 {{- end -}}
 {{- end }}

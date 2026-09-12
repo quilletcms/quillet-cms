@@ -8,9 +8,11 @@ metadata:
   labels:
     {{- include "quillet.labels" . | nindent 4 }}
   annotations:
-    # The edge must not cut a body the app would have accepted: `sync/bulk`
-    # carries up to 500 documents. `bytes` spellings differ by one letter.
-    nginx.ingress.kubernetes.io/proxy-body-size: {{ .Values.config.jsonBodyLimit | replace "mb" "m" | replace "kb" "k" }}
+    # The edge must not cut a body the app would have accepted, and the largest
+    # of those is an upload rather than a `sync/bulk` push — so this follows
+    # `config.assetMaxBytes`, which must never be below `config.jsonBodyLimit`.
+    # `bytes` spellings differ from nginx's by one letter.
+    nginx.ingress.kubernetes.io/proxy-body-size: {{ .Values.config.assetMaxBytes | replace "mb" "m" | replace "kb" "k" }}
     {{- if and .Values.ingress.tls.enabled .Values.ingress.tls.issuer }}
     cert-manager.io/cluster-issuer: {{ .Values.ingress.tls.issuer }}
     {{- end }}

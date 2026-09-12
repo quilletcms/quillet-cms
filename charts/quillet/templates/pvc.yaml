@@ -1,0 +1,16 @@
+{{- if and (eq .Values.assets.backend "disk") (not .Values.assets.disk.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "quillet.fullname" . }}-assets
+  labels:
+    {{- include "quillet.labels" . | nindent 4 }}
+spec:
+  accessModes: [{{ .Values.assets.disk.accessMode }}]
+  resources:
+    requests:
+      storage: {{ .Values.assets.disk.size }}
+  {{- with .Values.assets.disk.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+{{- end }}

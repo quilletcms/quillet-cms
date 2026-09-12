@@ -49,6 +49,12 @@ helm dependency build ./charts/quillet
 helm install quillet ./charts/quillet -f values.yaml
 ```
 
+`replicaCount` defaults to **1**, not 2, because the default asset backend is
+`disk` on a `ReadWriteOnce` claim and one such claim cannot be mounted by two
+pods on two nodes — the chart refuses that combination outright rather than
+rendering a rollout half the pods fail. Raise it once assets are on a bucket
+(`assets.backend: s3`) or on a `ReadWriteMany` claim.
+
 ## Upgrade
 
 ```bash
@@ -83,64 +89,95 @@ Without it the pods keep the old value, which is easy to mistake for the
 rotation not having taken — rotating `SESSION_SECRET` invalidates every session,
 so the difference is visible.
 
+Two things changed with asset storage that an upgrade of an older release will
+notice. The memory limit went from `512Mi` to `768Mi`, because an image
+transform of a 50-megapixel original holds about 200 MB on its own — a pod that
+kept the old limit would be OOM-killed mid-upload rather than answering 413. And
+an install left on the default `disk` backend **creates a PersistentVolumeClaim
+on upgrade**: point `assets.disk.existingClaim` at a claim you already have, or
+set `assets.backend: s3`, if you would rather it did not.
+
 ## Values
 
-| Key                                          | Default                                                                     | What it does                                                                  |
-| -------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `replicaCount`                               | `2`                                                                         | App pods. Ignored when `autoscaling.enabled`.                                 |
-| `image.repository`                           | `''`                                                                        | **Required.** The image built from this repository.                           |
-| `image.tag`                                  | `''`                                                                        | Falls back to the chart's `appVersion`. Pin a real tag.                       |
-| `image.pullPolicy`                           | `IfNotPresent`                                                              |                                                                               |
-| `imagePullSecrets`                           | `[]`                                                                        | e.g. `[{ name: docr }]`.                                                      |
-| `nameOverride` / `fullnameOverride`          | `''`                                                                        | Override the generated names.                                                 |
-| `serviceAccount.create`                      | `true`                                                                      | A ServiceAccount for the app and the hook.                                    |
-| `serviceAccount.name`                        | `''`                                                                        | Generated from the release name when empty.                                   |
-| `podAnnotations`                             | `{}`                                                                        | Added alongside the checksum annotations.                                     |
-| `podSecurityContext`                         | `runAsNonRoot`, uid/gid/fsGroup `1000`                                      | The image's `node` user.                                                      |
-| `securityContext`                            | no privilege escalation, `readOnlyRootFilesystem`, all capabilities dropped | The app writes nowhere on disk.                                               |
-| `service.type`                               | `ClusterIP`                                                                 |                                                                               |
-| `service.port`                               | `80`                                                                        | The container always listens on `3000`.                                       |
-| `ingress.enabled`                            | `false`                                                                     |                                                                               |
-| `ingress.className`                          | `nginx`                                                                     |                                                                               |
-| `ingress.host`                               | `''`                                                                        | **Required when enabled.** Match `config.baseUrl`'s host.                     |
-| `ingress.annotations`                        | `{}`                                                                        | Merged after the two the chart derives.                                       |
-| `ingress.tls.enabled`                        | `true`                                                                      |                                                                               |
-| `ingress.tls.issuer`                         | `''`                                                                        | A cert-manager ClusterIssuer. Adds the annotation.                            |
-| `ingress.tls.secretName`                     | `''`                                                                        | Defaults to `<release>-tls`.                                                  |
-| `resources`                                  | `100m`/`256Mi` requests, `512Mi` limit                                      | One Node process.                                                             |
-| `autoscaling.enabled`                        | `false`                                                                     | CPU-based HPA; drops `replicas` when on.                                      |
-| `autoscaling.minReplicas` / `maxReplicas`    | `2` / `6`                                                                   |                                                                               |
-| `autoscaling.targetCPUUtilizationPercentage` | `70`                                                                        |                                                                               |
-| `config.baseUrl`                             | `''`                                                                        | **Required.** Where the deployment is reachable.                              |
-| `config.logLevel`                            | `info`                                                                      | `debug`, `info`, `warn` or `error`.                                           |
-| `config.trustProxy`                          | `1`                                                                         | Proxy hops in front. The app's own default is `0`.                            |
-| `config.authRateLimit`                       | `10`                                                                        | Sign-in attempts per address per window.                                      |
-| `config.authRateLimitWindowMs`               | `60000`                                                                     |                                                                               |
-| `config.deliveryRateLimit`                   | `600`                                                                       | Delivery reads per key per window.                                            |
-| `config.deliveryRateLimitWindowMs`           | `60000`                                                                     |                                                                               |
-| `config.jsonBodyLimit`                       | `10mb`                                                                      | Also sets the ingress `proxy-body-size`.                                      |
-| `config.shutdownGraceMs`                     | `10000`                                                                     | In-flight drain. Below the grace period.                                      |
-| `existingSecret`                             | `''`                                                                        | A Secret with `MONGO_URI`, `REDIS_URL`, `SESSION_SECRET`. Wins over `secret`. |
-| `secret.mongoUri` / `secret.redisUrl`        | `''`                                                                        | Derived when the matching subchart is on.                                     |
-| `secret.sessionSecret`                       | `''`                                                                        | Always required unless `existingSecret` is set.                               |
-| `migrate.enabled`                            | `true`                                                                      | The `pre-install`/`pre-upgrade` index migration.                              |
-| `migrate.activeDeadlineSeconds`              | `120`                                                                       |                                                                               |
-| `migrate.backoffLimit`                       | `0`                                                                         | No retries: a failure should stop the deploy.                                 |
-| `lifecycle.preStopSeconds`                   | `5`                                                                         |                                                                               |
-| `terminationGracePeriodSeconds`              | `30`                                                                        | > `shutdownGraceMs` + `preStopSeconds`.                                       |
-| `probes.liveness.*`                          | `/healthz`, 5s delay, 10s period                                            |                                                                               |
-| `probes.readiness.*`                         | `/readyz`, 5s delay, 5s period, 3 failures                                  |                                                                               |
-| `extraEnv`                                   | `[]`                                                                        | `[{ name, value }]` or `[{ name, valueFrom }]`.                               |
-| `mongodb.enabled`                            | `false`                                                                     | Evaluation subchart. Not for production.                                      |
-| `mongodb.architecture`                       | `replicaset`                                                                | Must stay `replicaset`.                                                       |
-| `mongodb.auth.*`                             | database and user `quillet`                                                 | Passwords are required when enabled.                                          |
-| `redis.enabled`                              | `false`                                                                     | Evaluation subchart. Not for production.                                      |
-| `redis.architecture`                         | `standalone`                                                                |                                                                               |
-| `redis.auth.*`                               | enabled                                                                     | Password required when enabled.                                               |
+| Key                                          | Default                                                                     | What it does                                                                                                             |
+| -------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `replicaCount`                               | `1`                                                                         | App pods. `1` because the default backend is `disk` on RWO.                                                              |
+| `image.repository`                           | `''`                                                                        | **Required.** The image built from this repository.                                                                      |
+| `image.tag`                                  | `''`                                                                        | Falls back to the chart's `appVersion`. Pin a real tag.                                                                  |
+| `image.pullPolicy`                           | `IfNotPresent`                                                              |                                                                                                                          |
+| `imagePullSecrets`                           | `[]`                                                                        | e.g. `[{ name: docr }]`.                                                                                                 |
+| `nameOverride` / `fullnameOverride`          | `''`                                                                        | Override the generated names.                                                                                            |
+| `serviceAccount.create`                      | `true`                                                                      | A ServiceAccount for the app and the hook.                                                                               |
+| `serviceAccount.name`                        | `''`                                                                        | Generated from the release name when empty.                                                                              |
+| `podAnnotations`                             | `{}`                                                                        | Added alongside the checksum annotations.                                                                                |
+| `podSecurityContext`                         | `runAsNonRoot`, uid/gid/fsGroup `1000`                                      | The image's `node` user.                                                                                                 |
+| `securityContext`                            | no privilege escalation, `readOnlyRootFilesystem`, all capabilities dropped | Nothing is written to the root filesystem.                                                                               |
+| `service.type`                               | `ClusterIP`                                                                 |                                                                                                                          |
+| `service.port`                               | `80`                                                                        | The container always listens on `3000`.                                                                                  |
+| `ingress.enabled`                            | `false`                                                                     |                                                                                                                          |
+| `ingress.className`                          | `nginx`                                                                     |                                                                                                                          |
+| `ingress.host`                               | `''`                                                                        | **Required when enabled.** Match `config.baseUrl`'s host.                                                                |
+| `ingress.annotations`                        | `{}`                                                                        | Merged after the two the chart derives.                                                                                  |
+| `ingress.tls.enabled`                        | `true`                                                                      |                                                                                                                          |
+| `ingress.tls.issuer`                         | `''`                                                                        | A cert-manager ClusterIssuer. Adds the annotation.                                                                       |
+| `ingress.tls.secretName`                     | `''`                                                                        | Defaults to `<release>-tls`.                                                                                             |
+| `resources`                                  | `100m`/`256Mi` requests, `768Mi` limit                                      | One Node process; an image transform holds ~200 MB.                                                                      |
+| `autoscaling.enabled`                        | `false`                                                                     | CPU-based HPA; drops `replicas` when on.                                                                                 |
+| `autoscaling.minReplicas` / `maxReplicas`    | `2` / `6`                                                                   |                                                                                                                          |
+| `autoscaling.targetCPUUtilizationPercentage` | `70`                                                                        |                                                                                                                          |
+| `config.baseUrl`                             | `''`                                                                        | **Required.** Where the deployment is reachable.                                                                         |
+| `config.logLevel`                            | `info`                                                                      | `debug`, `info`, `warn` or `error`.                                                                                      |
+| `config.trustProxy`                          | `1`                                                                         | Proxy hops in front. The app's own default is `0`.                                                                       |
+| `config.authRateLimit`                       | `10`                                                                        | Sign-in attempts per address per window.                                                                                 |
+| `config.authRateLimitWindowMs`               | `60000`                                                                     |                                                                                                                          |
+| `config.deliveryRateLimit`                   | `600`                                                                       | Delivery reads per key per window.                                                                                       |
+| `config.deliveryRateLimitWindowMs`           | `60000`                                                                     |                                                                                                                          |
+| `config.jsonBodyLimit`                       | `10mb`                                                                      | Largest JSON body read.                                                                                                  |
+| `config.shutdownGraceMs`                     | `10000`                                                                     | In-flight drain. Below the grace period.                                                                                 |
+| `config.assetPublicUrl`                      | `''`                                                                        | A CDN origin in front of `/d/v1/*/assets/*`. No trailing slash.                                                          |
+| `config.assetMaxBytes`                       | `25mb`                                                                      | Largest single upload. Also sets the ingress `proxy-body-size`.                                                          |
+| `config.assetProjectQuotaBytes`              | `5gb`                                                                       | How much one project may hold. `0` is unlimited.                                                                         |
+| `config.assetImageWidths`                    | `320,640,960,1280,1920,2560`                                                | The `w=` values a variant may be asked at.                                                                               |
+| `config.assetUploadRateLimit`                | `60`                                                                        | Uploads per actor per window.                                                                                            |
+| `config.assetUploadRateLimitWindowMs`        | `60000`                                                                     |                                                                                                                          |
+| `assets.backend`                             | `disk`                                                                      | `disk` or `s3`. Files have no environments: one storage.                                                                 |
+| `assets.disk.mountPath`                      | `/data/assets`                                                              | Where the claim is mounted; `ASSET_DISK_ROOT` matches.                                                                   |
+| `assets.disk.existingClaim`                  | `''`                                                                        | A claim you already have. The chart creates one when empty.                                                              |
+| `assets.disk.size`                           | `20Gi`                                                                      | The created claim's request.                                                                                             |
+| `assets.disk.storageClass`                   | `''`                                                                        | Omitted from the claim when empty.                                                                                       |
+| `assets.disk.accessMode`                     | `ReadWriteOnce`                                                             | Must be `ReadWriteMany` above one replica, or the render fails.                                                          |
+| `assets.s3.endpoint`                         | `''`                                                                        | **Required under `s3`,** e.g. `https://fra1.digitaloceanspaces.com`.                                                     |
+| `assets.s3.region`                           | `us-east-1`                                                                 | Spaces ignores it; the SDK requires one.                                                                                 |
+| `assets.s3.bucket`                           | `''`                                                                        | **Required under `s3`.**                                                                                                 |
+| `assets.s3.forcePathStyle`                   | `false`                                                                     | `true` for MinIO and most self-hosted stores.                                                                            |
+| `assets.s3.prefix`                           | `''`                                                                        | Key prefix inside the bucket, no leading slash.                                                                          |
+| `existingSecret`                             | `''`                                                                        | A Secret with `MONGO_URI`, `REDIS_URL`, `SESSION_SECRET` — and the two `ASSET_S3_*` keys under `s3`. Wins over `secret`. |
+| `secret.mongoUri` / `secret.redisUrl`        | `''`                                                                        | Derived when the matching subchart is on.                                                                                |
+| `secret.sessionSecret`                       | `''`                                                                        | Always required unless `existingSecret` is set.                                                                          |
+| `secret.s3AccessKeyId`                       | `''`                                                                        | Required under `s3` unless `existingSecret` is set.                                                                      |
+| `secret.s3SecretAccessKey`                   | `''`                                                                        | Required under `s3` unless `existingSecret` is set.                                                                      |
+| `migrate.enabled`                            | `true`                                                                      | The `pre-install`/`pre-upgrade` index migration.                                                                         |
+| `migrate.activeDeadlineSeconds`              | `120`                                                                       |                                                                                                                          |
+| `migrate.backoffLimit`                       | `0`                                                                         | No retries: a failure should stop the deploy.                                                                            |
+| `lifecycle.preStopSeconds`                   | `5`                                                                         |                                                                                                                          |
+| `terminationGracePeriodSeconds`              | `30`                                                                        | > `shutdownGraceMs` + `preStopSeconds`.                                                                                  |
+| `probes.liveness.*`                          | `/healthz`, 5s delay, 10s period                                            |                                                                                                                          |
+| `probes.readiness.*`                         | `/readyz`, 5s delay, 5s period, 3 failures                                  |                                                                                                                          |
+| `extraEnv`                                   | `[]`                                                                        | `[{ name, value }]` or `[{ name, valueFrom }]`.                                                                          |
+| `mongodb.enabled`                            | `false`                                                                     | Evaluation subchart. Not for production.                                                                                 |
+| `mongodb.architecture`                       | `replicaset`                                                                | Must stay `replicaset`.                                                                                                  |
+| `mongodb.auth.*`                             | database and user `quillet`                                                 | Passwords are required when enabled.                                                                                     |
+| `redis.enabled`                              | `false`                                                                     | Evaluation subchart. Not for production.                                                                                 |
+| `redis.architecture`                         | `standalone`                                                                |                                                                                                                          |
+| `redis.auth.*`                               | enabled                                                                     | Password required when enabled.                                                                                          |
 
-`image.repository`, `config.baseUrl`, `config.trustProxy`, `ingress.host` and
-`migrate.activeDeadlineSeconds` are checked by `values.schema.json`, so a
-release missing one of them fails at `helm install` rather than in a crash loop.
+`image.repository`, `config.baseUrl`, `config.trustProxy`, `ingress.host`,
+`migrate.activeDeadlineSeconds` and `assets.backend` — with `assets.s3.endpoint`
+and `assets.s3.bucket` when the backend is `s3` — are checked by
+`values.schema.json`, so a release missing one of them fails at `helm install`
+rather than in a crash loop. What the schema cannot check is the _contents_ of
+an `existingSecret`: under `s3` it must carry `ASSET_S3_ACCESS_KEY_ID` and
+`ASSET_S3_SECRET_ACCESS_KEY`, and a missing key shows up as a failed boot.
 
 ## Operational notes
 
@@ -162,14 +199,27 @@ exactly that many hops through `X-Forwarded-For`: too low and every caller
 shares one budget, too high and a caller mints a fresh one per request. It is a
 hop count and never `true`.
 
-**Body size.** The ingress gets
-`nginx.ingress.kubernetes.io/proxy-body-size` derived from
-`config.jsonBodyLimit`, so a `sync/bulk` push of up to 500 documents is not cut
-at the edge by a proxy stricter than the app.
+**Body size at the edge follows `config.assetMaxBytes`.** The ingress gets
+`nginx.ingress.kubernetes.io/proxy-body-size` derived from it rather than from
+`config.jsonBodyLimit`, because the largest body the app accepts is an upload,
+not a `sync/bulk` push. The annotation is one number for every route, so
+`assetMaxBytes` must never be set below `jsonBodyLimit` — Helm has no bytes
+parser to compare the two spellings and cannot catch it for you. Override
+`ingress.annotations` to decouple them.
+
+**Disk on DOKS is single-replica.** `assets.backend: disk` is one filesystem
+shared by every pod, and DigitalOcean block storage is `ReadWriteOnce`: a second
+pod on a second node cannot mount the claim, so half a rollout would come up
+with no assets at all. `quillet.assertAssets` refuses that render outright —
+`disk` with an access mode other than `ReadWriteMany` and either
+`replicaCount > 1` or autoscaling on. Production on DOKS therefore means
+`assets.backend: s3` (Spaces), which is also what lets the app scale out.
 
 **Statelessness.** Sessions and rate-limit counters live in Redis, so any pod
-serves any request and replicas scale freely. Nothing is written to disk: the
-root filesystem is read-only, with an `emptyDir` at `/tmp`.
+serves any request. Nothing is written to the root filesystem — it stays
+read-only — and assets go to the claim at `assets.disk.mountPath` or to the
+bucket; uploads and image transforms spool through the `emptyDir` at `/tmp`
+while they are hashed, sniffed and resized.
 
 ## Evaluation install
 
@@ -192,6 +242,8 @@ passwords sit in your shell history.
 
 `scripts/chart-check.sh` at the repository root lints the chart and renders it
 in the shapes that matter — minimal values with an `existingSecret`, inline
-secrets with autoscaling, a render that must fail for want of a secret, and the
-evaluation install — asserting the operational contract above. It never talks to
-a cluster.
+secrets with autoscaling, a render that must fail for want of a secret, the
+evaluation install, and both asset backends (the claim and its mount on `disk`,
+the refusal of `disk` above one replica, the bucket's ConfigMap and Secret keys
+on `s3`) — asserting the operational contract above. It never talks to a
+cluster.
