@@ -27,6 +27,57 @@ export interface AssetStore {
 
 export const ASSET_STORE = Symbol('ASSET_STORE')
 
+/**
+ * A key no adapter will touch.
+ *
+ * Its own class because the public bytes route has to tell it apart from a
+ * store that is merely down: a refused key is a bug or a symlink somebody
+ * planted under the asset root, which is a logged 500, while an unreachable
+ * bucket is a 503 the caller may retry (§6.1). Answering the first as the
+ * second would file tampering as a transient outage nobody reads.
+ */
+export class AssetKeyError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'AssetKeyError'
+  }
+}
+
+/** Everything `assetPrefix`, `originalKey` and `variantKey` can spell, and nothing else. */
+const KEY_CHARACTERS = /^[A-Za-z0-9._/-]+$/
+
+/** S3's own ceiling, and far above anything `assetPrefix` produces. */
+const MAX_KEY_LENGTH = 1024
+
+/**
+ * The one grammar both adapters accept, checked before either touches anything.
+ *
+ * Shared rather than written per adapter, because the two used to disagree:
+ * disk refused a backslash, a percent escape and anything that resolved out of
+ * its root, while S3 would have written `p/../escape` into the bucket under
+ * exactly that name. A key that one backend refuses has to be a key the other
+ * refuses too, or the same bug is a containment failure on one deployment and a
+ * working URL on the next.
+ *
+ * A trailing slash is allowed because `deletePrefix` takes a directory; an
+ * empty segment anywhere else, and `.` or `..` as a segment, are not — those
+ * are the spellings that mean something other than themselves on a filesystem.
+ */
+export function assertAssetKey(key: string): void {
+  const refuse = (why: string): never => {
+    throw new AssetKeyError(`Asset key "${key}" ${why}`)
+  }
+  if (key === '') refuse('is empty')
+  if (key.length > MAX_KEY_LENGTH) refuse(`is longer than ${MAX_KEY_LENGTH} characters`)
+  if (!KEY_CHARACTERS.test(key)) refuse('holds a character no asset key is built from')
+  const segments = key.split('/')
+  segments.forEach((segment, index) => {
+    // The last one may be empty: that is the trailing slash of a prefix.
+    if (segment === '' && index < segments.length - 1) refuse('has an empty path segment')
+    if (segment === '.' || segment === '..') refuse('walks the path it names')
+  })
+}
+
 /** `{projectId}/{assetId}/` — one prefix per asset, the project first (§4.2). */
 export const assetPrefix = (projectId: string, assetId: string): string =>
   `${projectId}/${assetId}/`

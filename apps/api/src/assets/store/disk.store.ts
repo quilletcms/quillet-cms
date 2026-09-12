@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs'
 import { copyFile, lstat, mkdir, realpath, rename, rm, unlink, writeFile } from 'node:fs/promises'
 import { dirname, resolve, sep } from 'node:path'
 import { ConfigError } from '../../config/config.schema'
-import type { AssetStore, StoredObject } from './asset-store'
+import { AssetKeyError, assertAssetKey, type AssetStore, type StoredObject } from './asset-store'
 
 /**
  * A mounted volume. Every key is resolved against the root and checked to stay
@@ -28,10 +28,13 @@ export class DiskAssetStore implements AssetStore {
   }
 
   private pathOf(key: string): string {
+    // The shared grammar first — a backslash, a percent escape, an empty
+    // segment or a `..` is refused identically on both backends — and then the
+    // one question only a root can answer: where this key lands under it.
+    assertAssetKey(key)
     const full = resolve(this.root, key)
-    // No key this API builds holds a backslash or a percent escape, so either is a caller that is not this API.
-    if (key === '' || /[\\%]/.test(key) || !full.startsWith(this.root + sep)) {
-      throw new Error(`Asset key "${key}" resolves outside the asset root`)
+    if (!full.startsWith(this.root + sep)) {
+      throw new AssetKeyError(`Asset key "${key}" resolves outside the asset root`)
     }
     return full
   }
@@ -69,7 +72,7 @@ export class DiskAssetStore implements AssetStore {
         // Walked past the filesystem root without finding anything, so the
         // asset root itself is gone and there is nothing under it to reach.
         if (parent === probe) {
-          throw new Error(`Asset path "${path}" resolves outside the asset root`)
+          throw new AssetKeyError(`Asset path "${path}" resolves outside the asset root`)
         }
         probe = parent
         continue
@@ -78,7 +81,7 @@ export class DiskAssetStore implements AssetStore {
       // not happen: an unresolvable link is one whose target nobody can vouch
       // for, which is the same answer as one pointing somewhere else.
       if (real === UNRESOLVABLE || (real !== root && !real.startsWith(root + sep))) {
-        throw new Error(`Asset path "${path}" resolves outside the asset root`)
+        throw new AssetKeyError(`Asset path "${path}" resolves outside the asset root`)
       }
       return
     }
@@ -170,8 +173,13 @@ async function resolvePath(path: string): Promise<string | typeof UNRESOLVABLE |
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code
     // `ENOTDIR` is the same answer through a different door: an ancestor is a
-    // file, so nothing below it exists either.
+    // file, so nothing below it exists either. `ELOOP` is not: `lstat` follows
+    // every *ancestor*, so a cycle used as an intermediate directory is met
+    // here rather than by the `realpath` below — and reported raw, it would
+    // leave a publicly served route with a Node errno instead of the guard's
+    // own refusal. Present and unresolvable, like a dangling link.
     if (code === 'ENOENT' || code === 'ENOTDIR') return null
+    if (code === 'ELOOP') return UNRESOLVABLE
     throw err
   }
   try {

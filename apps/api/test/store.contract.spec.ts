@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { AssetStore } from '../src/assets/store/asset-store'
+import { AssetKeyError, type AssetStore } from '../src/assets/store/asset-store'
 import { DiskAssetStore } from '../src/assets/store/disk.store'
 import { S3AssetStore } from '../src/assets/store/s3.store'
 import { ConfigError } from '../src/config/config.schema'
@@ -145,6 +145,26 @@ describe.each(ADAPTERS)('the $name store honours the contract', ({ make }) => {
     expect(await store.head('p/a6/original')).toBeNull()
     expect(await store.head('p/a60/original')).toEqual({ size: 1 })
   })
+
+  /**
+   * One grammar, not two.
+   *
+   * Nothing in a key comes from a request — `assetPrefix` builds every one of
+   * them — but the two adapters used to disagree about what a legal key was:
+   * disk refused a backslash, a percent escape and anything that resolved out
+   * of its root, while S3 would have written `p/../escape` into the bucket as a
+   * key spelled exactly that way. A shared guard is what makes a key that one
+   * backend refuses a key the other refuses too, so a bug cannot be a
+   * containment failure on one deployment and a working URL on the next.
+   */
+  it.each(['', 'p/../escape', '/p/a', 'p//a', 'p\\a', 'p/a%2Fb', 'p/./a', 'p/a b'])(
+    'refuses the key %p, whichever backend it is',
+    async (key) => {
+      await expect(store.head(key)).rejects.toBeInstanceOf(AssetKeyError)
+      await expect(store.get(key)).rejects.toBeInstanceOf(AssetKeyError)
+      await expect(store.deletePrefix(key)).rejects.toBeInstanceOf(AssetKeyError)
+    },
+  )
 
   it('refuses the empty prefix rather than emptying the whole store', async () => {
     await store.put('p/a7/original', await file('a7', Buffer.from('x')))

@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { AssetKeyError } from '../src/assets/store/asset-store'
 import { DiskAssetStore } from '../src/assets/store/disk.store'
 import { ConfigError } from '../src/config/config.schema'
 
@@ -23,8 +24,21 @@ describe('the disk store', () => {
     'p\\..\\escape',
     '',
   ])('refuses the key %p before touching the filesystem', async (key) => {
-    await expect(store.head(key)).rejects.toThrow(/outside the asset root/)
-    await expect(store.deletePrefix(key)).rejects.toThrow(/outside the asset root/)
+    await expect(store.head(key)).rejects.toBeInstanceOf(AssetKeyError)
+    await expect(store.deletePrefix(key)).rejects.toBeInstanceOf(AssetKeyError)
+  })
+
+  /**
+   * A cycle is the other shape a link can take that nothing can be resolved
+   * through, and as an *intermediate* ancestor it is met by `lstat` rather than
+   * by `realpath` — so a guard that only mapped `realpath`'s `ELOOP` would let
+   * a raw Node error out of a publicly served route instead of its own refusal.
+   */
+  it('refuses a key whose ancestor is a symlink cycle, in its own words', async () => {
+    await symlink(join(root, 'loop-b'), join(root, 'loop-a'))
+    await symlink(join(root, 'loop-a'), join(root, 'loop-b'))
+    await expect(store.head('loop-a/a1/original')).rejects.toThrow(/outside the asset root/)
+    await expect(store.get('loop-a/a1/original')).rejects.toThrow(/outside the asset root/)
   })
 
   it('writes through a temporary file and renames it into place', async () => {

@@ -11,7 +11,7 @@ import {
 import { createReadStream } from 'node:fs'
 import { Readable } from 'node:stream'
 import { ConfigError, type S3Config } from '../../config/config.schema'
-import type { AssetStore, StoredObject } from './asset-store'
+import { AssetKeyError, assertAssetKey, type AssetStore, type StoredObject } from './asset-store'
 
 /** How many keys one `DeleteObjects` takes — the API's own ceiling. */
 const DELETE_PAGE = 1000
@@ -84,8 +84,16 @@ export class S3AssetStore implements AssetStore {
     })
   }
 
-  /** `ASSET_S3_PREFIX` in front, for a bucket shared with something else. */
+  /**
+   * `ASSET_S3_PREFIX` in front, for a bucket shared with something else.
+   *
+   * The shared grammar is checked here rather than trusted: a bucket takes
+   * almost any byte sequence as a key, so `p/../escape` would be stored under
+   * that name instead of being refused as it is on disk, and the two backends
+   * would disagree about what this API can address.
+   */
   private keyOf(key: string): string {
+    assertAssetKey(key)
     return this.config.prefix ? `${this.config.prefix}/${key}` : key
   }
 
@@ -103,10 +111,12 @@ export class S3AssetStore implements AssetStore {
    * No caller means either; `assetPrefix()` never produces it.
    */
   private scopeOf(prefix: string): string {
-    const key = this.keyOf(prefix)
-    if (prefix === '' || key === '') {
-      throw new Error('Asset prefix "" would delete every object under this store')
+    // Before the shared guard, which would refuse the empty prefix in more
+    // general words: this one is worth naming for what it would have done.
+    if (prefix === '') {
+      throw new AssetKeyError('Asset prefix "" would delete every object under this store')
     }
+    const key = this.keyOf(prefix)
     return key.endsWith('/') ? key : `${key}/`
   }
 
