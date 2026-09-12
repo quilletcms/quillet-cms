@@ -401,10 +401,12 @@ curl -s -i "$E/types" -u "$CLI"
 # export type Ref<T> = { $ref: string } | T
 #
 # export interface Hero {
+#   _component?: 'hero'
 #   headline: string
 #   blurb?: string
 # }
 # export interface Page {
+#   _component?: 'page'
 #   title: string
 #   hero?: Ref<Hero>
 # }
@@ -417,7 +419,10 @@ curl -s -i "$E/types" -u "$CLI"
 
 A reference property is a `Ref<T>`: `{ $ref: string }` before delivery inlines
 it, and the target afterwards. `Schemas` names every schema in the environment,
-so a consumer can index it by name.
+so a consumer can index it by name. Every interface leads with `_component`, the
+name of the schema it came from — the API compiles that name into each schema as
+a `const` — which is what lets a site tell one block of a list from another; see
+[Components](#components).
 
 Finally, `list` reports the binding too, so a consumer can tell what shape an
 item's body has without reading it:
