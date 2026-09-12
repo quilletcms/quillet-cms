@@ -416,6 +416,12 @@ async function descend(node: unknown, path: string[], at: Descent): Promise<void
   // is true of it — the same reason `patternProperties` is left alone — and
   // there is no discriminant to tell the branches apart by. A list of *one*
   // component needs no condition: every block in it is that component.
+  //
+  // The gate refuses a branch set that is not bare component names, in every
+  // position (`BLOCKS_BY_NAME`), so this stop is now only reachable through a
+  // schema stored before that rule existed. It has to stay for exactly that
+  // body: a walk with no answer for a shape is better than one that invents
+  // a pattern the branches do not share.
   const branchNames = branchNamesOf(schema.oneOf)
   if (branchNames !== null) {
     for (const name of branchNames) {

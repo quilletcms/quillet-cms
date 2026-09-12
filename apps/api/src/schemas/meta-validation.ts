@@ -293,7 +293,7 @@ function sentence(message: string | undefined): string {
  * reference reader has to answer, and two copies of it would drift.
  */
 function checkEverySchemaNode(content: unknown, fields: FieldErrors): void {
-  forEachSchemaNode(content, (object, path, parent) => {
+  forEachSchemaNode(content, (object, path) => {
     // The root included: see `SCHEMA_ID`. A root `$id` is not redundant, it is
     // a schema taking a name that is not its own.
     if (object.$id !== undefined) {
@@ -325,12 +325,20 @@ function checkEverySchemaNode(content: unknown, fields: FieldErrors): void {
       at(fields, [...path, 'properties', COMPONENT_KEY], COMPONENT_RESERVED)
     }
 
-    // A `oneOf` in `items` is the one place an applicator is form-editable, and
-    // only as bare component names (§4.2). Checked here rather than in the
-    // form rule because the dashboard's verdict is advisory and this is a
-    // refusal: an inline object there is a body no form can draw and no
-    // `_component` can decide between.
-    if (parent === 'items' && Array.isArray(object.oneOf)) {
+    // A `oneOf` may only list bare component names, wherever it sits (§4.2).
+    // Checked here rather than in the form rule because the dashboard's
+    // verdict is advisory and this is a refusal: an inline branch is a body no
+    // form can draw and no `_component` can decide between.
+    //
+    // Every position, not only `items`, and that is the whole point of the
+    // rule: the write path's walk reads a `oneOf` by its branches' names — it
+    // is how a block is sorted into the component whose rules it is under —
+    // and a branch set it cannot name is a node it has to stop at. Stopping
+    // there silently turned the sanitiser, the link check, the reference
+    // typing and the group check off for every field below it (an
+    // orchestrator ruling). The sentence is the block list's, because the
+    // shape is the same shape wherever it is written.
+    if (Array.isArray(object.oneOf)) {
       object.oneOf.forEach((entry, index) => {
         if (!isBareComponentRef(entry)) {
           at(fields, [...path, 'oneOf', String(index)], BLOCKS_BY_NAME)

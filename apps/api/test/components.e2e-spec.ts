@@ -976,6 +976,50 @@ describe('component settings, end to end', () => {
       expect(stored.body.content.blocks[0].body).toBe('<div onclick="x">Source</div>')
     })
 
+    it('refuses a `oneOf` of anything but components, wherever it sits', async () => {
+      const { api } = await fixture()
+      // Accepted before this rule, and invisible to every gate once it was:
+      // the walk cannot say which branch a body is under, so the field's rich
+      // text was never sanitised and its `<script>` was served verbatim.
+      const inline = await api
+        .put('_schemas/picker', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            properties: {
+              pick: {
+                oneOf: [
+                  {
+                    type: 'object',
+                    properties: { prose: { type: 'string', 'x-quillet': { widget: 'richtext' } } },
+                  },
+                  { type: 'object', properties: { n: { type: 'number' } } },
+                ],
+              },
+            },
+          },
+        })
+        .expect(422)
+      expect(inline.body.fields).toEqual({
+        'content.properties.pick.oneOf.0': 'A block list may only list components by name.',
+        'content.properties.pick.oneOf.1': 'A block list may only list components by name.',
+      })
+
+      // A `oneOf` of components in the same position is fine, and its rules
+      // apply per branch like a block list's do.
+      await api.put('_schemas/cta', 'en-US', { type: 'json', content: CTA }).expect(200)
+      await api
+        .put('_schemas/picker', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            properties: { pick: { oneOf: [{ $ref: 'cta' }] } },
+            additionalProperties: false,
+          },
+        })
+        .expect(200)
+    })
+
     it('leaves the marker optional in a list of one component', async () => {
       const { api } = await fixture()
       await api.put('_schemas/cta', 'en-US', { type: 'json', content: CTA }).expect(200)

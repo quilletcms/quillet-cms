@@ -581,4 +581,49 @@ describe('the component settings', () => {
       }),
     ).toEqual({ 'content.properties.sections.items.oneOf.0': BLOCKS_BY_NAME })
   })
+
+  it('holds the same rule for a `oneOf` in any position, not only a list', () => {
+    // Wherever it sits, a `oneOf` the walk cannot read the branches of is a
+    // shape nothing downstream can honour: the sanitiser, the link check, the
+    // reference typing and the group check all stop at it, silently. Refused
+    // here instead, with the sentence a block list already gets (§4.2, an
+    // orchestrator ruling).
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: {
+          pick: {
+            oneOf: [
+              { type: 'object', properties: { prose: { type: 'string' } } },
+              { type: 'object', properties: { n: { type: 'number' } } },
+            ],
+          },
+        },
+      }),
+    ).toEqual({
+      'content.properties.pick.oneOf.0': BLOCKS_BY_NAME,
+      'content.properties.pick.oneOf.1': BLOCKS_BY_NAME,
+    })
+
+    // A `oneOf` of components in property position is still a shape the walk
+    // reads, so it stays legal — one slot that is one of several components.
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { pick: { oneOf: [{ $ref: 'hero' }, { $ref: 'cta' }] } },
+      }),
+    ).toBeNull()
+
+    // Nested anywhere: `$defs`, `allOf`, a property of a group.
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { box: { $ref: '#/$defs/box' } },
+        $defs: { box: { oneOf: [{ type: 'string' }, { type: 'number' }] } },
+      }),
+    ).toEqual({
+      'content.$defs.box.oneOf.0': BLOCKS_BY_NAME,
+      'content.$defs.box.oneOf.1': BLOCKS_BY_NAME,
+    })
+  })
 })

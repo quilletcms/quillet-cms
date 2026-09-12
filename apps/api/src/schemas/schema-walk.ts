@@ -33,20 +33,16 @@ const SCHEMA_MAPS = new Set([
 ])
 
 /**
- * What one visit is told: the node, the dotted path of keys, and the keyword
- * above it.
+ * What one visit is told: the node and the dotted path of keys that reached it.
  *
- * The keyword is the fact two rules of the gate need and the path alone cannot
- * give: a `oneOf` is only a block list when it sits in `items` position, and a
- * node is only an author's property when `properties` reached it. An array
- * member keeps its container's keyword, so `oneOf`'s entries are visited with
- * `parent === 'oneOf'`; the root has none.
+ * The keyword above the node used to come with it, for one rule: a `oneOf` was
+ * only a block list in `items` position. That rule is now the same in every
+ * position — a `oneOf` may list bare component names wherever it sits (§4.2) —
+ * so nothing reads the keyword any more and the walk stops offering a fact no
+ * caller can be trusted to interpret. The path still ends in it for a rule
+ * that wants to look.
  */
-export type SchemaVisitor = (
-  node: Record<string, unknown>,
-  path: string[],
-  parent: string | null,
-) => void
+export type SchemaVisitor = (node: Record<string, unknown>, path: string[]) => void
 
 /**
  * Every object in *schema position* under `node`, outermost first.
@@ -62,30 +58,24 @@ export type SchemaVisitor = (
  * keyword/name distinction would answer differently the first time either was
  * touched.
  */
-export function forEachSchemaNode(
-  node: unknown,
-  visit: SchemaVisitor,
-  path: string[] = [],
-  parent: string | null = null,
-): void {
+export function forEachSchemaNode(node: unknown, visit: SchemaVisitor, path: string[] = []): void {
   if (Array.isArray(node)) {
-    // `allOf`, `anyOf`, `oneOf`, `prefixItems`: a list of subschemas, each of
-    // which is still under the keyword the list hangs off.
-    node.forEach((item, index) => forEachSchemaNode(item, visit, [...path, String(index)], parent))
+    // `allOf`, `anyOf`, `oneOf`, `prefixItems`: a list of subschemas.
+    node.forEach((item, index) => forEachSchemaNode(item, visit, [...path, String(index)]))
     return
   }
   if (node === null || typeof node !== 'object') return
   const object = node as Record<string, unknown>
 
-  visit(object, path, parent)
+  visit(object, path)
 
   for (const [keyword, value] of Object.entries(object)) {
     if (DATA_KEYWORDS.has(keyword)) continue
     if (SCHEMA_MAPS.has(keyword)) {
-      walkMap(value, visit, [...path, keyword], keyword)
+      walkMap(value, visit, [...path, keyword])
       continue
     }
-    forEachSchemaNode(value, visit, [...path, keyword], keyword)
+    forEachSchemaNode(value, visit, [...path, keyword])
   }
 }
 
@@ -96,10 +86,10 @@ export function forEachSchemaNode(
  * exists only to put the walk back into schema position one level down with the
  * author's name in the path.
  */
-function walkMap(node: unknown, visit: SchemaVisitor, path: string[], parent: string): void {
+function walkMap(node: unknown, visit: SchemaVisitor, path: string[]): void {
   if (node === null || typeof node !== 'object' || Array.isArray(node)) return
   for (const [name, value] of Object.entries(node as Record<string, unknown>)) {
-    forEachSchemaNode(value, visit, [...path, name], parent)
+    forEachSchemaNode(value, visit, [...path, name])
   }
 }
 
