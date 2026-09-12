@@ -2,6 +2,8 @@ import type { INestApplication } from '@nestjs/common'
 import { getModelToken } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
 import { readFileSync } from 'node:fs'
+import { request as httpRequest } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import request from 'supertest'
@@ -22,6 +24,55 @@ import {
 import { withTestApp, type TestApp } from './setup'
 
 type Fixture = { api: AssetsClient; cookie: string[]; slug: string; projectId: string }
+
+type RawAnswer = { status: number; body: unknown }
+
+/**
+ * One request, with exactly these bytes as its body.
+ *
+ * supertest builds its multipart with `form-data`, which always closes the
+ * envelope and always declares a matching `Content-Length` — so the two shapes
+ * of a body that ends early, and a body that keeps arriving after the cap, can
+ * only be posted by writing the socket by hand. `chunks` are written with a
+ * gap between them so the server has a chance to answer mid-body; a write that
+ * fails because it already did is not a failure of the test.
+ */
+function postRaw(
+  app: INestApplication,
+  path: string,
+  headers: Record<string, string>,
+  body: Buffer | Buffer[],
+): Promise<RawAnswer> {
+  const { port } = app.getHttpServer().address() as AddressInfo
+  const chunks = Array.isArray(body) ? body : [body]
+  return new Promise<RawAnswer>((resolve, reject) => {
+    const req = httpRequest({ host: '127.0.0.1', port, path, method: 'POST', headers }, (res) => {
+      const received: Buffer[] = []
+      res.on('data', (chunk: Buffer) => received.push(chunk))
+      res.on('end', () => {
+        const text = Buffer.concat(received).toString('utf8')
+        resolve({ status: res.statusCode ?? 0, body: text === '' ? null : JSON.parse(text) })
+      })
+    })
+    let answered = false
+    req.on('response', () => {
+      answered = true
+    })
+    // The server may well have written its refusal and gone; that is the point
+    // of the test, not an error in it.
+    req.on('error', (err) => {
+      if (!answered) reject(err)
+    })
+    const write = (index: number): void => {
+      if (index === chunks.length) {
+        req.end()
+        return
+      }
+      req.write(chunks[index], () => setTimeout(() => write(index + 1), 1))
+    }
+    write(0)
+  })
+}
 
 describe('the asset management api', () => {
   let harness: TestApp
@@ -443,5 +494,53 @@ describe('the upload rate limit', () => {
     expect(res.headers['retry-after']).toBe('60')
     const list = await api.list().expect(200)
     expect(list.body.items).toHaveLength(1)
+  })
+})
+
+describe('a multipart body that ends early', () => {
+  let harness: TestApp
+  let app: INestApplication
+  let cookie: string[]
+  let slug: string
+
+  beforeAll(async () => {
+    harness = await withTestApp()
+    app = harness.app
+    const session = await registerAndLogin(app)
+    cookie = session.cookie
+    const project = await createProject(app, cookie)
+    slug = project.slug
+  })
+  afterAll(() => harness?.close())
+
+  const BOUNDARY = 'quillet-cut-short'
+  const opening = Buffer.from(
+    `--${BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="pixel.png"\r\n` +
+      'Content-Type: image/png\r\n\r\n',
+  )
+  const png = () => readFileSync(join(FIXTURES, 'pixel.png'))
+
+  it.each([
+    [
+      'the closing boundary never arrives',
+      () => Buffer.concat([opening, png(), Buffer.from('\r\n')]),
+    ],
+    ['the body is cut mid-part', () => Buffer.concat([opening, png().subarray(0, 20)])],
+  ])('answers 422 on _form when %s', async (_, make) => {
+    const res = await postRaw(
+      app,
+      `/api/v1/projects/${slug}/assets`,
+      {
+        cookie: cookie.join('; '),
+        'content-type': `multipart/form-data; boundary=${BOUNDARY}`,
+        'content-length': String(make().length),
+      },
+      make(),
+    )
+    expect(res.status).toBe(422)
+    expect(res.body).toMatchObject({
+      error: 'validation_failed',
+      fields: { _form: 'This upload could not be read; send it again.' },
+    })
   })
 })

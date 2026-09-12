@@ -31,6 +31,24 @@ export type UploadRead =
  */
 export function readUpload(req: Request, maxBytes: number): Promise<UploadRead> {
   return new Promise((resolve, reject) => {
+    /**
+     * Whether this read has an owner yet.
+     *
+     * busboy emits `error` and then `close` for a body that ends early, and the
+     * error handler's recovery — drain, wait for the spool, remove the temp
+     * file — is asynchronous. Without a claim the close handler runs meanwhile
+     * and its `.catch(reject)` settles on the very pipeline rejection the error
+     * handler was recovering from, so the caller sees a 500 where §5.2 step 2
+     * words a 422. The first of the two to call this owns the outcome; the
+     * other returns and leaves it alone.
+     */
+    let settled = false
+    const claim = (): boolean => {
+      if (settled) return false
+      settled = true
+      return true
+    }
+
     let parser: busboy.Busboy
     try {
       parser = busboy({
@@ -39,6 +57,7 @@ export function readUpload(req: Request, maxBytes: number): Promise<UploadRead> 
       })
     } catch {
       // Not multipart at all: the same answer as a multipart with no file part.
+      claim()
       resolve({ kind: 'no-file', alt: undefined })
       req.resume()
       return
@@ -95,6 +114,10 @@ export function readUpload(req: Request, maxBytes: number): Promise<UploadRead> 
     // resolves to an outcome the controller refuses with a sentence, rather
     // than rejecting into a 500 that says nothing anybody can act on.
     parser.on('error', () => {
+      // Claimed before the recovery below runs, because `close` follows
+      // `error` immediately and the pipeline this recovers from is already
+      // rejecting.
+      if (!claim()) return
       req.unpipe(parser)
       req.resume()
       void writes
@@ -106,6 +129,7 @@ export function readUpload(req: Request, maxBytes: number): Promise<UploadRead> 
         .catch(reject)
     })
     parser.on('close', () => {
+      if (!claim()) return
       void writes
         .then(async () => {
           if (outcome !== null) {
