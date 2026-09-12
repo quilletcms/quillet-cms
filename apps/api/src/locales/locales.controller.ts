@@ -27,10 +27,14 @@ export const CATALOGUE_ETAG = `"${createHash('sha256')
 
 /**
  * `public` although the route needs a credential: the list is the same for
- * everyone and secret from nobody — the credential is there so an anonymous
- * caller cannot use the API as a language directory, not to protect the data.
- * An hour, because the only way the answer changes is a deploy, and a dashboard
- * asking again an hour later is not a cost anyone will notice.
+ * everyone and secret from nobody — the credential is there because every
+ * management route takes one, not to gate the data. That is only safe because
+ * the handler strips the session cookie `SessionGuard` re-issues on every
+ * request: `public` is the explicit invitation to a shared cache to keep a
+ * credentialed answer, and a `Set-Cookie` riding on it would be one user's
+ * session token handed to the next caller of the same URL. An hour, because
+ * the only way the answer changes is a deploy, and a dashboard asking again an
+ * hour later is not a cost anyone will notice.
  */
 const CACHE_CONTROL = 'public, max-age=3600'
 
@@ -92,6 +96,9 @@ export class LocalesController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): LocaleCatalogue | undefined {
+    // This route forgoes the session's sliding-expiry refresh: the answer is
+    // shared-cacheable, and a cookie must never be. The same idiom logout uses.
+    res.removeHeader('Set-Cookie')
     res.setHeader('Cache-Control', CACHE_CONTROL)
     res.setHeader('ETag', CATALOGUE_ETAG)
     const header = req.headers['if-none-match']

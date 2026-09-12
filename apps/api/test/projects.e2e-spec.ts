@@ -538,6 +538,9 @@ describe('the locale catalogue and project locales', () => {
   it('serves the catalogue to a session and to a key, cached for an hour', async () => {
     const res = await http().get('/api/v1/locales').set('Cookie', cookie).expect(200)
     expect(res.headers['cache-control']).toBe('public, max-age=3600')
+    // `public` invites a shared cache to keep this answer; a session cookie
+    // riding on it would be handed to the next caller.
+    expect(res.headers['set-cookie']).toBeUndefined()
     expect(res.headers.etag).toBe(CATALOGUE_ETAG)
     expect(res.headers.etag).toMatch(/^"[0-9a-f]{32}"$/)
     expect(res.body.items).toEqual(
@@ -575,7 +578,16 @@ describe('the locale catalogue and project locales', () => {
       .expect(304)
     expect(res.headers.etag).toBe(CATALOGUE_ETAG)
     expect(res.headers['cache-control']).toBe('public, max-age=3600')
+    expect(res.headers['set-cookie']).toBeUndefined()
     expect(res.text ?? '').toBe('')
+
+    // A tag from some other release is not this one: the body comes back.
+    const stale = await http()
+      .get('/api/v1/locales')
+      .set('Cookie', cookie)
+      .set('If-None-Match', '"0000000000000000000000000000dead"')
+      .expect(200)
+    expect(stale.body.items.length).toBeGreaterThan(100)
   })
 
   it('refuses a bare language as a locale: every locale names a region', async () => {
