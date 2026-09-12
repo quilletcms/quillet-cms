@@ -736,7 +736,7 @@ agree about one piece of content. Write `cta`, `hero` and `page` of the design's
 §4.4 (New schema, then the JSON tab until the builder lands with the dashboard
 half), make a `landing/spring` page with two blocks and an embedded cta,
 translate it, publish both locales, take **Download types** and see `Hero`,
-`Cta` and `sections?: (Hero | Cta)[]` in the file, read the page back from
+`Cta` and a `sections` list of the two of them in the file, read the page back from
 delivery in each locale, and try to delete `_schemas/hero` — which is refused,
 naming the page that uses it.
 

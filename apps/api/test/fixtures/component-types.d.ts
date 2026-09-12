@@ -38,7 +38,7 @@ export interface Hero {
 export interface Page {
   _component?: 'page'
   title: string
-  sections?: (Hero | Cta)[]
+  sections?: ((Hero & {_component: 'hero'}) | (Cta & {_component: 'cta'}))[]
 }
 
 export interface Schemas {

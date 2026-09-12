@@ -1,7 +1,8 @@
 import { compile } from 'json-schema-to-typescript'
-import { withComponent } from './composition'
+import { COMPONENT_KEY, withComponent } from './composition'
 import { referenceNameOf } from './references'
 import { SCHEMA_NAME_PATTERN, typeNameOf } from './schema-key'
+import { branchNamesOf } from './schema-paths'
 import { forEachSchemaNode } from './schema-walk'
 
 /** One schema of an environment, as the generator wants it. */
@@ -369,7 +370,7 @@ function retitle(
  * them into one tuple alternative per legal length, so §4.4's own page — a
  * block list of at most twenty — types as twenty-one tuples, and a site that
  * appends a block stops compiling. The bound is a rule the API enforces on
- * save; the type is `(Hero | Cta)[]`.
+ * save; the type is an array of the block union, however long the list gets.
  */
 function forget(node: Record<string, unknown>): void {
   delete node['x-quillet']
@@ -412,6 +413,34 @@ function rewrite(node: Record<string, unknown>, self: string, names: ReadonlySet
     // of anything.
     for (const keyword of Object.keys(node)) delete node[keyword]
     node.tsType = declaration
+    return
+  }
+
+  const blocks = branchNamesOf(node.oneOf)
+  if (blocks !== null && blocks.length > 1 && blocks.every((name) => names.has(name))) {
+    // A block list of several components, which is the one place the marker is
+    // *required* on the wire: `withNamedBlocks` adds `required: ['_component']`
+    // to every branch of exactly this `oneOf` (§4.2). The bare interfaces
+    // cannot say that — a component embedded as a field, or listed alone, has
+    // no marker to carry — so the requirement is written where it holds, as an
+    // intersection per member. Without it the union narrows only in the
+    // positive: `Cta['_component']` would still include `undefined`, so a block
+    // that is not a `cta` could not be excluded, the `never` of an exhaustive
+    // `switch` would never be reached, and a block with no marker at all would
+    // type-check against a body the API answers 422 to.
+    //
+    // Handed to the tool as a `tsType` rather than composed in the schema:
+    // `withNamedBlocks`' own `$ref`-with-siblings branch makes
+    // `json-schema-to-typescript` emit a second, numbered copy of every
+    // component it names.
+    //
+    // Only when this environment holds every name: one it does not is
+    // `unknown` (below), and `unknown` swallows a union it is a member of, so
+    // there is nothing left for a marker to discriminate.
+    for (const keyword of Object.keys(node)) delete node[keyword]
+    node.tsType = `(${blocks
+      .map((name) => `(${typeNameOf(name)} & { ${COMPONENT_KEY}: '${name}' })`)
+      .join(' | ')})`
     return
   }
 

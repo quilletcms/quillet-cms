@@ -403,6 +403,71 @@ export function render(page: Page): string {
     expect(await complaintsAbout(output, consumer)).toEqual([])
   })
 
+  it('narrows a block by ruling a name out, and not only by matching one', async () => {
+    const output = await generateTypes(COMPONENTS, ORIGIN)
+
+    // The other half of the discriminant, and the half an optional marker
+    // cannot do: a block that is not a `cta` is a `hero`. `_component` is
+    // required on every block of a several-component list (§4.2), so there is
+    // no `undefined` left on either branch for the exclusion to fail on.
+    const consumer = `
+import type { Page } from './quillet.js'
+export function headlines(page: Page): string[] {
+  return (page.sections ?? []).map((section) => {
+    if (section._component === 'cta') return section.label
+    return section.headline
+  })
+}
+`
+    expect(await complaintsAbout(output, consumer)).toEqual([])
+  })
+
+  it('tells a consumer at compile time that a block list case is missing', async () => {
+    const output = await generateTypes(COMPONENTS, ORIGIN)
+
+    const both = (cases: string) => `
+import type { Page } from './quillet.js'
+export function render(page: Page): string {
+  return (page.sections ?? [])
+    .map((section) => {
+      switch (section._component) {
+${cases}
+        default: {
+          const never_: never = section
+          return never_
+        }
+      }
+    })
+    .join('')
+}
+`
+    // Every case handled: the default is unreachable and the union is exhausted.
+    const exhaustive = both(
+      "        case 'hero':\n          return section.headline\n" +
+        "        case 'cta':\n          return section.label",
+    )
+    expect(await complaintsAbout(output, exhaustive)).toEqual([])
+
+    // One case forgotten: the compiler is what says so, which is the reason
+    // §12.2 wants a discriminant at all.
+    const missing = both("        case 'hero':\n          return section.headline")
+    expect((await complaintsAbout(output, missing)).join('\n')).toContain(
+      "is not assignable to type 'never'",
+    )
+  })
+
+  it('refuses the block the API refuses: one that says which component it is not', async () => {
+    const output = await generateTypes(COMPONENTS, ORIGIN)
+
+    // The same body is a 422 (`Say which component this block is.`), so a file
+    // that compiled it would be licensing a save the server rejects.
+    const consumer = `
+import type { Page } from './quillet.js'
+export const page: Page = { title: 't', sections: [{ headline: 'h' }] }
+`
+    expect((await complaintsAbout(output, consumer)).join('\n')).toContain('_component')
+  })
+
   it('ignores the annotations a builder writes and the generator has no use for', async () => {
     const output = await generateTypes(
       [
@@ -451,7 +516,9 @@ export function render(page: Page): string {
     // `maxItems` is a rule about a value, not a fact about its type: left in,
     // the tool enumerates every tuple up to the bound — twenty-one alternatives
     // for §4.4's own page — and a site that appends a block stops compiling.
-    expect(output).toContain('sections?: (Hero | Cta)[]')
+    expect(output).toContain(
+      "sections?: ((Hero & {_component: 'hero'}) | (Cta & {_component: 'cta'}))[]",
+    )
     expect(output).not.toContain('maxItems')
   })
 })

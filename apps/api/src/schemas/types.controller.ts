@@ -91,8 +91,12 @@ export class TypesController {
       'in PascalCase, a `Ref<T>` for the reference properties, and a `Schemas` map from ' +
       'each schema’s name to its type. Every component is one named interface, and an ' +
       'embedded component is that interface by name. Each one leads with ' +
-      '`_component?: "<name>"`, from the `const` the API compiles the schema with, so a ' +
-      'block list is `Array<Hero | Cta>` a site can `switch` on. `richtext` and `code` ' +
+      '`_component?: "<name>"`, from the `const` the API compiles the schema with. A block ' +
+      'list naming two or more components requires that marker on every block, so that ' +
+      'one is typed as an intersection per member — ' +
+      "`((Hero & {_component: 'hero'}) | (Cta & {_component: 'cta'}))[]` — which a site " +
+      'can `switch` on, rule a name out of, and have checked for a case it forgot. ' +
+      '`richtext` and `code` ' +
       'fields are `string`, as are `date`, `date-time`, `uri` and `email`; an image, ' +
       'video or file field is `Asset`; a link field is the declared `Link`. `order`, ' +
       '`preview`, `singleton`, `translatable`, `language`, `default`, `minItems` and ' +

@@ -211,7 +211,9 @@ describe('the types endpoint', () => {
 
     expect(res.text).toContain('/**\n * The block at the top of a landing page.\n */')
     expect(res.text).toContain("_component?: 'hero'")
-    expect(res.text).toContain('sections?: (Hero | Cta)[]')
+    expect(res.text).toContain(
+      "sections?: ((Hero & {_component: 'hero'}) | (Cta & {_component: 'cta'}))[]",
+    )
     expect(res.text).toContain('export type Link =')
     expect(res.text).toContain('image?: Asset')
   })
