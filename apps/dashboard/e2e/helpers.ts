@@ -185,10 +185,21 @@ export async function shot(page: Page, name: string): Promise<void> {
 /**
  * No horizontal scrollbar, which is the failure 1024 px has and 1280 px does
  * not: a fixed sidebar beside content that will not shrink.
+ *
+ * And, inside the project shell, no vertical one either: there the content
+ * area is the only thing that scrolls (`AppShell`), and a page that scrolls
+ * as a whole is a sidebar and a Save button that have left the screen. The
+ * pages drawn without the shell — sign-in, the project list — scroll the
+ * ordinary way and are only held to the first rule.
  */
 export async function expectToFit(page: Page): Promise<void> {
-  const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
-  expect(fits, 'the page scrolls sideways at this width').toBe(true)
+  const { sideways, down, shell } = await page.evaluate(() => ({
+    sideways: document.documentElement.scrollWidth > window.innerWidth,
+    down: document.documentElement.scrollHeight > window.innerHeight,
+    shell: document.getElementById('content') !== null,
+  }))
+  expect(sideways, 'the page scrolls sideways at this width').toBe(false)
+  if (shell) expect(down, 'the shell scrolls as a whole rather than its content area').toBe(false)
 }
 
 /**
@@ -244,18 +255,24 @@ export async function settle(locator: Locator): Promise<void> {
  * A dialog, a sheet or a popup is laid out *over* the page rather than in it:
  * it can have its right edge off screen while `document.documentElement` is
  * exactly as wide as the window, so the page-level check passes and the thing
- * somebody is actually reading is the thing that does not fit. Horizontally
- * only — a tall dialog scrolls, and that is what a dialog is for.
+ * somebody is actually reading is the thing that does not fit. Both ways: a
+ * tall dialog is meant to scroll inside itself, and one that is instead taller
+ * than the window is fixed in place with its buttons past an edge nothing can
+ * scroll to.
  */
 export async function expectBoxToFit(page: Page, locator: Locator): Promise<void> {
   const box = await locator.boundingBox()
   expect(box, 'the element is not on screen at all').not.toBeNull()
-  const width = page.viewportSize()?.width ?? 0
+  const { width = 0, height = 0 } = page.viewportSize() ?? {}
   // A pixel of tolerance: a border on a fractional device pixel rounds
   // outwards, and half a pixel over is not a layout anybody can see.
   expect(
     box !== null && box.x >= -1 && box.x + box.width <= width + 1,
     `the box spans ${box?.x}…${(box?.x ?? 0) + (box?.width ?? 0)} in a ${width}px window`,
+  ).toBe(true)
+  expect(
+    box !== null && box.y >= -1 && box.y + box.height <= height + 1,
+    `the box spans ${box?.y}…${(box?.y ?? 0) + (box?.height ?? 0)} in a ${height}px window`,
   ).toBe(true)
 }
 
