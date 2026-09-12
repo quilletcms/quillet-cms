@@ -718,4 +718,28 @@ describe('the locale catalogue and project locales', () => {
       .expect(200)
     expect(after.body.locales).toEqual(['en-US', 'de-DE'])
   })
+
+  it('does not count a folder _index against the locale it is written in', async () => {
+    // The same rule the environment count applies: folder metadata is not a
+    // document, and a refusal naming `landing/_index` would send somebody
+    // looking for a row the tree does not list and the dashboard cannot
+    // delete. Sent as a whole list rather than added to one, so this test does
+    // not depend on which of its neighbours ran.
+    await http()
+      .patch(`/api/v1/projects/${project.slug}`)
+      .set('Cookie', cookie)
+      .send({ locales: ['en-US', 'de-DE', 'fr-FR'] })
+      .expect(200)
+    const main = docs(ctx.app, cookie, project.slug, 'main')
+    await main
+      .put('landing/_index', 'fr-FR', { type: 'json', content: { title: 'Atterrissage' } })
+      .expect(200)
+
+    const res = await http()
+      .patch(`/api/v1/projects/${project.slug}`)
+      .set('Cookie', cookie)
+      .send({ locales: ['en-US', 'de-DE'] })
+      .expect(200)
+    expect(res.body.locales).toEqual(['en-US', 'de-DE'])
+  })
 })

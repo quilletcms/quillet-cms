@@ -5,6 +5,7 @@ import { Types, type Connection, type Model } from 'mongoose'
 import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
 import { MAX_USED_BY } from '../common/errors/in-use'
 import { isDuplicateKeyOn } from '../db/duplicate-key'
+import { INDEX_KEY } from '../documents/key.util'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
 import { EnvironmentsService } from '../environments/environments.service'
 import { CHOOSE_FROM_LIST, isKnownLocale } from '../locales/catalogue'
@@ -246,6 +247,15 @@ export class ProjectsService {
    * dashboard, with no route that could bring them back. Deleted documents do
    * not count: a soft-deleted row is history, not content.
    *
+   * Neither does a folder's `_index`, by exactly the rule
+   * `EnvironmentDeletionService.counts` applies: "document" has to mean one
+   * thing across this API, and it means what the management listing lists.
+   * Refusing a removal by naming `landing/_index` would send somebody looking
+   * for a row the tree does not show and the dashboard offers no way to
+   * delete — a refusal nobody can act on. Folder metadata in a dropped locale
+   * goes unreachable with the locale, which is the same thing that happens to
+   * it when its environment goes.
+   *
    * The referrers are one entry per key per environment, not per document: a
    * key translated in two removed locales is one thing for the caller to go
    * and fix, and naming it twice would spend two of the fifty slots on it.
@@ -262,7 +272,14 @@ export class ProjectsService {
         counts: { _id: string; documents: number }[]
         referrers: { _id: { key: string }; env: string | null }[]
       }>([
-        { $match: { projectId: project._id, locale: { $in: removed }, deletedAt: null } },
+        {
+          $match: {
+            projectId: project._id,
+            locale: { $in: removed },
+            deletedAt: null,
+            key: { $not: INDEX_KEY },
+          },
+        },
         {
           $facet: {
             counts: [{ $group: { _id: '$locale', documents: { $sum: 1 } } }, { $sort: { _id: 1 } }],

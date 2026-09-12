@@ -589,10 +589,12 @@ export const handlers: RequestHandler[] = [
       return invalid(fields, COULD_NOT_UPDATE_PROJECT)
     }
     // A locale with live documents stays. The double has one environment's
-    // worth of documents, all of them in `main`.
+    // worth of documents, all of them in `main`. Folder `_index` rows do not
+    // count, by the rule `environmentCounts` above applies and for the same
+    // reason: "document" means one thing across this API.
     const removed = previous.locales.filter((locale) => !updated.locales.includes(locale))
-    const live = [...state.documents.values()].filter((document) =>
-      removed.includes(document.locale),
+    const live = [...state.documents.values()].filter(
+      (document) => removed.includes(document.locale) && !INDEX_KEY.test(document.key),
     )
     if (live.length > 0) {
       const counts = new Map<string, number>()
