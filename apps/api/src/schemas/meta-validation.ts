@@ -129,10 +129,14 @@ export const FORMAT_CHOICES = `Choose one of: ${SCHEMA_FORMATS.join(', ')}.`
  * Safe to share, unlike the per-environment instances `createAjv` exists for:
  * `validateSchema` compiles nothing and registers nothing, so this instance
  * never learns a schema name and cannot confuse one environment's `hero` with
- * another's.
+ * another's. `checkDefault` is the one thing here that *compiles*, which is
+ * why it goes to such lengths to leave nothing behind.
+ *
+ * Exported for that reason alone: "this instance holds nothing it did not start
+ * with" is the invariant, and a test can only assert it by looking.
  */
 let meta: Ajv2020 | null = null
-function metaValidator(): Ajv2020 {
+export function metaValidator(): Ajv2020 {
   return (meta ??= createAjv())
 }
 
@@ -565,11 +569,21 @@ function checkDefault(object: Record<string, unknown>, path: string[], fields: F
   const isPointer =
     (isPropertyMap(keyword) && typeof keyword.ref === 'string') ||
     (typeof widget === 'string' && OBJECT_WIDGETS.includes(widget as Widget))
-  const carriesRef = bareRefsIn(object).length > 0 || hasLocalRef(object)
+  const carriesRef =
+    bareRefsIn(object).length > 0 ||
+    anyNodeBelow(object, (node) => typeof node.$ref === 'string' && isLocalRef(node.$ref))
   if (isPointer || carriesRef) {
     at(fields, [...path, 'default'], NO_DEFAULT_HERE)
     return
   }
+
+  // An `$id` anywhere inside the property is not compiled at all. `removeSchema`
+  // reads the *top* level only, so a nested one would be registered in the
+  // shared instance's `refs` and never taken back out — unbounded growth driven
+  // by requests that are being refused anyway, since `SCHEMA_ID` has already
+  // reported it on this same pass. Nothing is lost: the only thing the compile
+  // could add is a second sentence about one mistake.
+  if (anyNodeBelow(object, (node) => node.$id !== undefined)) return
 
   const ajv = metaValidator()
   // A fresh copy without the default itself: a schema validating its own
@@ -594,11 +608,20 @@ function checkDefault(object: Record<string, unknown>, path: string[], fields: F
   }
 }
 
-/** Whether any node below this one resolves through a `#/…` pointer. */
-function hasLocalRef(object: Record<string, unknown>): boolean {
+/**
+ * Whether this node or any below it matches.
+ *
+ * Two questions of the same shape — does a `#/…` pointer hang off this
+ * property, and does an `$id` — and both are asked of a property about to be
+ * compiled on its own.
+ */
+function anyNodeBelow(
+  object: Record<string, unknown>,
+  matches: (node: Record<string, unknown>) => boolean,
+): boolean {
   let found = false
   forEachSchemaNode(object, (node) => {
-    if (typeof node.$ref === 'string' && isLocalRef(node.$ref)) found = true
+    if (matches(node)) found = true
   })
   return found
 }

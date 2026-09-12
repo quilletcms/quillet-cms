@@ -14,6 +14,7 @@ import {
   PATTERN_TOO_LONG,
   PATTERN_WILL_NOT_COMPILE,
   PREVIEW_IS_ROOT,
+  metaValidator,
   PREVIEW_MUST_BE_TEXT,
   SCHEMA_ID,
   SINGLETON_IS_ROOT,
@@ -99,6 +100,20 @@ describe('the pattern linter', () => {
     })
   })
 })
+
+/**
+ * What the process-wide meta validator is holding: the schemas registered by
+ * `$id` and the compiled copies it has cached.
+ *
+ * `_cache` is ajv's own, reached through a cast because the invariant is about
+ * exactly that map: it is keyed by the schema *object*, and `checkDefault`
+ * builds a fresh one every call, so an entry left in it is never a hit again —
+ * only growth.
+ */
+function sharedValidator(): { refs: number; cached: number } {
+  const ajv = metaValidator() as unknown as { refs: object; _cache: Map<unknown, unknown> }
+  return { refs: Object.keys(ajv.refs).length, cached: ajv._cache.size }
+}
 
 /** A component with two text fields, which most cases below bend one rule of. */
 function component(extra: Record<string, unknown> = {}): unknown {
@@ -325,22 +340,55 @@ describe('the component settings', () => {
   })
 
   it('keeps the default check from teaching the shared validator anything', () => {
-    // `metaValidator()` is one instance for the process, and compiling a
-    // property to measure its default both caches it and registers it under
-    // any `$id` it carries. Left there, the *second* save of the same body is
-    // answered by ajv with "schema with key or id already exists" — swallowed,
-    // so the verdict silently disappears for every project on the pod, in an
-    // order nobody can reproduce. Twice, because once always passed.
-    const body = (): unknown => ({
+    // `metaValidator()` is one instance for the whole process, and compiling a
+    // property to measure its default both caches the compiled copy and
+    // registers it under every `$id` inside it. Anything left behind is growth
+    // driven by *rejected* requests from any project on the pod, for the life
+    // of the process — so the measurement is what it holds, before and after.
+    validateSchemaDocument({ type: 'object', properties: {} })
+    const before = sharedValidator()
+
+    // A plain bad default, twice: the compiled copy must be taken back out of
+    // the cache, and the verdict must not depend on having been asked before.
+    const plain = (): unknown => ({
       type: 'object',
-      properties: { x: { $id: 'hero', type: 'string', maxLength: 3, default: 'toolong' } },
+      properties: { x: { type: 'string', maxLength: 3, default: 'toolong' } },
     })
     for (let attempt = 1; attempt <= 2; attempt++) {
-      expect(validateSchemaDocument(body())).toEqual({
-        'content.properties.x.$id': SCHEMA_ID,
+      expect(validateSchemaDocument(plain())).toEqual({
         'content.properties.x.default': BAD_DEFAULT,
       })
     }
+
+    // An `$id` at the top of the property: `removeSchema` reads it and undoes
+    // the registration.
+    const topLevel = (): unknown => ({
+      type: 'object',
+      properties: { x: { $id: 'hero', type: 'string', maxLength: 3, default: 'toolong' } },
+    })
+    // A nested one: `removeSchema` never sees it, so the property must not be
+    // compiled at all — `SCHEMA_ID` is already telling the author about it, and
+    // a second sentence about the default is a second message about one mistake.
+    const nested = (): unknown => ({
+      type: 'object',
+      properties: {
+        address: {
+          type: 'object',
+          properties: { city: { $id: 'cta', type: 'string' } },
+          default: { city: 'Berlin' },
+        },
+      },
+    })
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      expect(validateSchemaDocument(topLevel())).toEqual({
+        'content.properties.x.$id': SCHEMA_ID,
+      })
+      expect(validateSchemaDocument(nested())).toEqual({
+        'content.properties.address.properties.city.$id': SCHEMA_ID,
+      })
+    }
+
+    expect(sharedValidator()).toEqual(before)
   })
 
   it('reserves `_component` as an author’s property, at any depth', () => {
