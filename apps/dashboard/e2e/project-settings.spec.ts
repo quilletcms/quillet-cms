@@ -66,7 +66,7 @@ test.describe('the locale picker', () => {
     await axeIsClean(page)
 
     // Narrowed to one entry before the keyboard takes it: the catalogue is
-    // language-and-region throughout, so "French" alone offers seventeen
+    // language-and-region throughout, so "French" alone offers sixteen
     // countries and Enter would take whichever sorts first. Typing aims at the
     // first match, which is why no ArrowDown is needed here.
     await box.fill('fr-FR')
