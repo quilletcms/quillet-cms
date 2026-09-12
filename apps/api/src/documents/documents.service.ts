@@ -162,8 +162,9 @@ export function prepareWrite(ctx: ContentContext, input: UpsertInput): PreparedW
   assertNotTooDeep(input.content)
   assertSchemaDocument(parsed, locale, ctx.project, input)
   // The pure half of the `_singletons/` rule (§8.6). The other half — whether
-  // the component it names exists and is a singleton — reads the environment,
-  // so it is `assertSingleton` inside the transaction.
+  // the component it names exists and is a singleton, and whether this key
+  // already holds one — reads the environment, so it is
+  // `assertUnderSingletons` inside the transaction.
   assertSingletonKey(parsed, input)
   return { parsed, locale, input }
 }
@@ -484,14 +485,19 @@ export class DocumentsService {
 
     // Which components have exactly one instance, read once for this write and
     // only where it can change the answer: the implicit binding of a
-    // `_singletons/` key and the three refusals below are the only readers, and
-    // a schema document, an md page and a text page are none of them. Memoised
-    // on the batch cache, so a push pays for it once.
+    // `_singletons/` key and the two refusals below are the only readers, and a
+    // schema document, an md page and a text page are none of them. Memoised on
+    // the batch cache, so a push pays for it once.
+    //
+    // `NO_SINGLETONS` for a non-json write is safe only because
+    // `assertSingletonKey` has already refused a non-json document under
+    // `_singletons/` in `prepareWrite`: without that, the lookup below would
+    // silently answer "not a singleton" for a key that is one.
     const singletons =
       input.type === 'json' && definesSchema === null
         ? await this.schemas.singletonsIn(scopeOf(ctx), { session, cache: batch })
         : NO_SINGLETONS
-    this.assertSingleton(parsed, input, effective, singletons)
+    this.assertUnderSingletons(parsed, input, document, singletons)
 
     // The default locale's draft for this key, where this write could need
     // one. Read here rather than where the merge happens, because the *binding*
@@ -523,6 +529,11 @@ export class DocumentsService {
       base?.get(parsed.key)?.schemaName ?? null,
       singletons,
     )
+
+    // Against the binding this write will actually have, rather than against
+    // the request: whichever of the four routes named it, the answer above is
+    // the one the body is about to be measured by.
+    this.assertOnlyInstance(parsed, input, effectiveSchema, singletons)
 
     // Before the body is validated and before it is hashed (§8.2): the stored
     // body *is* the sanitised one, so `maxLength` is measured on what will be
@@ -739,56 +750,80 @@ export class DocumentsService {
   }
 
   /**
-   * Everything "exactly one instance" costs on a write, in one place.
+   * What a key under the reserved `_singletons/` folder has to satisfy.
    *
-   * Three refusals, and each is about a different half of the rule (§6.6). A
-   * key under `_singletons/` has to name a singleton component, or it is a
-   * reserved key holding something arbitrary. A singleton's own key may not
-   * carry a `schema`, because the key is the binding. And a json document
-   * whose effective schema is a singleton may not live anywhere else — where
-   * the binding was named by the document there is a `schema` field to point
-   * at, and where it was inherited there is not, so the message lands on
-   * `content` (§6.6).
+   * Two refusals (§6.6). A key under `_singletons/` may only be *created* for a
+   * component that carries the flag: anything else would be arbitrary content
+   * stashed at a reserved key. An *existing* document there is left writable
+   * whatever the flag says, because §6.6 says turning the flag off leaves the
+   * singleton where it is, "a legal instance at a reserved key" — and a
+   * document that can be read and served but never saved is not legal, it is
+   * frozen. Worse in a push than in the dashboard: a checkout still holding
+   * `content/_singletons/settings.en.json` could not push that file or the four
+   * hundred beside it. A deleted row counts as absent, so a revive is a create.
+   *
+   * And a singleton's own key may not carry a `schema` at all — unconditionally,
+   * flag or no flag, because the key is the binding and a `schema` there is a
+   * statement about this document that the key overrules.
    *
    * `singletons` was read in the session, like every other refusal that reads
    * the environment: a push that writes the component and its singleton
    * together has to see both.
-   *
-   * The folder settings are the ones `writeInSession` already read, rather than
-   * a second lookup: an inherited binding is the one it is about to measure the
-   * body against, and asking twice would be a way for the two to disagree.
    */
-  private assertSingleton(
+  private assertUnderSingletons(
     parsed: ParsedKey,
     input: UpsertInput,
-    effective: EffectiveFolderSettings,
+    document: DocumentDocument | null,
     singletons: ReadonlySet<string>,
   ): void {
     const own = singletonNameOf(parsed.key)
-    if (own !== null) {
-      if (!singletons.has(own)) {
-        throw new FieldValidationException({ key: needsSingletonComponent(own) }, COULD_NOT_SAVE)
-      }
-      if (input.schema !== undefined && input.schema !== null) {
-        throw new FieldValidationException({ schema: SINGLETON_BOUND }, COULD_NOT_SAVE)
-      }
-      return
+    if (own === null) return
+    // The key first, so a key that names no singleton at all hears that rather
+    // than a sentence about a binding it does not have.
+    const live = document !== null && document.deletedAt === null
+    if (!live && !singletons.has(own)) {
+      throw new FieldValidationException({ key: needsSingletonComponent(own) }, COULD_NOT_SAVE)
     }
-    if (input.type !== 'json' || isSchemaKey(parsed.key)) return
+    if (input.schema !== undefined && input.schema !== null) {
+      throw new FieldValidationException({ schema: SINGLETON_BOUND }, COULD_NOT_SAVE)
+    }
+  }
 
-    // The binding as it will stand after this write, which is what the body
-    // will be measured against a step later.
-    const named = input.schema
-    if (named !== undefined && named !== null) {
-      if (singletons.has(named)) {
-        throw new FieldValidationException({ schema: singletonLivesAt(named) }, COULD_NOT_SAVE)
-      }
-      return
-    }
-    const inherited = effective.defaultSchema
-    if (inherited !== null && singletons.has(inherited)) {
-      throw new FieldValidationException({ content: singletonLivesAt(inherited) }, COULD_NOT_SAVE)
-    }
+  /**
+   * Refuses a second instance of a singleton component (§6.6).
+   *
+   * Measured against `effectiveSchema` — the binding this write will actually
+   * have — rather than against what the request said, because they are not the
+   * same thing and the difference was a hole: a `schema` is sent on the save
+   * that establishes a document and left off every save after it, a soft delete
+   * keeps `schemaName` on the row, and the flag-on count sees live rows only.
+   * So naming the component, deleting the document, turning the flag on and
+   * saving the same key again with no `schema` on the wire made a second live
+   * instance in four ordinary calls. The same predicate covers the two routes a
+   * request cannot state at all: an ancestor `_index`'s `defaultSchema`, and
+   * the default locale's row for a translation.
+   *
+   * The message follows the request rather than the binding: where this write
+   * named the component there is a `schema` field to put it under, and where it
+   * inherited one there is not, so it lands on `content` (§6.6).
+   *
+   * The component's own instance is the exception, and is the only key this
+   * rule is protecting: two concurrent creates of `_singletons/<name>` collide
+   * on the unique `(projectId, envId, key, locale)` index.
+   */
+  private assertOnlyInstance(
+    parsed: ParsedKey,
+    input: UpsertInput,
+    effectiveSchema: string | null,
+    singletons: ReadonlySet<string>,
+  ): void {
+    if (effectiveSchema === null || !singletons.has(effectiveSchema)) return
+    if (parsed.key === singletonKeyOf(effectiveSchema)) return
+    const named = input.schema !== undefined && input.schema !== null
+    throw new FieldValidationException(
+      { [named ? 'schema' : 'content']: singletonLivesAt(effectiveSchema) },
+      COULD_NOT_SAVE,
+    )
   }
 
   /**
@@ -953,6 +988,20 @@ export class DocumentsService {
       // the moment the flag goes on is the only moment anybody is holding the
       // component. Counted by the same bounded scan the listing uses, so the
       // number in the message is the number the library row shows.
+      //
+      // Reading in the session does *not* settle this one, and it is the only
+      // refusal on this path where that is true: this scan and a concurrent
+      // save of an instance elsewhere touch different documents, so neither
+      // transaction conflicts with the other and both commit — flag on, plus an
+      // instance outside `_singletons/`. A unique index cannot close it either,
+      // because the binding it would have to cover may live in an ancestor
+      // `_index` body or on the default locale's row, so there is no field to
+      // index. Closing it would take a version guard on the component's own row
+      // (re-read `_schemas/<name>` at the end of this transaction and abort if
+      // it moved); the window is narrow, the state it produces is visible —
+      // the library row counts it and the delete guard names it — and the
+      // *other* refusal, which is a predicate rather than a count, is
+      // race-free, so it is documented rather than closed.
       if (isSingletonSchema(input.content)) {
         const elsewhere = await this.instancesElsewhere(session, ctx, binding.definesSchema)
         if (elsewhere > 0) {
@@ -1278,7 +1327,7 @@ export class DocumentsService {
    * components they are built from together, and a dependant that will not be
    * there either is not a reason to refuse.
    */
-  async componentDependants(
+  private async componentDependants(
     session: ClientSession | null,
     ctx: ContentContext,
     names: string[],
@@ -1286,10 +1335,15 @@ export class DocumentsService {
   ): Promise<InUseReferrer[]> {
     if (names.length === 0) return []
     const leaving = new Set(going.map((target) => identityOf(target.key, target.locale)))
+    // A set rather than a scan of what is already there: the three reads below
+    // find the same document by different routes, and this runs over a scan of
+    // up to `MAX_SCANNED` rows inside the transaction that is about to write.
+    const seen = new Set<string>()
     const found: InUseReferrer[] = []
     const add = (key: string, locale: string): void => {
-      if (leaving.has(identityOf(key, locale))) return
-      if (found.some((row) => row.key === key && row.locale === locale)) return
+      const identity = identityOf(key, locale)
+      if (leaving.has(identity) || seen.has(identity)) return
+      seen.add(identity)
       found.push({ key, locale })
     }
 

@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common'
 import request from 'supertest'
 import { getModelToken } from '@nestjs/mongoose'
-import type { Model } from 'mongoose'
+import { Types, type Model } from 'mongoose'
 import {
   Document as DocumentSchemaClass,
   type DocumentDocument,
@@ -2292,6 +2292,116 @@ describe('component settings, end to end', () => {
       expect(scoped.body.results).toEqual([
         expect.objectContaining({ key: '_singletons/settings' }),
       ])
+    })
+
+    it('refuses reviving an instance the flag was turned on behind', async () => {
+      const { api } = await fixture()
+      await api
+        .put('_schemas/settings', 'en-US', { type: 'json', content: PLAIN_SETTINGS })
+        .expect(200)
+      await api
+        .put('conf/a', 'en-US', { type: 'json', schema: 'settings', content: { title: 'a' } })
+        .expect(200)
+      // A soft delete leaves `schemaName` on the row, and the count sees live
+      // rows only — so the flag goes on with an instance still stored.
+      await api.del('conf/a', 'en-US').expect(204)
+      await api.put('_schemas/settings', 'en-US', { type: 'json', content: SETTINGS }).expect(200)
+      await api
+        .put('_singletons/settings', 'en-US', { type: 'json', content: { title: 'Acme' } })
+        .expect(200)
+
+      // The write that used to make a second live instance: no `schema` on the
+      // wire, and a stored row that still names one. Which is what a CLI push
+      // of a restored file sends.
+      const res = await api
+        .put('conf/a', 'en-US', { type: 'json', content: { title: 'a' } })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        content: '`settings` is a singleton; its one instance is `_singletons/settings`.',
+      })
+      // And the environment still holds exactly one.
+      const listed = await api.list({ prefix: 'conf/' }).expect(200)
+      expect(listed.body.items).toEqual([])
+    })
+
+    it('refuses a translation of a key the default locale bound to a singleton', async () => {
+      const { api, projectId, envId } = await singleton()
+      await api
+        .put('_singletons/settings', 'en-US', { type: 'json', content: { title: 'Acme' } })
+        .expect(200)
+      // Past the API, because the refusals above are what stop this row
+      // existing: a live default-locale row naming the singleton, which is what
+      // a translation of that key is bound by.
+      await seedDocument(app, {
+        projectId,
+        envId,
+        key: 'conf/a',
+        locale: 'en-US',
+        content: { title: 'a' },
+      })
+      const documents = app.get<Model<DocumentDocument>>(getModelToken(DocumentSchemaClass.name))
+      // Scoped to this fixture's environment: `conf/a` is a key other tests in
+      // this file use too, and an unscoped filter would reach one of theirs.
+      await documents.updateOne(
+        {
+          projectId: new Types.ObjectId(projectId),
+          envId: new Types.ObjectId(envId),
+          key: 'conf/a',
+          locale: 'en-US',
+        },
+        { $set: { schemaName: 'settings' } },
+      )
+
+      const res = await api
+        .put('conf/a', 'de-DE', { type: 'json', content: { title: 'a' } })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        content: '`settings` is a singleton; its one instance is `_singletons/settings`.',
+      })
+    })
+
+    it('keeps editing the leftover instance once the flag goes off', async () => {
+      const { api, cli } = await singleton()
+      await api
+        .put('_singletons/settings', 'en-US', { type: 'json', content: { title: 'Acme' } })
+        .expect(200)
+      await api
+        .put('_schemas/settings', 'en-US', { type: 'json', content: PLAIN_SETTINGS })
+        .expect(200)
+
+      // §6.6: a legal instance at a reserved key. Legal means editable.
+      const saved = await api
+        .put('_singletons/settings', 'en-US', { type: 'json', content: { title: 'Edited' } })
+        .expect(200)
+      expect(saved.body).toMatchObject({ effectiveSchema: null, schemaSource: null })
+      // And pushable, which is the case that took 499 other entries down with it.
+      await cli
+        .bulk({
+          documents: [
+            {
+              key: '_singletons/settings',
+              locale: 'en-US',
+              type: 'json',
+              content: { title: 'Pushed' },
+            },
+            { key: 'notes/x', locale: 'en-US', type: 'json', content: {} },
+          ],
+        })
+        .expect(200)
+      expect((await api.get('_singletons/settings', 'en-US').expect(200)).body.content).toEqual({
+        title: 'Pushed',
+      })
+      await api.get('notes/x', 'en-US').expect(200)
+
+      // Nothing *new* may be stashed under the reserved folder, which is what
+      // that refusal is for — a revive included.
+      await api.del('_singletons/settings', 'en-US').expect(204)
+      const revived = await api
+        .put('_singletons/settings', 'en-US', { type: 'json', content: { title: 'Back' } })
+        .expect(422)
+      expect(revived.body.fields).toEqual({
+        key: '`_singletons/settings` needs a singleton component called `settings`.',
+      })
     })
   })
 
