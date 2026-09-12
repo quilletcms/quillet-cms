@@ -1,0 +1,298 @@
+import { SCHEMA_NAME_PATTERN } from './schema-key'
+import type { Widget } from './x-quillet'
+
+/** What a pattern puts where a body has an array index. */
+export const WILDCARD = '*'
+
+/** One place a schema describes a value, and what it says about it. */
+export type SchemaPath = {
+  /**
+   * Dotted and root-relative, with `*` for one array index — a *pattern*,
+   * because a schema describes a shape and the shape of an array says nothing
+   * about how many entries a body puts in it.
+   */
+  path: string
+  /** The schema an `x-quillet.ref` here must point at, or `'*'` for any. */
+  ref?: string
+  /** The widget this property declares, if any. */
+  widget?: Widget
+  /** `false` only where the property, or a group above it, says so (§5). */
+  translatable: boolean
+}
+
+/**
+ * Everything one walk of a schema learned about the bodies under it.
+ *
+ * Two lists because a schema describes two kinds of place: the values a body
+ * holds, and the objects it holds them in. A group is not a value — nothing is
+ * stored at it that a widget or a reference could describe — but it is the one
+ * place `_component` may not appear, so the walk that finds the leaves has to
+ * report it too.
+ */
+export type SchemaDescent = {
+  paths: SchemaPath[]
+  /**
+   * Every inline object below the root, as a pattern.
+   *
+   * A *group*: an object the author wrote inside this schema rather than a
+   * component this schema names. The distinction is exactly the `_component`
+   * injection (§4.2) — the compiler puts the property on the root of every
+   * schema in the registry and nowhere else — so a component root, reached by
+   * a bare `$ref`, is not one and the body root is not one either.
+   */
+  groups: string[]
+}
+
+/** How the walk loads a schema another one names by bare `$ref`. */
+export type SchemaResolver = (name: string) => Promise<Record<string, unknown> | null>
+
+/**
+ * One walk of a schema, answering every question the write path asks of it.
+ *
+ * Where a reference belongs, where a rich text field is, where a link is,
+ * which paths are shared across locales, and which objects are groups — all
+ * asked of the same nodes on the same write, where five walks would eventually
+ * disagree about whether a path inside an embedded component counts.
+ * Structural and deliberately narrow, exactly as the reference reader was:
+ * `properties` (a named field), `prefixItems` (a literal index), `items` (a
+ * wildcard index) and `$ref` (a pointer resolved inside this schema, or a bare
+ * name loaded through the resolver). A `patternProperties` describes several
+ * shapes at once, so no single pattern is true of it. The one applicator that
+ * is descended into is the block list's `oneOf`, whose branches are all bare
+ * component names and all describe the same wildcard slot (§4.2).
+ *
+ * A leaf is any node the descent does not go below, and it gets an entry: the
+ * shared-field question is asked of every path, not only of the ones with a
+ * widget.
+ */
+export async function descendSchema(
+  schema: unknown,
+  resolve: SchemaResolver,
+): Promise<SchemaDescent> {
+  const found: SchemaPath[] = []
+  const groups: string[] = []
+  await descend(schema, [], {
+    found,
+    groups,
+    resolve,
+    root: schema,
+    names: new Set(),
+    pointers: new Set(),
+    translatable: true,
+    component: true,
+  })
+  return { paths: found, groups }
+}
+
+/** Everything a schema says about the values a body may hold, as patterns. */
+export async function propertyPathsOf(
+  schema: unknown,
+  resolve: SchemaResolver,
+): Promise<SchemaPath[]> {
+  return (await descendSchema(schema, resolve)).paths
+}
+
+/** The paths that declare one widget, in walk order. */
+export function pathsWithWidget(paths: readonly SchemaPath[], widget: Widget): string[] {
+  return paths.filter((entry) => entry.widget === widget).map((entry) => entry.path)
+}
+
+/**
+ * Whether a body path is one of the places a pattern describes.
+ *
+ * Segment for segment, with `*` matching exactly one — an array index, which
+ * is the only thing a schema cannot name in advance. Never a suffix or a
+ * prefix match: `blocks` and `blocks.0` are a property and an element of it,
+ * and a check that confused the two would look for a value where the body
+ * holds the array itself.
+ */
+export function matchesPattern(path: string, pattern: string): boolean {
+  const segments = path.split('.')
+  const wanted = pattern.split('.')
+  if (segments.length !== wanted.length) return false
+  return wanted.every((segment, index) => segment === WILDCARD || segment === segments[index])
+}
+
+/** One value a body holds at a pattern, and the concrete path it holds it at. */
+export type ValueAt = { path: string; value: unknown }
+
+/**
+ * Every value in a body at one of `patterns`, with its concrete path.
+ *
+ * A walk of the *body* rather than an index into it, because a pattern holds
+ * wildcards: `sections.*.link` is however many links the array happens to
+ * hold, and each of them needs a path of its own for a message to sit under.
+ *
+ * Shared by everything that has a list of patterns and a body: the sanitiser
+ * has its own copy because it rebuilds the body as it goes, and the readers —
+ * links, the `_component` check — all ask this one question.
+ *
+ * `nested` says whether a match is the end of that branch. A link or a rich
+ * text field is a *value*, and nothing inside one is described by another
+ * pattern, so the default stops there. A group is not: a group holds groups,
+ * and `address.inner` is as much a group as `address` is.
+ */
+export function valuesAt(
+  content: unknown,
+  patterns: readonly string[],
+  { nested = false }: { nested?: boolean } = {},
+): ValueAt[] {
+  if (patterns.length === 0) return []
+  const found: ValueAt[] = []
+  const walk = (node: unknown, path: string[]): void => {
+    const dotted = path.join('.')
+    if (path.length > 0 && patterns.some((pattern) => matchesPattern(dotted, pattern))) {
+      found.push({ path: dotted, value: node })
+      if (!nested) return
+    }
+    if (Array.isArray(node)) {
+      node.forEach((item, index) => walk(item, [...path, String(index)]))
+      return
+    }
+    if (node === null || typeof node !== 'object') return
+    for (const [name, value] of Object.entries(node as Record<string, unknown>)) {
+      walk(value, [...path, name])
+    }
+  }
+  walk(content, [])
+  return found
+}
+
+/**
+ * What a descent carries besides the node and the path that reached it.
+ *
+ * Both `seen` sets are scoped to the *path* rather than to the walk: a schema
+ * reachable down two different properties is two entries, and only a branch
+ * that has already opened something is going round in a circle. Two sets
+ * rather than one because a pointer means nothing outside the document it
+ * points into — `#/$defs/item` in `page` and in `cta` are two subschemas that
+ * happen to be spelled the same.
+ *
+ * `translatable` is inherited, which is what "the group collapses to one line"
+ * means in §5: a group marked shared makes every field under it shared.
+ */
+type Descent = {
+  found: SchemaPath[]
+  groups: string[]
+  resolve: SchemaResolver
+  /** The schema `#/…` resolves against: whichever one is being walked now. */
+  root: unknown
+  names: ReadonlySet<string>
+  pointers: ReadonlySet<string>
+  translatable: boolean
+  /**
+   * Whether this node is the root of a component rather than an inline object.
+   *
+   * True for the schema being walked and for whatever a bare `$ref` resolves
+   * to, and nothing else — a `#/$defs/…` target included, since the compiler
+   * injects `_component` by *registered name* and a pointer's target has none.
+   */
+  component: boolean
+}
+
+async function descend(node: unknown, path: string[], at: Descent): Promise<void> {
+  if (node === null || typeof node !== 'object' || Array.isArray(node)) return
+  const schema = node as Record<string, unknown>
+  const raw = schema['x-quillet']
+  const keyword =
+    raw !== null && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as { ref?: unknown; widget?: unknown; translatable?: unknown })
+      : {}
+  const translatable = keyword.translatable === false ? false : at.translatable
+  // Below this node nothing is a component root until a `$ref` says so.
+  const here: Descent = { ...at, translatable, component: false }
+
+  const ref = typeof keyword.ref === 'string' ? keyword.ref : null
+  const widget = typeof keyword.widget === 'string' ? (keyword.widget as Widget) : null
+  // A reference and a widget are both pointers: the property *is* the value,
+  // and whatever else the author wrote about the object describes the thing
+  // pointed at rather than the body.
+  if (ref !== null || widget !== null) {
+    at.found.push({
+      path: path.join('.'),
+      ...(ref !== null ? { ref } : {}),
+      ...(widget !== null ? { widget } : {}),
+      translatable,
+    })
+    return
+  }
+
+  const named = schema.$ref
+  if (typeof named === 'string' && named.startsWith('#')) {
+    if (at.pointers.has(named)) return
+    await descend(resolvePointer(at.root, named), path, {
+      ...here,
+      pointers: new Set([...at.pointers, named]),
+      // `#` is how a recursive schema spells its own root, and that root is
+      // the node the compiler injected `_component` into.
+      component: named === '#',
+    })
+    return
+  }
+  if (typeof named === 'string' && SCHEMA_NAME_PATTERN.test(named)) {
+    if (at.names.has(named)) return
+    const other = await at.resolve(named)
+    // A new root, and no pointers: a `#/$defs/…` inside the schema just
+    // loaded points into *that* one.
+    await descend(other, path, {
+      ...here,
+      root: other,
+      names: new Set([...at.names, named]),
+      pointers: new Set(),
+      component: true,
+    })
+    return
+  }
+
+  let descended = false
+  const properties = schema.properties
+  if (properties !== null && typeof properties === 'object' && !Array.isArray(properties)) {
+    // An object with fields that no `$ref` named and that is not the body's
+    // own root: the one place `_component` is nobody's.
+    if (!at.component && path.length > 0) at.groups.push(path.join('.'))
+    for (const [name, value] of Object.entries(properties as Record<string, unknown>)) {
+      await descend(value, [...path, name], here)
+    }
+    descended = true
+  }
+  // `prefixItems` before `items`, and that order is the rule rather than a
+  // preference: in 2020-12 `items` describes the elements *past* the prefix,
+  // and `matchesPattern` takes the first pattern that matches — so the literal
+  // index has to be offered before the wildcard that would also swallow it.
+  if (Array.isArray(schema.prefixItems)) {
+    for (const [index, item] of schema.prefixItems.entries()) {
+      await descend(item, [...path, String(index)], here)
+    }
+    descended = true
+  }
+  if (schema.items !== undefined) {
+    await descend(schema.items, [...path, WILDCARD], here)
+    descended = true
+  }
+  if (Array.isArray(schema.oneOf)) {
+    for (const branch of schema.oneOf) await descend(branch, path, here)
+    descended = true
+  }
+
+  // A leaf: a string, a number, a boolean, or a node the descent has no rule
+  // for. The root itself is not one — there is no path to report it under.
+  if (!descended && path.length > 0) at.found.push({ path: path.join('.'), translatable })
+}
+
+/**
+ * The subschema a `#/…` reference names, or `null` when it names nothing.
+ *
+ * RFC 6901, which is two escapes and a walk. `#` on its own is the root, which
+ * is how a recursive schema spells itself. `~1` before `~0`, or an escaped
+ * tilde in front of a `1` would be read as an escaped slash.
+ */
+function resolvePointer(root: unknown, ref: string): unknown {
+  let node = root
+  for (const escaped of ref.slice(1).split('/')) {
+    if (escaped === '') continue
+    const segment = escaped.replace(/~1/g, '/').replace(/~0/g, '~')
+    if (node === null || typeof node !== 'object') return null
+    node = Array.isArray(node) ? node[Number(segment)] : (node as Record<string, unknown>)[segment]
+  }
+  return node ?? null
+}

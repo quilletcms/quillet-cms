@@ -27,7 +27,8 @@ import {
   wouldCycle,
   wouldNest,
 } from './composition'
-import { referencePropertiesOf, type ReferenceProperty } from './references'
+import { referencePropertiesIn, type ReferenceProperty } from './references'
+import { descendSchema, pathsWithWidget, type SchemaDescent } from './schema-paths'
 import { SCHEMAS_PREFIX, schemaNameOf } from './schema-key'
 import { bareRefsIn, forEachSchemaNode } from './schema-walk'
 import { SCHEMA_CHANGED, type SchemaChangedEvent } from './schemas.events'
@@ -80,11 +81,12 @@ export type SchemaBatchCache = {
   /** The bodies themselves, so two questions about one schema are one read. */
   stored: Map<string, StoredSchema | null>
   compiled: Map<string, CompiledSchema | null>
-  references: Map<string, ReferenceProperty[]>
+  /** One descent per schema: see `describe` for what it answers. */
+  paths: Map<string, SchemaDescent>
 }
 
 export function newSchemaBatchCache(): SchemaBatchCache {
-  return { stored: new Map(), compiled: new Map(), references: new Map() }
+  return { stored: new Map(), compiled: new Map(), paths: new Map() }
 }
 
 export function forgetSchemaBatchCache(cache: SchemaBatchCache | undefined): void {
@@ -92,7 +94,7 @@ export function forgetSchemaBatchCache(cache: SchemaBatchCache | undefined): voi
   cache.names = undefined
   cache.stored.clear()
   cache.compiled.clear()
-  cache.references.clear()
+  cache.paths.clear()
 }
 
 /** How a caller says which session to read in, and what it already knows. */
@@ -404,41 +406,91 @@ export class SchemasService {
   }
 
   /**
-   * Where a schema says a body carries references, and what each must point at.
+   * The one descent of a schema, remembered for the batch that asked.
    *
-   * Read in the same mode as the validator that just ran, and through the same
-   * `$ref` resolution: the properties of a draft schema describe a draft body,
+   * Five questions are asked of the same nodes on the same write — where a
+   * reference belongs, where a rich text field is, where a link is, which
+   * paths are shared across locales, and which objects are groups — so there
+   * is one walk and five projections of it. Five walks would eventually
+   * disagree about whether a path inside an embedded component counts.
+   *
+   * Read in the same mode as the validator that is about to run, through the
+   * same `$ref` resolution: the paths of a draft schema describe a draft body,
    * and measuring one against the other is the whole reason both are read in
    * the caller's session.
    *
-   * Cached per batch beside the compiled validators rather than per process. It
-   * is two cheap reads and a walk of a body-less object, where compiling is
-   * code generation — and a push of five hundred pages in one folder is the
-   * only place the repetition is worth anything.
+   * Keyed by the version actually being read, as `readSchema` is: a publish
+   * making `hero` live reads its draft, and an entry stored under
+   * `published:hero` would be handed to the next call that meant the old one.
+   *
+   * Cached per batch rather than per process: it is two cheap reads and a walk
+   * of a body-less object, where compiling is code generation — and a push of
+   * five hundred pages in one folder is the only place the repetition is worth
+   * anything.
    */
+  async describe(
+    scope: ContentScope,
+    name: string,
+    mode: SchemaMode,
+    options: SchemaReadOptions = {},
+  ): Promise<SchemaDescent> {
+    const key = `${this.modeFor(name, mode, options)}:${name}`
+    const known = options.cache?.paths.get(key)
+    if (known) return known
+
+    const stored = await this.readSchema(scope, name, mode, options)
+    const descent = stored
+      ? await descendSchema(stored.content, async (other) => {
+          const resolved = await this.readSchema(scope, other, mode, options)
+          return resolved?.content ?? null
+        })
+      : { paths: [], groups: [] }
+    options.cache?.paths.set(key, descent)
+    return descent
+  }
+
+  /**
+   * Every `widget: richtext` path of a schema, as patterns.
+   *
+   * What the sanitiser rewrites before a body is validated or hashed (§8.2).
+   */
+  async richtextPaths(
+    scope: ContentScope,
+    name: string,
+    mode: SchemaMode,
+    options: SchemaReadOptions = {},
+  ): Promise<string[]> {
+    return pathsWithWidget((await this.describe(scope, name, mode, options)).paths, 'richtext')
+  }
+
+  /** The same for `widget: link` (§8.4). */
+  async linkPaths(
+    scope: ContentScope,
+    name: string,
+    mode: SchemaMode,
+    options: SchemaReadOptions = {},
+  ): Promise<string[]> {
+    return pathsWithWidget((await this.describe(scope, name, mode, options)).paths, 'link')
+  }
+
+  /** Every inline object of a schema, which is where `_component` is nobody's. */
+  async groupPaths(
+    scope: ContentScope,
+    name: string,
+    mode: SchemaMode,
+    options: SchemaReadOptions = {},
+  ): Promise<string[]> {
+    return (await this.describe(scope, name, mode, options)).groups
+  }
+
+  /** Where a schema says a body carries references, and what each must point at. */
   async referenceProperties(
     ctx: ContentContext,
     name: string,
     mode: SchemaMode,
     options: SchemaReadOptions = {},
   ): Promise<ReferenceProperty[]> {
-    // Keyed by the version actually being read, as `readSchema` is: a publish
-    // that is making `hero` live reads its draft, and an entry stored under
-    // `published:hero` would be handed to the next call that meant the old one.
-    const batchKey = `${this.modeFor(name, mode, options)}:${name}`
-    const known = options.cache?.references.get(batchKey)
-    if (known) return known
-
-    const scope = scopeOf(ctx)
-    const stored = await this.readSchema(scope, name, mode, options)
-    const properties = stored
-      ? await referencePropertiesOf(stored.content, async (other) => {
-          const resolved = await this.readSchema(scope, other, mode, options)
-          return resolved?.content ?? null
-        })
-      : []
-    options.cache?.references.set(batchKey, properties)
-    return properties
+    return referencePropertiesIn((await this.describe(scopeOf(ctx), name, mode, options)).paths)
   }
 
   /**
