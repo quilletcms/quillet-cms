@@ -38,10 +38,16 @@ export function AppShell({ project, environments, env, children }: AppShellProps
 
   return (
     <ShellSlotsProvider>
-      <div className="grid h-screen grid-cols-[280px_1fr]">
+      {/* The one row is `minmax(0, 1fr)` rather than the implicit `auto`: an
+          auto row grows to its content, and a Details column taller than the
+          window then stretched the whole shell past it — the page scrolled,
+          sidebar and all, which is exactly what `main`'s own scrolling is
+          there to prevent. Capped at the window, the column is what shrinks
+          and `main` is what scrolls. */}
+      <div className="grid h-screen grid-cols-[280px_1fr] grid-rows-[minmax(0,1fr)]">
         <SkipLink />
         <Sidebar project={project} environments={environments} env={env} />
-        <div className="grid min-w-0 grid-rows-[56px_1fr]">
+        <div className="grid min-h-0 min-w-0 grid-rows-[56px_1fr]">
           <TopBar project={project} />
           <main
             ref={content}
