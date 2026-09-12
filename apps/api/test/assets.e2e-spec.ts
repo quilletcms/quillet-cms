@@ -31,17 +31,22 @@ type RawAnswer = { status: number; body: unknown }
  * One request, with exactly these bytes as its body.
  *
  * supertest builds its multipart with `form-data`, which always closes the
- * envelope and always declares a matching `Content-Length` — so the two shapes
- * of a body that ends early, and a body that keeps arriving after the cap, can
- * only be posted by writing the socket by hand. `chunks` are written with a
- * gap between them so the server has a chance to answer mid-body; a write that
- * fails because it already did is not a failure of the test.
+ * envelope and always declares a matching `Content-Length` — so a body that
+ * ends early, and a body that keeps arriving after the cap, can only be posted
+ * by writing the socket by hand. `chunks` are written with a gap between them
+ * so the server has a chance to answer mid-body, and a write that fails
+ * because it already did is not a failure of the test. `end: false` never
+ * finishes the body, so an answer can only have come from the headers.
+ *
+ * The socket is destroyed on the way out whatever happened: a request left
+ * open outlives the test and `app.close()` waits for it.
  */
 function postRaw(
   app: INestApplication,
   path: string,
   headers: Record<string, string>,
   body: Buffer | Buffer[],
+  end = true,
 ): Promise<RawAnswer> {
   const { port } = app.getHttpServer().address() as AddressInfo
   const chunks = Array.isArray(body) ? body : [body]
@@ -51,21 +56,32 @@ function postRaw(
       res.on('data', (chunk: Buffer) => received.push(chunk))
       res.on('end', () => {
         const text = Buffer.concat(received).toString('utf8')
-        resolve({ status: res.statusCode ?? 0, body: text === '' ? null : JSON.parse(text) })
+        settle(() =>
+          resolve({ status: res.statusCode ?? 0, body: text === '' ? null : JSON.parse(text) }),
+        )
       })
     })
-    let answered = false
-    req.on('response', () => {
-      answered = true
-    })
-    // The server may well have written its refusal and gone; that is the point
-    // of the test, not an error in it.
+    const deadline = setTimeout(
+      () => settle(() => reject(new Error('postRaw: no answer in 5s'))),
+      5000,
+    )
+    let over = false
+    const settle = (finish: () => void): void => {
+      if (over) return
+      over = true
+      clearTimeout(deadline)
+      req.destroy()
+      finish()
+    }
     req.on('error', (err) => {
-      if (!answered) reject(err)
+      // The server may well have written its refusal and gone; that is the
+      // point of these tests, not an error in them.
+      if (!over) settle(() => reject(err))
     })
     const write = (index: number): void => {
+      if (over) return
       if (index === chunks.length) {
-        req.end()
+        if (end) req.end()
         return
       }
       req.write(chunks[index], () => setTimeout(() => write(index + 1), 1))
@@ -420,10 +436,14 @@ describe('the asset management api', () => {
 describe('an upload over the cap', () => {
   let harness: TestApp
   let api: AssetsClient
+  let cookie: string[]
+  let slug: string
   beforeAll(async () => {
     harness = await withTestApp({ env: { ASSET_MAX_BYTES: '64kb' } })
-    const { cookie } = await registerAndLogin(harness.app)
+    const session = await registerAndLogin(harness.app)
+    cookie = session.cookie
     const project = await createProject(harness.app, cookie)
+    slug = project.slug
     api = assets(harness.app, cookie, project.slug)
   })
   afterAll(() => harness?.close())
@@ -441,6 +461,66 @@ describe('an upload over the cap', () => {
 
   it('still takes a file under it', async () => {
     await api.upload('pixel.png').expect(201)
+  })
+
+  it('bounds the whole request, not one part: many parts each under the cap', async () => {
+    const BOUNDARY = 'quillet-many-parts'
+    const part = (index: number) =>
+      Buffer.concat([
+        Buffer.from(
+          `--${BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="p${index}.bin"\r\n` +
+            'Content-Type: application/octet-stream\r\n\r\n',
+        ),
+        Buffer.alloc(32 * 1024, 0x7a),
+        Buffer.from('\r\n'),
+      ])
+    // Ten parts of 32 KB: every one of them under the 64 KB cap, 320 KB together.
+    const chunks = [
+      ...Array.from({ length: 10 }, (_, index) => part(index)),
+      Buffer.from(`--${BOUNDARY}--\r\n`),
+    ]
+    const res = await postRaw(
+      harness.app,
+      `/api/v1/projects/${slug}/assets`,
+      {
+        cookie: cookie.join('; '),
+        'content-type': `multipart/form-data; boundary=${BOUNDARY}`,
+        'transfer-encoding': 'chunked',
+      },
+      chunks,
+    )
+    expect(res.status).toBe(413)
+    expect(res.body).toEqual({
+      error: 'payload_too_large',
+      message: 'Files may be at most 64 KB.',
+    })
+    const list = await api.list().expect(200)
+    expect(list.body.items).toHaveLength(1)
+  })
+
+  it('refuses a declared length over the cap before a byte of the body is read', async () => {
+    const BOUNDARY = 'quillet-declared'
+    const opening = Buffer.from(
+      `--${BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="big.bin"\r\n` +
+        'Content-Type: application/octet-stream\r\n\r\n',
+    )
+    // The body is never finished: an answer can only have come from the header.
+    const res = await postRaw(
+      harness.app,
+      `/api/v1/projects/${slug}/assets`,
+      {
+        cookie: cookie.join('; '),
+        'content-type': `multipart/form-data; boundary=${BOUNDARY}`,
+        'content-length': String(64 * 1024 * 1024),
+      },
+      [opening],
+      false,
+    )
+    expect(res.status).toBe(413)
+    expect(res.body).toEqual({
+      error: 'payload_too_large',
+      message: 'Files may be at most 64 KB.',
+    })
   })
 })
 
