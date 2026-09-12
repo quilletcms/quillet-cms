@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
+import { fx } from '../msw/fixtures'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
 import { copy } from '@/lib/copy'
@@ -13,6 +14,23 @@ function patches() {
 }
 
 describe('/settings (the project itself)', () => {
+  // The role rides on the project, and a session's role is never `null` — so
+  // a project that answers with none has broken the contract. That has to be
+  // visible: a skeleton that never resolves is indistinguishable from a slow
+  // request, and has no way out.
+  it('says so when the project names no role, rather than loading for ever', async () => {
+    server.use(
+      http.get('/api/v1/projects/:project', () => HttpResponse.json({ ...fx.project, role: null })),
+    )
+    await renderRoute('/p/acme/settings')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not work out your role on this project.',
+    )
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'Loading the project settings' })).toBeNull()
+  })
+
   it('saves a name change and the shell says so straight away', async () => {
     await renderRoute('/p/acme/settings')
     const name = await screen.findByLabelText('Name')

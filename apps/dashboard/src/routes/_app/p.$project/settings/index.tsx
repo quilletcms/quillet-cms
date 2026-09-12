@@ -1,4 +1,5 @@
 import { createFileRoute, getRouteApi } from '@tanstack/react-router'
+import { ApiError } from '@/api/errors'
 import { useMyRole } from '@/api/hooks/members'
 import { ProjectForm } from '@/components/settings/project-form'
 import { EmptyState } from '@/components/states/empty-state'
@@ -32,14 +33,22 @@ export const Route = createFileRoute('/_app/p/$project/settings/')({
  */
 function ProjectSettings() {
   const { project } = shell.useLoaderData()
-  const { role, isError, error, refetch } = useMyRole(project.slug)
+  const { role, isPending, isError, error, refetch } = useMyRole(project.slug)
 
   // An unknown role is never a verdict. A settled query with no role — the
   // `null` the API gives a key actor — is a contract violation for a session,
-  // and the honest answer to it is still "not known", not "not an owner".
+  // and the honest answer to it is still "not known", not "not an owner". But
+  // a violated contract has to be visible: a skeleton that never resolves is
+  // a slow request to anybody looking at it, with no way out.
   if (role === undefined) {
     if (isError) return <ErrorState error={error} onRetry={refetch} />
-    return <LoadingState label="Loading the project settings" />
+    if (isPending) return <LoadingState label="Loading the project settings" />
+    return (
+      <ErrorState
+        error={new ApiError(500, 'no_role', 'Could not work out your role on this project.', {})}
+        onRetry={refetch}
+      />
+    )
   }
 
   if (role !== 'owner') {
