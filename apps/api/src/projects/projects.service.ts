@@ -245,32 +245,55 @@ export class ProjectsService {
    * no longer resolves — unreachable through delivery and unlistable in the
    * dashboard, with no route that could bring them back. Deleted documents do
    * not count: a soft-deleted row is history, not content.
+   *
+   * The referrers are one entry per key per environment, not per document: a
+   * key translated in two removed locales is one thing for the caller to go
+   * and fix, and naming it twice would spend two of the fifty slots on it.
+   * Environments in key order, as every environment listing is, so the answer
+   * reads the way the dashboard does.
    */
   private async assertLocalesUnused(project: ProjectDocument, removed: string[]): Promise<void> {
-    const filter = { projectId: project._id, locale: { $in: removed }, deletedAt: null }
-    const counts = await this.documents
-      .aggregate<{ _id: string; documents: number }>([
-        { $match: filter },
-        { $group: { _id: '$locale', documents: { $sum: 1 } } },
-        { $sort: { _id: 1 } },
+    const environments = await this.environments.list(project._id.toString())
+    const envIds = environments.map((env) => env._id)
+    const envKeys = environments.map((env) => env.key)
+
+    const [result] = await this.documents
+      .aggregate<{
+        counts: { _id: string; documents: number }[]
+        referrers: { _id: { key: string }; env: string | null }[]
+      }>([
+        { $match: { projectId: project._id, locale: { $in: removed }, deletedAt: null } },
+        {
+          $facet: {
+            counts: [{ $group: { _id: '$locale', documents: { $sum: 1 } } }, { $sort: { _id: 1 } }],
+            referrers: [
+              { $group: { _id: { envId: '$envId', key: '$key' } } },
+              // The environment's key, looked up in the list read above: the
+              // sort has to be by key, and a `$lookup` would be a second
+              // collection to name for what is a handful of ids.
+              {
+                $addFields: {
+                  env: { $arrayElemAt: [envKeys, { $indexOfArray: [envIds, '$_id.envId'] }] },
+                },
+              },
+              { $sort: { env: 1, '_id.key': 1 } },
+              { $limit: MAX_USED_BY },
+            ],
+          },
+        },
       ])
       .exec()
-    if (counts.length === 0) return
+    if (!result || result.counts.length === 0) return
 
-    const rows = await this.documents
-      .find(filter)
-      .select({ envId: 1, key: 1 })
-      .sort({ locale: 1, envId: 1, key: 1 })
-      .limit(MAX_USED_BY)
-      .lean<{ envId: Types.ObjectId; key: string }[]>()
-      .exec()
-    const environments = await this.environments.list(project._id.toString())
-    const envKeys = new Map(environments.map((env) => [env._id.toString(), env.key]))
-
-    const uses: LocaleUse[] = counts.map((row) => ({ locale: row._id, documents: row.documents }))
-    const usedBy: LocaleReferrer[] = rows.map((row) => ({
-      env: envKeys.get(row.envId.toString()) ?? row.envId.toString(),
-      key: row.key,
+    const uses: LocaleUse[] = result.counts.map((row) => ({
+      locale: row._id,
+      documents: row.documents,
+    }))
+    // `$arrayElemAt` at index -1 is `null`: an environment row that vanished
+    // between the two reads. Its documents still count; it is named by nothing.
+    const usedBy: LocaleReferrer[] = result.referrers.map((row) => ({
+      env: row.env ?? '',
+      key: row._id.key,
     }))
     throw new LocaleInUseException(uses, usedBy)
   }

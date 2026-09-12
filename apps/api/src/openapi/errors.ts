@@ -95,7 +95,9 @@ export const ERROR_SCHEMAS = {
       description:
         'A locale being removed from the project still has live documents, so the update ' +
         'applied nothing. The message counts them per locale; `usedBy` names the first 50 ' +
-        'by environment and key. Remove or move those documents, then try again.',
+        'keys that hold one, once per environment however many removed locales it is in, ' +
+        'environments in key order then keys. Not the document `InUse` body: `usedBy` here ' +
+        'is `{ env, key }`, not `{ key, locale }`. Remove or move those documents, then try again.',
     }),
   PayloadTooLarge: z.object({ error: z.literal('payload_too_large'), message: z.string() }).meta({
     description:

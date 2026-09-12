@@ -666,10 +666,25 @@ describe('the locale catalogue and project locales', () => {
     const main = docs(ctx.app, cookie, project.slug, 'main')
     const staging = docs(ctx.app, cookie, project.slug, 'staging')
     await main
+      .put('landing/hero', 'en-US', { type: 'json', content: { title: 'Hello' } })
+      .expect(200)
+    await main
       .put('landing/hero', 'de-DE', { type: 'json', content: { title: 'Hallo' } })
       .expect(200)
     await staging.put('docs/intro', 'de-DE', { type: 'md', content: '# Einführung' }).expect(200)
+    await main.put('docs/intro', 'de-DE', { type: 'md', content: '# Einführung' }).expect(200)
     await main.put('docs/intro', 'fr-FR', { type: 'md', content: '# Intro' }).expect(200)
+
+    // The default rule answers first: dropping the default is a 422 on the
+    // field, never a 409 about the documents the default holds.
+    const keptDefault = await http()
+      .patch(`/api/v1/projects/${project.slug}`)
+      .set('Cookie', cookie)
+      .send({ locales: ['de-DE'] })
+      .expect(422)
+    expect(keptDefault.body.fields).toEqual({
+      locales: "Keep en-US: it is the project's default locale. Change the default locale first.",
+    })
 
     const res = await http()
       .patch(`/api/v1/projects/${project.slug}`)
@@ -678,12 +693,14 @@ describe('the locale catalogue and project locales', () => {
       .expect(409)
     expect(res.body).toEqual({
       error: 'in_use',
-      message: 'Remove the 2 documents in de-DE and the 1 document in fr-FR first.',
-      // By locale, then by environment (main was created first), then by key.
+      message: 'Remove the 3 documents in de-DE and the 1 document in fr-FR first.',
+      // One entry per key per environment — `docs/intro` in `main` is there in
+      // both removed locales and is one thing to fix — environments by key,
+      // then keys.
       usedBy: [
+        { env: 'main', key: 'docs/intro' },
         { env: 'main', key: 'landing/hero' },
         { env: 'staging', key: 'docs/intro' },
-        { env: 'main', key: 'docs/intro' },
       ],
     })
     const unchanged = await http()
