@@ -5,6 +5,7 @@ type Schemas = components['schemas']
 export type UserView = Schemas['UserView']
 export type ProjectView = Schemas['ProjectView']
 export type EnvironmentView = Schemas['EnvironmentView']
+export type LocaleView = Schemas['LocaleView']
 export type DocumentView = Schemas['DocumentView']
 export type DocumentPage = Schemas['DocumentPage']
 export type VersionView = Schemas['VersionView']
@@ -135,6 +136,70 @@ export function schemaBindingOf(
  */
 export const fx = {
   user: { id: 'u1', email: 'igor@example.com', name: 'Igor' } satisfies UserView,
+
+  /** A subset of the API's catalogue, in its order: enough to search, too many to scroll. */
+  locales: [
+    {
+      tag: 'af-ZA',
+      name: 'Afrikaans (South Africa)',
+      nativeName: 'Afrikaans (Suid-Afrika)',
+      direction: 'ltr',
+    },
+    { tag: 'ar-EG', name: 'Arabic (Egypt)', nativeName: 'العربية (مصر)', direction: 'rtl' },
+    {
+      tag: 'de-CH',
+      name: 'German (Switzerland)',
+      nativeName: 'Deutsch (Schweiz)',
+      direction: 'ltr',
+    },
+    {
+      tag: 'de-DE',
+      name: 'German (Germany)',
+      nativeName: 'Deutsch (Deutschland)',
+      direction: 'ltr',
+    },
+    { tag: 'en-CA', name: 'English (Canada)', nativeName: 'English (Canada)', direction: 'ltr' },
+    {
+      tag: 'en-GB',
+      name: 'English (United Kingdom)',
+      nativeName: 'English (United Kingdom)',
+      direction: 'ltr',
+    },
+    {
+      tag: 'en-US',
+      name: 'English (United States)',
+      nativeName: 'English (United States)',
+      direction: 'ltr',
+    },
+    { tag: 'es-ES', name: 'Spanish (Spain)', nativeName: 'español (España)', direction: 'ltr' },
+    { tag: 'es-MX', name: 'Spanish (Mexico)', nativeName: 'español (México)', direction: 'ltr' },
+    { tag: 'fr-CA', name: 'French (Canada)', nativeName: 'français (Canada)', direction: 'ltr' },
+    { tag: 'fr-FR', name: 'French (France)', nativeName: 'français (France)', direction: 'ltr' },
+    { tag: 'he-IL', name: 'Hebrew (Israel)', nativeName: 'עברית (ישראל)', direction: 'rtl' },
+    { tag: 'it-IT', name: 'Italian (Italy)', nativeName: 'italiano (Italia)', direction: 'ltr' },
+    { tag: 'ja-JP', name: 'Japanese (Japan)', nativeName: '日本語 (日本)', direction: 'ltr' },
+    {
+      tag: 'ko-KR',
+      name: 'Korean (South Korea)',
+      nativeName: '한국어(대한민국)',
+      direction: 'ltr',
+    },
+    {
+      tag: 'nl-NL',
+      name: 'Dutch (Netherlands)',
+      nativeName: 'Nederlands (Nederland)',
+      direction: 'ltr',
+    },
+    {
+      tag: 'pt-BR',
+      name: 'Portuguese (Brazil)',
+      nativeName: 'português (Brasil)',
+      direction: 'ltr',
+    },
+    { tag: 'ru-RU', name: 'Russian (Russia)', nativeName: 'русский (Россия)', direction: 'ltr' },
+    { tag: 'zh-CN', name: 'Chinese (China)', nativeName: '中文（中国）', direction: 'ltr' },
+    { tag: 'zh-TW', name: 'Chinese (Taiwan)', nativeName: '中文（台灣）', direction: 'ltr' },
+  ] satisfies LocaleView[],
 
   project: {
     id: 'p1',

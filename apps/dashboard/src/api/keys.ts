@@ -9,6 +9,7 @@
  */
 export const qk = {
   me: () => ['me'] as const,
+  locales: () => ['locales'] as const,
   projects: () => ['projects'] as const,
   project: (slug: string) => ['project', slug] as const,
   environments: (slug: string) => ['environments', slug] as const,

@@ -54,6 +54,7 @@ const BAD_CURSOR = 'Use the cursor from the previous page, or leave it out to st
 const COULD_NOT_CREATE_PROJECT = 'Could not create the project.'
 const COULD_NOT_UPDATE_PROJECT = 'Could not update the project.'
 const DEFAULT_NOT_LISTED = 'Choose one of the project locales as the default.'
+const CHOOSE_FROM_LIST = 'Choose a locale from the list.'
 const HEAD_MOVED =
   'This document has changed since you opened it. Reload it and apply your change again.'
 const BAD_IF_MATCH =
@@ -117,6 +118,34 @@ function refuse(slug: string, required: Role): Response | null {
     return envelope(403, 'forbidden', `This needs the ${required} role.`)
   }
   return null
+}
+
+/** The catalogue rule, as the API applies it: only tags not in `known` are checked. */
+function offCatalogue(
+  locales: string[],
+  defaultLocale: string,
+  known: ReadonlySet<string>,
+): Record<string, string> {
+  const tags = new Set(fx.locales.map((locale) => locale.tag))
+  const fields: Record<string, string> = {}
+  locales.forEach((locale, index) => {
+    if (!known.has(locale) && !tags.has(locale)) fields[`locales.${index}`] = CHOOSE_FROM_LIST
+  })
+  if (!known.has(defaultLocale) && !tags.has(defaultLocale)) fields.defaultLocale = CHOOSE_FROM_LIST
+  return fields
+}
+
+/** "Remove the 12 documents in de first." — the API's own wording, one clause per locale. */
+function localeInUseMessage(uses: { locale: string; documents: number }[]): string {
+  const clauses = uses.map(
+    ({ locale, documents }) =>
+      `the ${documents} ${documents === 1 ? 'document' : 'documents'} in ${locale}`,
+  )
+  const joined =
+    clauses.length <= 1
+      ? clauses.join('')
+      : `${clauses.slice(0, -1).join(', ')} and ${clauses[clauses.length - 1]}`
+  return `Remove ${joined} first.`
 }
 
 /** The signed-in person, or the 401 the API answers when there is nobody. */
@@ -461,6 +490,12 @@ export const handlers: RequestHandler[] = [
     return HttpResponse.json(account, { status: 201 })
   }),
 
+  // ── locales ───────────────────────────────────────────────────────────────
+  http.get('/api/v1/locales', () => {
+    const me = session()
+    return isResponse(me) ? me : HttpResponse.json({ items: fx.locales })
+  }),
+
   // ── projects ──────────────────────────────────────────────────────────────
   http.get('/api/v1/projects', () => {
     const me = session()
@@ -473,6 +508,8 @@ export const handlers: RequestHandler[] = [
     const body = (await request.json()) as Partial<ProjectView>
     const locales = body.locales ?? ['en-US']
     const defaultLocale = body.defaultLocale ?? 'en-US'
+    const off = offCatalogue(locales, defaultLocale, new Set())
+    if (Object.keys(off).length > 0) return invalid(off, COULD_NOT_CREATE_PROJECT)
     // Before the slug, as in the API: a rule the caller can fix by editing the
     // form is checked before anything that costs a write.
     if (!locales.includes(defaultLocale)) {
@@ -511,6 +548,9 @@ export const handlers: RequestHandler[] = [
     const body = (await request.json()) as Partial<ProjectView>
     const index = state.projects.findIndex((project) => project.slug === slug)
     const updated: ProjectView = { ...state.projects[index], ...body, slug }
+    const previous = state.projects[index]
+    const off = offCatalogue(updated.locales, updated.defaultLocale, new Set(previous.locales))
+    if (Object.keys(off).length > 0) return invalid(off, COULD_NOT_UPDATE_PROJECT)
     // The message goes on the field the caller was moving: naming a default
     // outside the list is a mistake about the default, while dropping a locale
     // the existing default needs is a mistake about the list.
@@ -522,6 +562,29 @@ export const handlers: RequestHandler[] = [
             }
           : { defaultLocale: DEFAULT_NOT_LISTED }
       return invalid(fields, COULD_NOT_UPDATE_PROJECT)
+    }
+    // A locale with live documents stays. The double has one environment's
+    // worth of documents, all of them in `main`.
+    const removed = previous.locales.filter((locale) => !updated.locales.includes(locale))
+    const live = [...state.documents.values()].filter((document) =>
+      removed.includes(document.locale),
+    )
+    if (live.length > 0) {
+      const counts = new Map<string, number>()
+      for (const document of live) {
+        counts.set(document.locale, (counts.get(document.locale) ?? 0) + 1)
+      }
+      const uses = [...counts]
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([locale, documents]) => ({ locale, documents }))
+      return HttpResponse.json(
+        {
+          error: 'in_use',
+          message: localeInUseMessage(uses),
+          usedBy: live.slice(0, 50).map((document) => ({ env: 'main', key: document.key })),
+        },
+        { status: 409 },
+      )
     }
     state.projects[index] = updated
     return HttpResponse.json(projectView(updated))

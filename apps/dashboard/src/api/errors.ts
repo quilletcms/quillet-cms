@@ -1,6 +1,16 @@
 import { copy } from '@/lib/copy'
 
 /**
+ * One thing standing in the way of a refusal.
+ *
+ * Two envelopes carry this: a document that other documents reference
+ * (`{ key, locale }`), and a locale that still has documents (`{ env, key }`).
+ * The key is what every reader puts in a sentence, so it is the one field
+ * that is always there.
+ */
+export type UsedBy = { key: string; locale?: string; env?: string }
+
+/**
  * Every failure the API reports, as one exception.
  *
  * The API answers `{ error, message }` on every non-2xx, where `error` is a
@@ -17,12 +27,13 @@ export class ApiError extends Error {
     message: string,
     readonly fields: Record<string, string>,
     /**
-     * The documents that made this refusal necessary: the referrers of a
-     * document the API would not delete or rename (`in_use`, 409), capped at
-     * fifty by the API. Empty on every other failure, so a call site can name
-     * them without first asking which envelope arrived.
+     * The documents that made this refusal necessary (`in_use`, 409), capped
+     * at fifty by the API: the referrers of a document it would not delete or
+     * rename, or the documents still written in a locale a project is trying
+     * to drop. Empty on every other failure, so a call site can name them
+     * without first asking which envelope arrived.
      */
-    readonly usedBy: { key: string; locale: string }[] = [],
+    readonly usedBy: UsedBy[] = [],
   ) {
     super(message)
     this.name = 'ApiError'
@@ -58,20 +69,28 @@ function readFields(value: unknown): Record<string, string> {
 }
 
 /**
- * `usedBy` as we are willing to render it: pairs of strings, and nothing else.
+ * `usedBy` as we are willing to render it: a key, and whichever of the two
+ * optional fields came with it.
  *
  * The same rule as `readFields` above, for the same reason: the only thing the
- * dashboard does with a referrer is put its key in a sentence, and a body that
+ * dashboard does with an entry is put its key in a sentence, and a body that
  * disagrees with the contract must produce a shorter list rather than
- * `[object Object]` in the middle of a refusal.
+ * `[object Object]` in the middle of a refusal. The key is the one field every
+ * reader needs, so an entry without one is dropped and an entry whose `locale`
+ * or `env` is not a string keeps the key and loses that field.
  */
-function readUsedBy(value: unknown): { key: string; locale: string }[] {
+function readUsedBy(value: unknown): UsedBy[] {
   if (!Array.isArray(value)) return []
-  const usedBy: { key: string; locale: string }[] = []
+  const usedBy: UsedBy[] = []
   for (const entry of value) {
     if (typeof entry !== 'object' || entry === null) continue
-    const { key, locale } = entry as { key?: unknown; locale?: unknown }
-    if (typeof key === 'string' && typeof locale === 'string') usedBy.push({ key, locale })
+    const { key, locale, env } = entry as { key?: unknown; locale?: unknown; env?: unknown }
+    if (typeof key !== 'string') continue
+    usedBy.push({
+      key,
+      ...(typeof locale === 'string' ? { locale } : {}),
+      ...(typeof env === 'string' ? { env } : {}),
+    })
   }
   return usedBy
 }

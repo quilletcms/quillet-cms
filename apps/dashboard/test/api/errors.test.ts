@@ -99,6 +99,17 @@ describe('an in-use refusal', () => {
     expect(err.usedBy).toEqual([{ key: 'pages/home', locale: 'en-US' }])
   })
 
+  it('reads the locale refusal’s usedBy, which names environments rather than locales', async () => {
+    const err = await toApiError(
+      inUse([{ env: 'main', key: 'landing/hero' }, { env: 7, key: 'x' }, { key: 'lone' }]),
+    )
+    expect(err.usedBy).toEqual([
+      { env: 'main', key: 'landing/hero' },
+      { key: 'x' },
+      { key: 'lone' },
+    ])
+  })
+
   it('is an empty list on every other failure', async () => {
     expect((await toApiError(inUse('all of them'))).usedBy).toEqual([])
     expect((await toApiError(new Response(null, { status: 500 }))).usedBy).toEqual([])
