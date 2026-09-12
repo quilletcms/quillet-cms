@@ -958,17 +958,6 @@
         "operationId": "environments.get",
         "parameters": [
           {
-            "name": "env",
-            "required": true,
-            "in": "path",
-            "description": "The environment’s key within the project.",
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9-]*$",
-              "example": "main"
-            }
-          },
-          {
             "name": "project",
             "required": true,
             "in": "path",
@@ -977,6 +966,17 @@
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
               "example": "marketing-site"
+            }
+          },
+          {
+            "name": "env",
+            "required": true,
+            "in": "path",
+            "description": "The environment’s key within the project.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "main"
             }
           }
         ],
@@ -1050,17 +1050,6 @@
         "operationId": "environments.delete",
         "parameters": [
           {
-            "name": "env",
-            "required": true,
-            "in": "path",
-            "description": "The environment’s key within the project.",
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9-]*$",
-              "example": "main"
-            }
-          },
-          {
             "name": "project",
             "required": true,
             "in": "path",
@@ -1069,6 +1058,17 @@
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9-]*$",
               "example": "marketing-site"
+            }
+          },
+          {
+            "name": "env",
+            "required": true,
+            "in": "path",
+            "description": "The environment’s key within the project.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "main"
             }
           }
         ],

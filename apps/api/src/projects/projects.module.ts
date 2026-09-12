@@ -2,6 +2,7 @@ import { Module, type OnApplicationBootstrap } from '@nestjs/common'
 import { InjectModel, MongooseModule } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
 import { AuthModule } from '../auth/auth.module'
+import { EnvironmentParamGuard } from '../documents/environment-param'
 import {
   DocumentVersion,
   DocumentVersionSchema,
@@ -62,6 +63,13 @@ import { Project, ProjectSchema, type ProjectDocument } from './schemas/project.
     EnvironmentsService,
     EnvironmentDeletionService,
     ProjectRoleGuard,
+    // Declared here as well as in the three modules that own content routes:
+    // Nest resolves a guard's dependencies in the module declaring the
+    // controller, and `EnvironmentsController`'s `:env` routes are behind it.
+    // It needs only `EnvironmentsService`, which this module provides — so
+    // this stays a provider rather than an import of `DocumentsModule`, which
+    // imports this one.
+    EnvironmentParamGuard,
   ],
   // Every content route resolves its project through the guard and its
   // environment through `EnvironmentsService`.

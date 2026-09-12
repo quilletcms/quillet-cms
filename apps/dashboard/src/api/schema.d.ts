@@ -1712,10 +1712,10 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The environment’s key within the project. */
-                env: string;
                 /** @description The project’s slug, as it was created — never its id. */
                 project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
             };
             cookie?: never;
         };
@@ -1773,10 +1773,10 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The environment’s key within the project. */
-                env: string;
                 /** @description The project’s slug, as it was created — never its id. */
                 project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
             };
             cookie?: never;
         };

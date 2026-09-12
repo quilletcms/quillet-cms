@@ -1,4 +1,5 @@
 import request from 'supertest'
+import { KEY_BOUND_TO_OTHER_ENV } from '../src/documents/environment-param'
 import {
   basicAuth,
   createKey,
@@ -116,6 +117,23 @@ describe('environment deletion', () => {
       .get(`/api/v1/projects/${project.slug}/environments/nope`)
       .set('Cookie', cookie)
       .expect(404)
+  })
+
+  it('serves a bound key its own environment and refuses it another', async () => {
+    // A key minted for one environment is that environment's hands and no
+    // other's, which is what `EnvironmentParamGuard` says on every other route
+    // addressed by `:env` — counts of content the key may not read are still
+    // that content.
+    const bound = basicAuth(boundCli.keyId, boundCli.secret)
+    await http()
+      .get(`/api/v1/projects/${project.slug}/environments/staging`)
+      .set('Authorization', bound)
+      .expect(200)
+    const res = await http()
+      .get(`/api/v1/projects/${project.slug}/environments/main`)
+      .set('Authorization', bound)
+      .expect(403)
+    expect(res.body).toEqual({ error: 'forbidden', message: KEY_BOUND_TO_OTHER_ENV })
   })
 
   it('refuses to delete main, on the env field', async () => {

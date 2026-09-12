@@ -1,9 +1,10 @@
-import { Body, Controller, Delete, Get, Param, Post, Req, UseGuards } from '@nestjs/common'
+import { Body, Controller, Delete, Get, Post, Req, UseGuards } from '@nestjs/common'
 import type { Request } from 'express'
 import { z } from 'zod'
 import { ActorGuard } from '../auth/guards/actor.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
 import { BAD_SLUG, SLUG_PATTERN } from '../common/slug'
+import { EnvironmentParamGuard, environmentOf } from '../documents/environment-param'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
 import { view, viewArray } from '../openapi/components'
 import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
@@ -97,7 +98,16 @@ export class EnvironmentsController {
     return toEnvironmentView(created)
   }
 
+  /**
+   * `EnvironmentParamGuard` on the handler rather than the class: it resolves
+   * `:env`, which the list and the create do not have. It is also what keys a
+   * key to its own environment — `ProjectRoleGuard` deliberately leaves that
+   * question to it — so both routes below reach the environment the same way
+   * every content route does, and neither can forget the check by resolving
+   * the key itself.
+   */
   @Get(':env')
+  @UseGuards(EnvironmentParamGuard)
   @RequireRole('viewer')
   @ApiRoute({
     id: 'environments.get',
@@ -115,8 +125,8 @@ export class EnvironmentsController {
     responseDescription: 'The environment and its counts.',
     errors: ['forbidden', 'notFound'],
   })
-  async read(@Req() req: Request, @Param('env') env: string): Promise<EnvironmentDetailView> {
-    const environment = await this.environments.byKey(projectOf(req)._id.toString(), env)
+  async read(@Req() req: Request): Promise<EnvironmentDetailView> {
+    const environment = environmentOf(req)
     return toEnvironmentDetailView(environment, await this.deletion.counts(environment))
   }
 
@@ -126,6 +136,7 @@ export class EnvironmentsController {
    * delivery URL, key and working copy assumes exists.
    */
   @Delete(':env')
+  @UseGuards(EnvironmentParamGuard)
   @RequireRole('owner')
   @ApiRoute({
     id: 'environments.delete',
@@ -146,8 +157,7 @@ export class EnvironmentsController {
     responseDescription: 'What was removed.',
     errors: ['forbidden', 'notFound', 'validation'],
   })
-  async remove(@Req() req: Request, @Param('env') env: string): Promise<EnvironmentDeletion> {
-    const environment = await this.environments.byKey(projectOf(req)._id.toString(), env)
-    return { deleted: await this.deletion.remove(environment) }
+  async remove(@Req() req: Request): Promise<EnvironmentDeletion> {
+    return { deleted: await this.deletion.remove(environmentOf(req)) }
   }
 }
