@@ -79,30 +79,7 @@ export function DocumentEditor({
   defaultUnknown = false,
 }: DocumentEditorProps) {
   const draft = useDocumentDraft({ slug, env, document: doc, refetch })
-  // Save has nothing to do the moment it succeeds, and focus on a button with
-  // nothing to do is focus on the wrong thing: the confirmation is where the
-  // person's attention is, so it takes focus while it is on screen. It is
-  // clutter after a moment and goes — and the browser drops a removed
-  // element's focus onto `<body>`, the top of the page — so when it goes with
-  // focus still on it, Save is where the person was and gets it back. Save
-  // can take it because it is `aria-disabled` rather than `disabled`.
-  const savedRef = useRef<HTMLDivElement>(null)
   const asideId = useId()
-  const saveRef = useRef<HTMLButtonElement>(null)
-  const bannerHadFocus = useRef(false)
-  useEffect(() => {
-    if (draft.saved) {
-      savedRef.current?.focus()
-      bannerHadFocus.current = true
-      return
-    }
-    if (!bannerHadFocus.current) return
-    bannerHadFocus.current = false
-    // Only if it fell: somebody who moved on while the banner was up is left
-    // wherever they went.
-    const active = window.document.activeElement
-    if (active === null || active === window.document.body) saveRef.current?.focus()
-  }, [draft.saved])
   const [metadataDirty, setMetadataDirty] = useState(false)
   // The page-level half of a refused save, hoisted out of the aside the form
   // sits in: the field messages stay under their inputs, and this is what was
@@ -220,7 +197,6 @@ export function DocumentEditor({
             field, since implicit submission clicks the form's button — and
             Ctrl+S checks the same flag. */}
         <Button
-          ref={saveRef}
           type="submit"
           form={METADATA_FORM}
           size="sm"
@@ -363,16 +339,13 @@ export function DocumentEditor({
         </Banner>
       ) : null}
 
-      {draft.saved ? (
-        <Banner
-          ref={savedRef}
-          tabIndex={-1}
-          tone="success"
-          className="outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          Saved.
-        </Banner>
-      ) : null}
+      {/* News, not a place: the live region announces it and focus stays
+          wherever the save was asked for — on Save after a click (it is
+          `aria-disabled` rather than `disabled`, so it can keep focus with
+          nothing left to save), in the editor or the Title field after
+          Ctrl+S. A banner that took focus would be read twice, and would
+          send the next three seconds of keystrokes nowhere. */}
+      {draft.saved ? <Banner tone="success">Saved.</Banner> : null}
 
       <div className="grid min-h-0 flex-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex min-h-0 flex-col gap-2">

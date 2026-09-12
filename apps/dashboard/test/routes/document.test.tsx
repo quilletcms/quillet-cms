@@ -115,46 +115,80 @@ describe('the document editor', () => {
     await waitFor(() => expect(saveButton()).toHaveAttribute('aria-disabled', 'true'))
   })
 
-  it('moves focus to the confirmation after a save', async () => {
-    await renderRoute(HERO)
-    await screen.findByRole('textbox', { name: 'Document content' })
-    await userEvent.type(screen.getByLabelText('Title'), '!')
-    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
-
-    await userEvent.click(saveButton())
-
-    // Save disables itself the moment it succeeds — there is nothing left to
-    // save — and a disabled button cannot hold focus. Without somewhere to
-    // send it, focus lands on `<body>` and the next Tab starts from the top
-    // of the page.
-    const saved = await screen.findByText('Saved.')
-    expect(saved.closest('[role="status"]')).toHaveFocus()
-  })
-
-  it('hands focus to Save once the confirmation goes', async () => {
-    // Real time still passes, so the router, msw and the editor run as they
-    // do; the fake clock is only there to be jumped past the banner's stay.
+  /**
+   * The banner's stay, jumped past on a fake clock. Real time still passes,
+   * so the router, msw and the editor run as they do; the clock is only there
+   * so the test does not wait three seconds for the banner to go.
+   */
+  function fakeClock() {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     onTestFinished(() => {
       vi.useRealTimers()
     })
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    await renderRoute(HERO)
-    await screen.findByRole('textbox', { name: 'Document content' })
-    await user.type(screen.getByLabelText('Title'), '!')
-    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
-    await user.click(saveButton())
+    return userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  }
+
+  /**
+   * The one thing a save must not do is move the person: "Saved." is news, and
+   * news is announced by the live region, not by taking focus. Asserted at the
+   * two moments a focus move could happen — when the banner arrives, and when
+   * it leaves and a removed element's focus would fall to `<body>`.
+   */
+  async function expectFocusToStayOn(element: HTMLElement) {
     const saved = await screen.findByText('Saved.')
-    expect(saved.closest('[role="status"]')).toHaveFocus()
+    expect(element).toHaveFocus()
+    // Announced once: one live region, and the sentence in it and nowhere else.
+    expect(saved.closest('[role="status"]')).not.toBeNull()
+    expect(screen.getAllByText('Saved.')).toHaveLength(1)
 
     await act(async () => {
       vi.advanceTimersByTime(3000)
     })
 
-    // The banner is clutter after a moment and goes; a removed element's
-    // focus would fall to `<body>`. Save is where the person was.
     expect(screen.queryByText('Saved.')).toBeNull()
-    expect(saveButton()).toHaveFocus()
+    expect(element).toHaveFocus()
+  }
+
+  it('leaves focus on Save when a click saved, while the banner is up and after it goes', async () => {
+    const user = fakeClock()
+    await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    await user.type(screen.getByLabelText('Title'), '!')
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
+
+    await user.click(saveButton())
+
+    // Save can keep focus with nothing left to save because it is
+    // `aria-disabled` rather than `disabled`.
+    await expectFocusToStayOn(saveButton())
+  })
+
+  it('leaves focus in the editor when Ctrl+S saved from it', async () => {
+    const user = fakeClock()
+    const { container } = await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    retype(container, '{"title": "Keyboard"}')
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
+    editor().focus()
+    expect(editor()).toHaveFocus()
+
+    await user.keyboard('{Control>}s{/Control}')
+
+    await expectFocusToStayOn(editor())
+  })
+
+  it('leaves focus in the Title field when Ctrl+S saved from it', async () => {
+    const user = fakeClock()
+    await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    const title = screen.getByLabelText('Title')
+    await user.type(title, '!')
+    await waitFor(() => expect(saveButton()).not.toHaveAttribute('aria-disabled'))
+    expect(title).toHaveFocus()
+
+    await user.keyboard('{Control>}s{/Control}')
+
+    await expectFocusToStayOn(title)
   })
 
   it('keeps Save reachable with nothing to save, and saves nothing when pressed', async () => {
