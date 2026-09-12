@@ -237,6 +237,7 @@ export const fx = {
       schema: null,
       effectiveSchema: null,
       schemaSource: null,
+      preview: null,
       version: 1,
       contentHash: hash(content),
       publishedVersion: null,
