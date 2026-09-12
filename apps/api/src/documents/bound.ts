@@ -94,7 +94,16 @@ export async function boundTo(
       'current',
       session ?? undefined,
     ),
-    deps.schemas.singletonsIn(scopeOf(ctx), { session }),
+    // Through the same predicate every other reader uses: an environment with
+    // no `_singletons/` key among these rows cannot be answered differently by
+    // the set, and this scan runs behind the components listing and "validate
+    // all" — two queries each, on every call, for nothing.
+    singletonsFor(
+      deps.schemas,
+      scopeOf(ctx),
+      rows.map((row) => row.key),
+      { session },
+    ),
   ])
 
   // The binding is the key's rather than one locale's: a translation saved

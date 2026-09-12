@@ -86,8 +86,9 @@ export const ERROR_SCHEMAS = {
         'referrers; the references route lists them in full, with the path of each. ' +
         'A component is refused with the same code and its own sentence, ' +
         '`This component is in use.`, while a live json document is bound to it — by ' +
-        'its own `schema`, by a folder’s `defaultSchema`, or by being its singleton — ' +
-        'or another component embeds or references it. Documents and components being ' +
+        'its own `schema`, by the default locale’s row for its key, by a folder’s ' +
+        '`defaultSchema`, or by being its singleton — or another component embeds or ' +
+        'references it. Documents and components being ' +
         'deleted in the same batch do not count.',
     }),
   LocaleInUse: z

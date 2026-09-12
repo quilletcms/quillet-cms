@@ -2403,6 +2403,25 @@ describe('component settings, end to end', () => {
         key: '`_singletons/settings` needs a singleton component called `settings`.',
       })
     })
+    it('does not let the reserved folder’s own `_index` bind its documents', async () => {
+      const { api } = await singleton()
+      await api
+        .put('_singletons/_index', 'en-US', {
+          type: 'json',
+          content: { defaultSchema: 'settings' },
+        })
+        .expect(200)
+      await api
+        .put('_singletons/settings', 'en-US', { type: 'json', content: { title: 'Acme' } })
+        .expect(200)
+      await api
+        .put('_schemas/settings', 'en-US', { type: 'json', content: PLAIN_SETTINGS })
+        .expect(200)
+      // The key is the only binding under `_singletons/`, exactly as under
+      // `_schemas/`: with the flag off the instance is bound to nothing.
+      const res = await api.get('_singletons/settings', 'en-US').expect(200)
+      expect(res.body).toMatchObject({ effectiveSchema: null, schemaSource: null })
+    })
   })
 
   describe('deleting a bound component', () => {

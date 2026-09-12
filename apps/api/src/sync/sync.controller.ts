@@ -136,8 +136,9 @@ export class SyncController {
       'entry. ' +
       'Deleting a component (`_schemas/<name>`) is refused with 409 `in_use` and the ' +
       'message `This component is in use.` while anything is bound to it — a live json ' +
-      'document by its own `schema`, by a folder’s `defaultSchema` or by being its ' +
-      'singleton, or another component that embeds or references it; `usedBy` names the ' +
+      'document by its own `schema`, by the default locale’s row for its key, by a ' +
+      'folder’s `defaultSchema` or by being its singleton, or another component that ' +
+      'embeds or references it; `usedBy` names the ' +
       'first 50, sorted by key then locale. Documents and components deleted in the same ' +
       'batch do not count, so a push may stop using a component and remove it at once.',
     auth: [SESSION_AUTH, KEY_AUTH],

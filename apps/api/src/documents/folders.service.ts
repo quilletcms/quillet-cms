@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose'
 import { Types, type ClientSession, type Model } from 'mongoose'
 import type { IdLike } from '../common/id'
 import { isSchemaKey } from '../schemas/schema-key'
+import { isSingletonKey } from '../schemas/singletons'
 import { parseFolderSettings, type FolderSettings } from './folder-settings'
 import { INDEX_SEGMENT, ancestorFoldersOf, parseKey, type ParsedKey } from './key.util'
 import { Document, type DocumentDocument } from './schemas/document.schema'
@@ -191,12 +192,13 @@ export class FoldersService {
         const settings = settingsByKey.get(folder + INDEX_SEGMENT)
         if (settings) Object.assign(resolved, settings)
       }
-      // Neither a folder's own `_index` nor a schema document has a body a
-      // schema could describe: one *is* the settings that carry the default and
-      // the other is the schema itself, so neither may inherit the default and
-      // report it as a binding of its own. Every other field still inherits —
-      // an `_index` is inside the folder it configures.
-      if (parsed.isIndex || isSchemaKey(key)) resolved.defaultSchema = null
+      // None of these three has a body a folder's default could describe: an
+      // `_index` *is* the settings that carry the default, a schema document is
+      // the schema itself, and a key under `_singletons/` is bound by its key
+      // or by nothing at all (§6.6) — so none of them may inherit the default
+      // and report it as a binding of its own. Every other field still inherits
+      // — an `_index` is inside the folder it configures.
+      if (parsed.isIndex || isSchemaKey(key) || isSingletonKey(key)) resolved.defaultSchema = null
       byKey.set(key, resolved)
     }
     return byKey
