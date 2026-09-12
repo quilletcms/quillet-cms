@@ -377,12 +377,12 @@ The response carries the resolution outcome:
 ```json
 {
   "key": "landing/hero",
-  "locale": "de",
+  "locale": "de-DE",
   "type": "json",
   "content": { "title": "...", "body": "...", "cta": "Get started" },
   "_meta": {
-    "resolvedLocale": "de",
-    "fallbackLocale": "en",
+    "resolvedLocale": "de-DE",
+    "fallbackLocale": "en-US",
     "fallbacks": ["cta"],
     "version": 7,
     "publishedAt": "2026-04-01T10:00:00Z"
@@ -624,10 +624,10 @@ export default defineConfig({
   project: 'quillet',
   env: 'main',
   contentDir: 'content',
-  defaultLocale: 'en',
+  defaultLocale: 'en-US',
   sync: [
     { prefix: 'translations/' },
-    { prefix: 'landing/', locales: ['en', 'de'] },
+    { prefix: 'landing/', locales: ['en-US', 'de-DE'] },
   ],
 })
 ```
@@ -713,10 +713,10 @@ const q = quillet({
   project: 'quillet',
   env: 'main',
   token: process.env.QUILLET_DELIVERY_TOKEN,
-  defaultLocale: 'en',
+  defaultLocale: 'en-US',
 })
 
-await q.get('docs/guides/getting-started', { locale: 'de' })
+await q.get('docs/guides/getting-started', { locale: 'de-DE' })
 await q.list('docs/', { depth: 2 })
 await q.get('landing/hero', { at: '2026-03-15' })
 ```

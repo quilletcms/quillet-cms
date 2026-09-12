@@ -3,7 +3,7 @@ import { z } from 'zod'
 /** `LocaleView`, as it arrives on the wire. */
 export const localeViewSchema = z
   .strictObject({
-    /** BCP-47: `en`, `en-GB`, `zh-Hans`. */
+    /** BCP-47, always a language and a region: `en-US`, `pt-BR`, `es-419`. */
     tag: z.string(),
     /** The CLDR English name. */
     name: z.string(),
