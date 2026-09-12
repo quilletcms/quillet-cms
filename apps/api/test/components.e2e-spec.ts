@@ -1,5 +1,11 @@
 import type { INestApplication } from '@nestjs/common'
 import request from 'supertest'
+import { getModelToken } from '@nestjs/mongoose'
+import type { Model } from 'mongoose'
+import {
+  Document as DocumentSchemaClass,
+  type DocumentDocument,
+} from '../src/documents/schemas/document.schema'
 import { EnvironmentsService } from '../src/environments/environments.service'
 import { SchemasService } from '../src/schemas/schemas.service'
 import {
@@ -1296,6 +1302,100 @@ describe('component settings, end to end', () => {
         .expect(200)
       const stored = await api.get('notes/two', 'de-DE').expect(200)
       expect(stored.body.content).toEqual({ body: '<p>Hallo</p>' })
+    })
+
+    /**
+     * Whether one `find` is the binding read: a set of keys in the default
+     * locale, narrowed to json.
+     *
+     * The folder-settings read has the same shape without the `type`, which is
+     * what tells the two apart — and what makes "one query for the page" a
+     * countable claim rather than a hopeful one.
+     */
+    function isBindingRead(filter: unknown): boolean {
+      const where = filter as { type?: unknown; locale?: unknown; key?: { $in?: unknown } }
+      return where?.type === 'json' && where?.locale === 'en-US' && Array.isArray(where.key?.$in)
+    }
+
+    it('reports the key’s schema on every read of a translation, in one query', async () => {
+      const { api, d } = await notes()
+      await api
+        .put('notes/one', 'de-DE', { type: 'json', content: { body: '<p>Hallo</p>' } })
+        .expect(200)
+      await api
+        .put('notes/two', 'en-US', {
+          type: 'json',
+          schema: 'note',
+          content: { body: '<p>Two</p>' },
+        })
+        .expect(200)
+      await api
+        .put('notes/two', 'de-DE', { type: 'json', content: { body: '<p>Zwei</p>' } })
+        .expect(200)
+
+      // The single read: what the dashboard renders a form from.
+      const one = await api.get('notes/one', 'de-DE').expect(200)
+      expect([one.body.schema, one.body.effectiveSchema, one.body.schemaSource]).toEqual([
+        null,
+        'note',
+        'document',
+      ])
+
+      const documents = app.get<Model<DocumentDocument>>(getModelToken(DocumentSchemaClass.name))
+      const find = jest.spyOn(documents, 'find')
+      const list = await api.list({ prefix: 'notes/', locale: 'de-DE' }).expect(200)
+      const reads = find.mock.calls.filter(([filter]) => isBindingRead(filter))
+      find.mockRestore()
+      // One query for the page, whatever it holds.
+      expect(reads).toHaveLength(1)
+      expect(
+        list.body.items.map((item: { key: string; effectiveSchema: string | null }) => [
+          item.key,
+          item.effectiveSchema,
+        ]),
+      ).toEqual([
+        ['notes/one', 'note'],
+        ['notes/two', 'note'],
+      ])
+
+      // And delivery's listing says the same thing about what it serves.
+      await api
+        .publish([
+          { key: '_schemas/note' },
+          { key: 'support/contact' },
+          { key: 'notes/one', locale: 'en-US' },
+          { key: 'notes/one', locale: 'de-DE' },
+          { key: 'notes/two', locale: 'en-US' },
+          { key: 'notes/two', locale: 'de-DE' },
+        ])
+        .expect(200)
+      const served = await d.list({ prefix: 'notes/', locale: 'de-DE' }).expect(200)
+      expect(
+        served.body.items.map((item: { key: string; schema: string | null }) => [
+          item.key,
+          item.schema,
+        ]),
+      ).toEqual([
+        ['notes/one', 'note'],
+        ['notes/two', 'note'],
+      ])
+    })
+
+    it('finds a link written in such a translation', async () => {
+      const { api, cookie, slug } = await notes()
+      await api
+        .put('notes/one', 'de-DE', {
+          type: 'json',
+          content: { more: { label: 'Kontakt', ref: 'support/contact' } },
+        })
+        .expect(200)
+      // A link is a pointer the *schema* marks, so the referrer's binding is
+      // what finds it — and a translation's binding is its key's.
+      const res = await request(app.getHttpServer())
+        .get(`/api/v1/projects/${slug}/envs/main/references/support/contact`)
+        .set('Cookie', cookie)
+        .expect(200)
+      expect(res.body.usedBy).toEqual([{ key: 'notes/one', locale: 'de-DE', path: 'more' }])
     })
   })
 

@@ -127,6 +127,17 @@ export type DocumentViewParts = {
   folderSearchable: boolean
   /** The folder's `defaultSchema`, used only when the document names none. */
   folderDefaultSchema: string | null
+  /**
+   * The schema the *default locale's* row names for this key, or `null`.
+   *
+   * A binding belongs to the key rather than to one locale
+   * (`effectiveSchemaOf`), and a view that left this out would report
+   * `effectiveSchema: null` for a translation every enforcing surface measures
+   * against a schema — which is also what the dashboard renders its form from.
+   * `null` for the default locale's own view, where the row above *is* the
+   * answer.
+   */
+  defaultLocaleSchema: string | null
 }
 
 /**
@@ -135,7 +146,7 @@ export type DocumentViewParts = {
  * to the client, and the leak would be silent.
  */
 export function toDocumentView(row: DocumentRow, parts: DocumentViewParts): DocumentView {
-  const binding = effectiveSchemaOf(row, parts.folderDefaultSchema)
+  const binding = effectiveSchemaOf(row, parts.folderDefaultSchema, parts.defaultLocaleSchema)
 
   return {
     key: row.key,

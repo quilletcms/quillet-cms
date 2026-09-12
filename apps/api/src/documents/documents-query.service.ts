@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import type { Model, QueryFilter, Types } from 'mongoose'
 import { linkRefsOf } from '../schemas/links'
+import { defaultLocaleSchemas } from './bases'
 import { collectReferences } from '../schemas/references'
 import { newSchemaBatchCache, SchemasService } from '../schemas/schemas.service'
 import { documentFilter, scopeOf, type ContentContext } from './context'
@@ -108,7 +109,7 @@ export class DocumentsQueryService {
     const pointers = [document.currentVersionId, document.publishedVersionId].filter(
       (id): id is NonNullable<typeof id> => id !== null && id !== undefined,
     )
-    const [versions, effective] = await Promise.all([
+    const [versions, effective, bound] = await Promise.all([
       pointers.length ? this.versions.find({ _id: { $in: pointers } }).exec() : Promise.resolve([]),
       this.folders.effectiveSettings(
         ctx.project._id,
@@ -116,6 +117,10 @@ export class DocumentsQueryService {
         parsed.key,
         ctx.project.defaultLocale,
       ),
+      // The key's binding, which a translation that names none of its own is
+      // measured against everywhere else. Costs nothing for the default
+      // locale's own read, or for a row that names its schema.
+      defaultLocaleSchemas(this.documents, scopeOf(ctx), [document]),
     ])
     const byId = new Map(versions.map((version) => [String(version._id), version]))
     const current = document.currentVersionId
@@ -130,6 +135,7 @@ export class DocumentsQueryService {
           : null,
         folderSearchable: effective.searchable,
         folderDefaultSchema: effective.defaultSchema,
+        defaultLocaleSchema: bound.get(parsed.key) ?? null,
       }),
       current?.content,
     )
@@ -257,6 +263,11 @@ export class DocumentsQueryService {
     // thousands of reads inside one GET. With it, the whole route costs one
     // read per distinct `(mode, name)` and each schema is walked once.
     const cache = newSchemaBatchCache()
+    // And their bindings, one query for the whole scan: a translation names no
+    // schema of its own, and a referrer with no binding has no link paths to
+    // read — so without this a link written in a translation is missing from
+    // this answer while the save that wrote it checked the very same link.
+    const bound = await defaultLocaleSchemas(this.documents, scopeOf(ctx), rows)
 
     const usedBy: ReferencesView['usedBy'] = []
     for (const row of rows) {
@@ -264,6 +275,7 @@ export class DocumentsQueryService {
       const { effectiveSchema } = effectiveSchemaOf(
         { type: row.type, schemaName: row.schemaName ?? null },
         settings.get(row.key)?.defaultSchema ?? null,
+        bound.get(row.key) ?? null,
       )
       // A link is a pointer the schema marked rather than a `{ "$ref": … }` in
       // the body (§8.4), so the places one document points at another are the
@@ -346,7 +358,7 @@ export class DocumentsQueryService {
       .flatMap((row) => [row.currentVersionId, row.publishedVersionId])
       .filter((id): id is NonNullable<typeof id> => id !== null && id !== undefined)
 
-    const [versions, settings] = await Promise.all([
+    const [versions, settings, bound] = await Promise.all([
       versionIds.length
         ? this.versions
             .find({ _id: { $in: versionIds } })
@@ -360,6 +372,9 @@ export class DocumentsQueryService {
         page.map((row) => row.key),
         ctx.project.defaultLocale,
       ),
+      // One query for the whole page, and none for a page of the default
+      // locale or of rows that name their own schema.
+      defaultLocaleSchemas(this.documents, scopeOf(ctx), page),
     ])
     const versionById = new Map(versions.map((version) => [String(version._id), version]))
 
@@ -373,6 +388,7 @@ export class DocumentsQueryService {
           : null,
         folderSearchable: settings.get(row.key)?.searchable ?? true,
         folderDefaultSchema: settings.get(row.key)?.defaultSchema ?? null,
+        defaultLocaleSchema: bound.get(row.key) ?? null,
       }),
     )
     const last = page[page.length - 1]

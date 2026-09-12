@@ -22,11 +22,14 @@ export const documentViewSchema = z
     /** Already resolved against the folder: never null, whatever was stored. */
     searchable: z.boolean(),
     searchableSource: z.enum(SEARCHABLE_SOURCES),
-    /** What the document names itself; null when it inherits its folder's. */
+    /** What *this row* names; null when the binding comes from somewhere else. */
     schema: z.string().nullable(),
-    /** The one in force, folder default included. Null for md and text. */
+    /**
+     * The one actually in force: this row's name, else the default locale's row
+     * for the key, else the folder's `defaultSchema`. Null for md and text.
+     */
     effectiveSchema: z.string().nullable(),
-    /** Null exactly when `effectiveSchema` is. */
+    /** Null exactly when `effectiveSchema` is; `document` covers both rows. */
     schemaSource: z.enum(SCHEMA_SOURCES).nullable(),
     /** The draft head — what the dashboard edits — or null before the first write. */
     version: z.number().nullable(),
@@ -38,7 +41,13 @@ export const documentViewSchema = z
     updatedAt: isoDateTime,
     content: content.optional(),
   })
-  .meta({ description: 'One document in one locale, as the management API sees it.' })
+  .meta({
+    description:
+      'One document in one locale, as the management API sees it. `effectiveSchema` is ' +
+      'the binding of the *key*: this row’s `schema` where it names one, otherwise the ' +
+      'default locale’s row for the key, otherwise the folder’s `defaultSchema` — which ' +
+      'is what the body was measured against, so it is what a form should be drawn from.',
+  })
 
 /** `DocumentPage`: one page of a listing, and where to resume. */
 export const documentPageSchema = z

@@ -104,7 +104,10 @@ export const deliveryItemSchema = z
     title: z.string().nullable(),
     order: z.number(),
     tags: z.array(z.string()),
-    /** The schema in force for this item, folder default included. */
+    /**
+     * The schema in force for the item's *key*: its own, else the default
+     * locale's row, else the folder's `defaultSchema`.
+     */
     schema: z.string().nullable(),
     version: z.number(),
     publishedAt: isoDateTime,

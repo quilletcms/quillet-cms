@@ -1,5 +1,5 @@
-import type { ClientSession, Model, Types } from 'mongoose'
-import type { ContentContext } from './context'
+import { Types, type ClientSession, type Model } from 'mongoose'
+import type { ContentContext, ContentScope } from './context'
 import { deepMergeWithFallbacks, NO_SHARED_PATHS, type SharedPaths } from './merge'
 import type { DocumentVersionDocument } from './schemas/document-version.schema'
 import type { DocumentDocument } from './schemas/document.schema'
@@ -144,6 +144,66 @@ export async function defaultLocaleBodies(
     })
   }
   return bases
+}
+
+/** The fields a row has to carry for its binding to be resolvable. */
+export type BindableRow = {
+  key: string
+  locale: string
+  type: string
+  schemaName?: string | null
+}
+
+/**
+ * The schema each key is bound to by its *default locale's* row.
+ *
+ * The read half of "a schema binds a key, not a locale": every surface that
+ * reports or enforces a binding needs this, and `effectiveSchemaOf` takes it
+ * between the row's own name and the folder's default.
+ *
+ * One query for a whole page, and none at all for a page that cannot need one.
+ * The rows themselves say which keys are in question — a json row, in another
+ * locale, naming no schema of its own — so the narrowing lives here rather
+ * than in each of the four callers, and a listing of the default locale (or of
+ * md pages, or of rows that all name their own) never leaves the caller's
+ * existing queries behind.
+ *
+ * A key absent from the result has no default-locale json row to be bound by;
+ * so does one whose row names nothing. Both mean the same to
+ * `effectiveSchemaOf`, which then falls through to the folder's default.
+ */
+export async function defaultLocaleSchemas(
+  documents: Model<DocumentDocument>,
+  scope: ContentScope,
+  rows: readonly BindableRow[],
+  session?: ClientSession | null,
+): Promise<Map<string, string | null>> {
+  const wanted = new Set(
+    rows
+      .filter(
+        (row) =>
+          row.type === 'json' &&
+          (row.schemaName ?? null) === null &&
+          row.locale !== scope.defaultLocale,
+      )
+      .map((row) => row.key),
+  )
+  if (wanted.size === 0) return new Map()
+
+  const found = await documents
+    .find({
+      projectId: new Types.ObjectId(scope.projectId),
+      envId: new Types.ObjectId(scope.envId),
+      deletedAt: null,
+      type: 'json',
+      locale: scope.defaultLocale,
+      key: { $in: [...wanted] },
+    })
+    .select({ key: 1, schemaName: 1 })
+    .session(session ?? null)
+    .lean<{ key: string; schemaName?: string | null }[]>()
+    .exec()
+  return new Map(found.map((row) => [row.key, row.schemaName ?? null]))
 }
 
 /**

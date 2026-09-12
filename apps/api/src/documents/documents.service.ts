@@ -627,6 +627,9 @@ export class DocumentsService {
           published: await this.publishedVersion(document, latest, session),
           folderSearchable: effective.searchable,
           folderDefaultSchema: effective.defaultSchema,
+          // Off the row this write already read for the merge: the answer the
+          // view reports is the one this save was measured against.
+          defaultLocaleSchema: base?.get(parsed.key)?.schemaName ?? null,
         }),
         current?.content,
       ),

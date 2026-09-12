@@ -4804,7 +4804,7 @@
           "updatedAt"
         ],
         "additionalProperties": false,
-        "description": "One document in one locale, as the management API sees it."
+        "description": "One document in one locale, as the management API sees it. `effectiveSchema` is the binding of the *key*: this row’s `schema` where it names one, otherwise the default locale’s row for the key, otherwise the folder’s `defaultSchema` — which is what the body was measured against, so it is what a form should be drawn from."
       },
       "EnvironmentDeletion": {
         "type": "object",
