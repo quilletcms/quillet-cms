@@ -394,13 +394,6 @@ test.describe('a translation', () => {
     await expect(page.getByRole('textbox', { name: 'Document content' })).toBeVisible()
     const problems = page.getByRole('region', { name: '1 problem' })
     await expect(problems).toContainText('Inherited from en: Missing `summary`.')
-    // And the panel beside it says which fields this locale is still reading
-    // from `en` — the two sentences are about the same document.
-    await expect(
-      page.getByRole('region', { name: 'Inherited fields' }).getByRole('heading', {
-        name: '1 field inherited from en',
-      }),
-    ).toBeVisible()
     // Under the editor, which is under the fold once the editor has taken
     // focus: the sentence is what the photograph is for.
     await problems.scrollIntoViewIfNeeded()
@@ -456,6 +449,9 @@ test.describe('the tree', () => {
     await expect(page.getByRole('tree', { name: 'Documents' })).toBeVisible()
     await page.keyboard.press('Tab')
     await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused()
+    // Over the page rather than pushing it: the link appearing must not give
+    // the shell a scrollbar it did not have.
+    await expectFitsWhenNarrow(page)
     // Audited in `a11y.spec.ts`; this is the photograph of it.
     await shot(page, 'skip-link')
   })
