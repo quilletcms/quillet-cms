@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose'
-import { Types, type HydratedDocument } from 'mongoose'
+import { SchemaTypes, Types, type HydratedDocument } from 'mongoose'
 import { DOCUMENT_TYPES } from '../folder-settings'
 
 /**
@@ -13,10 +13,10 @@ import { DOCUMENT_TYPES } from '../folder-settings'
  */
 @Schema({ collection: 'documents', timestamps: true })
 export class Document {
-  @Prop({ type: Types.ObjectId, required: true })
+  @Prop({ type: SchemaTypes.ObjectId, required: true })
   projectId!: Types.ObjectId
 
-  @Prop({ type: Types.ObjectId, required: true })
+  @Prop({ type: SchemaTypes.ObjectId, required: true })
   envId!: Types.ObjectId
 
   /** A path-like key, validated by `parseKey`. Unique per locale and env. */
@@ -75,11 +75,11 @@ export class Document {
   refs!: string[]
 
   /** The draft head — the version an editor sees. */
-  @Prop({ type: Types.ObjectId, default: null })
+  @Prop({ type: SchemaTypes.ObjectId, default: null })
   currentVersionId!: Types.ObjectId | null
 
   /** What delivery serves. Lags `currentVersionId` until someone publishes. */
-  @Prop({ type: Types.ObjectId, default: null })
+  @Prop({ type: SchemaTypes.ObjectId, default: null })
   publishedVersionId!: Types.ObjectId | null
 
   /**
