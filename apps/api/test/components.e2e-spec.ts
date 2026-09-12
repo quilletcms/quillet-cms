@@ -6,6 +6,7 @@ import {
   Document as DocumentSchemaClass,
   type DocumentDocument,
 } from '../src/documents/schemas/document.schema'
+import { FoldersService } from '../src/documents/folders.service'
 import { EnvironmentsService } from '../src/environments/environments.service'
 import { SchemasService } from '../src/schemas/schemas.service'
 import {
@@ -1774,6 +1775,85 @@ describe('component settings, end to end', () => {
         // Three names, once each, for seven documents' worth of merging.
         expect([...new Set(names)].sort()).toEqual(['bit', 'card', 'page'])
         expect(names).toHaveLength(3)
+      } finally {
+        reads.mockRestore()
+      }
+    })
+
+    it('reads each folder once for the whole inline, not once per document', async () => {
+      const { api, d } = await fixture()
+      // The same seven documents, bound by their folder's `_index` rather than
+      // by a `schema:` of their own — which is the binding a CLI push writes,
+      // and the one that costs a second read. The answer is a property of the
+      // folder, so seven documents in three folders are three questions.
+      await api.put('_schemas/bit', 'en-US', { type: 'json', content: SHARED() }).expect(200)
+      await api
+        .put('_schemas/card', 'en-US', {
+          type: 'json',
+          content: SHARED({ bit: { type: 'object' } }),
+        })
+        .expect(200)
+      await api
+        .put('_schemas/page', 'en-US', {
+          type: 'json',
+          content: SHARED({
+            a: { type: 'object' },
+            b: { type: 'object' },
+            c: { type: 'object' },
+          }),
+        })
+        .expect(200)
+      for (const [folder, schema] of [
+        ['bits', 'bit'],
+        ['cards', 'card'],
+        ['pages', 'page'],
+      ]) {
+        await api
+          .put(`${folder}/_index`, 'en-US', { type: 'json', content: { defaultSchema: schema } })
+          .expect(200)
+      }
+
+      const both = async (key: string, content: Record<string, unknown>) => {
+        await api
+          .put(key, 'en-US', { type: 'json', content: { ...content, sku: `sku ${key}` } })
+          .expect(200)
+        await api.put(key, 'de-DE', { type: 'json', content }).expect(200)
+      }
+      for (const n of [1, 2, 3]) {
+        await both(`bits/${n}`, { body: `bit ${n}` })
+        await both(`cards/${n}`, { body: `card ${n}`, bit: { $ref: `bits/${n}` } })
+      }
+      await both('pages/home', {
+        body: 'home',
+        a: { $ref: 'cards/1' },
+        b: { $ref: 'cards/2' },
+        c: { $ref: 'cards/3' },
+      })
+      await api
+        .publish([
+          { key: '_schemas/bit' },
+          { key: '_schemas/card' },
+          { key: '_schemas/page' },
+          ...[1, 2, 3].flatMap((n) => [
+            { key: `bits/${n}`, locale: 'en-US' },
+            { key: `bits/${n}`, locale: 'de-DE' },
+            { key: `cards/${n}`, locale: 'en-US' },
+            { key: `cards/${n}`, locale: 'de-DE' },
+          ]),
+          { key: 'pages/home', locale: 'en-US' },
+          { key: 'pages/home', locale: 'de-DE' },
+        ])
+        .expect(200)
+
+      const folders = app.get(FoldersService)
+      const reads = jest.spyOn(folders, 'effectiveSettingsFor')
+      try {
+        const served = await d.content('pages/home', { locale: 'de-DE', refs: 2 }).expect(200)
+        expect(served.body.content.a.sku).toBe('sku cards/1')
+        expect(served.body.content.a.bit.sku).toBe('sku bits/1')
+        // Three folders, once each — not one read per document merged.
+        const asked = reads.mock.calls.map(([, , keys]) => keys).flat()
+        expect(asked).toHaveLength(3)
       } finally {
         reads.mockRestore()
       }

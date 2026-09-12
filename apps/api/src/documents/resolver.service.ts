@@ -11,7 +11,8 @@ import { singletonsFor } from './bound'
 import { contentHash } from './content-hash'
 import type { ContentScope } from './context'
 import type { DocumentType } from './folder-settings'
-import { FoldersService } from './folders.service'
+import { folderDefaultsApplyTo, FoldersService } from './folders.service'
+import { parseKey } from './key.util'
 import { deepMergeWithFallbacks, NO_SHARED_PATHS, type SharedPaths } from './merge'
 import { PublishingService } from './publishing.service'
 import { MAX_INLINED_REFS, type ResolvedDocument, type ResolvedReference } from './resolved'
@@ -82,6 +83,23 @@ type InlineSession = {
   cache: SchemaBatchCache
   /** The shared paths already worked out for a key, by key. */
   shared: Map<string, Promise<SharedPaths>>
+  /**
+   * The component a folder binds its documents to, by folder.
+   *
+   * The last of the per-request memos, and the one the others left behind: the
+   * schema descent is shared by `(mode, name)` and the resolution by key, but
+   * the *binding* of a folder-bound document was still a question asked once
+   * per document — two queries each, for an answer that is a property of the
+   * folder. A cold `refs=2` over twenty components of one folder paid twenty
+   * of them.
+   *
+   * Keyed by the folder rather than by the key, because that is what the
+   * answer depends on: `effectiveSettingsFor` resolves a key's ancestors and
+   * the deepest one that names a `defaultSchema` wins, so two documents in one
+   * folder cannot differ. Bounded by the inline budget, like every other memo
+   * here, and thrown away with the request.
+   */
+  folders: Map<string, Promise<string | null>>
 }
 
 /** What resolution decided, before it is dressed as a `ResolvedDocument`. */
@@ -148,6 +166,7 @@ export class ResolverService {
       budget: { left: MAX_INLINED_REFS, truncated: false },
       cache: newSchemaBatchCache(),
       shared: new Map(),
+      folders: new Map(),
     }
     const resolved = await this.resolveIn(session, key, depth)
     if (resolved === null || !session.budget.truncated) return resolved
@@ -445,14 +464,7 @@ export class ResolverService {
     const { ctx } = session
     const folderDefault =
       (row.schemaName ?? defaultLocaleSchema) === null
-        ? ((
-            await this.folders.effectiveSettingsFor(
-              ctx.projectId,
-              ctx.envId,
-              [key],
-              ctx.defaultLocale,
-            )
-          ).get(key)?.defaultSchema ?? null)
+        ? await this.folderDefaultFor(session, key)
         : null
     // Only for a key under `_singletons/`, which is bound by its key whatever
     // its row says (§6.6): every other key on this surface pays nothing.
@@ -465,6 +477,35 @@ export class ResolverService {
     )
     if (effectiveSchema === null) return NO_SHARED_PATHS
     return this.schemas.sharedPaths(ctx, effectiveSchema, 'published', { cache: session.cache })
+  }
+
+  /**
+   * The component `key`'s folder binds its documents to, once per folder.
+   *
+   * Asked only where neither the row nor the default locale's row names one,
+   * so most keys never reach it. The two shapes that can never inherit a
+   * binding are answered without a query at all — an `_index` *is* the
+   * settings that carry the default, and a key inside `_schemas/` or
+   * `_singletons/` is bound by its folder's own rule (`folderDefaultsApplyTo`)
+   * — which is what `effectiveSettingsFor` would have answered after reading
+   * the ancestors anyway.
+   *
+   * The promise is memoised rather than the value, as the resolution memo
+   * does it, so slots resolved concurrently in future share the read.
+   */
+  private folderDefaultFor(session: InlineSession, key: string): Promise<string | null> {
+    const parsed = parseKey(key)
+    if (parsed.isIndex || !folderDefaultsApplyTo(key)) return Promise.resolve(null)
+
+    const memoised = session.folders.get(parsed.folder)
+    if (memoised) return memoised
+
+    const { ctx } = session
+    const pending = this.folders
+      .effectiveSettingsFor(ctx.projectId, ctx.envId, [key], ctx.defaultLocale)
+      .then((settings) => settings.get(key)?.defaultSchema ?? null)
+    session.folders.set(parsed.folder, pending)
+    return pending
   }
 
   /**
