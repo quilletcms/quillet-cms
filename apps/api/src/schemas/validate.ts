@@ -1,5 +1,6 @@
 import type { ErrorObject, ValidateFunction } from 'ajv'
 import type { FieldErrors } from '../common/errors/field-error'
+import { COMPONENT_KEY } from './composition'
 import { fieldOf, humanise } from './humanise'
 
 /**
@@ -82,6 +83,44 @@ function walk(node: unknown, path: string[], fields: FieldErrors): void {
 }
 
 /**
+ * The instance paths a `oneOf` failed at, which is where a block list reports.
+ *
+ * A pre-pass rather than a lookahead, because ajv reports depth-first: the
+ * branches' own errors arrive *before* the wrapper that says the branch set
+ * failed, so nothing can be decided about one without having seen all of them.
+ */
+function wrappedByOneOf(errors: ErrorObject[] | null | undefined): Set<string> {
+  const paths = new Set<string>()
+  for (const error of errors ?? []) {
+    if (error.keyword === 'oneOf') paths.add(error.instancePath)
+  }
+  return paths
+}
+
+/**
+ * Whether this error is a rejected block-list branch complaining about the
+ * name the block gave.
+ *
+ * The injection (§4.2) puts `_component: { const: "<own name>" }` on every
+ * component, so a block list of three components refuses a correctly named
+ * block *twice* — once per branch that is not the one named — and each
+ * refusal is a `const` on the block's `_component`. Filed by instance path
+ * those land on the one control the editor got right and cannot fix.
+ *
+ * The wrapper is the message that belongs to that path: `humanise`'s `oneOf`
+ * case already names every component the list allows and says to pick one. So
+ * a `const` on a `_component` under a failed `oneOf` is dropped, and a `const`
+ * anywhere else — a `_component` at the root of a body, a genuine `const`
+ * field, either of them inside a `oneOf` — is reported as it always was.
+ */
+function isRejectedBranchMarker(error: ErrorObject, wrapped: Set<string>): boolean {
+  if (error.keyword !== 'const') return false
+  const suffix = `/${COMPONENT_KEY}`
+  if (!error.instancePath.endsWith(suffix)) return false
+  return wrapped.has(error.instancePath.slice(0, -suffix.length))
+}
+
+/**
  * ajv's errors as the field map the dashboard renders.
  *
  * First message per path wins and the rest are dropped: a single mistake inside
@@ -90,7 +129,9 @@ function walk(node: unknown, path: string[], fields: FieldErrors): void {
  */
 export function fieldsFrom(errors: ErrorObject[] | null | undefined): FieldErrors {
   const fields: FieldErrors = {}
+  const wrapped = wrappedByOneOf(errors)
   for (const error of errors ?? []) {
+    if (isRejectedBranchMarker(error, wrapped)) continue
     const field = fieldOf(error)
     if (field in fields) continue
     if (Object.keys(fields).length >= MAX_FIELDS) break

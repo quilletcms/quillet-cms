@@ -380,11 +380,73 @@ describe('component settings, end to end', () => {
           content: { title: 'x', sections: [{ _component: 'cta', headline: 'not a cta' }] },
         })
         .expect(422)
-      // `cta` is what the block says it is, so `cta`'s own rules are what refuse it.
-      expect(res.body.fields).toMatchObject({
+      // `cta` is what the block says it is, so `cta`'s own rules are what refuse
+      // it — and the whole map, because the point of the injection is as much
+      // what it does *not* add: `cta` is the name the block gave and the name
+      // the block should have given, so nothing is reported against it. The
+      // rejected `hero` branch failing its own `const` is not the editor's
+      // mistake and not a field they can fix.
+      expect(res.body.fields).toEqual({
         'content.sections.0.label': 'Missing `label`.',
+        'content.sections.0.link': 'Missing `link`.',
         'content.sections.0.headline': 'Unknown field `headline`.',
+        'content.sections.0': 'Must be one of: hero, cta — say which with `_component`.',
       })
+    })
+
+    it('refuses a block naming a component the list does not offer', async () => {
+      const { api } = await fixture()
+      // Two components of one shape, so the only thing that can be wrong with
+      // the block is the name — which is the whole point of the discriminant,
+      // and what makes the listing sentence the entire answer here.
+      const shape = {
+        type: 'object',
+        properties: { label: { type: 'string' }, href: { type: 'string' } },
+        required: ['label', 'href'],
+        additionalProperties: false,
+      }
+      await api.put('_schemas/cta', 'en-US', { type: 'json', content: shape }).expect(200)
+      await api.put('_schemas/button', 'en-US', { type: 'json', content: shape }).expect(200)
+      await api
+        .put('_schemas/row', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            properties: {
+              blocks: { type: 'array', items: { oneOf: [{ $ref: 'cta' }, { $ref: 'button' }] } },
+            },
+            additionalProperties: false,
+          },
+        })
+        .expect(200)
+
+      const res = await api
+        .put('rows/absent', 'en-US', {
+          type: 'json',
+          schema: 'row',
+          content: { blocks: [{ _component: 'faq', label: 'Ask', href: '/ask' }] },
+        })
+        .expect(422)
+      // `faq` is not on the list, so no branch's `const` passed and none of
+      // them is the one the block meant: the answer is the list itself.
+      expect(res.body.fields).toEqual({
+        'content.blocks.0': 'Must be one of: cta, button — say which with `_component`.',
+      })
+    })
+
+    it('names the schema itself when a whole body claims to be another one', async () => {
+      const { api } = await fixture()
+      await api.put('_schemas/cta', 'en-US', { type: 'json', content: CTA }).expect(200)
+      const res = await api
+        .put('links/a', 'en-US', {
+          type: 'json',
+          schema: 'cta',
+          content: { _component: 'button', label: 'Go', link: { href: 'https://x.test' } },
+        })
+        .expect(422)
+      // Not a block list, so no `oneOf` says which names were on offer: the
+      // `const` is the whole rule, and the field is the one that is wrong.
+      expect(res.body.fields).toEqual({ 'content._component': 'Must be `cta`.' })
     })
 
     it('tells two overlapping components apart by name, and says so when nothing does', async () => {

@@ -57,6 +57,13 @@ export function humanise(error: ErrorObject): string {
       return `Unknown field \`${String(params.unevaluatedProperty)}\`.`
     case 'format':
       return `Must be a valid ${String(params.format)}.`
+    // Reachable because of the injection (§4.2): a body that carries
+    // `_component` has to name the schema it is being checked against, and the
+    // name is both the rule and the fix, so the sentence is the value itself.
+    // `validate.ts` is what keeps a *block list*'s rejected branch from
+    // reporting this against a name that was right.
+    case 'const':
+      return `Must be \`${String(params.allowedValue)}\`.`
     case 'oneOf': {
       // A block list is the one place a `oneOf` is legal (§4.2), so its
       // branches are bare component names and the sentence can name them —
@@ -78,6 +85,11 @@ export function humanise(error: ErrorObject): string {
  * the list to mean anything: a `oneOf` of inline objects is refused on save
  * (§4.2) but a body stored before that rule existed still has to produce a
  * sentence rather than a half-written one.
+ *
+ * A `#/$defs/` prefix is stripped if one ever arrives. Nothing produces it
+ * today — every schema this API compiles names its components bare — so this
+ * is a pointer-shaped wrapper's *hypothetical* form, not a caller's: if one is
+ * ever validated here, the reader answers with names rather than pointers.
  */
 function blockNamesOf(error: ErrorObject): string[] {
   const branches = (error as { parentSchema?: { oneOf?: unknown } }).parentSchema?.oneOf
