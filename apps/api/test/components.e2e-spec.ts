@@ -1176,4 +1176,126 @@ describe('component settings, end to end', () => {
         .expect(200)
     })
   })
+
+  describe('a schema binds a key, not a locale', () => {
+    /** One schema carrying all three rules: sanitise, validate, check a ref. */
+    const NOTE = {
+      type: 'object',
+      properties: {
+        body: { type: 'string', 'x-quillet': { widget: 'richtext' } },
+        count: { type: 'integer' },
+        more: { type: 'object', 'x-quillet': { widget: 'link' } },
+      },
+      additionalProperties: false,
+    }
+
+    /** `notes/one` bound by its own `schema:`, in the default locale only. */
+    async function notes(): Promise<Fixture> {
+      const it = await fixture()
+      await it.api.put('_schemas/note', 'en-US', { type: 'json', content: NOTE }).expect(200)
+      await it.api.put('support/contact', 'en-US', { type: 'json', content: { x: 1 } }).expect(200)
+      await it.api
+        .put('notes/one', 'en-US', { type: 'json', schema: 'note', content: { body: '<p>Hi</p>' } })
+        .expect(200)
+      return it
+    }
+
+    it('sanitises a translation saved without `schema:` on the wire', async () => {
+      const { api } = await notes()
+      const res = await api
+        .put('notes/one', 'de-DE', {
+          type: 'json',
+          content: { body: '<p onclick="steal()">Hallo<script>steal()</script></p>' },
+        })
+        .expect(200)
+      expect(res.body.content).toEqual({ body: '<p>Hallo</p>' })
+      // The row names nothing of its own: the binding is the key's.
+      expect(res.body.schema).toBeNull()
+    })
+
+    it('validates such a translation against the key’s schema', async () => {
+      const { api } = await notes()
+      const res = await api
+        .put('notes/one', 'de-DE', { type: 'json', content: { count: 'zwei' } })
+        .expect(422)
+      expect(res.body.fields).toEqual({ 'content.count': 'Must be an integer.' })
+    })
+
+    it('reference-checks such a translation against the key’s schema', async () => {
+      const { api } = await notes()
+      const res = await api
+        .put('notes/one', 'de-DE', {
+          type: 'json',
+          content: { more: { label: 'Kontakt', ref: 'support/missing' } },
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({ 'content.more': 'No document at "support/missing".' })
+    })
+
+    it('sanitises and checks such a translation on publish too', async () => {
+      const { api, d, projectId, envId } = await notes()
+      // Straight through the models: the save is what refuses this now, so a
+      // body that never met it is the only way to reach the publish gate.
+      await seedDocument(app, {
+        projectId,
+        envId,
+        key: 'notes/one',
+        locale: 'de-DE',
+        content: { body: '<p onclick="steal()">Hallo</p>', more: { ref: 'support/missing' } },
+      })
+      const refused = await api
+        .publish([
+          { key: '_schemas/note' },
+          { key: 'support/contact' },
+          { key: 'notes/one', locale: 'en-US' },
+          { key: 'notes/one', locale: 'de-DE' },
+        ])
+        .expect(422)
+      expect(refused.body.fields).toEqual({
+        'documents.3.content.more': 'No document at "support/missing".',
+      })
+
+      await api
+        .put('notes/one', 'de-DE', {
+          type: 'json',
+          content: { body: '<p onclick="steal()">Hallo</p>' },
+        })
+        .expect(200)
+      await api
+        .publish([
+          { key: '_schemas/note' },
+          { key: 'support/contact' },
+          { key: 'notes/one', locale: 'en-US' },
+          { key: 'notes/one', locale: 'de-DE' },
+        ])
+        .expect(200)
+      const served = await d.content('notes/one', { locale: 'de-DE' }).expect(200)
+      expect(served.body.content).toEqual({ body: '<p>Hallo</p>' })
+    })
+
+    it('binds a translation pushed in the same batch as its default locale', async () => {
+      const { api, cli } = await notes()
+      await cli
+        .bulk({
+          documents: [
+            {
+              key: 'notes/two',
+              locale: 'en-US',
+              type: 'json',
+              schema: 'note',
+              content: { body: '<p>Hi</p>' },
+            },
+            {
+              key: 'notes/two',
+              locale: 'de-DE',
+              type: 'json',
+              content: { body: '<p onclick="steal()">Hallo</p>' },
+            },
+          ],
+        })
+        .expect(200)
+      const stored = await api.get('notes/two', 'de-DE').expect(200)
+      expect(stored.body.content).toEqual({ body: '<p>Hallo</p>' })
+    })
+  })
 })

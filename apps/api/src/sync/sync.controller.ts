@@ -100,6 +100,10 @@ export class SyncController {
       'reports `updated` even when the bytes are unchanged and no version is appended: ' +
       'the key is serving again, and `unchanged` would have a lock file record nothing ' +
       'about a change the push had just made. ' +
+      'A schema binds a *key* rather than one locale: a translation that sends no ' +
+      '`schema:` is bound by the default locale’s row — sanitised, validated and ' +
+      'reference-checked against it, on save and on publish alike — and a folder’s ' +
+      '`defaultSchema` fills the gap only where no row for the key names one. ' +
       'A rich text field — `x-quillet.widget: "richtext"` — is sanitised before the body ' +
       'is validated or hashed: the tags `p br strong em u s a h1–h6 ul ol li blockquote ' +
       'pre code hr`, `href` and `title` on a link, and the schemes `http https mailto tel`. ' +

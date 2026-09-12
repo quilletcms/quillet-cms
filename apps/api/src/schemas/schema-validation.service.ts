@@ -134,7 +134,7 @@ export class SchemaValidationService {
       const served =
         document.locale === defaultLocale
           ? { body: content, fallbacks: null }
-          : mergedBody(bases.has(document.key), bases.get(document.key), content)
+          : mergedBody(bases.has(document.key), bases.get(document.key)?.content, content)
       const fields = validateBody(compiled.validate, served.body)
       results.push({
         key: document.key,
@@ -312,11 +312,24 @@ export class SchemaValidationService {
       ctx.project.defaultLocale,
     )
 
+    // The binding is the key's rather than one locale's: a translation saved
+    // without a `schema:` of its own is bound by the default locale's row, so
+    // this scan has to find it there too or it would report a document as
+    // bound to nothing that a save measures against the schema. The rows are
+    // already here — every locale of every json key, in key order — so it
+    // costs no query.
+    const boundByKey = new Map(
+      rows
+        .filter((row) => row.locale === ctx.project.defaultLocale)
+        .map((row) => [row.key, row.schemaName ?? null]),
+    )
+
     return rows.map((row) => ({
       ...row,
       effectiveSchema: effectiveSchemaOf(
         { type: row.type, schemaName: row.schemaName ?? null },
         settings.get(row.key)?.defaultSchema ?? null,
+        boundByKey.get(row.key) ?? null,
       ).effectiveSchema,
     }))
   }

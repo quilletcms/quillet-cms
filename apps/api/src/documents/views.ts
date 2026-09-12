@@ -20,20 +20,36 @@ export type SchemaBinding = {
 /**
  * The schema in force for a document, and where it came from.
  *
- * The one place the rule lives: a document's own name wins, a folder's
- * `defaultSchema` fills the gap, and `schemaSource` says which of the two
- * answered. Both the management view and the delivery listing item are built
- * from it, and a second copy would let the two surfaces disagree about what a
- * body was checked against.
+ * The one place the rule lives: a document's own name wins, the *key*'s
+ * binding — the default locale's row — comes next, a folder's `defaultSchema`
+ * fills the gap, and `schemaSource` says which kind of answer it was. Both the
+ * management view and the delivery listing item are built from it, and a
+ * second copy would let the two surfaces disagree about what a body was
+ * checked against.
+ *
+ * `defaultLocaleSchema` is what makes a binding a property of the key rather
+ * than of one locale. `schema:` is sent on the save that establishes a
+ * document and left off every translation of it — that is what the CLI writes
+ * and what the dashboard sends — so a translation read on its own is bound to
+ * nothing, and a body bound to nothing is never sanitised, validated or
+ * reference-checked. Left `null` by a caller that does not know the default
+ * locale's row, which is every listing: those report a binding rather than
+ * enforce one.
+ *
+ * `schemaSource` stays two-valued because that is the question a reader asks —
+ * did somebody name this, or did a folder decide it: a name inherited from the
+ * default locale's row is the *document*'s, in the sense that the key's author
+ * chose it.
  */
 export function effectiveSchemaOf(
   document: { type: string; schemaName: string | null },
   folderDefaultSchema: string | null,
+  defaultLocaleSchema: string | null = null,
 ): SchemaBinding {
   // `?? null` rather than the stored value: a row written before this field
   // existed carries no `schemaName` at all, and a view may never serve
   // `undefined`.
-  const schema = document.schemaName ?? null
+  const schema = document.schemaName ?? defaultLocaleSchema ?? null
   // A folder's `defaultSchema` binds its json documents only: there is no body
   // to check in an md or text page, so one inherits nothing.
   const effectiveSchema = document.type === 'json' ? (schema ?? folderDefaultSchema) : null

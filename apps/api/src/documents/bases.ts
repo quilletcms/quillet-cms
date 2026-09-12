@@ -5,15 +5,30 @@ import type { DocumentVersionDocument } from './schemas/document-version.schema'
 import type { DocumentDocument } from './schemas/document.schema'
 
 /**
- * The default locale's body for each of a set of keys.
+ * The default locale's row for one key: the body behind the pointer asked
+ * for, and the schema that row binds the key to.
+ *
+ * Both come off one query, and both are about the *key* rather than about one
+ * locale. `content` is what a translation merges over; `schemaName` is what it
+ * is bound by when its own row names nothing, which is every translation the
+ * CLI writes (`effectiveSchemaOf`).
+ */
+export type LocaleBase = {
+  /** `undefined` where the row holds nothing at the pointer asked for. */
+  content: unknown
+  schemaName: string | null
+}
+
+/**
+ * The default locale's row for each of a set of keys.
  *
  * A key the environment has no default-locale *document* for is absent from the
  * map. A key whose document is there but holds nothing at the pointer asked for
- * — a default locale that has not been published yet — is present with
- * `undefined`. The two merge to the same body and say different things about
- * whose mistake a failure is, which is what `mergedBody` is for.
+ * — a default locale that has not been published yet — is present with a
+ * `content` of `undefined`. The two merge to the same body and say different
+ * things about whose mistake a failure is, which is what `mergedBody` is for.
  */
-export type LocaleBases = Map<string, unknown>
+export type LocaleBases = Map<string, LocaleBase>
 
 /**
  * Which version of the default locale a caller is asking about.
@@ -88,9 +103,19 @@ export async function defaultLocaleBodies(
       key: { $in: [...new Set(keys)] },
       locale: ctx.project.defaultLocale,
     })
-    .select({ key: 1, currentVersionId: 1, publishedVersionId: 1 })
+    // `schemaName` too: the binding is the key's, and the row that decides it
+    // is exactly this one (`effectiveSchemaOf`). It comes off the query the
+    // merge already issues rather than a second read per translation.
+    .select({ key: 1, schemaName: 1, currentVersionId: 1, publishedVersionId: 1 })
     .session(session ?? null)
-    .lean<{ key: string; currentVersionId?: IdOrNull; publishedVersionId?: IdOrNull }[]>()
+    .lean<
+      {
+        key: string
+        schemaName?: string | null
+        currentVersionId?: IdOrNull
+        publishedVersionId?: IdOrNull
+      }[]
+    >()
     .exec()
 
   const idOf = (row: { currentVersionId?: IdOrNull; publishedVersionId?: IdOrNull }) =>
@@ -113,7 +138,10 @@ export async function defaultLocaleBodies(
     // document the author can be sent to, and `undefined` merges over nothing
     // exactly as an absent key would. What the map's *absence* means is the
     // stronger statement: this environment has no default locale for the key.
-    bases.set(row.key, id ? contentById.get(String(id)) : undefined)
+    bases.set(row.key, {
+      content: id ? contentById.get(String(id)) : undefined,
+      schemaName: row.schemaName ?? null,
+    })
   }
   return bases
 }

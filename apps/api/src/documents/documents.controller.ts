@@ -190,6 +190,10 @@ export class DocumentsController {
       'fields merged over the default locale’s current draft, which is how delivery ' +
       'resolves it. So an empty translation of a page with a required field is ' +
       'accepted, and one that sets that field to the wrong type is not. ' +
+      'A schema binds a *key* rather than one locale: a translation that sends no ' +
+      '`schema:` is bound by the default locale’s row — sanitised, validated and ' +
+      'reference-checked against it, on save and on publish alike — and a folder’s ' +
+      '`defaultSchema` fills the gap only where no row for the key names one. ' +
       '`_component` is reserved. When the API compiles a schema it adds ' +
       '`properties._component: { "const": "<the schema’s own name>" }` to the compiled ' +
       'copy — first, so the generated interface leads with it; never in `required`, so a ' +

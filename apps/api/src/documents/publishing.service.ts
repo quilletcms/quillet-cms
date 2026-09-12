@@ -549,9 +549,17 @@ export class PublishingService {
         continue
       }
 
+      // What a reader will be served is the default locale's body with this
+      // locale's over it (§4.9), and the *binding* is that row's too: a schema
+      // binds a key, not a locale, so a translation that names none of its own
+      // is measured against whatever the key is bound to. The batch's own
+      // default-locale entry first, for the reason `alsoPublishing` exists — a
+      // page and its translation published together are one decision.
+      const inBatch = batchByIdentity.get(identityOf(document.key, ctx.project.defaultLocale))
       const { effectiveSchema } = effectiveSchemaOf(
         { type: document.type, schemaName: document.schemaName ?? null },
         settings.get(document.key)?.defaultSchema ?? null,
+        inBatch?.schemaName ?? bases.get(document.key)?.schemaName ?? null,
       )
       if (effectiveSchema === null) continue
 
@@ -589,9 +597,7 @@ export class PublishingService {
         contentOf.set(String(document.currentVersionId), stored)
       }
 
-      // What a reader will be served: the default locale's body with this
-      // locale's over it (§4.9). The default locale is its own body.
-      const inBatch = batchByIdentity.get(identityOf(document.key, ctx.project.defaultLocale))
+      // The default locale is its own body.
       const batched = inBatch?.currentVersionId ?? null
       // A key with no default-locale row at all has nothing to inherit from,
       // which is what `mergedBody` answers `null` fallbacks to; a row that
@@ -602,7 +608,7 @@ export class PublishingService {
           ? { body: stored, fallbacks: null }
           : mergedBody(
               batched !== null || bases.has(document.key),
-              batched !== null ? contentOf.get(String(batched)) : bases.get(document.key),
+              batched !== null ? contentOf.get(String(batched)) : bases.get(document.key)?.content,
               stored,
             )
       const body = served.body

@@ -456,6 +456,18 @@ export class DocumentsService {
 
     await this.assertSchemaBindable(session, ctx, parsed, input, batch)
 
+    // The default locale's draft for this key, where this write could need
+    // one. Read here rather than where the merge happens, because the *binding*
+    // is on this row too and the binding decides what the sanitiser below is
+    // even looking for: a schema binds a key, not a locale, so a translation
+    // saved without `schema:` on the wire — which is every translation the CLI
+    // and the dashboard send — is bound by the row that names one. A batch has
+    // read the whole set in one query and hands it down.
+    const base =
+      input.type === 'json' && definesSchema === null && locale !== ctx.project.defaultLocale
+        ? (bases ?? (await this.currentBases(session, ctx, [parsed.key])))
+        : undefined
+
     // What the row will hold once this write lands: `schema` absent leaves
     // whatever is there, which is what `applyMetadata` does further down.
     const { effectiveSchema } = effectiveSchemaOf(
@@ -464,6 +476,7 @@ export class DocumentsService {
         schemaName: input.schema !== undefined ? input.schema : (document?.schemaName ?? null),
       },
       effective.defaultSchema,
+      base?.get(parsed.key)?.schemaName ?? null,
     )
 
     // Before the body is validated and before it is hashed (§8.2): the stored
@@ -491,7 +504,7 @@ export class DocumentsService {
       locale,
       input,
       { definesSchema, effectiveSchema, cache: batch },
-      bases,
+      base,
     )
 
     // After the schema has accepted the shape and still before the hash: a
@@ -588,8 +601,12 @@ export class DocumentsService {
 
     // The batch's view of the default locale, kept current by the batch's own
     // writes: a translation later in this push falls back to the body this
-    // entry has just established, not to the one the push started from.
-    if (bases && locale === ctx.project.defaultLocale) bases.set(parsed.key, input.content)
+    // entry has just established, not to the one the push started from — and
+    // is bound by the `schema:` this entry has just established, which is the
+    // ordinary shape of a push that creates a page and its translation at once.
+    if (bases && locale === ctx.project.defaultLocale) {
+      bases.set(parsed.key, { content: input.content, schemaName: document.schemaName ?? null })
+    }
 
     if (definesSchema !== null) {
       // Everything this batch had worked out about the environment's schemas
@@ -704,7 +721,7 @@ export class DocumentsService {
     // current as it writes, so an entry of a push costs nothing here; a single
     // `PUT` pays the two reads for the one key it is about.
     const found = bases ?? (await this.currentBases(session, ctx, [key]))
-    return mergedBody(found.has(key), found.get(key), content)
+    return mergedBody(found.has(key), found.get(key)?.content, content)
   }
 
   /**
