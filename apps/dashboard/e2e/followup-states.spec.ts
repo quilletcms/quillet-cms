@@ -143,6 +143,41 @@ test('the new-key dialog with the scopes group described by its error', async ({
   await shot(page, 'keys-new-scopes-error')
 })
 
+/**
+ * The same dialog in a window too short for it. The frame is capped at the
+ * window and its body scrolls; the title, the buttons and Close must be in
+ * reach wherever the person is — at the top, where a scrolled-away Create key
+ * was the bug, and at the bottom, where a scrolled-away title would be.
+ */
+test('a dialog taller than the window keeps its title, its buttons and Close in reach', async ({
+  page,
+  seed,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 480 })
+  await page.goto(`/p/${seed.full}/settings/keys`)
+  await page.getByRole('button', { name: 'New key' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New key' })
+  const body = dialog.locator('[data-slot="dialog-body"]')
+  const title = dialog.getByRole('heading', { name: 'New key' })
+  const create = dialog.getByRole('button', { name: 'Create key' })
+  const close = dialog.getByRole('button', { name: 'Close' })
+
+  // Taller than the window, so the body has something to scroll.
+  await expect(body).toBeVisible()
+  expect(await body.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true)
+  await expectBoxToFit(page, dialog)
+  await expect(title).toBeInViewport()
+  await expect(create).toBeInViewport()
+  await expect(close).toBeInViewport()
+  await shot(page, 'keys-new-short-window-top')
+
+  await body.evaluate((element) => element.scrollTo(0, element.scrollHeight))
+  await expect(title).toBeInViewport()
+  await expect(create).toBeInViewport()
+  await expect(close).toBeInViewport()
+  await shot(page, 'keys-new-short-window-bottom')
+})
+
 // --- The editor's follow-up states -------------------------------------------
 
 test.describe('the editor', () => {
