@@ -18,9 +18,13 @@ const buttonVariants = cva(
         // Solid rather than shadcn's tinted default: red text on a red-tinted
         // background is 3.8:1, under AA — and the one place this variant is
         // enabled is a confirmation's own button, which is the control on the
-        // screen somebody most needs to read (spec §9.4).
+        // screen somebody most needs to read (spec §9.4). The hover darkens
+        // rather than fades, the way `secondary` does: `/90` over a white
+        // popover was 4.52:1, AA by two hundredths and one token drift from
+        // under it. The dark variants get a hover of their own for the same
+        // reason — `/60` at rest, faded further, computes to 3.4:1.
         destructive:
-          'bg-destructive text-white hover:bg-destructive/90 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/60 dark:focus-visible:ring-destructive/40',
+          'bg-destructive text-white hover:bg-[color-mix(in_oklch,var(--destructive),black_10%)] focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/60 dark:hover:bg-destructive/70 dark:focus-visible:ring-destructive/40',
         link: 'text-primary underline-offset-4 hover:underline',
       },
       size: {
