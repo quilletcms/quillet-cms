@@ -1,9 +1,11 @@
 import { Module } from '@nestjs/common'
+import { AssetsModule } from '../assets/assets.module'
 import { DocumentsModule } from '../documents/documents.module'
 import { KeysModule } from '../keys/keys.module'
 import { ProjectsModule } from '../projects/projects.module'
 import { DeliveryCacheService } from './delivery-cache.service'
 import { DeliveryInvalidationListener } from './delivery-invalidation.listener'
+import { AssetDeliveryController } from './asset-delivery.controller'
 import { DeliveryQueryService } from './delivery-query.service'
 import { DeliveryController } from './delivery.controller'
 import { DeliveryKeyGuard } from './guards/delivery-key.guard'
@@ -24,8 +26,15 @@ import { DeliveryRateLimitGuard } from './guards/delivery-rate-limit.guard'
  * this surface at all.
  */
 @Module({
-  imports: [DocumentsModule, ProjectsModule, KeysModule],
-  controllers: [DeliveryController],
+  imports: [DocumentsModule, ProjectsModule, KeysModule, AssetsModule],
+  // `AssetDeliveryController` first, and the order is load-bearing: it is
+  // mounted at `d/v1/:project/assets/:id` and `DeliveryController` at
+  // `d/v1/:project/:env/…`, so Express would hand `/d/v1/acme/assets/b7k2…`
+  // to whichever of the two was registered first. Registered this way round,
+  // `assets` is the asset route; the environment key reserved in
+  // `EnvironmentsController` is what stops anything from wanting it to be an
+  // environment instead (§3.4).
+  controllers: [AssetDeliveryController, DeliveryController],
   providers: [
     DeliveryCacheService,
     DeliveryQueryService,

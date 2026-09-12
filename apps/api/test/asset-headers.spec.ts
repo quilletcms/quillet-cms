@@ -1,0 +1,47 @@
+import { dispositionFor, isInline, parseRange } from '../src/delivery/asset-headers'
+
+describe('asset response headers', () => {
+  it.each([
+    ['bytes=0-99', 1000, { start: 0, end: 99 }],
+    ['bytes=500-', 1000, { start: 500, end: 999 }],
+    ['bytes=-100', 1000, { start: 900, end: 999 }],
+    // A suffix longer than the object is the whole object, not a refusal.
+    ['bytes=-5000', 1000, { start: 0, end: 999 }],
+    ['bytes=0-5000', 1000, { start: 0, end: 999 }],
+    ['bytes=1000-', 1000, 'unsatisfiable'],
+    ['bytes=5-2', 1000, 'unsatisfiable'],
+    ['bytes=-0', 1000, 'unsatisfiable'],
+    // Nothing to serve and no byte to name: every range over an empty object is one.
+    ['bytes=0-', 0, 'unsatisfiable'],
+    ['bytes=0-1,5-9', 1000, null],
+    ['items=0-1', 1000, null],
+    ['bytes=-', 1000, null],
+    [undefined, 1000, null],
+  ])('parseRange(%p, %d) is %p', (header, size, expected) => {
+    expect(parseRange(header as string | undefined, size as number)).toEqual(expected)
+  })
+
+  it.each([
+    ['image/jpeg', 'hero.jpg', `inline; filename="hero.jpg"; filename*=UTF-8''hero.jpg`],
+    [
+      'application/pdf',
+      'Prix été.pdf',
+      `inline; filename="Prix t.pdf"; filename*=UTF-8''Prix%20%C3%A9t%C3%A9.pdf`,
+    ],
+    ['font/woff2', 'a"b.woff2', `attachment; filename="ab.woff2"; filename*=UTF-8''a%22b.woff2`],
+    ['video/mp4', 'clip.mp4', `inline; filename="clip.mp4"; filename*=UTF-8''clip.mp4`],
+    // Nothing survives the ASCII pass, so the fallback is a name rather than `filename=""`.
+    ['image/png', '★', `inline; filename="file"; filename*=UTF-8''%E2%98%85`],
+  ])('dispositionFor(%s, %p)', (mime, name, expected) => {
+    expect(dispositionFor(mime, name)).toBe(expected)
+  })
+
+  it.each([
+    ['image/svg+xml', true],
+    ['application/pdf', true],
+    ['audio/mpeg', true],
+    ['video/mp4', true],
+    ['font/woff2', false],
+    ['application/zip', false],
+  ])('isInline(%s) is %s', (mime, expected) => expect(isInline(mime as string)).toBe(expected))
+})

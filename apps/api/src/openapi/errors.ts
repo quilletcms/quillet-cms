@@ -215,7 +215,13 @@ export const ERROR_RESPONSES = {
   },
   notFound: {
     status: 404,
-    description: 'No such resource, or none this credential is allowed to know about.',
+    description:
+      'No such resource, or none this credential is allowed to know about. On the ' +
+      'public bytes route there is no credential at all, so it is also the answer to ' +
+      'an id that is not one, to an asset in another project and to a project that ' +
+      'does not exist — one answer, because telling them apart would tell a stranger ' +
+      'which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss ' +
+      'is never the copy a CDN keeps.',
     schema: errorRef('ApiError'),
   },
   conflict: {

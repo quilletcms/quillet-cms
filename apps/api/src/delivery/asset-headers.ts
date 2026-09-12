@@ -1,0 +1,85 @@
+/**
+ * The headers the public bytes route answers with, as pure functions.
+ *
+ * Separate from the controller because every one of them is a small piece of
+ * RFC prose — a range grammar, two spellings of a filename, the list of types a
+ * browser may render in place — and because a route that streams bytes is the
+ * hardest place there is to assert on the rules it applied.
+ */
+
+/** A year, and never revalidated: the bytes at an asset URL are the bytes (§6.1). */
+export const ASSET_CACHE_CONTROL = 'public, max-age=31536000, immutable'
+
+/** Even an SVG that slipped past the scanner cannot run script, load a remote resource, or reach this origin (§7.5). */
+export const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+
+const INLINE_FAMILIES = ['image/', 'video/', 'audio/']
+
+/**
+ * Whether a browser may render this in place.
+ *
+ * Images, video, audio and PDFs; everything else is downloaded, so a font or a
+ * type nobody has thought of yet is saved rather than handed to a renderer
+ * whose behaviour on it is unknown.
+ */
+export const isInline = (mime: string): boolean =>
+  mime === 'application/pdf' || INLINE_FAMILIES.some((family) => mime.startsWith(family))
+
+/**
+ * Both spellings of the filename: an ASCII fallback and the RFC 8187 form every
+ * current browser reads.
+ *
+ * The fallback is stripped rather than escaped — a quote or a backslash in
+ * `filename="…"` ends the parameter early, and what follows would be read as
+ * another one — and falls back to a word when nothing ASCII is left, because
+ * `filename=""` is a header that names no file at all.
+ */
+export function dispositionFor(mime: string, name: string): string {
+  const ascii =
+    name
+      .replace(/[^\x20-\x7e]/g, '')
+      .replace(/["\\]/g, '')
+      .trim() || 'file'
+  return `${isInline(mime) ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`
+}
+
+/**
+ * One `bytes=` range, clamped to the size.
+ *
+ * `null` means "serve the whole thing": an unparseable header, a unit this
+ * route does not speak, or *two* ranges — a multipart/byteranges answer is
+ * something no client here asks for and every cache in front would have to
+ * understand. `'unsatisfiable'` is the 416 case, and it is kept apart from
+ * `null` because the two answers differ in status and in body.
+ */
+export function parseRange(
+  header: string | undefined,
+  size: number,
+): { start: number; end: number } | 'unsatisfiable' | null {
+  if (!header) return null
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim())
+  if (!match) return null
+  const [, from, to] = match
+  if (from === '' && to === '') return null
+  if (from === '') {
+    // A suffix: the last `to` bytes. Longer than the object is the whole
+    // object; zero of them names nothing, which is the one suffix that is a 416.
+    const suffix = Number(to)
+    if (suffix === 0 || size === 0) return 'unsatisfiable'
+    return { start: Math.max(0, size - suffix), end: size - 1 }
+  }
+  const start = Number(from)
+  const end = to === '' ? size - 1 : Math.min(Number(to), size - 1)
+  if (start >= size || start > end) return 'unsatisfiable'
+  return { start, end }
+}
+
+/**
+ * The `Content-Type` to answer with.
+ *
+ * Only SVG differs from what was sniffed: it is text, and a browser handed one
+ * with no charset guesses — which is how a document that says it is UTF-8
+ * renders as something else.
+ */
+export const contentTypeOf = (mime: string): string =>
+  mime === 'image/svg+xml' ? 'image/svg+xml; charset=utf-8' : mime

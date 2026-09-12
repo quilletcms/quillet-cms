@@ -270,6 +270,22 @@ export class AssetsService {
     return this.view(ctx, await this.rowOf(ctx, id))
   }
 
+  /**
+   * One row by id, within one project, with no actor and no context.
+   *
+   * `rowOf` without the `AssetContext`: the public bytes route has a project
+   * slug and an id and nothing else — no session, no key, no membership — so it
+   * cannot build one, and `null` rather than a throw because the answer it owes
+   * a caller is a 404 with headers of its own.
+   */
+  async byIdInProject(
+    projectId: Types.ObjectId | string,
+    id: string,
+  ): Promise<AssetDocument | null> {
+    if (!isAssetId(id)) return null
+    return this.assets.findOne({ _id: id, projectId: new Types.ObjectId(projectId) }).exec()
+  }
+
   /** The rows of `ids` in one project, in one query — what delivery inlines from. */
   async byIds(projectId: Types.ObjectId | string, ids: string[]): Promise<AssetDocument[]> {
     if (ids.length === 0) return []

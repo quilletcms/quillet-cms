@@ -587,7 +587,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -701,7 +701,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -836,7 +836,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1014,7 +1014,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1117,7 +1117,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1231,7 +1231,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1326,7 +1326,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1440,7 +1440,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1525,7 +1525,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1633,7 +1633,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1734,7 +1734,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1826,7 +1826,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1972,7 +1972,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2097,7 +2097,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2286,7 +2286,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2422,7 +2422,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2577,7 +2577,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2712,7 +2712,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2816,7 +2816,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2934,7 +2934,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3171,7 +3171,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3377,7 +3377,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3533,7 +3533,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3671,7 +3671,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3837,7 +3837,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3933,7 +3933,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4058,7 +4058,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4152,7 +4152,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4235,7 +4235,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4342,7 +4342,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4435,7 +4435,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4473,6 +4473,234 @@
         "summary": "Remove a member",
         "tags": [
           "members"
+        ]
+      }
+    },
+    "/d/v1/{project}/assets/{id}": {
+      "get": {
+        "description": "Public and immutable: an `<img>` sends no key, and the id is the only thing between the bytes and a reader who does not know it (§10). `?w=` and `?f=` ask for a scaled, re-encoded copy of a raster image; both are ignored on an SVG, an animated GIF or a non-image. `HEAD` answers the same headers.",
+        "operationId": "delivery.asset",
+        "parameters": [
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug, as it was created — never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "The asset id: 26 lowercase base32 characters.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z2-7]{26}$",
+              "example": "b7k2m9x4q1w8e5r3t6y2u1i8o4"
+            }
+          },
+          {
+            "name": "w",
+            "required": false,
+            "in": "query",
+            "description": "One of the configured widths (`ASSET_IMAGE_WIDTHS`). At or above the image’s own width serves the image’s width — never an upscale.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "f",
+            "required": false,
+            "in": "query",
+            "description": "One of `webp`, `avif`, `jpeg`, `png`. Absent keeps the original’s format; a GIF becomes `png`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "The strong ETag this client holds, or `*`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "description": "One `bytes=` range, honoured on an original.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The bytes, under the sniffed content type.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Strong: the sha256 of the bytes served, with a `-w{width}-{format}` suffix on a variant.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`public, max-age=31536000, immutable`: the bytes at this URL never change.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "`inline` for images, PDFs, video and audio; `attachment` for everything else. Carries the asset’s name.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "description": "`bytes`. One `Range` is honoured on an original; a variant ignores it.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Content-Type-Options": {
+                "description": "`nosniff`: the sniffed type is the only type.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The requested range, with `Content-Range`.",
+            "headers": {
+              "ETag": {
+                "description": "Strong: the sha256 of the bytes served, with a `-w{width}-{format}` suffix on a variant.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`public, max-age=31536000, immutable`: the bytes at this URL never change.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "`inline` for images, PDFs, video and audio; `attachment` for everything else. Carries the asset’s name.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "description": "`bytes`. One `Range` is honoured on an original; a variant ignores it.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Content-Type-Options": {
+                "description": "`nosniff`: the sniffed type is the only type.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The copy the caller holds is the bytes. `ETag` and `Cache-Control` are repeated.",
+            "headers": {
+              "ETag": {
+                "description": "Strong: the sha256 of the bytes served, with a `-w{width}-{format}` suffix on a variant.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`public, max-age=31536000, immutable`: the bytes at this URL never change.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "`inline` for images, PDFs, video and audio; `attachment` for everything else. Carries the asset’s name.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "description": "`bytes`. One `Range` is honoured on an original; a variant ignores it.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Content-Type-Options": {
+                "description": "`nosniff`: the sniffed type is the only type.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "The range starts past the end. `Content-Range: bytes */<size>`."
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The asset store cannot be reached. Retry shortly.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageUnavailable"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read a file’s bytes",
+        "tags": [
+          "delivery"
         ]
       }
     },
@@ -4627,7 +4855,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4845,7 +5073,7 @@
             }
           },
           "404": {
-            "description": "No such resource, or none this credential is allowed to know about.",
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
             "content": {
               "application/json": {
                 "schema": {
