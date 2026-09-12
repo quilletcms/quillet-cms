@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { EditorView } from '@codemirror/view'
-import { http } from 'msw'
+import { http, HttpResponse } from 'msw'
 import { preferJsonView, renderRoute } from '../render'
 import { fx } from '../msw/fixtures'
 import { server } from '../msw/server'
@@ -373,6 +373,40 @@ describe('viewing a past version', () => {
         message: 'Restored v1',
       }),
     )
+  })
+
+  // The API's refusal names the field, and the envelope's own sentence is the
+  // generic one; the banner has to say the specific thing. And it is about
+  // *this* version: looking at another one is walking away from it.
+  it('says why a restore was refused, for that version only', async () => {
+    historyOfIntro()
+    server.use(
+      http.put('/api/v1/projects/:project/envs/:env/documents/*', () =>
+        HttpResponse.json(
+          {
+            error: 'validation_failed',
+            message: 'Could not save the document.',
+            fields: { 'content.title': 'Missing `title`.' },
+          },
+          { status: 422 },
+        ),
+      ),
+    )
+    const { router } = await renderRoute(`${INTRO}&version=1`)
+    await screen.findByRole('textbox', { name: readOnlyLabel('v1') })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Restore as new draft' }))
+
+    const banner = await screen.findByRole('alert')
+    expect(banner).toHaveTextContent('Could not restore this version')
+    expect(banner).toHaveTextContent('title: Missing `title`.')
+    expect(banner).not.toHaveTextContent('Could not save the document.')
+    // Still on the version, with the offer still open.
+    expect(screen.getByRole('button', { name: 'Restore as new draft' })).toBeEnabled()
+
+    await act(() => router.navigate({ href: `${INTRO}&version=2` }))
+    expect(await screen.findByText('Viewing v2 — the current draft is v2')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('says so when the address names a version that is not there', async () => {

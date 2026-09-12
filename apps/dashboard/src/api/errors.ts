@@ -137,6 +137,18 @@ export function pathLedMessage(path: string, message: string): string {
   return `${path.replace(/^content\./, '')}: ${message}`
 }
 
+/**
+ * `errorMessage` for a refusal of a body: every field message led by its
+ * path, or the envelope's own sentence when it named no field.
+ */
+export function bodyErrorMessage(err: unknown): string {
+  if (!isApiError(err)) return copy.somethingWentWrong
+  if (!err.hasFieldErrors) return err.message
+  return Object.entries(err.fields)
+    .map(([path, message]) => pathLedMessage(path, message))
+    .join(' ')
+}
+
 /** How many referrers a refusal names before it starts counting them. */
 const NAMED_REFERRERS = 5
 

@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { ApiError, isApiError } from '@/api/errors'
+import { ApiError, bodyErrorMessage } from '@/api/errors'
 import { usePutDocument } from '@/api/hooks/documents'
 import { useVersions } from '@/api/hooks/publishing'
 import { TopBarActions } from '@/components/shell/slots'
@@ -7,7 +8,6 @@ import { Banner } from '@/components/states/banner'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
 import { Button } from '@/components/ui/button'
-import { copy } from '@/lib/copy'
 import { HistorySheet } from './history-sheet'
 import { VersionViewer } from './version-viewer'
 import type { components } from '@/api/schema'
@@ -41,6 +41,12 @@ export function VersionMode({ slug, env, doc, version, refetch }: VersionModePro
   const navigate = useNavigate()
   const versions = useVersions(slug, env, doc.key, doc.locale, { bodies: true })
   const put = usePutDocument(slug, env)
+  // Why the last restore was refused, and of which version. Held here rather
+  // than read off the mutation, because a mutation's error outlives the screen
+  // it happened on: viewing another version is walking away from the refusal,
+  // and it must not be waiting there when the person arrives.
+  const [refusal, setRefusal] = useState<{ version: number; message: string } | null>(null)
+  if (refusal !== null && refusal.version !== version) setRefusal(null)
 
   const backToDraft = () =>
     void navigate({ to: '.', search: (previous) => ({ ...previous, version: undefined }) })
@@ -59,6 +65,7 @@ export function VersionMode({ slug, env, doc, version, refetch }: VersionModePro
    */
   function restore() {
     if (!found) return
+    setRefusal(null)
     put.mutate(
       {
         key: doc.key,
@@ -74,6 +81,10 @@ export function VersionMode({ slug, env, doc, version, refetch }: VersionModePro
         },
       },
       {
+        // The specific sentence, led by the field it is about: the envelope's
+        // own message is the generic one, and there is no editor here to put
+        // a field's message under.
+        onError: (error) => setRefusal({ version: found.number, message: bodyErrorMessage(error) }),
         onSuccess: async () => {
           // Before the address changes, not after: the editor reads the
           // document once when it mounts, and mounting it on the version this
@@ -122,11 +133,11 @@ export function VersionMode({ slug, env, doc, version, refetch }: VersionModePro
         />
       ) : (
         <>
-          {put.isError ? (
+          {refusal === null ? null : (
             <Banner tone="error" title="Could not restore this version">
-              {isApiError(put.error) ? put.error.message : copy.somethingWentWrong}
+              {refusal.message}
             </Banner>
-          ) : null}
+          )}
           <VersionViewer
             version={found}
             type={doc.type}
