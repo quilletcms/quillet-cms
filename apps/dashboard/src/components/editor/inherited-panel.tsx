@@ -52,7 +52,7 @@ export function InheritedPanel({
 
   return (
     <section aria-label="Inherited fields" className="flex flex-col gap-2">
-      <h2 className="font-heading text-sm font-medium">{heading}</h2>
+      <h3 className="font-heading text-sm font-medium">{heading}</h3>
 
       {paths.length === 0 ? (
         <p className="text-xs text-muted-foreground">

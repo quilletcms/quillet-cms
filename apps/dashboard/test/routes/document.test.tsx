@@ -573,4 +573,25 @@ describe("the editor's landmarks", () => {
       await screen.findByRole('complementary', { name: 'About this document' }),
     ).toBeInTheDocument()
   })
+
+  // The outline a heading-navigating reader hears: the document, then the
+  // aside, then the aside's panels *under* it — not four level-2 headings of
+  // which the first is the parent of the other three. On a translation, so
+  // every panel the aside can hold is there.
+  it('nests the aside’s panels under its heading, under the page’s', async () => {
+    await renderRoute('/p/acme/docs/landing/hero?locale=de')
+    await screen.findByRole('complementary', { name: 'About this document' })
+    await screen.findByRole('heading', { name: /inherited from en/ })
+
+    const outline = screen
+      .getAllByRole('heading')
+      .map((heading) => [Number(heading.tagName.slice(1)), heading.textContent])
+    expect(outline).toEqual([
+      [1, 'landing/hero (de)'],
+      [2, 'About this document'],
+      [3, expect.stringMatching(/inherited from en/)],
+      [3, 'Used by'],
+      [3, 'Details'],
+    ])
+  })
 })

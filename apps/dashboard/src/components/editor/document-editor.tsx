@@ -186,6 +186,14 @@ export function DocumentEditor({
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4">
+      {/* The page's own heading, for the outline a heading-navigating reader
+          moves through: the aside and the problem list are sections of this
+          document, and without it they would be the top of the page. Not
+          drawn, because the breadcrumb already says it where sighted readers
+          look. Key and locale, as the history sheet names the same thing. */}
+      <h1 className="sr-only">
+        {doc.key} ({doc.locale})
+      </h1>
       <TopBarActions>
         {doc.version === null ? null : (
           <span className="text-xs text-muted-foreground tabular-nums">v{doc.version}</span>
@@ -449,7 +457,8 @@ export function DocumentEditor({
             a heading of its own, so the column has an entry in the outline
             as well as in the landmarks. The heading says what the panels
             below have in common, and is for the reader who navigates by
-            them: on screen the panels' own headings already do the job. */}
+            them: on screen the panels' own headings already do the job —
+            and those are one level down, so the outline nests them here. */}
         <aside aria-labelledby={asideId} className="flex min-w-0 flex-col gap-4">
           <h2 id={asideId} className="sr-only">
             About this document
@@ -475,7 +484,7 @@ export function DocumentEditor({
             />
           ) : null}
 
-          <h2 className="font-heading text-sm font-medium">Details</h2>
+          <h3 className="font-heading text-sm font-medium">Details</h3>
           <MetadataForm
             slug={slug}
             env={env}

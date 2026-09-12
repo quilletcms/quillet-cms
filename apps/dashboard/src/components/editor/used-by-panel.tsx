@@ -85,9 +85,9 @@ export function UsedByPanel({ slug, env, documentKey, locale, defaultLocale }: U
 
   return (
     <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-2">
-      <h2 id={headingId} className="font-heading text-sm font-medium">
+      <h3 id={headingId} className="font-heading text-sm font-medium">
         Used by
-      </h2>
+      </h3>
 
       {query.isPending ? (
         <LoadingState label="Loading references" rows={2} />
