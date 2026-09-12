@@ -260,14 +260,21 @@ function DeleteEnvironment({
   // keeps `isError` true while a refetch after an error is in flight, and that
   // moment should read as counting rather than as the failure it is replacing.
   let description: ReactNode
+  let countFailure: string | null = null
   let retry: ReactNode = null
   if (counts.isSuccess) {
     description = `${whatGoes(counts.data.documents, counts.data.keys)} This cannot be undone.`
   } else if (counts.isError && !counts.isFetching) {
-    // The API's own sentence after ours, because they are different news: a
-    // 404 here is somebody else having deleted it first, and pressing Try
-    // again will never succeed — which "could not count" alone does not say.
-    description = `Could not count what goes with it. ${errorMessage(counts.error)}`
+    // Through the dialog's error slot rather than its description: the two
+    // sentences a count produces are the answer to a question somebody is
+    // waiting for, and the description announces those politely — but a count
+    // that failed says the button they came to press is not going to work,
+    // which is an alert. The API's own sentence after ours, because they are
+    // different news: a 404 here is somebody else having deleted it first, and
+    // pressing Try again will never succeed — which "could not count" alone
+    // does not say.
+    countFailure = `Could not count what goes with it. ${errorMessage(counts.error)}`
+    description = undefined
     retry = (
       <Button
         type="button"
@@ -307,7 +314,10 @@ function DeleteEnvironment({
       action={retry}
       confirmLabel="Delete environment"
       confirmDisabled={!counts.isSuccess}
-      error={failure}
+      // At most one of the two is ever set: the delete cannot be attempted
+      // until the count has landed, so a delete that failed is a count that
+      // did not.
+      error={failure ?? countFailure}
       onConfirm={async () => {
         setFailure(null)
         try {

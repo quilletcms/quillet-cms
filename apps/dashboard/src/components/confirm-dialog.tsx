@@ -27,7 +27,18 @@ interface ConfirmDialogProps {
   open?: boolean
   onOpenChange?: (open: boolean) => void
   title: string
-  /** What happens after confirming, in the person's terms. */
+  /**
+   * What happens after confirming, in the person's terms.
+   *
+   * Announced as it changes, not merely printed: a dialog that has to find
+   * something out before it can say what confirming would destroy — a count of
+   * the documents going with an environment — opens on "Counting…" and swaps
+   * the answer in. A screen reader reads a description once, when the dialog
+   * opens, so without a live region the person who was told the dialog was
+   * counting is never told it finished. Polite, because it is the answer to a
+   * question they are already waiting for rather than an interruption; a
+   * failure belongs in `error`, which is assertive.
+   */
   description?: ReactNode
   /**
    * A control that belongs to the question rather than to the answer — the
@@ -146,7 +157,11 @@ export function ConfirmDialog({
             >
               {target}
             </strong>
-            {description ? <span className="mt-1 block">{description}</span> : null}
+            {description ? (
+              <span role="status" className="mt-1 block">
+                {description}
+              </span>
+            ) : null}
           </DialogDescription>
         </DialogHeader>
 

@@ -162,6 +162,33 @@ describe('/settings/environments — deleting one', () => {
     expect(within(row).queryByText('Every environment')).toBeNull()
   })
 
+  it('announces the count as it arrives, in the region that described the dialog', async () => {
+    bindKeyToStaging()
+    // Held long enough that the dialog is read in its counting state: without
+    // the delay the answer is already there by the time the click resolves,
+    // and the transition this test is about never happens.
+    server.use(
+      http.get('/api/v1/projects/:project/environments/:env', async () => {
+        await delay(50)
+        return HttpResponse.json({ ...fx.environments[1], documents: 42, keys: 1 })
+      }),
+    )
+    await renderRoute('/p/acme/settings/environments')
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Staging' }))
+    const dialog = screen.getByRole('dialog', { name: 'Delete staging?' })
+
+    // Both sentences land in the same live region, so somebody who heard
+    // "Counting…" on open is told when the answer arrives — the decision
+    // information is the whole reason the dialog waits for it.
+    const region = within(dialog).getByRole('status')
+    expect(region).toHaveTextContent('Counting its documents and keys…')
+    await waitFor(() =>
+      expect(region).toHaveTextContent(
+        'Its 42 documents and 1 key go with it. This cannot be undone.',
+      ),
+    )
+  })
+
   it('is opened and confirmed with the keyboard alone', async () => {
     await renderRoute('/p/acme/settings/environments')
     const trigger = await screen.findByRole('button', { name: 'Delete Staging' })
@@ -259,13 +286,15 @@ describe('/settings/environments — deleting one', () => {
 
     // Somebody else deleted it first: a bare "could not count" reads as a
     // glitch worth pressing Try again for, and this one never will succeed.
-    expect(
-      await within(dialog).findByText('Could not count what goes with it. No such environment.'),
-    ).toBeInTheDocument()
+    // Through the dialog's alert slot, because it arrives after the dialog was
+    // read and says the button they came to press will not work — the one
+    // piece of news a polite region would leave somebody waiting for.
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Could not count what goes with it. No such environment.',
+    )
 
     // The retry is a button a screen reader reaches as a button: inside the
     // dialog's described region it would be announced as part of the sentence.
-    expect(dialog).toHaveAccessibleDescription(/No such environment\./)
     expect(dialog).not.toHaveAccessibleDescription(new RegExp(copy.tryAgain))
     expect(within(dialog).getByRole('button', { name: copy.tryAgain })).toBeInTheDocument()
   })

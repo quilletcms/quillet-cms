@@ -68,6 +68,42 @@ describe('ConfirmDialog', () => {
     expect(screen.getByRole('button', { name: 'Delete key' })).toBeEnabled()
   })
 
+  it('announces a description that arrives after the dialog is open', async () => {
+    // A dialog that counts what it is about to destroy opens on "Counting…"
+    // and swaps in the answer. A screen-reader user hears the description once,
+    // when the dialog opens, and would never be told the decision information
+    // had arrived — so the slot is a live region and every consumer gets it.
+    const { rerender } = render(
+      <ConfirmDialog
+        open
+        title="Delete staging?"
+        description="Counting its documents and keys…"
+        confirmLabel="Delete environment"
+        target="Staging · staging"
+        onConfirm={vi.fn()}
+      />,
+    )
+    const region = within(screen.getByRole('dialog')).getByRole('status')
+    expect(region).toHaveTextContent('Counting its documents and keys…')
+
+    rerender(
+      <ConfirmDialog
+        open
+        title="Delete staging?"
+        description="Its 42 documents and 2 keys go with it."
+        confirmLabel="Delete environment"
+        target="Staging · staging"
+        onConfirm={vi.fn()}
+      />,
+    )
+    expect(region).toHaveTextContent('Its 42 documents and 2 keys go with it.')
+    // And it is still what describes the dialog: the region is inside the
+    // described element rather than beside it.
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(
+      /Its 42 documents and 2 keys go with it\./,
+    )
+  })
+
   it('closes without confirming when cancelled', async () => {
     const onConfirm = vi.fn()
     renderDialog(onConfirm)
