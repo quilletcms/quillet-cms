@@ -134,6 +134,26 @@ export interface CompiledSchema {
 const NOTHING_TO_CHECK: CompiledSchema = { validator: null, schema: null }
 
 /**
+ * Where the schemas are registered, and the reason it is spelled out.
+ *
+ * The library resolves a bare id against the *page's* address in a browser —
+ * `hero` on `/p/acme/docs/landing/hero` is the page itself, which is where the
+ * root schema already sits, and the duplicate throws. So a document named
+ * after its own schema was checked against nothing, and only in a browser:
+ * jsdom's address is the origin, and the suite never saw it. A base of our
+ * own makes every name an address nothing else is at, and a bare `$ref` inside
+ * any registered schema resolves against the same base — which is how the API
+ * reads them (`addSchema(withoutIds(body), name)`, `schemas.service.ts`).
+ * Never fetched; `.invalid` is reserved to make sure of it.
+ */
+const BASE_URI = 'https://schemas.quillet.invalid/'
+
+/** The root schema's address: never a name, so no member can collide with it. */
+const ROOT_URI = `${BASE_URI}__root__`
+
+const uriOf = (name: string) => `${BASE_URI}${name}`
+
+/**
  * The last validator built for a schema, and the closure it was built with.
  *
  * A `WeakMap` keyed on the schema body, which is the object out of the query
@@ -171,16 +191,18 @@ export function compileSchema(schema: unknown, refs: Record<string, unknown> = {
     // `shortCircuit: false`: a body with three mistakes in it should list three
     // mistakes, which is what the API's `allErrors` gives and what an editor
     // fixing a form needs — the default stops at the first failing branch.
-    const validator = new Validator(registrable(schema), '2020-12', false)
+    const root = registrable(schema)
+    root.$id = ROOT_URI
+    const validator = new Validator(root, '2020-12', false)
     for (const [name, body] of Object.entries(refs)) {
-      validator.addSchema(registrable(isObject(body) ? body : {}), name)
+      validator.addSchema(registrable(isObject(body) ? body : {}), uriOf(name))
     }
     // Everything still unaccounted for, as "anything". A reference the caller
     // did not supply — never fetched, fetched and missing, or named by a schema
     // that was itself only just loaded — otherwise makes the library throw the
     // moment the walk reaches it, and a body would go from a list of problems
     // to no list at all for want of one component.
-    for (const name of unresolved(schema, refs)) validator.addSchema({} as Schema, name)
+    for (const name of unresolved(schema, refs)) validator.addSchema({} as Schema, uriOf(name))
     value = { validator, schema }
   } catch {
     value = NOTHING_TO_CHECK
