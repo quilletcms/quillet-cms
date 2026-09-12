@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AssetStore } from '../src/assets/store/asset-store'
@@ -51,7 +53,9 @@ const ADAPTERS: Adapter[] = [
           make: async () => {
             const prefix = `contract-${randomBytes(4).toString('hex')}`
             const store = new S3AssetStore(s3Config(prefix))
-            return { store, cleanup: () => store.deletePrefix('') }
+            // `p/` and not `''`: an empty prefix is a whole-bucket delete, which
+            // both adapters now refuse outright. Every key below is under `p/`.
+            return { store, cleanup: () => store.deletePrefix('p/') }
           },
         },
       ]
@@ -107,6 +111,47 @@ describe.each(ADAPTERS)('the $name store honours the contract', ({ make }) => {
     expect((await drain((await store.get('p/a2/original'))!.stream)).toString()).toBe('second')
   })
 
+  it('round-trips a multi-megabyte binary body byte for byte', async () => {
+    // Short ASCII round-trips through a store that reframes or transcodes the
+    // body; three megabytes of random bytes across many chunks does not.
+    const bytes = randomBytes(3 * 1024 * 1024)
+    await store.put('p/a4/original', await file('a4', bytes))
+    expect(await store.head('p/a4/original')).toEqual({ size: bytes.length })
+    expect(await drain((await store.get('p/a4/original'))!.stream)).toEqual(bytes)
+
+    const mid = await store.get('p/a4/original', { start: 1_048_576, end: 1_048_585 })
+    expect(mid?.size).toBe(bytes.length)
+    expect(await drain(mid!.stream)).toEqual(bytes.subarray(1_048_576, 1_048_586))
+  })
+
+  it('clamps a range that runs past the end, and empties one wholly past it', async () => {
+    await store.put('p/a5/original', await file('a5', Buffer.from('abc')))
+    // Overlapping the end serves what there is; `size` is always the whole
+    // object, so a caller can tell the two apart and answer 206 or 416 itself.
+    const overlapping = await store.get('p/a5/original', { start: 1, end: 99 })
+    expect(overlapping?.size).toBe(3)
+    expect((await drain(overlapping!.stream)).toString()).toBe('bc')
+
+    const past = await store.get('p/a5/original', { start: 50, end: 99 })
+    expect(past?.size).toBe(3)
+    expect(past?.range).toEqual({ start: 50, end: 99 })
+    expect(await drain(past!.stream)).toEqual(Buffer.alloc(0))
+  })
+
+  it('scopes a delete to the directory, trailing slash or not', async () => {
+    await store.put('p/a6/original', await file('a6', Buffer.from('x')))
+    await store.put('p/a60/original', await file('a60', Buffer.from('y')))
+    await store.deletePrefix('p/a6')
+    expect(await store.head('p/a6/original')).toBeNull()
+    expect(await store.head('p/a60/original')).toEqual({ size: 1 })
+  })
+
+  it('refuses the empty prefix rather than emptying the whole store', async () => {
+    await store.put('p/a7/original', await file('a7', Buffer.from('x')))
+    await expect(store.deletePrefix('')).rejects.toThrow()
+    expect(await store.head('p/a7/original')).toEqual({ size: 1 })
+  })
+
   it('deletes everything under a prefix, and nothing beside it', async () => {
     await store.put('p/a3/original', await file('a3', Buffer.from('x')))
     await store.put('p/a3/w640.webp', await file('a3v', Buffer.from('y')))
@@ -126,5 +171,130 @@ describeS3('the s3 store at boot', () => {
     const store = new S3AssetStore({ ...s3Config('x'), bucket: 'quillet-no-such-bucket' })
     await expect(store.check()).rejects.toBeInstanceOf(ConfigError)
     await expect(store.check()).rejects.toThrow(/ASSET_S3_BUCKET/)
+  })
+})
+
+/**
+ * A store that answers *badly*, which MinIO never does.
+ *
+ * The failures that matter most for a bucket in production — a per-key refusal
+ * inside a bulk delete, a listing that says there is more and then does not say
+ * where, a 403 from a rotated key — cannot be provoked from a healthy MinIO, and
+ * every one of them is a silent success or an unreadable message if the adapter
+ * gets it wrong. A stub speaking S3's XML back at the SDK provokes all three, and
+ * it needs no container, so these run on every checkout.
+ */
+describe('the s3 store against a store that answers badly', () => {
+  let server: Server
+  let handler: (req: IncomingMessage, res: ServerResponse) => void
+
+  beforeAll(async () => {
+    server = createServer((req, res) => handler(req, res))
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  })
+  afterAll(async () => {
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve())),
+    )
+  })
+
+  const xml = (res: ServerResponse, status: number, body: string) => {
+    res.writeHead(status, { 'content-type': 'application/xml' })
+    res.end(`<?xml version="1.0" encoding="UTF-8"?>${body}`)
+  }
+
+  const listing = (contents: string, truncated = false) =>
+    `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">` +
+    `<Name>quillet-test</Name><IsTruncated>${truncated}</IsTruncated>${contents}` +
+    `</ListBucketResult>`
+
+  const stubStore = () =>
+    new S3AssetStore({
+      endpoint: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      region: 'us-east-1',
+      bucket: 'quillet-test',
+      accessKeyId: 'stub',
+      secretAccessKey: 'stub-secret',
+      forcePathStyle: true,
+      prefix: '',
+    })
+
+  it('puts the file itself, not an aws-chunked reframing of it', async () => {
+    // The SDK's default checksum behaviour sends a PutObject as
+    // `content-encoding: aws-chunked` with a CRC32 trailer and no real
+    // Content-Length. MinIO parses that, so the contract run above stays green
+    // either way; a store that does not either refuses the request or stores
+    // the framing as the object. Only the wire shows it, so assert the wire.
+    const seen: Record<string, string | string[] | undefined> = {}
+    let bodyBytes = 0
+    handler = (req, res) => {
+      Object.assign(seen, req.headers)
+      req.on('data', (chunk: Buffer) => {
+        bodyBytes += chunk.length
+      })
+      req.on('end', () => res.writeHead(200, { etag: '"stub"' }).end())
+    }
+
+    const path = join(tmpdir(), `quillet-put-${randomBytes(4).toString('hex')}`)
+    const bytes = randomBytes(64)
+    await writeFile(path, bytes)
+    try {
+      await stubStore().put('p/a/original', { path, size: 64, mime: 'application/octet-stream' })
+    } finally {
+      await rm(path, { force: true })
+    }
+
+    expect(seen['content-length']).toBe('64')
+    expect(seen['content-encoding']).toBeUndefined()
+    expect(seen['x-amz-content-sha256']).not.toBe('STREAMING-UNSIGNED-PAYLOAD-TRAILER')
+    expect(bodyBytes).toBe(64)
+  })
+
+  it('fails deletePrefix when a key in the batch was refused', async () => {
+    handler = (req, res) => {
+      if (req.url?.includes('list-type=2')) {
+        return xml(res, 200, listing('<Contents><Key>p/a/original</Key><Size>1</Size></Contents>'))
+      }
+      // `Quiet: true`, so the response carries the failures and nothing else.
+      return xml(
+        res,
+        200,
+        `<DeleteResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Error>` +
+          `<Key>p/a/original</Key><Code>AccessDenied</Code><Message>Access Denied</Message>` +
+          `</Error></DeleteResult>`,
+      )
+    }
+    await expect(stubStore().deletePrefix('p/')).rejects.toThrow(/p\/a\/original.*AccessDenied/)
+  })
+
+  it('fails deletePrefix when a truncated listing hands back no continuation token', async () => {
+    handler = (req, res) => {
+      if (req.url?.includes('list-type=2')) {
+        return xml(
+          res,
+          200,
+          listing('<Contents><Key>p/a/original</Key><Size>1</Size></Contents>', true),
+        )
+      }
+      return xml(res, 200, `<DeleteResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"/>`)
+    }
+    await expect(stubStore().deletePrefix('p/')).rejects.toThrow(/truncated/i)
+  })
+
+  it('says which kind of failure check() met, since HEAD carries no error body', async () => {
+    handler = (_req, res) => res.writeHead(404).end()
+    await expect(stubStore().check()).rejects.toThrow(/HTTP 404/)
+
+    handler = (_req, res) => res.writeHead(403).end()
+    await expect(stubStore().check()).rejects.toThrow(/HTTP 403/)
+  })
+
+  it('keeps the credentials out of the reason it reports', async () => {
+    handler = (_req, res) => res.writeHead(403).end()
+    const err = await stubStore()
+      .check()
+      .catch((e: unknown) => e as Error)
+    const everything = JSON.stringify(err, Object.getOwnPropertyNames(err))
+    expect(everything).not.toContain('stub-secret')
   })
 })

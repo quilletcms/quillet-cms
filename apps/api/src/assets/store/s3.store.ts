@@ -9,7 +9,7 @@ import {
   type S3ServiceException,
 } from '@aws-sdk/client-s3'
 import { createReadStream } from 'node:fs'
-import type { Readable } from 'node:stream'
+import { Readable } from 'node:stream'
 import { ConfigError, type S3Config } from '../../config/config.schema'
 import type { AssetStore, StoredObject } from './asset-store'
 
@@ -19,6 +19,43 @@ const DELETE_PAGE = 1000
 function isNotFound(err: unknown): boolean {
   const e = err as Partial<S3ServiceException> & { $metadata?: { httpStatusCode?: number } }
   return e?.name === 'NotFound' || e?.name === 'NoSuchKey' || e?.$metadata?.httpStatusCode === 404
+}
+
+/** A `Range` that starts past the last byte. Disk answers it with no bytes; so does this. */
+function isRangeNotSatisfiable(err: unknown): boolean {
+  const e = err as Partial<S3ServiceException> & { $metadata?: { httpStatusCode?: number } }
+  return e?.name === 'InvalidRange' || e?.$metadata?.httpStatusCode === 416
+}
+
+/**
+ * Why a `HeadBucket` failed, in words an operator can act on.
+ *
+ * HEAD carries no body, so the SDK has no error document to parse and
+ * `err.message` is the bare string `UnknownError` for every failure there is —
+ * a typo in the bucket name, a rotated key and an unreachable endpoint all read
+ * the same. The status code is what separates them, and §4.5 makes this message
+ * the whole of the evidence: boot fails, the process exits, the pod restarts.
+ * The credentials are never part of it.
+ */
+function bucketFailure(err: unknown): string {
+  const e = err as { name?: string; message?: string; $metadata?: { httpStatusCode?: number } }
+  const name = e?.name ?? 'Error'
+  switch (e?.$metadata?.httpStatusCode) {
+    case 404:
+      return `${name} HTTP 404 — no bucket of that name at this endpoint`
+    case 403:
+      return `${name} HTTP 403 — the access key is refused for this bucket`
+    case 301:
+    case 400:
+      return `${name} HTTP ${e.$metadata?.httpStatusCode} — wrong region, or wrong path/virtual-host style`
+    default: {
+      const status = e?.$metadata?.httpStatusCode
+      if (status) return `${name} HTTP ${status}`
+      // No status at all means the request never got an answer: DNS, TLS, a
+      // refused connection. That message is the useful one, so keep it.
+      return e?.message && e.message !== name ? `${name}: ${e.message}` : name
+    }
+  }
 }
 
 /**
@@ -35,6 +72,15 @@ export class S3AssetStore implements AssetStore {
       region: config.region,
       forcePathStyle: config.forcePathStyle,
       credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
+      // Not every S3-compatible store is AWS. The SDK's default
+      // (`WHEN_SUPPORTED`) sends a `PutObject` as `content-encoding:
+      // aws-chunked` with a `STREAMING-UNSIGNED-PAYLOAD-TRAILER` and a CRC32
+      // trailer, and no real `Content-Length` — 106 bytes on the wire for a
+      // 64-byte file. MinIO parses that framing, so the suite would never
+      // notice; a store that does not either rejects the request or persists
+      // the framing as the object's bytes. `WHEN_REQUIRED` sends the file.
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+      responseChecksumValidation: 'WHEN_REQUIRED',
     })
   }
 
@@ -43,6 +89,33 @@ export class S3AssetStore implements AssetStore {
     return this.config.prefix ? `${this.config.prefix}/${key}` : key
   }
 
+  /**
+   * A prefix as a *directory*, which is what `deletePrefix` means on disk.
+   *
+   * `ListObjectsV2` takes a literal string, so `p/a3` would take `p/a30/` with
+   * it while disk's `rm` of a resolved directory would not; the trailing slash
+   * is what makes the two adapters answer the same.
+   *
+   * The empty prefix is refused exactly as disk refuses the empty key, and for
+   * the same reason twice over: with `ASSET_S3_PREFIX` unset — `values.yaml`'s
+   * default — it lists and deletes every object in the bucket and reports
+   * success, and with one set it still takes everything this deployment owns.
+   * No caller means either; `assetPrefix()` never produces it.
+   */
+  private scopeOf(prefix: string): string {
+    const key = this.keyOf(prefix)
+    if (prefix === '' || key === '') {
+      throw new Error('Asset prefix "" would delete every object under this store')
+    }
+    return key.endsWith('/') ? key : `${key}/`
+  }
+
+  /**
+   * One `PutObject` with a real `ContentLength`, and a single attempt: the SDK
+   * will not retry a request whose body is a filesystem stream it cannot replay.
+   * That is the right default over a retry storm, but it does mean an upload has
+   * no resilience to a transient 5xx — a caller that wants one must re-`put`.
+   */
   async put(key: string, file: { path: string; size: number; mime: string }): Promise<void> {
     await this.client.send(
       new PutObjectCommand({
@@ -64,13 +137,23 @@ export class S3AssetStore implements AssetStore {
           ...(range ? { Range: `bytes=${range.start}-${range.end}` } : {}),
         }),
       )
-      // `ContentRange` is `bytes 2-5/16`; the whole size sits after the slash.
-      const size = range
-        ? Number(out.ContentRange?.split('/')[1] ?? out.ContentLength ?? 0)
-        : Number(out.ContentLength ?? 0)
-      return { stream: out.Body as Readable, size, range: range ?? null }
+      // `ContentRange` is `bytes 2-5/16`; the whole size sits after the slash,
+      // and is `*` on a store that will not say. Its absence means the range
+      // was *ignored* and the whole object came back, so say so rather than
+      // handing a caller a full body labelled as a part of one.
+      const whole = Number(out.ContentRange?.split('/')[1] ?? NaN)
+      const served = range && out.ContentRange ? range : null
+      const size = Number.isFinite(whole) ? whole : Number(out.ContentLength ?? 0)
+      return { stream: out.Body as Readable, size, range: served }
     } catch (err) {
       if (isNotFound(err)) return null
+      if (isRangeNotSatisfiable(err)) {
+        // Disk answers a range that starts past the last byte with an empty
+        // stream and the whole size; one interface, one answer. The size has to
+        // be asked for separately — the 416 is a HEAD-shaped error with no body.
+        const found = await this.head(key)
+        return found ? { stream: Readable.from([]), size: found.size, range: range ?? null } : null
+      }
       throw err
     }
   }
@@ -88,26 +171,45 @@ export class S3AssetStore implements AssetStore {
   }
 
   async deletePrefix(prefix: string): Promise<void> {
+    const scope = this.scopeOf(prefix)
     let token: string | undefined
     do {
       const page = await this.client.send(
         new ListObjectsV2Command({
           Bucket: this.config.bucket,
-          Prefix: this.keyOf(prefix),
+          Prefix: scope,
           ContinuationToken: token,
           MaxKeys: DELETE_PAGE,
         }),
       )
       const keys = (page.Contents ?? []).map((o) => ({ Key: o.Key as string }))
       if (keys.length > 0) {
-        await this.client.send(
+        const out = await this.client.send(
           new DeleteObjectsCommand({
             Bucket: this.config.bucket,
             Delete: { Objects: keys, Quiet: true },
           }),
         )
+        // `Quiet: true` means the response carries the *failures* and nothing
+        // else. Discarding them is how an asset is recorded as gone while its
+        // bytes stay in the bucket, billed and readable, with nobody told — a
+        // scoped key with per-prefix permissions produces exactly that. Disk's
+        // `rm` throws, so this does too.
+        const failed = out.Errors ?? []
+        if (failed.length > 0) {
+          throw new Error(
+            `Deleting under "${scope}" failed for ${failed.length} key(s), first ` +
+              `"${failed[0].Key}": ${failed[0].Code ?? 'unknown'}`,
+          )
+        }
       }
-      token = page.IsTruncated ? page.NextContinuationToken : undefined
+      if (!page.IsTruncated) return
+      // A store that says there is more and then does not say where would drop
+      // us out of the loop reporting success over objects still standing.
+      if (!page.NextContinuationToken) {
+        throw new Error(`Listing "${scope}" came back truncated with no continuation token`)
+      }
+      token = page.NextContinuationToken
     } while (token)
   }
 
@@ -115,9 +217,9 @@ export class S3AssetStore implements AssetStore {
     try {
       await this.client.send(new HeadBucketCommand({ Bucket: this.config.bucket }))
     } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err)
       throw new ConfigError(
-        `ASSET_S3_BUCKET: cannot reach bucket "${this.config.bucket}" at ${this.config.endpoint} (${reason})`,
+        `ASSET_S3_BUCKET: cannot reach bucket "${this.config.bucket}" at ` +
+          `${this.config.endpoint} (${bucketFailure(err)})`,
       )
     }
   }
