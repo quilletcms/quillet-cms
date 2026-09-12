@@ -2100,19 +2100,8 @@ describe('component settings, end to end', () => {
       expect(res.body.fields).toEqual({ schema: 'A singleton is bound to its component.' })
     })
 
-    it('refuses a second instance, wherever it is bound from', async () => {
-      const { api } = await fixture()
-      // The folder names the component while it is still an ordinary one —
-      // which is the only way a folder default can end up naming a singleton,
-      // since naming one on an `_index` is refused — and the flag then goes on
-      // over an empty folder.
-      await api
-        .put('_schemas/settings', 'en-US', { type: 'json', content: PLAIN_SETTINGS })
-        .expect(200)
-      await api
-        .put('conf/_index', 'en-US', { type: 'json', content: { defaultSchema: 'settings' } })
-        .expect(200)
-      await api.put('_schemas/settings', 'en-US', { type: 'json', content: SETTINGS }).expect(200)
+    it('refuses a second instance the request names', async () => {
+      const { api } = await singleton()
       await api
         .put('_singletons/settings', 'en-US', { type: 'json', content: { title: 'Acme' } })
         .expect(200)
@@ -2123,14 +2112,62 @@ describe('component settings, end to end', () => {
       expect(named.body.fields).toEqual({
         schema: '`settings` is a singleton; its one instance is `_singletons/settings`.',
       })
+      // A binding the request cannot name — the row's own, the default locale's
+      // row — lands on `content` instead, and has a test of its own below. A
+      // folder is no longer one of them: naming a singleton on an `_index` is
+      // refused, and so is turning the flag on while an `_index` names it.
+    })
 
-      // Inherited from that folder: there is no `schema` field to point at.
-      const inherited = await api
-        .put('conf/a', 'en-US', { type: 'json', content: { title: 'x' } })
+    it('refuses turning the flag on while a folder defaults to the component', async () => {
+      const { api } = await fixture()
+      await api
+        .put('_schemas/settings', 'en-US', { type: 'json', content: PLAIN_SETTINGS })
+        .expect(200)
+      // Legal while the component is an ordinary one, and the folder may be
+      // empty — so the instance count has nothing to say about it.
+      await api
+        .put('conf/_index', 'en-US', { type: 'json', content: { defaultSchema: 'settings' } })
+        .expect(200)
+
+      const res = await api
+        .put('_schemas/settings', 'en-US', { type: 'json', content: SETTINGS })
         .expect(422)
-      expect(inherited.body.fields).toEqual({
-        content: '`settings` is a singleton; its one instance is `_singletons/settings`.',
+      expect(res.body.fields).toEqual({
+        'content.x-quillet.singleton':
+          'Change the folder defaults first: 1 folder defaults to this component.',
       })
+      // Which is the point: the folder stays editable, rather than being frozen
+      // by a contradiction the flag would have created behind it.
+      await api
+        .put('conf/_index', 'en-US', {
+          type: 'json',
+          content: { defaultSchema: 'settings', title: 'Conf' },
+        })
+        .expect(200)
+
+      await api
+        .put('other/_index', 'en-US', { type: 'json', content: { defaultSchema: 'settings' } })
+        .expect(200)
+      const two = await api
+        .put('_schemas/settings', 'en-US', { type: 'json', content: SETTINGS })
+        .expect(422)
+      expect(two.body.fields).toEqual({
+        'content.x-quillet.singleton':
+          'Change the folder defaults first: 2 folders default to this component.',
+      })
+
+      // Once no folder names it, the flag goes on.
+      await api
+        .put('conf/_index', 'en-US', { type: 'json', content: { title: 'Conf' } })
+        .expect(200)
+      await api.put('other/_index', 'en-US', { type: 'json', content: {} }).expect(200)
+      await api.put('_schemas/settings', 'en-US', { type: 'json', content: SETTINGS }).expect(200)
+
+      // And an ordinary component is still a perfectly good folder default.
+      await api.put('_schemas/cta', 'en-US', { type: 'json', content: CTA }).expect(200)
+      await api
+        .put('conf/_index', 'en-US', { type: 'json', content: { defaultSchema: 'cta' } })
+        .expect(200)
     })
 
     it('refuses a folder that defaults to a singleton, and leaves its documents alone', async () => {

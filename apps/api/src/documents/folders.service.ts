@@ -5,7 +5,7 @@ import type { IdLike } from '../common/id'
 import { isSchemaKey } from '../schemas/schema-key'
 import { isSingletonKey } from '../schemas/singletons'
 import { parseFolderSettings, type FolderSettings } from './folder-settings'
-import { INDEX_SEGMENT, ancestorFoldersOf, parseKey, type ParsedKey } from './key.util'
+import { INDEX_KEY, INDEX_SEGMENT, ancestorFoldersOf, parseKey, type ParsedKey } from './key.util'
 import { Document, type DocumentDocument } from './schemas/document.schema'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 
@@ -33,6 +33,15 @@ export type EffectiveFolderSettings = Required<Pick<FolderSettings, 'searchable'
  */
 export type SettingsSource = 'current' | 'published'
 
+/**
+ * How many `_index` documents `foldersDefaultingTo` may read.
+ *
+ * One per folder per locale, and it is read on one write in the system — the
+ * one that turns a component into a singleton. The same order of magnitude as
+ * the instance scan it sits beside, and bounded for the same reason.
+ */
+const MAX_FOLDERS_SCANNED = 2000
+
 /** What a folder gets when no `_index` above it says otherwise. */
 export const FOLDER_DEFAULTS: EffectiveFolderSettings = {
   searchable: true,
@@ -47,6 +56,75 @@ export class FoldersService {
     @InjectModel(DocumentVersion.name)
     private readonly versions: Model<DocumentVersionDocument>,
   ) {}
+
+  /**
+   * Every `_index` in the environment that names `name` as its `defaultSchema`.
+   *
+   * The mirror of the refusal that stops an `_index` naming a singleton
+   * (`folderCannotDefaultTo`): turning the flag on is refused while a folder
+   * still names the component, so the two values can never coexist and neither
+   * write is ever left refusing a body the other one created. Exactly the same
+   * set, which is why it counts *every* `_index` — including the ones under
+   * `_schemas/` and `_singletons/`, whose `defaultSchema` binds nothing at all
+   * (`effectiveSettingsFor` nulls it) and which are refused on write just the
+   * same. A pair of checks that disagreed about which folders count would leave
+   * one of them frozen, which is the whole thing this is here to avoid.
+   *
+   * Every locale, for the same reason: folder settings are read from the
+   * default locale's row, but an `_index` in any locale is refused on write.
+   *
+   * Two queries — the `_index` rows in one range-free scan of the key index,
+   * their current bodies in one `$in` — and it is read on one write only, the
+   * one that turns `x-quillet.singleton` on. Bounded like the instance scan
+   * beside it, and under-reporting past the bound the same way.
+   */
+  async foldersDefaultingTo(
+    projectId: IdLike,
+    envId: IdLike,
+    name: string,
+    session?: ClientSession | null,
+  ): Promise<string[]> {
+    const indexes = await this.documents
+      .find({
+        projectId: new Types.ObjectId(projectId),
+        envId: new Types.ObjectId(envId),
+        key: INDEX_KEY,
+        deletedAt: null,
+      })
+      .select({ key: 1, currentVersionId: 1 })
+      .sort({ key: 1, locale: 1 })
+      .limit(MAX_FOLDERS_SCANNED)
+      .session(session ?? null)
+      .lean<{ key: string; currentVersionId?: Types.ObjectId | null }[]>()
+      .exec()
+
+    const versionIds = indexes
+      .map((row) => row.currentVersionId)
+      .filter((id): id is Types.ObjectId => id !== null && id !== undefined)
+    if (versionIds.length === 0) return []
+
+    const versions = await this.versions
+      .find({ _id: { $in: versionIds } })
+      .select({ content: 1 })
+      .session(session ?? null)
+      .lean<{ _id: Types.ObjectId; content?: unknown }[]>()
+      .exec()
+    const contentByVersion = new Map(versions.map((v) => [String(v._id), v.content]))
+
+    const naming: string[] = []
+    for (const row of indexes) {
+      const content = row.currentVersionId
+        ? contentByVersion.get(String(row.currentVersionId))
+        : undefined
+      if (content === undefined) continue
+      // Through the same parser the binding is read with, so a malformed
+      // `defaultSchema` — which names nothing — counts for nothing here either.
+      if (parseFolderSettings(content).defaultSchema === name && !naming.includes(row.key)) {
+        naming.push(row.key)
+      }
+    }
+    return naming
+  }
 
   /**
    * The settings a document at `key` inherits, field by field.

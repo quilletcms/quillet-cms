@@ -73,6 +73,17 @@ export const SINGLETON_BOUND = 'A singleton is bound to its component.'
 export const folderCannotDefaultTo = (name: string): string =>
   `\`${name}\` is a singleton; a folder cannot default to it.`
 
+/**
+ * What turning the flag on while a folder defaults to the component is told.
+ *
+ * The other half of `folderCannotDefaultTo`, and worded like the instance
+ * count beside it: the two writes that would make a folder default and a
+ * singleton coexist are refused from both directions, so neither an `_index`
+ * nor a component is ever left holding a value the other one forbids.
+ */
+export const changeFolderDefaults = (count: number): string =>
+  `Change the folder defaults first: ${count} folder${count === 1 ? ' defaults' : 's default'} to this component.`
+
 /** What a second instance of a singleton component is told. */
 export const singletonLivesAt = (name: string): string =>
   `\`${name}\` is a singleton; its one instance is \`${singletonKeyOf(name)}\`.`

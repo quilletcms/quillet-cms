@@ -45,6 +45,7 @@ import {
 } from '../schemas/references'
 import { sanitiseAt } from '../schemas/sanitise'
 import {
+  changeFolderDefaults,
   deleteOtherInstances,
   folderCannotDefaultTo,
   isSingletonSchema,
@@ -1079,6 +1080,25 @@ export class DocumentsService {
         if (elsewhere > 0) {
           throw new FieldValidationException(
             { 'content.x-quillet.singleton': deleteOtherInstances(elsewhere) },
+            COULD_NOT_SAVE,
+          )
+        }
+        // And the folders, which the count above cannot see: an empty folder
+        // whose `_index` names this component holds no instance today and binds
+        // every json document written into it tomorrow. Refused here rather
+        // than loosening `assertFolderDefault`, so the contradictory state is
+        // never created at all — otherwise an `_index` the API itself accepted
+        // could never be saved again, not even to change its title, and a
+        // checkout holding that file could not push anything.
+        const folders = await this.folders.foldersDefaultingTo(
+          ctx.project._id,
+          ctx.environment._id,
+          binding.definesSchema,
+          session,
+        )
+        if (folders.length > 0) {
+          throw new FieldValidationException(
+            { 'content.x-quillet.singleton': changeFolderDefaults(folders.length) },
             COULD_NOT_SAVE,
           )
         }
