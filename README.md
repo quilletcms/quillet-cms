@@ -111,7 +111,7 @@ key a step above prints once.
 34. **A locale the project does not have:** change the address to `…/docs/landing/hero?locale=fr-FR` — "This project has no fr-FR locale." with an **Open the en-US version** link, and nothing fetched behind it.
 35. **Roles:** register a second account in a private window. As the owner: **Settings** → **Members** → **Add member**, that email, Role `viewer`, **Add member** — the person is listed with a `viewer` badge. Signed in as them: **Settings** says "Only an owner can change this", there is no **Keys** tab, **Members** says "You can't see the member list", and editing a document then pressing **Save** answers with a banner above the editor, "Could not save this document — This needs the editor role."
 36. **Locales from the list:** as the owner again, **Settings** → **Project**. The **Locales** box holds the two chips the project was created with; type `fr` — the list offers the French regions by English name, native name and tag — choose **French (France)** and press **Save changes** — "Saved." above the form, and `GET /api/v1/projects/handbook` now lists `fr-FR`. Then press the ✕ on the **German (Germany)** chip and **Save changes** again — refused under the box, "Remove the 1 document in de-DE first. Among them: landing/hero." (the translation of step 14), with no banner and nothing changed; choose **German (Germany)** from the list again to put the chip back.
-37. **Delete an environment:** **Settings** → **Environments** → **New environment**: Key `staging`, Name `Staging`, **Create environment** — the row is in the list and `Staging` is in the sidebar's **Environment** select. Switch the select to **Staging**, mint a delivery key on it (**Settings** → **Keys** → **New key**, Environment `Staging (staging)`), then **Settings** → **Environments** and press **Delete** on the Staging row — **Delete staging?** names `Staging · staging` and counts what goes, "Its 0 documents and 1 key go with it. This cannot be undone.", with **Delete environment** held until it can say so. Press it — the row is gone, the address is back on `?env=main`, the select reads **Main**, and in **Keys** the staging key is **Revoked** and bound to **Every environment**.
+37. **Delete an environment:** **Settings** → **Environments** → **New environment**: Key `staging`, Name `Staging`, **Create environment** — the row is in the list and `Staging` is in the sidebar's **Environment** select. Switch the select to **Staging**, mint a delivery key on it (**Settings** → **Keys** → **New key**, Environment `Staging (staging)`), then **Settings** → **Environments** and press **Delete** on the Staging row — **Delete staging?** names `Staging · staging` and counts what goes, "Its 0 documents and 1 key go with it. This cannot be undone.", with **Delete environment** held until it can say so. Press it — the row is gone, the address is back on `?env=main`, the select reads **Main**, and in **Keys** the staging key is **Revoked**, its Environment column reading **Environment deleted** — it reached one environment that no longer exists, not every one of them.
 
 ## The first project, end to end
 
@@ -494,7 +494,9 @@ failed.
 **Environments** (`/p/<project>/settings/environments`) lists them, adds one,
 and — for owners, and never for `main` — deletes one. Deleting is the whole
 environment: every document and version in it, and every key bound to it,
-which is revoked and stays in the key list without an environment name. Before
+which is revoked and stays in the key list reading "Environment deleted"
+rather than the "Every environment" a key bound to none reads (the API sends
+`env: null` with `envDeleted: true`, which is what tells the two apart). Before
 asking, the dialog counts what goes ("Its 42 documents and 2 keys go with it.")
 from `GET …/environments/{env}`, and holds the button until it can say so; a
 count that failed is retried inside the dialog, which is where the only news

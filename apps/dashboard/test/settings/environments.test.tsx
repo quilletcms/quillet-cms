@@ -156,8 +156,10 @@ describe('/settings/environments — deleting one', () => {
     const row = (await within(page).findByText('Staging CI')).closest('tr') as HTMLElement
     await waitFor(() => expect(within(row).getByText('Revoked')).toBeInTheDocument())
     expect(within(row).queryByRole('button', { name: 'Revoke Staging CI' })).toBeNull()
-    // And no longer scoped to an environment that does not exist.
-    expect(within(row).getByText('Every environment')).toBeInTheDocument()
+    // And its scope is what it was, not what `env: null` looks like: the key
+    // reached one environment that no longer exists, never every one of them.
+    expect(within(row).getByText('Environment deleted')).toBeInTheDocument()
+    expect(within(row).queryByText('Every environment')).toBeNull()
   })
 
   it('is opened and confirmed with the keyboard alone', async () => {

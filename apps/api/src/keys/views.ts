@@ -16,6 +16,17 @@ export type KeyView = {
   scopes: Scope[]
   /** The environment's key, not its id, and `null` for a key bound to none. */
   env: string | null
+  /**
+   * Whether the environment this key was bound to has since been deleted.
+   *
+   * `env: null` answers two different keys — one that was never bound to an
+   * environment, and one whose environment is gone — and a client that cannot
+   * tell them apart has to guess. The guess reads as "every environment",
+   * which is a reach the second key never had, on the one screen that answers
+   * "what could this credential reach?". The binding itself survives on the
+   * row: deleting an environment revokes its keys, it does not unbind them.
+   */
+  envDeleted: boolean
   expiresAt: Date | null
   lastUsedAt: Date | null
   createdAt: Date
@@ -29,15 +40,21 @@ export type MintedKeyView = KeyView & { secret: string }
  * `envKeys` maps environment id to environment key. The caller passes it in
  * because the keys module knows nothing about environments — a key stores an
  * id, and only the project's own environment list can name it.
+ *
+ * A map built from the *live* environments, which is what makes the missing
+ * entry meaningful: a key holding an id no entry names is a key whose
+ * environment has been deleted, and that is the whole of `envDeleted`.
  */
 export function toKeyView(key: ApiKeyDocument, envKeys: Map<string, string>): KeyView {
+  const env = key.envId ? (envKeys.get(key.envId.toString()) ?? null) : null
   return {
     id: key._id.toString(),
     keyId: key.keyId,
     name: key.name,
     kind: key.kind,
     scopes: key.scopes,
-    env: key.envId ? (envKeys.get(key.envId.toString()) ?? null) : null,
+    env,
+    envDeleted: key.envId !== null && env === null,
     expiresAt: key.expiresAt,
     lastUsedAt: key.lastUsedAt,
     createdAt: key.createdAt,

@@ -20,6 +20,12 @@ export const keyViewSchema = z
     scopes: z.array(z.enum(SCOPES)),
     /** The environment's key, not its id, and `null` for a key bound to none. */
     env: z.string().nullable(),
+    /**
+     * Whether the environment this key was bound to has since been deleted —
+     * the one thing that tells that key apart from one bound to no
+     * environment at all, both of which answer `env: null`.
+     */
+    envDeleted: z.boolean(),
     expiresAt: nullableIsoDateTime,
     lastUsedAt: nullableIsoDateTime,
     createdAt: isoDateTime,

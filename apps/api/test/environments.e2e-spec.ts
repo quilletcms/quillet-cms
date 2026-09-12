@@ -257,16 +257,30 @@ describe('environment deletion', () => {
     const history = await main.versions('landing/hero', 'en-US').expect(200)
     expect(history.body.items).toHaveLength(1)
 
-    // The bound keys are revoked and, their environment being gone, unnamed;
-    // the project-wide key still works.
+    // The bound keys are revoked and, their environment being gone, unnamed —
+    // but `envDeleted` keeps them apart from a key that was never bound to
+    // one, because `env: null` alone reads as "every environment", which is a
+    // reach neither of these ever had. The project-wide key still works.
     const keys = await http()
       .get(`/api/v1/projects/${project.slug}/keys`)
       .set('Cookie', cookie)
       .expect(200)
     const byName = new Map(keys.body.map((key: { name: string }) => [key.name, key]))
-    expect(byName.get('Staging site')).toMatchObject({ revokedAt: expect.any(String), env: null })
-    expect(byName.get('Staging CI')).toMatchObject({ revokedAt: expect.any(String), env: null })
-    expect(byName.get('Anywhere')).toMatchObject({ revokedAt: null })
+    expect(byName.get('Staging site')).toMatchObject({
+      revokedAt: expect.any(String),
+      env: null,
+      envDeleted: true,
+    })
+    expect(byName.get('Staging CI')).toMatchObject({
+      revokedAt: expect.any(String),
+      env: null,
+      envDeleted: true,
+    })
+    expect(byName.get('Anywhere')).toMatchObject({
+      revokedAt: null,
+      env: null,
+      envDeleted: false,
+    })
     // Asserted by authenticating with it, not only by reading its row: an
     // over-broad `updateMany` scope would revoke it and still list it as live
     // in the answer this request had already read.

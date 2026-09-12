@@ -120,6 +120,21 @@ function KeysTable({ slug, environments }: Omit<KeysPanelProps, 'role'>) {
  * with a screen reader can tell apart, and this is the one irreversible action
  * on the screen.
  */
+/**
+ * What this key can reach, in the person's terms.
+ *
+ * `env: null` is two different keys and the column must not fold them into
+ * one: a key bound to no environment reaches every one of them, and a key
+ * whose environment was deleted reached exactly that one and now reaches
+ * nothing. `envDeleted` is what the API sends to tell them apart, and this is
+ * the screen somebody reads to answer "what could this credential reach?" —
+ * the one place a guess is worse than no answer.
+ */
+function scopeOf(apiKey: KeyView): string {
+  if (apiKey.envDeleted) return 'Environment deleted'
+  return apiKey.env ?? 'Every environment'
+}
+
 function KeyRow({ slug, apiKey }: { slug: string; apiKey: KeyView }) {
   const revoke = useRevokeKey(slug)
   const [failure, setFailure] = useState<string | null>(null)
@@ -133,7 +148,7 @@ function KeyRow({ slug, apiKey }: { slug: string; apiKey: KeyView }) {
       </td>
       <td className="px-4 py-2">{apiKey.kind}</td>
       <td className="px-4 py-2 font-mono text-xs">{apiKey.scopes.join(', ')}</td>
-      <td className="px-4 py-2">{apiKey.env ?? 'Every environment'}</td>
+      <td className="px-4 py-2">{scopeOf(apiKey)}</td>
       <td className="px-4 py-2">
         {apiKey.lastUsedAt ? (
           <time dateTime={apiKey.lastUsedAt} title={apiKey.lastUsedAt}>

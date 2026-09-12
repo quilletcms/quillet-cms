@@ -589,6 +589,7 @@ describe('api key authorisation', () => {
       expect(Object.keys(row ?? {}).sort()).toEqual([
         'createdAt',
         'env',
+        'envDeleted',
         'expiresAt',
         'id',
         'keyId',

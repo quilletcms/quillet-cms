@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderRoute } from '../render'
-import { fx } from '../msw/fixtures'
+import { fx, NOW } from '../msw/fixtures'
 import { state } from '../msw/state'
 import { copy } from '@/lib/copy'
 
@@ -132,6 +132,32 @@ describe('/settings/keys', () => {
     await userEvent.click(screen.getByRole('button', { name: 'I have copied the secret' }))
     const row = await screen.findByRole('row', { name: /CI main/ })
     expect(within(row).getByText('main')).toBeInTheDocument()
+  })
+
+  it('tells a deleted environment apart from no environment at all', async () => {
+    // Both answer `env: null`, and only `envDeleted` says which is which. The
+    // key list is the screen somebody reads after a leak or a deletion to work
+    // out what a credential could reach, so the difference between "one
+    // environment, now gone" and "all of them" is the whole answer.
+    state.keys = [
+      { ...fx.keyView, id: 'k1', keyId: 'qk_wide', name: 'Anywhere', revokedAt: NOW },
+      {
+        ...fx.keyView,
+        id: 'k2',
+        keyId: 'qk_gone',
+        name: 'Staging site',
+        env: null,
+        envDeleted: true,
+        revokedAt: NOW,
+      },
+    ]
+    await renderRoute('/p/acme/settings/keys')
+
+    const wide = await screen.findByRole('row', { name: /Anywhere/ })
+    expect(within(wide).getByText('Every environment')).toBeInTheDocument()
+    const gone = screen.getByRole('row', { name: /Staging site/ })
+    expect(within(gone).getByText('Environment deleted')).toBeInTheDocument()
+    expect(within(gone).queryByText('Every environment')).toBeNull()
   })
 
   it('will not let the secret go until it has been acknowledged', async () => {

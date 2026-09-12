@@ -674,9 +674,11 @@ export const handlers: RequestHandler[] = [
     let keys = 0
     for (const apiKey of state.keys) {
       if (apiKey.env !== key || apiKey.revokedAt !== null) continue
-      // As the API leaves them: revoked, and no longer naming an environment.
+      // As the API leaves them: revoked, and no longer naming an environment —
+      // but still knowing it had one, which is what `envDeleted` carries.
       apiKey.revokedAt = fx.project.createdAt
       apiKey.env = null
+      apiKey.envDeleted = true
       keys += 1
     }
     state.environments.splice(index, 1)

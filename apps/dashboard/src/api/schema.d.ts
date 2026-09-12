@@ -189,7 +189,7 @@ export interface paths {
         post?: never;
         /**
          * Delete an environment
-         * @description Owners only. Removes the environment and, in the same transaction, every document and version in it, and revokes every key bound to it — a revoked key stays in the key list with a `revokedAt` and, its environment being gone, `env: null`. After the commit every cached delivery answer for the environment is retired. `main` cannot be deleted: 422 on `env`. The counts say what went: `documents` is every row removed — deleted-but-recoverable ones and folder `_index` metadata included — so it may exceed what `GET …/environments/{env}` counted.
+         * @description Owners only. Removes the environment and, in the same transaction, every document and version in it, and revokes every key bound to it — a revoked key stays in the key list with a `revokedAt` and, its environment being gone, `env: null` and `envDeleted: true` — which is what tells it apart from a key that was never bound to an environment. After the commit every cached delivery answer for the environment is retired. `main` cannot be deleted: 422 on `env`. The counts say what went: `documents` is every row removed — deleted-but-recoverable ones and folder `_index` metadata included — so it may exceed what `GET …/environments/{env}` counted.
          */
         delete: operations["environments.delete"];
         options?: never;
@@ -789,6 +789,7 @@ export interface components {
             kind: "cli" | "delivery";
             scopes: ("content:read" | "content:write" | "content:publish")[];
             env: string | null;
+            envDeleted: boolean;
             /**
              * Format: date-time
              * @example 2026-01-31T12:00:00.000Z
@@ -854,6 +855,7 @@ export interface components {
             kind: "cli" | "delivery";
             scopes: ("content:read" | "content:write" | "content:publish")[];
             env: string | null;
+            envDeleted: boolean;
             /**
              * Format: date-time
              * @example 2026-01-31T12:00:00.000Z
