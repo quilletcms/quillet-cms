@@ -1,7 +1,12 @@
 import { ASSET_ID_PATTERN, isAssetId, newAssetId } from '../src/assets/asset-id'
 
 describe('asset ids', () => {
-  it('are 26 lowercase base32 characters, and never look like anything else', () => {
+  // The grammar, not a uniformity claim: 26 base32 characters hold 130 bits and
+  // an id is 128, so the last one carries three and is always drawn from
+  // `4aeimquy`. The entropy is the full 128 the spec asks for, and
+  // `ASSET_ID_PATTERN` is deliberately a superset — the delivery route has to
+  // refuse a bad segment without knowing how ids are minted.
+  it('match the id grammar, and never look like anything else', () => {
     for (let n = 0; n < 200; n++) {
       const id = newAssetId()
       expect(id).toMatch(ASSET_ID_PATTERN)

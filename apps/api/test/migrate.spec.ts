@@ -119,6 +119,10 @@ describe('the index migration', () => {
     expect(sortedKeys(await indexesOf('document_versions'))).toEqual(
       sortedKeys(EXPECTED.document_versions),
     )
+    // And exactly these on `assets`, for the same reason: it declares its three
+    // and nothing else, so a fourth would be one nobody meant — every write of
+    // an asset row would then have to maintain it.
+    expect(sortedKeys(await indexesOf('assets'))).toEqual(sortedKeys(EXPECTED.assets))
     // Every model the connection knows, not only the two asserted on above:
     // the migration is the whole schema's, and a model added later must be
     // covered by it without anybody remembering to add it here.
