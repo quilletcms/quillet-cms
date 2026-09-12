@@ -52,6 +52,10 @@ has 'proxy-body-size: 25m' "$(render --set existingSecret=s --set ingress.enable
 has 'memory: 768Mi' "$OUT"
 OUT=$(mustfail --set existingSecret=s --set replicaCount=2)
 has 'ReadWriteMany' "$OUT"
+# Autoscaling is the half with no install-time symptom: it renders, then the
+# scaled-up pods hang on FailedAttachVolume. Assert it as well as replicaCount.
+OUT=$(mustfail --set existingSecret=s --set autoscaling.enabled=true)
+has 'ReadWriteMany' "$OUT"
 OUT=$(render --set existingSecret=s --set replicaCount=2 --set assets.disk.accessMode=ReadWriteMany); has 'ReadWriteMany' "$OUT"
 OUT=$(render --set existingSecret=s --set replicaCount=1); lacks 'ReadWriteMany' "$OUT"
 # s3: no claim, the two secret keys mounted, the endpoint in the ConfigMap.
