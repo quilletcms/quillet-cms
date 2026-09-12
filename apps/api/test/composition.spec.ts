@@ -99,6 +99,51 @@ describe('the embed graph', () => {
     expect(cycleFrom('page', embedGraphOf(CHAIN))).toBeNull()
   })
 
+  it('allows two paths that converge on one component', () => {
+    // A diamond is not a cycle: `left` and `right` both embed `card`, which is
+    // one component reached twice rather than one component containing itself.
+    const graph = embedGraphOf(
+      new Map([
+        ['page', { type: 'object', properties: { l: { $ref: 'left' }, r: { $ref: 'right' } } }],
+        ['left', { type: 'object', properties: { c: { $ref: 'card' } } }],
+        ['right', { type: 'object', properties: { c: { $ref: 'card' } } }],
+        ['card', { type: 'object', properties: { label: { type: 'string' } } }],
+      ]),
+    )
+    expect(cycleFrom('page', graph)).toBeNull()
+    expect(depthOf('page', graph)).toBe(2)
+    expect(deepestEmbedder('card', graph)).toBe(2)
+  })
+
+  it('measures a wide graph in the time a narrow one takes', () => {
+    // Six components, each naming the next forty times over — every one of them
+    // legal, and together a tree of 40^5 distinct *paths*. A walk that
+    // enumerated paths rather than components would hold the event loop for
+    // seconds here and for minutes at the ~3,170 refs `MAX_SCHEMA_BYTES`
+    // admits, inside the write transaction, for every tenant on the pod.
+    const FAN = 40
+    const LEVELS = 6
+    const bodies = new Map<string, Record<string, unknown>>()
+    for (let level = 0; level < LEVELS; level++) {
+      const properties: Record<string, unknown> = {}
+      if (level + 1 < LEVELS) {
+        for (let edge = 0; edge < FAN; edge++) {
+          properties[`ref${edge}`] = { $ref: `wide${level + 1}` }
+        }
+      } else {
+        properties.leaf = { type: 'string' }
+      }
+      bodies.set(`wide${level}`, { type: 'object', properties })
+    }
+    const graph = embedGraphOf(bodies)
+
+    const started = Date.now()
+    expect(depthOf('wide0', graph)).toBe(LEVELS - 1)
+    expect(deepestEmbedder(`wide${LEVELS - 1}`, graph)).toBe(LEVELS - 1)
+    expect(cycleFrom('wide0', graph)).toBeNull()
+    expect(Date.now() - started).toBeLessThan(1000)
+  })
+
   it('words the two refusals', () => {
     expect(wouldCycle('page', 'section')).toBe('`page` would contain itself through `section`.')
     expect(wouldNest('card', MAX_EMBED_DEPTH + 1)).toBe(

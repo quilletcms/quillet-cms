@@ -73,14 +73,24 @@ export type EmbedGraph = Map<string, EmbedEdge[]>
  *
  * `bareRefsIn` is the reader, so "what does this schema name" has one answer
  * here, in the compiler and in the publish check.
+ *
+ * One edge per *target*, keeping the first path that names it. `bareRefsIn`
+ * deliberately does not deduplicate — a publish reports every place an author
+ * may have to fix — but a graph of components does: forty properties naming
+ * `cta` are one embedding of `cta`, and forty parallel edges would multiply the
+ * number of paths through this graph by forty at every level. A schema may hold
+ * thousands of `$ref`s inside `MAX_SCHEMA_BYTES`, so that is the difference
+ * between a walk of six components and one of 40^5 paths. The path kept is the
+ * first, which is the one the refusals already report.
  */
 export function embedGraphOf(bodies: ReadonlyMap<string, Record<string, unknown>>): EmbedGraph {
   const graph: EmbedGraph = new Map()
   for (const [name, body] of bodies) {
-    graph.set(
-      name,
-      bareRefsIn(body).map((ref) => ({ name: ref.name, path: ref.path })),
-    )
+    const edges = new Map<string, EmbedEdge>()
+    for (const ref of bareRefsIn(body)) {
+      if (!edges.has(ref.name)) edges.set(ref.name, { name: ref.name, path: ref.path })
+    }
+    graph.set(name, [...edges.values()])
   }
   return graph
 }
@@ -121,15 +131,42 @@ function reaches(from: string, target: string, graph: EmbedGraph, seen: Set<stri
  * shape, which is the reason.
  */
 export function depthOf(name: string, graph: EmbedGraph): number {
-  return measure(name, graph, new Set())
+  return measure(name, graph, new Set(), new Map())
 }
 
-function measure(name: string, graph: EmbedGraph, onPath: Set<string>): number {
+/**
+ * One descent, with what it has already measured.
+ *
+ * `known` is what keeps this linear in the graph rather than in the number of
+ * paths through it: a diamond asks the same component's depth once per way in,
+ * and five levels of that is the same subtree walked over and over.
+ *
+ * Only *finite* answers are remembered. An `Infinity` is the on-path guard
+ * firing, which is a fact about the route taken and not about the component —
+ * and a component whose descent is genuinely endless is on a cycle, so it
+ * answers `Infinity` by every route and caching it would buy nothing anyway.
+ * That is what lets one memo serve a graph that still has a cycle in it,
+ * without touching `depthOf`'s documented contract.
+ */
+function measure(
+  name: string,
+  graph: EmbedGraph,
+  onPath: Set<string>,
+  known: Map<string, number>,
+): number {
   if (onPath.has(name)) return Number.POSITIVE_INFINITY
+  const remembered = known.get(name)
+  if (remembered !== undefined) return remembered
+
   const edges = graph.get(name) ?? []
-  if (edges.length === 0) return 0
+  if (edges.length === 0) {
+    known.set(name, 0)
+    return 0
+  }
   const below = new Set([...onPath, name])
-  return 1 + Math.max(...edges.map((edge) => measure(edge.name, graph, below)))
+  const depth = 1 + Math.max(...edges.map((edge) => measure(edge.name, graph, below, known)))
+  if (Number.isFinite(depth)) known.set(name, depth)
+  return depth
 }
 
 /**
@@ -153,15 +190,30 @@ export function deepestEmbedder(name: string, graph: EmbedGraph): number {
     }
   }
 
-  const up = (at: string, onPath: Set<string>): number => {
-    if (onPath.has(at)) return 0
+  // Remembered per name, for the same reason `measure` is: every component that
+  // embeds `card` is asked how far above it sits, and two of them that share an
+  // ancestor would walk it twice — which is the same explosion in the other
+  // direction. An answer is only kept when nothing beneath it cut a cycle: the
+  // guard's `0` is a fact about the route, so a walk that met one is not a
+  // measurement of the component.
+  const known = new Map<string, number>()
+
+  const up = (at: string, onPath: Set<string>): { levels: number; clean: boolean } => {
+    if (onPath.has(at)) return { levels: 0, clean: false }
+    const remembered = known.get(at)
+    if (remembered !== undefined) return { levels: remembered, clean: true }
+
     const above = new Set([...onPath, at])
     let deepest = 0
+    let clean = true
     for (const parent of parents.get(at) ?? []) {
-      const levels = 1 + up(parent, above)
+      const walked = up(parent, above)
+      if (!walked.clean) clean = false
+      const levels = 1 + walked.levels
       if (levels > deepest) deepest = levels
     }
-    return deepest
+    if (clean) known.set(at, deepest)
+    return { levels: deepest, clean }
   }
-  return up(name, new Set())
+  return up(name, new Set()).levels
 }
