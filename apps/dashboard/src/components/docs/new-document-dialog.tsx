@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { Controller } from 'react-hook-form'
+import { Controller, useWatch } from 'react-hook-form'
 import { Plus } from 'lucide-react'
 import { z } from 'zod'
+import { pathLedMessage } from '@/api/errors'
 import { usePutDocument, type DocumentType } from '@/api/hooks/documents'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
@@ -36,6 +37,7 @@ import {
 } from '@/lib/key'
 import { documentPath, type DocumentSearch } from '@/lib/tree'
 import { TakenKeysNotice } from './taken-keys-notice'
+import { useDocumentSeed } from './use-document-seed'
 import { useTakenKeys } from './use-taken-keys'
 import type { components } from '@/api/schema'
 
@@ -63,10 +65,14 @@ interface NewDocumentDialogProps {
 /**
  * Creating a document, which is a key and a shape and nothing else.
  *
- * The body is empty on purpose — `{}` or `''` — because the point of this
- * dialog is to get to the editor, and asking somebody to write content in a
- * modal that has none of the editor's tools would be asking them to do the work
- * twice.
+ * The body is not asked for, because the point of this dialog is to get to the
+ * editor, and asking somebody to write content in a modal that has none of the
+ * editor's tools would be asking them to do the work twice. A Markdown or text
+ * document starts empty. A structured one starts with the least its folder's
+ * schema accepts (`useDocumentSeed`): the API measures every write against the
+ * schema in force, so a folder bound to a schema with a required field would
+ * refuse `{}` — and the way round that was to create the page before binding
+ * the folder, which nobody should have to know.
  *
  * The content is unmounted with the dialog, so every opening starts from the
  * folder's current defaults rather than from whatever was typed and abandoned
@@ -159,8 +165,24 @@ function NewDocumentForm({
       type: defaultType ?? 'json',
       locale: project.defaultLocale,
     },
+    // What the API had to say about the body, led by the path it is about: the
+    // dialog has no field for the body, so the message would otherwise be an
+    // orphan in the banner with nothing saying where to look.
+    fields: (fields) =>
+      Object.fromEntries(
+        Object.entries(fields).map(([path, message]) => [
+          path,
+          path === 'content' || path.startsWith('content.')
+            ? pathLedMessage(path, message)
+            : message,
+        ]),
+      ),
     mutate: async ({ key, type, locale }) => {
-      await put.mutateAsync({ key, locale, body: { type, content: type === 'json' ? {} : '' } })
+      await put.mutateAsync({
+        key,
+        locale,
+        body: { type, content: type === 'json' ? seed.content : '' },
+      })
       // `prefix` is the document's own folder, the same answer the tree row
       // would have given: arriving in the editor should leave the sidebar where
       // the new document is, not at the root.
@@ -173,6 +195,16 @@ function NewDocumentForm({
       onDone()
       if (created.current) void navigate(created.current)
     },
+  })
+
+  // The body the folder in force asks for, kept up with the key as it is
+  // typed: `docs/a` and `docs/guides/a` may answer to different schemas.
+  const seed = useDocumentSeed({
+    slug: project.slug,
+    env,
+    locale: project.defaultLocale,
+    key: useWatch({ control: form.control, name: 'key' }),
+    enabled: useWatch({ control: form.control, name: 'type' }) === 'json',
   })
 
   return (
@@ -235,7 +267,7 @@ function NewDocumentForm({
             Cancel
           </Button>
         </DialogClose>
-        <Button type="submit" disabled={pending || !keys.ready}>
+        <Button type="submit" disabled={pending || !keys.ready || !seed.ready}>
           Create document
         </Button>
       </DialogFooter>

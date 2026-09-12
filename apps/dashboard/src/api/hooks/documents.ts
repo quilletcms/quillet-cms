@@ -151,6 +151,12 @@ export interface FolderMeta {
   order: number | null
   /** The type a new document here starts as, when the folder has an opinion. */
   defaultType: DocumentType | null
+  /**
+   * The schema every JSON document under this folder answers to unless it
+   * names one of its own — this folder's word only, not an ancestor's: the
+   * inheritance is the caller's walk, nearest folder first.
+   */
+  defaultSchema: string | null
 }
 
 const TYPES: DocumentType[] = ['json', 'md', 'text']
@@ -173,6 +179,7 @@ function readFolderMeta(document: DocumentView): FolderMeta {
     description: typeof settings.description === 'string' ? settings.description : null,
     order: typeof settings.order === 'number' ? settings.order : null,
     defaultType: TYPES.includes(defaultType as DocumentType) ? (defaultType as DocumentType) : null,
+    defaultSchema: typeof settings.defaultSchema === 'string' ? settings.defaultSchema : null,
   }
 }
 

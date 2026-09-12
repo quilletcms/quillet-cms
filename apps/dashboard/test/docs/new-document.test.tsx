@@ -94,6 +94,46 @@ describe('creating a document', () => {
     )
   })
 
+  // `landing/_index` binds the folder to `hero`, which requires a `title`: a
+  // body of `{}` is exactly what that folder refuses, so the dialog starts the
+  // document with what the schema in force asks for.
+  it('seeds a structured body from the folder’s schema, so a required field does not refuse it', async () => {
+    const { router, key } = await openReadyDialog('/p/acme/docs?prefix=landing%2F')
+    await userEvent.type(key, 'promo')
+    expect(screen.getByRole('radio', { name: 'Structured' })).toBeChecked()
+    await userEvent.click(screen.getByRole('button', { name: 'Create document' }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs/landing/promo'))
+    expect(state.documents.get(documentId('landing/promo', 'en'))).toMatchObject({
+      type: 'json',
+      content: { title: '' },
+    })
+  })
+
+  it('shows a refusal of the body in the dialog, with the path it is about', async () => {
+    server.use(
+      http.put('/api/v1/projects/:project/envs/:env/documents/*', () =>
+        HttpResponse.json(
+          {
+            error: 'validation_failed',
+            message: 'Could not save the document.',
+            fields: { 'content.title': 'Must be a string.' },
+          },
+          { status: 422 },
+        ),
+      ),
+    )
+    const { key } = await openReadyDialog('/p/acme/docs?prefix=landing%2F')
+    await userEvent.type(key, 'promo')
+    await userEvent.click(screen.getByRole('button', { name: 'Create document' }))
+
+    // The dialog has no field for the body, so the message would be an
+    // orphan; the path is the one thing that tells the person where to look.
+    const banner = await screen.findByTestId('form-banner')
+    expect(banner).toHaveTextContent('title: Must be a string.')
+    expect(screen.getByRole('dialog')).toContainElement(banner)
+  })
+
   it('says how a key may be spelled, under the key, without asking the server', async () => {
     const { key } = await openReadyDialog()
     await userEvent.clear(key)

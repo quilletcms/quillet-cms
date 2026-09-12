@@ -126,6 +126,17 @@ export function errorMessage(err: unknown): string {
   return err.hasFieldErrors ? Object.values(err.fields).join(' ') : err.message
 }
 
+/**
+ * A field message led by the place it is about, for a screen with no input to
+ * put it under: "title: Must be a string." The `content.` the API keys every
+ * body path with is dropped, because on such a screen the body is the only
+ * thing a path could be into — and "Missing `title`." on its own is fine, but
+ * "Must be a string." is not a sentence anybody can act on without the path.
+ */
+export function pathLedMessage(path: string, message: string): string {
+  return `${path.replace(/^content\./, '')}: ${message}`
+}
+
 /** How many referrers a refusal names before it starts counting them. */
 const NAMED_REFERRERS = 5
 
