@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common'
 import request from 'supertest'
 import { EnvironmentsService } from '../src/environments/environments.service'
+import { SchemasService } from '../src/schemas/schemas.service'
 import {
   basicAuth,
   createKey,
@@ -779,6 +780,19 @@ describe('component settings, end to end', () => {
         'content.blocks.0._component': '`_component` names a component; this field is a group.',
       })
 
+      // One answer for both mistakes: the stray and a genuine type error.
+      const both = await api
+        .put('docs/stray', 'en-US', {
+          type: 'json',
+          schema: 'article',
+          content: { specs: { _component: 'specs', weight: 2 } },
+        })
+        .expect(422)
+      expect(both.body.fields).toEqual({
+        'content.specs._component': '`_component` names a component; this field is a group.',
+        'content.specs.weight': 'Must be a string.',
+      })
+
       // The body's own root still carries it: that is what the injection is for.
       await api
         .put('docs/named', 'en-US', {
@@ -786,6 +800,232 @@ describe('component settings, end to end', () => {
           schema: 'article',
           content: { _component: 'article', body: '<p>Hi</p>' },
         })
+        .expect(200)
+    })
+  })
+
+  describe('one descent per save', () => {
+    /**
+     * `level0` … `level5`, each embedding the next `n` times over.
+     *
+     * Six schemas and `n^5` leaf paths: the cheapest shape that tells a walk
+     * per question apart from one walk, because the walk resolves a `$ref`
+     * once per *path* it is reachable down.
+     */
+    function fan(levels: number, n: number): { name: string; content: unknown }[] {
+      return Array.from({ length: levels + 1 }, (_, level) => ({
+        name: `level${level}`,
+        content:
+          level === levels
+            ? { type: 'object', properties: { leaf: { type: 'string' } } }
+            : {
+                type: 'object',
+                properties: Object.fromEntries(
+                  Array.from({ length: n }, (_, slot) => [
+                    `s${slot}`,
+                    { $ref: `level${level + 1}` },
+                  ]),
+                ),
+              },
+      }))
+    }
+
+    it('reads each schema once for the whole write, not once per question', async () => {
+      const { api } = await fixture()
+      for (const { name, content } of fan(5, 3).reverse()) {
+        await api.put(`_schemas/${name}`, 'en-US', { type: 'json', content }).expect(200)
+      }
+
+      // `schemaIn` is the scoped read every other read funnels through. A save
+      // asks the schema four questions — rich text paths, groups, link paths,
+      // reference properties — plus the compile; the write's own batch cache is
+      // the only thing that makes those one descent and one read per name.
+      const schemas = app.get(SchemasService)
+      const reads = jest.spyOn(schemas, 'schemaIn')
+      try {
+        await api
+          .put('docs/deep', 'en-US', { type: 'json', schema: 'level0', content: {} })
+          .expect(200)
+        const names = reads.mock.calls.map(([, name]) => name)
+        expect(new Set(names).size).toBe(6)
+        // Once per name, for the whole write: uncached, the four descents alone
+        // would resolve `level5` 243 times each.
+        expect(names).toHaveLength(6)
+      } finally {
+        reads.mockRestore()
+      }
+    })
+  })
+
+  describe('a block list of two components', () => {
+    /** Prose, a link and a reference to `cta`. */
+    const QUOTE = {
+      type: 'object',
+      properties: {
+        body: { type: 'string', 'x-quillet': { widget: 'richtext' } },
+        more: { type: 'object', 'x-quillet': { widget: 'link' } },
+        meta: { type: 'object', properties: { note: { type: 'string' } } },
+      },
+      additionalProperties: false,
+    }
+    /** The same three names, meaning three different things. */
+    const SNIPPET = {
+      type: 'object',
+      properties: {
+        body: { type: 'string', 'x-quillet': { widget: 'code', language: 'html' } },
+        more: { type: 'string' },
+        meta: { $ref: 'cta' },
+      },
+      additionalProperties: false,
+    }
+    const DOC = {
+      type: 'object',
+      properties: {
+        blocks: { type: 'array', items: { oneOf: [{ $ref: 'quote' }, { $ref: 'snippet' }] } },
+      },
+      additionalProperties: false,
+    }
+
+    async function listed(): Promise<Fixture> {
+      const it = await fixture()
+      await it.api.put('_schemas/cta', 'en-US', { type: 'json', content: CTA }).expect(200)
+      await it.api.put('_schemas/quote', 'en-US', { type: 'json', content: QUOTE }).expect(200)
+      await it.api.put('_schemas/snippet', 'en-US', { type: 'json', content: SNIPPET }).expect(200)
+      await it.api.put('_schemas/doc', 'en-US', { type: 'json', content: DOC }).expect(200)
+      return it
+    }
+
+    it('applies each component’s rules to its own blocks and nobody else’s', async () => {
+      const { api } = await listed()
+      const res = await api
+        .put('docs/mixed', 'en-US', {
+          type: 'json',
+          schema: 'doc',
+          content: {
+            blocks: [
+              {
+                _component: 'quote',
+                body: '<p onclick="steal()">Prose</p>',
+                more: { label: 'Home', href: 'https://example.test' },
+                meta: { note: 'a group' },
+              },
+              {
+                // A `code` field at the same path as the quote's prose, holding
+                // HTML source, and a plain string where the quote has a link.
+                _component: 'snippet',
+                body: '<div onclick="x">Source</div>',
+                more: 'not a link',
+                meta: { _component: 'cta', label: 'Go', link: { href: 'https://x.test' } },
+              },
+            ],
+          },
+        })
+        .expect(200)
+      expect(res.body.content.blocks[0].body).toBe('<p>Prose</p>')
+      // Untouched: the author's source, at a path another component calls prose.
+      expect(res.body.content.blocks[1].body).toBe('<div onclick="x">Source</div>')
+      expect(res.body.content.blocks[1].more).toBe('not a link')
+      // `snippet.meta` is a component and may name itself; `quote.meta` is a
+      // group at the same path and may not.
+      const stray = await api
+        .put('docs/stray-block', 'en-US', {
+          type: 'json',
+          schema: 'doc',
+          content: {
+            blocks: [{ _component: 'quote', meta: { _component: 'quote', note: 'no' } }],
+          },
+        })
+        .expect(422)
+      expect(stray.body.fields).toEqual({
+        'content.blocks.0.meta._component':
+          '`_component` names a component; this field is a group.',
+      })
+    })
+
+    it('refuses a link only where the component declares one', async () => {
+      const { api } = await listed()
+      const res = await api
+        .put('docs/bad-link', 'en-US', {
+          type: 'json',
+          schema: 'doc',
+          content: { blocks: [{ _component: 'quote', more: { href: 'javascript:x' } }] },
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'content.blocks.0.more': 'Use an http, https, mailto or tel address.',
+      })
+    })
+  })
+
+  describe('publish is the second gate', () => {
+    /** `body` as plain text, which a later edit turns into rich text. */
+    const PLAIN = {
+      type: 'object',
+      properties: {
+        body: { type: 'string' },
+        more: { type: 'object', 'x-quillet': { widget: 'link' } },
+      },
+      additionalProperties: false,
+    }
+    const RICH = {
+      type: 'object',
+      properties: {
+        body: { type: 'string', 'x-quillet': { widget: 'richtext' } },
+        more: { type: 'object', 'x-quillet': { widget: 'link' } },
+      },
+      additionalProperties: false,
+    }
+
+    it('sanitises a body whose field became rich text after it was saved', async () => {
+      const { api, d } = await fixture()
+      await api.put('_schemas/post', 'en-US', { type: 'json', content: PLAIN }).expect(200)
+      const saved = await api
+        .put('posts/a', 'en-US', {
+          type: 'json',
+          schema: 'post',
+          content: { body: '<p onclick="steal()">Hi</p>' },
+        })
+        .expect(200)
+      // Stored as written: under the schema in force at the time, it was text.
+      expect(saved.body.content.body).toBe('<p onclick="steal()">Hi</p>')
+
+      await api.put('_schemas/post', 'en-US', { type: 'json', content: RICH }).expect(200)
+      await api.publish([{ key: '_schemas/post' }, { key: 'posts/a' }]).expect(200)
+
+      // Sanitised on the way live, and the hash taken over what is stored.
+      const served = await d.content('posts/a').expect(200)
+      expect(served.body.content).toEqual({ body: '<p>Hi</p>' })
+      const after = await api.get('posts/a', 'en-US').expect(200)
+      expect(after.body.content).toEqual({ body: '<p>Hi</p>' })
+      expect(after.body.contentHash).not.toBe(saved.body.contentHash)
+
+      // Idempotent: a second publish changes nothing.
+      await api.publish([{ key: 'posts/a' }]).expect(200)
+      const again = await api.get('posts/a', 'en-US').expect(200)
+      expect(again.body.contentHash).toBe(after.body.contentHash)
+      expect(again.body.version).toBe(after.body.version)
+    })
+
+    it('refuses a publish whose link target is not live yet', async () => {
+      const { api } = await fixture()
+      await api.put('_schemas/post', 'en-US', { type: 'json', content: RICH }).expect(200)
+      await api.put('support/contact', 'en-US', { type: 'json', content: { x: 1 } }).expect(200)
+      await api
+        .put('posts/b', 'en-US', {
+          type: 'json',
+          schema: 'post',
+          content: { more: { label: 'Contact', ref: 'support/contact' } },
+        })
+        .expect(200)
+
+      const refused = await api.publish([{ key: '_schemas/post' }, { key: 'posts/b' }]).expect(422)
+      expect(refused.body.fields).toEqual({
+        'documents.1.content.more': 'Publish "support/contact" first.',
+      })
+
+      // Together is one decision, which is what the batch is for.
+      await api
+        .publish([{ key: '_schemas/post' }, { key: 'support/contact' }, { key: 'posts/b' }])
         .expect(200)
     })
   })

@@ -99,7 +99,14 @@ export class PublishingController {
       'pair in one call is one decision and is accepted. The check is one-directional: ' +
       'only the documents of the batch are measured, so publishing a change to the default ' +
       'locale alone is not re-checked against the translations already live that inherit ' +
-      'from it.',
+      'from it. ' +
+      'A rich text field is sanitised here as well as on save, against the schema that ' +
+      'will be serving it: a field that became `richtext` after a body was stored has ' +
+      'never met the sanitiser, so the version being published is rewritten and re-hashed ' +
+      'before it goes live. Sanitising is idempotent, so a body that is already clean is ' +
+      'left exactly as it is. A link’s `ref` is checked here too, for the same liveness a ' +
+      'typed reference is: publishing a document whose link points at a draft is refused ' +
+      'unless the target is in the same call.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     body: publishSchema,
