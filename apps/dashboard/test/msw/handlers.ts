@@ -41,6 +41,9 @@ const BAD_CREDENTIALS = 'That email and password do not match.'
 const NO_SUCH_PROJECT = 'No such project.'
 const NO_SUCH_DOCUMENT = 'No such document.'
 const NO_SUCH_KEY = 'No such API key.'
+const NO_SUCH_ENVIRONMENT = 'No such environment.'
+const COULD_NOT_DELETE_ENVIRONMENT = 'Could not delete the environment.'
+const MAIN_CANNOT_BE_DELETED = 'The main environment cannot be deleted.'
 const NO_SUCH_SCHEMA = 'No such schema.'
 const COULD_NOT_VALIDATE = 'Could not validate the documents.'
 const COULD_NOT_LIST_REFERENCES = 'Could not list the references.'
@@ -118,6 +121,23 @@ function refuse(slug: string, required: Role): Response | null {
     return envelope(403, 'forbidden', `This needs the ${required} role.`)
   }
   return null
+}
+
+/**
+ * What one environment holds, as the API's detail route counts it.
+ *
+ * `documents` is what this API elsewhere calls a document: live rows, and no
+ * folder `_index` — the same rule the document listing applies, so the
+ * sentence in a confirmation agrees with the tree behind it. The keys are the
+ * ones still bound to the environment and not yet revoked.
+ */
+function environmentCounts(env: string): { documents: number; keys: number } {
+  const documents =
+    env === 'main'
+      ? [...state.documents.values()].filter((document) => !INDEX_KEY.test(document.key)).length
+      : (state.environmentDocuments.get(env) ?? 0)
+  const keys = state.keys.filter((key) => key.env === env && key.revokedAt === null).length
+  return { documents, keys }
 }
 
 /** The catalogue rule, as the API applies it: only tags not in `known` are checked. */
@@ -629,6 +649,37 @@ export const handlers: RequestHandler[] = [
     }
     state.environments.push(environment)
     return HttpResponse.json(environment, { status: 201 })
+  }),
+
+  http.get('/api/v1/projects/:project/environments/:env', ({ params }) => {
+    const denied = refuse(String(params.project), 'viewer')
+    if (denied) return denied
+    const environment = state.environments.find((env) => env.key === String(params.env))
+    if (!environment) return envelope(404, 'not_found', NO_SUCH_ENVIRONMENT)
+    return HttpResponse.json({ ...environment, ...environmentCounts(environment.key) })
+  }),
+
+  http.delete('/api/v1/projects/:project/environments/:env', ({ params }) => {
+    const denied = refuse(String(params.project), 'owner')
+    if (denied) return denied
+    const key = String(params.env)
+    const index = state.environments.findIndex((env) => env.key === key)
+    if (index === -1) return envelope(404, 'not_found', NO_SUCH_ENVIRONMENT)
+    if (state.environments[index].isDefault) {
+      return invalid({ env: MAIN_CANNOT_BE_DELETED }, COULD_NOT_DELETE_ENVIRONMENT)
+    }
+    const { documents } = environmentCounts(key)
+    let keys = 0
+    for (const apiKey of state.keys) {
+      if (apiKey.env !== key || apiKey.revokedAt !== null) continue
+      // As the API leaves them: revoked, and no longer naming an environment.
+      apiKey.revokedAt = fx.project.createdAt
+      apiKey.env = null
+      keys += 1
+    }
+    state.environments.splice(index, 1)
+    state.environmentDocuments.delete(key)
+    return HttpResponse.json({ deleted: { documents, versions: documents, keys } })
   }),
 
   // ── documents ─────────────────────────────────────────────────────────────

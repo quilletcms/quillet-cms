@@ -13,6 +13,7 @@ export const qk = {
   projects: () => ['projects'] as const,
   project: (slug: string) => ['project', slug] as const,
   environments: (slug: string) => ['environments', slug] as const,
+  environment: (slug: string, env: string) => ['environment', slug, env] as const,
   documents: (slug: string, env: string, params: { prefix?: string; locale?: string }) =>
     ['documents', slug, env, params] as const,
   document: (slug: string, env: string, key: string, locale: string) =>

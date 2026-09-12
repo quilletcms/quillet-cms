@@ -37,6 +37,14 @@ export type HandlerState = {
   environments: EnvironmentView[]
   documents: Map<DocumentId, DocumentView>
   versions: Map<DocumentId, VersionView[]>
+  /**
+   * How many documents each environment other than `main` holds.
+   *
+   * The document map is one environment's worth — `main`'s — so a second
+   * environment's count has to be stated rather than derived. Seeded large,
+   * so a confirmation that names it is visibly not counting the main list.
+   */
+  environmentDocuments: Map<string, number>
   keys: KeyView[]
   members: MemberView[]
   /** Every registered account, so a login or an invitation can miss. */
@@ -152,6 +160,7 @@ function seed(): HandlerState {
     environments: structuredClone(fx.environments),
     documents: new Map(documents.map((document, i) => [ids[i], document])),
     versions: new Map(documents.map((document, i) => [ids[i], versionsFor(document)])),
+    environmentDocuments: new Map([['staging', 42]]),
     keys: [structuredClone(fx.keyView)],
     members: [structuredClone(fx.member), structuredClone(fx.editor)],
     accounts: [structuredClone(fx.user), { id: 'u2', email: 'dana@example.com', name: 'Dana' }],
