@@ -1,4 +1,5 @@
 import { compile } from 'json-schema-to-typescript'
+import { withComponent } from './composition'
 import { referenceNameOf } from './references'
 import { SCHEMA_NAME_PATTERN, typeNameOf } from './schema-key'
 import { forEachSchemaNode } from './schema-walk'
@@ -35,6 +36,62 @@ const ROOT = 'Schemas'
 
 /** The reference type every `x-quillet.ref` property is written in terms of. */
 const REF = 'export type Ref<T> = { $ref: string } | T'
+
+/**
+ * The link type every `widget: link` property is written in terms of.
+ *
+ * A union rather than one object with two optional fields, because the rule is
+ * "exactly one of the two" (§8.4) and `ref?: never` is what makes a consumer
+ * that sets both fail to compile rather than fail on save. `link` is a reserved
+ * schema name, so nothing can shadow it.
+ */
+const LINK = `export type Link =
+  | { label?: string; href: string; ref?: never }
+  | { label?: string; ref: string; href?: never }`
+
+/**
+ * The two names a media property is written in terms of (file storage §8.4).
+ *
+ * The same duality `Ref<T>` has, and declared the same way: a body *stores*
+ * `{ "$asset": "<id>" }` and delivery puts the file's own fields there, so a
+ * site typed against one of the two would be wrong on the other surface. The
+ * fields are `InlinedAsset`'s — what a page needs to draw an `<img>` and
+ * nothing that describes the upload — with the nullable ones nullable, because
+ * an SVG has no width and an animated GIF has no variants.
+ *
+ * Worded here rather than imported from the file-storage slice, which owns the
+ * shape: the two are kept identical by that spec's §8.4, and a `.d.ts` cannot
+ * import a type from the API it describes.
+ */
+const RESOLVED_ASSET = `export interface ResolvedAsset {
+  id: string
+  url: string
+  name: string
+  mime: string
+  size: number
+  width: number | null
+  height: number | null
+  alt: string | null
+  variants: { widths: number[]; formats: string[] } | null
+}`
+
+const ASSET = 'export type Asset = { $asset: string } | ResolvedAsset'
+
+/**
+ * The declaration a property's widget is written in terms of, if any.
+ *
+ * The single answer to "does this property have a type of its own already",
+ * read twice: once to decide whether the declaration goes in the file at all,
+ * and once to hand the tool the answer instead of the object the author wrote.
+ * `richtext`, `code`, `textarea` and `markdown` are absent on purpose — they
+ * describe an editor for a string, and a string is what they are (§8.7).
+ */
+const DECLARED_BY_WIDGET: Record<string, string> = {
+  link: 'Link',
+  image: 'Asset',
+  video: 'Asset',
+  file: 'Asset',
+}
 
 /**
  * What the tool is told, and why each of them.
@@ -97,8 +154,48 @@ export async function generateTypes(
   const sorted = [...schemas].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   const names = new Set(sorted.map((schema) => schema.name))
 
-  const sections = [header(origin), REF, await interfaces(sorted, names), rootInterface(sorted)]
+  // Only what something in this environment is written in terms of: a file
+  // that declared `Link` for a project with no link field would be three lines
+  // of noise in every consumer's repository, and the empty environment's answer
+  // is asserted byte for byte.
+  const declared = declarationsIn(sorted)
+  const sections = [
+    header(origin),
+    REF,
+    ...(declared.has('Link') ? [LINK] : []),
+    ...(declared.has('Asset') ? [RESOLVED_ASSET, ASSET] : []),
+    await interfaces(sorted, names),
+    rootInterface(sorted),
+  ]
   return `${sections.filter((section) => section !== '').join('\n\n')}\n`
+}
+
+/**
+ * Which of this file's own declarations the schemas actually use.
+ *
+ * One walk of the set rather than one per declaration, and the same
+ * `widgetOf`/`DECLARED_BY_WIDGET` pair `rewrite` decides with — so a widget
+ * that is typed as `Asset` can never be one the file forgot to declare
+ * `Asset` for.
+ */
+function declarationsIn(schemas: readonly SchemaBody[]): Set<string> {
+  const used = new Set<string>()
+  for (const { content } of schemas) {
+    forEachSchemaNode(content, (node) => {
+      const declaration = declarationFor(node)
+      if (declaration !== null) used.add(declaration)
+    })
+  }
+  return used
+}
+
+/** The declaration this node's widget names, or `null` for anything else. */
+function declarationFor(node: Record<string, unknown>): string | null {
+  const keyword = node['x-quillet']
+  if (keyword === null || typeof keyword !== 'object' || Array.isArray(keyword)) return null
+  const widget = (keyword as { widget?: unknown }).widget
+  if (typeof widget !== 'string') return null
+  return DECLARED_BY_WIDGET[widget] ?? null
 }
 
 /** The line §5 opens the file with. */
@@ -142,7 +239,17 @@ function wrap(schemas: SchemaBody[], names: ReadonlySet<string>): Record<string,
   // Claimed before a single schema is prepared: the tool names a declaration
   // after the first thing that asks for the name and numbers everything after
   // it, so a name reserved late is a name already taken.
-  const taken = new Set<string>([ROOT, 'Ref', ...schemas.map((schema) => typeNameOf(schema.name))])
+  // Every identifier the file declares for itself, whether or not this
+  // environment made it emit one: a subschema that claimed `Link` from a set
+  // with no link field would be a name the next saved schema collides with.
+  const taken = new Set<string>([
+    ROOT,
+    'Ref',
+    'Link',
+    'Asset',
+    'ResolvedAsset',
+    ...schemas.map((schema) => typeNameOf(schema.name)),
+  ])
   for (const { name, content } of schemas) {
     $defs[name] = prepare(name, content, names, taken)
     properties[name] = { $ref: pointerTo(name) }
@@ -193,10 +300,15 @@ function prepare(
   names: ReadonlySet<string>,
   taken: Set<string>,
 ): Record<string, unknown> {
-  const copy = structuredClone(content)
+  // The same `_component` the validator compiles with (§4.2), from the same
+  // function: the compiled copy's `const` is what makes the `oneOf` decidable
+  // and this literal is what lets a site `switch` on it, and a second spelling
+  // of either would be a discriminant TypeScript trusted and ajv did not.
+  const copy = structuredClone(withComponent(content, name)) as Record<string, unknown>
   const owner = typeNameOf(name)
   forEachSchemaNode(copy, (node, path) => {
     rewrite(node, name, names)
+    forget(node)
     if (path.length > 0) retitle(node, path, owner, taken)
   })
 
@@ -244,6 +356,27 @@ function retitle(
   node.title = unique(`${owner}${identifierPart(path.at(-1) ?? '')}`, taken)
 }
 
+/**
+ * The keywords a type says nothing about, dropped before the tool reads them.
+ *
+ * `x-quillet` is the API's own vocabulary and none of what survives `rewrite`
+ * is a fact about a value: `order`, `preview` and `singleton` describe a form,
+ * `label` and `help` describe a control, `translatable` describes a locale, and
+ * `language` describes a highlighter (§8.7). The tool has no rule for an
+ * unknown keyword, so leaving them in is a bet on it never growing one.
+ *
+ * `minItems` and `maxItems` are dropped for a sharper reason: the tool turns
+ * them into one tuple alternative per legal length, so §4.4's own page — a
+ * block list of at most twenty — types as twenty-one tuples, and a site that
+ * appends a block stops compiling. The bound is a rule the API enforces on
+ * save; the type is `(Hero | Cta)[]`.
+ */
+function forget(node: Record<string, unknown>): void {
+  delete node['x-quillet']
+  delete node.minItems
+  delete node.maxItems
+}
+
 /** A definition's own key, as a fragment of a TypeScript identifier. */
 function identifierPart(key: string): string {
   const parts = key.split(/[^A-Za-z0-9]+/).filter((part) => part !== '')
@@ -259,7 +392,7 @@ function unique(base: string, taken: Set<string>): string {
   return name
 }
 
-/** The three rewrites, applied to one node in schema position. */
+/** The rewrites, applied to one node in schema position. */
 function rewrite(node: Record<string, unknown>, self: string, names: ReadonlySet<string>): void {
   const target = referenceNameOf(node)
   if (target !== null) {
@@ -268,6 +401,17 @@ function rewrite(node: Record<string, unknown>, self: string, names: ReadonlySet
     // the tool is being told the answer rather than asked to work it out.
     for (const keyword of Object.keys(node)) delete node[keyword]
     node.tsType = `Ref<${names.has(target) ? typeNameOf(target) : 'unknown'}>`
+    return
+  }
+
+  const declaration = declarationFor(node)
+  if (declaration !== null) {
+    // The property *is* the link, or the asset: whatever else the author wrote
+    // about the object describes the shapes this file has already declared, and
+    // an `accept` or a `maxBytes` is a rule about an upload rather than a field
+    // of anything.
+    for (const keyword of Object.keys(node)) delete node[keyword]
+    node.tsType = declaration
     return
   }
 

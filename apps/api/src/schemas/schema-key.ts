@@ -61,13 +61,25 @@ export function typeNameKeyOf(name: string): string {
  * The names the type generator needs for itself.
  *
  * The generated module declares a `Ref<T>` for a document reference, a `Link`
- * for a `widget: link` property (§8.7) and a `Schemas` map of every type in
- * the environment; a schema called `ref`, `link` or `schemas` would generate an
- * identifier with the same name and shadow one of them, which is a build error
- * in the consumer's project rather than anything this API would notice.
- * Cheaper to refuse the name while the author is still looking at the form.
+ * for a `widget: link` property, an `Asset` and the `ResolvedAsset` behind it
+ * for a media property (§8.7) and a `Schemas` map of every type in the
+ * environment; a schema called `ref`, `link`, `asset`, `resolved-asset` or
+ * `schemas` would generate an identifier with the same name and shadow one of
+ * them, which is a build error in the consumer's project rather than anything
+ * this API would notice. Cheaper to refuse the name while the author is still
+ * looking at the form.
+ *
+ * Reserved whether or not an environment has made the generator emit the
+ * declaration: the file is regenerated on every pull, so a name that is legal
+ * today would break the build on the day somebody adds an image field.
  */
-export const RESERVED_SCHEMA_NAMES: readonly string[] = ['link', 'ref', 'schemas']
+export const RESERVED_SCHEMA_NAMES: readonly string[] = [
+  'asset',
+  'link',
+  'ref',
+  'resolved-asset',
+  'schemas',
+]
 
 /** What a schema named after one of the generator's own identifiers is told. */
 export const reservedSchemaName = (name: string): string =>

@@ -20,3 +20,8 @@ apps/dashboard/src/components/ui/
 
 # Agent worktrees are other checkouts, not this one.
 .claude/worktrees
+
+# Generated: the exact bytes `GET …/types` answers with, compared byte for byte
+# by the type generator's own test. Prettier joins the `Link` union onto one
+# line, which the generator does not — and the file is the assertion.
+apps/api/test/fixtures/component-types.d.ts
