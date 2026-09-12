@@ -337,7 +337,7 @@ describe('document handlers', () => {
         'Use the cursor from the previous page, or leave it out to start again.',
       )
     })
-    for (const limit of ['0', '501', '']) {
+    for (const limit of ['0', '501', 'ten']) {
       const call = api.GET('/api/v1/projects/{project}/envs/{env}/documents', {
         params: { path: acme, query: { limit } },
       })
@@ -345,6 +345,24 @@ describe('document handlers', () => {
       await call.catch((err: unknown) => {
         expect(isApiError(err) && err.fields.limit).toBe('Ask for between 1 and 500 documents.')
       })
+    }
+
+    // Present and empty is the default page, as the API's coercion has it —
+    // not a refusal. And the spellings `Number()` accepts are accepted too.
+    const empty = (
+      await api.GET('/api/v1/projects/{project}/envs/{env}/documents', {
+        params: { path: acme, query: { locale: 'en', limit: '' } },
+      })
+    ).data!
+    expect(empty.items).toHaveLength(6)
+    expect(empty.nextCursor).toBeNull()
+    for (const limit of ['+1', '1.0', '1e0', ' 1']) {
+      const spelled = (
+        await api.GET('/api/v1/projects/{project}/envs/{env}/documents', {
+          params: { path: acme, query: { locale: 'en', limit } },
+        })
+      ).data!
+      expect(spelled.items.map((item) => item.key)).toEqual(['_schemas/cta'])
     }
   })
 
@@ -385,7 +403,7 @@ describe('document handlers', () => {
     // Before the key: a project called `documents` puts the word ahead of the
     // route's own. Searched from the start, the key would be
     // `envs/main/documents/docs/intro`.
-    state.projects.push({ ...fx.project, id: 'p2', slug: 'documents' })
+    state.projects.push({ ...structuredClone(fx.project), id: 'p2', slug: 'documents' })
     await api.PUT(path, {
       params: { path: { project: 'documents', env: 'main', key: 'docs/intro' } },
       body: { type: 'md', content: '# In the documents project' },
@@ -455,13 +473,18 @@ describe('version handlers', () => {
         'Use the cursor from the previous page, or leave it out to start again.',
       )
     })
-    for (const limit of ['0', '101', '']) {
+    for (const limit of ['0', '101', 'ten']) {
       const call = api.GET(versions, { params: { ...intro, query: { locale: 'en', limit } } })
       await expect(call).rejects.toMatchObject({ status: 422 })
       await call.catch((err: unknown) => {
         expect(isApiError(err) && err.fields.limit).toBe('Ask for between 1 and 100 versions.')
       })
     }
+    // Present and empty is the default page, as the API's coercion has it.
+    const empty = (
+      await api.GET(versions, { params: { ...intro, query: { locale: 'en', limit: '' } } })
+    ).data!
+    expect(empty.items.map((item) => item.number)).toEqual([2, 1])
   })
 
   it('pages at fifty by default', async () => {

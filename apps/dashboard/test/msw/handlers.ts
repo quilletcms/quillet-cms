@@ -260,6 +260,18 @@ const MAX_DOCUMENTS = 500
 const DEFAULT_VERSIONS = 50
 const MAX_VERSIONS = 100
 
+/**
+ * A page size as the API's query schema coerces it: absent *or empty* is the
+ * default, anything else goes through `Number()` and has to come out an
+ * integer within bounds — so `+1`, `1.0`, `1e0` and ` 1` are accepted there
+ * and here, and `ten`, `0` and one past the cap are refused with `undefined`.
+ */
+function limitOf(raw: string | null, fallback: number, max: number): number | undefined {
+  if (raw === null || raw === '') return fallback
+  const limit = Number(raw)
+  return Number.isInteger(limit) && limit >= 1 && limit <= max ? limit : undefined
+}
+
 /** Base64url, as every cursor this API mints travels in a query string. */
 function base64url(text: string): string {
   let binary = ''
@@ -550,9 +562,9 @@ export const handlers: RequestHandler[] = [
     if (denied) return denied
     const query = new URL(request.url).searchParams
     // The query before the rows, as the API's pipe parses it before the route
-    // runs. Absent is the default; present and empty is not a number.
-    const limit = query.get('limit') ?? String(DEFAULT_DOCUMENTS)
-    if (!/^[0-9]+$/.test(limit) || Number(limit) < 1 || Number(limit) > MAX_DOCUMENTS) {
+    // runs.
+    const limit = limitOf(query.get('limit'), DEFAULT_DOCUMENTS, MAX_DOCUMENTS)
+    if (limit === undefined) {
       return invalid({ limit: `Ask for between 1 and ${MAX_DOCUMENTS} documents.` }, COULD_NOT_LIST)
     }
     const after = decodeListCursor(query.get('cursor'))
@@ -580,7 +592,7 @@ export const handlers: RequestHandler[] = [
       .sort(byKeyThenLocale)
     // One page, and whether there is another: a cursor is handed out only
     // when a row is known to be waiting behind it.
-    const items = rows.slice(0, Number(limit)).map(withoutContent)
+    const items = rows.slice(0, limit).map(withoutContent)
     const last = items.at(-1)
     const page: DocumentPage = {
       items,
@@ -729,10 +741,8 @@ export const handlers: RequestHandler[] = [
     // The query before the document, as the API's pipe parses it before the
     // route runs: a limit or a cursor this API never handed out is refused
     // whether or not the key names anything.
-    // Absent is the default; present and empty is not a number, as the API's
-    // coercion has it.
-    const limit = query.get('limit') ?? String(DEFAULT_VERSIONS)
-    if (!/^[0-9]+$/.test(limit) || Number(limit) < 1 || Number(limit) > MAX_VERSIONS) {
+    const limit = limitOf(query.get('limit'), DEFAULT_VERSIONS, MAX_VERSIONS)
+    if (limit === undefined) {
       return invalid({ limit: `Ask for between 1 and ${MAX_VERSIONS} versions.` }, COULD_NOT_READ)
     }
     const after = decodeVersionCursor(query.get('cursor'))
@@ -748,7 +758,7 @@ export const handlers: RequestHandler[] = [
     const rows = (state.versions.get(id) ?? []).filter(
       (version) => after === null || version.number < after,
     )
-    const items = rows.slice(0, Number(limit))
+    const items = rows.slice(0, limit)
     const last = items.at(-1)
     const page: VersionPage = {
       items: query.get('bodies') === '1' ? items : withoutBodies(items),
