@@ -5,6 +5,7 @@ import { COMPONENT_KEY } from './composition'
 import { SCHEMA_NAME_PATTERN } from './schema-key'
 import { bareRefsIn, forEachSchemaNode } from './schema-walk'
 import {
+  FILE_WIDGETS,
   LANGUAGE_CHOICES,
   OBJECT_WIDGETS,
   REF_NEEDS_OBJECT,
@@ -139,6 +140,23 @@ function articleFor(word: string): string {
  */
 export const TRANSLATABLE_IS_FIELD = 'Only a field can be translatable or shared.'
 export const LANGUAGE_NEEDS_CODE = 'language needs widget "code".'
+
+/**
+ * What an `accept` or a `maxBytes` somewhere other than a file field is told.
+ *
+ * File storage's §8.2 gave the two keys their meaning — the MIME types an
+ * upload may have and the bytes it may weigh — and no task placed them, so
+ * this is the plan's own sentence (an orchestrator ruling), worded like
+ * `LANGUAGE_NEEDS_CODE` because it is the same kind of fact: a key that means
+ * nothing without the widget it belongs to. On a `link`, a `richtext` or a
+ * group they are settings for an upload that never happens, which the
+ * dashboard silently will not draw and nothing will ever enforce.
+ *
+ * Parameterised by the key so each one is reported under itself: an author who
+ * wrote both is holding two mistakes in two inputs.
+ */
+export const fileSettingNeedsWidget = (key: string): string =>
+  `${key} needs widget "image", "video" or "file".`
 
 /** The object rule file storage stated, widened by `video` and `link` (§8.1). */
 export const WIDGET_NEEDS_OBJECT = 'An image, video, file or link property must have type "object".'
@@ -698,6 +716,14 @@ function checkXQuillet(
   }
   if (keyword.language !== undefined && keyword.widget !== 'code') {
     at(fields, [...path, 'language'], LANGUAGE_NEEDS_CODE)
+  }
+  // The root included, and a group: neither is a field that holds a file.
+  const holdsAFile = keyword.widget !== undefined && FILE_WIDGETS.includes(keyword.widget)
+  if (keyword.accept !== undefined && !holdsAFile) {
+    at(fields, [...path, 'accept'], fileSettingNeedsWidget('accept'))
+  }
+  if (keyword.maxBytes !== undefined && !holdsAFile) {
+    at(fields, [...path, 'maxBytes'], fileSettingNeedsWidget('maxBytes'))
   }
 
   // Placement, in both directions. Two of these are settings of the component

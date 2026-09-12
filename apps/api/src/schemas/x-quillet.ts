@@ -57,8 +57,18 @@ export type Widget = (typeof WIDGETS)[number]
 /** The widgets that describe a string body. */
 export const STRING_WIDGETS: readonly Widget[] = ['textarea', 'markdown', 'richtext', 'code']
 
+/**
+ * The widgets whose value is a file in storage.
+ *
+ * The three that `accept` and `maxBytes` describe, named separately from the
+ * object widgets because `link` is the object widget those two say nothing
+ * about: a link holds a key or a URL, so a list of MIME types and a byte
+ * budget would be settings for an upload that never happens.
+ */
+export const FILE_WIDGETS: readonly Widget[] = ['image', 'video', 'file']
+
 /** The widgets that describe an object body: an asset, or a link. */
-export const OBJECT_WIDGETS: readonly Widget[] = ['image', 'video', 'file', 'link']
+export const OBJECT_WIDGETS: readonly Widget[] = [...FILE_WIDGETS, 'link']
 
 /**
  * The languages a `code` field may declare.

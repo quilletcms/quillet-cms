@@ -22,6 +22,7 @@ import {
   TRANSLATABLE_IS_FIELD,
   WIDGET_CHOICES,
   WIDGET_NEEDS_OBJECT,
+  fileSettingNeedsWidget,
   listedTwice,
   missingFromOrder,
   notAField,
@@ -268,6 +269,65 @@ describe('the component settings', () => {
         },
       }),
     ).toBeNull()
+  })
+
+  it('keeps `accept` and `maxBytes` on a field that holds a file', () => {
+    for (const widget of ['image', 'video', 'file'] as const) {
+      expect(
+        validateSchemaDocument({
+          type: 'object',
+          properties: {
+            asset: {
+              type: 'object',
+              'x-quillet': { widget, accept: ['image/png'], maxBytes: 1024 },
+            },
+          },
+        }),
+      ).toBeNull()
+    }
+
+    // Everywhere else the two say nothing the dashboard can honour: a `link`
+    // holds a key or a URL, `richtext` holds prose, and a group holds fields.
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { more: { type: 'object', 'x-quillet': { widget: 'link', accept: ['a/b'] } } },
+      }),
+    ).toEqual({ 'content.properties.more.x-quillet.accept': fileSettingNeedsWidget('accept') })
+
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { body: { type: 'string', 'x-quillet': { widget: 'richtext', maxBytes: 10 } } },
+      }),
+    ).toEqual({
+      'content.properties.body.x-quillet.maxBytes': fileSettingNeedsWidget('maxBytes'),
+    })
+
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: {
+          specs: {
+            type: 'object',
+            'x-quillet': { accept: ['a/b'], maxBytes: 10 },
+            properties: { weight: { type: 'string' } },
+          },
+        },
+      }),
+    ).toEqual({
+      'content.properties.specs.x-quillet.accept': fileSettingNeedsWidget('accept'),
+      'content.properties.specs.x-quillet.maxBytes': fileSettingNeedsWidget('maxBytes'),
+    })
+
+    // The root is not a field either.
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        'x-quillet': { maxBytes: 10 },
+        properties: { headline: { type: 'string' } },
+      }),
+    ).toEqual({ 'content.x-quillet.maxBytes': fileSettingNeedsWidget('maxBytes') })
   })
 
   it('names the formats it knows, and says what each one stores', () => {
