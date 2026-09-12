@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { LocalePicker, LOADING, NO_MATCH } from '@/components/settings/locale-picker'
+import { FAILED, LocalePicker, LOADING, NO_MATCH } from '@/components/settings/locale-picker'
 import { FieldLayout } from '@/components/form/field'
 import { fx } from '../msw/fixtures'
 import { server } from '../msw/server'
@@ -113,9 +113,32 @@ describe('the locale picker', () => {
 
   it('removes a chip from its own button, and offers the locale again', async () => {
     const { seen } = renderPicker(['en-US', 'de-DE'])
-    await userEvent.click(await screen.findByRole('button', { name: 'Remove German (Germany)' }))
+    const chip = await screen.findByRole('button', { name: 'Remove German (Germany)' })
+    // A name and its tag, in that order and each once.
+    expect(chip.closest('li')).toHaveTextContent(/^German \(Germany\)de-DE$/)
+    await userEvent.click(chip)
     expect(seen.value).toEqual(['en-US'])
     await userEvent.type(screen.getByRole('combobox', { name: 'Locales' }), 'germ')
     expect(await screen.findByRole('option', { name: /· de-DE$/ })).toBeInTheDocument()
+  })
+
+  /**
+   * A chip whose name is not known is its tag, and the tag only once.
+   *
+   * The name falls back to the tag while the catalogue is on its way and stays
+   * there when it never arrives, so a chip that always drew both would read
+   * "en-US en-US" — the same word twice, in two sizes — for as long as the
+   * failure lasts.
+   */
+  it('names an unnamed chip once, and keeps it removable', async () => {
+    server.use(
+      http.get('/api/v1/locales', () =>
+        HttpResponse.json({ error: 'internal', message: 'Not today.' }, { status: 500 }),
+      ),
+    )
+    renderPicker(['en-US'])
+    expect(await screen.findByText(FAILED)).toBeInTheDocument()
+    const chip = screen.getByRole('button', { name: 'Remove en-US' })
+    expect(chip.closest('li')).toHaveTextContent(/^en-US$/)
   })
 })

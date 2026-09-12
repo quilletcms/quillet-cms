@@ -145,25 +145,35 @@ export function LocalePicker({ value, onChange, onBlur, label, wiring }: LocaleP
     <div className="flex flex-col gap-2">
       {value.length > 0 ? (
         <ul aria-label={`Chosen ${label.toLowerCase()}`} className="flex flex-wrap gap-2">
-          {value.map((tag) => (
-            <li
-              key={tag}
-              className="flex items-center gap-1.5 rounded-full border py-0.5 pr-0.5 pl-3 text-sm"
-            >
-              <span>{localeName(tag, catalogue)}</span>
-              <span className="font-mono text-xs text-muted-foreground">{tag}</span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-6 rounded-full"
-                aria-label={`Remove ${localeName(tag, catalogue)}`}
-                onClick={() => remove(tag)}
+          {value.map((tag) => {
+            const name = localeName(tag, catalogue)
+            return (
+              <li
+                key={tag}
+                className="flex items-center gap-1.5 rounded-full border py-0.5 pr-0.5 pl-3 text-sm"
               >
-                <X aria-hidden="true" />
-              </Button>
-            </li>
-          ))}
+                <span>{name}</span>
+                {/* The tag once, not twice, which is `DefaultLocaleSelect`'s
+                    rule for the same reason: `localeName` falls back to the tag
+                    while the catalogue is not there to ask — and stays there
+                    when it failed to load — so a chip would otherwise read
+                    "en-US en-US", the same word in two type sizes. */}
+                {name === tag ? null : (
+                  <span className="font-mono text-xs text-muted-foreground">{tag}</span>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-6 rounded-full"
+                  aria-label={`Remove ${name}`}
+                  onClick={() => remove(tag)}
+                >
+                  <X aria-hidden="true" />
+                </Button>
+              </li>
+            )
+          })}
         </ul>
       ) : null}
 
