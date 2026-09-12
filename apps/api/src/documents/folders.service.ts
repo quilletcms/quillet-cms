@@ -1,14 +1,12 @@
 import { Injectable } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import { Types, type ClientSession, type Model } from 'mongoose'
+import type { IdLike } from '../common/id'
 import { isSchemaKey } from '../schemas/schema-key'
 import { parseFolderSettings, type FolderSettings } from './folder-settings'
 import { INDEX_SEGMENT, ancestorFoldersOf, parseKey, type ParsedKey } from './key.util'
 import { Document, type DocumentDocument } from './schemas/document.schema'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
-
-/** An id as it arrives from a guard (string) or from a loaded row. */
-export type IdLike = string | Types.ObjectId
 
 /**
  * Folder settings with the three the rest of the system may never see absent.

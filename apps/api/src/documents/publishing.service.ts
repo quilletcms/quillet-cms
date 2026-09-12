@@ -3,6 +3,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
 import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
+import type { IdLike } from '../common/id'
 import {
   collectReferences,
   noDocumentAt,
@@ -16,7 +17,7 @@ import { SCHEMA_CHANGED, type SchemaChangedEvent } from '../schemas/schemas.even
 import { newSchemaBatchCache, SchemasService } from '../schemas/schemas.service'
 import { defaultLocaleBodies, mergedBody, type LocaleBases, type ResolvedBody } from './bases'
 import type { ContentContext } from './context'
-import { FoldersService, type IdLike } from './folders.service'
+import { FoldersService } from './folders.service'
 import { parseRequestKey, resolveLocale } from './inputs'
 import { identityOf, type ParsedKey } from './key.util'
 import { attributeFallbacks } from './merge'

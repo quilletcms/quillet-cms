@@ -1,0 +1,167 @@
+import { bareRefsIn } from './schema-walk'
+
+/**
+ * The property every block-list item says which component it is with.
+ *
+ * Reserved rather than declared: the API adds it to the compiled copy of every
+ * schema as `{ "const": "<own name>" }` (§4.2), so a stored body may carry it
+ * and `additionalProperties: false` still holds about everything else. That is
+ * what makes a `oneOf` of components decidable — two components that both look
+ * like `{ label, href }` are told apart by name rather than by ajv failing
+ * "must match exactly one" — and what gives the generated types a
+ * discriminant to `switch` on.
+ */
+export const COMPONENT_KEY = '_component'
+
+/**
+ * How many `$ref` edges deep components may nest (§4.3).
+ *
+ * Root is level 0, a component field on it is 1, a block-list item is 1.
+ * Groups are inline and do not count. The bound is what the form view can draw
+ * and what a translator can navigate to the bottom of; deeper than this, the
+ * way to nest is a reference, which delivery cuts by depth instead.
+ */
+export const MAX_EMBED_DEPTH = 5
+
+/** What a save that would embed one component too deep is told. */
+export const wouldNest = (name: string, depth: number): string =>
+  `Embedding \`${name}\` here would nest components ${depth} levels deep; the limit is ${MAX_EMBED_DEPTH}.`
+
+/** What a save that would close a cycle is told. */
+export const wouldCycle = (self: string, through: string): string =>
+  `\`${self}\` would contain itself through \`${through}\`.`
+
+/**
+ * A copy of `body` that also accepts `_component`, naming itself.
+ *
+ * A copy, and the property first: the caller is holding a body read from the
+ * database — or, on a save, the very object about to be written — and the
+ * generated interface leads with the discriminant (§8.7), which is the order
+ * `properties` is written in. Optional, so a body that does not carry it is
+ * still valid; `const` rather than `enum`, so a body that carries the wrong
+ * name is refused by the schema it claims to be.
+ *
+ * A body that is not an object schema with properties is returned untouched:
+ * `_component` on it would describe nothing.
+ */
+export function withComponent(body: unknown, name: string): unknown {
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) return body
+  const copy = body as Record<string, unknown>
+  const properties = copy.properties
+  if (properties === null || typeof properties !== 'object' || Array.isArray(properties)) {
+    return copy
+  }
+  return {
+    ...copy,
+    properties: { [COMPONENT_KEY]: { const: name }, ...(properties as object) },
+  }
+}
+
+/** One component naming another, and the path in the schema that names it. */
+export type EmbedEdge = { name: string; path: string[] }
+
+/** Which components each component embeds, by name. */
+export type EmbedGraph = Map<string, EmbedEdge[]>
+
+/**
+ * The embedding graph of a set of schema bodies.
+ *
+ * Every bare `$ref` is an edge, wherever it sits: a component field, a block
+ * list's `oneOf`, a `$defs` entry the schema points into. An `x-quillet.ref` is
+ * *not* — that is a pointer at an instance, which delivery inlines and cuts by
+ * depth, so a page may reference a page (§4.3).
+ *
+ * `bareRefsIn` is the reader, so "what does this schema name" has one answer
+ * here, in the compiler and in the publish check.
+ */
+export function embedGraphOf(bodies: ReadonlyMap<string, Record<string, unknown>>): EmbedGraph {
+  const graph: EmbedGraph = new Map()
+  for (const [name, body] of bodies) {
+    graph.set(
+      name,
+      bareRefsIn(body).map((ref) => ({ name: ref.name, path: ref.path })),
+    )
+  }
+  return graph
+}
+
+/** A cycle found from one component: which neighbour closes it, and where. */
+export type EmbedCycle = { through: string; path: string[] }
+
+/**
+ * The first cycle reachable from `name`, or `null`.
+ *
+ * Depth-first over the graph, reporting the *outgoing* edge of `name` that the
+ * cycle came back through: the author is holding `name`, and the edge they can
+ * delete is one of their own. A component that embeds itself directly is the
+ * same answer with `through === name`.
+ */
+export function cycleFrom(name: string, graph: EmbedGraph): EmbedCycle | null {
+  for (const edge of graph.get(name) ?? []) {
+    if (edge.name === name || reaches(edge.name, name, graph, new Set([name]))) {
+      return { through: edge.name, path: edge.path }
+    }
+  }
+  return null
+}
+
+/** Whether `from` can reach `target` along embedding edges. */
+function reaches(from: string, target: string, graph: EmbedGraph, seen: Set<string>): boolean {
+  if (from === target) return true
+  if (seen.has(from)) return false
+  seen.add(from)
+  return (graph.get(from) ?? []).some((edge) => reaches(edge.name, target, graph, seen))
+}
+
+/**
+ * How many levels of components hang below `name`.
+ *
+ * `Infinity` for a name on a cycle, which is the honest answer and is never
+ * the one reported: the cycle check runs first and its sentence names the
+ * shape, which is the reason.
+ */
+export function depthOf(name: string, graph: EmbedGraph): number {
+  return measure(name, graph, new Set())
+}
+
+function measure(name: string, graph: EmbedGraph, onPath: Set<string>): number {
+  if (onPath.has(name)) return Number.POSITIVE_INFINITY
+  const edges = graph.get(name) ?? []
+  if (edges.length === 0) return 0
+  const below = new Set([...onPath, name])
+  return 1 + Math.max(...edges.map((edge) => measure(edge.name, graph, below)))
+}
+
+/**
+ * How deep `name` already sits below the deepest component that embeds it.
+ *
+ * The other direction of the same bound (§4.3): saving `page` measures its
+ * subtree, and saving `card` measures every component that embeds it. Without
+ * this, a five-level tree could be deepened from the bottom, one save at a
+ * time, and nothing would ever refuse it.
+ *
+ * The longest path *into* `name`, walked over the reversed edges — which is
+ * the same question `depthOf` asks, pointing the other way. Cycles are cut by
+ * what is already on the path; a name on one has no depth in either direction
+ * and is refused by `cycleFrom` before this is ever asked.
+ */
+export function deepestEmbedder(name: string, graph: EmbedGraph): number {
+  const parents = new Map<string, string[]>()
+  for (const [from, edges] of graph) {
+    for (const edge of edges) {
+      parents.set(edge.name, [...(parents.get(edge.name) ?? []), from])
+    }
+  }
+
+  const up = (at: string, onPath: Set<string>): number => {
+    if (onPath.has(at)) return 0
+    const above = new Set([...onPath, at])
+    let deepest = 0
+    for (const parent of parents.get(at) ?? []) {
+      const levels = 1 + up(parent, above)
+      if (levels > deepest) deepest = levels
+    }
+    return deepest
+  }
+  return up(name, new Set())
+}

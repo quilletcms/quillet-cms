@@ -3,6 +3,7 @@ import type { Request } from 'express'
 import type { QueryFilter } from 'mongoose'
 import type { Actor } from '../auth/actor'
 import { NOT_SIGNED_IN } from '../auth/guards/session.guard'
+import type { IdLike } from '../common/id'
 import type { EnvironmentDocument } from '../environments/schemas/environment.schema'
 import { projectOf } from '../projects/guards/project-role.guard'
 import type { Role } from '../projects/roles'
@@ -52,6 +53,30 @@ export function contextOf(req: Request): ContentContext {
 }
 
 /**
+ * Where to look for content: the project, the environment and the locale a
+ * default-locale-only document lives in.
+ *
+ * The whole of what a *read* needs, as opposed to the actor and role a write
+ * needs. `ResolveContext` in `resolver.service` is this type under its older
+ * name, and delivery holds one of those rather than a `ContentContext` — which
+ * is why the schema reads take a scope and the management surfaces convert.
+ */
+export type ContentScope = {
+  projectId: IdLike
+  envId: IdLike
+  defaultLocale: string
+}
+
+/** A request's context as a scope. */
+export function scopeOf(ctx: ContentContext): ContentScope {
+  return {
+    projectId: ctx.project._id,
+    envId: ctx.environment._id,
+    defaultLocale: ctx.project.defaultLocale,
+  }
+}
+
+/**
  * The filter that names one live document: this project, this environment,
  * this key, this locale, not deleted.
  *
@@ -67,9 +92,18 @@ export function documentFilter(
   key: string,
   locale: string,
 ): QueryFilter<DocumentDocument> {
+  return documentFilterIn(scopeOf(ctx), key, locale)
+}
+
+/** `documentFilter`, for a caller that holds a scope rather than a context. */
+export function documentFilterIn(
+  scope: ContentScope,
+  key: string,
+  locale: string,
+): QueryFilter<DocumentDocument> {
   return {
-    projectId: ctx.project._id,
-    envId: ctx.environment._id,
+    projectId: scope.projectId,
+    envId: scope.envId,
     key,
     locale,
     deletedAt: null,

@@ -1,7 +1,29 @@
 import {
+  BAD_DEFAULT,
+  BLOCKS_BY_NAME,
+  CODE_NEEDS_LANGUAGE,
+  COMPONENT_RESERVED,
+  DESCRIPTION_TOO_LONG,
+  EMPTY_TITLE,
+  FORMAT_CHOICES,
+  LANGUAGE_CHOICES,
+  LANGUAGE_NEEDS_CODE,
+  NO_DEFAULT_HERE,
+  ORDER_NEEDS_PROPERTIES,
   PATTERN_MAY_BACKTRACK,
   PATTERN_TOO_LONG,
   PATTERN_WILL_NOT_COMPILE,
+  PREVIEW_IS_ROOT,
+  PREVIEW_MUST_BE_TEXT,
+  SCHEMA_ID,
+  SINGLETON_IS_ROOT,
+  TITLE_TOO_LONG,
+  WIDGET_CHOICES,
+  WIDGET_NEEDS_OBJECT,
+  listedTwice,
+  missingFromOrder,
+  notAField,
+  notAFieldOfObject,
   validateSchemaDocument,
 } from '../src/schemas/meta-validation'
 
@@ -75,5 +97,303 @@ describe('the pattern linter', () => {
     expect(validateSchemaDocument(content)).toEqual({
       'content.patternProperties.^(a+)+$': PATTERN_MAY_BACKTRACK,
     })
+  })
+})
+
+/** A component with two text fields, which most cases below bend one rule of. */
+function component(extra: Record<string, unknown> = {}): unknown {
+  return {
+    type: 'object',
+    title: 'Hero',
+    properties: { headline: { type: 'string' }, blurb: { type: 'string' } },
+    required: ['headline'],
+    additionalProperties: false,
+    'x-quillet': { order: ['headline', 'blurb'] },
+    ...extra,
+  }
+}
+
+describe('the component settings', () => {
+  it('accepts everything the builder writes', () => {
+    expect(
+      validateSchemaDocument(
+        component({
+          description: 'The block at the top of a landing page.',
+          'x-quillet': { preview: 'headline', order: ['headline', 'blurb'], singleton: true },
+        }),
+      ),
+    ).toBeNull()
+  })
+
+  it('bounds the root title and description', () => {
+    expect(validateSchemaDocument(component({ title: 'x'.repeat(81) }))).toEqual({
+      'content.title': TITLE_TOO_LONG,
+    })
+    expect(validateSchemaDocument(component({ title: '' }))).toEqual({
+      'content.title': EMPTY_TITLE,
+    })
+    expect(validateSchemaDocument(component({ description: 'x'.repeat(501) }))).toEqual({
+      'content.description': DESCRIPTION_TOO_LONG,
+    })
+  })
+
+  it('checks the preview field names a root text field, at the root', () => {
+    expect(
+      validateSchemaDocument(
+        component({ 'x-quillet': { order: ['headline', 'blurb'], preview: 'foo' } }),
+      ),
+    ).toEqual({ 'content.x-quillet.preview': notAField('foo') })
+
+    const notText = {
+      type: 'object',
+      properties: { count: { type: 'number' } },
+      'x-quillet': { order: ['count'], preview: 'count' },
+    }
+    expect(validateSchemaDocument(notText)).toEqual({
+      'content.x-quillet.preview': PREVIEW_MUST_BE_TEXT,
+    })
+
+    const nested = {
+      type: 'object',
+      properties: {
+        address: {
+          type: 'object',
+          properties: { city: { type: 'string' } },
+          'x-quillet': { order: ['city'], preview: 'city' },
+        },
+      },
+      'x-quillet': { order: ['address'] },
+    }
+    expect(validateSchemaDocument(nested)).toEqual({
+      'content.properties.address.x-quillet.preview': PREVIEW_IS_ROOT,
+    })
+  })
+
+  it('checks order names every property of its own object, once', () => {
+    expect(
+      validateSchemaDocument(component({ 'x-quillet': { order: ['headline', 'foo'] } })),
+    ).toEqual({ 'content.x-quillet.order.1': notAFieldOfObject('foo') })
+    expect(
+      validateSchemaDocument(component({ 'x-quillet': { order: ['headline', 'headline'] } })),
+    ).toEqual({ 'content.x-quillet.order.1': listedTwice('headline') })
+    expect(validateSchemaDocument(component({ 'x-quillet': { order: ['headline'] } }))).toEqual({
+      'content.x-quillet.order': missingFromOrder('blurb'),
+    })
+    // A property has no properties of its own, so it has no order either.
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { headline: { type: 'string', 'x-quillet': { order: ['a'] } } },
+        'x-quillet': { order: ['headline'] },
+      }),
+    ).toEqual({ 'content.properties.headline.x-quillet.order': ORDER_NEEDS_PROPERTIES })
+  })
+
+  it('keeps singleton at the root', () => {
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { headline: { type: 'string', 'x-quillet': { singleton: true } } },
+        'x-quillet': { order: ['headline'] },
+      }),
+    ).toEqual({ 'content.properties.headline.x-quillet.singleton': SINGLETON_IS_ROOT })
+  })
+
+  it('names the widgets it knows, and what each one needs', () => {
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { body: { type: 'string', 'x-quillet': { widget: 'wysiwyg' } } },
+      }),
+    ).toEqual({ 'content.properties.body.x-quillet.widget': WIDGET_CHOICES })
+
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { snippet: { type: 'string', 'x-quillet': { widget: 'code' } } },
+      }),
+    ).toEqual({ 'content.properties.snippet.x-quillet.widget': CODE_NEEDS_LANGUAGE })
+
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: {
+          snippet: { type: 'string', 'x-quillet': { widget: 'code', language: 'cobol' } },
+        },
+      }),
+    ).toEqual({ 'content.properties.snippet.x-quillet.language': LANGUAGE_CHOICES })
+
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: {
+          body: { type: 'string', 'x-quillet': { widget: 'markdown', language: 'json' } },
+        },
+      }),
+    ).toEqual({ 'content.properties.body.x-quillet.language': LANGUAGE_NEEDS_CODE })
+
+    // `video` and `link` join `image` and `file` under the object rule.
+    for (const widget of ['video', 'link'] as const) {
+      expect(
+        validateSchemaDocument({
+          type: 'object',
+          properties: { slot: { type: 'string', 'x-quillet': { widget } } },
+        }),
+      ).toEqual({ [`content.properties.slot.x-quillet`]: WIDGET_NEEDS_OBJECT })
+    }
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: {
+          clip: { type: 'object', 'x-quillet': { widget: 'video' } },
+          more: { type: 'object', 'x-quillet': { widget: 'link' } },
+          prose: { type: 'string', 'x-quillet': { widget: 'richtext' } },
+        },
+      }),
+    ).toBeNull()
+  })
+
+  it('names the formats it knows, and says what each one stores', () => {
+    // The allow-list the engine registers, refused at the *gate* now rather
+    // than at compile: a format nothing validates is a rule that silently
+    // never runs, and the author is the person holding it.
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: {
+          on: { type: 'string', format: 'date' },
+          at: { type: 'string', format: 'date-time' },
+          site: { type: 'string', format: 'uri' },
+          mail: { type: 'string', format: 'email' },
+          // Accepted by the API and not written by the builder: they make a
+          // schema form-editable but not buildable (§3.7).
+          clock: { type: 'string', format: 'time' },
+          id: { type: 'string', format: 'uuid' },
+        },
+      }),
+    ).toBeNull()
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { host: { type: 'string', format: 'hostname' } },
+      }),
+    ).toEqual({ 'content.properties.host.format': FORMAT_CHOICES })
+  })
+
+  it('accepts translatable on any property and inside an array', () => {
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: {
+          sku: { type: 'string', 'x-quillet': { translatable: false } },
+          sizes: {
+            type: 'array',
+            items: { type: 'string', 'x-quillet': { translatable: false } },
+          },
+        },
+      }),
+    ).toBeNull()
+  })
+
+  it('measures a default against the property that carries it', () => {
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { headline: { type: 'string', maxLength: 3, default: 'toolong' } },
+      }),
+    ).toEqual({ 'content.properties.headline.default': BAD_DEFAULT })
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { headline: { type: 'string', maxLength: 30, default: 'Hello' } },
+      }),
+    ).toBeNull()
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { hero: { type: 'object', 'x-quillet': { ref: 'hero' }, default: {} } },
+      }),
+    ).toEqual({ 'content.properties.hero.default': NO_DEFAULT_HERE })
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: {
+          sections: { type: 'array', items: { oneOf: [{ $ref: 'hero' }] }, default: [] },
+        },
+      }),
+    ).toEqual({ 'content.properties.sections.default': NO_DEFAULT_HERE })
+  })
+
+  it('keeps the default check from teaching the shared validator anything', () => {
+    // `metaValidator()` is one instance for the process, and compiling a
+    // property to measure its default both caches it and registers it under
+    // any `$id` it carries. Left there, the *second* save of the same body is
+    // answered by ajv with "schema with key or id already exists" — swallowed,
+    // so the verdict silently disappears for every project on the pod, in an
+    // order nobody can reproduce. Twice, because once always passed.
+    const body = (): unknown => ({
+      type: 'object',
+      properties: { x: { $id: 'hero', type: 'string', maxLength: 3, default: 'toolong' } },
+    })
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      expect(validateSchemaDocument(body())).toEqual({
+        'content.properties.x.$id': SCHEMA_ID,
+        'content.properties.x.default': BAD_DEFAULT,
+      })
+    }
+  })
+
+  it('reserves `_component` as an author’s property, at any depth', () => {
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { _component: { type: 'string' } },
+      }),
+    ).toEqual({ 'content.properties._component': COMPONENT_RESERVED })
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: {
+          address: { type: 'object', properties: { _component: { type: 'string' } } },
+        },
+      }),
+    ).toEqual({
+      'content.properties.address.properties._component': COMPONENT_RESERVED,
+    })
+  })
+
+  it('lets a block list name components and nothing else', () => {
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: {
+          sections: {
+            type: 'array',
+            items: { oneOf: [{ $ref: 'hero' }, { $ref: 'cta' }] },
+            maxItems: 20,
+          },
+        },
+      }),
+    ).toBeNull()
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: {
+          sections: {
+            type: 'array',
+            items: { oneOf: [{ $ref: 'hero' }, { type: 'object', properties: {} }] },
+          },
+        },
+      }),
+    ).toEqual({ 'content.properties.sections.items.oneOf.1': BLOCKS_BY_NAME })
+    // A pointer is not a component name, and neither is a `$ref` with siblings.
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: {
+          sections: { type: 'array', items: { oneOf: [{ $ref: '#/$defs/x' }] }, $defs: {} },
+        },
+      }),
+    ).toEqual({ 'content.properties.sections.items.oneOf.0': BLOCKS_BY_NAME })
   })
 })

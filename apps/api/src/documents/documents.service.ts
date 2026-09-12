@@ -754,6 +754,17 @@ export class DocumentsService {
           COULD_NOT_SAVE,
         )
       }
+      // After the compile, because a schema ajv will not build has nothing to
+      // measure: the depth and the cycle are facts about a graph of schemas
+      // that each individually work.
+      const composition = await this.schemas.assertComposable(
+        ctx,
+        binding.definesSchema,
+        input.content,
+        session,
+        binding.cache,
+      )
+      if (composition) throw new FieldValidationException(composition, COULD_NOT_SAVE)
       return
     }
 

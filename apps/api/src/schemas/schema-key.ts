@@ -60,14 +60,14 @@ export function typeNameKeyOf(name: string): string {
 /**
  * The names the type generator needs for itself.
  *
- * The generated module declares a `Ref<T>` for a document reference and a
- * `Schemas` map of every type in the environment; a schema called `ref` or
- * `schemas` would generate an identifier with the same name and shadow one of
- * them, which is a build error in the consumer's project rather than anything
- * this API would notice. Cheaper to refuse the name while the author is still
- * looking at the form.
+ * The generated module declares a `Ref<T>` for a document reference, a `Link`
+ * for a `widget: link` property (§8.7) and a `Schemas` map of every type in
+ * the environment; a schema called `ref`, `link` or `schemas` would generate an
+ * identifier with the same name and shadow one of them, which is a build error
+ * in the consumer's project rather than anything this API would notice.
+ * Cheaper to refuse the name while the author is still looking at the form.
  */
-export const RESERVED_SCHEMA_NAMES: readonly string[] = ['ref', 'schemas']
+export const RESERVED_SCHEMA_NAMES: readonly string[] = ['link', 'ref', 'schemas']
 
 /** What a schema named after one of the generator's own identifiers is told. */
 export const reservedSchemaName = (name: string): string =>

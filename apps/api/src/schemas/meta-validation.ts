@@ -1,9 +1,24 @@
 import type Ajv2020 from 'ajv/dist/2020'
 import type { FieldErrors } from '../common/errors/field-error'
 import { createAjv } from './ajv'
+import { COMPONENT_KEY } from './composition'
 import { SCHEMA_NAME_PATTERN } from './schema-key'
-import { forEachSchemaNode } from './schema-walk'
-import { REF_NEEDS_OBJECT, xQuilletSchema } from './x-quillet'
+import { bareRefsIn, forEachSchemaNode } from './schema-walk'
+import {
+  LANGUAGE_CHOICES,
+  OBJECT_WIDGETS,
+  REF_NEEDS_OBJECT,
+  SCHEMA_FORMATS,
+  WIDGET_CHOICES,
+  xQuilletSchema,
+  type Widget,
+} from './x-quillet'
+
+// Re-exported so every sentence the gate can answer with is importable from
+// the gate: `WIDGET_CHOICES` and `LANGUAGE_CHOICES` are the zod messages of the
+// keyword's own enums, and a caller asserting on one should not have to know
+// which of the two files it was declared in.
+export { LANGUAGE_CHOICES, WIDGET_CHOICES }
 
 /**
  * The largest schema we will store, serialised.
@@ -58,6 +73,56 @@ export const PATTERN_MAY_BACKTRACK =
  */
 export const SCHEMA_ID = 'Do not set $id; Quillet names schemas by their key.'
 
+/** The longest a component's title may be (§2.1: 1–80 characters). */
+export const MAX_TITLE_LENGTH = 80
+
+/** The longest a component's description may be (§2.1: 0–500 characters). */
+export const MAX_DESCRIPTION_LENGTH = 500
+
+export const TITLE_TOO_LONG = `Use at most ${MAX_TITLE_LENGTH} characters.`
+export const DESCRIPTION_TOO_LONG = `Use at most ${MAX_DESCRIPTION_LENGTH} characters.`
+
+/**
+ * What an empty root `title` is told.
+ *
+ * The spec bounds the title at 1–80 characters and does not word the lower
+ * end, so this plan does: absent is a component the dashboard labels by its
+ * name, and an empty string is a title somebody deleted half of.
+ */
+export const EMPTY_TITLE = 'Enter a title, or leave it out.'
+
+export const PREVIEW_IS_ROOT = "preview is a setting of the component's root."
+export const PREVIEW_MUST_BE_TEXT = 'The preview field must be a text field.'
+export const notAField = (name: string): string => `"${name}" is not a field of this component.`
+export const notAFieldOfObject = (name: string): string =>
+  `"${name}" is not a field of this object.`
+export const listedTwice = (name: string): string => `"${name}" is listed twice.`
+export const missingFromOrder = (name: string): string => `List every field: "${name}" is missing.`
+export const ORDER_NEEDS_PROPERTIES = 'order belongs on an object with properties.'
+export const SINGLETON_IS_ROOT = "singleton is a setting of the component's root."
+export const CODE_NEEDS_LANGUAGE = 'code needs a language.'
+export const LANGUAGE_NEEDS_CODE = 'language needs widget "code".'
+
+/** The object rule file storage stated, widened by `video` and `link` (§8.1). */
+export const WIDGET_NEEDS_OBJECT = 'An image, video, file or link property must have type "object".'
+
+export const BAD_DEFAULT = "The default must satisfy the field's own rules."
+export const NO_DEFAULT_HERE = 'This kind of field cannot have a default.'
+export const COMPONENT_RESERVED = '`_component` is reserved for block lists.'
+export const BLOCKS_BY_NAME = 'A block list may only list components by name.'
+
+/**
+ * What a `format` outside the engine's allow-list is told.
+ *
+ * Refused here rather than at compile, which is where `strict` bit before: an
+ * unregistered format is a perfectly valid *document* by the meta-schema, so it
+ * was stored and then turned every save of every document under the schema into
+ * "This schema does not compile" — a sentence about ajv, shown to whoever
+ * referenced it. The rule is the same six formats §8.1 keeps; only the moment
+ * and the wording move.
+ */
+export const FORMAT_CHOICES = `Choose one of: ${SCHEMA_FORMATS.join(', ')}.`
+
 /**
  * One validator for the meta-schema, built once.
  *
@@ -100,6 +165,20 @@ export function validateSchemaDocument(content: unknown): FieldErrors | null {
   if (dialect !== undefined && dialect !== META_SCHEMA_URI) {
     return { 'content.$schema': WRONG_DIALECT }
   }
+
+  // Before ajv, because they are rules about two named keywords and read
+  // better first; after the root-object check, because a body that is not an
+  // object has no title of its own to bound.
+  const root = content as Record<string, unknown>
+  const rootFields: FieldErrors = {}
+  if (typeof root.title === 'string') {
+    if (root.title.length === 0) rootFields['content.title'] = EMPTY_TITLE
+    else if (root.title.length > MAX_TITLE_LENGTH) rootFields['content.title'] = TITLE_TOO_LONG
+  }
+  if (typeof root.description === 'string' && root.description.length > MAX_DESCRIPTION_LENGTH) {
+    rootFields['content.description'] = DESCRIPTION_TOO_LONG
+  }
+  if (Object.keys(rootFields).length > 0) return rootFields
 
   const ajv = metaValidator()
   let valid: unknown
@@ -155,7 +234,7 @@ function sentence(message: string | undefined): string {
  * reference reader has to answer, and two copies of it would drift.
  */
 function checkEverySchemaNode(content: unknown, fields: FieldErrors): void {
-  forEachSchemaNode(content, (object, path) => {
+  forEachSchemaNode(content, (object, path, parent) => {
     // The root included: see `SCHEMA_ID`. A root `$id` is not redundant, it is
     // a schema taking a name that is not its own.
     if (object.$id !== undefined) {
@@ -179,10 +258,52 @@ function checkEverySchemaNode(content: unknown, fields: FieldErrors): void {
       }
     }
 
+    // `_component` is the API's, injected into the compiled copy (§4.2), so an
+    // author's property of that name would be a field every block-list item
+    // silently overwrites. Refused by *name* rather than by position: it is
+    // reserved on every embedded object, not only inside a block list.
+    if (isPropertyMap(object.properties) && COMPONENT_KEY in object.properties) {
+      at(fields, [...path, 'properties', COMPONENT_KEY], COMPONENT_RESERVED)
+    }
+
+    // A `oneOf` in `items` is the one place an applicator is form-editable, and
+    // only as bare component names (§4.2). Checked here rather than in the
+    // form rule because the dashboard's verdict is advisory and this is a
+    // refusal: an inline object there is a body no form can draw and no
+    // `_component` can decide between.
+    if (parent === 'items' && Array.isArray(object.oneOf)) {
+      object.oneOf.forEach((entry, index) => {
+        if (!isBareComponentRef(entry)) {
+          at(fields, [...path, 'oneOf', String(index)], BLOCKS_BY_NAME)
+        }
+      })
+    }
+
+    // A `format` the engine does not register would be a rule that never runs
+    // (and, under `strict`, a compile failure blamed on the wrong person).
+    if (typeof object.format === 'string' && !SCHEMA_FORMATS.includes(object.format as never)) {
+      at(fields, [...path, 'format'], FORMAT_CHOICES)
+    }
+
+    checkDefault(object, [...path], fields)
+
     if (object['x-quillet'] !== undefined) {
-      checkXQuillet(object['x-quillet'], object.type, [...path, 'x-quillet'], fields)
+      checkXQuillet(object['x-quillet'], object, [...path, 'x-quillet'], fields, path.length === 0)
     }
   })
+}
+
+/** A map from a name the author chose to a subschema, as `properties` is. */
+function isPropertyMap(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** `{ "$ref": "hero" }` and nothing else: what a block list may list. */
+function isBareComponentRef(value: unknown): boolean {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const keys = Object.keys(value)
+  const ref = (value as { $ref?: unknown }).$ref
+  return keys.length === 1 && typeof ref === 'string' && SCHEMA_NAME_PATTERN.test(ref)
 }
 
 /** A reference within this schema, which needs no name to resolve. */
@@ -418,12 +539,77 @@ function classEnd(body: string): number {
   return -1
 }
 
-/** The extension keyword's shape, and the one rule that spans two keywords. */
+/**
+ * A `default` has to be a value the field would accept (§8.1).
+ *
+ * Compiled on the spot, from the property alone: the default is the seed the
+ * New-instance dialog and the form view put in a body, and one outside the
+ * field's own rules is a body the very next save refuses for a value nobody
+ * typed.
+ *
+ * Refused outright on the three kinds whose value is a pointer rather than
+ * content — a reference, an asset, a link — and on a block list, whose default
+ * would be a list of bodies with no component named. Those are the shapes §3.5
+ * offers no default control for, and a `$ref` anywhere below is the same case
+ * seen from the other side: the property's schema is not compilable on its own.
+ */
+function checkDefault(object: Record<string, unknown>, path: string[], fields: FieldErrors): void {
+  if (!('default' in object)) return
+  // The root's own `default` is not a field's default and is refused by nothing
+  // here: a schema that declares one describes a whole body, which the builder
+  // never writes and the seeds never read.
+  if (path.length === 0) return
+
+  const keyword = object['x-quillet']
+  const widget = isPropertyMap(keyword) ? keyword.widget : undefined
+  const isPointer =
+    (isPropertyMap(keyword) && typeof keyword.ref === 'string') ||
+    (typeof widget === 'string' && OBJECT_WIDGETS.includes(widget as Widget))
+  const carriesRef = bareRefsIn(object).length > 0 || hasLocalRef(object)
+  if (isPointer || carriesRef) {
+    at(fields, [...path, 'default'], NO_DEFAULT_HERE)
+    return
+  }
+
+  const ajv = metaValidator()
+  // A fresh copy without the default itself: a schema validating its own
+  // default is the question being asked, not part of the rule.
+  const { default: value, ...rule } = object
+  try {
+    if (!ajv.validate(rule, value)) at(fields, [...path, 'default'], BAD_DEFAULT)
+  } catch {
+    // A property the engine will not build is already reported by the compile
+    // step on the schema itself; this is not the place to say it twice.
+  } finally {
+    // `metaValidator()` is one instance for the whole process, and `validate`
+    // on an object both caches the compiled schema under that object and
+    // registers it under any `$id` it carries. Neither may be left behind: the
+    // cache would grow by one entry per property any author ever gave a default
+    // (the copy is a new object every call, so nothing is ever a hit), and the
+    // registration would make the *second* save of the same `$id` throw "schema
+    // with key or id already exists" into the catch above — losing the verdict,
+    // for every project on the pod, in an order nobody can reproduce.
+    // `removeSchema` on the object undoes both.
+    ajv.removeSchema(rule)
+  }
+}
+
+/** Whether any node below this one resolves through a `#/…` pointer. */
+function hasLocalRef(object: Record<string, unknown>): boolean {
+  let found = false
+  forEachSchemaNode(object, (node) => {
+    if (typeof node.$ref === 'string' && isLocalRef(node.$ref)) found = true
+  })
+  return found
+}
+
+/** The extension keyword's shape, and the rules that span two keywords. */
 function checkXQuillet(
   value: unknown,
-  siblingType: unknown,
+  object: Record<string, unknown>,
   path: string[],
   fields: FieldErrors,
+  isRoot: boolean,
 ): void {
   const parsed = xQuilletSchema.safeParse(value)
   if (!parsed.success) {
@@ -431,7 +617,97 @@ function checkXQuillet(
     at(fields, [...path, ...issue.path.map(String)], issue.message)
     return
   }
-  if (parsed.data.ref !== undefined && siblingType !== 'object') {
-    at(fields, path, REF_NEEDS_OBJECT)
+  const keyword = parsed.data
+  const type = object.type
+
+  if (keyword.ref !== undefined && type !== 'object') at(fields, path, REF_NEEDS_OBJECT)
+  if (keyword.widget !== undefined) {
+    if (OBJECT_WIDGETS.includes(keyword.widget) && type !== 'object') {
+      at(fields, path, WIDGET_NEEDS_OBJECT)
+    }
+    if (keyword.widget === 'code' && keyword.language === undefined) {
+      at(fields, [...path, 'widget'], CODE_NEEDS_LANGUAGE)
+    }
+  }
+  if (keyword.language !== undefined && keyword.widget !== 'code') {
+    at(fields, [...path, 'language'], LANGUAGE_NEEDS_CODE)
+  }
+
+  // Two settings of the component itself. Placed rather than validated
+  // everywhere: a `preview` on a group would name a field the listing cannot
+  // read, and a `singleton` below the root would be a rule about a property.
+  if (keyword.singleton !== undefined && !isRoot) {
+    at(fields, [...path, 'singleton'], SINGLETON_IS_ROOT)
+  }
+  if (keyword.preview !== undefined) {
+    if (!isRoot) at(fields, [...path, 'preview'], PREVIEW_IS_ROOT)
+    else checkPreview(keyword.preview, object.properties, [...path, 'preview'], fields)
+  }
+  if (keyword.order !== undefined) checkOrder(keyword.order, object.properties, path, fields)
+}
+
+/** The preview names a root property, and that property holds text. */
+function checkPreview(
+  name: string,
+  properties: unknown,
+  path: string[],
+  fields: FieldErrors,
+): void {
+  if (!isPropertyMap(properties) || !(name in properties)) {
+    at(fields, path, notAField(name))
+    return
+  }
+  const property = properties[name]
+  const type = isPropertyMap(property) ? property.type : undefined
+  if (type !== 'string') at(fields, path, PREVIEW_MUST_BE_TEXT)
+}
+
+/**
+ * Every entry names a property of this object, each exactly once, all of them.
+ *
+ * All three, because the order is content (§2.2) and the form view sorts by it:
+ * an entry naming nothing draws no field, a duplicate draws one twice, and a
+ * property left out draws nowhere at all.
+ *
+ * The completeness sweep runs only once every entry is sound, and it is the
+ * entries that are reported first: a list holding a name that is not a field,
+ * or one name twice, is a list whose length says nothing yet — telling the
+ * author it is also missing `blurb` is a second message about the one mistake
+ * they are already looking at.
+ */
+function checkOrder(
+  order: string[],
+  properties: unknown,
+  path: string[],
+  fields: FieldErrors,
+): void {
+  if (!isPropertyMap(properties)) {
+    at(fields, [...path, 'order'], ORDER_NEEDS_PROPERTIES)
+    return
+  }
+  const seen = new Set<string>()
+  let sound = true
+  for (const [index, name] of order.entries()) {
+    const entry = [...path, 'order', String(index)]
+    if (!(name in properties)) {
+      at(fields, entry, notAFieldOfObject(name))
+      sound = false
+      continue
+    }
+    if (seen.has(name)) {
+      at(fields, entry, listedTwice(name))
+      sound = false
+    }
+    seen.add(name)
+  }
+  if (!sound) return
+
+  for (const name of Object.keys(properties)) {
+    // `_component` is refused as an author's property, so it is never in
+    // `properties` at this point and never has to be listed.
+    if (!seen.has(name)) {
+      at(fields, [...path, 'order'], missingFromOrder(name))
+      return
+    }
   }
 }
