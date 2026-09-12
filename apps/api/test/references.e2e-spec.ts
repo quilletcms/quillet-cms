@@ -173,9 +173,13 @@ describe('document references', () => {
     expect(res.body.fields).toEqual({ 'content.hero': 'Reserved documents cannot be referenced.' })
   })
 
-  it('checks a reference a schema factored into `$defs`', async () => {
+  it('checks a reference inside an array of components', async () => {
     const it = await bound()
-    await it.api
+    // Factored through `$defs` and a `#/…` pointer once, which is refused
+    // now: a pointer is form-uneditable (§3.7) and the gate refuses every
+    // shape the write path's walk cannot go through, so the shape a schema
+    // has for repeating itself is a component of its own.
+    const pointer = await it.api
       .put('_schemas/tiles', 'en-US', {
         type: 'json',
         content: {
@@ -185,6 +189,27 @@ describe('document references', () => {
             tile: {
               type: 'object',
               properties: { hero: { type: 'object', 'x-quillet': { ref: 'hero' } } },
+            },
+          },
+        },
+      })
+      .expect(422)
+    expect(pointer.body.fields).toEqual({
+      'content.properties.tiles.items.$ref': 'Reference another schema by name, such as "cta".',
+    })
+
+    await it.api
+      .put('_schemas/tiles', 'en-US', {
+        type: 'json',
+        content: {
+          type: 'object',
+          properties: {
+            tiles: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: { hero: { type: 'object', 'x-quillet': { ref: 'hero' } } },
+              },
             },
           },
         },

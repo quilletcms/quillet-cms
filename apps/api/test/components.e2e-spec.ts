@@ -1020,6 +1020,52 @@ describe('component settings, end to end', () => {
         .expect(200)
     })
 
+    it('refuses every shape the walk cannot see, `anyOf` included', async () => {
+      const { api } = await fixture()
+      // The `oneOf` gate closed one keyword; this is the class. A rich text
+      // field under an `anyOf` was saved, published and delivered with its
+      // `<script>` intact, because the walk never went through the keyword and
+      // so never reported the field at all.
+      const anyOf = await api
+        .put('_schemas/picky', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            properties: {
+              pick: { anyOf: [{ type: 'string', 'x-quillet': { widget: 'richtext' } }] },
+            },
+          },
+        })
+        .expect(422)
+      expect(anyOf.body.fields).toEqual({
+        'content.properties.pick.anyOf': 'Schemas using anyOf are not editable as a form yet.',
+      })
+      // Nothing was stored, so there is no schema to bind a body to and
+      // nothing reaches publish or delivery.
+      await api.get('_schemas/picky', 'en-US').expect(404)
+
+      for (const [keyword, value] of [
+        ['allOf', [{ type: 'string' }]],
+        ['not', { type: 'null' }],
+        ['if', { type: 'string' }],
+        ['contains', { type: 'string' }],
+        ['propertyNames', { maxLength: 4 }],
+        ['patternProperties', { '^a': { type: 'string' } }],
+        ['unevaluatedProperties', false],
+        ['dependentRequired', { a: ['b'] }],
+      ] as const) {
+        const res = await api
+          .put('_schemas/picky', 'en-US', {
+            type: 'json',
+            content: { type: 'object', properties: { pick: { [keyword]: value } } },
+          })
+          .expect(422)
+        expect(res.body.fields[`content.properties.pick.${keyword}`]).toBe(
+          `Schemas using ${keyword} are not editable as a form yet.`,
+        )
+      }
+    })
+
     it('leaves the marker optional in a list of one component', async () => {
       const { api } = await fixture()
       await api.put('_schemas/cta', 'en-US', { type: 'json', content: CTA }).expect(200)

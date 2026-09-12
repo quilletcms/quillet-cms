@@ -1,5 +1,6 @@
 import {
   BAD_DEFAULT,
+  BAD_REF,
   BLOCKS_BY_NAME,
   CODE_NEEDS_LANGUAGE,
   COMPONENT_RESERVED,
@@ -23,6 +24,7 @@ import {
   WIDGET_CHOICES,
   WIDGET_NEEDS_OBJECT,
   fileSettingNeedsWidget,
+  unsupportedKeyword,
   listedTwice,
   missingFromOrder,
   notAField,
@@ -98,7 +100,12 @@ describe('the pattern linter', () => {
       type: 'object',
       patternProperties: { '^(a+)+$': { type: 'string' } },
     }
+    // Both: the shape is refused (nothing downstream can walk it) and the
+    // regular expression is still linted, because the lint is the thing that
+    // keeps a pathological pattern out of the engine if this rule is ever
+    // relaxed.
     expect(validateSchemaDocument(content)).toEqual({
+      'content.patternProperties': unsupportedKeyword('patternProperties'),
       'content.patternProperties.^(a+)+$': PATTERN_MAY_BACKTRACK,
     })
   })
@@ -579,7 +586,11 @@ describe('the component settings', () => {
           sections: { type: 'array', items: { oneOf: [{ $ref: '#/$defs/x' }] }, $defs: {} },
         },
       }),
-    ).toEqual({ 'content.properties.sections.items.oneOf.0': BLOCKS_BY_NAME })
+    ).toEqual({
+      'content.properties.sections.items.oneOf.0': BLOCKS_BY_NAME,
+      // And the pointer itself, which is no longer a reference this API reads.
+      'content.properties.sections.items.oneOf.0.$ref': BAD_REF,
+    })
   })
 
   it('holds the same rule for a `oneOf` in any position, not only a list', () => {
@@ -624,6 +635,7 @@ describe('the component settings', () => {
     ).toEqual({
       'content.$defs.box.oneOf.0': BLOCKS_BY_NAME,
       'content.$defs.box.oneOf.1': BLOCKS_BY_NAME,
+      'content.properties.box.$ref': BAD_REF,
     })
   })
 })

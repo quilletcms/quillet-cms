@@ -217,7 +217,16 @@ export class DocumentsController {
       'and sanitising is idempotent — so the answer carries the stored body and a pull ' +
       'after a push converges. A link field holds `{ label?, href }` or `{ label?, ref }`, ' +
       'exactly one of the two; a `ref` names a live json document, joins `refs[]` and is ' +
-      'served exactly as written.',
+      'served exactly as written. ' +
+      'Which is why a schema document — a body under `_schemas/` — is refused when it ' +
+      'uses a shape those rules cannot be applied through: `anyOf`, `allOf`, `not`, ' +
+      '`if`/`then`/`else`, `contains`, `dependentSchemas`, `dependentRequired`, ' +
+      '`propertyNames`, `patternProperties`, `unevaluatedProperties`, ' +
+      '`unevaluatedItems`, an anchor keyword, an `additionalProperties` other than ' +
+      '`false`, or a `$ref` to a pointer (`#/…`). Each of them can put a field where the ' +
+      'walk that finds rich text, links, references and groups cannot report it, so the ' +
+      'shape is refused rather than stored and half-enforced; one schema points at ' +
+      'another by name, and §3.7 already calls all of these uneditable as a form.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: localeQuerySchema,

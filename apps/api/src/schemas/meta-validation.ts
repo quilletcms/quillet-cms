@@ -161,6 +161,77 @@ export const fileSettingNeedsWidget = (key: string): string =>
 /** The object rule file storage stated, widened by `video` and `link` (§8.1). */
 export const WIDGET_NEEDS_OBJECT = 'An image, video, file or link property must have type "object".'
 
+/**
+ * Every keyword whose presence puts part of a body somewhere the write path
+ * cannot look.
+ *
+ * The gate and the walk have to agree by construction, and this list is the
+ * agreement. `schema-paths`'s descent is the *only* thing that finds a rich
+ * text field, a link, a typed reference or a group: it goes through
+ * `properties`, `prefixItems`, `items`, a `oneOf` of components and a bare
+ * `$ref`, and it stops at anything else. Stopping is safe only if nothing can
+ * be *below* the stop — and every keyword here puts something below it. A
+ * `richtext` field under an `anyOf` was saved, published and served with its
+ * `<script>` intact for exactly that reason: no gate could see the field, so
+ * the sanitiser had no path to rewrite (an orchestrator ruling — close the
+ * class, not the keyword).
+ *
+ * §3.7 already calls all of them form-uneditable, so nothing here narrows what
+ * the builder can write; what changes is that a *hand-written* schema carrying
+ * one is refused rather than stored and quietly half-enforced. The dashboard's
+ * own `simple-schema.ts` words the sentence, and this is the same sentence:
+ * one shape, one explanation, wherever a person meets it.
+ *
+ * `oneOf` is absent because the walk does go through it — as a list of bare
+ * component names, which `BLOCKS_BY_NAME` refuses anything but.
+ * `additionalProperties` is absent because the rule there is about its
+ * *value*, and `$ref` because the rule is about its form; both are just below.
+ */
+export const UNWALKABLE_KEYWORDS = [
+  'anyOf',
+  'allOf',
+  'not',
+  'if',
+  'then',
+  'else',
+  'contains',
+  'dependentSchemas',
+  'dependentRequired',
+  'propertyNames',
+  'patternProperties',
+  'unevaluatedProperties',
+  'unevaluatedItems',
+  '$anchor',
+  '$dynamicAnchor',
+  '$dynamicRef',
+  '$recursiveAnchor',
+  '$recursiveRef',
+] as const
+
+/**
+ * What a keyword the walk cannot go through is told.
+ *
+ * The dashboard's `unsupportedKeyword` (`simple-schema.ts`), word for word and
+ * by the spec's instruction (§3.7): the keyword itself is the one word that
+ * makes the sentence actionable, and a person who meets this shape in the
+ * builder and in a 422 should be told the same thing about it.
+ */
+export const unsupportedKeyword = (keyword: string): string =>
+  `Schemas using ${keyword} are not editable as a form yet.`
+
+/**
+ * What an `additionalProperties` that is not `false` is told.
+ *
+ * The dashboard's `REASONS.openProperties`, unchanged. Named by shape rather
+ * than by keyword because here the *value* is the rule: `false` is what every
+ * component the builder writes carries, so "schemas using additionalProperties
+ * are not editable" would be false of nearly all of them. An open object is a
+ * body with fields the schema never named, which is precisely a value at a
+ * path the walk cannot report.
+ */
+export const OPEN_PROPERTIES =
+  'Schemas with pattern properties or open additional properties are not editable as a form yet.'
+
 export const BAD_DEFAULT = "The default must satisfy the field's own rules."
 export const NO_DEFAULT_HERE = 'This kind of field cannot have a default.'
 export const COMPONENT_RESERVED = '`_component` is reserved for block lists.'
@@ -300,9 +371,24 @@ function checkEverySchemaNode(content: unknown, fields: FieldErrors): void {
       at(fields, [...path, '$id'], SCHEMA_ID)
     }
 
+    // A pointer included, which used to be allowed: the walk resolves a `#/…`
+    // only inside the document it points into, and §3.7 calls it
+    // form-uneditable — so the one form of reference this API understands
+    // everywhere is a component's name. `BAD_REF` already said exactly that.
     const ref = object.$ref
-    if (typeof ref === 'string' && !isLocalRef(ref) && !SCHEMA_NAME_PATTERN.test(ref)) {
+    if (typeof ref === 'string' && !SCHEMA_NAME_PATTERN.test(ref)) {
       at(fields, [...path, '$ref'], BAD_REF)
+    }
+
+    // The class, not the keyword: anything with a subschema the descent cannot
+    // reach hides every field below it from every gate on the write path.
+    for (const keyword of UNWALKABLE_KEYWORDS) {
+      if (object[keyword] !== undefined) {
+        at(fields, [...path, keyword], unsupportedKeyword(keyword))
+      }
+    }
+    if (object.additionalProperties !== undefined && object.additionalProperties !== false) {
+      at(fields, [...path, 'additionalProperties'], OPEN_PROPERTIES)
     }
 
     if (typeof object.pattern === 'string') {

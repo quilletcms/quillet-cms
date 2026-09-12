@@ -31,6 +31,18 @@ export const COMPONENT_KEY = '_component'
  */
 export type BranchCondition = { at: string; name: string }
 
+/**
+ * The keywords the descent goes *through*.
+ *
+ * Everything else it stops at, which is safe only because the gate refuses
+ * every shape that could put a field below such a stop
+ * (`UNWALKABLE_KEYWORDS`, `OPEN_PROPERTIES`, `BAD_REF`). The two lists are
+ * complements by construction, and `schema-shapes.spec.ts` is where that is
+ * asserted keyword by keyword — the descent's own code below is the authority,
+ * and this list is what a reader and that test compare it against.
+ */
+export const WALKED_KEYWORDS = ['properties', 'prefixItems', 'items', 'oneOf', '$ref'] as const
+
 /** One place a schema describes a value, and what it says about it. */
 export type SchemaPath = {
   /**
