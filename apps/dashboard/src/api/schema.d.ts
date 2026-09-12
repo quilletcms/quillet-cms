@@ -84,6 +84,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/locales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the locales a project may use
+         * @description Every locale `POST /projects` and `PATCH /projects/{project}` accept in `locales` and `defaultLocale`, alphabetised by tag, with an English name, the language’s own name for itself and its writing direction. Any session or key may read it. The list is compiled into the API and changes only with a release, so the answer is cached for an hour and a client holding the `ETag` spends a 304 to learn nothing has changed.
+         */
+        get: operations["locales.list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects": {
         parameters: {
             query?: never;
@@ -99,7 +119,7 @@ export interface paths {
         put?: never;
         /**
          * Create a project
-         * @description The caller becomes its owner, and a default `main` environment is created alongside it. A session only: a key is issued for one project and cannot make another. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`.
+         * @description The caller becomes its owner, and a default `main` environment is created alongside it. A session only: a key is issued for one project and cannot make another. `locales` and `defaultLocale` must come from `GET /locales`; a tag outside it is a 422 on `locales.N` or `defaultLocale`. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`.
          */
         post: operations["projects.create"];
         delete?: never;
@@ -127,7 +147,7 @@ export interface paths {
         head?: never;
         /**
          * Update a project
-         * @description Owners only, and never the slug: the slug is the project’s URL, and renaming it would break every link, key and cached response pointing at the old one. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`.
+         * @description Owners only, and never the slug: the slug is the project’s URL, and renaming it would break every link, key and cached response pointing at the old one. A locale being *added* must come from `GET /locales` (422 on `locales.N`); one the project already holds is kept as it is. A locale being *removed* must hold no live document in any environment, or the update is refused with 409 `in_use` naming them. The default locale cannot be removed without moving it first. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`.
          */
         patch: operations["projects.update"];
         trace?: never;
@@ -749,6 +769,28 @@ export interface components {
             /** @enum {string} */
             status: "ok";
         };
+        /** @description Every locale a project may choose, alphabetised by tag. The list is data compiled into the API and changes only with a release, which is why the answer is cached for an hour and carries a strong ETag. */
+        LocaleCatalogue: {
+            items: components["schemas"]["LocaleView"][];
+        };
+        /** @description A locale being removed from the project still has live documents, so the update applied nothing. The message counts them per locale; `usedBy` names the first 50 keys that hold one, once per environment however many removed locales it is in, environments in key order then keys. Not the document `InUse` body: `usedBy` here is `{ env, key }`, not `{ key, locale }`. Remove or move those documents, then try again. */
+        LocaleInUse: {
+            /** @enum {string} */
+            error: "in_use";
+            message: string;
+            usedBy: {
+                env: string;
+                key: string;
+            }[];
+        };
+        /** @description One locale a project may be authored in. */
+        LocaleView: {
+            tag: string;
+            name: string;
+            nativeName: string;
+            /** @enum {string} */
+            direction: "ltr" | "rtl";
+        };
         /** @description One member of a project, and the role they hold in it. */
         MemberView: {
             userId: string;
@@ -1185,6 +1227,62 @@ export interface operations {
             };
         };
     };
+    "locales.list": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description One or more ETags this client already holds, or `*`. */
+                "If-None-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The catalogue. */
+            200: {
+                headers: {
+                    /** @description Strong, over the exact bytes served; changes only with a release. */
+                    ETag?: string;
+                    /** @description `public, max-age=3600`: the same list for everyone, for an hour. */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocaleCatalogue"];
+                };
+            };
+            /** @description The copy the caller already holds is current. The `ETag` and `Cache-Control` are the same as on a 200, so a cache keeps holding it for the same hour. */
+            304: {
+                headers: {
+                    /** @description Strong, over the exact bytes served; changes only with a release. */
+                    ETag?: string;
+                    /** @description `public, max-age=3600`: the same list for everyone, for an hour. */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
     "projects.list": {
         parameters: {
             query?: never;
@@ -1398,6 +1496,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description A locale being removed still has documents (`in_use` — remove them first); nothing was changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocaleInUse"];
                 };
             };
             /** @description The request was understood and refused, field by field. */
