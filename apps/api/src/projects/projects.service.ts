@@ -3,9 +3,12 @@ import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import { Types, type Connection, type Model } from 'mongoose'
 import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
+import { MAX_USED_BY } from '../common/errors/in-use'
 import { isDuplicateKeyOn } from '../db/duplicate-key'
+import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
 import { EnvironmentsService } from '../environments/environments.service'
 import { CHOOSE_FROM_LIST, isKnownLocale } from '../locales/catalogue'
+import { LocaleInUseException, type LocaleReferrer, type LocaleUse } from './locale-in-use'
 import { MembershipsService } from './memberships.service'
 import { PROJECT_LOCALES_CHANGED, type ProjectLocalesChangedEvent } from './projects.events'
 import { type Role } from './roles'
@@ -36,6 +39,7 @@ export class ProjectsService {
   constructor(
     @InjectConnection() private readonly connection: Connection,
     @InjectModel(Project.name) private readonly projects: Model<ProjectDocument>,
+    @InjectModel(Document.name) private readonly documents: Model<DocumentDocument>,
     private readonly memberships: MembershipsService,
     private readonly environments: EnvironmentsService,
     private readonly events: EventEmitter2,
@@ -157,6 +161,9 @@ export class ProjectsService {
       )
     }
 
+    const removed = project.locales.filter((locale) => !locales.includes(locale))
+    if (removed.length > 0) await this.assertLocalesUnused(project, removed)
+
     // Read before the assignments below overwrite them: what a delivery read
     // resolves against is the project's *locales*, so a change to either is a
     // change to every published answer in every environment at once.
@@ -229,6 +236,43 @@ export class ProjectsService {
       fields.defaultLocale = CHOOSE_FROM_LIST
     }
     if (Object.keys(fields).length > 0) throw new FieldValidationException(fields, message)
+  }
+
+  /**
+   * A locale with live documents in *any* environment stays.
+   *
+   * Removing it would leave those documents addressed by a locale the project
+   * no longer resolves — unreachable through delivery and unlistable in the
+   * dashboard, with no route that could bring them back. Deleted documents do
+   * not count: a soft-deleted row is history, not content.
+   */
+  private async assertLocalesUnused(project: ProjectDocument, removed: string[]): Promise<void> {
+    const filter = { projectId: project._id, locale: { $in: removed }, deletedAt: null }
+    const counts = await this.documents
+      .aggregate<{ _id: string; documents: number }>([
+        { $match: filter },
+        { $group: { _id: '$locale', documents: { $sum: 1 } } },
+        { $sort: { _id: 1 } },
+      ])
+      .exec()
+    if (counts.length === 0) return
+
+    const rows = await this.documents
+      .find(filter)
+      .select({ envId: 1, key: 1 })
+      .sort({ locale: 1, envId: 1, key: 1 })
+      .limit(MAX_USED_BY)
+      .lean<{ envId: Types.ObjectId; key: string }[]>()
+      .exec()
+    const environments = await this.environments.list(project._id.toString())
+    const envKeys = new Map(environments.map((env) => [env._id.toString(), env.key]))
+
+    const uses: LocaleUse[] = counts.map((row) => ({ locale: row._id, documents: row.documents }))
+    const usedBy: LocaleReferrer[] = rows.map((row) => ({
+      env: envKeys.get(row.envId.toString()) ?? row.envId.toString(),
+      key: row.key,
+    }))
+    throw new LocaleInUseException(uses, usedBy)
   }
 }
 

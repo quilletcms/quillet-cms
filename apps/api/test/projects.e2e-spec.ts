@@ -9,6 +9,7 @@ import {
   basicAuth,
   createKey,
   createProject,
+  docs,
   registerAndLogin,
   type TestProject,
 } from './helpers/factory'
@@ -599,5 +600,48 @@ describe('the locale catalogue and project locales', () => {
       .send({ locales: ['en', 'de', 'fr'] })
       .expect(200)
     expect(dropped.body.locales).toEqual(['en', 'de', 'fr'])
+  })
+
+  it('refuses to remove a locale that still has documents, in any environment', async () => {
+    await http()
+      .post(`/api/v1/projects/${project.slug}/environments`)
+      .set('Cookie', cookie)
+      .send({ key: 'staging', name: 'Staging' })
+      .expect(201)
+    const main = docs(ctx.app, cookie, project.slug, 'main')
+    const staging = docs(ctx.app, cookie, project.slug, 'staging')
+    await main.put('landing/hero', 'de', { type: 'json', content: { title: 'Hallo' } }).expect(200)
+    await staging.put('docs/intro', 'de', { type: 'md', content: '# Einführung' }).expect(200)
+    await main.put('docs/intro', 'fr', { type: 'md', content: '# Intro' }).expect(200)
+
+    const res = await http()
+      .patch(`/api/v1/projects/${project.slug}`)
+      .set('Cookie', cookie)
+      .send({ locales: ['en'] })
+      .expect(409)
+    expect(res.body).toEqual({
+      error: 'in_use',
+      message: 'Remove the 2 documents in de and the 1 document in fr first.',
+      // By locale, then by environment (main was created first), then by key.
+      usedBy: [
+        { env: 'main', key: 'landing/hero' },
+        { env: 'staging', key: 'docs/intro' },
+        { env: 'main', key: 'docs/intro' },
+      ],
+    })
+    const unchanged = await http()
+      .get(`/api/v1/projects/${project.slug}`)
+      .set('Cookie', cookie)
+      .expect(200)
+    expect(unchanged.body.locales).toEqual(['en', 'de', 'fr'])
+
+    // A deleted document no longer holds its locale.
+    await main.del('docs/intro', 'fr').expect(204)
+    const after = await http()
+      .patch(`/api/v1/projects/${project.slug}`)
+      .set('Cookie', cookie)
+      .send({ locales: ['en', 'de'] })
+      .expect(200)
+    expect(after.body.locales).toEqual(['en', 'de'])
   })
 })

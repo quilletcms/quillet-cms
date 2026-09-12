@@ -181,16 +181,18 @@ export class ProjectsController {
       'Owners only, and never the slug: the slug is the project’s URL, and renaming ' +
       'it would break every link, key and cached response pointing at the old one. ' +
       'A locale being *added* must come from `GET /locales` (422 on `locales.N`); one ' +
-      'the project already holds is kept as it is. The default locale cannot be ' +
-      'removed without moving it first. `settings` is opaque to the API and capped ' +
-      'at 64 KB serialised; a larger one is a 422 on `settings`.',
+      'the project already holds is kept as it is. A locale being *removed* must hold ' +
+      'no live document in any environment, or the update is refused with 409 `in_use` ' +
+      'naming them. The default locale cannot be removed without moving it first. ' +
+      '`settings` is opaque to the API and capped at 64 KB serialised; a larger one ' +
+      'is a 422 on `settings`.',
     auth: [SESSION_AUTH],
     params: ['project'],
     body: updateProjectSchema,
     status: 200,
     response: view('ProjectView'),
     responseDescription: 'The project as it now stands.',
-    errors: ['forbidden', 'notFound', 'validation'],
+    errors: ['forbidden', 'notFound', 'localeInUse', 'validation'],
   })
   async update(@Req() req: Request, @Body() body: unknown): Promise<ProjectView> {
     const parsed = updateProjectSchema.safeParse(body)

@@ -2,6 +2,7 @@ import { Module, type OnApplicationBootstrap } from '@nestjs/common'
 import { InjectModel, MongooseModule } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
 import { AuthModule } from '../auth/auth.module'
+import { Document, DocumentSchema } from '../documents/schemas/document.schema'
 import { EnvironmentsController } from '../environments/environments.controller'
 import { EnvironmentsService } from '../environments/environments.service'
 import {
@@ -41,6 +42,10 @@ import { Project, ProjectSchema, type ProjectDocument } from './schemas/project.
       { name: Project.name, schema: ProjectSchema },
       { name: Membership.name, schema: MembershipSchema },
       { name: Environment.name, schema: EnvironmentSchema },
+      // Read, never written, from here: the locale-in-use check. Registered a
+      // second time on the same connection, which Mongoose treats as the same
+      // model.
+      { name: Document.name, schema: DocumentSchema },
     ]),
   ],
   controllers: [ProjectsController, MembersController, EnvironmentsController, KeysController],

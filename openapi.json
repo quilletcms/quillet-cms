@@ -621,7 +621,7 @@
         ]
       },
       "patch": {
-        "description": "Owners only, and never the slug: the slug is the project’s URL, and renaming it would break every link, key and cached response pointing at the old one. A locale being *added* must come from `GET /locales` (422 on `locales.N`); one the project already holds is kept as it is. The default locale cannot be removed without moving it first. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`.",
+        "description": "Owners only, and never the slug: the slug is the project’s URL, and renaming it would break every link, key and cached response pointing at the old one. A locale being *added* must come from `GET /locales` (422 on `locales.N`); one the project already holds is kept as it is. A locale being *removed* must hold no live document in any environment, or the update is refused with 409 `in_use` naming them. The default locale cannot be removed without moving it first. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`.",
         "operationId": "projects.update",
         "parameters": [
           {
@@ -706,6 +706,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A locale being removed still has documents (`in_use` — remove them first); nothing was changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocaleInUse"
                 }
               }
             }
@@ -4830,6 +4840,46 @@
         ],
         "additionalProperties": false,
         "description": "Every locale a project may choose, alphabetised by tag. The list is data compiled into the API and changes only with a release, which is why the answer is cached for an hour and carries a strong ETag."
+      },
+      "LocaleInUse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "in_use"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "usedBy": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "env": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "env",
+                "key"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "usedBy"
+        ],
+        "additionalProperties": false,
+        "description": "A locale being removed from the project still has live documents, so the update applied nothing. The message counts them per locale; `usedBy` names the first 50 by environment and key. Remove or move those documents, then try again."
       },
       "LocaleView": {
         "type": "object",

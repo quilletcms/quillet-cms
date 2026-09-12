@@ -85,6 +85,18 @@ export const ERROR_SCHEMAS = {
         'a batch containing the deletion applied nothing. `usedBy` names the first 50 ' +
         'referrers; the references route lists them in full, with the path of each.',
     }),
+  LocaleInUse: z
+    .object({
+      error: z.literal('in_use'),
+      message: z.string(),
+      usedBy: z.array(z.object({ env: z.string(), key: z.string() })),
+    })
+    .meta({
+      description:
+        'A locale being removed from the project still has live documents, so the update ' +
+        'applied nothing. The message counts them per locale; `usedBy` names the first 50 ' +
+        'by environment and key. Remove or move those documents, then try again.',
+    }),
   PayloadTooLarge: z.object({ error: z.literal('payload_too_large'), message: z.string() }).meta({
     description:
       'The request body is bigger than `JSON_BODY_LIMIT`. Mechanically ' +
@@ -183,6 +195,13 @@ export const ERROR_RESPONSES = {
       'content still references (`in_use` — remove those references first); the body ' +
       'says which.',
     schema: { oneOf: [errorRef('Conflict'), errorRef('InUse')] },
+  },
+  localeInUse: {
+    status: 409,
+    description:
+      'A locale being removed still has documents (`in_use` — remove them first); nothing ' +
+      'was changed.',
+    schema: errorRef('LocaleInUse'),
   },
   baseMismatch: {
     status: 409,

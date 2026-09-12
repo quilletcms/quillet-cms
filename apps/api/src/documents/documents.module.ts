@@ -28,8 +28,9 @@ import { Document, DocumentSchema, type DocumentDocument } from './schemas/docum
  *
  * It imports `ProjectsModule` for the guard that resolves `:project` and the
  * service that resolves `:env`, and `AuthModule` and `KeysModule` for the guard
- * that decides who is asking. Nothing imports it back — `ProjectsModule` knows
- * nothing about content — so the dependency stays one-way.
+ * that decides who is asking. Nothing imports it back for *writes* —
+ * `ProjectsModule` reads the document model only to refuse removing a locale
+ * in use — so the dependency stays one-way in every path that changes content.
  */
 @Module({
   imports: [
