@@ -9,14 +9,11 @@ import { useApiForm } from '@/components/form/use-api-form'
 import { Banner } from '@/components/states/banner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { asLocaleRefusal, underLocales, wiringOf } from './locale-fields'
+import { asLocaleRefusal, localeCopy, underLocales, wiringOf } from './locale-fields'
 import { DefaultLocaleSelect, LocalePicker } from './locale-picker'
 import type { components } from '@/api/schema'
 
 type ProjectView = components['schemas']['ProjectView']
-
-/** The API's own sentence for a default that is not one of the locales. */
-const DEFAULT_NOT_LISTED = 'Choose one of the project locales as the default.'
 
 /**
  * And its sentence for the other way round — the same rule broken from the
@@ -39,8 +36,8 @@ function projectSchema(currentDefault: string) {
   return z
     .object({
       name: z.string().trim().min(1, 'Enter a name for the project.'),
-      defaultLocale: z.string().min(1, 'Choose the locale documents are written in first.'),
-      locales: z.array(z.string()).min(1, 'Choose at least one locale.'),
+      defaultLocale: z.string().min(1, localeCopy.chooseDefault),
+      locales: z.array(z.string()).min(1, localeCopy.chooseOne),
     })
     .superRefine((values, ctx) => {
       if (values.locales.length === 0) return
@@ -52,7 +49,11 @@ function projectSchema(currentDefault: string) {
           message: keepDefault(values.defaultLocale),
         })
       } else {
-        ctx.addIssue({ code: 'custom', path: ['defaultLocale'], message: DEFAULT_NOT_LISTED })
+        ctx.addIssue({
+          code: 'custom',
+          path: ['defaultLocale'],
+          message: localeCopy.defaultNotListed,
+        })
       }
     })
 }
@@ -125,12 +126,7 @@ export function ProjectForm({ project }: { project: ProjectView }) {
         <Field control={form.control} name="name" label="Name">
           {(field) => <Input autoComplete="off" {...field} />}
         </Field>
-        <Field
-          control={form.control}
-          name="locales"
-          label="Locales"
-          help="Every locale this project is written in. Search the list by name or tag."
-        >
+        <Field control={form.control} name="locales" label="Locales" help={localeCopy.localesHelp}>
           {(field) => (
             // The watched value rather than the field's own: `Field` types its
             // render props across every path in the form, so `field.value` is

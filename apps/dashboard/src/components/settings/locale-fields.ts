@@ -12,6 +12,27 @@ import type { FieldWiring } from '@/components/form/field'
  * test asserting one wants it from the file that draws it.
  */
 
+/**
+ * The copy both project forms show around the locale fields.
+ *
+ * Here rather than in either form because there are two of them — the create
+ * page and the settings panel — and the rule they state is the same rule, so a
+ * sentence that drifted in one would be the same screen saying two things. The
+ * API writes its own copies of the first three (and the msw double a third
+ * set), which nothing in TypeScript can hold together; this at least holds the
+ * dashboard's two together.
+ */
+export const localeCopy = {
+  /** The API's own sentence for a default that is not one of the locales. */
+  defaultNotListed: 'Choose one of the project locales as the default.',
+  /** Nothing picked as the default yet. */
+  chooseDefault: 'Choose the locale documents are written in first.',
+  /** An empty locale list. */
+  chooseOne: 'Choose at least one locale.',
+  /** Under the Locales field on both forms. */
+  localesHelp: 'Every locale this project is written in. Search the list by name or tag.',
+} as const
+
 /** A locale's English name, or its tag while the catalogue is not there to ask. */
 export function localeName(tag: string, catalogue: LocaleView[] | undefined): string {
   return catalogue?.find((locale) => locale.tag === tag)?.name ?? tag

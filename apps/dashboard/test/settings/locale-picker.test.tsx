@@ -129,6 +129,11 @@ describe('the locale picker', () => {
    * there when it never arrives, so a chip that always drew both would read
    * "en-US en-US" — the same word twice, in two sizes — for as long as the
    * failure lasts.
+   *
+   * The failed catalogue stands for the pending one as well: both reach the
+   * chip through the same `localeName` fallback and the same `name !== tag`
+   * guard, so there is one branch here rather than two, and a second test of
+   * the loading case would exercise the identical line.
    */
   it('names an unnamed chip once, and keeps it removable', async () => {
     server.use(

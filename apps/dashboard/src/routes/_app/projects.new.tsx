@@ -6,7 +6,12 @@ import { useCreateProject } from '@/api/hooks/projects'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
-import { asLocaleRefusal, underLocales, wiringOf } from '@/components/settings/locale-fields'
+import {
+  asLocaleRefusal,
+  localeCopy,
+  underLocales,
+  wiringOf,
+} from '@/components/settings/locale-fields'
 import { DefaultLocaleSelect, LocalePicker } from '@/components/settings/locale-picker'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -32,14 +37,14 @@ const schema = z
       .min(2, 'Use at least 2 characters.')
       .max(64, 'Use at most 64 characters.')
       .regex(SLUG, 'Use lowercase letters, numbers and hyphens, starting with a letter or number.'),
-    defaultLocale: z.string().min(1, 'Choose the locale documents are written in first.'),
-    locales: z.array(z.string()).min(1, 'Choose at least one locale.'),
+    defaultLocale: z.string().min(1, localeCopy.chooseDefault),
+    locales: z.array(z.string()).min(1, localeCopy.chooseOne),
   })
   .refine(
     (values) => values.locales.length === 0 || values.locales.includes(values.defaultLocale),
     {
       path: ['defaultLocale'],
-      message: 'Choose one of the project locales as the default.',
+      message: localeCopy.defaultNotListed,
     },
   )
 
@@ -114,12 +119,7 @@ function NewProjectPage() {
         >
           {(field) => <Input autoComplete="off" spellCheck={false} {...field} />}
         </Field>
-        <Field
-          control={form.control}
-          name="locales"
-          label="Locales"
-          help="Every locale this project is written in. Search the list by name or tag."
-        >
+        <Field control={form.control} name="locales" label="Locales" help={localeCopy.localesHelp}>
           {(field) => (
             // The watched value rather than the field's own: `Field` types its
             // render props across every path in the form, so `field.value` is
