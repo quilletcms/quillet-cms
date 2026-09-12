@@ -1625,4 +1625,94 @@ describe('component settings, end to end', () => {
       )
     })
   })
+
+  describe('one schema read per delivery request', () => {
+    /** A body with a shared field, so the resolver has to ask about it. */
+    const SHARED = (extra: Record<string, unknown> = {}) => ({
+      type: 'object',
+      properties: {
+        body: { type: 'string' },
+        sku: { type: 'string', 'x-quillet': { translatable: false } },
+        ...extra,
+      },
+      additionalProperties: false,
+    })
+
+    it('reads each schema once for the whole inline, not once per document', async () => {
+      const { api, d } = await fixture()
+      // Three names over seven documents, two levels deep: `page` → `card` →
+      // `bit`. The read is per `(mode, name)`, so the count tells one cache for
+      // the request apart from one per document.
+      await api.put('_schemas/bit', 'en-US', { type: 'json', content: SHARED() }).expect(200)
+      await api
+        .put('_schemas/card', 'en-US', {
+          type: 'json',
+          content: SHARED({ bit: { type: 'object' } }),
+        })
+        .expect(200)
+      await api
+        .put('_schemas/page', 'en-US', {
+          type: 'json',
+          content: SHARED({
+            a: { type: 'object' },
+            b: { type: 'object' },
+            c: { type: 'object' },
+          }),
+        })
+        .expect(200)
+
+      // The default locale carries the shared `sku`; the translation does not,
+      // which is the only way it may be written (§5).
+      const both = async (key: string, schema: string, content: Record<string, unknown>) => {
+        await api
+          .put(key, 'en-US', { type: 'json', schema, content: { ...content, sku: `sku ${key}` } })
+          .expect(200)
+        // No `schema:` on the translation, which is what the CLI writes.
+        await api.put(key, 'de-DE', { type: 'json', content }).expect(200)
+      }
+      for (const n of [1, 2, 3]) {
+        await both(`bits/${n}`, 'bit', { body: `bit ${n}` })
+        await both(`cards/${n}`, 'card', { body: `card ${n}`, bit: { $ref: `bits/${n}` } })
+      }
+      await both('pages/home', 'page', {
+        body: 'home',
+        a: { $ref: 'cards/1' },
+        b: { $ref: 'cards/2' },
+        c: { $ref: 'cards/3' },
+      })
+      await api
+        .publish([
+          { key: '_schemas/bit' },
+          { key: '_schemas/card' },
+          { key: '_schemas/page' },
+          ...[1, 2, 3].flatMap((n) => [
+            { key: `bits/${n}`, locale: 'en-US' },
+            { key: `bits/${n}`, locale: 'de-DE' },
+            { key: `cards/${n}`, locale: 'en-US' },
+            { key: `cards/${n}`, locale: 'de-DE' },
+          ]),
+          { key: 'pages/home', locale: 'en-US' },
+          { key: 'pages/home', locale: 'de-DE' },
+        ])
+        .expect(200)
+
+      // `schemaIn` is the scoped read every other read funnels through.
+      const schemas = app.get(SchemasService)
+      const reads = jest.spyOn(schemas, 'schemaIn')
+      try {
+        const served = await d.content('pages/home', { locale: 'de-DE', refs: 2 }).expect(200)
+        // The shared field of an *inlined* document comes from its own default
+        // locale, and is not a fallback of the page that holds it.
+        expect(served.body.content.a.sku).toBe('sku cards/1')
+        expect(served.body.content.a.bit.sku).toBe('sku bits/1')
+        expect(served.body._meta.fallbacks).toEqual([])
+        const names = reads.mock.calls.map(([, name]) => name)
+        // Three names, once each, for seven documents' worth of merging.
+        expect([...new Set(names)].sort()).toEqual(['bit', 'card', 'page'])
+        expect(names).toHaveLength(3)
+      } finally {
+        reads.mockRestore()
+      }
+    })
+  })
 })

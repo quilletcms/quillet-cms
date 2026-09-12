@@ -2,7 +2,11 @@ import { Injectable, Logger } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
 import { collectReferences, refusedReference } from '../schemas/references'
-import { SchemasService } from '../schemas/schemas.service'
+import {
+  newSchemaBatchCache,
+  SchemasService,
+  type SchemaBatchCache,
+} from '../schemas/schemas.service'
 import { contentHash } from './content-hash'
 import type { ContentScope } from './context'
 import type { DocumentType } from './folder-settings'
@@ -61,6 +65,22 @@ type InlineSession = {
   at: Date | null
   memo: Map<string, Promise<ResolvedDocument | null>>
   budget: { left: number; truncated: boolean }
+  /**
+   * One schema descent per `(mode, name)` for the whole request.
+   *
+   * The third thing that only makes sense per request, and for the same reason
+   * the memo does: a page and the twenty components it inlines are usually two
+   * or three schemas between them, and every one of those reads is a document
+   * and a version out of Mongo plus a walk. Without it a cold
+   * `content?locale=de&refs=2` pays that per *document*, up to the inline
+   * budget — the shape the write path's own cache exists to stop.
+   *
+   * Sound because a cache's keys carry no project or environment and one of
+   * these never leaves one request, which is one environment.
+   */
+  cache: SchemaBatchCache
+  /** The shared paths already worked out for a key, by key. */
+  shared: Map<string, Promise<SharedPaths>>
 }
 
 /** What resolution decided, before it is dressed as a `ResolvedDocument`. */
@@ -125,6 +145,8 @@ export class ResolverService {
       at,
       memo: new Map(),
       budget: { left: MAX_INLINED_REFS, truncated: false },
+      cache: newSchemaBatchCache(),
+      shared: new Map(),
     }
     const resolved = await this.resolveIn(session, key, depth)
     if (resolved === null || !session.budget.truncated) return resolved
@@ -187,7 +209,7 @@ export class ResolverService {
     // which is every document in the default locale, and so most of them.
     const shared =
       requested !== null && fallback !== null && requested.type === MERGEABLE_TYPE
-        ? await this.sharedFor(ctx, key, requested, fallback.schemaName)
+        ? await this.sharedFor(session, key, requested, fallback.schemaName)
         : NO_SHARED_PATHS
     const resolution = this.decide(ctx, key, locale, requested, fallback, shared)
     if (!resolution) return null
@@ -378,7 +400,8 @@ export class ResolverService {
   }
 
   /**
-   * The shared paths in force for one key, or nothing.
+   * The shared paths in force for one key, or nothing — once per key per
+   * request.
    *
    * The *binding* comes from the rows, as it does on every surface (design
    * §3.1, api R11) — it is what the last save was measured against, and a
@@ -391,13 +414,34 @@ export class ResolverService {
    *
    * An empty set where nothing binds the document: the merge is then v1's,
    * unchanged.
+   *
+   * The schema read goes through the session's cache, so a page and everything
+   * it inlines cost one read per distinct `(mode, name)` rather than one per
+   * document. The folder read is still per folder-bound key: it is a question
+   * about a key's ancestors, and the resolver meets its keys one at a time.
    */
-  private async sharedFor(
-    ctx: ResolveContext,
+  private sharedFor(
+    session: InlineSession,
     key: string,
     row: RowFacts,
     defaultLocaleSchema: string | null,
   ): Promise<SharedPaths> {
+    const memoised = session.shared.get(key)
+    if (memoised) return memoised
+
+    const pending = this.readShared(session, key, row, defaultLocaleSchema)
+    session.shared.set(key, pending)
+    return pending
+  }
+
+  /** The same answer, with nothing memoised in front. */
+  private async readShared(
+    session: InlineSession,
+    key: string,
+    row: RowFacts,
+    defaultLocaleSchema: string | null,
+  ): Promise<SharedPaths> {
+    const { ctx } = session
     const folderDefault =
       (row.schemaName ?? defaultLocaleSchema) === null
         ? ((
@@ -411,7 +455,7 @@ export class ResolverService {
         : null
     const { effectiveSchema } = effectiveSchemaOf(row, folderDefault, defaultLocaleSchema)
     if (effectiveSchema === null) return NO_SHARED_PATHS
-    return this.schemas.sharedPaths(ctx, effectiveSchema, 'published')
+    return this.schemas.sharedPaths(ctx, effectiveSchema, 'published', { cache: session.cache })
   }
 
   /**
