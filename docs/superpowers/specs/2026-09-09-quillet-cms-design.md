@@ -146,6 +146,17 @@ _id, slug (unique), name, defaultLocale, locales[], settings{}, createdAt, updat
 `defaultLocale` is the fallback source for every read. `locales[]` is the set of locales
 content may be authored in.
 
+`locales[]` and `defaultLocale` are chosen from a catalogue the API publishes at
+`GET /locales` — a curated, alphabetised list of BCP-47 tags, each a language *and* a
+region (`en-US`, `pt-BR`, `uk-UA`: every ISO 639-1 language with a widely used written
+form, in each region content is actually published for), with an English name, a native
+name and a writing direction. A tag outside it is a 422 on `locales.N` / `defaultLocale`
+("Choose a locale from the list."), which a bare language tag now is. On update only tags
+being *added* are checked, so a tag a project already holds survives a change to the
+catalogue. A locale that still has live documents in any environment cannot be removed:
+409 `in_use` with `usedBy: [{ env, key }]` (first 50). The default cannot be removed
+without moving it first.
+
 `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on
 `settings`.
 
@@ -168,6 +179,14 @@ _id, projectId, key ("main", "staging"), name, isDefault, createdAt
 Every project is created with a default `main` environment. Content in one environment is
 fully isolated from another. Copying content between environments is a later slice; the
 model already supports it because environment is a first-class axis on every document.
+
+An environment other than `main` may be deleted by an owner (`DELETE
+/projects/:project/environments/:env`). Deletion is one transaction: the environment
+row, every document and version in it, and every key bound to it (revoked, not
+removed — a revoked key is evidence). After the commit an `environment.deleted` event
+retires the delivery cache for it. `main` is refused with a 422 on `env`. `GET
+/projects/:project/environments/:env` answers the live document and unrevoked key
+counts, so a client can say what goes before it asks.
 
 ### 4.5 `documents`
 
@@ -393,6 +412,8 @@ POST   /auth/login
 POST   /auth/logout
 GET    /auth/me
 
+GET    /locales
+
 GET    /projects
 POST   /projects
 GET    /projects/:project
@@ -403,6 +424,8 @@ DELETE /projects/:project/members/:userId
 
 GET    /projects/:project/environments
 POST   /projects/:project/environments
+GET    /projects/:project/environments/:env      → EnvironmentView + { documents, keys }
+DELETE /projects/:project/environments/:env      → owner; { deleted: { documents, versions, keys } }
 
 GET    /projects/:project/keys
 POST   /projects/:project/keys              → returns the secret once
@@ -716,7 +739,10 @@ this slice, not a polish pass scheduled after it.
 ### 9.1 Screens
 
 - **Login** — email and password.
-- **Projects** — list, create, settings (name, locales, default locale).
+- **Projects** — list, create, settings (name, locales chosen from the catalogue with the
+  default picked among them; a locale in use is refused under the field).
+- **Environments** — list, create, delete (owners; never `main`; the confirmation names the
+  environment and counts what goes with it).
 - **Environment switcher** — persisted in the URL (`?env=`).
 - **Document tree** — folder tree derived from keys, with create, rename (key change), and
   delete; ordered by the rule in §4.8 — `_index.order` ascending, unordered after ordered,

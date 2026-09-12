@@ -79,7 +79,7 @@ key a step above prints once.
 2. **Open http://localhost:5173** — you are sent to **Sign in** (`/login`).
 3. **Press "Create one"** under the form — **Create account**. Fill Name, Email and a Password of at least 12 characters, press **Create account** — back on **Sign in** with the notice "Account created — sign in to continue."
 4. **Sign in** — **Projects**, "No projects yet", with a **Create a project** button.
-5. **Create the project:** Name `Handbook`, Slug `handbook`, Default locale `en-US`, Locales `en-US, de-DE`, press **Create project** — `/p/handbook/docs`: a sidebar with the **Environment** select on "Main", the sections Documents, Schemas and Settings, and "No documents yet" beside a **New document** button.
+5. **Create the project:** Name `Handbook`, Slug `handbook`. **Locales** is a search over the catalogue rather than a text field: type `en-US` and press Enter — the chip **English (United States) en-US** appears and **Default locale** follows the first pick — then type `de-DE` and press Enter for **German (Germany)** (typing aims at the first match, and `German` alone offers seven countries). Press **Create project** — `/p/handbook/docs`: a sidebar with the **Environment** select on "Main", the sections Documents, Schemas and Settings, and "No documents yet" beside a **New document** button.
 6. **New document:** Key `landing/hero`, Type **Structured**, press **Create document** — the editor opens at `/p/handbook/docs/landing/hero` on `{}`; the tree opens the `landing` folder (an **Up one level** link over its one row, `hero`), the breadcrumb reads "Handbook / landing / hero", and the top bar holds `v1`, **Save**, a **Draft** pill, **Publish** and **History**.
 7. **Replace the text** with `{"title": "Hello", "cta": "Go"}` and press **Save** (or Ctrl/Cmd+S) — "Saved." above the editor and `v2` beside Save (v1 is the empty document the dialog created).
 8. **Press Publish** — the pill reads **Published v2**, and a ⋮ button beside it (**Publishing actions**) holds **Unpublish**.
@@ -110,6 +110,8 @@ key a step above prints once.
 33. **Keyboard:** on any project page press Tab once — **Skip to content** appears in the top-left corner; Enter puts focus in the content area. Tab on through the sidebar until a row of the tree has focus (the folders come first, `_schemas` among them): ↓ and ↑ move between rows, → opens a folder (focus lands on its first row), ← goes up a level, Enter opens a document (its row stays focused and is marked as the current page), F2 opens **Rename this document**, Delete opens **Delete this document?**, and Shift+F10 opens the row's menu — **Rename (F2)** and **Delete (Del)**; Escape closes each and puts focus back on the row.
 34. **A locale the project does not have:** change the address to `…/docs/landing/hero?locale=fr-FR` — "This project has no fr-FR locale." with an **Open the en-US version** link, and nothing fetched behind it.
 35. **Roles:** register a second account in a private window. As the owner: **Settings** → **Members** → **Add member**, that email, Role `viewer`, **Add member** — the person is listed with a `viewer` badge. Signed in as them: **Settings** says "Only an owner can change this", there is no **Keys** tab, **Members** says "You can't see the member list", and editing a document then pressing **Save** answers with a banner above the editor, "Could not save this document — This needs the editor role."
+36. **Locales from the list:** as the owner again, **Settings** → **Project**. The **Locales** box holds the two chips the project was created with; type `fr` — the list offers the French regions by English name, native name and tag — choose **French (France)** and press **Save changes** — "Saved." above the form, and `GET /api/v1/projects/handbook` now lists `fr-FR`. Then press the ✕ on the **German (Germany)** chip and **Save changes** again — refused under the box, "Remove the 1 document in de-DE first. Among them: landing/hero." (the translation of step 14), with no banner and nothing changed; choose **German (Germany)** from the list again to put the chip back.
+37. **Delete an environment:** **Settings** → **Environments** → **New environment**: Key `staging`, Name `Staging`, **Create environment** — the row is in the list and `Staging` is in the sidebar's **Environment** select. Switch the select to **Staging**, mint a delivery key on it (**Settings** → **Keys** → **New key**, Environment `Staging (staging)`), then **Settings** → **Environments** and press **Delete** on the Staging row — **Delete staging?** names `Staging · staging` and counts what goes, "Its 0 documents and 1 key go with it. This cannot be undone.", with **Delete environment** held until it can say so. Press it — the row is gone, the address is back on `?env=main`, the select reads **Main**, and in **Keys** the staging key is **Revoked** and bound to **Every environment**.
 
 ## The first project, end to end
 
@@ -471,6 +473,34 @@ the tree's rename and delete are taken away with the reason on the button — a
 rename is a copy and a delete, and the API refuses both with a 409 rather than
 leave a page pointing at nothing.
 
+**Project settings** (`/p/<project>/settings`) is where a project's locales are
+chosen — from a list, not typed. The _Locales_ box searches the API's catalogue
+(`GET /api/v1/locales`: every ISO 639-1 language with a written form, in each
+region a site actually publishes for — `en-US`, `en-GB`, `pt-BR`, `uk-UA`) by
+English name, native name or tag; each choice becomes a chip with its own
+Remove, and _Default locale_ is picked among the chips. On the create form the
+first locale picked becomes the default until somebody chooses otherwise. A tag
+outside the catalogue is refused by the API under the field it was in, naming
+the tags it means; a tag a project already had before the catalogue existed is
+kept as long as nothing touches it. A locale that still has documents — in any
+environment — cannot be removed: the API answers 409 `in_use` with "Remove the
+12 documents in de-DE first." and the first of those documents, and the
+dashboard puts that sentence under _Locales_. While the catalogue is still
+loading the chips are drawn from the project's own tags and stay removable; if
+it fails to load, the sentence and a **Try again** go under the field rather
+than into a banner, because a list that did not arrive is not a save that
+failed.
+
+**Environments** (`/p/<project>/settings/environments`) lists them, adds one,
+and — for owners, and never for `main` — deletes one. Deleting is the whole
+environment: every document and version in it, and every key bound to it,
+which is revoked and stays in the key list without an environment name. Before
+asking, the dialog counts what goes ("Its 42 documents and 2 keys go with it.")
+from `GET …/environments/{env}`, and holds the button until it can say so; a
+count that failed is retried inside the dialog, which is where the only news
+about it can be read. If the environment being deleted is the one the switcher
+shows, the dashboard moves to `main`.
+
 Four things the v1 follow-ups changed are visible on these screens:
 
 - **The caller's role comes from the project.** `ProjectView.role` says what
@@ -544,7 +574,7 @@ refusal or a schema's document count calls `bindLandingSchema(request, slug,
 name)` from `e2e/seeders.ts` on a project of its own: it writes `landing/_index`
 with `defaultSchema`, which changes what every document under `landing/` is.
 
-The suite is nine files:
+The suite is ten files:
 
 | File                       | What it proves                                                                                                                                                                                                                                                                                                                                   |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -557,6 +587,7 @@ The suite is nine files:
 | `references.spec.ts`       | A reference picked in the form is inlined by delivery, listed under Used by, and refuses to be renamed or deleted while it is.                                                                                                                                                                                                                   |
 | `component-states.spec.ts` | Every screen the schemas and references work added — the Schemas page, both editor views, the New schema dialog, the picker, Used by, the refusal — in each state it has, at both widths, fitting 1024 px and axe-clean in every state but the wait.                                                                                             |
 | `followup-states.spec.ts`  | The states the v1 follow-ups added — the role refusals on Keys and Members, a save refused above the editor, the conflict's reload and the edit it offers back, a translation's inherited problem, the unknown-locale state, a schema closure cut off at its bound, a history of more than one page — photographed at both widths and axe-clean. |
+| `project-settings.spec.ts` | The locale picker searched from the keyboard on both project forms, a locale the API will not let go refused under its field, an environment deleted with its counts named first and the keys it revoked shown as revoked — each photographed in its states at both widths and audited.                                                          |
 
 Every populated screen is also measured: at 1024 px it must not scroll
 sideways, inside the project shell it must not scroll as a whole (only the
@@ -829,6 +860,33 @@ The rest of the diff in `openapi.json` is description: the 304 responses now nam
 headers they carry, `publish` and `unpublish` say that a document named twice is one
 target, and a no-op save says it discards the `message` sent with it. None of those is a
 change in behaviour — they were true before and undocumented.
+
+### What changed for clients in the locales and environments work
+
+**Additive.**
+
+- `GET /api/v1/locales` — the catalogue: `{ items: [{ tag, name, nativeName, direction }] }`,
+  alphabetised by tag, every entry a language _and_ a region. Any session or key may read
+  it; `Cache-Control: public, max-age=3600` and a strong `ETag` (304 on `If-None-Match`),
+  which is safe because the route strips the session cookie it would otherwise re-issue.
+- `GET …/environments/{env}` — one environment with `documents` (live, folder `_index`
+  metadata excluded) and `keys` (unrevoked) counts.
+- `DELETE …/environments/{env}` — owners, session only; removes the environment, its
+  documents and versions, revokes its keys, retires the delivery cache for it, and answers
+  `{ deleted: { documents, versions, keys } }` — where `documents` counts every row removed,
+  soft-deleted ones and `_index` metadata included, so it can exceed what the `GET` counted.
+  `main` is a 422 on `env`.
+
+**Refused where it used to pass.**
+
+- `POST /projects` refuses a `locales[]` entry or `defaultLocale` outside the catalogue
+  with a 422 on `locales.N` / `defaultLocale`: "Choose a locale from the list." A bare
+  language tag is one of those now — `en` is not a locale, `en-US` is. `PATCH` applies the
+  same rule to tags being _added_; a tag the project already holds survives.
+- `PATCH /projects/{project}` refuses to remove a locale that still has live documents in
+  any environment with 409 `{ error: 'in_use', message, usedBy: [{ env, key }] }` — the
+  same code as a referenced document's refusal, a different `usedBy` shape (documented as
+  `LocaleInUse`). Nothing is changed.
 
 ## Layout
 
