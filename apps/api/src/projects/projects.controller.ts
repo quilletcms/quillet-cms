@@ -22,11 +22,13 @@ import { RequireRole } from './guards/require-role.decorator'
 import { ProjectsService } from './projects.service'
 import { toProjectView, type ProjectView } from './views'
 
-// BCP-47 shaped: a 2-3 letter language, then any number of subtags. The grammar
-// only; whether a tag is one a project may *use* is the catalogue's question,
-// answered in `ProjectsService` — where a tag the project already holds is
-// exempt, which a schema cannot know.
-const LOCALE_PATTERN = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/
+// A language and a region, and nothing else: `en-US`, `uk-UA`, `es-419` (a
+// UN M.49 area counts as a region). Never a bare language — content is written
+// for a market, and `en` alone leaves every later question about spelling,
+// currency and date order unanswered. The grammar only; whether a tag is one a
+// project may *use* is the catalogue's question, answered in `ProjectsService`
+// — where a tag the project already holds is exempt, which a schema cannot know.
+const LOCALE_PATTERN = /^[a-z]{2,3}-(?:[A-Z]{2}|\d{3})$/
 
 const slug = z
   .string('Enter a slug.')
@@ -38,7 +40,7 @@ const slug = z
 
 const locale = z
   .string('Enter a locale.')
-  .regex(LOCALE_PATTERN, 'Use a language tag such as "en" or "en-GB".')
+  .regex(LOCALE_PATTERN, 'Use a locale such as "en-US" or "uk-UA".')
 
 const name = z
   .string('Enter a name.')

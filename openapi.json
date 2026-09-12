@@ -411,14 +411,14 @@
                   },
                   "defaultLocale": {
                     "type": "string",
-                    "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+                    "pattern": "^[a-z]{2,3}-(?:[A-Z]{2}|\\d{3})$"
                   },
                   "locales": {
                     "minItems": 1,
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+                      "pattern": "^[a-z]{2,3}-(?:[A-Z]{2}|\\d{3})$"
                     }
                   },
                   "settings": {
@@ -650,14 +650,14 @@
                   },
                   "defaultLocale": {
                     "type": "string",
-                    "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+                    "pattern": "^[a-z]{2,3}-(?:[A-Z]{2}|\\d{3})$"
                   },
                   "locales": {
                     "minItems": 1,
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+                      "pattern": "^[a-z]{2,3}-(?:[A-Z]{2}|\\d{3})$"
                     }
                   },
                   "settings": {

@@ -1,7 +1,7 @@
 import { CHOOSE_FROM_LIST, isKnownLocale, LOCALE_TAGS, LOCALES } from '../src/locales/catalogue'
 
 /** The grammar `projects.controller` holds a tag to, so the catalogue cannot list one it would refuse. */
-const TAG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/
+const TAG = /^[a-z]{2,3}-(?:[A-Z]{2}|\d{3})$/
 
 /**
  * Tags ICU has no locale data of their own for. `Intl.DisplayNames` in such a
@@ -10,7 +10,7 @@ const TAG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/
  * speakers write, and only the English name is checked. Listed so a tag added
  * later cannot slip past the check by being unknown.
  */
-const NO_ICU_AUTONYM = new Set(['dv', 'ht'])
+const NO_ICU_AUTONYM = new Set(['dv-MV', 'ht-HT'])
 
 /**
  * `standard` rather than the default `dialect`: a picker sorted by tag wants
@@ -41,7 +41,7 @@ describe('the locale catalogue', () => {
    * inside Node, so this is the same data `Intl` gives a browser — and the one
    * place a wrong autonym would be noticed by somebody who reads the language.
    */
-  it('names every locale as ICU does, in English and in the language itself', () => {
+  it('names and orients every locale as ICU does, in English and in the language itself', () => {
     const english = new Intl.DisplayNames(['en'], DISPLAY)
     const drift = LOCALES.flatMap((locale) => {
       const expected = {
@@ -49,8 +49,14 @@ describe('the locale catalogue', () => {
         nativeName: NO_ICU_AUTONYM.has(locale.tag)
           ? locale.nativeName
           : new Intl.DisplayNames([locale.tag], DISPLAY).of(locale.tag),
+        // The one field a wrong value would visibly break a dashboard on.
+        direction: new Intl.Locale(locale.tag).getTextInfo().direction,
       }
-      const actual = { name: locale.name, nativeName: locale.nativeName }
+      const actual = {
+        name: locale.name,
+        nativeName: locale.nativeName,
+        direction: locale.direction,
+      }
       return JSON.stringify(actual) === JSON.stringify(expected)
         ? []
         : [{ tag: locale.tag, actual, expected }]
@@ -66,10 +72,21 @@ describe('the locale catalogue', () => {
   })
 
   it('knows the tags the fixtures in this repository use, and not a made-up one', () => {
-    for (const tag of ['en', 'de', 'fr', 'en-GB', 'pt-BR', 'zh-Hans', 'sr-Latn', 'es-419']) {
+    for (const tag of [
+      'en-US',
+      'de-DE',
+      'fr-FR',
+      'uk-UA',
+      'en-GB',
+      'pt-BR',
+      'zh-CN',
+      'sr-RS',
+      'es-419',
+    ]) {
       expect(isKnownLocale(tag)).toBe(true)
     }
-    expect(isKnownLocale('xx')).toBe(false)
+    expect(isKnownLocale('xx-XX')).toBe(false)
+    expect(isKnownLocale('en')).toBe(false)
     expect(isKnownLocale('English')).toBe(false)
     expect(CHOOSE_FROM_LIST).toBe('Choose a locale from the list.')
   })

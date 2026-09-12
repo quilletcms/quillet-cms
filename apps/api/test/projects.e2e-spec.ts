@@ -36,9 +36,14 @@ describe('projects', () => {
     const res = await http()
       .post('/api/v1/projects')
       .set('Cookie', cookie)
-      .send({ slug: 'quillet', name: 'Quillet', defaultLocale: 'en', locales: ['en', 'de'] })
+      .send({
+        slug: 'quillet',
+        name: 'Quillet',
+        defaultLocale: 'en-US',
+        locales: ['en-US', 'de-DE'],
+      })
       .expect(201)
-    expect(res.body).toMatchObject({ slug: 'quillet', defaultLocale: 'en' })
+    expect(res.body).toMatchObject({ slug: 'quillet', defaultLocale: 'en-US' })
 
     const envs = await http()
       .get('/api/v1/projects/quillet/environments')
@@ -72,7 +77,7 @@ describe('projects', () => {
     const res = await http()
       .post('/api/v1/projects')
       .set('Cookie', cookie)
-      .send({ slug: 'quillet', name: 'Again', defaultLocale: 'en', locales: ['en'] })
+      .send({ slug: 'quillet', name: 'Again', defaultLocale: 'en-US', locales: ['en-US'] })
       .expect(422)
     expect(res.body.fields.slug).toMatch(/already/i)
   })
@@ -81,7 +86,7 @@ describe('projects', () => {
     const res = await http()
       .post('/api/v1/projects')
       .set('Cookie', cookie)
-      .send({ slug: '-Nope Slug', name: 'Nope', defaultLocale: 'en', locales: ['en'] })
+      .send({ slug: '-Nope Slug', name: 'Nope', defaultLocale: 'en-US', locales: ['en-US'] })
       .expect(422)
     expect(res.body.fields.slug).toEqual(expect.any(String))
   })
@@ -90,7 +95,7 @@ describe('projects', () => {
     const res = await http()
       .post('/api/v1/projects')
       .set('Cookie', cookie)
-      .send({ slug: 'other', name: 'Other', defaultLocale: 'fr', locales: ['en', 'de'] })
+      .send({ slug: 'other', name: 'Other', defaultLocale: 'fr-FR', locales: ['en-US', 'de-DE'] })
       .expect(422)
     expect(res.body.fields.defaultLocale).toMatch(/locales/i)
   })
@@ -99,7 +104,7 @@ describe('projects', () => {
     const res = await http()
       .post('/api/v1/projects')
       .set('Cookie', cookie)
-      .send({ slug: 'tags', name: 'Tags', defaultLocale: 'en', locales: ['en', 'English'] })
+      .send({ slug: 'tags', name: 'Tags', defaultLocale: 'en-US', locales: ['en-US', 'English'] })
       .expect(422)
     expect(res.body.fields['locales.1']).toEqual(expect.any(String))
   })
@@ -107,7 +112,7 @@ describe('projects', () => {
   it('requires a session to create or read a project', async () => {
     await http()
       .post('/api/v1/projects')
-      .send({ slug: 'anon', name: 'Anon', defaultLocale: 'en', locales: ['en'] })
+      .send({ slug: 'anon', name: 'Anon', defaultLocale: 'en-US', locales: ['en-US'] })
       .expect(401)
     await http().get('/api/v1/projects/quillet').expect(401)
   })
@@ -129,7 +134,7 @@ describe('projects', () => {
     const res = await http()
       .patch('/api/v1/projects/quillet')
       .set('Cookie', cookie)
-      .send({ locales: ['de'] })
+      .send({ locales: ['de-DE'] })
       .expect(422)
     expect(res.body.fields.locales).toMatch(/default locale/i)
   })
@@ -138,9 +143,9 @@ describe('projects', () => {
     const res = await http()
       .patch('/api/v1/projects/quillet')
       .set('Cookie', cookie)
-      .send({ name: 'Quillet CMS', locales: ['en', 'de', 'fr'] })
+      .send({ name: 'Quillet CMS', locales: ['en-US', 'de-DE', 'fr-FR'] })
       .expect(200)
-    expect(res.body).toMatchObject({ name: 'Quillet CMS', locales: ['en', 'de', 'fr'] })
+    expect(res.body).toMatchObject({ name: 'Quillet CMS', locales: ['en-US', 'de-DE', 'fr-FR'] })
   })
 
   it('refuses settings past 64 KB rather than storing them', async () => {
@@ -409,7 +414,7 @@ describe('project members and roles', () => {
     const created = await http()
       .post('/api/v1/projects')
       .set('Cookie', owner.cookie)
-      .send({ slug: 'roles-own', name: 'Roles', defaultLocale: 'en', locales: ['en'] })
+      .send({ slug: 'roles-own', name: 'Roles', defaultLocale: 'en-US', locales: ['en-US'] })
       .expect(201)
     expect(created.body.role).toBe('owner')
 
@@ -496,7 +501,7 @@ describe('project creation transaction', () => {
     await http()
       .post('/api/v1/projects')
       .set('Cookie', cookie)
-      .send({ slug: 'rollback', name: 'Rollback', defaultLocale: 'en', locales: ['en'] })
+      .send({ slug: 'rollback', name: 'Rollback', defaultLocale: 'en-US', locales: ['en-US'] })
       .expect(500)
 
     expect(await projects.countDocuments({ slug: 'rollback' })).toBe(0)
@@ -506,7 +511,7 @@ describe('project creation transaction', () => {
     await http()
       .post('/api/v1/projects')
       .set('Cookie', cookie)
-      .send({ slug: 'rollback', name: 'Rollback', defaultLocale: 'en', locales: ['en'] })
+      .send({ slug: 'rollback', name: 'Rollback', defaultLocale: 'en-US', locales: ['en-US'] })
       .expect(201)
   })
 })
@@ -521,7 +526,10 @@ describe('the locale catalogue and project locales', () => {
   beforeAll(async () => {
     ctx = await withTestApp()
     cookie = (await registerAndLogin(ctx.app)).cookie
-    project = await createProject(ctx.app, cookie, { slug: 'catalogue', locales: ['en', 'de'] })
+    project = await createProject(ctx.app, cookie, {
+      slug: 'catalogue',
+      locales: ['en-US', 'de-DE'],
+    })
   })
   afterAll(async () => {
     await ctx?.close()
@@ -534,8 +542,18 @@ describe('the locale catalogue and project locales', () => {
     expect(res.headers.etag).toMatch(/^"[0-9a-f]{32}"$/)
     expect(res.body.items).toEqual(
       expect.arrayContaining([
-        { tag: 'de', name: 'German', nativeName: 'Deutsch', direction: 'ltr' },
-        { tag: 'ar', name: 'Arabic', nativeName: 'العربية', direction: 'rtl' },
+        {
+          tag: 'de-DE',
+          name: 'German (Germany)',
+          nativeName: 'Deutsch (Deutschland)',
+          direction: 'ltr',
+        },
+        {
+          tag: 'ar-SA',
+          name: 'Arabic (Saudi Arabia)',
+          nativeName: 'العربية (المملكة العربية السعودية)',
+          direction: 'rtl',
+        },
       ]),
     )
     const tags = res.body.items.map((item: { tag: string }) => item.tag)
@@ -560,11 +578,33 @@ describe('the locale catalogue and project locales', () => {
     expect(res.text ?? '').toBe('')
   })
 
+  it('refuses a bare language as a locale: every locale names a region', async () => {
+    const sentence = 'Use a locale such as "en-US" or "uk-UA".'
+    const created = await http()
+      .post('/api/v1/projects')
+      .set('Cookie', cookie)
+      .send({ slug: 'bare', name: 'Bare', defaultLocale: 'en', locales: ['en-US', 'en'] })
+      .expect(422)
+    expect(created.body.fields).toEqual({ 'locales.1': sentence, defaultLocale: sentence })
+
+    const updated = await http()
+      .patch(`/api/v1/projects/${project.slug}`)
+      .set('Cookie', cookie)
+      .send({ locales: ['en-US', 'de-DE', 'de'] })
+      .expect(422)
+    expect(updated.body.fields).toEqual({ 'locales.2': sentence })
+  })
+
   it('refuses a locale outside the catalogue on create, by index and on the default', async () => {
     const res = await http()
       .post('/api/v1/projects')
       .set('Cookie', cookie)
-      .send({ slug: 'off-list', name: 'Off list', defaultLocale: 'xx', locales: ['en', 'xx'] })
+      .send({
+        slug: 'off-list',
+        name: 'Off list',
+        defaultLocale: 'xx-XX',
+        locales: ['en-US', 'xx-XX'],
+      })
       .expect(422)
     expect(res.body.fields).toEqual({
       'locales.1': 'Choose a locale from the list.',
@@ -577,19 +617,22 @@ describe('the locale catalogue and project locales', () => {
     // rule is about what is *added*, and a project must not be locked out of
     // renaming itself because of a locale nobody can pick any more.
     const projects = ctx.app.get<Model<ProjectDocument>>(getModelToken(Project.name))
-    await projects.updateOne({ slug: project.slug }, { $set: { locales: ['en', 'de', 'xx'] } })
+    await projects.updateOne(
+      { slug: project.slug },
+      { $set: { locales: ['en-US', 'de-DE', 'xx-XX'] } },
+    )
 
     const kept = await http()
       .patch(`/api/v1/projects/${project.slug}`)
       .set('Cookie', cookie)
-      .send({ name: 'Kept', locales: ['en', 'de', 'xx', 'fr'] })
+      .send({ name: 'Kept', locales: ['en-US', 'de-DE', 'xx-XX', 'fr-FR'] })
       .expect(200)
-    expect(kept.body.locales).toEqual(['en', 'de', 'xx', 'fr'])
+    expect(kept.body.locales).toEqual(['en-US', 'de-DE', 'xx-XX', 'fr-FR'])
 
     const refused = await http()
       .patch(`/api/v1/projects/${project.slug}`)
       .set('Cookie', cookie)
-      .send({ locales: ['en', 'de', 'xx', 'fr', 'yy'] })
+      .send({ locales: ['en-US', 'de-DE', 'xx-XX', 'fr-FR', 'yy-YY'] })
       .expect(422)
     expect(refused.body.fields).toEqual({ 'locales.4': 'Choose a locale from the list.' })
 
@@ -597,9 +640,9 @@ describe('the locale catalogue and project locales', () => {
     const dropped = await http()
       .patch(`/api/v1/projects/${project.slug}`)
       .set('Cookie', cookie)
-      .send({ locales: ['en', 'de', 'fr'] })
+      .send({ locales: ['en-US', 'de-DE', 'fr-FR'] })
       .expect(200)
-    expect(dropped.body.locales).toEqual(['en', 'de', 'fr'])
+    expect(dropped.body.locales).toEqual(['en-US', 'de-DE', 'fr-FR'])
   })
 
   it('refuses to remove a locale that still has documents, in any environment', async () => {
@@ -610,18 +653,20 @@ describe('the locale catalogue and project locales', () => {
       .expect(201)
     const main = docs(ctx.app, cookie, project.slug, 'main')
     const staging = docs(ctx.app, cookie, project.slug, 'staging')
-    await main.put('landing/hero', 'de', { type: 'json', content: { title: 'Hallo' } }).expect(200)
-    await staging.put('docs/intro', 'de', { type: 'md', content: '# Einführung' }).expect(200)
-    await main.put('docs/intro', 'fr', { type: 'md', content: '# Intro' }).expect(200)
+    await main
+      .put('landing/hero', 'de-DE', { type: 'json', content: { title: 'Hallo' } })
+      .expect(200)
+    await staging.put('docs/intro', 'de-DE', { type: 'md', content: '# Einführung' }).expect(200)
+    await main.put('docs/intro', 'fr-FR', { type: 'md', content: '# Intro' }).expect(200)
 
     const res = await http()
       .patch(`/api/v1/projects/${project.slug}`)
       .set('Cookie', cookie)
-      .send({ locales: ['en'] })
+      .send({ locales: ['en-US'] })
       .expect(409)
     expect(res.body).toEqual({
       error: 'in_use',
-      message: 'Remove the 2 documents in de and the 1 document in fr first.',
+      message: 'Remove the 2 documents in de-DE and the 1 document in fr-FR first.',
       // By locale, then by environment (main was created first), then by key.
       usedBy: [
         { env: 'main', key: 'landing/hero' },
@@ -633,15 +678,15 @@ describe('the locale catalogue and project locales', () => {
       .get(`/api/v1/projects/${project.slug}`)
       .set('Cookie', cookie)
       .expect(200)
-    expect(unchanged.body.locales).toEqual(['en', 'de', 'fr'])
+    expect(unchanged.body.locales).toEqual(['en-US', 'de-DE', 'fr-FR'])
 
     // A deleted document no longer holds its locale.
-    await main.del('docs/intro', 'fr').expect(204)
+    await main.del('docs/intro', 'fr-FR').expect(204)
     const after = await http()
       .patch(`/api/v1/projects/${project.slug}`)
       .set('Cookie', cookie)
-      .send({ locales: ['en', 'de'] })
+      .send({ locales: ['en-US', 'de-DE'] })
       .expect(200)
-    expect(after.body.locales).toEqual(['en', 'de'])
+    expect(after.body.locales).toEqual(['en-US', 'de-DE'])
   })
 })
