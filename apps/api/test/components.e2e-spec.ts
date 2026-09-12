@@ -1338,7 +1338,7 @@ describe('component settings, end to end', () => {
       expect([one.body.schema, one.body.effectiveSchema, one.body.schemaSource]).toEqual([
         null,
         'note',
-        'document',
+        'key',
       ])
 
       const documents = app.get<Model<DocumentDocument>>(getModelToken(DocumentSchemaClass.name))
@@ -1379,6 +1379,57 @@ describe('component settings, end to end', () => {
         ['notes/one', 'note'],
         ['notes/two', 'note'],
       ])
+    })
+
+    it('says which of the three places a binding came from', async () => {
+      const { api } = await notes()
+      await api
+        .put('notes/one', 'de-DE', { type: 'json', content: { body: '<p>Hallo</p>' } })
+        .expect(200)
+      // Inherited from the default locale's row: the key names it, this row
+      // does not — which is what a translator has to be told, and what
+      // `document` cannot say without meaning two different things.
+      const inherited = await api.get('notes/one', 'de-DE').expect(200)
+      expect([inherited.body.schema, inherited.body.schemaSource]).toEqual([null, 'key'])
+
+      // The row that names it keeps `document`.
+      const named = await api.get('notes/one', 'en-US').expect(200)
+      expect([named.body.schema, named.body.schemaSource]).toEqual(['note', 'document'])
+
+      // And the listing says the same thing about every row of the page.
+      const listed = await api.list({ prefix: 'notes/' }).expect(200)
+      expect(
+        listed.body.items.map((item: { locale: string; schemaSource: string | null }) => [
+          item.locale,
+          item.schemaSource,
+        ]),
+      ).toEqual([
+        ['de-DE', 'key'],
+        ['en-US', 'document'],
+      ])
+
+      // A translation that names its own is the document's too.
+      const own = await api
+        .put('notes/one', 'de-DE', {
+          type: 'json',
+          schema: 'note',
+          content: { body: '<p>Hallo</p>' },
+        })
+        .expect(200)
+      expect([own.body.schema, own.body.schemaSource]).toEqual(['note', 'document'])
+
+      // And a folder default is still a folder's, in either locale.
+      await api
+        .put('inherited/_index', 'en-US', { type: 'json', content: { defaultSchema: 'note' } })
+        .expect(200)
+      const byFolder = await api
+        .put('inherited/a', 'en-US', { type: 'json', content: { body: '<p>Hi</p>' } })
+        .expect(200)
+      expect([byFolder.body.schema, byFolder.body.schemaSource]).toEqual([null, 'folder'])
+      const translated = await api
+        .put('inherited/a', 'de-DE', { type: 'json', content: { body: '<p>Hallo</p>' } })
+        .expect(200)
+      expect([translated.body.schema, translated.body.schemaSource]).toEqual([null, 'folder'])
     })
 
     it('finds a link written in such a translation', async () => {

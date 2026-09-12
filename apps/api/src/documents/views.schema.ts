@@ -29,7 +29,10 @@ export const documentViewSchema = z
      * for the key, else the folder's `defaultSchema`. Null for md and text.
      */
     effectiveSchema: z.string().nullable(),
-    /** Null exactly when `effectiveSchema` is; `document` covers both rows. */
+    /**
+     * Null exactly when `effectiveSchema` is; otherwise where the name came
+     * from — this row, the key's default-locale row, or a folder.
+     */
     schemaSource: z.enum(SCHEMA_SOURCES).nullable(),
     preview: z
       .string()
@@ -55,7 +58,12 @@ export const documentViewSchema = z
       'One document in one locale, as the management API sees it. `effectiveSchema` is ' +
       'the binding of the *key*: this row’s `schema` where it names one, otherwise the ' +
       'default locale’s row for the key, otherwise the folder’s `defaultSchema` — which ' +
-      'is what the body was measured against, so it is what a form should be drawn from.',
+      'is what the body was measured against, so it is what a form should be drawn from. ' +
+      '`schemaSource` says which of the three it was: `document` for this row’s own ' +
+      '`schema`, `key` for the default locale’s row, `folder` for an ancestor ' +
+      '`_index`’s `defaultSchema`. A translation written without `schema:` reads as ' +
+      '`key`, so a translator is told the binding lives on another row rather than on ' +
+      'the one in front of them.',
   })
 
 /** `DocumentPage`: one page of a listing, and where to resume. */

@@ -689,7 +689,7 @@ export interface components {
             items: components["schemas"]["DocumentView"][];
             nextCursor: string | null;
         };
-        /** @description One document in one locale, as the management API sees it. `effectiveSchema` is the binding of the *key*: this row’s `schema` where it names one, otherwise the default locale’s row for the key, otherwise the folder’s `defaultSchema` — which is what the body was measured against, so it is what a form should be drawn from. */
+        /** @description One document in one locale, as the management API sees it. `effectiveSchema` is the binding of the *key*: this row’s `schema` where it names one, otherwise the default locale’s row for the key, otherwise the folder’s `defaultSchema` — which is what the body was measured against, so it is what a form should be drawn from. `schemaSource` says which of the three it was: `document` for this row’s own `schema`, `key` for the default locale’s row, `folder` for an ancestor `_index`’s `defaultSchema`. A translation written without `schema:` reads as `key`, so a translator is told the binding lives on another row rather than on the one in front of them. */
         DocumentView: {
             key: string;
             locale: string;
@@ -704,7 +704,7 @@ export interface components {
             schema: string | null;
             effectiveSchema: string | null;
             /** @enum {string|null} */
-            schemaSource: "document" | "folder" | null;
+            schemaSource: "document" | "key" | "folder" | null;
             /** @description The value of the component’s preview field in this document’s current body, cut to 120 characters, or `null`. The dashboard labels an instance `preview ?? title ?? key`. */
             preview: string | null;
             version: number | null;

@@ -5,8 +5,18 @@ export const SEARCHABLE_SOURCES = ['document', 'folder'] as const
 
 export type SearchableSource = (typeof SEARCHABLE_SOURCES)[number]
 
-/** Whether the schema in force was named by the document or by its folder. */
-export const SCHEMA_SOURCES = ['document', 'folder'] as const
+/**
+ * Where the schema in force was named.
+ *
+ * Three answers, because they are three different things to do something
+ * about: `document` — this very row names it; `key` — the *default locale's*
+ * row names it and this one inherits, which is every translation the CLI and
+ * the dashboard write; `folder` — an ancestor `_index` decided it. A
+ * translator holding a translation has to be told which, and `document`
+ * covering the first two would say that the row in front of them names a
+ * schema it does not.
+ */
+export const SCHEMA_SOURCES = ['document', 'key', 'folder'] as const
 
 export type SchemaSource = (typeof SCHEMA_SOURCES)[number]
 
@@ -36,10 +46,10 @@ export type SchemaBinding = {
  * locale's row, which is every listing: those report a binding rather than
  * enforce one.
  *
- * `schemaSource` stays two-valued because that is the question a reader asks —
- * did somebody name this, or did a folder decide it: a name inherited from the
- * default locale's row is the *document*'s, in the sense that the key's author
- * chose it.
+ * `schemaSource` distinguishes the three: `document` is this row's own name,
+ * `key` is the default locale's row, `folder` is an ancestor's
+ * `defaultSchema`. The three are the three places to go and change it, which
+ * is the question a reader is really asking.
  */
 export function effectiveSchemaOf(
   document: { type: string; schemaName: string | null },
@@ -49,13 +59,21 @@ export function effectiveSchemaOf(
   // `?? null` rather than the stored value: a row written before this field
   // existed carries no `schemaName` at all, and a view may never serve
   // `undefined`.
-  const schema = document.schemaName ?? defaultLocaleSchema ?? null
+  const own = document.schemaName ?? null
+  const schema = own ?? defaultLocaleSchema ?? null
   // A folder's `defaultSchema` binds its json documents only: there is no body
   // to check in an md or text page, so one inherits nothing.
   const effectiveSchema = document.type === 'json' ? (schema ?? folderDefaultSchema) : null
   return {
     effectiveSchema,
-    schemaSource: effectiveSchema === null ? null : schema === null ? 'folder' : 'document',
+    schemaSource:
+      effectiveSchema === null
+        ? null
+        : own !== null
+          ? 'document'
+          : schema !== null
+            ? 'key'
+            : 'folder',
   }
 }
 
