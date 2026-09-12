@@ -1,6 +1,6 @@
 import { UnauthorizedException } from '@nestjs/common'
 import type { Request } from 'express'
-import type { QueryFilter } from 'mongoose'
+import { Types, type QueryFilter } from 'mongoose'
 import type { Actor } from '../auth/actor'
 import { NOT_SIGNED_IN } from '../auth/guards/session.guard'
 import type { IdLike } from '../common/id'
@@ -95,15 +95,26 @@ export function documentFilter(
   return documentFilterIn(scopeOf(ctx), key, locale)
 }
 
-/** `documentFilter`, for a caller that holds a scope rather than a context. */
+/**
+ * `documentFilter`, for a caller that holds a scope rather than a context.
+ *
+ * The two ids are cast rather than passed on as they arrived, which is what
+ * `FoldersService` already does and for the same reason: `projectId` and
+ * `envId` are declared with the BSON `ObjectId` class, which mongoose reads as
+ * `Mixed`, so nothing casts a filter on the way to the driver. A scope that
+ * carries them as text — which is every read on the delivery surface, where the
+ * ids double as cache keys — would then be compared to a stored `ObjectId` as
+ * a string and match no row at all, silently: a schema read that way answers
+ * "no such schema", and every rule that read hangs off is simply not applied.
+ */
 export function documentFilterIn(
   scope: ContentScope,
   key: string,
   locale: string,
 ): QueryFilter<DocumentDocument> {
   return {
-    projectId: scope.projectId,
-    envId: scope.envId,
+    projectId: new Types.ObjectId(scope.projectId),
+    envId: new Types.ObjectId(scope.envId),
     key,
     locale,
     deletedAt: null,

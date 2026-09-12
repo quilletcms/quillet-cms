@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common'
 import { OnEvent } from '@nestjs/event-emitter'
 import { InjectModel } from '@nestjs/mongoose'
 import type { ValidateFunction } from 'ajv'
-import type { ClientSession, Model, Types } from 'mongoose'
+import { Types, type ClientSession, type Model } from 'mongoose'
 import type { FieldErrors } from '../common/errors/field-error'
 import {
   documentFilterIn,
@@ -547,8 +547,10 @@ export class SchemasService {
   ): Promise<Map<string, Record<string, unknown>>> {
     const rows = await this.documents
       .find({
-        projectId: scope.projectId,
-        envId: scope.envId,
+        // Cast for the reason `documentFilterIn` gives: the two id paths are
+        // Mixed, so a scope carrying them as text would match no row.
+        projectId: new Types.ObjectId(scope.projectId),
+        envId: new Types.ObjectId(scope.envId),
         deletedAt: null,
         locale: scope.defaultLocale,
         key: { $gte: SCHEMAS_PREFIX, $lt: SCHEMAS_PREFIX + ABOVE_EVERY_KEY },
