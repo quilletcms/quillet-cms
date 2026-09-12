@@ -104,8 +104,10 @@ export class EnvironmentsController {
     summary: 'Read an environment',
     description:
       'One environment, with how many live documents and unrevoked keys it holds — ' +
-      'what a client names before asking whether to delete it. Any member or key of ' +
-      'the project may read it, as with the list.',
+      'what a client names before asking whether to delete it. `documents` counts ' +
+      'what the document listing counts: live rows in every locale, folder `_index` ' +
+      'metadata excluded. Any member of the project may read it, as with the list; a ' +
+      'key bound to one environment may only read that one.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     status: 200,
@@ -134,8 +136,9 @@ export class EnvironmentsController {
       'stays in the key list with a `revokedAt` and, its environment being gone, ' +
       '`env: null`. After the commit every cached delivery answer for the environment ' +
       'is retired. `main` cannot be deleted: 422 on `env`. The counts say what went: ' +
-      '`documents` is every row removed, deleted-but-recoverable ones included, so it ' +
-      'may exceed what `GET …/environments/{env}` counted as live.',
+      '`documents` is every row removed — deleted-but-recoverable ones and folder ' +
+      '`_index` metadata included — so it may exceed what `GET …/environments/{env}` ' +
+      'counted.',
     auth: [SESSION_AUTH],
     params: ['project', 'env'],
     status: 200,

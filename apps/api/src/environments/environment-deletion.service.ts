@@ -3,6 +3,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import type { Connection, Model } from 'mongoose'
 import { FieldValidationException } from '../common/errors/field-error'
+import { INDEX_KEY } from '../documents/key.util'
 import {
   DocumentVersion,
   type DocumentVersionDocument,
@@ -38,11 +39,20 @@ export class EnvironmentDeletionService {
     private readonly events: EventEmitter2,
   ) {}
 
-  /** What a person is about to lose, in the two numbers they will recognise. */
+  /**
+   * What a person is about to lose, in the two numbers they will recognise.
+   *
+   * `documents` counts what this API elsewhere calls a document, and nothing
+   * else: live rows, and no folder `_index`. Folder metadata is excluded by
+   * the same rule the management listing applies (`DocumentsQueryService`), so
+   * the sentence in a confirmation dialog agrees with the tree the person is
+   * looking at while they read it. `deleted.documents` on the way out counts
+   * rows instead, and says so — the two numbers answer different questions.
+   */
   async counts(environment: EnvironmentDocument): Promise<EnvironmentCounts> {
     const scope = { projectId: environment.projectId, envId: environment._id }
     const [documents, keys] = await Promise.all([
-      this.documents.countDocuments({ ...scope, deletedAt: null }).exec(),
+      this.documents.countDocuments({ ...scope, deletedAt: null, key: { $not: INDEX_KEY } }).exec(),
       this.keys.countDocuments({ ...scope, revokedAt: null }).exec(),
     ])
     return { documents, keys }

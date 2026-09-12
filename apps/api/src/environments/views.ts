@@ -22,15 +22,22 @@ export function toEnvironmentView(environment: EnvironmentDocument): Environment
 
 /** What an environment holds, for a client to name before asking whether to delete it. */
 export type EnvironmentCounts = {
-  /** Live documents: every key in every locale, deleted ones excluded. */
+  /**
+   * Live documents: every key in every locale, minus the deleted ones and the
+   * folder `_index` rows the management listing does not call documents
+   * either.
+   */
   documents: number
-  /** Keys bound to this environment that still authenticate. */
+  /** Keys bound to this environment that have not been revoked. */
   keys: number
 }
 
 export type EnvironmentDetailView = EnvironmentView & EnvironmentCounts
 
-/** What a deletion removed. `documents` counts every row, soft-deleted ones included. */
+/**
+ * What a deletion removed. `documents` counts every row — soft-deleted ones
+ * and folder `_index` metadata included — so it can exceed `EnvironmentCounts`.
+ */
 export type DeletedCounts = { documents: number; versions: number; keys: number }
 
 export type EnvironmentDeletion = { deleted: DeletedCounts }

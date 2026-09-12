@@ -17,7 +17,10 @@ export const environmentViewSchema = z
 /** `EnvironmentDetailView`: the environment with what it holds. */
 export const environmentDetailViewSchema = environmentViewSchema
   .extend({
-    /** Live documents in every locale; a deleted document is not counted. */
+    /**
+     * Live documents in every locale. A deleted document is not counted, and
+     * neither is a folder’s `_index` — the document listing excludes it too.
+     */
     documents: z.number().int().nonnegative(),
     /** Keys bound to this environment that have not been revoked. */
     keys: z.number().int().nonnegative(),
@@ -32,7 +35,10 @@ export const environmentDetailViewSchema = environmentViewSchema
 export const environmentDeletionSchema = z
   .strictObject({
     deleted: z.strictObject({
-      /** Every document row of the environment, deleted-but-recoverable ones included. */
+      /**
+       * Every document row of the environment — deleted-but-recoverable ones
+       * and folder `_index` metadata included.
+       */
       documents: z.number().int().nonnegative(),
       versions: z.number().int().nonnegative(),
       /** Keys bound to it that were still live and are now revoked. */

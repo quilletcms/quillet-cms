@@ -6,6 +6,7 @@ import {
   delivery,
   docs,
   registerAndLogin,
+  seedIndex,
   type TestKey,
   type TestProject,
 } from './helpers/factory'
@@ -54,6 +55,15 @@ describe('environment deletion', () => {
     const main = docs(ctx.app, cookie, project.slug, 'main')
     await main.put('landing/hero', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
 
+    // Folder metadata, which neither the management listing nor the count
+    // calls a document — and which the deletion still has to remove.
+    await seedIndex(ctx.app, {
+      projectId: project.id,
+      envId: stagingId,
+      folder: 'docs/',
+      settings: { defaultSchema: null },
+    })
+
     boundDelivery = await createKey(ctx.app, cookie, project.slug, {
       name: 'Staging site',
       kind: 'delivery',
@@ -84,6 +94,9 @@ describe('environment deletion', () => {
       key: 'staging',
       name: 'Staging',
       isDefault: false,
+      // Two, not three: staging also holds a `docs/_index`, and folder
+      // metadata is not a document anywhere else in this API either — the
+      // management listing excludes it by the same rule.
       documents: 2,
       keys: 2,
     })
@@ -145,7 +158,9 @@ describe('environment deletion', () => {
       .delete(`/api/v1/projects/${project.slug}/environments/staging`)
       .set('Cookie', cookie)
       .expect(200)
-    expect(res.body).toEqual({ deleted: { documents: 2, versions: 3, keys: 2 } })
+    // Three documents, where the count said two: `deleted` reports rows
+    // removed, and the `docs/_index` the count left out is a row.
+    expect(res.body).toEqual({ deleted: { documents: 3, versions: 4, keys: 2 } })
 
     // The row is gone, from the list and by key.
     const list = await http()
