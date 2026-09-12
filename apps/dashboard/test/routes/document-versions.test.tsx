@@ -167,6 +167,29 @@ describe('publishing from the top bar', () => {
     expect(within(topBar()).getByRole('button', { name: 'Publish' })).toHaveFocus()
   })
 
+  // The same, with an edit pending: Publish is refused while the draft is
+  // dirty, and a refused button that could not take focus would drop a
+  // keyboard user on `<body>` at the very moment the menu goes.
+  it('hands focus to Publish after an unpublish even while the draft is dirty', async () => {
+    await renderRoute(INTRO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    await userEvent.type(screen.getByLabelText('Title'), '!')
+    const publish = within(topBar()).getByRole('button', { name: 'Publish' })
+    await waitFor(() => expect(publish).toHaveAccessibleDescription('Save first'))
+
+    await userEvent.click(within(topBar()).getByRole('button', { name: 'Publishing actions' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Unpublish' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Unpublish' }))
+
+    expect(await within(topBar()).findByText('Draft')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.body).not.toHaveFocus()
+    expect(publish).toHaveFocus()
+    // Still refused: the edit is still unsaved.
+    expect(publish).toHaveAttribute('aria-disabled', 'true')
+  })
+
   it('sends the document and locale in the unpublish body', async () => {
     const recorded = recordUnpublish()
     await renderRoute(INTRO)

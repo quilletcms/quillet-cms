@@ -52,7 +52,8 @@ interface PublishControlsProps {
  * Publishing is not offered for an unsaved draft. Publish sends the *saved*
  * head, so a button that stayed live while somebody typed would publish
  * something other than what is on screen — the reason is spelled out as the
- * button's description rather than left to a greyed-out rectangle (spec §9.4).
+ * button's description rather than left to a greyed-out rectangle (spec §9.4),
+ * and the button stays in reach so the description can be heard.
  */
 export function PublishControls({
   document,
@@ -104,15 +105,24 @@ export function PublishControls({
         ) : null}
       </span>
 
+      {/* `aria-disabled` rather than `disabled`, the trade Save makes: a
+          keyboard user can still land on Publish and hear why it does
+          nothing, and focus has somewhere to go after an unpublish takes
+          the menu away — a `disabled` button cannot take focus, and the
+          hand-off below would land on `<body>` with the draft dirty. The
+          click is refused here instead. */}
       <Button
         ref={publishButton}
         size="sm"
-        disabled={blocked !== null}
+        aria-disabled={blocked !== null || undefined}
+        className="aria-disabled:opacity-50"
         title={blocked ?? undefined}
         // Only while it applies: a description that says "Save first" over an
         // enabled button is a rule nobody is being held to.
         aria-describedby={blocked === null ? undefined : hintId}
-        onClick={onPublish}
+        onClick={() => {
+          if (blocked === null) onPublish()
+        }}
       >
         Publish
       </Button>
