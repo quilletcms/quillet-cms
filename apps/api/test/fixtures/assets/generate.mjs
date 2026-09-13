@@ -111,6 +111,17 @@ const gif = (frames, loop) =>
 out('still.gif', gif([0], false))
 out('animated.gif', gif([0, 1], true))
 
+// The same two frames as an animated WebP, carrying EXIF. WebP is in the
+// stripped set, so §7.3's pass has to reach this one and come back with both
+// frames still in it — a still frame would not prove that.
+out(
+  'animated.webp',
+  await sharp(gif([0, 1], true), { animated: true })
+    .webp({ quality: 90 })
+    .withExif({ IFD0: { Make: 'Quillet Test Camera', Copyright: 'strip me' } })
+    .toBuffer(),
+)
+
 out(
   'sample.pdf',
   Buffer.from(

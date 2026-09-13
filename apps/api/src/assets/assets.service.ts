@@ -133,23 +133,31 @@ export class AssetsService {
           throw new FieldValidationException({ file: UNREADABLE_IMAGE }, COULD_NOT_UPLOAD)
         }
         ;({ width, height, animated } = probe)
-        if (isStrippable(mime) && !animated) {
+        // Animated ones included: §7.3 names animated GIFs, SVGs and non-images
+        // as the three things stored byte for byte, and an animated WebP or
+        // AVIF is none of them — skipping the pass kept exactly the metadata
+        // the pass exists to remove.
+        if (isStrippable(mime)) {
           // `probeImage` only reads a header, which parses on a file whose
           // pixels do not; the strip pass is the first thing to decode, and a
           // truncated or corrupt photo throws out of `sharp` there. That is an
           // everyday upload rather than an attack, and §5.2 step 4 words the
           // answer — so it is caught here rather than reported as `internal`.
-          let stripped: string
+          let stripped: string | null
           try {
-            stripped = await stripRaster(file.path, mime)
+            stripped = await stripRaster(file.path, mime, animated)
           } catch {
             throw new FieldValidationException({ file: UNREADABLE_IMAGE }, COULD_NOT_UPLOAD)
           }
-          temps.push(stripped)
-          stored = {
-            path: stripped,
-            size: (await stat(stripped)).size,
-            sha256: await sha256Of(stripped),
+          // `null` is a pass that could not have kept the frames; the original
+          // stands rather than an animation flattened to its first one.
+          if (stripped !== null) {
+            temps.push(stripped)
+            stored = {
+              path: stripped,
+              size: (await stat(stripped)).size,
+              sha256: await sha256Of(stripped),
+            }
           }
         }
       }

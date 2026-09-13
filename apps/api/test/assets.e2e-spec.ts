@@ -211,6 +211,7 @@ describe('the asset management api', () => {
         width: 1,
         height: 1,
       })
+      expect(animated.body.size).toBe(readFileSync(join(FIXTURES, 'animated.gif')).length)
       const still = await api.upload('still.gif').expect(201)
       expect(still.body).toMatchObject({
         mime: 'image/gif',
@@ -218,6 +219,25 @@ describe('the asset management api', () => {
         variants: { widths: [], formats: ['webp', 'avif', 'jpeg', 'png'] },
       })
       expect(still.body.size).toBe(readFileSync(join(FIXTURES, 'still.gif')).length)
+    })
+
+    it('strips an animated WebP without flattening it', async () => {
+      const { api } = await fixture()
+      const source = readFileSync(join(FIXTURES, 'animated.webp'))
+      // The fixture is only worth anything if it arrives carrying something.
+      expect((await sharp(source).metadata()).exif).toBeDefined()
+
+      const res = await api.upload('animated.webp').expect(201)
+      expect(res.body).toMatchObject({ mime: 'image/webp', animated: true, variants: null })
+      expect(res.body.size).not.toBe(source.length)
+
+      const rows = app.get<Model<AssetDocument>>(getModelToken(Asset.name))
+      const row = await rows.findById(res.body.id).lean().exec()
+      const stored = await app.get<AssetStore>(ASSET_STORE).get(row!.storageKey)
+      const meta = await sharp(await drain(stored!.stream), { animated: true }).metadata()
+      expect(meta.pages).toBe(2)
+      expect(meta.exif).toBeUndefined()
+      expect(meta.xmp).toBeUndefined()
     })
 
     it('takes a PDF with no dimensions', async () => {
