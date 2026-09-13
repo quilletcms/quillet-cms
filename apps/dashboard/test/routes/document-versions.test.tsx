@@ -342,6 +342,21 @@ describe('the history sheet', () => {
 })
 
 describe('viewing a past version', () => {
+  it('leaves the body it may have to scroll reachable from the keyboard', async () => {
+    historyOfIntro()
+    await renderRoute(`${INTRO}&version=1`)
+
+    const body = await screen.findByRole('textbox', { name: readOnlyLabel('v1') })
+    // Read-only takes the `contenteditable` away, and with it the only tab
+    // stop in the pane — so a version longer than its box would be a region
+    // somebody can scroll with a mouse and cannot reach at all otherwise
+    // (axe `scrollable-region-focusable`, WCAG 2.1.1).
+    expect(body.closest('.cm-editor')?.querySelector('.cm-scroller')).toHaveAttribute(
+      'tabindex',
+      '0',
+    )
+  })
+
   it('shows it read-only and restores it as a new version', async () => {
     historyOfIntro()
     const { router } = await renderRoute(`${INTRO}&version=1`)

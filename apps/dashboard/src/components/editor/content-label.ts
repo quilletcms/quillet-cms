@@ -1,5 +1,5 @@
 import { EditorState } from '@codemirror/state'
-import { EditorView } from '@codemirror/view'
+import { EditorView, ViewPlugin } from '@codemirror/view'
 import type { Extension } from '@codemirror/state'
 
 /**
@@ -42,6 +42,25 @@ export function contentLabel(label: string = CONTENT_LABEL): Extension {
 }
 
 /**
+ * The scrolling pane of a read-only editor, reachable from the keyboard.
+ *
+ * Taking the `contenteditable` away takes the only tab stop inside the pane
+ * with it — so a body taller than its box is a region somebody can scroll with
+ * a pointer and cannot reach with a keyboard at all (axe
+ * `scrollable-region-focusable`, WCAG 2.1.1). CodeMirror gives the scroller
+ * `tabindex="-1"` itself and offers no facet for its attributes, so this is a
+ * plugin rather than a line beside `contentLabel`.
+ *
+ * Only where the editor is read-only: an editable one has its own content as
+ * the tab stop, and a second one over the top of it would be a tab that lands
+ * somewhere nothing happens.
+ */
+const focusableScroller = ViewPlugin.define((view) => {
+  view.scrollDOM.setAttribute('tabindex', '0')
+  return {}
+})
+
+/**
  * A document that can be read and not written.
  *
  * Both halves are needed and neither is enough: `EditorState.readOnly` is what
@@ -53,4 +72,5 @@ export function contentLabel(label: string = CONTENT_LABEL): Extension {
 export const readOnlyExtension: Extension = [
   EditorState.readOnly.of(true),
   EditorView.editable.of(false),
+  focusableScroller,
 ]
