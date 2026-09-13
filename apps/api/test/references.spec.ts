@@ -36,9 +36,18 @@ describe('collecting the references in a body', () => {
         title: 'Home',
       }),
     ).toEqual([
-      { path: 'hero', key: 'components/hero-a' },
-      { path: 'blocks.0', key: 'components/cta' },
-      { path: 'blocks.1.inner', key: 'components/faq' },
+      { path: 'hero', segments: ['hero'], key: 'components/hero-a' },
+      { path: 'blocks.0', segments: ['blocks', '0'], key: 'components/cta' },
+      { path: 'blocks.1.inner', segments: ['blocks', '1', 'inner'], key: 'components/faq' },
+    ])
+  })
+
+  it('keeps a key that holds a dot whole in the segments', () => {
+    // The dotted `path` is what a message and a wire field are named by, and it
+    // is ambiguous by construction. `segments` is what anything writing back
+    // into the body addresses it with, and it cannot be.
+    expect(collectReferences({ 'a.b': { $ref: 'components/hero' } })).toEqual([
+      { path: 'a.b', segments: ['a.b'], key: 'components/hero' },
     ])
   })
 
@@ -54,7 +63,7 @@ describe('collecting the references in a body', () => {
 
   it('reports a body that is itself a reference at the root', () => {
     expect(collectReferences({ $ref: 'components/hero' })).toEqual([
-      { path: '', key: 'components/hero' },
+      { path: '', segments: [], key: 'components/hero' },
     ])
     // `content.` addresses nothing; the whole body is the field.
     expect(referenceField('')).toBe('content')
@@ -65,7 +74,7 @@ describe('collecting the references in a body', () => {
 
   it('ignores a `$ref` that is not a lone string, and keeps walking past it', () => {
     expect(collectReferences({ a: { $ref: 1 }, b: { $ref: 'x', extra: { $ref: 'y' } } })).toEqual([
-      { path: 'b.extra', key: 'y' },
+      { path: 'b.extra', segments: ['b', 'extra'], key: 'y' },
     ])
     expect(collectReferences('a string')).toEqual([])
     expect(collectReferences(null)).toEqual([])
@@ -348,8 +357,8 @@ describe('links', () => {
         patterns,
       ),
     ).toEqual([
-      { path: 'cta.link', key: 'support/contact' },
-      { path: 'sections.1.link', key: 'support/faq' },
+      { path: 'cta.link', segments: ['cta', 'link'], key: 'support/contact' },
+      { path: 'sections.1.link', segments: ['sections', '1', 'link'], key: 'support/faq' },
     ])
   })
 })
@@ -367,7 +376,9 @@ describe('a link inside a block list', () => {
       ],
     }
     expect(validateLinks(body, patterns, 'a')).toBeNull()
-    expect(linkRefsOf(body, patterns)).toEqual([{ path: 'blocks.0.more', key: 'support/contact' }])
+    expect(linkRefsOf(body, patterns)).toEqual([
+      { path: 'blocks.0.more', segments: ['blocks', '0', 'more'], key: 'support/contact' },
+    ])
   })
 
   it('refuses nothing in a block that names no component', () => {

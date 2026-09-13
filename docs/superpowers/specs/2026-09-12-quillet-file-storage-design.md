@@ -289,6 +289,8 @@ After locale fallback and reference inlining, every `{ "$asset": "<id>" }` objec
 
 `[{ path, id } | { path, id, missing: true }]`, one entry per place, in the order a walk of the body meets them, paths dotted and re-based onto the root as `_meta.refs` are (`hero.image`). Empty when the body holds none. `_meta.refs` is unchanged.
 
+The dotted path is what a *reader* is given, and it is ambiguous by construction: a body key may itself hold a dot. So the resolved value is written back into the body by the **segments the walk descended**, never by splitting the dotted form — `{"a":{"b":…},"a.b":{"$asset":…}}` otherwise had the asset written over `a.b`'s neighbour, the real pointer left exactly as the author wrote it, and `_meta.assets` reporting it resolved, with `contentHash` taken over the corrupted body so the wrong answer was cacheable. `ContentReference` and `AssetReference` both carry `segments` beside `path` for that reason, and the `$ref` inliner addresses the body the same way.
+
 `list` is unchanged: items carry no bodies and no assets.
 
 ### 6.4 Caching and invalidation
@@ -378,7 +380,9 @@ Uploads over 50 megapixels are refused (§5.2), `limitInputPixels` matches, and 
 
 ### 8.1 Extraction
 
-`assets/asset-references.ts` mirrors `schemas/references.ts`: `isAssetReference` (one key, `$asset`, string), `collectAssetReferences(content) → [{ path, id }]`, `assetIdsOf`. Run on every save alongside `collectReferences`; the ids go to `assets[]` (§3.2). An id that does not match the grammar is 422 `content.<path>`: `Not an asset id.` — whatever the schema says, because it can never resolve. A `$asset` inside a `_schemas/` document is 422 `content.<path>`: `A schema cannot hold an asset.`
+`assets/asset-references.ts` mirrors `schemas/references.ts`: `isAssetReference` (one key, `$asset`, string), `collectAssetReferences(content) → [{ path, segments, id }]`, `assetIdsOf`. Run on every save alongside `collectReferences`; the ids go to `assets[]` (§3.2). An id that does not match the grammar is 422 `content.<path>`: `Not an asset id.` — whatever the schema says, because it can never resolve. A `$asset` inside a `_schemas/` document is 422 `content.<path>`: `A schema cannot hold an asset.`
+
+Extraction is **wider than the target checks**: a pointer in a slot the schema never marked is accepted as written (§8.3 is deliberately permissive there) and its id still goes into `assets[]`. So `assets[]` can hold ids that name no asset in the project, and both readers of it carry that: the references route lists the place, and the delete guard has nothing to refuse for an id nothing holds. Delivery answers such a pointer `null` with `missing: true`, which is the honest shape — `assets[]` is the list of ids a body *names*, not a list of files that exist.
 
 ### 8.2 `x-quillet` gains three keys
 

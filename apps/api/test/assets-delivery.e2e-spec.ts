@@ -1006,6 +1006,40 @@ describe('assets in content', () => {
     ])
   })
 
+  /**
+   * A body key may hold a dot — an author's JSON is their own — and the path a
+   * walk builds joins its segments with one. Writing the resolved asset back at
+   * the *dotted string* made the two indistinguishable: `a.b` as a key was
+   * written as `a` then `b`, so an unrelated field was destroyed, the real
+   * pointer was left exactly as the author wrote it, and `_meta.assets`
+   * reported it resolved. `contentHash` was then taken over the corrupted body,
+   * so the wrong answer had a stable ETag and was cacheable.
+   */
+  it('writes a resolved pointer at the key it was found under, dot and all', async () => {
+    const png = (await media.upload('noise.jpg', 'Dotted').expect(201)).body
+    await live('pages/dotted', 'en-US', {
+      a: { b: 'THE REAL VALUE' },
+      'a.b': { $asset: png.id },
+    })
+
+    const res = await read('pages/dotted').expect(200)
+    expect(res.body.content.a).toEqual({ b: 'THE REAL VALUE' })
+    expect(res.body.content['a.b']).toMatchObject({ id: png.id, name: 'noise.jpg' })
+    expect(res.body._meta.assets).toEqual([{ path: 'a.b', id: png.id }])
+  })
+
+  it('inlines a reference at a key that holds a dot, leaving its namesake alone', async () => {
+    await live('components/dotted', 'en-US', { label: 'Inlined' })
+    await live('pages/dotted-ref', 'en-US', {
+      x: { y: 'THE REAL VALUE' },
+      'x.y': { $ref: 'components/dotted' },
+    })
+
+    const res = await read('pages/dotted-ref').expect(200)
+    expect(res.body.content.x).toEqual({ y: 'THE REAL VALUE' })
+    expect(res.body.content['x.y']).toEqual({ label: 'Inlined' })
+  })
+
   it('answers null with missing: true for an id the project does not hold', async () => {
     await live('pages/missing', 'en-US', { image: { $asset: 'zzzzzzzzzzzzzzzzzzzzzzzzzz' } })
     const res = await read('pages/missing').expect(200)

@@ -32,7 +32,18 @@ export function isAssetReference(value: unknown): value is { $asset: string } {
   )
 }
 
-export type AssetReference = { path: string; id: string }
+export type AssetReference = {
+  /** Dotted and root-relative — what `_meta.assets` and the references route report. */
+  path: string
+  /**
+   * The same path, as the segments the walk descended — see
+   * `ContentReference.segments`. The delivery route writes the resolved asset
+   * back by these, never by splitting the dotted form: a body key holding a dot
+   * is an ordinary key, and splitting it addresses a different slot.
+   */
+  segments: readonly string[]
+  id: string
+}
 
 /** Every pointer in a body, in walk order — every path, so the references route can name each. */
 export function collectAssetReferences(content: unknown): AssetReference[] {
@@ -43,7 +54,7 @@ export function collectAssetReferences(content: unknown): AssetReference[] {
 
 function walk(node: unknown, path: string[], found: AssetReference[]): void {
   if (isAssetReference(node)) {
-    found.push({ path: path.join('.'), id: node.$asset })
+    found.push({ path: path.join('.'), segments: path, id: node.$asset })
     return
   }
   if (Array.isArray(node)) {

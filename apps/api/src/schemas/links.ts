@@ -89,10 +89,10 @@ export function validateLinks(
  */
 export function linkRefsOf(content: unknown, patterns: readonly PatternLike[]): ContentReference[] {
   const found: ContentReference[] = []
-  for (const { path, value } of valuesAt(content, patterns)) {
+  for (const { path, segments, value } of valuesAt(content, patterns)) {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) continue
     const ref = (value as LinkValue).ref
-    if (typeof ref === 'string' && ref !== '') found.push({ path, key: ref })
+    if (typeof ref === 'string' && ref !== '') found.push({ path, segments, key: ref })
   }
   return found
 }

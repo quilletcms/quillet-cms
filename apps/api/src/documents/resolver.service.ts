@@ -249,13 +249,13 @@ export class ResolverService {
 
     let content = structuredClone(resolved.content)
     const assets: ResolvedAssetReference[] = []
-    for (const { path, id } of references) {
+    for (const { path, segments, id } of references) {
       // Past the cap: the pointer stays exactly as the author wrote it, goes
       // unreported, and the root says so.
       if (!resolvedIds.has(id)) continue
       const inlined = byId.get(id) ?? null
       assets.push(inlined ? { path, id } : { path, id, missing: true })
-      content = replaceAt(content, path, inlined)
+      content = replaceAt(content, segments, inlined)
     }
 
     const payload = { key: resolved.key, locale: resolved.locale, type: resolved.type, content }
@@ -418,7 +418,7 @@ export class ResolverService {
       if (target === null) {
         session.budget.left -= 1
         refs.push({ path: reference.path, key: reference.key, missing: true })
-        inlined = replaceAt(inlined, reference.path, null)
+        inlined = replaceAt(inlined, reference.segments, null)
         continue
       }
 
@@ -448,7 +448,7 @@ export class ResolverService {
       for (const nested of target._meta.refs) {
         refs.push({ ...nested, path: joinPath(reference.path, nested.path) })
       }
-      inlined = replaceAt(inlined, reference.path, target.content)
+      inlined = replaceAt(inlined, reference.segments, target.content)
     }
 
     return { content: inlined, refs }
@@ -663,23 +663,32 @@ function candidateOf(
 }
 
 /**
- * `root` with `value` written at the dotted `path`.
+ * `root` with `value` written at `path` — the segments the walk descended, never
+ * a dotted string.
  *
  * A new root rather than a mutation only for the root itself, which is the
  * case a json body that is nothing but `{ "$ref": … }` produces: every other
  * path names a slot inside a container this already owns a copy of.
  *
+ * **Segments, because a body key may hold a dot.** `{"a":{"b":…},"a.b":{"$asset":…}}`
+ * is an ordinary author-written body, and splitting the dotted path back apart
+ * made the pointer's own key indistinguishable from a two-level path: the asset
+ * was written over `a.b`'s *neighbour*, the real pointer was left exactly as
+ * written, and `_meta.assets` reported it resolved. `contentHash` is taken over
+ * the result, so the wrong answer was cacheable under a stable ETag. Addressing
+ * it by the same traversal that found it is the only form that cannot be
+ * ambiguous.
+ *
  * The walk cannot miss — the path came from a walk of this same body — so a
  * segment that leads nowhere leaves the body alone rather than inventing the
  * objects to hold it.
  */
-function replaceAt(root: unknown, path: string, value: unknown): unknown {
-  if (path === '') return value
-  const segments = path.split('.')
-  const last = segments.pop() as string
+function replaceAt(root: unknown, path: readonly string[], value: unknown): unknown {
+  if (path.length === 0) return value
+  const last = path[path.length - 1]
 
   let node: unknown = root
-  for (const segment of segments) {
+  for (const segment of path.slice(0, -1)) {
     if (node === null || typeof node !== 'object') return root
     node = (node as Record<string, unknown>)[segment]
   }

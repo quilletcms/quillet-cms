@@ -31,6 +31,16 @@ export function isReference(value: unknown): value is { $ref: string } {
 export type ContentReference = {
   /** Dotted and root-relative — `blocks.2.cta`, with no `content.` prefix. */
   path: string
+  /**
+   * The same path, as the segments the walk descended.
+   *
+   * What anything writing *into* the body has to address it by. A key may hold
+   * a dot — an author's JSON is their own — so `a.b` splits back into `a` then
+   * `b`, which is a different slot: the inliner wrote somebody else's document
+   * over an unrelated field and left the real pointer unresolved while
+   * reporting it resolved.
+   */
+  segments: readonly string[]
   key: string
 }
 
@@ -49,7 +59,7 @@ export function collectReferences(content: unknown): ContentReference[] {
 
 function walk(node: unknown, path: string[], found: ContentReference[]): void {
   if (isReference(node)) {
-    found.push({ path: path.join('.'), key: node.$ref })
+    found.push({ path: path.join('.'), segments: path, key: node.$ref })
     return
   }
   if (Array.isArray(node)) {

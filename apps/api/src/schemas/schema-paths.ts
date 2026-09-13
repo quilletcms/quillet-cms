@@ -308,7 +308,20 @@ function nodeAt(content: unknown, segments: readonly string[]): unknown {
 }
 
 /** One value a body holds at a pattern, and the concrete path it holds it at. */
-export type ValueAt = { path: string; value: unknown }
+export type ValueAt = {
+  /** Dotted, for a message to sit under and for a wire field to be named by. */
+  path: string
+  /**
+   * The same path as the segments the walk actually descended.
+   *
+   * Carried beside the dotted form rather than derived from it, because the two
+   * are not the same information: a body key may hold a dot, and splitting
+   * `a.b` back apart addresses `a` then `b` — a different slot, and usually
+   * somebody else's value.
+   */
+  segments: readonly string[]
+  value: unknown
+}
 
 /**
  * Every value in a body at one of `patterns`, with its concrete path.
@@ -340,7 +353,7 @@ export function valuesAt(
   const walk = (node: unknown, path: string[]): void => {
     const dotted = path.join('.')
     if (path.length > 0 && wanted.some((pattern) => matchesIn(pattern, path, content, unnamed))) {
-      found.push({ path: dotted, value: node })
+      found.push({ path: dotted, segments: path, value: node })
       if (!nested) return
     }
     if (Array.isArray(node)) {

@@ -34,13 +34,24 @@ describe('asset references in a body', () => {
       link: { $ref: 'pages/other' },
     }
     expect(collectAssetReferences(body)).toEqual([
-      { path: 'hero.image', id: ID_A },
-      { path: 'gallery.0', id: ID_B },
-      { path: 'gallery.1.image', id: ID_A },
+      { path: 'hero.image', segments: ['hero', 'image'], id: ID_A },
+      { path: 'gallery.0', segments: ['gallery', '0'], id: ID_B },
+      { path: 'gallery.1.image', segments: ['gallery', '1', 'image'], id: ID_A },
     ])
     expect(assetIdsOf(collectAssetReferences(body))).toEqual([ID_B, ID_A].sort())
-    expect(collectAssetReferences({ $asset: ID_A })).toEqual([{ path: '', id: ID_A }])
+    expect(collectAssetReferences({ $asset: ID_A })).toEqual([
+      { path: '', segments: [], id: ID_A },
+    ])
     expect(collectAssetReferences('text')).toEqual([])
+  })
+
+  it('keeps a key that holds a dot whole in the segments', () => {
+    // `path` is what `_meta.assets` and the references route report, and it is
+    // ambiguous by construction; `segments` is what the delivery route writes
+    // the resolved asset back by, and it cannot be.
+    expect(collectAssetReferences({ 'a.b': { $asset: ID_A } })).toEqual([
+      { path: 'a.b', segments: ['a.b'], id: ID_A },
+    ])
   })
 })
 
