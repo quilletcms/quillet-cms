@@ -3266,6 +3266,126 @@ describe('component settings, end to end', () => {
   })
 
   /**
+   * The second layer under all seven refusals: the component a row's stored
+   * body was written under, stamped on the row itself.
+   *
+   * It is a *floor*, not a ceiling — consulted only where the four documented
+   * inheritance routes say nothing — so it changes no answer inheritance has
+   * and cannot freeze a binding in place. What it makes impossible is a row
+   * that *had* a binding ending up with none, which is the whole invariant and
+   * the only thing a `<script>` on the public API has ever needed.
+   */
+  describe('the component a body was written under is stamped on its row', () => {
+    const NOTE = {
+      type: 'object',
+      properties: { body: { type: 'string', 'x-quillet': { widget: 'richtext' } } },
+      additionalProperties: false,
+    }
+    const DIRTY = '<p onclick="steal()">Hallo<script>steal()</script></p>'
+
+    it('keeps a folder-bound document bound when its folder default vanishes anyway', async () => {
+      const it_ = await fixture()
+      await it_.api.put('_schemas/note', 'en-US', { type: 'json', content: NOTE }).expect(200)
+      await it_.api
+        .put('zzz/_index', 'en-US', { type: 'json', content: { defaultSchema: 'note' } })
+        .expect(200)
+      const saved = await it_.api
+        .put('zzz/p', 'en-US', { type: 'json', content: { body: DIRTY } })
+        .expect(200)
+      expect(saved.body.schemaSource).toBe('folder')
+
+      // Behind every guard's back, which is the only way to reach this state
+      // now: the row the folder default is read from stops being live without
+      // any request having asked for it. That is the shape of all seven routes
+      // — the binding lives somewhere other than the row it governs — and the
+      // stamp is what holds when a route with no guard is found next.
+      const documents = app.get<Model<DocumentDocument>>(getModelToken(DocumentSchemaClass.name))
+      await documents
+        .updateOne(
+          { envId: new Types.ObjectId(it_.envId), key: 'zzz/_index', locale: 'en-US' },
+          { $set: { deletedAt: new Date() } },
+        )
+        .exec()
+
+      const read = await it_.api.get('zzz/p', 'en-US').expect(200)
+      expect(read.body.effectiveSchema).toBe('note')
+      // The row is where it is written down now, so that is what it reports.
+      expect(read.body.schemaSource).toBe('document')
+
+      // And the next ordinary save is still sanitised, published and served.
+      const again = await it_.api
+        .put('zzz/p', 'en-US', { type: 'json', content: { body: DIRTY } })
+        .expect(200)
+      expect(again.body.content).toEqual({ body: '<p>Hallo</p>' })
+      await it_.api.publish([{ key: '_schemas/note' }, { key: 'zzz/p' }]).expect(200)
+      const served = await it_.d.content('zzz/p').expect(200)
+      expect(served.body.content).toEqual({ body: '<p>Hallo</p>' })
+    })
+
+    /**
+     * The reason the stamp sits *under* inheritance rather than over it.
+     *
+     * Read first, a stamp would freeze a binding: a key whose default-locale
+     * row is rebound would keep its translations on the old component, and a
+     * translation is validated as its own fields merged over the default
+     * locale's body — so the two halves of one key would be measured against
+     * two different components, which is a translation nobody can save. Both
+     * rebinds below are ordinary and stay ordinary.
+     */
+    it('is a floor, not a ceiling: inheritance still rebinds what it binds', async () => {
+      const it_ = await fixture()
+      await it_.api.put('_schemas/note', 'en-US', { type: 'json', content: NOTE }).expect(200)
+      await it_.api
+        .put('_schemas/memo', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            properties: { body: { type: 'string', 'x-quillet': { widget: 'richtext' } } },
+            additionalProperties: false,
+          },
+        })
+        .expect(200)
+
+      // A folder default that changes moves the documents under it.
+      await it_.api
+        .put('zzz/_index', 'en-US', { type: 'json', content: { defaultSchema: 'note' } })
+        .expect(200)
+      await it_.api.put('zzz/p', 'en-US', { type: 'json', content: { body: DIRTY } }).expect(200)
+      await it_.api
+        .put('zzz/_index', 'en-US', { type: 'json', content: { defaultSchema: 'memo' } })
+        .expect(200)
+      const moved = await it_.api.get('zzz/p', 'en-US').expect(200)
+      expect(moved.body.effectiveSchema).toBe('memo')
+      expect(moved.body.schemaSource).toBe('folder')
+
+      // A key that is rebound moves its translations with it, which is what
+      // keeps a translation measured against the same component as the body it
+      // is merged over.
+      await it_.api
+        .put('blog/q', 'en-US', { type: 'json', schema: 'note', content: { body: '<p>hi</p>' } })
+        .expect(200)
+      await it_.api.put('blog/q', 'de-DE', { type: 'json', content: { body: DIRTY } }).expect(200)
+      await it_.api
+        .put('blog/q', 'en-US', { type: 'json', schema: 'memo', content: { body: '<p>hi</p>' } })
+        .expect(200)
+      const translation = await it_.api.get('blog/q', 'de-DE').expect(200)
+      expect(translation.body.effectiveSchema).toBe('memo')
+      expect(translation.body.schemaSource).toBe('key')
+    })
+
+    it('does not give an `_index` or a schema document a binding of its own', async () => {
+      const it_ = await fixture()
+      await it_.api.put('_schemas/note', 'en-US', { type: 'json', content: NOTE }).expect(200)
+      const index = await it_.api
+        .put('zzz/_index', 'en-US', { type: 'json', content: { defaultSchema: 'note' } })
+        .expect(200)
+      expect(index.body.effectiveSchema).toBeNull()
+      const schema = await it_.api.get('_schemas/note', 'en-US').expect(200)
+      expect(schema.body.effectiveSchema).toBeNull()
+    })
+  })
+
+  /**
    * The sixth route, and the one that moves every binding in the project at
    * once: bindings are read from the **default locale** — a key's from its
    * default-locale row, a folder's from the default-locale `_index`, a

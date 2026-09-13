@@ -4,14 +4,19 @@ import { Types, type Connection, type Model } from 'mongoose'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { syncEveryIndex, warnReservedEnvironments } from '../scripts/migrate'
+import { backfillBoundSchemas, syncEveryIndex, warnReservedEnvironments } from '../scripts/migrate'
 import { AppModule } from '../src/app.module'
 import {
   Environment,
   type EnvironmentDocument,
 } from '../src/environments/schemas/environment.schema'
 import { apiDirectory } from '../src/openapi/workspace'
-import { createProject, registerAndLogin } from './helpers/factory'
+import {
+  Document as DocumentSchemaClass,
+  type DocumentDocument,
+} from '../src/documents/schemas/document.schema'
+import { EnvironmentsService } from '../src/environments/environments.service'
+import { createProject, docs, registerAndLogin } from './helpers/factory'
 import { testMongoUri, testRedisUrl, withTestApp, type TestApp } from './setup'
 
 /**
@@ -193,6 +198,109 @@ describe('the index migration', () => {
  * one place a failure stops the rollout. So the job's own boot is exercised
  * here, with a dashboard build present, because that is what the image ships.
  */
+/**
+ * The stamp is the second layer under every refusal that keeps a bound document
+ * bound, and a second layer that covers only new content protects nothing that
+ * is already there — so the deploy that introduces `Document.boundSchema`
+ * back-fills it. Seeded through the API and then stripped, which is the state
+ * every row in every project is in on the day this ships.
+ */
+describe('the boundSchema back-fill', () => {
+  let harness: TestApp
+  let documents: Model<DocumentDocument>
+  let connection: Connection
+
+  beforeAll(async () => {
+    harness = await withTestApp()
+    documents = harness.app.get(getModelToken(DocumentSchemaClass.name))
+    connection = harness.app.get<Connection>(getConnectionToken())
+  })
+  afterAll(() => harness?.close())
+
+  /** Every way a binding is inherited, in one environment, then unstamped. */
+  async function seeded(): Promise<{ envId: Types.ObjectId }> {
+    const { cookie } = await registerAndLogin(harness.app)
+    const project = await createProject(harness.app, cookie, { locales: ['en-US', 'de-DE'] })
+    const api = docs(harness.app, cookie, project.slug, 'main')
+    const NOTE = {
+      type: 'object',
+      properties: { body: { type: 'string' } },
+      additionalProperties: false,
+    }
+    await api.put('_schemas/note', 'en-US', { type: 'json', content: NOTE }).expect(200)
+    // By its own `schema`.
+    await api
+      .put('blog/p', 'en-US', { type: 'json', schema: 'note', content: { body: 'a' } })
+      .expect(200)
+    // By its key: a translation that names nothing of its own.
+    await api.put('blog/p', 'de-DE', { type: 'json', content: { body: 'b' } }).expect(200)
+    // By its folder.
+    await api
+      .put('pages/_index', 'en-US', { type: 'json', content: { defaultSchema: 'note' } })
+      .expect(200)
+    await api.put('pages/a', 'en-US', { type: 'json', content: { body: 'c' } }).expect(200)
+    // Bound to nothing at all, which must stay that way.
+    await api.put('loose/x', 'en-US', { type: 'json', content: { anything: 1 } }).expect(200)
+
+    const envId = (await harness.app.get(EnvironmentsService).byKey(project.id, 'main'))
+      ._id as Types.ObjectId
+
+    // The state of every row stored before the field existed.
+    await documents.updateMany({ envId }, { $unset: { boundSchema: '' } }).exec()
+    return { envId }
+  }
+
+  const stampOf = async (envId: Types.ObjectId, key: string, locale: string) =>
+    (
+      await documents.findOne({ envId, key, locale }).select({ boundSchema: 1 }).lean<{
+        boundSchema?: string | null
+      }>()
+    )?.boundSchema ?? null
+
+  it('gives every inherited binding a stamp, and invents none', async () => {
+    const { envId } = await seeded()
+    expect(await stampOf(envId, 'blog/p', 'en-US')).toBeNull()
+
+    const reports = await backfillBoundSchemas(connection)
+    expect(reports.some((report) => report.stamped > 0)).toBe(true)
+
+    expect(await stampOf(envId, 'blog/p', 'en-US')).toBe('note')
+    // The key's binding, read from the default locale's row exactly as the
+    // API reads it.
+    expect(await stampOf(envId, 'blog/p', 'de-DE')).toBe('note')
+    // The folder's.
+    expect(await stampOf(envId, 'pages/a', 'en-US')).toBe('note')
+    // And the two kinds of row that never carry a binding of their own, plus
+    // one that genuinely has none.
+    expect(await stampOf(envId, 'pages/_index', 'en-US')).toBeNull()
+    expect(await stampOf(envId, '_schemas/note', 'en-US')).toBeNull()
+    expect(await stampOf(envId, 'loose/x', 'en-US')).toBeNull()
+  })
+
+  it('is idempotent: a second run stamps nothing and changes nothing', async () => {
+    const { envId } = await seeded()
+    await backfillBoundSchemas(connection)
+    const before = await documents.find({ envId }).select({ key: 1, boundSchema: 1 }).lean().exec()
+
+    const again = await backfillBoundSchemas(connection)
+    expect(again.every((report) => report.stamped === 0)).toBe(true)
+
+    const after = await documents.find({ envId }).select({ key: 1, boundSchema: 1 }).lean().exec()
+    expect(after).toEqual(before)
+  })
+
+  it('leaves a stamp that is already there alone', async () => {
+    const { envId } = await seeded()
+    await documents
+      .updateOne({ envId, key: 'pages/a', locale: 'en-US' }, { $set: { boundSchema: 'other' } })
+      .exec()
+
+    await backfillBoundSchemas(connection)
+
+    expect(await stampOf(envId, 'pages/a', 'en-US')).toBe('other')
+  })
+})
+
 describe('the migration job boot', () => {
   /** What the harness owns and this suite sets for itself. */
   const ENV = ['MONGO_URI', 'REDIS_URL', 'SESSION_SECRET', 'BASE_URL', 'DASHBOARD_DIST']

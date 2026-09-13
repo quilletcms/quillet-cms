@@ -636,12 +636,35 @@ export class DocumentsService {
 
     // What the row will hold once this write lands: `schema` absent leaves
     // whatever is there, which is what `applyMetadata` does further down.
+    const nextSchemaName =
+      input.schema !== undefined ? input.schema : (document?.schemaName ?? null)
     const { effectiveSchema } = effectiveSchemaOf(
       {
         key: parsed.key,
         type: input.type,
-        schemaName: input.schema !== undefined ? input.schema : (document?.schemaName ?? null),
+        schemaName: nextSchemaName,
+        // The stamp this row already carries, which is the floor under the
+        // four inheritance routes: a save may not silently unbind a body that
+        // was written under a component, so the one on the row goes on
+        // answering where nothing else does.
+        boundSchema: document?.boundSchema ?? null,
       },
+      effective.defaultSchema,
+      base?.get(parsed.key)?.schemaName ?? null,
+    )
+
+    // The same answer with the stamp taken out: what the four *documented*
+    // inheritance routes say on their own.
+    //
+    // The refusals below are decided on this rather than on the answer above,
+    // and the difference matters. The stamp is the second layer — it catches a
+    // route nobody has found yet — and if it were allowed to answer here it
+    // would silence the first: `schema: null` on a document bound by nothing
+    // else would quietly become a no-op instead of the 422 that tells its
+    // author what to do. A backstop that swallows the refusal it backs is
+    // worse than no backstop.
+    const { effectiveSchema: inheritedSchema } = effectiveSchemaOf(
+      { key: parsed.key, type: input.type, schemaName: nextSchemaName, boundSchema: null },
       effective.defaultSchema,
       base?.get(parsed.key)?.schemaName ?? null,
     )
@@ -653,7 +676,7 @@ export class DocumentsService {
 
     // And against the binding it has *now*: a write may not take the last one
     // away and supply a body in the same call.
-    this.assertStaysBound(parsed, document, effective, base, effectiveSchema)
+    this.assertStaysBound(parsed, document, effective, base, inheritedSchema)
 
     // The same rule about the *folder*, for the one write that carries a
     // folder's default: saving an `_index` without one is exactly as much of a
@@ -805,6 +828,22 @@ export class DocumentsService {
             cache: batch,
           }),
     )
+    // The binding this body was written under, stamped on the row (§8.5).
+    //
+    // A copy of a fact rather than the mechanism: `effectiveSchemaOf` resolves
+    // the four inheritance routes first and reads this only where all four say
+    // nothing, so a folder default that changes still rebinds and a key that is
+    // rebound still moves its translations. What the stamp adds is that a row
+    // which had a binding can never end up with none — the invariant, held by
+    // the row itself rather than by whatever it inherited from.
+    //
+    // Assigned unconditionally, so a deliberate rebind moves it with the
+    // binding rather than pinning the row to the first component it ever saw.
+    // `null` is only reachable for a row that has no binding at all, because
+    // `assertStaysBound` and `assertFolderStaysBinding` refuse every write that
+    // would take the last one away.
+    document.boundSchema = effectiveSchema
+
     // A write to a deleted key revives it: the caller asked for this
     // content to exist at this key, which is exactly what undelete means.
     const revived = document.deletedAt !== null
@@ -1061,7 +1100,12 @@ export class DocumentsService {
    * which would be a rule nobody could state.
    *
    * Measured as the binding *before* against the binding *after*, both through
-   * `effectiveSchemaOf`, so a `schema: null` that unbinds nothing is untouched:
+   * `effectiveSchemaOf` and both with `boundSchema` left out — the stamp is on
+   * every bound row, so consulting it here would answer "still bound" for every
+   * write and this refusal would never fire. The stamp is the layer *under*
+   * this one: it catches a binding that moved by a route with no guard, and
+   * must not silence the guard that already exists. So a `schema: null` that
+   * unbinds nothing is untouched:
    * a document the folder's default still binds — the dashboard's New instance
    * sends exactly that (§6.4) — and one that never had a binding to lose. A
    * document that does not exist yet has no stored body written under anything,
@@ -1079,7 +1123,15 @@ export class DocumentsService {
     if (effectiveSchema !== null) return
     if (document === null || document.deletedAt !== null) return
     const { effectiveSchema: before } = effectiveSchemaOf(
-      { key: parsed.key, type: document.type, schemaName: document.schemaName ?? null },
+      // Without the stamp on this side too, so "was it bound before" and "is it
+      // bound after" are one question asked twice: the stamp is on every bound
+      // row, and reading it here would make the answer always yes.
+      {
+        key: parsed.key,
+        type: document.type,
+        schemaName: document.schemaName ?? null,
+        boundSchema: null,
+      },
       effective.defaultSchema,
       base?.get(parsed.key)?.schemaName ?? null,
     )
@@ -1658,7 +1710,7 @@ export class DocumentsService {
       // Deleted rows too, sorted out below: a deleted row is not a document a
       // reference may point at, but it is still where its key's binding is
       // written down (`defaultLocaleSchemas`).
-      .select({ key: 1, locale: 1, type: 1, schemaName: 1, deletedAt: 1 })
+      .select({ key: 1, locale: 1, type: 1, schemaName: 1, boundSchema: 1, deletedAt: 1 })
       .session(session)
       .lean<
         {
@@ -1666,6 +1718,7 @@ export class DocumentsService {
           locale: string
           type: string
           schemaName?: string | null
+          boundSchema?: string | null
           deletedAt?: Date | null
         }[]
       >()
@@ -1711,7 +1764,12 @@ export class DocumentsService {
         continue
       }
       const { effectiveSchema } = effectiveSchemaOf(
-        { key: target.key, type: target.type, schemaName: target.schemaName ?? null },
+        {
+          key: target.key,
+          type: target.type,
+          schemaName: target.schemaName ?? null,
+          boundSchema: target.boundSchema ?? null,
+        },
         settings.get(target.key)?.defaultSchema ?? null,
         boundByKey.get(target.key) ?? null,
       )

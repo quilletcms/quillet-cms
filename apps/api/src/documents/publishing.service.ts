@@ -564,7 +564,12 @@ export class PublishingService {
       // page and its translation published together are one decision.
       const inBatch = batchByIdentity.get(identityOf(document.key, ctx.project.defaultLocale))
       const { effectiveSchema } = effectiveSchemaOf(
-        { key: document.key, type: document.type, schemaName: document.schemaName ?? null },
+        {
+          key: document.key,
+          type: document.type,
+          schemaName: document.schemaName ?? null,
+          boundSchema: document.boundSchema ?? null,
+        },
         settings.get(document.key)?.defaultSchema ?? null,
         inBatch?.schemaName ?? bases.get(document.key)?.schemaName ?? null,
       )

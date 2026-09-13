@@ -222,7 +222,15 @@ export class DocumentsQueryService {
         refs: parsed.key,
         deletedAt: null,
       })
-      .select({ key: 1, locale: 1, type: 1, schemaName: 1, preview: 1, currentVersionId: 1 })
+      .select({
+        key: 1,
+        locale: 1,
+        type: 1,
+        schemaName: 1,
+        boundSchema: 1,
+        preview: 1,
+        currentVersionId: 1,
+      })
       .sort({ key: 1, locale: 1 })
       .limit(MAX_REFERENCES)
       .lean<
@@ -231,6 +239,7 @@ export class DocumentsQueryService {
           locale: string
           type: string
           schemaName?: string | null
+          boundSchema?: string | null
           preview?: string | null
           currentVersionId?: Types.ObjectId | null
         }[]
@@ -274,7 +283,12 @@ export class DocumentsQueryService {
     for (const row of rows) {
       const content = row.currentVersionId ? contentOf.get(String(row.currentVersionId)) : undefined
       const { effectiveSchema } = effectiveSchemaOf(
-        { key: row.key, type: row.type, schemaName: row.schemaName ?? null },
+        {
+          key: row.key,
+          type: row.type,
+          schemaName: row.schemaName ?? null,
+          boundSchema: row.boundSchema ?? null,
+        },
         settings.get(row.key)?.defaultSchema ?? null,
         bound.get(row.key) ?? null,
       )

@@ -62,6 +62,34 @@ export class Document {
   schemaName!: string | null
 
   /**
+   * The component this row's **stored body was written under**, stamped on
+   * every save, or `null` for a body that was written under none.
+   *
+   * A copy of a fact, not the mechanism. `effectiveSchemaOf` resolves a binding
+   * the four documented ways — the singleton key, the row's own `schemaName`,
+   * the key's default-locale row, the folder's `defaultSchema` — and falls
+   * through to this only when all four say nothing. So changing a folder
+   * default still rebinds the documents under it and changing a key's
+   * default-locale row still rebinds its translations, which is what keeps the
+   * two locales of one key measured against the same component; what this adds
+   * is that a row which *had* a binding can never end up with none.
+   *
+   * It exists because taking a binding away is how a `<script>` reaches the
+   * public API: a bound body is sanitised on the way in and again at publish,
+   * an unbound one is stored exactly as it was sent and delivered the same way.
+   * Seven routes to that state were closed one at a time, every one of them the
+   * same shape — the binding lives somewhere other than the row it governs.
+   * The refusals are the first layer and they are where the rule is enforced;
+   * this is the second, and it holds for a route nobody has found yet.
+   *
+   * Back-filled by `apps/api/scripts/migrate.ts` for every row stored before
+   * the field existed, because a second layer that covers only new content
+   * protects nothing that is already there.
+   */
+  @Prop({ type: String, default: null })
+  boundSchema!: string | null
+
+  /**
    * The keys this document's *current* version points at with
    * `{ "$ref": … }`, distinct and sorted.
    *

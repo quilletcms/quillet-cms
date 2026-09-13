@@ -21,6 +21,8 @@ export type BoundRow = {
   locale: string
   type: string
   schemaName?: string | null
+  /** The component the stored body was written under — the floor under the four. */
+  boundSchema?: string | null
   preview?: string | null
   currentVersionId?: Types.ObjectId | null
   publishedVersionId?: Types.ObjectId | null
@@ -80,6 +82,7 @@ export async function boundTo(
       locale: 1,
       type: 1,
       schemaName: 1,
+      boundSchema: 1,
       preview: 1,
       currentVersionId: 1,
       publishedVersionId: 1,
@@ -128,7 +131,12 @@ export async function boundTo(
   const bound = rows.map((row) => ({
     ...row,
     effectiveSchema: effectiveSchemaOf(
-      { key: row.key, type: row.type, schemaName: row.schemaName ?? null },
+      {
+        key: row.key,
+        type: row.type,
+        schemaName: row.schemaName ?? null,
+        boundSchema: row.boundSchema ?? null,
+      },
       settings.get(row.key)?.defaultSchema ?? null,
       boundByKey.get(row.key) ?? elsewhere.get(row.key) ?? null,
     ).effectiveSchema,

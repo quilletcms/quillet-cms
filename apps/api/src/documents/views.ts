@@ -1,4 +1,6 @@
+import { SCHEMAS_PREFIX } from '../schemas/schema-key'
 import { singletonNameOf } from '../schemas/singletons'
+import { INDEX_KEY } from './key.util'
 import type { DocumentVersion } from './schemas/document-version.schema'
 
 /** Whether `searchable` was decided by the document or inherited from a folder. */
@@ -74,9 +76,32 @@ export type SchemaBinding = {
  * `document` is this row's own name, `key` is the default locale's row,
  * `folder` is an ancestor's `defaultSchema`. The four are the four places to go
  * and change it, which is the question a reader is really asking.
+ *
+ * `boundSchema` is the **floor** under all four, never a fifth answer above
+ * them: the component this row's stored body was written under, stamped on
+ * every save, consulted only where the four say nothing. Put above them it
+ * would freeze a binding in place — a key whose default-locale row was rebound
+ * would keep its translations on the old component, and a translation is
+ * validated as its own fields merged over the default locale's body, so the two
+ * halves of one key measured against two components is a translation nobody can
+ * save. Put underneath them it changes no answer that inheritance has, and
+ * makes it impossible for a row that *had* a binding to end up with none —
+ * which is the whole of the invariant, and the only thing the stamp is for. A
+ * row supplying its own binding that way reports `document`, because the row is
+ * where it is written down.
  */
 export function effectiveSchemaOf(
-  document: { key: string; type: string; schemaName: string | null },
+  document: {
+    key: string
+    type: string
+    schemaName: string | null
+    /**
+     * Required rather than optional, so a new reader cannot quietly leave it
+     * out: two readers of one rule is how this branch has been bitten
+     * repeatedly, and a caller with no stamp to hand passes `null` and says so.
+     */
+    boundSchema: string | null
+  },
   folderDefaultSchema: string | null,
   defaultLocaleSchema: string | null = null,
 ): SchemaBinding {
@@ -89,9 +114,12 @@ export function effectiveSchemaOf(
   // `undefined`.
   const own = document.schemaName ?? null
   const schema = own ?? defaultLocaleSchema ?? null
+  const stamp = document.boundSchema ?? null
   // A folder's `defaultSchema` binds its json documents only: there is no body
   // to check in an md or text page, so one inherits nothing.
-  const effectiveSchema = document.type === 'json' ? (schema ?? folderDefaultSchema) : null
+  const inherited = document.type === 'json' ? (schema ?? folderDefaultSchema) : null
+  const effectiveSchema =
+    inherited ?? (document.type === 'json' && !isIndexOrSchemaKey(document.key) ? stamp : null)
   return {
     effectiveSchema,
     schemaSource:
@@ -101,8 +129,24 @@ export function effectiveSchemaOf(
           ? 'document'
           : schema !== null
             ? 'key'
-            : 'folder',
+            : folderDefaultSchema !== null
+              ? 'folder'
+              : 'document',
   }
+}
+
+/**
+ * The two kinds of key that never carry an effective schema of their own.
+ *
+ * `effectiveSettingsFor` nulls `defaultSchema` for both (slice 2 §2.2): an
+ * `_index` *is* the settings that carry the default and a schema *is* the
+ * schema, so neither may report one as a binding of its own. Restated here
+ * because the stamp is read below the folder default rather than through it,
+ * and a rule enforced in one reader and not the other is how these two answers
+ * would come to disagree.
+ */
+function isIndexOrSchemaKey(key: string): boolean {
+  return INDEX_KEY.test(key) || key.startsWith(SCHEMAS_PREFIX)
 }
 
 /**
@@ -164,6 +208,13 @@ export type DocumentRow = {
   /** Named as it is stored; the view calls it `schema`. */
   schemaName: string | null
   /**
+   * The component this row's stored body was written under — the floor under
+   * the four inheritance routes, never a fifth above them. Optional in the
+   * type, not in the rule: a row written before the field existed carries none
+   * until the back-fill runs, and `effectiveSchemaOf` reads `null` for it.
+   */
+  boundSchema?: string | null
+  /**
    * Derived on save from the body and the schema in force, and read straight
    * out. Optional in the type, not on the wire: a row written before the field
    * existed carries none at all, and the view answers `null` for it.
@@ -203,7 +254,20 @@ export type DocumentViewParts = {
  * to the client, and the leak would be silent.
  */
 export function toDocumentView(row: DocumentRow, parts: DocumentViewParts): DocumentView {
-  const binding = effectiveSchemaOf(row, parts.folderDefaultSchema, parts.defaultLocaleSchema)
+  // Field by field rather than a spread: `row` is a hydrated Mongoose document
+  // on every write path, and spreading one copies its internals instead of its
+  // paths — `key` and `type` come back `undefined` and every binding resolves
+  // to nothing.
+  const binding = effectiveSchemaOf(
+    {
+      key: row.key,
+      type: row.type,
+      schemaName: row.schemaName,
+      boundSchema: row.boundSchema ?? null,
+    },
+    parts.folderDefaultSchema,
+    parts.defaultLocaleSchema,
+  )
 
   return {
     key: row.key,

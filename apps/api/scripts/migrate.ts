@@ -2,6 +2,10 @@ import { NestFactory } from '@nestjs/core'
 import { getConnectionToken } from '@nestjs/mongoose'
 import type { Connection, Types } from 'mongoose'
 import { AppModule } from '../src/app.module'
+import { parseFolderSettings } from '../src/documents/folder-settings'
+import { folderDefaultsApplyTo } from '../src/documents/folders.service'
+import { ancestorFolders, INDEX_KEY, INDEX_SEGMENT } from '../src/documents/key.util'
+import { effectiveSchemaOf } from '../src/documents/views'
 import { RESERVED_ENVIRONMENT_KEYS } from '../src/environments/environments.controller'
 
 /** What one model's reconciliation did, as one line of the job's output. */
@@ -87,6 +91,171 @@ export async function warnReservedEnvironments(
   })
 }
 
+/** What one environment's back-fill did, as one line of the job's output. */
+export type BoundSchemaReport = {
+  project: string
+  env: string
+  /** Rows that had a binding and no stamp, and now carry one. */
+  stamped: number
+}
+
+/**
+ * Gives every row stored before `Document.boundSchema` existed the component
+ * its body was written under.
+ *
+ * **Why a migration and not just the write path.** The stamp is the second
+ * layer under the refusals that keep a bound document bound: it answers where
+ * all four inheritance routes say nothing, so a binding that moves by a route
+ * nobody has found yet cannot leave a body unbound — and an unbound body is
+ * stored and served exactly as it was sent, which is how a `<script>` reaches
+ * the public delivery API. Stamped only on save, it would protect nothing that
+ * already exists: every document in every project would stay uncovered until
+ * somebody happened to edit it. So it is back-filled here, on the deploy that
+ * introduces it.
+ *
+ * **Idempotent, like everything else in this job.** Only rows whose
+ * `boundSchema` is unset are touched, and only where inheritance resolves to a
+ * component — so a second run writes nothing, and a row that is genuinely bound
+ * to nothing stays that way rather than being given a binding it never had.
+ *
+ * The binding is resolved exactly as the API resolves it, through the very same
+ * `effectiveSchemaOf`, from the three sources that live outside the row: the
+ * key's default-locale row, the deepest ancestor `_index` naming a
+ * `defaultSchema`, and the reserved singleton key. Re-deriving it here with a
+ * second copy of that rule is how the stamp would come to disagree with the
+ * reader on the day it matters.
+ *
+ * Per environment rather than in one pass, because a binding is an
+ * environment's fact: the same key in `main` and in `staging` is two documents
+ * with two bindings, and one query over the project would have to carry the
+ * environment through every map anyway.
+ */
+export async function backfillBoundSchemas(connection: Connection): Promise<BoundSchemaReport[]> {
+  const reports: BoundSchemaReport[] = []
+  const projects = await connection.models.Project.find()
+    .select({ slug: 1, defaultLocale: 1 })
+    .lean<{ _id: Types.ObjectId; slug: string; defaultLocale: string }[]>()
+    .exec()
+
+  for (const project of projects) {
+    const environments = await connection.models.Environment.find({ projectId: project._id })
+      .select({ key: 1 })
+      .lean<{ _id: Types.ObjectId; key: string }[]>()
+      .exec()
+
+    for (const environment of environments) {
+      const stamped = await backfillEnvironment(
+        connection,
+        project._id,
+        environment._id,
+        project.defaultLocale,
+      )
+      if (stamped > 0) reports.push({ project: project.slug, env: environment.key, stamped })
+    }
+  }
+  return reports
+}
+
+/** One environment's worth of it, grouped so each component costs one write. */
+async function backfillEnvironment(
+  connection: Connection,
+  projectId: Types.ObjectId,
+  envId: Types.ObjectId,
+  defaultLocale: string,
+): Promise<number> {
+  const scope = { projectId, envId, type: 'json' }
+  // Every json row of the environment, including the soft-deleted ones at the
+  // default locale: such a row goes on binding its key (`defaultLocaleSchemas`),
+  // so leaving it out would under-stamp its translations.
+  const rows = await connection.models.Document.find(scope)
+    .select({ key: 1, locale: 1, schemaName: 1, boundSchema: 1, currentVersionId: 1, deletedAt: 1 })
+    .lean<
+      {
+        _id: Types.ObjectId
+        key: string
+        locale: string
+        schemaName?: string | null
+        boundSchema?: string | null
+        currentVersionId?: Types.ObjectId | null
+        deletedAt?: Date | null
+      }[]
+    >()
+    .exec()
+  if (rows.length === 0) return 0
+
+  // The folder tree's defaults, read from the `_index` bodies at the default
+  // locale — the only rows folder settings are ever read from.
+  const indexRows = rows.filter(
+    (row) =>
+      INDEX_KEY.test(row.key) && row.locale === defaultLocale && (row.deletedAt ?? null) === null,
+  )
+  const indexVersionIds = indexRows
+    .map((row) => row.currentVersionId)
+    .filter((id): id is Types.ObjectId => id !== null && id !== undefined)
+  const bodies = indexVersionIds.length
+    ? await connection.models.DocumentVersion.find({ _id: { $in: indexVersionIds } })
+        .select({ content: 1 })
+        .lean<{ _id: Types.ObjectId; content?: unknown }[]>()
+        .exec()
+    : []
+  const contentOf = new Map(bodies.map((body) => [String(body._id), body.content]))
+  const defaultOf = new Map<string, string>()
+  for (const row of indexRows) {
+    const content = row.currentVersionId ? contentOf.get(String(row.currentVersionId)) : undefined
+    const name = parseFolderSettings(content).defaultSchema
+    if (name !== undefined) defaultOf.set(row.key.slice(0, -INDEX_SEGMENT.length), name)
+  }
+
+  // The key's own binding: the default locale's row, deleted or not.
+  const boundByKey = new Map(
+    rows
+      .filter((row) => row.locale === defaultLocale)
+      .map((row) => [row.key, row.schemaName ?? null]),
+  )
+
+  /** The deepest ancestor `_index` naming a default, as the reader resolves it. */
+  const folderDefaultFor = (key: string): string | null => {
+    if (!folderDefaultsApplyTo(key) || INDEX_KEY.test(key)) return null
+    // A key the grammar would refuse today cannot be parsed for its ancestors,
+    // and a migration is not the place to fail over one: it inherits nothing
+    // rather than stopping the deploy.
+    let folders: string[]
+    try {
+      folders = ancestorFolders(key)
+    } catch {
+      return null
+    }
+    for (let at = folders.length - 1; at >= 0; at--) {
+      const name = defaultOf.get(folders[at])
+      if (name !== undefined) return name
+    }
+    return null
+  }
+
+  const byName = new Map<string, Types.ObjectId[]>()
+  for (const row of rows) {
+    if ((row.deletedAt ?? null) !== null) continue
+    if ((row.boundSchema ?? null) !== null) continue
+    const { effectiveSchema } = effectiveSchemaOf(
+      { key: row.key, type: 'json', schemaName: row.schemaName ?? null, boundSchema: null },
+      folderDefaultFor(row.key),
+      boundByKey.get(row.key) ?? null,
+    )
+    if (effectiveSchema === null) continue
+    byName.set(effectiveSchema, [...(byName.get(effectiveSchema) ?? []), row._id])
+  }
+
+  let stamped = 0
+  for (const [name, ids] of byName) {
+    const result = await connection.models.Document.updateMany(
+      { _id: { $in: ids } },
+      { $set: { boundSchema: name } },
+    ).exec()
+    stamped += result.modifiedCount ?? ids.length
+  }
+  return stamped
+}
+
 /**
  * The deploy-time step spec §12.3 asks for: index creation as an idempotent
  * migration, never implicit on first write.
@@ -123,6 +292,13 @@ async function migrate(): Promise<void> {
     // has no rename.
     for (const shadowed of await warnReservedEnvironments(connection)) {
       process.stdout.write(`${JSON.stringify({ event: 'environment.reserved', ...shadowed })}\n`)
+    }
+    // After the indexes, because it writes: a back-fill that ran before the
+    // unique index was built would be a back-fill over rows the index has not
+    // vetted. Silent when there is nothing to do, which is every run after the
+    // first.
+    for (const report of await backfillBoundSchemas(connection)) {
+      process.stdout.write(`${JSON.stringify({ event: 'binding.stamped', ...report })}\n`)
     }
     process.stdout.write(`${JSON.stringify({ event: 'migrate.complete' })}\n`)
   } finally {

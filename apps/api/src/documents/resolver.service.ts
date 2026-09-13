@@ -57,11 +57,13 @@ type Candidate = {
   type: DocumentType
   /** The schema this row names, or `null` where it inherits one. */
   schemaName: string | null
+  /** The component the stored body was written under — the floor under the four. */
+  boundSchema: string | null
   content: unknown
 }
 
-/** The two fields of a document row this surface reads off it. */
-type RowFacts = { type: DocumentType; schemaName: string | null }
+/** The three fields of a document row this surface reads off it. */
+type RowFacts = { type: DocumentType; schemaName: string | null; boundSchema: string | null }
 
 /**
  * What one request's worth of resolution shares.
@@ -629,7 +631,7 @@ export class ResolverService {
 
     const rows = await this.documents
       .find({ _id: { $in: ids } })
-      .select({ type: 1, schemaName: 1 })
+      .select({ type: 1, schemaName: 1, boundSchema: 1 })
       .exec()
     // Narrowed here rather than on the schema, which stays `string` because a
     // write arrives as one. The `@Prop`'s `enum` and the `z.enum(DOCUMENT_TYPES)`
@@ -639,7 +641,11 @@ export class ResolverService {
     return new Map(
       rows.map((row) => [
         String(row._id),
-        { type: row.type as DocumentType, schemaName: row.schemaName ?? null },
+        {
+          type: row.type as DocumentType,
+          schemaName: row.schemaName ?? null,
+          boundSchema: row.boundSchema ?? null,
+        },
       ]),
     )
   }
@@ -659,7 +665,13 @@ function candidateOf(
 ): Candidate | null {
   const row = version && rowOf.get(String(version.documentId))
   if (!version || !row) return null
-  return { version, type: row.type, schemaName: row.schemaName, content: version.content }
+  return {
+    version,
+    type: row.type,
+    schemaName: row.schemaName,
+    boundSchema: row.boundSchema,
+    content: version.content,
+  }
 }
 
 /**

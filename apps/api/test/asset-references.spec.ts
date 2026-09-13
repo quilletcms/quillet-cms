@@ -39,9 +39,7 @@ describe('asset references in a body', () => {
       { path: 'gallery.1.image', segments: ['gallery', '1', 'image'], id: ID_A },
     ])
     expect(assetIdsOf(collectAssetReferences(body))).toEqual([ID_B, ID_A].sort())
-    expect(collectAssetReferences({ $asset: ID_A })).toEqual([
-      { path: '', segments: [], id: ID_A },
-    ])
+    expect(collectAssetReferences({ $asset: ID_A })).toEqual([{ path: '', segments: [], id: ID_A }])
     expect(collectAssetReferences('text')).toEqual([])
   })
 

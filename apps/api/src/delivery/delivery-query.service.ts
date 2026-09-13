@@ -33,6 +33,8 @@ type CandidateRow = {
   order: number
   tags: string[]
   schemaName: string | null
+  /** The component the stored body was written under — the floor under the four. */
+  boundSchema: string | null
   publishedVersionId: Types.ObjectId | null
 }
 
@@ -153,7 +155,7 @@ export class DeliveryQueryService {
       items.map((entry) => [
         entry.row.key,
         effectiveSchemaOf(
-          entry.row,
+          { ...entry.row, boundSchema: entry.row.boundSchema ?? null },
           settings?.get(entry.row.key)?.defaultSchema ?? null,
           bound.get(entry.row.key) ?? null,
         ).effectiveSchema,
@@ -211,6 +213,7 @@ export class DeliveryQueryService {
         order: 1,
         tags: 1,
         schemaName: 1,
+        boundSchema: 1,
         publishedVersionId: 1,
       })
       .lean<CandidateRow[]>()
