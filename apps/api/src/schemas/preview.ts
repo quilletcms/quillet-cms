@@ -30,6 +30,12 @@ export function previewFieldOf(schema: unknown): string | null {
  * non-empty string is no label at all — including the case where the schema's
  * preview field is one the body does not hold, which is every instance created
  * before the field was filled in.
+ *
+ * Cut by *code point*, not by `String.prototype.slice`: an emoji or any other
+ * astral character is a surrogate pair in a JavaScript string, and cutting
+ * between its halves stores a lone surrogate — which is not a character, does
+ * not round-trip through JSON for every client, and draws as a replacement
+ * box. A label is a thing a person reads, so the unit is the thing they see.
  */
 export function previewOf(content: unknown, field: string | null): string | null {
   if (field === null) return null
@@ -38,5 +44,6 @@ export function previewOf(content: unknown, field: string | null): string | null
   if (typeof value !== 'string') return null
   const trimmed = value.trim()
   if (trimmed === '') return null
-  return trimmed.length > PREVIEW_LIMIT ? trimmed.slice(0, PREVIEW_LIMIT) : trimmed
+  const characters = [...trimmed]
+  return characters.length > PREVIEW_LIMIT ? characters.slice(0, PREVIEW_LIMIT).join('') : trimmed
 }

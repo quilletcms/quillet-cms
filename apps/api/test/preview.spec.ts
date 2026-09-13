@@ -54,4 +54,19 @@ describe('previewOf', () => {
       'x'.repeat(PREVIEW_LIMIT),
     )
   })
+
+  it('cuts between characters, never through one', () => {
+    // An emoji is a surrogate pair, so a cut by UTF-16 code unit at the limit
+    // would store the first half of one: not a character, and a replacement
+    // box wherever it is drawn.
+    const label = `${'x'.repeat(PREVIEW_LIMIT - 1)}\u{1F600}tail`
+    const cut = previewOf({ headline: label }, 'headline')
+    expect(cut).toBe(`${'x'.repeat(PREVIEW_LIMIT - 1)}\u{1F600}`)
+    expect([...(cut ?? '')]).toHaveLength(PREVIEW_LIMIT)
+    // No lone surrogate anywhere in it.
+    expect(cut).toBe(cut?.normalize())
+    expect(
+      /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(cut ?? ''),
+    ).toBe(false)
+  })
 })
