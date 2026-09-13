@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import CodeMirror from '@uiw/react-codemirror'
 import { json } from '@codemirror/lang-json'
 import { forceLinting, linter, type Diagnostic } from '@codemirror/lint'
@@ -15,6 +15,11 @@ import { problemSegments, type Problem } from '@/lib/json-schema-problems'
 export interface JsonEditorApi {
   /** Puts the cursor at an offset, focuses, and scrolls it into view. */
   focusAt: (from: number) => void
+  /**
+   * Replaces the selection — or writes at the cursor when there is none — and
+   * puts focus back in the text.
+   */
+  insertText: (text: string) => void
 }
 
 /**
@@ -161,6 +166,17 @@ interface JsonEditorProps {
    * ref would have to be forwarded through it.
    */
   onReady?: (api: JsonEditorApi | null) => void
+  /**
+   * Buttons for the toolbar, after Pretty-print — today, "Insert file…"
+   * (spec §9.6).
+   *
+   * A slot rather than a prop per tool, because what belongs there is the
+   * *document's* business and not the editor's: which documents may hold a
+   * `$asset` is a rule about keys and types, and an editor that knew it would
+   * be the second place that rule lives. Drawn only where the toolbar is, so a
+   * read-only body offers nothing that would edit it.
+   */
+  tools?: ReactNode
 }
 
 /**
@@ -183,6 +199,7 @@ export function JsonEditor({
   label,
   diagnostics = NO_PROBLEMS,
   onReady,
+  tools,
 }: JsonEditorProps) {
   const viewRef = useRef<EditorView | null>(null)
   // Derived rather than held: whether the text is JSON is a fact about the
@@ -230,10 +247,26 @@ export function JsonEditor({
     view.dispatch({ selection: { anchor: at }, scrollIntoView: true })
   }, [])
 
+  const insertText = useCallback((text: string) => {
+    const view = viewRef.current
+    if (!view) return
+    // Over the selection, or at the cursor when there is none — the edit a
+    // paste makes, which is also what makes it one step of the undo history
+    // rather than a delete and an insert somebody has to press Ctrl+Z through
+    // twice.
+    view.dispatch(view.state.replaceSelection(text))
+    // The person was typing when they went to the picker, and this is where
+    // they were: a dialog that handed focus back to the button beside the text
+    // would cost them their place.
+    view.focus()
+  }, [])
+
+  const api = useMemo(() => ({ focusAt, insertText }), [focusAt, insertText])
+
   useEffect(() => {
-    onReady?.({ focusAt })
+    onReady?.(api)
     return () => onReady?.(null)
-  }, [onReady, focusAt])
+  }, [onReady, api])
 
   const extensions = useMemo(
     () => [
@@ -268,6 +301,7 @@ export function JsonEditor({
           >
             Pretty-print
           </Button>
+          {tools}
         </EditorToolbar>
       )}
 

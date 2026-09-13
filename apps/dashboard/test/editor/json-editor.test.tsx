@@ -142,4 +142,80 @@ describe('JsonEditor', () => {
     const view = EditorView.findFromDOM(container.querySelector('.cm-editor') as HTMLElement)
     expect(view!.state.selection.main.head).toBe(4)
   })
+
+  it('inserts text over the selection through its api, as one undoable edit', async () => {
+    const ready: JsonEditorApi[] = []
+    const onChange = vi.fn()
+    const { container } = render(
+      <JsonEditor
+        value='{"hero": null}'
+        onChange={onChange}
+        onValidity={() => {}}
+        onReady={(api) => {
+          if (api) ready.push(api)
+        }}
+      />,
+    )
+
+    await waitFor(() => expect(ready).not.toHaveLength(0))
+    const view = EditorView.findFromDOM(container.querySelector('.cm-editor') as HTMLElement)!
+    // The `null` in `{"hero": null}`.
+    view.dispatch({ selection: { anchor: 9, head: 13 } })
+    ready[0].insertText('{ "$asset": "abc" }')
+
+    // The text only: CodeMirror hands its own `ViewUpdate` along as a second
+    // argument, which is not part of what this asserts.
+    expect(onChange.mock.lastCall?.[0]).toBe('{"hero": { "$asset": "abc" }}')
+    // Back in the text afterwards: the picker was a detour from typing.
+    expect(view.hasFocus).toBe(true)
+  })
+
+  it('inserts at the cursor when nothing is selected', async () => {
+    const ready: JsonEditorApi[] = []
+    const onChange = vi.fn()
+    const { container } = render(
+      <JsonEditor
+        value="{}"
+        onChange={onChange}
+        onValidity={() => {}}
+        onReady={(api) => {
+          if (api) ready.push(api)
+        }}
+      />,
+    )
+
+    await waitFor(() => expect(ready).not.toHaveLength(0))
+    const view = EditorView.findFromDOM(container.querySelector('.cm-editor') as HTMLElement)!
+    view.dispatch({ selection: { anchor: 1 } })
+    ready[0].insertText('"a": 1')
+    expect(onChange.mock.lastCall?.[0]).toBe('{"a": 1}')
+  })
+
+  it('draws the tools it is handed in the toolbar, after Pretty-print', () => {
+    render(
+      <JsonEditor
+        value="{}"
+        onChange={() => {}}
+        onValidity={() => {}}
+        tools={<button type="button">Insert file…</button>}
+      />,
+    )
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Pretty-print',
+      'Insert file…',
+    ])
+  })
+
+  it('draws no toolbar at all when the body is read-only, tools included', () => {
+    render(
+      <JsonEditor
+        value="{}"
+        onChange={() => {}}
+        onValidity={() => {}}
+        readOnly
+        tools={<button type="button">Insert file…</button>}
+      />,
+    )
+    expect(screen.queryAllByRole('button')).toEqual([])
+  })
 })

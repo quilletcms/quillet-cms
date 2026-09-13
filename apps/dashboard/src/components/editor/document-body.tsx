@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import { TextEditor } from './text-editor'
 import { LoadingState } from '@/components/states/loading-state'
 import type { JsonEditorApi } from './json-editor'
@@ -36,6 +36,14 @@ interface DocumentBodyProps {
   diagnostics?: Problem[]
   /** JSON only: handed the editor's remote control, and `null` on the way out. */
   onEditorReady?: (api: JsonEditorApi | null) => void
+  /**
+   * JSON only: extra buttons for the editor's toolbar (spec §9.6).
+   *
+   * Only there, and not passed on to the other two editors: what the tools do
+   * is write JSON into the text, and there is no such thing in a Markdown or a
+   * plain-text body.
+   */
+  tools?: ReactNode
 }
 
 /**
@@ -56,6 +64,7 @@ export function DocumentBody({
   label,
   diagnostics,
   onEditorReady,
+  tools,
 }: DocumentBodyProps) {
   return (
     <Suspense fallback={<LoadingState label="Loading the editor" rows={4} />}>
@@ -68,6 +77,7 @@ export function DocumentBody({
           label={label}
           diagnostics={diagnostics}
           onReady={onEditorReady}
+          tools={tools}
         />
       ) : type === 'md' ? (
         <MarkdownEditor value={value} onChange={onChange} readOnly={readOnly} label={label} />

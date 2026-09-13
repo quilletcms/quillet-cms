@@ -39,6 +39,20 @@ export interface AssetPickerProps {
   /** The field's `maxBytes` (§8.2), applied to each page as it arrives. */
   maxBytes?: number
   onChoose: (asset: AssetView) => void
+  /**
+   * Focus, once the dialog has closed, for a caller with somewhere better to
+   * put it than the control that opened the dialog.
+   *
+   * Answer `true` to say focus has been dealt with; anything else leaves it to
+   * the opener, which is what a form field wants. The JSON view is the caller
+   * that wants the other thing: it writes at the cursor, so the person belongs
+   * back in the text rather than on the toolbar button they passed through.
+   *
+   * Called after the dialog is gone rather than when the file is chosen,
+   * because until then the focus scope is still holding focus and about to
+   * hand it somewhere itself.
+   */
+  returnFocus?: () => boolean
 }
 
 /**
@@ -53,7 +67,7 @@ export interface AssetPickerProps {
  * than the last search and the last highlight left where somebody abandoned
  * them.
  */
-export function AssetPicker({ open, onOpenChange, ...rest }: AssetPickerProps) {
+export function AssetPicker({ open, onOpenChange, returnFocus, ...rest }: AssetPickerProps) {
   /**
    * Whatever had focus when the dialog opened, so it can have it back.
    *
@@ -87,6 +101,13 @@ export function AssetPicker({ open, onOpenChange, ...rest }: AssetPickerProps) {
           // Ours rather than Radix's: the handler after this one focuses a
           // trigger that does not exist. Skipped for an opener that has since
           // left the page, where the browser's own answer is the better one.
+          //
+          // The caller goes first, because the only caller that answers here
+          // has a cursor to put somebody back at.
+          if (returnFocus?.()) {
+            event.preventDefault()
+            return
+          }
           if (!opener.current?.isConnected) return
           event.preventDefault()
           opener.current.focus()

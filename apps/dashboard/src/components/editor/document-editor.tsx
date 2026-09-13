@@ -15,6 +15,7 @@ import { isIndexKey, isSchemaKey } from '@/lib/key'
 import { problemSegments } from '@/lib/json-schema-problems'
 import { DocumentBody } from './document-body'
 import { InheritedPanel } from './inherited-panel'
+import { InsertAssetButton } from './insert-asset-button'
 import { MetadataForm } from './metadata-form'
 import { SchemaErrors } from './schema-errors'
 import { UnsavedGuard } from './unsaved-guard'
@@ -181,6 +182,20 @@ export function DocumentEditor({
       onValidity={draft.onValidity}
       diagnostics={problems}
       onEditorReady={onEditorReady}
+      tools={
+        // Any json document that can hold content — which is every one of them
+        // but a schema, where the API refuses a `$asset` outright (§8.1). A
+        // folder's `_index` may hold one; whether it should is the folder's
+        // business, and nothing here is better placed to say.
+        doc.type === 'json' && !isSchemaKey(doc.key) ? (
+          <InsertAssetButton
+            slug={slug}
+            // The pointer and nothing else, at the cursor: the text is where
+            // the person is, and the shape is the contract (§6.2).
+            onInsert={(id) => editor.current?.insertText(`{ "$asset": "${id}" }`)}
+          />
+        ) : undefined
+      }
     />
   )
 
