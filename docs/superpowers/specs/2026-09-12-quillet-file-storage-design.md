@@ -2,7 +2,7 @@
 
 Status: drafted 2026-09-12 from the recommended options, every one of which is taken below as decided; the user asked for recommended options to be taken during development. Extends `2026-09-09-quillet-cms-design.md` (the v1 spec) and `2026-09-11-quillet-components-design.md` (slice 2); where this document is silent, those apply. The epic's brief is one line — "File storage — disk and S3 (DigitalOcean Spaces), image scale/optimise" — and this is that line written out.
 
-Versions verified against the registry on 2026-09-12 (`npm view <pkg> version`): `sharp` 0.35.4 (Node ≥ 20.9), `@aws-sdk/client-s3` 3.1131.0, `file-type` 22.1.0 (Node ≥ 22, ESM-only — fine, the API is ESM), `busboy` 1.6.0 with `@types/busboy` 1.5.4, `msw` 2.15.0 (already in the dashboard), `@testcontainers/minio` 12.1.0 (considered and not used — §11 runs MinIO from `docker-compose.yml` instead). Nothing else is added: `multer` 2.3.0 and `@aws-sdk/lib-storage` were considered and are not needed (§4.1, §5.2).
+Versions verified against the registry on 2026-09-12 (`npm view <pkg> version`) and, as of implementation, **installed**: `sharp` 0.35.4 (Node ≥ 20.9), `@aws-sdk/client-s3` 3.1131.0, `file-type` 22.1.0 (Node ≥ 22, ESM-only — fine, the API is ESM; the workspace root carries a second, older copy at 22.0.2 for an unrelated dependency, and `apps/api` resolves its own 22.1.0), `busboy` 1.6.0 with `@types/busboy` 1.5.4, `msw` 2.15.0 (already in the dashboard), `@testcontainers/minio` 12.1.0 (considered and not used — §11 runs MinIO from `docker-compose.yml` instead). Nothing else was added: `multer` 2.3.0 and `@aws-sdk/lib-storage` were considered and are not needed (§4.1, §5.2).
 
 ## 1. What this adds
 
@@ -103,7 +103,7 @@ Several replicas need one filesystem: the chart requires a `ReadWriteMany` volum
 
 ### 4.5 Configuration
 
-Every variable is validated in `config.schema.ts` like the rest; the S3 group is required together when `ASSET_BACKEND=s3` and refused when it is `disk` (a `superRefine`, one issue per wrong variable, so a misconfiguration is fixed in one pass). All of them are added to `.env.example`, to `turbo.json`'s `globalPassThroughEnv`, and to the README's Configuration table; `env-example.spec.ts` keeps the first two in step.
+Every variable is validated in `config.schema.ts` like the rest; the S3 group is required together when `ASSET_BACKEND=s3` and **ignored** when it is `disk` (a `superRefine`, one issue per missing variable, so a misconfiguration is fixed in one pass). Ignored rather than refused, which is the ruling made at implementation: an S3 group left filled in beside `ASSET_BACKEND=disk` is how an operator switches a deployment over and back with one word, and how `.env.example` can ship a working MinIO configuration next to a `disk` default. Refusing it would have made the safe, reversible edit the one the process crashes on. All of them are added to `.env.example`, to `turbo.json`'s `globalPassThroughEnv`, and to the README's Configuration table; `env-example.spec.ts` keeps the first two in step.
 
 | Variable | Default | What it does |
 |---|---|---|
@@ -335,14 +335,29 @@ A raster original (`jpeg`, `png`, `webp`, `tiff`, `avif`) is stored **after** on
 XMP, IPTC), the colour profile reduced to what the encoder needs. "Pixels untouched" holds
 for PNG, which is lossless; JPEG (quality 92, `mozjpeg`), WebP (90) and AVIF (60) are
 re-encoded, because applying an orientation *is* a decode and there is no way to write the
-pixels back without one. `heic` is **not** in the stripped set — the prebuilt `sharp` cannot
-decode it — so an operator who allow-lists `image/heic` gets it stored byte for byte, with
-`width` and `height` `null`. The
+pixels back without one. `heic` is **not** in the stripped set — the prebuilt `sharp` cannot decode it — and it is
+**not** on the default allow-list either. An operator who adds `image/heic` to
+`ASSET_MIME_ALLOWLIST` does *not* get it stored byte for byte: everything sniffing as
+`image/*` other than SVG is probed for its dimensions, the probe cannot read a HEIC, and the
+upload is **refused** 422 under the `file` field with "This image could not be read." Storing
+it unprobed would mean an image row with no width, no height and no variants, which is the
+one shape §5.1 promises never to hand a consumer. The
 `sha256`, the size and the dimensions in §3.1 describe *those* bytes, so dedup is on the
 stored bytes and a photo uploaded twice is one row. The reason is privacy: assets are served
 publicly (§6.1), and a phone photo's EXIF carries where and when it was taken. Animated
 GIFs, SVGs and every non-image file are stored byte-for-byte — there is nothing to strip
-that a viewer does not already see. A consumer who wants a different encoding at full size
+that a viewer does not already see.
+
+**The one honest exception to "orientation is applied":** an animated image — a multi-page
+WebP or AVIF — that declares an axis-swapping EXIF orientation (5–8) keeps its **original
+bytes**, metadata block and all. `sharp` refuses `.rotate()` on a multi-page pipeline outright,
+and the whole pass is one rotate-and-re-encode, so there is nothing to fall back to but the
+original: the frames matter more than the metadata block. The alternative was a 422 on an
+image that uploaded fine before this slice existed. The cost, stated plainly: an animated
+WebP shot sideways is served sideways, and its EXIF survives. The same fallback covers the
+encoder that cannot write back what it was given — this build's AVIF encoder writes a single
+page whatever it reads, and a flattened animation is a worse asset than one carrying an EXIF
+block. A consumer who wants a different encoding at full size
 asks for `?f=webp` (or `jpeg`) with no `w`.
 
 ### 7.4 Animated GIF
@@ -468,6 +483,7 @@ A document's Used by panel is unchanged. The Media link in `ProjectNav` sits bet
 - **Dashboard unit** (Vitest + Testing Library, `msw` double): `test/msw/handlers.ts` gains an in-memory asset store seeded with a 1×1 PNG and a PDF, the upload handler honouring the same refusals as the API (`fields.file`, 413, 409, 429), references, and the delivery bytes route answering the fixture; tests for the Media page's four states and filter-empty copy, the upload queue (progress, per-file errors under the row, the pre-flight cap, dedup wording), the detail sheet form's error placement (`aria-describedby`), Used by gating, the picker's `listbox` keyboard path and `accept` filtering, the form field (chosen, empty, not-found), and the JSON insert.
 - **Dashboard e2e** (Playwright against the real stack): `e2e/api.env` gains `ASSET_DISK_ROOT=../../.e2e-assets` (gitignored), emptied by `global-setup.ts` beside the database drop and guarded the same way — only a path named for the suite is ever removed. `media.spec.ts` — upload a real PNG through the file chooser and by drop, see it in the grid, open it, set alt text, copy its URL, fetch that URL with `?w=320&f=webp` and assert `image/webp`, place it in a document through the form view, see the document under Used by, be refused a delete, remove it from the document, delete it; `component-states.spec.ts` gains the Media page, the sheet, the picker and the field in each state at both widths, screenshots named as today, no horizontal scrollbar at 1024 px, axe-clean in every state but the wait; `a11y.spec.ts` gains the Media page and the picker.
 - **Image smoke.** `scripts/image-smoke.sh` uploads a PNG and requests a variant, which is what proves `sharp`'s `linuxmusl-x64` prebuilt loads in the alpine image — the argon2 lesson applied to the second native dependency.
+- **One Redis per concurrent run.** The suite is not isolated from another copy of itself: sessions, rate-limit counters and the delivery and transform locks all live in Redis under fixed key prefixes, and the harness flushes the database it is given. Two runs sharing one Redis therefore wipe each other's data mid-flight, and what comes back is not a clear collision but **spurious 401s and 429s** — a session flushed out from under a request, a rate-limit counter reset or inflated by the other run — scattered across suites that have nothing to do with either. Every concurrent run needs a Redis of its own, pointed at with `TEST_REDIS_URL` (a second published port, or a second database number); the same goes for two worktrees running the suite side by side.
 
 ## 12. Deployment notes
 
@@ -520,6 +536,28 @@ Out of scope: the user deferred the CLI. The shape it will take, so nothing here
 | Cap in the dashboard | `ProjectView.limits.assetMaxBytes`, one additive field (§9.2). |
 | Readiness | Unchanged; storage checked at boot only (§4.5). |
 | Ingress body size | Follows `assetMaxBytes` (§4.6, §12). |
+
+Confirmed at implementation, with the rulings made on the way:
+
+- The S3 group is **ignored** under `ASSET_BACKEND=disk`, not refused, so switching a deployment over and back is one word (§4.5).
+- The SVG check runs on an **XML sniff** as well as an opening-tag match, and scans the bytes as written *and* a copy with character references and CSS escapes decoded, so a literal spelled `&#92;` or `@\69 mport` is seen (§5.2, §7.5).
+- JPEG, WebP and AVIF originals are **re-encoded** at fixed qualities (92 `mozjpeg`, 90, 60) because applying an orientation is a decode; PNG is lossless and comes back unchanged (§7.3).
+- **HEIC is refused**, not stored byte for byte: it is off the default allow-list, and an operator who adds it gets a 422, because the probe cannot read one and an image row with no dimensions is the shape §5.1 promises never to hand back (§7.3).
+- An **animated image whose rotation cannot be applied keeps its original bytes** — `sharp` will not rotate a multi-page pipeline — rather than being refused (§7.3).
+- **`Retry-After` on every 429**, and on both 503s the bytes route can answer: a caller told to come back shortly and given no number invents one (§5.2, §6.1).
+- A variant's **`Content-Disposition` carries the upload's filename re-extensioned** for the format it was encoded to — `hero.png` asked for as WebP downloads as `hero.webp` (§6.1).
+- The **delivered filename is the upload's own**, captured at upload and never changed, not the editable `name`, which could not move inside a year of `immutable` (§3.1, §6.1).
+- Its RFC 8187 half is percent-encoded down to `attr-char`, `'`, `(`, `)` and `*` included — `encodeURIComponent` leaves those four alone and a literal `'` ends the ext-value (§6.1).
+- **`variants.widths` is filtered to `<=` the image's own width**, so a consumer builds a `srcset` off the view alone and never asks for an upscale (§5.1).
+- A **variant query that cannot be read is 422**, per field and under `no-store` — never the original served under the original's tag with a year of caching (§7.1).
+- A **missing original is a 404 on the variant path** as it is on the original path, not a 503: it is not a transient outage (§6.1, §7.1).
+- `@Head` is declared **before** `@Get(':id')`, and that order is load-bearing and tested: Express answers a HEAD with the path's GET route when there is no HEAD handler, and every HEAD used to stream the whole object for Node to discard. HEAD on a **warm variant** asks the store for a header too; a cold one still transforms, because its length cannot be known otherwise (§6.1).
+- The per-process transform ceiling is **`ASSET_TRANSFORM_CONCURRENCY`** (default 4), a memory bound in configuration rather than a constant — `sharp.concurrency(2)` bounds libvips' threads inside one pipeline and not the number of pipelines (§7.2).
+- The cross-replica wait **re-attempts the lock on every turn** and refuses with the busy 503 when its budget runs out; it never transforms beside the winner. It costs one store `head` and one Redis `SET NX` per turn, and it is **clamped by `SHUTDOWN_GRACE_MS`**, because a pod that closes mid-wait hands the reader a dropped connection where the 503 was something it could act on (§7.2).
+- The lock is released by a **compare-and-delete**, so a transform that outran the TTL cannot hand its successor's lock away (§7.2).
+- A failure raised *after* the serving headers went out **retracts** them — every one, plus `Cache-Control: no-store` — or a 404 or 500 goes out as a JSON body labelled `image/png` under the asset's strong ETag and a year of `immutable` (§6.1).
+
+Two things §14 deliberately does **not** record: the chart's own values, which are parked with the deployment work and will be confirmed when it resumes; and §8, §9 and §6.2–§6.4 — the `x-quillet` asset keys, the dashboard, and delivery's inlining of `$asset` — which are the next slice and are not implemented here.
 
 ## 15. Success criteria
 

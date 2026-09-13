@@ -952,7 +952,7 @@ Each becomes its own ticket with its own spec and plan. Ordered by dependency.
 | # | Slice | Depends on | Notes |
 |---|---|---|---|
 | 2 | Components & schemas | v1 | **Server half implemented.** Schema definitions, JSON validation against them, page↔component linking, type generation. Designed in `2026-09-11-quillet-components-design.md`; built to `plans/2026-09-11-quillet-components-api.md`, with `plans/2026-09-11-quillet-components-dashboard.md` still to run. `quillet types` waits on the CLI |
-| 3 | File storage | v1 | Disk and S3 (DigitalOcean Spaces) backends, image scale and optimisation, references from documents |
+| 3 | File storage | v1 | **Server half implemented.** Disk and S3 (DigitalOcean Spaces) backends, image scale and optimisation, references from documents — done: see `2026-09-12-quillet-file-storage-design.md`; built to `plans/2026-09-12-quillet-file-storage-api.md`. The dashboard's Media page, the `x-quillet` asset keys and delivery's inlining of `$asset` follow in `plans/2026-09-12-quillet-file-storage-dashboard.md` |
 | 4 | Search | v1, 2 | Internal (dashboard document search) then external (public content search); honours the inherited `searchable` setting; per-project toggle |
 | 5 | Webhooks | v1 | Outbound on publish, signed, with retries; consumer-side cache invalidation |
 | 6 | Environment promotion | v1 | Copy and promote between environments, document cloning, diff, dry-run, subset selection; the deploy-time sync story |

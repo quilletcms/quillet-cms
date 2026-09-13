@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1.7
 
 # ── deps ─────────────────────────────────────────────────────────────────────
-# One `npm ci` for the whole workspace. argon2 ships a prebuilt binary for
-# linux-musl; the toolchain below is the fallback if npm decides to compile it.
+# One `npm ci` for the whole workspace. argon2 and sharp both ship prebuilt
+# binaries for linux-musl (`@img/sharp-linuxmusl-x64`); the toolchain below is
+# the fallback if npm decides to compile either.
 FROM node:26-alpine AS deps
 WORKDIR /app
 RUN apk add --no-cache python3 make g++

@@ -83,6 +83,17 @@ had unrelated containers on 6379, 6380 and 9000. `REDIS_URL` and
 `ASSET_S3_ENDPOINT` in `.env.example` match. Tests take the same defaults and
 can be pointed elsewhere with `TEST_REDIS_URL` and `TEST_S3_ENDPOINT`.
 
+**Two suite runs must not share one Redis.** Sessions, rate-limit counters and
+the delivery and transform locks all live in Redis under fixed key prefixes, and
+the test harness flushes the database it is given — so a second run started
+beside the first wipes its data mid-flight. It does not fail as a collision:
+it fails as **spurious `401`s and `429`s** in suites that have nothing to do with
+either run, because a session was flushed out from under a request or a
+rate-limit counter was reset or inflated by the other. Give each concurrent run
+its own Redis with `TEST_REDIS_URL` — a second published port, or at least a
+different database number — and the same applies to two worktrees running
+`npm test -w apps/api` at the same time.
+
 MinIO's images come from `quay.io/minio/*` rather than Docker Hub, which no
 longer serves `minio/minio` anonymously. The credentials are fixed at
 `quillet` / `quillet-local` and are not secrets: the contract suite has to run
@@ -563,6 +574,204 @@ body; each document row in the tree has a menu (⋮, or Shift+F10) offering
 the current page; the first Tab on any project page is **Skip to content**, and
 following a section link moves focus to what arrived.
 
+## Files and images
+
+An **asset** is a file in a project: bytes that never change, served from a
+public, keyless URL built on the asset's id. Uploading the same bytes twice
+gives back the same asset rather than a second copy; a raster image can be asked
+for scaled and re-encoded through the same URL; and what an asset is _called_ is
+editable metadata that never moves the bytes or the URL.
+
+This section continues the transcript above, in the same `handbook` project and
+with the same `$CLI` key. Management lives under `$API`, which is the same base
+the sections above use:
+
+```bash
+API=http://localhost:3000/api/v1
+```
+
+**1. Upload a file.** One `multipart/form-data` part called `file`, and an
+optional `alt`. The answer is an `AssetView`:
+
+```bash
+curl -s -F file=@hero.png -F alt='A workbench under morning light' \
+  "$API/projects/handbook/assets" -u "$CLI"
+# HTTP/1.1 201 Created
+#
+# {"id":"dtvjcecnm6oavf6hxet3z5klky",
+#  "url":"http://localhost:3000/d/v1/handbook/assets/dtvjcecnm6oavf6hxet3z5klky",
+#  "name":"hero.png","mime":"image/png","size":45571,"width":2400,"height":1350,
+#  "alt":"A workbench under morning light",
+#  "variants":{"widths":[320,640,960,1280,1920],"formats":["webp","avif","jpeg","png"]},
+#  "sha256":"cb3abbb6b000b25414bb619e6ccac401a02b3a1bdcd3e29a65a61103346e9c4a",
+#  "animated":false,"createdBy":"key:qk_q8yvIwdnenT8dzVL","createdAt":"...","updatedAt":"..."}
+```
+
+`mime` is what the bytes **sniffed** as, never what the client declared or what
+the extension said: a file the sniffer does not recognise, or that sniffs as
+something outside `ASSET_MIME_ALLOWLIST`, is a 422 under the `file` field. An
+SVG is read as well as sniffed, and one carrying script, an event handler or an
+external reference is refused the same way:
+
+```bash
+curl -s -F file=@unknown.bin "$API/projects/handbook/assets" -u "$CLI"
+# {"error":"validation_failed","message":"Could not upload the file.",
+#  "fields":{"file":"This file type is not recognised."}}
+
+curl -s -F file=@scripted.svg "$API/projects/handbook/assets" -u "$CLI"
+# {"error":"validation_failed","message":"Could not upload the file.",
+#  "fields":{"file":"This SVG contains scripts, event handlers or external references; remove them first."}}
+```
+
+`variants.widths` is the configured `ASSET_IMAGE_WIDTHS` filtered to the widths
+that are not larger than the image itself — 2560 is absent above because the
+image is 2400 wide — so a consumer can build a `srcset` from the view alone and
+never ask for an upscale. It is `null` for an SVG, an animated GIF and anything
+that is not a raster image.
+
+**2. Upload it again.** Assets are deduplicated on the sha256 of the bytes
+within a project. The second upload is a **200**, not a 201, and hands back the
+asset that already exists — same id, same URL, and the name and alt it already
+had:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' -F file=@hero.png \
+  "$API/projects/handbook/assets" -u "$CLI"
+# 200
+```
+
+**3. The bytes.** The delivery URL takes no key and no environment: an `<img>`
+sends neither.
+
+```bash
+curl -I "http://localhost:3000/d/v1/handbook/assets/dtvjcecnm6oavf6hxet3z5klky"
+# HTTP/1.1 200 OK
+# ETag: "cb3abbb6b000b25414bb619e6ccac401a02b3a1bdcd3e29a65a61103346e9c4a"
+# Cache-Control: public, max-age=31536000, immutable
+# X-Content-Type-Options: nosniff
+# Content-Type: image/png
+# Content-Disposition: inline; filename="hero.png"; filename*=UTF-8''hero.png
+# Accept-Ranges: bytes
+# Content-Length: 45571
+# Access-Control-Allow-Origin: *
+# Access-Control-Expose-Headers: ETag,Cache-Control,X-Request-Id,Accept-Ranges,Content-Range,Content-Disposition
+```
+
+The `ETag` is the sha256 of the bytes, and a year of `immutable` is safe because
+the bytes at an asset URL are the bytes: editing an asset never changes them.
+`If-None-Match` answers 304, a single `Range` answers 206 on an original, and a
+range past the end is a 416 carrying none of the headers above. The filename in
+`Content-Disposition` is the one the upload arrived under — not the editable
+`name`, which cannot move inside an immutable year. An SVG is served
+`image/svg+xml; charset=utf-8` under `Content-Security-Policy: default-src
+'none'; style-src 'unsafe-inline'; sandbox`, so even one that slipped past the
+scanner can neither run script nor fetch anything.
+
+**4. A scaled, re-encoded copy.** `?w=` and `?f=` on the same URL. The variant
+is made once, stored, and served from the store afterwards; its `ETag` is the
+original's plus the variant, so a cache can tell the two apart.
+
+```bash
+curl -I "http://localhost:3000/d/v1/handbook/assets/dtvjcecnm6oavf6hxet3z5klky?w=640&f=webp"
+# ETag: "cb3abbb6b000b25414bb619e6ccac401a02b3a1bdcd3e29a65a61103346e9c4a-w640-webp"
+# Content-Type: image/webp
+# Content-Disposition: inline; filename="hero.webp"; filename*=UTF-8''hero.webp
+# Content-Length: 500
+
+curl -I "http://localhost:3000/d/v1/handbook/assets/dtvjcecnm6oavf6hxet3z5klky?w=2560"
+# ETag: "cb3abbb6b000b25414bb619e6ccac401a02b3a1bdcd3e29a65a61103346e9c4a-w2400-png"
+# Content-Type: image/png
+# Content-Length: 45571
+```
+
+A variant is **never** an upscale: `?w=2560` on a 2400-pixel image is the
+2400-pixel variant, which is why the two URLs are one cache entry rather than
+two holding identical bytes. A width or a format outside the allow-list is a
+422 under its own field with `Cache-Control: no-store` — never the original
+served under the original's tag, which would put a full-size image behind a URL
+that asked for a small one for a year:
+
+```bash
+curl -s "http://localhost:3000/d/v1/handbook/assets/dtvjcecnm6oavf6hxet3z5klky?w=999"
+# HTTP/1.1 422 Unprocessable Entity
+# Cache-Control: no-store
+#
+# {"error":"validation_failed","message":"Could not read the content.",
+#  "fields":{"w":"Use one of: 320, 640, 960, 1280, 1920, 2560."}}
+```
+
+`?w=` and `?f=` are ignored — the original is served — on an SVG, an animated
+GIF and anything that is not a raster image. `HEAD` answers everything `GET`
+does without reading the bytes, and on a variant some replica has already made
+it reads nothing either.
+
+**5. Rename it, describe it.** `name` and `alt` are editable; the bytes, the
+URL and the `ETag` are not.
+
+```bash
+curl -s -X PATCH "$API/projects/handbook/assets/dtvjcecnm6oavf6hxet3z5klky" -u "$CLI" \
+  -H 'Content-Type: application/json' -d '{"alt":"A workbench at first light"}'
+# {"id":"dtvjcecnm6oavf6hxet3z5klky","name":"hero.png","alt":"A workbench at first light",
+#  "url":"http://localhost:3000/d/v1/handbook/assets/dtvjcecnm6oavf6hxet3z5klky", ... }
+
+curl -I "http://localhost:3000/d/v1/handbook/assets/dtvjcecnm6oavf6hxet3z5klky"
+# ETag: "cb3abbb6b000b25414bb619e6ccac401a02b3a1bdcd3e29a65a61103346e9c4a"   unchanged
+# Content-Disposition: inline; filename="hero.png"; filename*=UTF-8''hero.png   the upload's name
+```
+
+**6. List, and what the project is using.** The listing pages by cursor and
+carries the project's usage against its quota:
+
+```bash
+curl -s "$API/projects/handbook/assets" -u "$CLI"
+# {"items":[{"id":"dtvjcecnm6oavf6hxet3z5klky","name":"hero.png","mime":"image/png","size":45571, ... }],
+#  "nextCursor":null,
+#  "usage":{"bytes":45571,"quotaBytes":5368709120}}
+```
+
+The upload cap travels on the project itself, so a dashboard can refuse a file
+before sending it: `GET $API/projects/handbook` carries
+`"limits":{"assetMaxBytes":26214400}`. An upload over it is a 413 —
+`{"error":"payload_too_large","message":"Files may be at most 25 MB."}` — and
+one that would put the project over its quota is a 409.
+
+**7. Delete it.** A delete removes the row, the original and every variant made
+from it, and gives the bytes back to the project's usage:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' -X DELETE \
+  "$API/projects/handbook/assets/dtvjcecnm6oavf6hxet3z5klky" -u "$CLI"
+# 204
+
+curl -s "$API/projects/handbook/assets/dtvjcecnm6oavf6hxet3z5klky/references" -u "$CLI"
+# {"usedBy":[]}
+```
+
+`…/references` answers where an asset is used, and a delete of one that _is_
+used is refused with 409 `in_use` rather than leaving a page pointing at
+nothing — the same bargain documents already make with `$ref`. Both read the
+list of assets each document records, which is filled by the document write
+path in the slice below; until that lands, every asset reads as unused and no
+delete is refused.
+
+### Not in this slice
+
+- **Assets inside documents.** A `{ "$asset": "<id>" }` pointer in a JSON body
+  is saved and read back verbatim today; what is still to come is the write
+  path recording it (which is what makes `…/references` and the `in_use`
+  refusal answer), the delivery API inlining the asset object where the pointer
+  stood, `_meta.assets`, and the cache invalidation that moves a page's content
+  `ETag` when the asset it shows is renamed or deleted.
+- **The schema keys for an asset slot** — a property that holds an asset, a
+  `widget` for it and the media types it accepts, and the 422 a PDF in an image
+  slot earns. `x-quillet` today carries `ref`, `widget` (`textarea`,
+  `markdown`), `label` and `help`.
+- **The dashboard's Media page**, its upload queue, the asset sheet and the
+  picker: the sibling dashboard slice.
+- **Private assets, folders and tags, and video transcoding.** Every asset URL
+  is public and keyless by design, an asset belongs to a project and nothing
+  smaller, and a video is stored and served as it arrived.
+
 ## Browser verification
 
 The dashboard's screens are checked in a real browser, at two widths, against a
@@ -631,45 +840,46 @@ with all of the offending names listed, rather than failing on the first
 request. [`.env.example`](.env.example) is the authoritative list — a test keeps
 the two in step.
 
-| Variable                        | Default | What it does                                                                             |
-| ------------------------------- | ------- | ---------------------------------------------------------------------------------------- |
-| `PORT`                          | `3000`  | Port the API listens on.                                                                 |
-| `MONGO_URI`                     | —       | Mongo connection string. Must be a replica set: `sync/bulk` is a transaction.            |
-| `REDIS_URL`                     | —       | Sessions, rate limit counters, delivery cache.                                           |
-| `SESSION_SECRET`                | —       | Signs the session cookie; rotating it invalidates every session. At least 32 characters. |
-| `BASE_URL`                      | —       | Where this deployment is reachable.                                                      |
-| `LOG_LEVEL`                     | `info`  | `debug`, `info`, `warn` or `error`. One JSON object per line on stdout.                  |
-| `TRUST_PROXY`                   | `0`     | How many proxies sit in front. A hop count, never `true`.                                |
-| `AUTH_RATE_LIMIT`               | `10`    | Sign-in and registration attempts per address per window.                                |
-| `AUTH_RATE_LIMIT_WINDOW_MS`     | `60000` | Length of that window.                                                                   |
-| `DELIVERY_RATE_LIMIT`           | `600`   | Delivery reads per key per window.                                                       |
-| `DELIVERY_RATE_LIMIT_WINDOW_MS` | `60000` | Length of that window.                                                                   |
-| `JSON_BODY_LIMIT`               | `10mb`  | Largest request body read. Over it is a 413.                                             |
-| `SHUTDOWN_GRACE_MS`             | `10000` | How long a shutdown waits for in-flight requests.                                        |
+| Variable                        | Default | What it does                                                                                                                                             |
+| ------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`                          | `3000`  | Port the API listens on.                                                                                                                                 |
+| `MONGO_URI`                     | —       | Mongo connection string. Must be a replica set: `sync/bulk` is a transaction.                                                                            |
+| `REDIS_URL`                     | —       | Sessions, rate limit counters, delivery cache.                                                                                                           |
+| `SESSION_SECRET`                | —       | Signs the session cookie; rotating it invalidates every session. At least 32 characters.                                                                 |
+| `BASE_URL`                      | —       | Where this deployment is reachable.                                                                                                                      |
+| `LOG_LEVEL`                     | `info`  | `debug`, `info`, `warn` or `error`. One JSON object per line on stdout.                                                                                  |
+| `TRUST_PROXY`                   | `0`     | How many proxies sit in front. A hop count, never `true`.                                                                                                |
+| `AUTH_RATE_LIMIT`               | `10`    | Sign-in and registration attempts per address per window.                                                                                                |
+| `AUTH_RATE_LIMIT_WINDOW_MS`     | `60000` | Length of that window.                                                                                                                                   |
+| `DELIVERY_RATE_LIMIT`           | `600`   | Delivery reads per key per window.                                                                                                                       |
+| `DELIVERY_RATE_LIMIT_WINDOW_MS` | `60000` | Length of that window.                                                                                                                                   |
+| `JSON_BODY_LIMIT`               | `10mb`  | Largest request body read. Over it is a 413.                                                                                                             |
+| `SHUTDOWN_GRACE_MS`             | `10000` | How long a shutdown waits for in-flight requests. It also caps how long a reader waits for a variant somebody else is making — see the deployment notes. |
 
 Assets have a group of their own. The five `ASSET_S3_*` variables are read
 **only** when `ASSET_BACKEND=s3`, and are then required together — under `disk`
 they are ignored, which is why [`.env.example`](.env.example) can ship them
 filled in for a local MinIO beside `ASSET_BACKEND=disk`.
 
-| Variable                            | Default            | What it does                                                                              |
-| ----------------------------------- | ------------------ | ----------------------------------------------------------------------------------------- |
-| `ASSET_BACKEND`                     | `disk`             | `disk` (a mounted volume) or `s3` (any S3-compatible bucket).                             |
-| `ASSET_DISK_ROOT`                   | `data/assets`      | The `disk` root. Relative to `apps/api`, and gitignored. Checked writable at boot.        |
-| `ASSET_S3_ENDPOINT`                 | —                  | e.g. `https://fra1.digitaloceanspaces.com`. Read only under `s3`.                         |
-| `ASSET_S3_REGION`                   | `us-east-1`        | Spaces ignores it; the SDK requires one. Read only under `s3`.                            |
-| `ASSET_S3_BUCKET`                   | —                  | The bucket. Read only under `s3`.                                                         |
-| `ASSET_S3_ACCESS_KEY_ID`            | —                  | Secret. Read only under `s3`.                                                             |
-| `ASSET_S3_SECRET_ACCESS_KEY`        | —                  | Secret. Read only under `s3`.                                                             |
-| `ASSET_S3_FORCE_PATH_STYLE`         | `false`            | `true` for MinIO and most self-hosted stores. Read only under `s3`.                       |
-| `ASSET_S3_PREFIX`                   | ``                 | Key prefix inside the bucket, no leading slash. Read only under `s3`.                     |
-| `ASSET_PUBLIC_URL`                  | ``                 | A CDN in front of `/d/v1/*/assets/*`. Must not end in a slash; `BASE_URL` when unset.     |
-| `ASSET_MAX_BYTES`                   | `25mb`             | The largest single upload. Over it is a 413.                                              |
-| `ASSET_PROJECT_QUOTA_BYTES`         | `5gb`              | How much one project may hold; `0` is unlimited.                                          |
-| `ASSET_MIME_ALLOWLIST`              | see `.env.example` | Comma-separated media types an upload may _sniff_ as. The declared type is never trusted. |
-| `ASSET_IMAGE_WIDTHS`                | `320,…,2560`       | The `w=` values a variant may be asked at. Anything else is a 422.                        |
-| `ASSET_UPLOAD_RATE_LIMIT`           | `60`               | Uploads per actor per window.                                                             |
-| `ASSET_UPLOAD_RATE_LIMIT_WINDOW_MS` | `60000`            | Length of that window.                                                                    |
+| Variable                            | Default            | What it does                                                                                                                                                                                                                       |
+| ----------------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ASSET_BACKEND`                     | `disk`             | `disk` (a mounted volume) or `s3` (any S3-compatible bucket).                                                                                                                                                                      |
+| `ASSET_DISK_ROOT`                   | `data/assets`      | The `disk` root. Relative to `apps/api`, and gitignored. Checked writable at boot.                                                                                                                                                 |
+| `ASSET_S3_ENDPOINT`                 | —                  | e.g. `https://fra1.digitaloceanspaces.com`. Read only under `s3`.                                                                                                                                                                  |
+| `ASSET_S3_REGION`                   | `us-east-1`        | Spaces ignores it; the SDK requires one. Read only under `s3`.                                                                                                                                                                     |
+| `ASSET_S3_BUCKET`                   | —                  | The bucket. Read only under `s3`.                                                                                                                                                                                                  |
+| `ASSET_S3_ACCESS_KEY_ID`            | —                  | Secret. Read only under `s3`.                                                                                                                                                                                                      |
+| `ASSET_S3_SECRET_ACCESS_KEY`        | —                  | Secret. Read only under `s3`.                                                                                                                                                                                                      |
+| `ASSET_S3_FORCE_PATH_STYLE`         | `false`            | `true` for MinIO and most self-hosted stores. Read only under `s3`.                                                                                                                                                                |
+| `ASSET_S3_PREFIX`                   | ``                 | Key prefix inside the bucket, no leading slash. Read only under `s3`.                                                                                                                                                              |
+| `ASSET_PUBLIC_URL`                  | ``                 | A CDN in front of `/d/v1/*/assets/*`. Must not end in a slash; `BASE_URL` when unset.                                                                                                                                              |
+| `ASSET_MAX_BYTES`                   | `25mb`             | The largest single upload. Over it is a 413.                                                                                                                                                                                       |
+| `ASSET_PROJECT_QUOTA_BYTES`         | `5gb`              | How much one project may hold; `0` is unlimited.                                                                                                                                                                                   |
+| `ASSET_MIME_ALLOWLIST`              | see `.env.example` | Comma-separated media types an upload may _sniff_ as. The declared type is never trusted.                                                                                                                                          |
+| `ASSET_IMAGE_WIDTHS`                | `320,…,2560`       | The `w=` values a variant may be asked at. Anything else is a 422.                                                                                                                                                                 |
+| `ASSET_UPLOAD_RATE_LIMIT`           | `60`               | Uploads per actor per window.                                                                                                                                                                                                      |
+| `ASSET_UPLOAD_RATE_LIMIT_WINDOW_MS` | `60000`            | Length of that window.                                                                                                                                                                                                             |
+| `ASSET_TRANSFORM_CONCURRENCY`       | `4`                | How many images this process scales and re-encodes at once. A memory ceiling: past it a variant request is 503 with `Retry-After`, rather than the process running out of memory. Raise it only with the container's memory limit. |
 
 Turbo runs tasks in strict environment mode, so anything the API reads also has
 to appear in `globalPassThroughEnv` in `turbo.json` to survive `npm run dev` at
@@ -686,7 +896,13 @@ is `syncIndexes()` over every model: it creates what is missing, drops what the
 schemas have stopped declaring, and does nothing when the two already agree, so
 running it on every deploy is safe. On Kubernetes it is a Helm `pre-upgrade`
 hook; its output is one JSON line per collection and a non-zero exit if
-anything failed, which is what should stop the rollout.
+anything failed, which is what should stop the rollout. It also **reports any
+environment named `assets`**, which the delivery API now reserves, and names the
+one route each such environment loses — `/d/v1/{project}/assets/list`, and that
+alone: `/d/v1/{project}/assets/content/{key}` still reaches the environment. The
+job reports rather than acts, because no rename exists: an owner who wants the
+key back has to delete the environment and its documents and recreate it under
+another name, which is not a decision a migration should take.
 
 **Put `TRUST_PROXY=1` behind an ingress.** Rate limiting is per client address,
 and the address is read from `X-Forwarded-For` by counting back exactly this
@@ -704,6 +920,53 @@ the request is refused with a 503 rather than admitted uncounted.
 `sync/bulk`: one push carries up to 500 documents. A body over the limit comes
 back as `413` with `{"error":"payload_too_large","message":"…"}`, which a client
 should treat as "split the batch and retry" rather than as a failure.
+
+**Asset storage.** `ASSET_BACKEND=disk` writes under `ASSET_DISK_ROOT`, and every
+replica must see the same directory — a `ReadWriteMany` volume, or exactly one
+replica; two pods on two `ReadWriteOnce` volumes are two halves of a library
+that each answer 404 for the other's files. `s3` writes to a **private** bucket
+that the API alone reads: the API is the origin for every byte, and a CDN goes
+in front of _it_ as `ASSET_PUBLIC_URL`, never in front of the bucket — variants,
+the SVG `Content-Security-Policy`, the conditional and range handling and the
+id-based URL are all the API's and none of them exists at the bucket. The store
+is checked once at boot and the process refuses to start with the reason if it
+cannot be used; a store that goes away afterwards answers `503` with
+`Retry-After` from the asset routes and leaves everything else working.
+
+**Memory and `/tmp`.** One transform of a 50-megapixel image holds roughly
+200 MB inside `sharp`, and `ASSET_TRANSFORM_CONCURRENCY` (default 4) of them can
+run at once per process — so the container's memory limit and that number have
+to be set together, and raising one without the other is how a pod dies of the
+burst the 503 exists to refuse. Uploads and transforms also spool through
+`os.tmpdir()`: at most one file of `ASSET_MAX_BYTES` per upload in flight, plus a
+source and an output per transform. A writable `/tmp` with room for that is a
+requirement, not a detail — a read-only root filesystem needs a writable volume
+mounted there.
+
+**The variant wait and the drain are one setting.** A reader asking for a
+variant another replica is already making waits for it rather than decoding the
+same image again, and it will wait up to `SHUTDOWN_GRACE_MS` less two seconds —
+8 s at the default, capped at 20 s however high the grace period goes. That is
+deliberate: a pod that closes mid-wait hands the reader a dropped connection,
+where waiting inside the drain gets it either the image or a `503` with
+`Retry-After` it can act on. A deployment serving very large originals — where a
+single AVIF encode has been measured at about 7.5 s — should raise
+`SHUTDOWN_GRACE_MS` (and the orchestrator's termination grace period with it)
+rather than accept an 8 s ceiling. Note the residue: the cross-replica lock
+lives for 30 s, so a replica replaced mid-transform leaves a lock nobody holds,
+and readers of that one variant take `503`s until it expires.
+
+**Body size at the edge follows `ASSET_MAX_BYTES`, not `JSON_BODY_LIMIT`.** An
+upload is 25 MB by default against a 10 MB JSON limit, so whatever bounds request
+bodies in front of the API — an ingress, a load balancer, a reverse proxy — has
+to be raised to the larger of the two, or an upload is cut at the edge and the
+caller never sees the API's own 413.
+
+**Backups.** Mongo holds an asset's metadata and the volume or the bucket holds
+its bytes. Restore both **from the same moment**: a database ahead of the bytes
+leaves rows whose files are missing, which is a 404 on that asset and nothing
+worse, while bytes ahead of the database leaves files nothing references — dead
+weight no delete will ever reach, because a delete works from the row.
 
 **The two probes are not interchangeable.** `/readyz` is the one that decides
 whether traffic arrives — on Kubernetes, failing it removes the pod from the
@@ -798,7 +1061,8 @@ have no defaults and the process refuses to start without them.
 it against the compose services, and exercises every surface — both probes, the
 dashboard and its SPA fallback, the migration, and a register, publish and
 delivery read round trip, which is also what proves argon2's musl build loads
-under this libc. Local only, and deliberately not part of `npm test`: it wants
+under this libc — and `sharp`'s, because the smoke uploads a PNG and asks for a
+WebP variant of it. Local only, and deliberately not part of `npm test`: it wants
 Docker and the compose services rather than a test harness.
 
 **`docker build` targets the host's architecture.** A DigitalOcean node pool is

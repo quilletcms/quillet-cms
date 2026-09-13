@@ -22,6 +22,7 @@ docker run -d --name "$NAME" -p "$PORT:3000" \
   -e MONGO_URI="$MONGO_URI" -e REDIS_URL="$REDIS_URL" \
   -e SESSION_SECRET=image-smoke-not-a-secret-at-least-32-characters \
   -e BASE_URL="http://localhost:$PORT" -e LOG_LEVEL=warn -e AUTH_RATE_LIMIT=1000 \
+  -e ASSET_DISK_ROOT=/tmp/quillet-assets \
   "$TAG" >/dev/null
 # Always remove the container; show what it logged only when something failed,
 # so a green run says one line and a red one says why.
@@ -64,6 +65,15 @@ KEY=$(curl -sf -X POST "http://localhost:$PORT/api/v1/projects/$SLUG/keys" -H 'c
   -d '{"name":"smoke","kind":"delivery","scopes":["content:read"],"env":"main"}')
 KEY_ID=$(printf '%s' "$KEY" | sed -n 's/.*"keyId":"\([^"]*\)".*/\1/p'); SECRET=$(printf '%s' "$KEY" | sed -n 's/.*"secret":"\([^"]*\)".*/\1/p')
 curl -sf -u "$KEY_ID:$SECRET" "http://localhost:$PORT/d/v1/$SLUG/main/content/landing/hero" | grep -q '"title":"Hello"'
+# sharp's musl prebuilt loads: upload a PNG and ask for a variant of it. The
+# variant is the whole point — a decode and a re-encode is what actually runs
+# libvips, where an upload alone only sniffs and hashes bytes.
+ASSET=$(curl -sf -X POST "http://localhost:$PORT/api/v1/projects/$SLUG/assets" -H "cookie: $COOKIE" \
+  -F "file=@apps/api/test/fixtures/assets/wide.png")
+ASSET_ID=$(printf '%s' "$ASSET" | sed -n 's/.*"id":"\([a-z2-7]\{26\}\)".*/\1/p')
+[ -n "$ASSET_ID" ] || { echo "upload failed: $ASSET"; exit 1; }
+curl -sfI "http://localhost:$PORT/d/v1/$SLUG/assets/$ASSET_ID?w=320&f=webp" | grep -qi '^content-type: image/webp' || { echo "variant not webp"; exit 1; }
+curl -sfI "http://localhost:$PORT/d/v1/$SLUG/assets/$ASSET_ID" | grep -qi '^cache-control: public, max-age=31536000, immutable' || { echo "bytes not immutable"; exit 1; }
 # It runs as node, not root.
 [ "$(docker exec "$NAME" id -u)" = "1000" ]
 echo "image smoke: ok ($TAG)"
