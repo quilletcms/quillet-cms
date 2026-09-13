@@ -12,7 +12,7 @@ import { contentHash } from './content-hash'
 import type { ContentScope } from './context'
 import type { DocumentType } from './folder-settings'
 import { folderDefaultsApplyTo, FoldersService } from './folders.service'
-import { parseKey } from './key.util'
+import { parseKey, type ParsedKey } from './key.util'
 import { deepMergeWithFallbacks, NO_SHARED_PATHS, type SharedPaths } from './merge'
 import { PublishingService } from './publishing.service'
 import { MAX_INLINED_REFS, type ResolvedDocument, type ResolvedReference } from './resolved'
@@ -492,9 +492,20 @@ export class ResolverService {
    *
    * The promise is memoised rather than the value, as the resolution memo
    * does it, so slots resolved concurrently in future share the read.
+   *
+   * A key the grammar rejects inherits nothing, rather than throwing: the keys
+   * here come straight out of the database, and `effectiveSettingsFor` — whose
+   * answer this stands in for — skips them for exactly that reason. One
+   * unusable row must not make a delivery request that merely *references* it
+   * fail, and a 500 is what an unguarded parse would have made of it.
    */
   private folderDefaultFor(session: InlineSession, key: string): Promise<string | null> {
-    const parsed = parseKey(key)
+    let parsed: ParsedKey
+    try {
+      parsed = parseKey(key)
+    } catch {
+      return Promise.resolve(null)
+    }
     if (parsed.isIndex || !folderDefaultsApplyTo(key)) return Promise.resolve(null)
 
     const memoised = session.folders.get(parsed.folder)
