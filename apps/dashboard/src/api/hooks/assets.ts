@@ -1,5 +1,6 @@
 import {
   infiniteQueryOptions,
+  keepPreviousData,
   queryOptions,
   useInfiniteQuery,
   useMutation,
@@ -45,6 +46,11 @@ export interface AssetFilters {
  * open-ended in a way a folder is not, and the page has a "Load more" for
  * exactly this. The filters are part of the key, so a search is its own cache
  * entry and clearing it is a step back to a page already held.
+ *
+ * `keepPreviousData` because those keys change as somebody types: without it
+ * every keystroke empties the grid back to a skeleton and the page flickers
+ * once per letter. The caller is told which of the two it is holding, and
+ * fades what is on screen rather than throwing it away (spec §9.1).
  */
 export const assetsQuery = (slug: string, filters: AssetFilters) =>
   infiniteQueryOptions({
@@ -65,6 +71,7 @@ export const assetsQuery = (slug: string, filters: AssetFilters) =>
       ).data!,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
+    placeholderData: keepPreviousData,
   })
 
 export function useAssets(slug: string, filters: AssetFilters) {
@@ -77,6 +84,13 @@ export function useAssets(slug: string, filters: AssetFilters) {
     isFetchingNextPage: query.isFetchingNextPage,
     fetchNextPage: () => void query.fetchNextPage(),
     isPending: query.isPending,
+    /**
+     * The files are the last filter's and the current one is still in flight —
+     * true only while there is something older to show, so a first load is
+     * still a plain wait.
+     */
+    isNarrowing: query.isPlaceholderData,
+    isSuccess: query.isSuccess,
     isError: query.isError,
     error: query.error,
     refetch: () => void query.refetch(),

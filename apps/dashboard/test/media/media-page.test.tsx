@@ -1,0 +1,267 @@
+import { describe, expect, it } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { delay, http, HttpResponse } from 'msw'
+import { fx } from '../msw/fixtures'
+import { renderRoute } from '../render'
+import { server } from '../msw/server'
+import { state } from '../msw/state'
+import { formatBytes } from '@/lib/format-bytes'
+
+const ASSETS = '/api/v1/projects/:project/assets'
+const BROKE = 'The file store is unreachable.'
+
+const files = () => screen.getByRole('list', { name: 'Files' })
+
+describe('the media page', () => {
+  it('says what it is and how much is used', async () => {
+    await renderRoute('/p/acme/media')
+    expect(await screen.findByRole('heading', { name: 'Media' })).toBeInTheDocument()
+    expect(
+      screen.getByText('Files shared by every environment of this project.'),
+    ).toBeInTheDocument()
+    // What the seed adds up to, spelled by the one formatter the page uses.
+    // `waitFor` rather than `findBy`: the element is there from the first
+    // frame, holding the line's height, and it is the number that arrives.
+    await waitFor(() =>
+      expect(screen.getByTestId('media-usage')).toHaveTextContent(
+        `${formatBytes(state.assetBytes)} of 5 GB used`,
+      ),
+    )
+  })
+
+  it('says "used" alone when the quota is unlimited', async () => {
+    state.quotaBytes = null
+    await renderRoute('/p/acme/media')
+    expect(await screen.findByText(`${formatBytes(state.assetBytes)} used`)).toBeInTheDocument()
+  })
+
+  it('draws twelve skeleton tiles under the real header while the listing is in flight', async () => {
+    server.use(http.get(ASSETS, () => delay('infinite') as never))
+    await renderRoute('/p/acme/media')
+    const busy = await screen.findByRole('status', { name: 'Loading files' })
+    expect(busy).toHaveAttribute('aria-busy', 'true')
+    expect(busy.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(12)
+    expect(screen.getByRole('button', { name: 'Upload files' })).toBeInTheDocument()
+  })
+
+  it('holds the header still while the listing is in flight', async () => {
+    server.use(http.get(ASSETS, () => delay('infinite') as never))
+    await renderRoute('/p/acme/media')
+    await screen.findByRole('status', { name: 'Loading files' })
+    // The usage line has no number yet, and leaving it out would push the
+    // filters and the whole grid up and then down again the moment it arrives.
+    expect(screen.getByTestId('media-usage')).toHaveAttribute('data-slot', 'skeleton')
+  })
+
+  it('offers nothing to filter with while the project holds nothing at all', async () => {
+    state.assets = []
+    state.assetBytes = 0
+    await renderRoute('/p/acme/media')
+    await screen.findByText('No files yet')
+    expect(screen.queryByRole('searchbox', { name: 'Search by name' })).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Type' })).toBeNull()
+    expect(screen.queryByRole('radiogroup', { name: 'Layout' })).toBeNull()
+  })
+
+  it('offers the first upload when the project has no files, and says they are public', async () => {
+    state.assets = []
+    state.assetBytes = 0
+    await renderRoute('/p/acme/media')
+    expect(await screen.findByText('No files yet')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Upload images, PDFs and other files here, then place them in documents from the editor. Every uploaded file is public to anyone with its link.',
+      ),
+    ).toBeInTheDocument()
+    // One "Upload files" in the empty state and none in the header: the empty
+    // state is the only place offering it while there is nothing to list.
+    expect(screen.getAllByRole('button', { name: 'Upload files' })).toHaveLength(1)
+  })
+
+  it('says what went wrong, and offers to try again', async () => {
+    server.use(
+      http.get(ASSETS, () =>
+        HttpResponse.json({ error: 'internal', message: BROKE }, { status: 500 }),
+      ),
+    )
+    await renderRoute('/p/acme/media')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(BROKE)
+    expect(within(alert).queryByRole('button')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
+  it('lists every file as a tile named by the file, described by its size and dimensions', async () => {
+    await renderRoute('/p/acme/media')
+    const list = await screen.findByRole('list', { name: 'Files' })
+    const tiles = within(list).getAllByRole('listitem')
+    expect(tiles).toHaveLength(2)
+    const png = within(list).getByRole('button', { name: 'dot.png' })
+    expect(png).toHaveAccessibleDescription(`${formatBytes(fx.pngBytes.length)} · 1 × 1`)
+    // A picture for an image, an icon and the extension for anything else.
+    expect(within(png).getByRole('presentation')).toHaveAttribute(
+      'src',
+      expect.stringContaining('/assets/'),
+    )
+    const pdf = within(list).getByRole('button', { name: 'note.pdf' })
+    expect(within(pdf).getByText('PDF')).toBeInTheDocument()
+    expect(within(pdf).queryByRole('img')).toBeNull()
+    expect(within(pdf).queryByRole('presentation')).toBeNull()
+  })
+
+  it('asks for a 320-pixel WebP for a picture that has variants, and the original otherwise', async () => {
+    state.assets.push(
+      fx.storedAsset({
+        name: 'wide.png',
+        width: 2400,
+        height: 1350,
+        variants: { widths: [320, 640, 960], formats: ['webp', 'avif', 'jpeg', 'png'] },
+      }),
+    )
+    await renderRoute('/p/acme/media')
+    const list = await screen.findByRole('list', { name: 'Files' })
+    const wide = within(within(list).getByRole('button', { name: 'wide.png' })).getByRole(
+      'presentation',
+    )
+    expect(wide).toHaveAttribute('src', expect.stringMatching(/\?w=320&f=webp$/))
+    const dot = within(within(list).getByRole('button', { name: 'dot.png' })).getByRole(
+      'presentation',
+    )
+    expect(dot.getAttribute('src')).not.toContain('?')
+  })
+
+  it('searches by name and filters by type, and says so when nothing is left', async () => {
+    await renderRoute('/p/acme/media')
+    await screen.findByRole('list', { name: 'Files' })
+
+    const search = screen.getByRole('searchbox', { name: 'Search by name' })
+    await userEvent.type(search, 'note')
+    await waitFor(() => expect(within(files()).getAllByRole('listitem')).toHaveLength(1))
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Type' }), 'Images')
+    expect(await screen.findByText('No files match')).toBeInTheDocument()
+    expect(screen.getByText('Nothing here is called “note” of that type.')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(search).toHaveValue('')
+    expect(search).toHaveFocus()
+    expect(screen.getByRole('combobox', { name: 'Type' })).toHaveValue('all')
+    await waitFor(() => expect(within(files()).getAllByRole('listitem')).toHaveLength(2))
+  })
+
+  it('keeps the files it has on screen while a narrower listing is in flight', async () => {
+    await renderRoute('/p/acme/media')
+    await screen.findByRole('list', { name: 'Files' })
+    server.use(http.get(ASSETS, () => delay('infinite') as never))
+
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search by name' }), 'note')
+
+    await waitFor(() => expect(files()).toHaveAttribute('aria-busy', 'true'))
+    // The skeleton is for a page with nothing on it yet; a search that narrows
+    // what is already drawn must not throw it away and start over.
+    expect(screen.queryByRole('status', { name: 'Loading files' })).toBeNull()
+    expect(within(files()).getAllByRole('listitem')).toHaveLength(2)
+  })
+
+  it("sends the type as the listing's mime family rather than filtering a page", async () => {
+    const seen: string[] = []
+    server.events.on('request:start', ({ request }) => {
+      const url = new URL(request.url)
+      if (url.pathname.endsWith('/assets')) seen.push(url.search)
+    })
+    await renderRoute('/p/acme/media')
+    await screen.findByRole('list', { name: 'Files' })
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Type' }), 'Documents')
+    await waitFor(() => expect(seen.at(-1)).toContain('mime=application%2F*'))
+  })
+
+  it('offers Load more while there is another page, and stops when there is not', async () => {
+    for (let i = 0; i < 60; i++) state.assets.push(fx.storedAsset({ name: `bulk-${i}.png` }))
+    await renderRoute('/p/acme/media')
+    const list = await screen.findByRole('list', { name: 'Files' })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(50)
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(62))
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
+  })
+
+  it('switches to a table and remembers the choice for this project', async () => {
+    await renderRoute('/p/acme/media')
+    await screen.findByRole('list', { name: 'Files' })
+    const layout = screen.getByRole('radiogroup', { name: 'Layout' })
+    await userEvent.click(within(layout).getByRole('radio', { name: 'List' }))
+
+    const table = await screen.findByRole('table', { name: 'Files' })
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((h) => h.textContent),
+    ).toEqual(['Name', 'Type', 'Size', 'Dimensions', 'Uploaded'])
+    expect(within(table).getByRole('button', { name: 'dot.png' })).toBeInTheDocument()
+    expect(window.localStorage.getItem('quillet.media.layout.acme')).toBe('list')
+  })
+
+  it('moves between the two layouts with the arrow keys, one tab stop for both', async () => {
+    await renderRoute('/p/acme/media')
+    await screen.findByRole('list', { name: 'Files' })
+    const layout = screen.getByRole('radiogroup', { name: 'Layout' })
+    const grid = within(layout).getByRole('radio', { name: 'Grid' })
+    const list = within(layout).getByRole('radio', { name: 'List' })
+    expect(grid).toHaveAttribute('aria-checked', 'true')
+    expect(list).toHaveAttribute('tabindex', '-1')
+
+    grid.focus()
+    await userEvent.keyboard('{ArrowRight}')
+    expect(list).toHaveFocus()
+    expect(list).toHaveAttribute('aria-checked', 'true')
+    expect(await screen.findByRole('table', { name: 'Files' })).toBeInTheDocument()
+
+    await userEvent.keyboard('{ArrowLeft}')
+    expect(grid).toHaveFocus()
+    expect(await screen.findByRole('list', { name: 'Files' })).toBeInTheDocument()
+  })
+
+  it('opens the remembered layout when the page opens again', async () => {
+    window.localStorage.setItem('quillet.media.layout.acme', 'list')
+    await renderRoute('/p/acme/media')
+    expect(await screen.findByRole('table', { name: 'Files' })).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Files' })).toBeNull()
+  })
+
+  it('still opens when localStorage refuses to be read', async () => {
+    const getItem = Storage.prototype.getItem
+    Storage.prototype.getItem = () => {
+      throw new Error('blocked')
+    }
+    try {
+      await renderRoute('/p/acme/media')
+      expect(await screen.findByRole('list', { name: 'Files' })).toBeInTheDocument()
+    } finally {
+      Storage.prototype.getItem = getItem
+    }
+  })
+
+  it('opens the file dialog from the button, on an input that takes several files', async () => {
+    await renderRoute('/p/acme/media')
+    await screen.findByRole('list', { name: 'Files' })
+    const input = screen.getByTestId('media-file-input') as HTMLInputElement
+
+    let opened = 0
+    input.addEventListener('click', () => {
+      opened += 1
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Upload files' }))
+    expect(opened).toBe(1)
+
+    // The realm patch in `test/setup.ts` is what makes this work at all: a
+    // file picked in a test has to arrive with its name *and* its bytes, or
+    // every upload test downstream passes while sending nothing.
+    await userEvent.upload(input, [
+      new File([fx.pngBytes], 'one.png', { type: 'image/png' }),
+      new File([fx.pngBytes2x2], 'two.png', { type: 'image/png' }),
+    ])
+    expect([...(input.files ?? [])].map((file) => file.name)).toEqual(['one.png', 'two.png'])
+    expect((await input.files![0].arrayBuffer()).byteLength).toBe(fx.pngBytes.length)
+  })
+})

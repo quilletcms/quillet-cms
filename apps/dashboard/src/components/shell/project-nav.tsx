@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { Braces, FileText, Settings } from 'lucide-react'
+import { Braces, FileText, Image, Settings } from 'lucide-react'
 import type { components } from '@/api/schema'
 
 type EnvironmentView = components['schemas']['EnvironmentView']
@@ -9,8 +9,9 @@ const SECTION =
   'flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-foreground/70 outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current=page]:bg-muted aria-[current=page]:font-medium aria-[current=page]:text-foreground'
 
 /**
- * The three things a project is: its content, the shapes that content has to
- * take, and everything about the project that is neither (spec §9.1).
+ * The four things a project is: its content, the files that content embeds,
+ * the shapes that content has to take, and everything about the project that is
+ * neither (spec §9.1).
  *
  * In the sidebar rather than the top bar because it is where you *are*, not
  * what you can do about it: the top bar is the breadcrumb and the open
@@ -23,11 +24,11 @@ const SECTION =
  * Anything else has to be carried or a click here would quietly move somebody
  * from staging back to main.
  *
- * Documents matches on the prefix and the other two do not have to: `/docs` is
+ * Documents matches on the prefix and the others do not have to: `/docs` is
  * the parent of every open document, so it stays current while one is open,
- * and neither `/schemas` nor `/settings` is a prefix of another section. One
- * `aria-current` at a time, which is the whole contract of a navigation
- * (spec §9.4).
+ * and none of `/media`, `/schemas` or `/settings` is a prefix of another
+ * section. One `aria-current` at a time, which is the whole contract of a
+ * navigation (spec §9.4).
  */
 export function ProjectNav({ slug, env }: { slug: string; env: EnvironmentView }) {
   const params = { project: slug }
@@ -40,6 +41,12 @@ export function ProjectNav({ slug, env }: { slug: string; env: EnvironmentView }
           <Link to="/p/$project/docs" params={params} search={search} className={SECTION}>
             <FileText aria-hidden="true" className="size-4 shrink-0" />
             Documents
+          </Link>
+        </li>
+        <li>
+          <Link to="/p/$project/media" params={params} search={search} className={SECTION}>
+            <Image aria-hidden="true" className="size-4 shrink-0" />
+            Media
           </Link>
         </li>
         <li>

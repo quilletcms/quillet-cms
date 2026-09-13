@@ -1,0 +1,214 @@
+import { useDeferredValue, useRef, useState } from 'react'
+import { createFileRoute, getRouteApi } from '@tanstack/react-router'
+import { Upload } from 'lucide-react'
+import { useAssets, type AssetView } from '@/api/hooks/assets'
+import { AssetGrid, TILE_COLUMNS, type AssetListProps } from '@/components/media/asset-grid'
+import { AssetTable } from '@/components/media/asset-table'
+import { LayoutToggle } from '@/components/media/layout-toggle'
+import { useLayoutChoice } from '@/components/media/use-layout-choice'
+import { useBreadcrumb } from '@/components/shell/use-shell-slots'
+import { EmptyState } from '@/components/states/empty-state'
+import { ErrorState } from '@/components/states/error-state'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { NativeSelect } from '@/components/ui/native-select'
+import { Skeleton } from '@/components/ui/skeleton'
+import { formatBytes } from '@/lib/format-bytes'
+import { TYPE_FILTERS, type TypeFilter } from '@/lib/mime'
+
+const shell = getRouteApi('/_app/p/$project')
+
+export const Route = createFileRoute('/_app/p/$project/media')({
+  component: MediaPage,
+})
+
+/** The API caps `q` at 100 characters; sending more is a 422 about nothing. */
+const MAX_QUERY = 100
+
+/** As many placeholder tiles as a first page fills at 1280 px. */
+const SKELETON_TILES = 12
+
+/** `1.2 GB of 5 GB used`, or `1.2 GB used` where nothing bounds it (spec §9.1). */
+export function usageLine(usage: { bytes: number; quotaBytes: number | null }): string {
+  return usage.quotaBytes === null
+    ? `${formatBytes(usage.bytes)} used`
+    : `${formatBytes(usage.bytes)} of ${formatBytes(usage.quotaBytes)} used`
+}
+
+/** What the filter-empty state says, given which filters are set. */
+export function noMatchDescription(q: string, type: TypeFilter): string {
+  const called = q ? ` called “${q}”` : ''
+  const ofType = type === 'all' ? '' : ' of that type'
+  return `Nothing here is${called}${ofType}.`
+}
+
+/**
+ * The files of one project (spec §9.1) — every environment's, which is why
+ * this page ignores the switcher: a logo is the same file on main and on
+ * staging, and the section link still carries `?env=` only so a click here
+ * never moves somebody between environments.
+ */
+function MediaPage() {
+  const { project } = shell.useLoaderData()
+  const [layout, setLayout] = useLayoutChoice(project.slug)
+  const [q, setQ] = useState('')
+  const [type, setType] = useState<TypeFilter>('all')
+  // Deferred rather than debounced: the box stays responsive and the listing
+  // follows a beat behind, which is what a search box over a network wants.
+  const deferredQ = useDeferredValue(q.trim().slice(0, MAX_QUERY))
+  const mime = TYPE_FILTERS.find((filter) => filter.value === type)?.mime
+  const assets = useAssets(project.slug, {
+    ...(deferredQ ? { q: deferredQ } : {}),
+    ...(mime ? { mime: [mime] } : {}),
+  })
+  // Task 4 opens the detail sheet on this; until then it is state the tile
+  // writes and nothing reads.
+  const [, setOpen] = useState<AssetView | null>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  useBreadcrumb([{ label: 'Media' }])
+
+  const filtered = deferredQ !== '' || type !== 'all'
+  const empty = assets.isSuccess && assets.items.length === 0
+
+  const uploadButton = (
+    <Button onClick={() => fileInput.current?.click()}>
+      <Upload aria-hidden="true" />
+      Upload files
+    </Button>
+  )
+
+  const listProps: AssetListProps = {
+    assets: assets.items,
+    onOpen: setOpen,
+    hasNextPage: assets.hasNextPage,
+    isFetchingNextPage: assets.isFetchingNextPage,
+    onLoadMore: assets.fetchNextPage,
+    busy: assets.isNarrowing,
+  }
+
+  return (
+    <div data-testid="media-drop-target" className="mx-auto flex w-full max-w-6xl flex-col gap-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="font-heading text-2xl font-semibold">Media</h1>
+          <p className="text-sm text-muted-foreground">
+            Files shared by every environment of this project.
+          </p>
+          {/* Reserved while the number is in flight: leaving the line out and
+              putting it back is the whole header, the filters and the grid
+              moving down a line the moment the listing lands. */}
+          {assets.isError ? null : assets.usage ? (
+            <p
+              data-testid="media-usage"
+              className="mt-1 text-sm text-muted-foreground tabular-nums"
+            >
+              {usageLine(assets.usage)}
+            </p>
+          ) : (
+            <Skeleton data-testid="media-usage" className="mt-2 h-4 w-40" />
+          )}
+        </div>
+        {/* The header offers the upload whenever there is a list — or a filter
+            hiding one; the empty state below is the only offer when the
+            project holds nothing at all. */}
+        {empty && !filtered ? null : uploadButton}
+      </div>
+
+      {/* A search box, a type and a layout over nothing at all are three
+          controls that cannot change what is on screen. They come back with
+          the first file — and stay while a filter is what emptied the page,
+          because that is the state they are the way out of. */}
+      {empty && !filtered ? null : (
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="flex min-w-60 flex-1 flex-col gap-1">
+            <label htmlFor="media-search" className="text-xs font-medium text-muted-foreground">
+              Search by name
+            </label>
+            <Input
+              ref={searchRef}
+              id="media-search"
+              type="search"
+              value={q}
+              onChange={(event) => setQ(event.target.value)}
+              maxLength={MAX_QUERY}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="media-type" className="text-xs font-medium text-muted-foreground">
+              Type
+            </label>
+            <NativeSelect
+              id="media-type"
+              value={type}
+              onChange={(event) => setType(event.target.value as TypeFilter)}
+            >
+              {TYPE_FILTERS.map((filter) => (
+                <option key={filter.value} value={filter.value}>
+                  {filter.label}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+          <LayoutToggle value={layout} onChange={setLayout} />
+        </div>
+      )}
+
+      {/* Wired by the upload task; `multiple` because a folder of files is the
+          ordinary case. Hidden rather than `sr-only`: the button above is the
+          control, and a second tab stop would be the same thing twice. */}
+      <input
+        ref={fileInput}
+        data-testid="media-file-input"
+        type="file"
+        multiple
+        hidden
+        tabIndex={-1}
+      />
+
+      {assets.isPending ? (
+        <div
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+          aria-label="Loading files"
+          className={TILE_COLUMNS}
+        >
+          {Array.from({ length: SKELETON_TILES }, (_, i) => (
+            <Skeleton key={i} className="aspect-[4/3] w-full" />
+          ))}
+        </div>
+      ) : assets.isError ? (
+        <ErrorState error={assets.error} onRetry={assets.refetch} />
+      ) : empty && filtered ? (
+        <EmptyState
+          title="No files match"
+          description={noMatchDescription(deferredQ, type)}
+          action={
+            <Button
+              variant="outline"
+              onClick={() => {
+                setQ('')
+                setType('all')
+                searchRef.current?.focus()
+              }}
+            >
+              Clear filters
+            </Button>
+          }
+        />
+      ) : empty ? (
+        <EmptyState
+          title="No files yet"
+          description="Upload images, PDFs and other files here, then place them in documents from the editor. Every uploaded file is public to anyone with its link."
+          action={uploadButton}
+        />
+      ) : layout === 'grid' ? (
+        <AssetGrid {...listProps} />
+      ) : (
+        <AssetTable {...listProps} />
+      )}
+    </div>
+  )
+}
