@@ -338,6 +338,52 @@ describe('reading a schema back', () => {
     })
   })
 
+  it('keeps a list field’s default across the round trip', () => {
+    // The array branch read `minItems`, `maxItems`, `uniqueItems` and the item
+    // type and returned without ever reading `default` — the one asymmetry in
+    // twenty-two kinds. It was silent twice over: the baseline holds the
+    // re-emitted body as well as the stored one, so the screen was not dirty
+    // and the next save deleted the default from the stored schema, and the
+    // version comparison runs over the parsed model, so it reported no rows
+    // for the change that lost it.
+    const once = emitSchema(
+      oneField('list', { name: 'tags', itemKind: 'string', minItems: 1, default: ['a', 'b'] }),
+    )
+    expect((once.properties as Record<string, { default: unknown }>).tags.default).toEqual([
+      'a',
+      'b',
+    ])
+
+    const parsed = parseSchema(once)
+    expect(parsed).toMatchObject({ buildable: true })
+    if (parsed.buildable !== true) return
+    expect(parsed.component.fields[0].default).toEqual(['a', 'b'])
+    expect(emitSchema(parsed.component)).toEqual(once)
+  })
+
+  it('keeps a list field’s default inside a group too', () => {
+    const once = emitSchema({
+      title: 'Hero',
+      description: '',
+      preview: '',
+      singleton: false,
+      fields: [
+        {
+          ...newField(),
+          id: 'g',
+          name: 'address',
+          type: 'group',
+          fields: [{ ...newField(), id: 'g1', name: 'tags', type: 'list', default: ['a'] }],
+        },
+      ],
+    })
+    const parsed = parseSchema(once)
+    expect(parsed).toMatchObject({ buildable: true })
+    if (parsed.buildable !== true) return
+    expect(parsed.component.fields[0].fields[0].default).toEqual(['a'])
+    expect(emitSchema(parsed.component)).toEqual(once)
+  })
+
   it('reads keys the builder does not write as its own defaults', () => {
     // No `additionalProperties`, no `order` — a hand-written schema inside the
     // grammar reopens with nothing lost and is written back the builder's way.

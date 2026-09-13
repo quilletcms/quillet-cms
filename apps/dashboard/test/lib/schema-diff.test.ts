@@ -109,6 +109,24 @@ describe('what changed between two versions of a component', () => {
     ).toEqual(['Changed `headline`: now required · no longer translatable'])
   })
 
+  it('reports a list’s default, which it used to be blind to', () => {
+    // The comparison runs over the parsed model, so while the parser dropped a
+    // list's `default` this read as "nothing changed" — the one screen that
+    // could have shown somebody their default was being deleted.
+    expect(
+      textsOf(
+        component({ tags: { type: 'array', items: { type: 'string' }, default: ['a'] } }),
+        component({ tags: { type: 'array', items: { type: 'string' }, default: ['z'] } }),
+      ),
+    ).toEqual(['Changed `tags`: default ["a"] → ["z"]'])
+    expect(
+      textsOf(
+        component({ tags: { type: 'array', items: { type: 'string' } } }),
+        component({ tags: { type: 'array', items: { type: 'string' }, default: ['a', 'b'] } }),
+      ),
+    ).toEqual(['Changed `tags`: default "" → ["a","b"]'])
+  })
+
   it('reports a constraint and a default', () => {
     expect(
       textsOf(

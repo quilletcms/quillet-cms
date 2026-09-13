@@ -556,6 +556,14 @@ function readField(name: string, property: unknown, required: boolean): BuilderF
     }
     field.type = 'list'
     field.uniqueItems = property.uniqueItems === true
+    // The one kind whose `default` this branch used to walk past. §3.6 offers
+    // a List a default and `emitField` writes it, so not reading it back made
+    // `emit → parse → emit` lossy for exactly one of the twenty-two — and
+    // silently, because the draft's baseline holds the re-emitted body too, so
+    // the screen was not dirty and the next save deleted it from the stored
+    // schema. The block-list branch above returns before this on purpose: §3.6
+    // offers no default there and the API refuses one.
+    field.default = property.default
     const kind = isObject(items) ? items.type : undefined
     field.itemKind = kind === 'number' || kind === 'integer' || kind === 'boolean' ? kind : 'string'
     return field
