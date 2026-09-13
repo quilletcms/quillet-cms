@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { ArrayField } from './array-field'
+import { AssetField } from './asset-field'
 import { MarkdownField } from './markdown-field'
 import { RefField } from './ref-field'
 import type { FieldWiring } from '@/components/form/field'
@@ -86,6 +87,9 @@ export function LeafField({
         error={error}
       />
     )
+  }
+  if (spec.kind === 'asset') {
+    return <AssetField slug={slug} spec={spec} value={value} onChange={onChange} error={error} />
   }
   if (spec.kind === 'array') {
     return <ArrayField spec={spec} value={value} onChange={onChange} error={error} />

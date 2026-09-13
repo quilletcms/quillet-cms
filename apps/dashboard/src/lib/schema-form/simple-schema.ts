@@ -88,6 +88,7 @@ const ALLOWED: Record<string, ReadonlySet<string>> = {
   object: new Set([...ANNOTATIONS, 'type', 'properties', 'required', 'additionalProperties']),
   reference: new Set([...ANNOTATIONS, '$ref']),
   ref: new Set([...ANNOTATIONS, 'type']),
+  asset: new Set([...ANNOTATIONS, 'type']),
   string: new Set([...ANNOTATIONS, 'type', 'enum', 'format', 'minLength', 'maxLength']),
   number: new Set([...ANNOTATIONS, 'type', 'minimum', 'maximum']),
   boolean: new Set([...ANNOTATIONS, 'type']),
@@ -120,6 +121,9 @@ export type LeafSpec = Named &
     | { kind: 'array'; items: PrimitiveSpec }
     /** A pointer at another document: `x-quillet.ref`, `'*'` for any of them. */
     | { kind: 'ref'; target: string }
+    /** A file of the project's, chosen by the picker: `x-quillet.widget:
+     * image | file`, with the bounds the schema set on it (design §8.2). */
+    | { kind: 'asset'; widget: 'image' | 'file'; accept?: string[]; maxBytes?: number }
   )
 
 /** One level of nesting and no more, which is a `<fieldset>` and its legend. */
@@ -221,9 +225,25 @@ function readField(
 
   if (property.type === 'object') {
     const ref = refOf(property)
+    const widget = assetWidgetOf(property)
+    // A property is a reference or a file, never both: the API refuses that
+    // schema outright (§8.2), and a form that drew one of the two would be
+    // picking which half of it to believe.
+    if (ref !== undefined && widget !== undefined) throw new NotSimple(REASONS.unsupported)
     if (ref !== undefined) {
       refuseUnknown(property, 'ref')
       return { ...named, kind: 'ref', target: ref }
+    }
+    if (widget !== undefined) {
+      refuseUnknown(property, 'asset')
+      const x = extension(property)
+      return {
+        ...named,
+        kind: 'asset',
+        widget,
+        accept: stringList(x.accept),
+        maxBytes: numberOr(x.maxBytes),
+      }
     }
     if (depth > 0) throw new NotSimple(REASONS.deepObject)
     return { ...named, kind: 'object', fields: leaves(readObject(property, refs, depth + 1)) }
@@ -294,6 +314,11 @@ function readPrimitive(schema: Record<string, unknown>): PrimitiveSpec {
   // which is the one failure mode the whole rule exists to prevent.
   if ('enum' in schema && schema.type !== 'string') throw new NotSimple(REASONS.unsupported)
   if (schema.type === 'string') {
+    // `image` and `file` describe a property that holds `{ "$asset": id }`,
+    // which is an object. The API says the same thing with its reworded
+    // REF_NEEDS_OBJECT, and a text box drawn here would accept exactly what
+    // the server then refuses on every save.
+    if (assetWidgetOf(schema) !== undefined) throw new NotSimple(REASONS.unsupported)
     refuseUnknown(schema, 'string')
     return {
       kind: 'string',
@@ -374,6 +399,12 @@ function extension(schema: Record<string, unknown>): Record<string, unknown> {
 function refOf(schema: Record<string, unknown>): string | undefined {
   const ref = extension(schema).ref
   return typeof ref === 'string' ? ref : undefined
+}
+
+/** Which of the two file widgets a property asked for, if either (§8.2). */
+function assetWidgetOf(schema: Record<string, unknown>): 'image' | 'file' | undefined {
+  const widget = extension(schema).widget
+  return widget === 'image' || widget === 'file' ? widget : undefined
 }
 
 function widgetOf(schema: Record<string, unknown>): 'textarea' | 'markdown' | undefined {

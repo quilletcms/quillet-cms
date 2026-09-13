@@ -113,6 +113,43 @@ describe('the kinds a form can edit', () => {
     })
   })
 
+  it('takes an image or a file property, with the bounds the schema set', () => {
+    expect(
+      fieldOf({
+        type: 'object',
+        'x-quillet': {
+          widget: 'image',
+          accept: ['image/png', 'image/svg+xml'],
+          maxBytes: 10485760,
+        },
+      }),
+    ).toEqual({
+      kind: 'asset',
+      name: 'it',
+      label: 'it',
+      required: false,
+      widget: 'image',
+      accept: ['image/png', 'image/svg+xml'],
+      maxBytes: 10485760,
+    })
+    expect(fieldOf({ type: 'object', 'x-quillet': { widget: 'file' } })).toMatchObject({
+      kind: 'asset',
+      widget: 'file',
+      accept: undefined,
+      maxBytes: undefined,
+    })
+  })
+
+  it('lets an image sit inside a one-level object', () => {
+    const field = fieldOf({
+      type: 'object',
+      properties: { cover: { type: 'object', 'x-quillet': { widget: 'image' } } },
+    })
+    expect(field.kind === 'object' && field.fields).toMatchObject([
+      { kind: 'asset', widget: 'image' },
+    ])
+  })
+
   it('lets a reference sit inside a one-level object', () => {
     const field = fieldOf({
       type: 'object',
@@ -250,6 +287,27 @@ describe('the schemas a form cannot edit, and what it says about each', () => {
         },
       }),
     ).toBe(REASONS.composed)
+  })
+
+  it('refuses an image widget on anything but an object, and an object that is both a ref and a file', () => {
+    // A string cannot hold a file: the API refuses the same schema with the
+    // reworded REF_NEEDS_OBJECT (design §8.2), and a text box drawn for one
+    // would be a box whose every value the server then refuses.
+    expect(reasonFor(withProperty({ type: 'string', 'x-quillet': { widget: 'image' } }))).toBe(
+      REASONS.unsupported,
+    )
+    expect(reasonFor(withProperty({ type: 'string', 'x-quillet': { widget: 'file' } }))).toBe(
+      REASONS.unsupported,
+    )
+    expect(
+      reasonFor(withProperty({ type: 'object', 'x-quillet': { ref: 'hero', widget: 'image' } })),
+    ).toBe(REASONS.unsupported)
+  })
+
+  it('refuses a keyword an image property has nowhere to put', () => {
+    expect(
+      reasonFor(withProperty({ type: 'object', 'x-quillet': { widget: 'image' }, minimum: 1 })),
+    ).toBe(unsupportedKeyword('minimum'))
   })
 
   it('refuses a closed list on anything but a string, which no control here can hold', () => {

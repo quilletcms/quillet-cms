@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithProviders } from '../render'
+import { state } from '../msw/state'
 import { SchemaForm } from '@/components/schema-form/schema-form'
 import { analyseSchema } from '@/lib/schema-form/simple-schema'
 import type { Problem } from '@/lib/json-schema-problems'
@@ -24,6 +25,7 @@ const EVERYTHING = {
       properties: { alt: { type: 'string' }, wide: { type: 'boolean' } },
     },
     target: { type: 'object', 'x-quillet': { ref: '*', label: 'Target' } },
+    cover: { type: 'object', 'x-quillet': { widget: 'image', label: 'Cover' } },
   },
   required: ['title'],
 }
@@ -77,6 +79,7 @@ describe('a form generated from a simple schema', () => {
     expect(screen.getByRole('textbox', { name: 'tags' })).toBeInTheDocument()
     expect(screen.getByRole('group', { name: 'Hero' })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Target' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Cover' })).toBeInTheDocument()
   })
 
   it('shows what the body already holds', () => {
@@ -108,6 +111,33 @@ describe('a form generated from a simple schema', () => {
     // And what the schema never mentioned is still there: the form edits a
     // body, it does not rebuild one.
     expect(seen.content).toEqual({ keep: 'me', title: 'Hi', featured: true, order: 4 })
+  })
+
+  it('holds on to unsaved work while the asset picker is open over it', async () => {
+    // The picker is a dialog over a form somebody is half-way through, and the
+    // form is a view of the draft rather than a copy of it: a trip through the
+    // dialog must not cost an edit, whichever way the dialog closes.
+    const { seen } = renderForm(EVERYTHING, { keep: 'me' })
+    await userEvent.type(screen.getByRole('textbox', { name: 'title' }), 'Hi')
+
+    const group = screen.getByRole('group', { name: 'Cover' })
+    await userEvent.click(within(group).getByRole('button', { name: 'Choose an image' }))
+    await screen.findByRole('dialog', { name: 'Choose an image' })
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(seen.content).toEqual({ keep: 'me', title: 'Hi' })
+
+    await userEvent.click(within(group).getByRole('button', { name: 'Choose an image' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Choose an image' })
+    await userEvent.click(await within(dialog).findByRole('option', { name: 'dot.png' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Choose' }))
+
+    expect(seen.content).toEqual({
+      keep: 'me',
+      title: 'Hi',
+      cover: { $asset: state.assets[0].id },
+    })
+    expect(screen.getByRole('textbox', { name: 'title' })).toHaveValue('Hi')
   })
 
   it('takes a property off the body when its box is emptied, and never writes a zero', async () => {
