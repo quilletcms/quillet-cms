@@ -639,7 +639,20 @@ Light, Dark and System, System being the default and a live subscription to
 `prefers-color-scheme` rather than a reading taken once. The choice is kept in
 `localStorage` under `quillet.theme`, `system` being stored as the absence of a
 value, and `index.html` reads it in a script before the bundle so a dark theme
-never starts with a white flash. Both themes are axe-clean on every screen.
+never starts with a white flash. Both themes are axe-clean on every screen, and
+`a11y.spec.ts` now audits every one of them twice to keep it that way.
+
+The editors are the one place a palette is not enough. CodeMirror paints its own
+surface, and left alone `@uiw/react-codemirror` installs a light one and gives a
+brace, a bracket, a comma and a colon no colour at all — so they take the
+_page's_ text colour, which in the dark theme is white on the editor's white.
+`src/components/editor/code-theme.ts` supplies both halves instead, out of the
+same tokens as everything else: the surface is `--background`, structural
+punctuation keeps `--foreground` because the shape of a document should be the
+most legible thing in it, and every token that has a tag has a `--code-*`
+colour, measured at 5.5:1 or better against the surface in both themes. The
+three surfaces that mount CodeMirror — the JSON view, the Markdown source and a
+code field — pass `theme="none"` and this instead.
 
 And the browser tab is named after the page rather than after the product:
 "landing/hero · Handbook · Quillet" for an open document, "Projects · Quillet"

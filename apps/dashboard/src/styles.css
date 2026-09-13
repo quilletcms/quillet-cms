@@ -9,6 +9,12 @@
   --font-sans: 'Geist Variable', sans-serif;
   --color-brand: var(--brand);
   --color-brand-foreground: var(--brand-foreground);
+  --color-code-string: var(--code-string);
+  --color-code-number: var(--code-number);
+  --color-code-keyword: var(--code-keyword);
+  --color-code-property: var(--code-property);
+  --color-code-type: var(--code-type);
+  --color-code-comment: var(--code-comment);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -70,6 +76,55 @@
 .dark {
   --brand: oklch(0.55 0.2 275);
   --brand-foreground: oklch(1 0 0);
+}
+
+/**
+ * The colours the code editors highlight with.
+ *
+ * They have to be written down because the alternative is inheriting, and
+ * inheriting is what broke: CodeMirror's packaged light theme paints its own
+ * white surface and gives a brace, a bracket, a comma and a colon no colour of
+ * their own, so they take the *page's* text colour. That is near-black in the
+ * light theme and reads fine, and near-white in the dark one — white on the
+ * editor's white, which is a JSON document with no punctuation in it.
+ *
+ * So the editor's surface is `--background` like everything else, and every
+ * token that has a tag has a colour here. Structural punctuation is left on
+ * `--foreground` on purpose: braces and brackets are the shape of the document
+ * rather than a category of value, and the shape should be the most legible
+ * thing in the box, not the least.
+ *
+ * Measured against the surface each half is drawn on — white, and
+ * `oklch(0.145 0 0)` — with the 4.5:1 body text owes anybody as the bar:
+ *
+ * | token    | light  | dark   |
+ * | -------- | ------ | ------ |
+ * | string   | 6.52:1 | 9.07:1 |
+ * | number   | 6.05:1 | 11.3:1 |
+ * | keyword  | 7.43:1 | 8.81:1 |
+ * | property | 7.32:1 | 10.7:1 |
+ * | type     | 6.14:1 | 11.1:1 |
+ * | comment  | 5.51:1 | 5.64:1 |
+ *
+ * The comment is the darkest of them in both themes and still clears the bar,
+ * which is the point: a comment is meant to recede, not to disappear.
+ */
+:root {
+  --code-string: oklch(0.5 0.16 25);
+  --code-number: oklch(0.48 0.13 155);
+  --code-keyword: oklch(0.47 0.19 285);
+  --code-property: oklch(0.45 0.11 240);
+  --code-type: oklch(0.5 0.12 70);
+  --code-comment: oklch(0.52 0.02 250);
+}
+
+.dark {
+  --code-string: oklch(0.77 0.13 25);
+  --code-number: oklch(0.8 0.15 155);
+  --code-keyword: oklch(0.76 0.14 285);
+  --code-property: oklch(0.8 0.08 240);
+  --code-type: oklch(0.82 0.13 70);
+  --code-comment: oklch(0.63 0.02 250);
 }
 
 :root {
