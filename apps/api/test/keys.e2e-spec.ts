@@ -106,9 +106,9 @@ describe('api keys', () => {
     const res = await http()
       .post('/api/v1/projects/quillet/keys')
       .set('Cookie', cookie)
-      .send({ name: 'CI main', kind: 'cli', scopes: ['content:write'], env: 'main' })
+      .send({ name: 'CI prod', kind: 'cli', scopes: ['content:write'], env: 'prod' })
       .expect(201)
-    expect(res.body).toMatchObject({ kind: 'cli', env: 'main' })
+    expect(res.body).toMatchObject({ kind: 'cli', env: 'prod' })
   })
 
   it('still refuses a cli key bound to an environment the project does not have', async () => {
@@ -144,7 +144,7 @@ describe('api keys', () => {
     const res = await http()
       .post('/api/v1/projects/quillet/keys')
       .set('Cookie', cookie)
-      .send({ name: 'Web', kind: 'delivery', env: 'main', scopes: ['content:write'] })
+      .send({ name: 'Web', kind: 'delivery', env: 'prod', scopes: ['content:write'] })
       .expect(422)
     expect(res.body.fields.scopes).toMatch(/read/i)
   })
@@ -222,7 +222,7 @@ describe('api key authorisation', () => {
     delivery = await createKey(ctx.app, cookie, 'quillet', {
       name: 'Website',
       kind: 'delivery',
-      env: 'main',
+      env: 'prod',
       scopes: ['content:read'],
     })
     elsewhere = await createKey(ctx.app, cookie, 'elsewhere', { name: 'Other project' })
@@ -343,7 +343,7 @@ describe('api key authorisation', () => {
   })
 
   describe('an environment-bound cli key', () => {
-    /** Basic auth for a key bound to `main`, and for a project-wide one. */
+    /** Basic auth for a key bound to `prod`, and for a project-wide one. */
     let bound: string
     let free: string
 
@@ -353,22 +353,22 @@ describe('api key authorisation', () => {
         .set('Cookie', cookie)
         .send({ key: 'staging', name: 'Staging' })
         .expect(201)
-      const main = await createKey(ctx.app, cookie, 'quillet', {
-        name: 'main only',
+      const prod = await createKey(ctx.app, cookie, 'quillet', {
+        name: 'prod only',
         scopes: ['content:read', 'content:write'],
-        env: 'main',
+        env: 'prod',
       })
       const any = await createKey(ctx.app, cookie, 'quillet', {
         name: 'anywhere',
         scopes: ['content:read', 'content:write'],
       })
-      bound = asKey(main)
+      bound = asKey(prod)
       free = asKey(any)
     })
 
     it('writes to its own environment', async () => {
       await http()
-        .put('/api/v1/projects/quillet/envs/main/documents/landing/hero')
+        .put('/api/v1/projects/quillet/envs/prod/documents/landing/hero')
         .set('Authorization', bound)
         .send({ type: 'json', content: { v: 1 } })
         .expect(200)
@@ -396,12 +396,12 @@ describe('api key authorisation', () => {
         .set('Authorization', bound)
         .expect(200)
       expect(res.body.map((environment: { key: string }) => environment.key)).toEqual(
-        expect.arrayContaining(['main', 'staging']),
+        expect.arrayContaining(['prod', 'staging']),
       )
     })
 
     it('a project-wide key still reaches both', async () => {
-      for (const env of ['main', 'staging']) {
+      for (const env of ['prod', 'staging']) {
         await http()
           .put(`/api/v1/projects/quillet/envs/${env}/documents/landing/free`)
           .set('Authorization', free)
@@ -412,7 +412,7 @@ describe('api key authorisation', () => {
 
     it('is still not a delivery key', async () => {
       await http()
-        .get('/d/v1/quillet/main/content/landing/hero')
+        .get('/d/v1/quillet/prod/content/landing/hero')
         .set('Authorization', bound)
         .expect(403)
     })
@@ -575,11 +575,11 @@ describe('api key authorisation', () => {
       const minted = await createKey(ctx.app, cookie, 'quillet', {
         name: 'Full view',
         kind: 'delivery',
-        env: 'main',
+        env: 'prod',
         scopes: ['content:read'],
         expiresAt: '2099-01-01T00:00:00.000Z',
       })
-      expect(minted).toMatchObject({ env: 'main', kind: 'delivery', revokedAt: null })
+      expect(minted).toMatchObject({ env: 'prod', kind: 'delivery', revokedAt: null })
 
       const list = await http()
         .get('/api/v1/projects/quillet/keys')

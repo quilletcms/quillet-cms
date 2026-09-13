@@ -58,8 +58,8 @@ describe('document references', () => {
       locales: ['en-US', 'de-DE'],
     })
     return {
-      api: docs(app, cookie, project.slug, 'main'),
-      cli: sync(app, cookie, project.slug, 'main'),
+      api: docs(app, cookie, project.slug, 'prod'),
+      cli: sync(app, cookie, project.slug, 'prod'),
       cookie,
       slug: project.slug,
     }
@@ -80,7 +80,7 @@ describe('document references', () => {
   function references(it: Fixture, key: string, locale?: string): request.Test {
     const query = locale ? `?locale=${locale}` : ''
     return request(app.getHttpServer())
-      .get(`/api/v1/projects/${it.slug}/envs/main/references/${key}${query}`)
+      .get(`/api/v1/projects/${it.slug}/envs/prod/references/${key}${query}`)
       .set('Cookie', it.cookie)
   }
 

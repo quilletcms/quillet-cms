@@ -53,13 +53,13 @@ type Fixture = {
   projectId: string
   slug: string
   envId: string
-  /** The owner's management client for `main`, which seeds every fixture. */
+  /** The owner's management client for `prod`, which seeds every fixture. */
   api: DocumentsClient
   /** The same owner on the CLI routes: a push deletes as well as writes. */
   sync: SyncClient
   /** The owner's session, for the project settings a delivery read depends on. */
   cookie: string[]
-  /** A delivery key bound to `main`. */
+  /** A delivery key bound to `prod`. */
   d: DeliveryClient
   /** The cache itself, for the assertions that look past the HTTP surface. */
   cache: DeliveryCacheService
@@ -101,10 +101,10 @@ describe('the delivery api', () => {
       .send({ key: 'staging', name: 'Staging' })
       .expect(201)
 
-    const main = await createKey(app, cookie, project.slug, {
+    const prod = await createKey(app, cookie, project.slug, {
       kind: 'delivery',
       scopes: ['content:read'],
-      env: 'main',
+      env: 'prod',
     })
     const staging = await createKey(app, cookie, project.slug, {
       kind: 'delivery',
@@ -112,16 +112,16 @@ describe('the delivery api', () => {
       env: 'staging',
     })
     const cli = await createKey(app, cookie, project.slug, { kind: 'cli' })
-    const mainAuth = basicAuth(main.keyId, main.secret)
+    const mainAuth = basicAuth(prod.keyId, prod.secret)
 
     fx = {
       projectId: project.id,
       slug: project.slug,
-      envId: (await app.get(EnvironmentsService).byKey(project.id, 'main'))._id.toString(),
-      api: docs(app, cookie, project.slug, 'main'),
-      sync: sync(app, cookie, project.slug, 'main'),
+      envId: (await app.get(EnvironmentsService).byKey(project.id, 'prod'))._id.toString(),
+      api: docs(app, cookie, project.slug, 'prod'),
+      sync: sync(app, cookie, project.slug, 'prod'),
       cookie,
-      d: delivery(app, project.slug, 'main', mainAuth),
+      d: delivery(app, project.slug, 'prod', mainAuth),
       cache: app.get(DeliveryCacheService),
       mainAuth,
       stagingAuth: basicAuth(staging.keyId, staging.secret),
@@ -202,14 +202,14 @@ describe('the delivery api', () => {
   describe('authentication', () => {
     it('requires a key at all', async () => {
       const res = await request(app.getHttpServer())
-        .get(`/d/v1/${fx.slug}/main/content/landing/hero`)
+        .get(`/d/v1/${fx.slug}/prod/content/landing/hero`)
         .expect(401)
       expect(res.body.message).toBe(INVALID_KEY)
     })
 
     it('gives the same 401 to a key that does not verify', async () => {
       const res = await request(app.getHttpServer())
-        .get(`/d/v1/${fx.slug}/main/content/landing/hero`)
+        .get(`/d/v1/${fx.slug}/prod/content/landing/hero`)
         .set('Authorization', basicAuth('qk_nope', 'qs_nope'))
         .expect(401)
       expect(res.body.message).toBe(INVALID_KEY)
@@ -217,14 +217,14 @@ describe('the delivery api', () => {
 
     it('refuses a cli key: this surface is for delivery keys only', async () => {
       await request(app.getHttpServer())
-        .get(`/d/v1/${fx.slug}/main/content/landing/hero`)
+        .get(`/d/v1/${fx.slug}/prod/content/landing/hero`)
         .set('Authorization', fx.cliAuth)
         .expect(403)
     })
 
     it('refuses to read an environment the key is not bound to', async () => {
       await request(app.getHttpServer())
-        .get(`/d/v1/${fx.slug}/main/content/landing/hero`)
+        .get(`/d/v1/${fx.slug}/prod/content/landing/hero`)
         .set('Authorization', fx.stagingAuth)
         .expect(403)
       await request(app.getHttpServer())
@@ -237,17 +237,17 @@ describe('the delivery api', () => {
       const { cookie } = await registerAndLogin(app)
       const other = await createProject(app, cookie)
       await request(app.getHttpServer())
-        .get(`/d/v1/${other.slug}/main/content/landing/hero`)
+        .get(`/d/v1/${other.slug}/prod/content/landing/hero`)
         .set('Authorization', fx.mainAuth)
         .expect(403)
       await request(app.getHttpServer())
-        .get(`/d/v1/no-such-project-at-all/main/content/landing/hero`)
+        .get(`/d/v1/no-such-project-at-all/prod/content/landing/hero`)
         .set('Authorization', fx.mainAuth)
         .expect(403)
     })
 
     it('has no route that writes', async () => {
-      const base = `/d/v1/${fx.slug}/main`
+      const base = `/d/v1/${fx.slug}/prod`
       const http = () => request(app.getHttpServer())
       await http().put(`${base}/content/landing/hero`).set('Authorization', fx.mainAuth).expect(404)
       await http()
@@ -1117,13 +1117,13 @@ describe('the delivery rate limit', () => {
     const key = await createKey(harness.app, cookie, project.slug, {
       kind: 'delivery',
       scopes: ['content:read'],
-      env: 'main',
+      env: 'prod',
     })
-    const api = docs(harness.app, cookie, project.slug, 'main')
+    const api = docs(harness.app, cookie, project.slug, 'prod')
     await api.put('landing/hero', undefined, { type: 'json', content: { v: 1 } }).expect(200)
     await api.publish([{ key: 'landing/hero' }]).expect(200)
 
-    d = delivery(harness.app, project.slug, 'main', basicAuth(key.keyId, key.secret))
+    d = delivery(harness.app, project.slug, 'prod', basicAuth(key.keyId, key.secret))
   })
 
   afterAll(async () => {

@@ -40,7 +40,7 @@ test.beforeEach(async ({ page, seed }) => {
   await signIn(page.request, seed.owner)
 })
 
-const typesIn = (slug: string) => pathIs(`/api/v1/projects/${slug}/envs/main/types`)
+const typesIn = (slug: string) => pathIs(`/api/v1/projects/${slug}/envs/prod/types`)
 
 test('links each component to the builder, and keeps the old address working', async ({
   page,
@@ -138,7 +138,7 @@ test.describe('the generated types', () => {
     await page.getByRole('menuitem', { name: 'Download published types' }).click()
 
     const file = await download
-    expect(file.suggestedFilename()).toBe(`quillet-${seed.full}-main.d.ts`)
+    expect(file.suggestedFilename()).toBe(`quillet-${seed.full}-prod.d.ts`)
   })
 
   test('report a failure on the page rather than saving an error', async ({ page, seed }) => {
@@ -206,7 +206,7 @@ test.describe('writing a new component', () => {
     await save.click({ force: true })
     await expect(page).toHaveURL(new RegExp(`/p/${slug}/components/new`))
     const kept = await page.request.get(
-      `/api/v1/projects/${slug}/envs/main/documents/_schemas%2Fhero?locale=en-US`,
+      `/api/v1/projects/${slug}/envs/prod/documents/_schemas%2Fhero?locale=en-US`,
     )
     expect(
       ((await kept.json()) as { content: { properties: unknown } }).content.properties,
@@ -366,7 +366,7 @@ async function savedSchema(
   name: string,
 ): Promise<unknown> {
   const response = await request.get(
-    `/api/v1/projects/${slug}/envs/main/documents/_schemas/${name}?locale=en-US`,
+    `/api/v1/projects/${slug}/envs/prod/documents/_schemas/${name}?locale=en-US`,
   )
   expect(response.ok(), await response.text()).toBe(true)
   return ((await response.json()) as { content: unknown }).content

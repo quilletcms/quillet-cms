@@ -111,7 +111,7 @@ key a step above prints once.
 2. **Open http://localhost:5173** — you are sent to **Sign in** (`/login`).
 3. **Press "Create one"** under the form — **Create account**. Fill Name, Email and a Password of at least 12 characters, press **Create account** — back on **Sign in** with the notice "Account created — sign in to continue."
 4. **Sign in** — **Projects**, "No projects yet", with a **Create a project** button.
-5. **Create the project:** Name `Handbook`, Slug `handbook`. **Locales** is a search over the catalogue rather than a text field: type `en-US` and press Enter — the chip **English (United States) en-US** appears and **Default locale** follows the first pick — then type `de-DE` and press Enter for **German (Germany)** (typing aims at the first match, and `German` alone offers six countries). Press **Create project** — `/p/handbook/docs`: a sidebar with the **Environment** select on "Main", the sections Documents, Media, Components and Settings, and "No documents yet" beside a **New document** button.
+5. **Create the project:** Name `Handbook`, Slug `handbook`. **Locales** is a search over the catalogue rather than a text field: type `en-US` and press Enter — the chip **English (United States) en-US** appears and **Default locale** follows the first pick — then type `de-DE` and press Enter for **German (Germany)** (typing aims at the first match, and `German` alone offers six countries). **Environments** below it already holds one chip, **Prod** — type `staging` into the box beside it and press **Add** for a second, and leave **Default environment** on `Prod (prod)`. Press **Create project** — `/p/handbook/docs`: a sidebar with the **Environment** select on "Prod" and **Staging** in its list, the sections Documents, Media, Components and Settings, and "No documents yet" beside a **New document** button.
 6. **New document:** Key `landing/hero`, Type **Structured**, press **Create document** — the editor opens at `/p/handbook/docs/landing/hero` on `{}`; the tree opens the `landing` folder (an **Up one level** link over its one row, `hero`), the breadcrumb reads "Handbook / landing / hero", and the top bar holds `v1`, **Save**, a **Draft** pill, **Publish** and **History**.
 7. **Replace the text** with `{"title": "Hello", "cta": "Go"}` and press **Save** (or Ctrl/Cmd+S) — "Saved." above the editor and `v2` beside Save (v1 is the empty document the dialog created).
 8. **Press Publish** — the pill reads **Published v2**, and a ⋮ button beside it (**Publishing actions**) holds **Unpublish**.
@@ -137,9 +137,9 @@ key a step above prints once.
 28. **Add two blocks:** press **Add block** — a menu of **Hero** and **CTA**. Choose **Hero**: the block draws `title`, `cta`, `blurb`, `image` and `sku`. Type `Everything is 20% off` and `Shop now`, write a line in `blurb`, press **Choose an image** → **Upload**, pick a PNG and press **Choose**, and type `SPR-2026` in `sku`. Press **Add block** → **CTA**: `label` `Questions?`, then **Link to** **A document in this project** and choose `landing/hero` (the picker lists json documents only — a link's `ref` has to name one the API can check). **Save**, **Publish** — the JSON tab shows each block carrying `_component`, the image as `{"$asset": "…"}` and the link as `{"ref": "landing/hero"}`.
 29. **A shared field is not translated:** open `landing/hero` and switch the locale to **de-DE** — the form draws `title`, `cta`, `blurb` and `image`, and where `sku` would be it says **Shared across locales.** The panel beside it reads **1 field inherited from en-US** and lists `cta` alone: `sku` is not untranslated, it is shared. **Publish** — **Published v1**.
 30. **Switch back to en-US** — the **Used by** panel lists `pages/home` with `hero` and `sections.1.link` under it: the slot the page holds it in, and the block whose link points at it. Hover the `hero` row in the tree and press its ⋮ (**Actions for hero**) — **Rename (F2)** and **Delete (Del)** are unavailable, each carrying the reason "Used by 1 document"; a rename is a copy and a delete, and the API refuses both with a 409 rather than leave a page pointing at nothing.
-31. **A delivery key:** **Settings** → **Keys** → **New key**: Name `Website`, Kind **Delivery**, Environment `Main (main)`, press **Create key** — **Your new key** shows the **Secret** once, with `Website · qk_…` under it. Copy both halves, then press **I have copied the secret** — the key is in the table with a **Revoke** button and no secret.
-32. **Read it through delivery:** `curl -s -u 'qk_…:qs_…' http://localhost:3000/d/v1/handbook/main/content/pages/home` — `content.hero` is the hero's body inlined, `{"title":"Hello","cta":"Go","sku":"HB-001"}`, and `_meta.refs[0].key` is `landing/hero`; each section carries `_component`, the image is inlined with its `url` and `variants` and is listed in `_meta.assets` as `sections.0.image`, and the CTA block's `link.ref` is still the plain key `landing/hero` — a link wants the target's address, so delivery leaves it alone and keeps it out of `_meta.refs`. Add `?locale=de-DE` — `content.hero.title` is `Hallo` and `_meta.refs[0].resolvedLocale` is `de-DE`, while the page itself reports `"fallbackLocale":"en-US"` and `"fallbacks":["*"]`: it has no de-DE version of its own.
-33. **The shared field, and the delete that is refused:** `curl -s -u 'qk_…:qs_…' 'http://localhost:3000/d/v1/handbook/main/content/landing/hero?locale=de-DE'` — the body is `{"title":"Hallo","cta":"Go","sku":"HB-001"}` and `_meta.fallbacks` is `["cta"]`: `sku` came from `en-US` and is **not** listed, because it is not untranslated, it is shared. Then press **Components** and open the `hero` row's ⋮ — **Delete** is unavailable, reading "Used by 2 instances".
+31. **A delivery key:** **Settings** → **Keys** → **New key**: Name `Website`, Kind **Delivery**, Environment `Prod (prod)`, press **Create key** — **Your new key** shows the **Secret** once, with `Website · qk_…` under it. Copy both halves, then press **I have copied the secret** — the key is in the table with a **Revoke** button and no secret.
+32. **Read it through delivery:** `curl -s -u 'qk_…:qs_…' http://localhost:3000/d/v1/handbook/prod/content/pages/home` — `content.hero` is the hero's body inlined, `{"title":"Hello","cta":"Go","sku":"HB-001"}`, and `_meta.refs[0].key` is `landing/hero`; each section carries `_component`, the image is inlined with its `url` and `variants` and is listed in `_meta.assets` as `sections.0.image`, and the CTA block's `link.ref` is still the plain key `landing/hero` — a link wants the target's address, so delivery leaves it alone and keeps it out of `_meta.refs`. Add `?locale=de-DE` — `content.hero.title` is `Hallo` and `_meta.refs[0].resolvedLocale` is `de-DE`, while the page itself reports `"fallbackLocale":"en-US"` and `"fallbacks":["*"]`: it has no de-DE version of its own.
+33. **The shared field, and the delete that is refused:** `curl -s -u 'qk_…:qs_…' 'http://localhost:3000/d/v1/handbook/prod/content/landing/hero?locale=de-DE'` — the body is `{"title":"Hallo","cta":"Go","sku":"HB-001"}` and `_meta.fallbacks` is `["cta"]`: `sku` came from `en-US` and is **not** listed, because it is not untranslated, it is shared. Then press **Components** and open the `hero` row's ⋮ — **Delete** is unavailable, reading "Used by 2 instances".
 34. **A conflicting edit:** open `landing/hero` in two tabs, both on **JSON**. In the first, change `cta` and **Save**. In the second, change `title` and **Save** — a red banner, "This document moved on — Someone else saved this document — reload to see their version, then reapply your change.", with **Reload** inside it.
 35. **Press Reload** — **Discard your changes?** names `landing/hero`; press **Discard and reload** — the first tab's text, and a notice "Your previous edits were discarded." with **Restore them** beside it; press that — your text is back, unsaved, and **Save** now lands.
 36. **Press History** — a sheet lists v5 down to v1, **Published** on v3, each with who wrote it ("you") and the note it was saved with, if any. Press **View** on `v1` — "Viewing v1 — the current draft is v5" with **Back to draft** and **Restore as new draft**; press Restore — refused, "Could not restore this version — title: Missing `title`.": v1 is the empty document the dialog created, and the folder's schema now requires a title.
@@ -148,7 +148,7 @@ key a step above prints once.
 39. **A locale the project does not have:** change the address to `…/docs/landing/hero?locale=fr-FR` — "This project has no fr-FR locale." with an **Open the en-US version** link, and nothing fetched behind it.
 40. **Roles:** register a second account in a private window. As the owner: **Settings** → **Members** → **Add member**, that email, Role `viewer`, **Add member** — the person is listed with a `viewer` badge. Signed in as them: **Settings** says "Only an owner can change this", there is no **Keys** tab, **Members** says "You can't see the member list", and editing a document then pressing **Save** answers with a banner above the editor, "Could not save this document — This needs the editor role."
 41. **Locales from the list:** as the owner again, **Settings** → **Project**. The **Locales** box holds the two chips the project was created with; type `fr-` — the list narrows to the sixteen French regions (the bare `fr` also matches a few names that contain those letters, such as "Suid-Afrika" and "Frysk", because the search reads English name, native name and tag) — choose **French (France)** and press **Save changes** — "Saved." above the form, and `GET /api/v1/projects/handbook` now lists `fr-FR`. Then press the ✕ on the **German (Germany)** chip and **Save changes** again — refused under the box, "Remove the 1 document in de-DE first. Among them: landing/hero." (the translation of step 14), with no banner and nothing changed; choose **German (Germany)** from the list again to put the chip back (no save needed: the refused save changed nothing, so the form is back to what the API holds).
-42. **Delete an environment:** **Settings** → **Environments** → **New environment**: Key `staging`, Name `Staging`, **Create environment** — the row is in the list and `Staging` is in the sidebar's **Environment** select. Switch the select to **Staging**, mint a delivery key on it (**Settings** → **Keys** → **New key**, Environment `Staging (staging)`), then **Settings** → **Environments** and press **Delete** on the Staging row — **Delete staging?** names `Staging · staging` and counts what goes, "Its 0 documents and 1 key go with it. This cannot be undone.", with **Delete environment** held until it can say so. Press it — the row is gone, the address is back on `?env=main`, the select reads **Main**, and in **Keys** the staging key is **Revoked**, its Environment column reading **Environment deleted** — it reached one environment that no longer exists, not every one of them.
+42. **Delete an environment:** **Settings** → **Environments** → **New environment**: Key `staging`, Name `Staging`, **Create environment** — the row is in the list and `Staging` is in the sidebar's **Environment** select. Switch the select to **Staging**, mint a delivery key on it (**Settings** → **Keys** → **New key**, Environment `Staging (staging)`), then **Settings** → **Environments** and press **Delete** on the Staging row — **Delete staging?** names `Staging · staging` and counts what goes, "Its 0 documents and 1 key go with it. This cannot be undone.", with **Delete environment** held until it can say so. Press it — the row is gone, the address is back on `?env=prod`, the select reads **Prod**, and in **Keys** the staging key is **Revoked**, its Environment column reading **Environment deleted** — it reached one environment that no longer exists, not every one of them.
 
 ## The first project, end to end
 
@@ -171,8 +171,8 @@ curl -s -X POST http://localhost:3000/api/v1/auth/login -c cookies.txt \
 # {"id":"6aa1ffdd3469a49719765199","email":"ada@example.com","name":"Ada Lovelace"}
 ```
 
-**2. Create a project.** It comes with a `main` environment and the caller as
-its owner.
+**2. Create a project.** The caller becomes its owner, and its environments are
+created with it in the same transaction.
 
 ```bash
 curl -s -X POST http://localhost:3000/api/v1/projects -b cookies.txt \
@@ -181,8 +181,36 @@ curl -s -X POST http://localhost:3000/api/v1/projects -b cookies.txt \
 # {"id":"...","slug":"handbook","name":"Handbook","defaultLocale":"en-US","locales":["en-US","de-DE"],"settings":{},"createdAt":"..."}
 
 curl -s http://localhost:3000/api/v1/projects/handbook/environments -b cookies.txt
-# [{"id":"...","key":"main","name":"Main","isDefault":true,"createdAt":"..."}]
+# [{"id":"...","key":"prod","name":"Prod","isDefault":true,"createdAt":"..."}]
 ```
+
+Name them yourself with `environments`, a list of `{ key, name? }`, and say
+which one is the default with `defaultEnvironment`:
+
+```bash
+curl -s -X POST http://localhost:3000/api/v1/projects -b cookies.txt \
+  -H 'Content-Type: application/json' \
+  -d '{"slug":"shop","name":"Shop","defaultLocale":"en-US","locales":["en-US"],
+       "environments":[{"key":"prod"},{"key":"staging"}],"defaultEnvironment":"prod"}'
+
+curl -s http://localhost:3000/api/v1/projects/shop/environments -b cookies.txt
+# [{"id":"...","key":"prod","name":"Prod","isDefault":true, ... },
+#  {"id":"...","key":"staging","name":"Staging","isDefault":false, ... }]
+```
+
+The key rules are the ones `POST …/environments` enforces — lowercase letters,
+digits and hyphens, two to sixty-four characters, and never one the delivery
+API has taken (`assets`) — so a key this route accepts is one that route would
+have accepted too. A repeated key is a 422 on `environments.N.key`; a
+`defaultEnvironment` that is not in the list is a 422 on its own field; an
+empty list is refused, because a project with no environment could hold no
+content. A missing `name` is the key with its first letter capitalised, which
+is the same rule for every environment and not a table of conventional names.
+
+Omit both fields and the project gets one environment, `prod`. It used to be
+`main`, and a project created before that changed still has it and still
+works: nothing resolves an environment by name — the default is the row
+carrying `isDefault`, and every other one is addressed by the key in the URL.
 
 **3. Mint two keys.** A CLI key writes and publishes across environments; a
 delivery key only reads published content, and only from the environment it
@@ -196,8 +224,8 @@ curl -s -X POST http://localhost:3000/api/v1/projects/handbook/keys -b cookies.t
 
 curl -s -X POST http://localhost:3000/api/v1/projects/handbook/keys -b cookies.txt \
   -H 'Content-Type: application/json' \
-  -d '{"name":"Website","kind":"delivery","scopes":["content:read"],"env":"main"}'
-# {"keyId":"qk_etwgYxH37-__sZ3B", ... ,"env":"main","secret":"qs_2tb5Je0MJerwhg0..."}
+  -d '{"name":"Website","kind":"delivery","scopes":["content:read"],"env":"prod"}'
+# {"keyId":"qk_etwgYxH37-__sZ3B", ... ,"env":"prod","secret":"qs_2tb5Je0MJerwhg0..."}
 ```
 
 Keys authenticate with HTTP Basic — `keyId` as the user, `secret` as the
@@ -213,7 +241,7 @@ does not publish.
 
 ```bash
 curl -s -X PUT \
-  "http://localhost:3000/api/v1/projects/handbook/envs/main/documents/guides/intro?locale=en-US" \
+  "http://localhost:3000/api/v1/projects/handbook/envs/prod/documents/guides/intro?locale=en-US" \
   -u "$CLI" -H 'Content-Type: application/json' \
   -d '{"type":"md","content":"# Introduction\n\nWelcome to the handbook.","title":"Introduction","tags":["guide"]}'
 # {"key":"guides/intro","locale":"en-US","type":"md","version":1,"publishedVersion":null, ... }
@@ -223,7 +251,7 @@ Which is why delivery still has nothing to serve:
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' \
-  "http://localhost:3000/d/v1/handbook/main/content/guides/intro" -u "$DELIVERY"
+  "http://localhost:3000/d/v1/handbook/prod/content/guides/intro" -u "$DELIVERY"
 # 404
 ```
 
@@ -231,12 +259,12 @@ curl -s -o /dev/null -w '%{http_code}\n' \
 invalidates the delivery cache for that environment.
 
 ```bash
-curl -s -X POST "http://localhost:3000/api/v1/projects/handbook/envs/main/publish" \
+curl -s -X POST "http://localhost:3000/api/v1/projects/handbook/envs/prod/publish" \
   -u "$CLI" -H 'Content-Type: application/json' \
   -d '{"documents":[{"key":"guides/intro","locale":"en-US"}]}'
 # {"results":[{"key":"guides/intro","locale":"en-US","version":1,"publishedAt":"...","status":"published"}]}
 
-curl -s -i "http://localhost:3000/d/v1/handbook/main/content/guides/intro" -u "$DELIVERY"
+curl -s -i "http://localhost:3000/d/v1/handbook/prod/content/guides/intro" -u "$DELIVERY"
 # ETag: W/"aace0321bbfceab8..."
 # Vary: Authorization
 # Cache-Control: public, max-age=60, s-maxage=300, stale-while-revalidate=60
@@ -249,7 +277,7 @@ curl -s -i "http://localhost:3000/d/v1/handbook/main/content/guides/intro" -u "$
 its own comes back with the body that filled the gap, and says so:
 
 ```bash
-curl -s ".../d/v1/handbook/main/content/guides/intro?locale=de-DE" -u "$DELIVERY"
+curl -s ".../d/v1/handbook/prod/content/guides/intro?locale=de-DE" -u "$DELIVERY"
 # {"key":"guides/intro","locale":"de-DE", ... ,"content":"# Introduction\n\nWelcome to the handbook.",
 #  "_meta":{"resolvedLocale":"en-US","fallbackLocale":"en-US","fallbacks":["*"], ... }}
 ```
@@ -267,7 +295,7 @@ same two keys. One more variable, because every management request below is
 addressed to the same environment:
 
 ```bash
-E=http://localhost:3000/api/v1/projects/handbook/envs/main
+E=http://localhost:3000/api/v1/projects/handbook/envs/prod
 ```
 
 **1. Write two schemas.** Draft 2020-12, saved as `json` documents. `page` gives
@@ -365,7 +393,7 @@ body of the document it names, resolved into the same locale under the same
 fallback rules, and `_meta.refs` reports what was reached.
 
 ```bash
-curl -s -i "http://localhost:3000/d/v1/handbook/main/content/landing/spring" -u "$DELIVERY"
+curl -s -i "http://localhost:3000/d/v1/handbook/prod/content/landing/spring" -u "$DELIVERY"
 # ETag: W/"62903f5ebebb587df2236b89832948693f323894b0bbb80eb0d4988b2c02ea11"
 #
 # {"key":"landing/spring","locale":"en-US","type":"json",
@@ -393,7 +421,7 @@ curl -s -X POST "$E/publish" -u "$CLI" -H 'Content-Type: application/json' \
   -d '{"documents":[{"key":"components/heroes/spring-sale","locale":"en-US"}]}'
 # {"results":[{"key":"components/heroes/spring-sale","locale":"en-US","version":2, ... ,"status":"published"}]}
 
-curl -s -i "http://localhost:3000/d/v1/handbook/main/content/landing/spring" -u "$DELIVERY"
+curl -s -i "http://localhost:3000/d/v1/handbook/prod/content/landing/spring" -u "$DELIVERY"
 # ETag: W/"5a8fe4ab38688c63a9c85edc7f2938e4674e40319a25cc817af7072d7d232a74"
 #
 # {"key":"landing/spring", ... ,
@@ -435,7 +463,7 @@ curl -s -i "$E/types" -u "$CLI"
 # ETag: W/"00ca6dd7c2f5f764..."
 # Content-Type: text/plain; charset=utf-8
 #
-# /** Generated by Quillet from project `handbook`, environment `main`. Do not edit. */
+# /** Generated by Quillet from project `handbook`, environment `prod`. Do not edit. */
 #
 # export type Ref<T> = { $ref: string } | T
 #
@@ -467,7 +495,7 @@ Finally, `list` reports the binding too, so a consumer can tell what shape an
 item's body has without reading it:
 
 ```bash
-curl -s "http://localhost:3000/d/v1/handbook/main/list?prefix=landing/" -u "$DELIVERY"
+curl -s "http://localhost:3000/d/v1/handbook/prod/list?prefix=landing/" -u "$DELIVERY"
 # {"prefix":"landing/","locale":"en-US","folders":[],
 #  "items":[{"key":"landing/spring","locale":"en-US","type":"json","title":"Spring","order":0,"tags":[],
 #            "schema":"page","version":1,"publishedAt":"...","contentHash":"c5a8bbe5..."}]}
@@ -556,8 +584,19 @@ it fails to load, the sentence and a **Try again** go under the field rather
 than into a banner, because a list that did not arrive is not a save that
 failed.
 
+A project's **environments are chosen when it is created**, on the same form as
+its locales and in the same shape: a list, and a select naming which of them is
+the default. The Environments box takes a key at a time — there is no catalogue
+to search, because an environment is a name somebody invents for a copy of
+their own content — and checks it against the API's own grammar and reserved
+list before it becomes a chip, so a typo is answered while the cursor is still
+in the box. The form starts on `prod` alone, and the API names each environment
+after its key, so nothing on this form asks anybody to type "Staging" under
+`staging`. Removing the chip the default names moves the default to whatever is
+left rather than leaving the form refusing itself.
+
 **Environments** (`/p/<project>/settings/environments`) lists them, adds one,
-and — for owners, and never for `main` — deletes one. Deleting is the whole
+and — for owners, and never for the default one — deletes one. Deleting is the whole
 environment: every document and version in it, and every key bound to it,
 which is revoked and stays in the key list reading "Environment deleted"
 rather than the "Every environment" a key bound to none reads (the API sends
@@ -567,7 +606,7 @@ from `GET …/environments/{env}`, and holds the button until it can say so; a
 count that failed is retried inside the dialog, which is where the only news
 about it can be read. If the environment being deleted is the one the switcher
 shows, the dashboard moves to the project's default environment, which is
-`main` for every project v1 creates.
+`prod` for every project created without environments of its own.
 
 Four things the v1 follow-ups changed are visible on these screens:
 
@@ -787,9 +826,9 @@ curl -s -X PATCH "$API/projects/handbook" -b cookies.txt \
   -H 'Content-Type: application/json' -d '{"defaultLocale":"de-DE"}'
 # {"error":"in_use",
 #  "message":"Changing the default locale to de-DE would move what 5 documents are bound to: a component, a folder default and a key binding are all read from the row at the default locale. Nothing was changed.",
-#  "usedBy":[{"env":"main","key":"_schemas/cta"},{"env":"main","key":"_schemas/hero"},
-#            {"env":"main","key":"_schemas/page"},{"env":"main","key":"landing/_index"},
-#            {"env":"main","key":"pages/_index"}]}
+#  "usedBy":[{"env":"prod","key":"_schemas/cta"},{"env":"prod","key":"_schemas/hero"},
+#            {"env":"prod","key":"_schemas/page"},{"env":"prod","key":"landing/_index"},
+#            {"env":"prod","key":"pages/_index"}]}
 ```
 
 A project with no components and no folder defaults moves its default locale
@@ -814,7 +853,7 @@ component by that key alone, and — unlike `_schemas/` — is served and listed
 delivery, which is how a site reads its settings:
 
 ```bash
-curl -s "http://localhost:3000/d/v1/handbook/main/content/_singletons/settings" -u "$DELIVERY"
+curl -s "http://localhost:3000/d/v1/handbook/prod/content/_singletons/settings" -u "$DELIVERY"
 # {"key":"_singletons/settings","locale":"en-US","type":"json","content":{"title":"Acme"}, ... }
 ```
 
@@ -1188,16 +1227,16 @@ which the document write path fills on every save:
 curl -s "$API/projects/handbook/assets/dtvjcecnm6oavf6hxet3z5klky/references" -u "$CLI"
 # {"usedBy":[]}
 
-curl -s -X PUT "$API/projects/handbook/envs/main/documents/pages/home?locale=en-US" -u "$CLI" \
+curl -s -X PUT "$API/projects/handbook/envs/prod/documents/pages/home?locale=en-US" -u "$CLI" \
   -H 'Content-Type: application/json' \
   -d '{"type":"json","content":{"hero":{"$asset":"dtvjcecnm6oavf6hxet3z5klky"}}}' >/dev/null
 
 curl -s "$API/projects/handbook/assets/dtvjcecnm6oavf6hxet3z5klky/references" -u "$CLI"
-# {"usedBy":[{"env":"main","key":"pages/home","locale":"en-US","path":"hero"}]}
+# {"usedBy":[{"env":"prod","key":"pages/home","locale":"en-US","path":"hero"}]}
 
 curl -s -X DELETE "$API/projects/handbook/assets/dtvjcecnm6oavf6hxet3z5klky" -u "$CLI"
 # {"error":"in_use","message":"This file is used by documents; remove it from them first.",
-#  "usedBy":[{"env":"main","key":"pages/home","locale":"en-US"}]}
+#  "usedBy":[{"env":"prod","key":"pages/home","locale":"en-US"}]}
 ```
 
 Take the pointer off the page and the delete goes through. It removes the row,
@@ -1205,7 +1244,7 @@ the original and every variant made from it, and gives the bytes back to the
 project's usage:
 
 ```bash
-curl -s -X PUT "$API/projects/handbook/envs/main/documents/pages/home?locale=en-US" -u "$CLI" \
+curl -s -X PUT "$API/projects/handbook/envs/prod/documents/pages/home?locale=en-US" -u "$CLI" \
   -H 'Content-Type: application/json' -d '{"type":"json","content":{}}' >/dev/null
 
 curl -s -o /dev/null -w '%{http_code}\n' -X DELETE \
@@ -1219,7 +1258,7 @@ curl -s -o /dev/null -w '%{http_code}\n' \
 
 Both questions are asked of the **project**, not of one environment: an asset is
 project-scoped and the documents that point at it are not, so a pointer in
-`staging` keeps the file alive for `main` and the `env` of each referrer is
+`staging` keeps the file alive for `prod` and the `env` of each referrer is
 named in the answer. An id outside the grammar is refused wherever it appears —
 422 `content.<path>`: "Not an asset id." — and a schema document may hold none
 at all: "A schema cannot hold an asset."
@@ -1228,7 +1267,7 @@ Where the schema **marks** the slot, the save checks what it points at, one
 sentence per way it can be wrong:
 
 ```bash
-curl -s -X PUT "$API/projects/handbook/envs/main/documents/pages/home?locale=en-US" -u "$CLI" \
+curl -s -X PUT "$API/projects/handbook/envs/prod/documents/pages/home?locale=en-US" -u "$CLI" \
   -H 'Content-Type: application/json' \
   -d '{"type":"json","schema":"page","content":{"hero":{"$asset":"<the pdf>"}}}'
 # {"error":"validation_failed","message":"This document could not be saved.",
@@ -1247,11 +1286,11 @@ document through the public delivery API: where the pointer stood, the asset
 itself.
 
 ```bash
-curl -s -X POST "$API/projects/handbook/envs/main/publish" -u "$CLI" \
+curl -s -X POST "$API/projects/handbook/envs/prod/publish" -u "$CLI" \
   -H 'Content-Type: application/json' \
   -d '{"documents":[{"key":"pages/home","locale":"en-US"}]}' >/dev/null
 
-curl -s "http://localhost:3000/d/v1/handbook/main/content/pages/home" -u "$DELIVERY"
+curl -s "http://localhost:3000/d/v1/handbook/prod/content/pages/home" -u "$DELIVERY"
 # {"key":"pages/home","locale":"en-US","type":"json",
 #  "content":{"hero":{"id":"dtvjcecnm6oavf6hxet3z5klky",
 #                     "url":"http://localhost:3000/d/v1/handbook/assets/dtvjcecnm6oavf6hxet3z5klky",
@@ -1753,7 +1792,7 @@ change in behaviour — they were true before and undocumented.
   documents and versions, revokes its keys, retires the delivery cache for it, and answers
   `{ deleted: { documents, versions, keys } }` — where `documents` counts every row removed,
   soft-deleted ones and `_index` metadata included, so it can exceed what the `GET` counted.
-  `main` is a 422 on `env`.
+  the default environment is a 422 on `env`.
 
 **Refused where it used to pass.**
 

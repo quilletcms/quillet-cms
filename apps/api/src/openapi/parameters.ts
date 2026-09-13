@@ -20,7 +20,7 @@ export const PATH_PARAMETERS = {
     name: 'env',
     required: true,
     description: 'The environment’s key within the project.',
-    schema: { type: 'string', pattern: SLUG_PATTERN_SOURCE, example: 'main' },
+    schema: { type: 'string', pattern: SLUG_PATTERN_SOURCE, example: 'prod' },
   },
   /**
    * The wildcard.

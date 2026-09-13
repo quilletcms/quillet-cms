@@ -87,16 +87,16 @@ describe('the documented response shapes', () => {
     })
     deliveryKey = await createKey(app, owner.cookie, project.slug, {
       kind: 'delivery',
-      env: 'main',
+      env: 'prod',
       scopes: ['content:read'],
     })
 
-    content = docs(app, owner.cookie, project.slug, 'main')
-    syncing = sync(app, owner.cookie, project.slug, 'main')
+    content = docs(app, owner.cookie, project.slug, 'prod')
+    syncing = sync(app, owner.cookie, project.slug, 'prod')
     published = delivery(
       app,
       project.slug,
-      'main',
+      'prod',
       basicAuth(deliveryKey.keyId, deliveryKey.secret),
     )
     media = assets(app, owner.cookie, project.slug)
@@ -159,7 +159,7 @@ describe('the documented response shapes', () => {
     expectMatches(z.array(environmentViewSchema), list.body)
 
     const detail = await request(app.getHttpServer())
-      .get(`/api/v1/projects/${project.slug}/environments/main`)
+      .get(`/api/v1/projects/${project.slug}/environments/prod`)
       .set('Cookie', owner.cookie)
     expect(detail.status).toBe(200)
     expectMatches(environmentDetailViewSchema, detail.body)
@@ -219,7 +219,7 @@ describe('the documented response shapes', () => {
     })
     expect(referrer.status).toBe(200)
     const usedBy = await request(app.getHttpServer())
-      .get(`/api/v1/projects/${project.slug}/envs/main/references/docs/guides/intro`)
+      .get(`/api/v1/projects/${project.slug}/envs/prod/references/docs/guides/intro`)
       .set('Cookie', owner.cookie)
     expect(usedBy.status).toBe(200)
     expect((usedBy.body as { usedBy: unknown[] }).usedBy).toHaveLength(1)

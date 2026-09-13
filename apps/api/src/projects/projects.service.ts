@@ -11,7 +11,11 @@ import {
   type DocumentVersionDocument,
 } from '../documents/schemas/document-version.schema'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
-import { EnvironmentsService } from '../environments/environments.service'
+import {
+  DEFAULT_ENVIRONMENTS,
+  EnvironmentsService,
+  type EnvironmentSpec,
+} from '../environments/environments.service'
 import { CHOOSE_FROM_LIST, isKnownLocale } from '../locales/catalogue'
 import { bindingsMovedBy, DefaultLocaleInUseException } from './binding-move'
 import { LocaleInUseException, type LocaleReferrer, type LocaleUse } from './locale-in-use'
@@ -26,6 +30,16 @@ export type CreateProjectInput = {
   name: string
   defaultLocale: string
   locales: string[]
+  /**
+   * The environments the project is born with, or absent for the default one.
+   *
+   * Absent and empty are the same answer here — the controller's schema
+   * refuses an empty array outright, because a project with no environment
+   * could hold no content and "I want none" is never what somebody means.
+   */
+  environments?: EnvironmentSpec[]
+  /** Which of them carries `isDefault`; the first, when it is not said. */
+  defaultEnvironment?: string
   settings?: Record<string, unknown>
 }
 
@@ -57,8 +71,8 @@ export class ProjectsService {
   ) {}
 
   /**
-   * Creates the project, the caller's `owner` membership and the default `main`
-   * environment as one atomic unit.
+   * Creates the project, the caller's `owner` membership and its environments
+   * as one atomic unit.
    *
    * All three or none: a project with no membership is invisible to everyone
    * including its creator — `ProjectRoleGuard` answers 404 without one — and it
@@ -77,6 +91,22 @@ export class ProjectsService {
       input.locales,
       'defaultLocale',
       COULD_NOT_CREATE,
+    )
+
+    // The same shape of rule for environments, and in the same place: both are
+    // "a list, and one of them is the default", and both are worth answering
+    // before a transaction is opened.
+    const environments =
+      input.environments && input.environments.length > 0
+        ? input.environments
+        : [...DEFAULT_ENVIRONMENTS]
+    const defaultEnvironment = input.defaultEnvironment ?? environments[0].key
+    this.assertDefaultIsListed(
+      defaultEnvironment,
+      environments.map((environment) => environment.key),
+      'defaultEnvironment',
+      COULD_NOT_CREATE,
+      'Choose one of the project environments as the default.',
     )
 
     const session = await this.connection.startSession()
@@ -99,7 +129,7 @@ export class ProjectsService {
           { session },
         )
         await this.memberships.grant(project._id, new Types.ObjectId(userId), 'owner', session)
-        await this.environments.createDefault(project._id, session)
+        await this.environments.createAll(project._id, environments, defaultEnvironment, session)
         created = project
       })
       // Unreachable: `withTransaction` propagates whatever the callback threw.
@@ -219,18 +249,21 @@ export class ProjectsService {
   /**
    * A rule Zod cannot express, because it relates two fields to each other.
    * Raised on `field`, so the form highlights the input the caller must fix.
+   *
+   * `listed` is what the default has to be one of, and `sentence` says which
+   * list that is: the same shape of mistake is made about locales and about
+   * environments, and being told to choose a locale when the environment is
+   * the thing that is wrong is worse than not being told at all.
    */
   private assertDefaultIsListed(
-    defaultLocale: string,
-    locales: string[],
+    chosen: string,
+    listed: string[],
     field: string,
     message: string,
+    sentence = 'Choose one of the project locales as the default.',
   ): void {
-    if (locales.includes(defaultLocale)) return
-    throw new FieldValidationException(
-      { [field]: 'Choose one of the project locales as the default.' },
-      message,
-    )
+    if (listed.includes(chosen)) return
+    throw new FieldValidationException({ [field]: sentence }, message)
   }
 
   /**

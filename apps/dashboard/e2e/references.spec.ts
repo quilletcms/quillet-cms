@@ -132,14 +132,14 @@ test('points a page at a hero, and delivery serves the hero inside the page', as
     { key: 'pages/home', locale: 'en-US' },
   ])
   const minted = await page.request.post(`/api/v1/projects/${slug}/keys`, {
-    data: { name: 'Website', kind: 'delivery', scopes: ['content:read'], env: 'main' },
+    data: { name: 'Website', kind: 'delivery', scopes: ['content:read'], env: 'prod' },
   })
   expect(minted.ok(), await minted.text()).toBe(true)
   const { keyId, secret } = (await minted.json()) as { keyId: string; secret: string }
 
   const credentials = Buffer.from(`${keyId}:${secret}`).toString('base64')
   const delivered = await request.get(
-    `http://localhost:3000/d/v1/${slug}/main/content/pages/home`,
+    `http://localhost:3000/d/v1/${slug}/prod/content/pages/home`,
     {
       headers: { authorization: `Basic ${credentials}` },
     },

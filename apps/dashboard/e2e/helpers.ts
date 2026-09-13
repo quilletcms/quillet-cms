@@ -119,7 +119,7 @@ export interface DocumentSeed {
  * address a document called `landing%2Fhero`, which is a 404.
  */
 export async function putDocument(request: APIRequestContext, seed: DocumentSeed): Promise<void> {
-  const { slug, env = 'main', key, locale = 'en-US', type, content, title, message } = seed
+  const { slug, env = 'prod', key, locale = 'en-US', type, content, title, message } = seed
   const response = await request.put(
     `/api/v1/projects/${slug}/envs/${env}/documents/${key}?locale=${locale}`,
     { data: { type, content, ...(title ? { title } : {}), ...(message ? { message } : {}) } },
@@ -131,7 +131,7 @@ export async function publishDocuments(
   request: APIRequestContext,
   slug: string,
   documents: { key: string; locale: string }[],
-  env = 'main',
+  env = 'prod',
 ): Promise<void> {
   const response = await request.post(`/api/v1/projects/${slug}/envs/${env}/publish`, {
     data: { documents },
@@ -216,7 +216,7 @@ export interface DeliveryKey {
 export async function createDeliveryKey(
   request: APIRequestContext,
   slug: string,
-  env = 'main',
+  env = 'prod',
 ): Promise<DeliveryKey> {
   const response = await request.post(`/api/v1/projects/${slug}/keys`, {
     data: { name: 'Website', kind: 'delivery', scopes: ['content:read'], env },
@@ -254,7 +254,7 @@ export async function readDelivery(
   slug: string,
   documentKey: string,
   locale?: string,
-  env = 'main',
+  env = 'prod',
 ): Promise<Delivered> {
   const query = locale === undefined ? '' : `?locale=${locale}`
   const credentials = Buffer.from(`${key.keyId}:${key.secret}`).toString('base64')
@@ -712,7 +712,7 @@ export const test = base.extend<object, { seed: Seed }>({
         name: 'Website',
         kind: 'delivery',
         scopes: ['content:read'],
-        env: 'main',
+        env: 'prod',
       })
       await mintKey(request, full, {
         name: 'CI',

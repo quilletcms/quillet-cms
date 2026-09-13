@@ -101,19 +101,19 @@ describe('publishing', () => {
     await harness?.close()
   })
 
-  /** A fresh owner, project and `main` environment. */
+  /** A fresh owner, project and default environment. */
   async function fixture(locales: string[] = ['en-US', 'de-DE']): Promise<Fixture> {
     const { cookie } = await registerAndLogin(app)
     const project = await createProject(app, cookie, { defaultLocale: locales[0], locales })
-    const envId = (await app.get(EnvironmentsService).byKey(project.id, 'main'))._id.toString()
+    const envId = (await app.get(EnvironmentsService).byKey(project.id, 'prod'))._id.toString()
     const publishing = app.get(PublishingService)
     return {
       cookie,
       slug: project.slug,
       projectId: project.id,
       envId,
-      api: docs(app, cookie, project.slug, 'main'),
-      as: (auth) => docs(app, auth, project.slug, 'main'),
+      api: docs(app, cookie, project.slug, 'prod'),
+      as: (auth) => docs(app, auth, project.slug, 'prod'),
       key: async (...scopes) => {
         const minted = await createKey(app, cookie, project.slug, { name: 'CLI', scopes })
         return basicAuth(minted.keyId, minted.secret)
@@ -646,7 +646,7 @@ describe('publishing', () => {
         .set('Cookie', fx.cookie)
         .send({ email: viewer.user.email, role: 'viewer' })
         .expect(201)
-      const refused = await docs(app, viewer.cookie, fx.slug, 'main')
+      const refused = await docs(app, viewer.cookie, fx.slug, 'prod')
         .publish([{ key: 'landing/hero' }])
         .expect(403)
       expect(refused.body.message).toMatch(/editor|content:publish/)
@@ -657,18 +657,18 @@ describe('publishing', () => {
         .set('Cookie', fx.cookie)
         .send({ email: editor.user.email, role: 'editor' })
         .expect(201)
-      await docs(app, editor.cookie, fx.slug, 'main')
+      await docs(app, editor.cookie, fx.slug, 'prod')
         .publish([{ key: 'landing/hero' }])
         .expect(200)
     })
 
     it('refuses a stranger and an unauthenticated caller alike', async () => {
       const stranger = await registerAndLogin(app)
-      await docs(app, stranger.cookie, fx.slug, 'main')
+      await docs(app, stranger.cookie, fx.slug, 'prod')
         .publish([{ key: 'landing/hero' }])
         .expect(404)
       await request(app.getHttpServer())
-        .post(`/api/v1/projects/${fx.slug}/envs/main/publish`)
+        .post(`/api/v1/projects/${fx.slug}/envs/prod/publish`)
         .send({ documents: [{ key: 'landing/hero' }] })
         .expect(401)
     })

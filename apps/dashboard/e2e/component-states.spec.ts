@@ -60,9 +60,9 @@ test.beforeEach(async ({ page, seed }) => {
 /** The fixtures the file states are photographed with — real bytes, sniffed. */
 const FIXTURES = path.resolve(import.meta.dirname, 'fixtures')
 
-const componentsIn = (slug: string) => pathIs(`/api/v1/projects/${slug}/envs/main/schemas`)
+const componentsIn = (slug: string) => pathIs(`/api/v1/projects/${slug}/envs/prod/schemas`)
 const referencesTo = (slug: string, key: string) =>
-  pathIs(`/api/v1/projects/${slug}/envs/main/references/${key}`)
+  pathIs(`/api/v1/projects/${slug}/envs/prod/references/${key}`)
 const assetsIn = (slug: string) => pathIs(`/api/v1/projects/${slug}/assets`)
 const assetIs = (slug: string, id: string) => pathIs(`/api/v1/projects/${slug}/assets/${id}`)
 /** Every `…/assets/<id>/references`, whichever file the sheet was opened on. */
@@ -784,7 +784,7 @@ test.describe('the detail sheet', () => {
     await page.getByRole('button', { name: 'photo.jpg' }).click()
     const sheet = page.getByRole('dialog', { name: 'photo.jpg' })
     await expect(sheet.getByRole('img', { name: 'Preview of photo.jpg' })).toBeVisible()
-    await expect(sheet.getByRole('link', { name: 'main · pages/home · en-US' })).toBeVisible()
+    await expect(sheet.getByRole('link', { name: 'prod · pages/home · en-US' })).toBeVisible()
     await expect(sheet.getByRole('button', { name: 'Delete file' })).toHaveAttribute(
       'aria-disabled',
       'true',
@@ -802,7 +802,7 @@ test.describe('the detail sheet', () => {
     // which is the point: it opens the reason rather than the question.
     await sheet.getByRole('button', { name: 'Delete file' }).click({ force: true })
     const refusal = page.getByRole('dialog', { name: 'Delete this file?' })
-    await expect(refusal.getByRole('alert')).toContainText('main · pages/home')
+    await expect(refusal.getByRole('alert')).toContainText('prod · pages/home')
     await settle(refusal)
     await expectBoxToFit(page, refusal)
     await shot(page, 'asset-delete-refused')
@@ -1182,7 +1182,7 @@ test.describe('the block editor', () => {
 // --- The Instances sheet ----------------------------------------------------
 
 const instancesOf = (slug: string, name: string) =>
-  pathIs(`/api/v1/projects/${slug}/envs/main/schemas/${name}/validate`)
+  pathIs(`/api/v1/projects/${slug}/envs/prod/schemas/${name}/validate`)
 
 test.describe('the instances sheet', () => {
   test('loading', async ({ page }) => {
@@ -1230,7 +1230,7 @@ test.describe('the instances sheet', () => {
 // --- The Versions sheet -----------------------------------------------------
 
 const versionsOfComponent = (slug: string, name: string) =>
-  pathIs(`/api/v1/projects/${slug}/envs/main/versions/_schemas/${name}`)
+  pathIs(`/api/v1/projects/${slug}/envs/prod/versions/_schemas/${name}`)
 
 test.describe('the versions sheet', () => {
   test('loading', async ({ page }) => {
