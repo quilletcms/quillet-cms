@@ -77,10 +77,24 @@ export function configureApp(app: INestApplication): void {
   // so any caller could prepend an address of its choosing and get a fresh rate
   // limit budget per request. Counting back exactly as many hops as we actually
   // deploy behind means `req.ip` is the address the outermost proxy saw.
+  // `getInstance()` is untyped on the adapter interface; under
+  // `platform-express` it is the express application itself.
+  const express = app.getHttpAdapter().getInstance() as Express
+
   if (config.trustProxy > 0) {
-    // `getInstance()` is untyped on the adapter interface; under
-    // `platform-express` it is the express application itself.
-    const express = app.getHttpAdapter().getInstance() as Express
     express.set('trust proxy', config.trustProxy)
   }
+
+  // Every validator this API serves is one it chose: the delivery answer's
+  // `W/"<contentHash>"`, an asset's strong sha256 tag, the locale catalogue's
+  // and the types endpoint's. Express's own weak ETag is generated for any
+  // JSON body that does not already carry one, which meant the *failure
+  // envelopes* wore a validator — a refused `?w=` came back `422` with
+  // `Cache-Control: no-store` and `ETag: W/"83-…"` beside it, the one answer on
+  // that route still carrying a tag after `retract()` had stripped the asset's.
+  // Harmless (a `no-store` answer is not stored) and still wrong: a validator
+  // is a promise about an answer that can be revalidated, and none of these
+  // can. Off here rather than per-response, because there is no per-response
+  // switch and because "this API issues its own tags" is one rule.
+  express.set('etag', false)
 }

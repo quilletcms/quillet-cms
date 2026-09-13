@@ -449,14 +449,23 @@ describe('delivering asset bytes', () => {
     it('refuses a width or format off the list, on the field, and caches neither', async () => {
       let res = await bytesOf(fx.slug, png.id, '?w=999').expect(422)
       expect(res.body.fields).toEqual({ w: 'Use one of: 320, 640, 960, 1280, 1920, 2560.' })
-      // A refusal wears none of what a 200 would have promised.
+      // A refusal wears none of what a 200 would have promised — and no
+      // validator of its own either. `retract()` strips the asset's strong tag,
+      // and Express used to put its own weak one back on the JSON envelope: a
+      // promise that this answer can be revalidated, on an answer that cannot.
       expect(res.headers['cache-control']).toBe('no-store')
-      expect(res.headers.etag).not.toBe(`"${png.sha256}"`)
+      expect(res.headers.etag).toBeUndefined()
       expect(res.headers['content-disposition']).toBeUndefined()
 
       res = await bytesOf(fx.slug, png.id, '?f=gif').expect(422)
       expect(res.body.fields).toEqual({ f: 'Use one of: webp, avif, jpeg, png.' })
       expect(res.headers['cache-control']).toBe('no-store')
+      expect(res.headers.etag).toBeUndefined()
+
+      // The same of the other failure envelopes this route serves.
+      const missing = await bytesOf(fx.slug, 'zzzzzzzzzzzzzzzzzzzzzzzzzz', '').expect(404)
+      expect(missing.headers.etag).toBeUndefined()
+      expect(missing.headers['cache-control']).toBe('no-store')
     })
 
     /**

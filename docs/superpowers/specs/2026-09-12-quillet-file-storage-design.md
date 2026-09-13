@@ -306,6 +306,7 @@ Time-travel reads (`?at=`) bypass the cache and inline the asset's **current** m
 
 - **Content**: `_meta.contentHash` is computed over the resolved body, inlined assets included, so an `alt` fix moves the page's weak `ETag` on the next read — the same rule that makes a republished component move it.
 - **Bytes**: a strong `ETag` — `"<sha256>"` for the original, `"<sha256>-w640-webp"` for a variant. Strong because the bytes are byte-for-byte identical on every replica and every backend, and a CDN may combine ranges on a strong tag. Immutable, so the tag is a courtesy: a client that holds the URL holds the bytes for a year.
+- **Failures carry no validator at all.** `retract()` strips the asset's tag from an answer that turned into a failure envelope, and Express's own weak `ETag` is turned off application-wide (`app.setup.ts`) so it cannot put one back: a refused `?w=` answered `422` with `Cache-Control: no-store` *and* `ETag: W/"83-…"` beside it. Harmless — a `no-store` answer is not stored — and still wrong, because a validator is a promise that an answer can be revalidated and a failure envelope cannot be. Every ETag this API serves is one it chose.
 
 ## 7. Images
 
