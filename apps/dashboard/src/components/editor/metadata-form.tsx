@@ -249,6 +249,18 @@ export function MetadataForm({
       ? [...names, document.schema].sort()
       : names
 
+  // What the singleton's sentence calls its component, or `null` while it has
+  // no business saying: the title arrives with the listing, so a sentence said
+  // before that lands would name the component `settings` and then rename it
+  // `Settings` under whoever was reading it. A row that is not a singleton has
+  // no sentence at all.
+  const named =
+    bound === null || schemas.isPending
+      ? null
+      : componentLabel(
+          schemas.data?.items.find((item) => item.name === bound) ?? { name: bound, title: null },
+        )
+
   const values: MetadataIn = {
     title: document.title ?? '',
     order: String(document.order),
@@ -411,24 +423,15 @@ export function MetadataForm({
             </Select>
           )}
         </Field>
-      ) : singleton && bound !== null ? (
+      ) : named === null ? null : (
         // A title rather than a label, because there is no control for a label
         // to be `for` — and the row still reads as one of the fields beside it,
         // which is where somebody looks for the answer to "what validates this".
         <FieldRoot>
           <FieldTitle>Schema</FieldTitle>
-          <FieldDescription>
-            {singletonNote(
-              componentLabel(
-                schemas.data?.items.find((item) => item.name === bound) ?? {
-                  name: bound,
-                  title: null,
-                },
-              ),
-            )}
-          </FieldDescription>
+          <FieldDescription>{singletonNote(named)}</FieldDescription>
         </FieldRoot>
-      ) : null}
+      )}
 
       <Field
         control={form.control}

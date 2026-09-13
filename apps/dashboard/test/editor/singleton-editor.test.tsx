@@ -3,11 +3,13 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
+import { gate } from '../msw/gate'
 import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 import { fx } from '../msw/fixtures'
 
 const PUT = '/api/v1/projects/:project/envs/:env/documents/*'
+const SCHEMAS = '/api/v1/projects/:project/envs/:env/schemas'
 
 /** The one instance of `settings`, which the seed deliberately leaves out. */
 beforeEach(() => {
@@ -24,6 +26,29 @@ describe('a singleton in the editor', () => {
     expect(await screen.findByLabelText('siteName')).toHaveValue('Acme')
     expect(screen.queryByRole('combobox', { name: 'Schema' })).toBeNull()
     // Named by its title, as every other screen names a component.
+    expect(
+      await screen.findByText('This is the one instance of the Settings component.'),
+    ).toBeInTheDocument()
+  })
+
+  // The component is named by its title, and the title arrives with the
+  // library's listing. Said before that lands, the sentence would read
+  // "the settings component" and then change to "the Settings component" under
+  // whoever was reading it — so it waits instead.
+  it('waits for the library before it names the component', async () => {
+    const listing = gate()
+    server.use(
+      http.get(SCHEMAS, async () => {
+        await listing.held
+        return undefined
+      }),
+    )
+    await renderRoute(`/p/${fx.project.slug}/docs/_singletons/settings?locale=en-US`)
+
+    expect(await screen.findByLabelText('siteName')).toHaveValue('Acme')
+    expect(screen.queryByText(/one instance of the/)).toBeNull()
+
+    listing.release()
     expect(
       await screen.findByText('This is the one instance of the Settings component.'),
     ).toBeInTheDocument()
