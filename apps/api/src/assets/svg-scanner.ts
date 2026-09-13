@@ -112,9 +112,18 @@ const NAMED_REFERENCES: Record<string, string> = {
   verbar: '|',
 }
 
-/** `&#92;`, `&#x5c;`, `&bsol;`. The semicolon is required: this is XML, not HTML. */
-const CHARACTER_REFERENCE = /&(?:#(\d{1,8});|#x([0-9a-f]{1,6});|([a-z]{2,8});)/gi
+/**
+ * `&#92;`, `&#x5c;`, `&bsol;`. The semicolon is required: this is XML, not HTML.
+ *
+ * The digit runs are unbounded on purpose. XML puts no limit on leading zeros
+ * and a browser decodes `&#000000064;` to `@` like any other spelling, so a
+ * decoder that counts digits is a decoder that padding walks past. What a run
+ * of digits *means* is the only thing that can reject it, and `codePointOf`
+ * does that.
+ */
+const CHARACTER_REFERENCE = /&(?:#(\d+);|#x([0-9a-f]+);|([a-z]{2,8});)/gi
 
+/** `\69`, `\0069 `, `\ `, and the escaped newline that continues a line. */
 const CSS_ESCAPE = /\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\r\n\f])?|(\r\n|[\n\r\f])|([\s\S]))/gi
 
 /**
@@ -155,11 +164,24 @@ function fromCode(code: number): string | null {
   return String.fromCodePoint(code)
 }
 
+/**
+ * The character a run of digits denotes. Leading zeros carry no meaning, so
+ * they are dropped before the value is read rather than counted: what is left
+ * is either a code point or it is out of range, and out of range is `null`.
+ */
+function codePointOf(digits: string, radix: number): string | null {
+  const significant = digits.replace(/^0+/, '')
+  // Longer than any code point can be spelled, so out of range by its length
+  // alone — and a guard against handing megabytes of digits to `parseInt`.
+  if (significant.length === 0 || significant.length > 8) return null
+  return fromCode(Number.parseInt(significant, radix))
+}
+
 function decodeReferences(value: string): string {
   if (!value.includes('&')) return value
   return value.replace(CHARACTER_REFERENCE, (match, decimal, hex, name) => {
-    if (decimal !== undefined) return fromCode(Number.parseInt(decimal as string, 10)) ?? match
-    if (hex !== undefined) return fromCode(Number.parseInt(hex as string, 16)) ?? match
+    if (decimal !== undefined) return codePointOf(decimal as string, 10) ?? match
+    if (hex !== undefined) return codePointOf(hex as string, 16) ?? match
     return NAMED_REFERENCES[(name as string).toLowerCase()] ?? match
   })
 }

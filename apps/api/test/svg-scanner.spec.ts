@@ -304,6 +304,49 @@ describe('the SVG scanner', () => {
       '<svg><style>@&amp;amp;amp;amp;#92;69 mport "https://evil.example/x.css";</style></svg>',
       'nested encoding',
     ],
+    // XML puts no limit on the leading zeros in a numeric reference and Chrome
+    // decodes every one of them. A decoder that counts digits is a decoder
+    // that can be walked past by padding.
+    [
+      'a zero-padded decimal reference for the at-sign',
+      '<svg><style>&#000000064;import "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'a zero-padded hex reference for the at-sign',
+      '<svg><style>&#x000000040;import "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'a zero-padded reference for the backslash',
+      '<svg><style>@&#000000092;69 mport "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'a zero-padded url( in a presentation attribute',
+      '<svg><rect fill="&#000000117;rl(https://evil.example/x.svg#p)"/></svg>',
+      'external reference',
+    ],
+    [
+      'a zero-padded url( in a style attribute',
+      '<svg><rect style="fill:&#000000117;rl(https://evil.example/x.svg#p)"/></svg>',
+      'external reference',
+    ],
+    [
+      'a zero-padded javascript: scheme',
+      '<svg><rect style="fill:&#000000106;avascript:alert(1)"/></svg>',
+      'javascript: url',
+    ],
+    [
+      'a zero-padded href installed by SMIL',
+      '<svg><use><set attributeName="&#000000104;ref" to="https://evil.example/x.svg"/></set></use></svg>',
+      'external reference',
+    ],
+    [
+      'a zero-padded handler installed by SMIL',
+      '<svg><rect><set attributeName="&#000000111;nload" to="alert(1)"/></set></rect></svg>',
+      'event handler',
+    ],
     // A quote outside any tag used to end a region the decoder thought it was
     // in, switching decoding off for everything after it.
     [
