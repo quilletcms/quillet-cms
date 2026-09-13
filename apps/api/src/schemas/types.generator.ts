@@ -87,7 +87,7 @@ const ASSET = 'export type Asset = { $asset: string } | ResolvedAsset'
  * `richtext`, `code`, `textarea` and `markdown` are absent on purpose — they
  * describe an editor for a string, and a string is what they are (§8.7).
  */
-const DECLARED_BY_WIDGET: Record<string, string> = {
+const DECLARED_BY_WIDGET: Record<string, string | undefined> = {
   link: 'Link',
   image: 'Asset',
   video: 'Asset',
@@ -174,17 +174,32 @@ export async function generateTypes(
 /**
  * Which of this file's own declarations the schemas actually use.
  *
- * One walk of the set rather than one per declaration, and the same
- * `widgetOf`/`DECLARED_BY_WIDGET` pair `rewrite` decides with — so a widget
- * that is typed as `Asset` can never be one the file forgot to declare
- * `Asset` for.
+ * One walk of the set rather than one per declaration, and through the same
+ * `declarationFor` `rewrite` decides with — so a widget that is typed as
+ * `Asset` can never be one the file forgot to declare `Asset` for.
+ *
+ * And nothing *below* a node `rewrite` replaces wholesale. A reference and a
+ * widget are both "the property is the value": `rewrite` deletes every keyword
+ * the author wrote beside them, so a `link` written under an `x-quillet.ref`
+ * never reaches the emitted type and declaring `Link` for it would put an
+ * interface in the file that nothing in the file mentions.
  */
 function declarationsIn(schemas: readonly SchemaBody[]): Set<string> {
   const used = new Set<string>()
   for (const { content } of schemas) {
-    forEachSchemaNode(content, (node) => {
+    const wiped: string[][] = []
+    const below = (path: string[]): boolean =>
+      wiped.some((at) => at.length < path.length && at.every((segment, i) => segment === path[i]))
+    forEachSchemaNode(content, (node, path) => {
+      if (below(path)) return
+      if (referenceNameOf(node) !== null) {
+        wiped.push(path)
+        return
+      }
       const declaration = declarationFor(node)
-      if (declaration !== null) used.add(declaration)
+      if (declaration === null) return
+      used.add(declaration)
+      wiped.push(path)
     })
   }
   return used
