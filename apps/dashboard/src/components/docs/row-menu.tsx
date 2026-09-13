@@ -94,7 +94,13 @@ export function RowMenu({
   const refused = {
     'aria-disabled': blocked || undefined,
     'aria-description': reason ?? undefined,
-    className: blocked ? 'opacity-50' : undefined,
+    // A colour that passes rather than a dimmed one that does not.
+    // `aria-disabled` is not `disabled`, so axe does not exempt these items,
+    // and the half opacity this used to carry measured 3.71:1 on the popover —
+    // 2.4:1 on the destructive item, which starts at 4.76:1 and has the least
+    // to give. The muted token is 4.73:1 here, and beside items at 19.79:1 it
+    // is plainly the pair that cannot be picked.
+    className: blocked ? 'text-muted-foreground' : undefined,
   }
   // Picked, not merely hovered: the sentence is in the menu for everybody, and
   // the item stays reachable so a keyboard can land on it and hear why.
@@ -142,7 +148,10 @@ export function RowMenu({
           Rename <DropdownMenuShortcut>(F2)</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuItem
-          variant="destructive"
+          // Not destructive while it is refused: an action that cannot be taken
+          // destroys nothing, and the red it would be drawn in is the one
+          // colour on this menu with nothing left to dim.
+          variant={blocked ? undefined : 'destructive'}
           onSelect={(event) => {
             refuse(event)
             if (fixed === null) pick(onDelete)()
