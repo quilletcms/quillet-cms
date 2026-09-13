@@ -74,8 +74,13 @@ function postRaw(
       finish()
     }
     req.on('error', (err) => {
-      // The server may well have written its refusal and gone; that is the
-      // point of these tests, not an error in them.
+      // The server may well have written its refusal and stopped reading; a
+      // write that fails because it already did is the point of these tests,
+      // not an error in them — and the refusal is usually still on its way in,
+      // so this cannot wait for the answer to have landed first. The 5 s
+      // deadline is what catches a server that never answers at all.
+      const { code } = err as NodeJS.ErrnoException
+      if (code === 'EPIPE' || code === 'ECONNRESET') return
       if (!over) settle(() => reject(err))
     })
     const write = (index: number): void => {
@@ -534,8 +539,43 @@ describe('an upload over the cap', () => {
   })
   afterAll(() => harness?.close())
 
+  /**
+   * Posted by hand rather than through supertest, and that is the point.
+   *
+   * The cap bounds the *whole request*, so the server answers 413 and stops
+   * reading rather than draining the rest — draining is what would make an
+   * over-cap upload unbounded. supertest is still writing the multipart body
+   * when that happens, and superagent surfaces its own client-side `write
+   * EPIPE` in place of the 413 the server had already sent: the test reddened
+   * on a race it was not testing, intermittently, and passed whenever the
+   * refusal happened to land after the last write. `postRaw` tolerates a write
+   * that fails because the answer has already come, which is the behaviour
+   * under test rather than an accident of it.
+   */
   it('is a 413 with the configured cap in its sentence, and leaves nothing behind', async () => {
-    const res = await api.upload('noise.jpg').expect(413)
+    const BOUNDARY = 'quillet-over-cap'
+    // The real fixture's bytes, 388 KB of them against a 64 KB cap.
+    const chunks = [
+      Buffer.from(
+        `--${BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="noise.jpg"\r\n` +
+          'Content-Type: image/jpeg\r\n\r\n',
+      ),
+      readFileSync(join(FIXTURES, 'noise.jpg')),
+      Buffer.from(`\r\n--${BOUNDARY}--\r\n`),
+    ]
+    const res = await postRaw(
+      harness.app,
+      `/api/v1/projects/${slug}/assets`,
+      {
+        cookie: cookie.join('; '),
+        'content-type': `multipart/form-data; boundary=${BOUNDARY}`,
+        // Chunked, so the refusal comes from the bytes read rather than from a
+        // declared length — that case is the one below.
+        'transfer-encoding': 'chunked',
+      },
+      chunks,
+    )
+    expect(res.status).toBe(413)
     expect(res.body).toEqual({
       error: 'payload_too_large',
       message: 'Files may be at most 64 KB.',
