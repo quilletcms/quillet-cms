@@ -15,6 +15,7 @@ import {
   isValidSchemaName,
   reservedSchemaName,
   schemaNameOf,
+  typeNameKeyOf,
 } from '../schemas/schema-key'
 import {
   BAD_SINGLETON_KEY,
@@ -170,7 +171,16 @@ export function assertSchemaDocument(
   if (name === null) {
     throw new FieldValidationException({ key: BAD_SCHEMA_KEY }, COULD_NOT_SAVE)
   }
-  if (RESERVED_SCHEMA_NAMES.includes(name)) {
+  // By the *type name* each would generate rather than by the name as written:
+  // `resolvedasset` and `resolved-asset` both become `ResolvedAsset`, so a name
+  // compared literally would be reserved in one spelling and free in the other
+  // — and the free one shadows the generator's own declaration in the
+  // consumer's project. The collision rule this API already applies to two
+  // authors' names (`assertTypeNameFree`), applied to the generator's.
+  const shadowsGenerated = RESERVED_SCHEMA_NAMES.some(
+    (candidate) => typeNameKeyOf(candidate) === typeNameKeyOf(name),
+  )
+  if (shadowsGenerated) {
     throw new FieldValidationException({ key: reservedSchemaName(name) }, COULD_NOT_SAVE)
   }
   if (input.type !== 'json') {

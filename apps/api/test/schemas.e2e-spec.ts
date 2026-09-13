@@ -399,13 +399,19 @@ describe('schema documents', () => {
     expect(served.body.folders).toEqual([])
   })
 
-  it.each(['ref', 'schemas'])('refuses the reserved name %s', async (name) => {
-    const { api } = await fixture()
-    const res = await api
-      .put(`_schemas/${name}`, 'en-US', { type: 'json', content: HERO })
-      .expect(422)
-    expect(res.body.fields).toEqual({ key: `"${name}" is reserved for the generated types.` })
-  })
+  // `resolvedasset` generates the same identifier as `resolved-asset` and is
+  // refused for it: the collision rule the generator applies to two authors'
+  // names applies to its own (§8.4).
+  it.each(['ref', 'schemas', 'link', 'asset', 'resolved-asset', 'resolvedasset'])(
+    'refuses the reserved name %s',
+    async (name) => {
+      const { api } = await fixture()
+      const res = await api
+        .put(`_schemas/${name}`, 'en-US', { type: 'json', content: HERO })
+        .expect(422)
+      expect(res.body.fields).toEqual({ key: `"${name}" is reserved for the generated types.` })
+    },
+  )
 
   it('keeps the folder itself writable, so _schemas/ can carry a title', async () => {
     const { api } = await fixture()
