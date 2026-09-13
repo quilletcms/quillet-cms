@@ -189,6 +189,73 @@ test.describe('signed in', () => {
   })
 
   /**
+   * A **select** open, which until this test no audit in this dashboard had
+   * ever seen.
+   *
+   * Every audit above is of a screen with nothing open, and a Radix `Select`
+   * hides the rest of the page from assistive technology while it is — there
+   * is no `modal` prop to say otherwise, so `hideOthers` puts `aria-hidden`
+   * over live, focusable nodes. That was `aria-hidden-focus`, serious, on
+   * about twenty controls: seven nodes under the builder's Type select and the
+   * entire `#root` under the environment switcher. `components/ui/select.tsx`
+   * undoes it for the one select that is open; this is what keeps it undone.
+   *
+   * The Type select on purpose. It is the tallest list in the dashboard —
+   * twenty-two items in five groups, taller than 768 px — so it is also the
+   * one that scrolls, and a scrolling region inside a popup is the second
+   * thing a static audit of a closed screen can never reach.
+   */
+  test('the builder with a select open has no WCAG A/AA violations', async ({ page, seed }) => {
+    await page.goto(`/p/${seed.full}/components/hero`)
+    await page.getByRole('button', { name: 'Edit title' }).click()
+    const type = page.getByRole('combobox', { name: 'Type' })
+    await type.click()
+    const listbox = page.getByRole('listbox')
+    await expect(listbox.getByRole('option', { name: 'Block list' })).toBeAttached()
+    await settle(listbox)
+
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+    expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+  })
+
+  /**
+   * The environment switcher open, which is the same rule at its widest: this
+   * one is at the root of the layout, so what Radix hid behind it was the
+   * whole application — one `aria-hidden` over `#root`.
+   */
+  test('the environment switcher open has no WCAG A/AA violations', async ({ page, seed }) => {
+    await page.goto(`/p/${seed.full}/docs`)
+    await expect(page.getByRole('tree', { name: 'Documents' })).toBeVisible()
+
+    const switcher = page.getByRole('combobox', { name: 'Environment' })
+    await switcher.click()
+    const listbox = page.getByRole('listbox')
+    await expect(listbox.getByRole('option').first()).toBeAttached()
+    await settle(listbox)
+
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+    expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+  })
+
+  /**
+   * The publishing menu open: the one `DropdownMenu` in the dashboard that was
+   * still modal, and therefore the last menu putting `aria-hidden` over the
+   * page behind it.
+   */
+  test('the publishing menu open has no WCAG A/AA violations', async ({ page, seed }) => {
+    await page.goto(`/p/${seed.full}/docs/landing/hero`)
+    const trigger = page.getByRole('button', { name: 'Publishing actions' })
+    await expect(trigger).toBeVisible()
+    await trigger.click()
+    const menu = page.getByRole('menu')
+    await expect(menu.getByRole('menuitem', { name: 'Unpublish' })).toBeVisible()
+    await settle(menu)
+
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+    expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+  })
+
+  /**
    * The picker open over the editor: a listbox in a dialog is the one control
    * this work added that no static audit of a page reaches, and its active
    * option is the one most likely to be wrong in a way only a tool notices.

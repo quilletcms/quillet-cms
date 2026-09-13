@@ -138,7 +138,12 @@ export function PublishControls({
 
       {live ? (
         <>
-          <DropdownMenu>
+          {/* Not modal, the trade every other menu in this dashboard makes
+              and the last one that had not: a modal menu puts `aria-hidden`
+              over everything behind it — nine live nodes here, focusable
+              controls and all — which for a dialog is the point and for a
+              two-item menu on one row is the whole screen going quiet. */}
+          <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
               <Button
                 ref={menuTrigger}

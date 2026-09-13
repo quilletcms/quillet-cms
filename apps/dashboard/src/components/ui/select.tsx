@@ -5,8 +5,84 @@ import { cn } from 'cn'
 import { Select as SelectPrimitive } from 'radix-ui'
 import { ChevronDownIcon, CheckIcon, ChevronUpIcon } from 'lucide-react'
 
+/**
+ * Stops a select hiding the rest of the page from assistive technology.
+ *
+ * A Radix `Select` calls `hideOthers` unconditionally while it is open — there
+ * is no `modal` prop to say otherwise — so everything outside the listbox gets
+ * `aria-hidden`, focusable controls and all. Measured with axe in Chrome: the
+ * builder's Type select puts it over seven live nodes and the environment
+ * switcher puts it over the entire `#root`. That is `aria-hidden-focus`,
+ * serious, on **every select in this dashboard** — about twenty of them — and
+ * no audit had ever seen it, because the suite only audited screens with
+ * nothing open.
+ *
+ * This is the trade every menu here already makes and says so in its own
+ * comment: `modal={false}`, because hiding the whole screen is the point of a
+ * dialog and is the whole screen going quiet for a list of options. Focus is
+ * still trapped in the listbox, Escape still closes it, and the scroll lock is
+ * untouched.
+ *
+ * An observer rather than an effect: `hideOthers` runs from inside Radix's own
+ * content, which mounts a commit *after* this one, so there is no effect here
+ * that is guaranteed to run later than it.
+ *
+ * Only what *this* select hid. A select opened inside a dialog would otherwise
+ * un-hide the page behind that dialog, where hiding it is exactly right — so
+ * whatever was already hidden when this one opened is left as it was.
+ */
+function useNotModal(): { open: boolean; onOpenChange: (next: boolean) => void } {
+  const [open, setOpen] = React.useState(false)
+  const before = React.useRef<Set<Element>>(new Set())
+
+  React.useEffect(() => {
+    if (!open) return
+    const strip = () => {
+      for (const element of document.querySelectorAll('[data-aria-hidden="true"]')) {
+        if (before.current.has(element)) continue
+        element.removeAttribute('aria-hidden')
+        // The marker too, so the next popup over this one does not read these
+        // as "somebody else's" and leave them hidden.
+        element.removeAttribute('data-aria-hidden')
+      }
+    }
+    const observer = new MutationObserver(strip)
+    observer.observe(document.documentElement, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-aria-hidden'],
+    })
+    strip()
+    return () => observer.disconnect()
+    // Radix's own undo runs on close and finds nothing to do, which is what it
+    // should find: the attributes are already gone.
+  }, [open])
+
+  return {
+    open,
+    onOpenChange: (next) => {
+      // Snapshotted before Radix hides anything: `onOpenChange` is called on
+      // the way to opening, and the listbox mounts after it.
+      if (next) {
+        before.current = new Set(document.querySelectorAll('[data-aria-hidden="true"]'))
+      }
+      setOpen(next)
+    },
+  }
+}
+
 function Select({ ...props }: React.ComponentProps<typeof SelectPrimitive.Root>) {
-  return <SelectPrimitive.Root data-slot="select" {...props} />
+  const notModal = useNotModal()
+  return (
+    <SelectPrimitive.Root
+      data-slot="select"
+      {...props}
+      onOpenChange={(next) => {
+        notModal.onOpenChange(next)
+        props.onOpenChange?.(next)
+      }}
+    />
+  )
 }
 
 function SelectGroup({ className, ...props }: React.ComponentProps<typeof SelectPrimitive.Group>) {
@@ -52,7 +128,7 @@ function SelectTrigger({
 function SelectContent({
   className,
   children,
-  position = 'item-aligned',
+  position = 'popper',
   align = 'center',
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
@@ -71,17 +147,24 @@ function SelectContent({
         align={align}
         {...props}
       >
-        <SelectScrollUpButton />
+        {/* The listbox itself is the scroll container, and the viewport is
+            not. Two reasons, both measured. A long list used to scroll inside
+            Radix's viewport under its own scroll buttons — at 1024 the Type
+            select's twenty-two items are taller than the screen, so a click
+            low on the page landed on a scroll button the select never saw.
+            And axe's `scrollable-region-focusable` exempts a *combobox popup*
+            and nothing else: the viewport is `role="presentation"`, so a
+            scrolling viewport is a serious WCAG 2.1.1 violation on every
+            select long enough to scroll, while the same scroll on the
+            `role="listbox"` content is exempt and correct. Giving the viewport
+            a `tabindex` is not the way out — a focusable `presentation` loses
+            its role, and the listbox then fails `aria-required-children`. */}
         <SelectPrimitive.Viewport
           data-position={position}
-          className={cn(
-            'data-[position=popper]:h-(--radix-select-trigger-height) data-[position=popper]:w-full data-[position=popper]:min-w-(--radix-select-trigger-width)',
-            position === 'popper' && '',
-          )}
+          className="w-full overflow-visible! data-[position=popper]:min-w-(--radix-select-trigger-width)"
         >
           {children}
         </SelectPrimitive.Viewport>
-        <SelectScrollDownButton />
       </SelectPrimitive.Content>
     </SelectPrimitive.Portal>
   )
