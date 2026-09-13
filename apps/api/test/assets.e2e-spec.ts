@@ -447,6 +447,24 @@ describe('the asset management api', () => {
       expect(res.body.fields).toEqual({ mime: 'Unknown field.' })
     })
 
+    /**
+     * The guard tested the raw input and then stored the *normalised* one, so a
+     * name that survives the first test and not the second was accepted and
+     * silently became `upload.png`. That fallback is for a filename the client
+     * never sent, not for a form somebody filled in: a rename that quietly
+     * renames the file to something else is worse than a refusal.
+     */
+    it('refuses a name that normalises away, not only one that arrives empty', async () => {
+      const { api } = await fixture()
+      const created = await api.upload('pixel.png').expect(201)
+      for (const name of ['a/', '///', 'dir\\', '.././']) {
+        const res = await api.patch(created.body.id, { name }).expect(422)
+        expect(res.body.fields).toEqual({ name: 'Enter a name.' })
+      }
+      // And the row is untouched by any of them.
+      expect((await api.get(created.body.id).expect(200)).body.name).toBe('pixel.png')
+    })
+
     it('deletes the row and the bytes, and lowers the counter', async () => {
       const { api, projectId } = await fixture()
       const created = await api.upload('wide.png').expect(201)

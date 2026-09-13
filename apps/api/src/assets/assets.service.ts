@@ -21,7 +21,7 @@ import { Document, type DocumentDocument } from '../documents/schemas/document.s
 import { Environment, type EnvironmentDocument } from '../environments/schemas/environment.schema'
 import { Project, type ProjectDocument } from '../projects/schemas/project.schema'
 import { isAssetId, newAssetId } from './asset-id'
-import { MAX_ALT_LENGTH, normaliseAssetName } from './asset-name'
+import { MAX_ALT_LENGTH, normaliseAssetName, normalisedNameOrNull } from './asset-name'
 import { collectAssetReferences } from './asset-references'
 import { AssetUrls } from './asset-urls'
 import { ASSET_CHANGED, type AssetChangedEvent } from './assets.events'
@@ -320,9 +320,13 @@ export class AssetsService {
   async patch(ctx: AssetContext, id: string, input: PatchAssetInput): Promise<AssetView> {
     const asset = await this.rowOf(ctx, id)
     if (input.name !== undefined) {
-      const name = normaliseAssetName(input.name, asset.mime)
-      // Normalised then refused when nothing is left: `upload.png` is a fallback for a filename, not for a form.
-      if (input.name.trim().replace(/\p{Cc}/gu, '') === '') {
+      // Normalised *first*, then refused when nothing is left: `upload.png` is
+      // a fallback for a filename the client never sent, not for a form
+      // somebody filled in. Asking the raw input whether it was empty is a
+      // different question — `a/` is not empty and normalises to nothing, and
+      // used to be accepted and stored as `upload.png`.
+      const name = normalisedNameOrNull(input.name)
+      if (name === null) {
         throw new FieldValidationException({ name: 'Enter a name.' }, COULD_NOT_SAVE)
       }
       asset.name = name

@@ -28,9 +28,15 @@ export const extensionFor = (mime: string): string => EXTENSIONS[mime] ?? ''
 /**
  * A display name a header and a filesystem can both hold (§3.1, §10): NFC, no
  * path, no control characters, one space between words, at most 200
- * characters, and `upload<ext>` when nothing is left.
+ * characters — or `null` when nothing of it survived.
+ *
+ * Separate from the fallback because the two callers want opposite things: an
+ * upload has no name to ask for and takes `upload<ext>`, while a rename came
+ * from somebody typing, and the only honest answer to a name that normalises
+ * away is to refuse it. Asking the *raw* input whether it was empty is not the
+ * same question — `a/` is not empty and normalises to nothing.
  */
-export function normaliseAssetName(raw: string | undefined, mime: string): string {
+export function normalisedNameOrNull(raw: string | undefined): string | null {
   const base = (raw ?? '').normalize('NFC').split(/[/\\]/).pop() ?? ''
   const cleaned = Array.from(
     base
@@ -41,7 +47,12 @@ export function normaliseAssetName(raw: string | undefined, mime: string): strin
     .slice(0, MAX_NAME_LENGTH)
     .join('')
     .trim()
-  return cleaned === '' ? `upload${extensionFor(mime)}` : cleaned
+  return cleaned === '' ? null : cleaned
+}
+
+/** The same, with `upload<ext>` for an upload whose filename said nothing. */
+export function normaliseAssetName(raw: string | undefined, mime: string): string {
+  return normalisedNameOrNull(raw) ?? `upload${extensionFor(mime)}`
 }
 
 /**
