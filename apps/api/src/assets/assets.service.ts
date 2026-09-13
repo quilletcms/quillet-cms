@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common'
 import { EventEmitter2 } from '@nestjs/event-emitter'
-import { InjectModel } from '@nestjs/mongoose'
-import { Types, type Model } from 'mongoose'
+import { InjectConnection, InjectModel } from '@nestjs/mongoose'
+import { Types, type Connection, type Model } from 'mongoose'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { rm, stat } from 'node:fs/promises'
@@ -70,6 +70,7 @@ export class AssetsService {
   private readonly logger = new Logger(AssetsService.name)
 
   constructor(
+    @InjectConnection() private readonly connection: Connection,
     @InjectModel(Asset.name) private readonly assets: Model<AssetDocument>,
     @InjectModel(Project.name) private readonly projects: Model<ProjectDocument>,
     @InjectModel(Document.name) private readonly documents: Model<DocumentDocument>,
@@ -337,6 +338,30 @@ export class AssetsService {
     return this.view(ctx, asset)
   }
 
+  /**
+   * Removes the row, its bytes and the space it was using.
+   *
+   * **The bytes first**, which is the one ordering decision here: a row without
+   * bytes is a 404 the next request notices and a delete that can simply be
+   * retried, while bytes without a row are an orphan nothing will ever find or
+   * free. A storage failure therefore leaves the asset exactly as it was.
+   *
+   * **The two Mongo writes are one transaction**, because they are one fact:
+   * the row going and the project's usage coming down. Apart, a failure between
+   * them left a project permanently billed for an asset it no longer has, with
+   * no route that could notice or repair it — the usage is only ever adjusted
+   * by the write that caused it.
+   *
+   * **The guard is still a guard and not an invariant**, and this is the bound
+   * worth stating rather than hiding: `assertUnused` reads `assets[]` across
+   * every environment, and a document write that starts naming this asset
+   * between that read and the commit conflicts with nothing here — two stores
+   * and no two-phase commit. It is the same bounded race §4.3 records for
+   * `refs[]`, and closing it would need a lock across the pair. What makes it
+   * survivable is the second layer downstream: delivery answers such a pointer
+   * `null` with `_meta.assets: [{ …, "missing": true }]` and the bytes route
+   * answers 404, so the outcome is lost data and never a wrong answer.
+   */
   async remove(ctx: AssetContext, id: string): Promise<void> {
     const asset = await this.rowOf(ctx, id)
     await this.assertUnused(ctx, asset._id)
@@ -347,10 +372,21 @@ export class AssetsService {
       this.report(asset.storageKey, err)
       throw new StorageUnavailableException()
     }
-    await this.assets.deleteOne({ _id: asset._id }).exec()
-    await this.projects
-      .updateOne({ _id: ctx.project._id }, { $inc: { assetBytes: -asset.size } })
-      .exec()
+    const session = await this.connection.startSession()
+    try {
+      // `withTransaction` rather than a manual start/commit: it also retries
+      // the whole callback on the transient errors a replica set can raise
+      // mid-election, which a hand-rolled version silently would not.
+      await session.withTransaction(async () => {
+        await this.assets.deleteOne({ _id: asset._id }).session(session).exec()
+        await this.projects
+          .updateOne({ _id: ctx.project._id }, { $inc: { assetBytes: -asset.size } })
+          .session(session)
+          .exec()
+      })
+    } finally {
+      await session.endSession()
+    }
     await this.announce(ctx, asset._id)
   }
 
