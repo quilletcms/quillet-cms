@@ -127,6 +127,30 @@ export class AssetDeliveryController {
     @Inject(ASSET_STORE) private readonly store: AssetStore,
   ) {}
 
+  /**
+   * The same headers and no body. Excluded from the document rather than given
+   * an operation of its own: the route is documented once, on `GET`, and the
+   * contract test refuses an operation id it did not name.
+   *
+   * Declared **before** `@Get(':id')`, and that ordering is load-bearing:
+   * Express answers a `HEAD` with a path's `GET` route whenever that route has
+   * no `HEAD` handler of its own, and it takes the first route that matches. So
+   * with `GET` registered first this method never ran — every `HEAD` opened the
+   * store and streamed the whole object, only for Node to drop the body at the
+   * socket. On S3 that is a full `GetObject` in bandwidth and in cost for a
+   * request whose whole point is that it carries no bytes.
+   */
+  @Head(':id')
+  @ApiExcludeEndpoint()
+  async head(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Param('project') slug: string,
+    @Param('id') id: string,
+  ): Promise<void> {
+    await this.serve(req, res, slug, id, false)
+  }
+
   @Get(':id')
   @ApiRoute({
     id: 'delivery.asset',
@@ -173,22 +197,6 @@ export class AssetDeliveryController {
     @Param('id') id: string,
   ): Promise<void> {
     await this.serve(req, res, slug, id, true)
-  }
-
-  /**
-   * The same headers and no body. Excluded from the document rather than given
-   * an operation of its own: the route is documented once, on `GET`, and the
-   * contract test refuses an operation id it did not name.
-   */
-  @Head(':id')
-  @ApiExcludeEndpoint()
-  async head(
-    @Req() req: Request,
-    @Res() res: Response,
-    @Param('project') slug: string,
-    @Param('id') id: string,
-  ): Promise<void> {
-    await this.serve(req, res, slug, id, false)
   }
 
   private async serve(

@@ -92,6 +92,36 @@ describe('delivering asset bytes', () => {
     expect(Buffer.from(res.body).equals(readFileSync(join(FIXTURES, 'sample.pdf')))).toBe(true)
   })
 
+  /**
+   * The `@Head` handler has to be the one that answers `HEAD`.
+   *
+   * Express answers a HEAD with a path's GET route whenever that route has no
+   * HEAD handler of its own, and it takes the first matching route — so with
+   * `@Get(':id')` registered first, every HEAD ran the GET handler, opened the
+   * store, and streamed the whole object only for Node to discard the body at
+   * the socket. On S3 that is a full GetObject, in bandwidth and in cost, for a
+   * request whose entire point is that it carries no bytes.
+   */
+  it('answers HEAD without reading a byte from the store', async () => {
+    const reads: string[] = []
+    const store = app.get<AssetStore>(ASSET_STORE)
+    const get = store.get.bind(store)
+    const spy = jest.spyOn(store, 'get').mockImplementation(async (key, range) => {
+      reads.push(key)
+      return get(key, range)
+    })
+    try {
+      await request(app.getHttpServer()).head(`/d/v1/${fx.slug}/assets/${pdf.id}`).expect(200)
+      expect(reads).toEqual([])
+      // And a GET of the same URL still reads it, so the spy is watching the
+      // call this one is meant to have skipped.
+      await bytesOf(fx.slug, pdf.id).expect(200)
+      expect(reads).toHaveLength(1)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('answers HEAD with the headers and no body', async () => {
     const res = await request(app.getHttpServer())
       .head(`/d/v1/${fx.slug}/assets/${pdf.id}`)
