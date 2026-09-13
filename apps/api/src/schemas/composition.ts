@@ -36,13 +36,27 @@ export const wouldCycle = (self: string, through: string): string =>
  * still valid; `const` rather than `enum`, so a body that carries the wrong
  * name is refused by the schema it claims to be.
  *
- * A body that is not an object schema with properties is returned untouched:
- * `_component` on it would describe nothing.
+ * A component with *no* `properties` still gets one, as long as it says it is
+ * an object. A field-less component is a legal component — `type: "object"` is
+ * the only thing a schema document must be — and it needs the discriminant
+ * exactly as much as any other: without it a block of a several-component list
+ * could never name itself, and an `additionalProperties: false` beside no
+ * fields at all would refuse the marker that list requires. A `properties`
+ * that is there but is not a map is left alone, because that body is
+ * malformed rather than empty; and so is a body that does not declare
+ * `type: "object"`, which is the placeholder a name nothing has been saved
+ * under resolves to — `properties` on an untyped schema is what ajv's
+ * `strictTypes` refuses to compile.
  */
 export function withComponent(body: unknown, name: string): unknown {
   if (body === null || typeof body !== 'object' || Array.isArray(body)) return body
   const copy = body as Record<string, unknown>
   const properties = copy.properties
+  if (properties === undefined) {
+    return copy.type === 'object'
+      ? { ...copy, properties: { [COMPONENT_KEY]: { const: name } } }
+      : copy
+  }
   if (properties === null || typeof properties !== 'object' || Array.isArray(properties)) {
     return copy
   }

@@ -44,6 +44,19 @@ describe('withComponent', () => {
 
   it('leaves a body that is not an object schema with properties as it is', () => {
     expect(withComponent({ type: 'string' }, 'odd')).toEqual({ type: 'string' })
+    // A placeholder for a name nothing has been saved under: no type, so no
+    // `properties` either — ajv's `strictTypes` refuses to compile one.
+    expect(withComponent({}, 'missing')).toEqual({})
+  })
+
+  it('gives a component with no fields a discriminant anyway', () => {
+    // Legal — `type: "object"` is all a schema document must be — and without
+    // the marker a block of a several-component list could never name itself.
+    expect(withComponent({ type: 'object', additionalProperties: false }, 'spacer')).toEqual({
+      type: 'object',
+      additionalProperties: false,
+      properties: { _component: { const: 'spacer' } },
+    })
   })
 })
 
