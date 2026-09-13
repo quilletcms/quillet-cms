@@ -375,10 +375,25 @@ describe('the variant store and lock', () => {
    */
   it('deletes only its own lock, never whoever holds it now', async () => {
     const held = new Map<string, string>()
+    const lock = 'q:av:cccccccccccccccccccccccccc:640.webp'
+    let ownedAtTakeover: string | undefined
     const store = {
       head: async () => null,
       get: async (key: string) => {
-        if (key.endsWith('/original')) throw new Error('the bucket went away')
+        if (key.endsWith('/original')) {
+          // The takeover happens *inside* the transform, which is the only
+          // moment it can: the lock this caller took has to be somebody else's
+          // by the time the `finally` releases it. Hanging it off the store
+          // call rather than off a timer is what makes the ordering a fact of
+          // the test rather than a race between the poll and timer phases —
+          // scheduled with `setTimeout(0)` it lost that race in roughly three
+          // runs of four, and a `serve()` that had already released its own
+          // lock made the assertions below pass without the compare-and-delete
+          // ever running.
+          ownedAtTakeover = held.get(lock)
+          held.set(lock, 'the-next-replica')
+          throw new Error('the bucket went away')
+        }
         return null
       },
     } as unknown as AssetStore
@@ -388,19 +403,26 @@ describe('the variant store and lock', () => {
         held.set(key, value)
         return 'OK'
       },
-      eval: async (_script: string, _keys: number, key: string, token: string) => {
-        if (held.get(key) !== token) return 0
+      // A stand-in for Redis, not for the release: it runs the script it is
+      // handed rather than assuming what that script says. A bare `del`
+      // deletes whoever holds the key now; only a script that reads the key
+      // and compares leaves the next replica's lock alone. That is what makes
+      // this case fail if the fenced release is ever replaced by a plain DEL.
+      eval: async (script: string, _keys: number, key: string, token: string) => {
+        const fenced = script.includes("redis.call('get', KEYS[1]) == ARGV[1]")
+        if (fenced && held.get(key) !== token) return 0
         held.delete(key)
         return 1
       },
     } as unknown as Redis
     const service = new VariantsService(store, redis, settings())
-    const lock = 'q:av:cccccccccccccccccccccccccc:640.webp'
-    // Its own lock expired mid-transform and somebody else took it over.
-    const failed = service.serve(SOURCE, { width: 640, format: 'webp' })
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    held.set(lock, 'the-next-replica')
-    await expect(failed).rejects.toBeInstanceOf(StorageUnavailableException)
+    await expect(service.serve(SOURCE, { width: 640, format: 'webp' })).rejects.toBeInstanceOf(
+      StorageUnavailableException,
+    )
+    // The lock really was this caller's own token when the takeover displaced
+    // it, so the release that followed was a compare-and-delete against a key
+    // that had moved — not a release of a lock nobody held.
+    expect(ownedAtTakeover).toMatch(/^[0-9a-f]{32}$/)
     expect(held.get(lock)).toBe('the-next-replica')
   })
 
