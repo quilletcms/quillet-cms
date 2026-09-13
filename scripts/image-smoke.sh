@@ -4,6 +4,16 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Every assertion below bumps this, and the last line refuses to report success
+# unless all of them ran. `set -e` catches an assertion that *fails*; nothing
+# caught the script reaching its final `echo` having skipped them — which is
+# exactly what happened when a bare `en` locale broke project creation and every
+# step after it silently stopped running for weeks. A count is the one guard
+# that cannot be satisfied by not asserting.
+CHECKS=0
+EXPECTED_CHECKS=11
+ok() { CHECKS=$((CHECKS + 1)); }
+
 TAG=${TAG:-quillet:local}
 NAME=quillet-image-smoke
 PORT=${PORT:-3100}
@@ -37,17 +47,17 @@ for _ in $(seq 1 60); do
   if curl -sf "http://localhost:$PORT/readyz" >/dev/null; then break; fi
   sleep 1
 done
-curl -sf "http://localhost:$PORT/readyz" | grep -q '"status":"ok"' || { echo "readyz never ok"; exit 1; }
-curl -sf "http://localhost:$PORT/healthz" | grep -q '"status":"ok"'
+curl -sf "http://localhost:$PORT/readyz" | grep -q '"status":"ok"' || { echo "readyz never ok"; exit 1; }; ok
+curl -sf "http://localhost:$PORT/healthz" | grep -q '"status":"ok"'; ok
 # The dashboard is served from the same process.
-curl -sf "http://localhost:$PORT/" | grep -qi '<!doctype html' || { echo "dashboard not served"; exit 1; }
-curl -sf "http://localhost:$PORT/p/acme/docs" | grep -qi '<!doctype html' || { echo "SPA fallback missing"; exit 1; }
+curl -sf "http://localhost:$PORT/" | grep -qi '<!doctype html' || { echo "dashboard not served"; exit 1; }; ok
+curl -sf "http://localhost:$PORT/p/acme/docs" | grep -qi '<!doctype html' || { echo "SPA fallback missing"; exit 1; }; ok
 # The migrate script is in the image and runs against the same database.
-docker exec "$NAME" node apps/api/dist/.scripts/scripts/migrate.js | grep -q '"event":"migrate.complete"'
+docker exec "$NAME" node apps/api/dist/.scripts/scripts/migrate.js | grep -q '"event":"migrate.complete"'; ok
 # …and nothing else from `.scripts` is: the developer tools — the OpenAPI
 # generator and the Swagger app it boots — stay out of the image.
 SHIPPED=$(docker exec "$NAME" ls apps/api/dist/.scripts/scripts)
-[ "$SHIPPED" = "migrate.js" ] || { echo "dist/.scripts/scripts holds: $SHIPPED"; exit 1; }
+[ "$SHIPPED" = "migrate.js" ] || { echo "dist/.scripts/scripts holds: $SHIPPED"; exit 1; }; ok
 # argon2 works in this libc: register, log in, write, publish, read through delivery.
 EMAIL="smoke+$(date +%s)@example.com"; PASS='correct horse battery staple'
 curl -sf -X POST "http://localhost:$PORT/api/v1/auth/register" -H 'content-type: application/json' \
@@ -64,16 +74,20 @@ curl -sf -X POST "http://localhost:$PORT/api/v1/projects/$SLUG/envs/main/publish
 KEY=$(curl -sf -X POST "http://localhost:$PORT/api/v1/projects/$SLUG/keys" -H 'content-type: application/json' -H "cookie: $COOKIE" \
   -d '{"name":"smoke","kind":"delivery","scopes":["content:read"],"env":"main"}')
 KEY_ID=$(printf '%s' "$KEY" | sed -n 's/.*"keyId":"\([^"]*\)".*/\1/p'); SECRET=$(printf '%s' "$KEY" | sed -n 's/.*"secret":"\([^"]*\)".*/\1/p')
-curl -sf -u "$KEY_ID:$SECRET" "http://localhost:$PORT/d/v1/$SLUG/main/content/landing/hero" | grep -q '"title":"Hello"'
+curl -sf -u "$KEY_ID:$SECRET" "http://localhost:$PORT/d/v1/$SLUG/main/content/landing/hero" | grep -q '"title":"Hello"'; ok
 # sharp's musl prebuilt loads: upload a PNG and ask for a variant of it. The
 # variant is the whole point — a decode and a re-encode is what actually runs
 # libvips, where an upload alone only sniffs and hashes bytes.
 ASSET=$(curl -sf -X POST "http://localhost:$PORT/api/v1/projects/$SLUG/assets" -H "cookie: $COOKIE" \
   -F "file=@apps/api/test/fixtures/assets/wide.png")
 ASSET_ID=$(printf '%s' "$ASSET" | sed -n 's/.*"id":"\([a-z2-7]\{26\}\)".*/\1/p')
-[ -n "$ASSET_ID" ] || { echo "upload failed: $ASSET"; exit 1; }
-curl -sfI "http://localhost:$PORT/d/v1/$SLUG/assets/$ASSET_ID?w=320&f=webp" | grep -qi '^content-type: image/webp' || { echo "variant not webp"; exit 1; }
-curl -sfI "http://localhost:$PORT/d/v1/$SLUG/assets/$ASSET_ID" | grep -qi '^cache-control: public, max-age=31536000, immutable' || { echo "bytes not immutable"; exit 1; }
+[ -n "$ASSET_ID" ] || { echo "upload failed: $ASSET"; exit 1; }; ok
+curl -sfI "http://localhost:$PORT/d/v1/$SLUG/assets/$ASSET_ID?w=320&f=webp" | grep -qi '^content-type: image/webp' || { echo "variant not webp"; exit 1; }; ok
+curl -sfI "http://localhost:$PORT/d/v1/$SLUG/assets/$ASSET_ID" | grep -qi '^cache-control: public, max-age=31536000, immutable' || { echo "bytes not immutable"; exit 1; }; ok
 # It runs as node, not root.
-[ "$(docker exec "$NAME" id -u)" = "1000" ]
-echo "image smoke: ok ($TAG)"
+[ "$(docker exec "$NAME" id -u)" = "1000" ]; ok
+[ "$CHECKS" -eq "$EXPECTED_CHECKS" ] || {
+  echo "image smoke asserted $CHECKS of $EXPECTED_CHECKS checks: it did not finish"
+  exit 1
+}
+echo "image smoke: ok ($TAG, $CHECKS checks)"

@@ -40,6 +40,16 @@ type RawAnswer = { status: number; body: unknown }
  *
  * The socket is destroyed on the way out whatever happened: a request left
  * open outlives the test and `app.close()` waits for it.
+ *
+ * Writing **stops** the moment the request errors or the answer's headers
+ * arrive. Tolerating the first `EPIPE` was not enough on its own: the pending
+ * turn kept writing into a socket the server had finished with, and the second
+ * failure came back as `ERR_STREAM_DESTROYED` or `ERR_STREAM_WRITE_AFTER_END`,
+ * which is not a code this handler forgives — so the test reddened
+ * intermittently on a race it was not testing. The response stream gets an
+ * error handler for the same reason: a connection reset while the body is being
+ * read is an unhandled `error` event on an `EventEmitter`, which takes the
+ * whole worker down rather than failing one test.
  */
 function postRaw(
   app: INestApplication,
@@ -51,8 +61,15 @@ function postRaw(
   const { port } = app.getHttpServer().address() as AddressInfo
   const chunks = Array.isArray(body) ? body : [body]
   return new Promise<RawAnswer>((resolve, reject) => {
+    /** Whether anything more may be written: the answer or an error ends it. */
+    let stopped = false
     const req = httpRequest({ host: '127.0.0.1', port, path, method: 'POST', headers }, (res) => {
+      // The server has answered; there is nothing left for this request to say.
+      stopped = true
       const received: Buffer[] = []
+      // A reset while the body is arriving is the case under test on one side
+      // of the socket, and an unhandled `error` event on the other.
+      res.on('error', () => settle(() => resolve({ status: res.statusCode ?? 0, body: null })))
       res.on('data', (chunk: Buffer) => received.push(chunk))
       res.on('end', () => {
         const text = Buffer.concat(received).toString('utf8')
@@ -79,17 +96,28 @@ function postRaw(
       // not an error in them — and the refusal is usually still on its way in,
       // so this cannot wait for the answer to have landed first. The 5 s
       // deadline is what catches a server that never answers at all.
+      // Nothing more may be written down a request that has already failed:
+      // the next `write` would raise `ERR_STREAM_DESTROYED` instead, which is
+      // not a code this forgives, and the test would redden on the tail of a
+      // race rather than on its subject.
+      stopped = true
       const { code } = err as NodeJS.ErrnoException
       if (code === 'EPIPE' || code === 'ECONNRESET') return
       if (!over) settle(() => reject(err))
     })
     const write = (index: number): void => {
-      if (over) return
+      if (over || stopped) return
       if (index === chunks.length) {
         if (end) req.end()
         return
       }
-      req.write(chunks[index], () => setTimeout(() => write(index + 1), 1))
+      req.write(chunks[index], (err) => {
+        if (err) {
+          stopped = true
+          return
+        }
+        setTimeout(() => write(index + 1), 1)
+      })
     }
     write(0)
   })

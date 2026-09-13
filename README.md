@@ -908,25 +908,16 @@ before sending it: `GET $API/projects/handbook` carries
 `{"error":"payload_too_large","message":"Files may be at most 25 MB."}` — and
 one that would put the project over its quota is a 409.
 
-**7. Delete it.** A delete removes the row, the original and every variant made
-from it, and gives the bytes back to the project's usage:
+**7. See where it is used, then delete it.** `…/references` answers where an
+asset is used, and a delete of one that _is_ used is refused with 409 `in_use`
+rather than leaving a page pointing at nothing — the same bargain documents
+already make with `$ref`. Both read the list of assets each document records,
+which the document write path fills on every save:
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' -X DELETE \
-  "$API/projects/handbook/assets/dtvjcecnm6oavf6hxet3z5klky" -u "$CLI"
-# 204
-
 curl -s "$API/projects/handbook/assets/dtvjcecnm6oavf6hxet3z5klky/references" -u "$CLI"
 # {"usedBy":[]}
-```
 
-`…/references` answers where an asset is used, and a delete of one that _is_
-used is refused with 409 `in_use` rather than leaving a page pointing at
-nothing — the same bargain documents already make with `$ref`. Both read the
-list of assets each document records, which the document write path fills on
-every save:
-
-```bash
 curl -s -X PUT "$API/projects/handbook/envs/main/documents/pages/home?locale=en-US" -u "$CLI" \
   -H 'Content-Type: application/json' \
   -d '{"type":"json","content":{"hero":{"$asset":"dtvjcecnm6oavf6hxet3z5klky"}}}' >/dev/null
@@ -937,6 +928,23 @@ curl -s "$API/projects/handbook/assets/dtvjcecnm6oavf6hxet3z5klky/references" -u
 curl -s -X DELETE "$API/projects/handbook/assets/dtvjcecnm6oavf6hxet3z5klky" -u "$CLI"
 # {"error":"in_use","message":"This file is used by documents; remove it from them first.",
 #  "usedBy":[{"env":"main","key":"pages/home","locale":"en-US"}]}
+```
+
+Take the pointer off the page and the delete goes through. It removes the row,
+the original and every variant made from it, and gives the bytes back to the
+project's usage:
+
+```bash
+curl -s -X PUT "$API/projects/handbook/envs/main/documents/pages/home?locale=en-US" -u "$CLI" \
+  -H 'Content-Type: application/json' -d '{"type":"json","content":{}}' >/dev/null
+
+curl -s -o /dev/null -w '%{http_code}\n' -X DELETE \
+  "$API/projects/handbook/assets/dtvjcecnm6oavf6hxet3z5klky" -u "$CLI"
+# 204
+
+curl -s -o /dev/null -w '%{http_code}\n' \
+  "$API/projects/handbook/assets/dtvjcecnm6oavf6hxet3z5klky/references" -u "$CLI"
+# 404   that id names nothing now
 ```
 
 Both questions are asked of the **project**, not of one environment: an asset is
@@ -1205,6 +1213,19 @@ rather than accept an 8 s ceiling. Note the residue: the cross-replica lock
 lives for 30 s, so a replica replaced mid-transform leaves a lock nobody holds,
 and readers of that one variant take `503`s until it expires.
 
+**What a waiter costs, and why it is Redis you watch.** Each waiting reader
+polls every 250 ms, and every turn is one store `HEAD` _and_ one Redis
+`SET NX` — re-attempting the lock is what makes exactly one waiter replace a
+winner that died, rather than all of them at once. Over a full 20 s budget that
+is roughly 80 of each per waiter, so forty readers arriving together on one cold
+variant is about 3 000 store `HEAD`s and 3 000 Redis commands inside those 20 s.
+The object store is per-deployment; Redis is the single dependency every route
+here shares, so that is the half to size for. The bound is narrow in practice —
+the variant set of an asset is `(widths + 1) × 4` and warms itself on first use,
+so nobody can keep one cold — and the public bytes route carries no rate limit
+of its own, which is the trade: one transform per variant however many readers
+ask, paid for in poll traffic rather than in CPU.
+
 **Body size at the edge follows `ASSET_MAX_BYTES`, not `JSON_BODY_LIMIT`.** An
 upload is 25 MB by default against a 10 MB JSON limit, so whatever bounds request
 bodies in front of the API — an ingress, a load balancer, a reverse proxy — has
@@ -1313,6 +1334,13 @@ delivery read round trip, which is also what proves argon2's musl build loads
 under this libc — and `sharp`'s, because the smoke uploads a PNG and asks for a
 WebP variant of it. Local only, and deliberately not part of `npm test`: it wants
 Docker and the compose services rather than a test harness.
+
+It **counts its own assertions** and refuses to report success unless all
+eleven ran. `set -e` catches a check that fails; nothing caught the script
+reaching its final line having skipped them, which is how it stayed silently
+broken for weeks after a locale rule change stopped project creation and every
+step below it. A count is the one guard a script cannot satisfy by asserting
+nothing. Add a check, raise `EXPECTED_CHECKS` with it.
 
 **`docker build` targets the host's architecture.** A DigitalOcean node pool is
 `linux/amd64`: build with `docker build --platform linux/amd64 -t quillet:local .`
