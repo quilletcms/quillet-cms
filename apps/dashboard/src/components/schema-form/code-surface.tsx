@@ -49,7 +49,11 @@ export function CodeSurface({
         EditorView.lineWrapping,
       ]}
       basicSetup={{ lineNumbers: true, foldGutter: false, highlightActiveLine: false }}
-      className="overflow-auto rounded-lg border text-sm"
+      // A floor rather than a height: a one-line box is what a code field with
+      // one line in it would otherwise be, which is a place nobody can write
+      // eight lines of YAML in — and a fixed height would push every field
+      // below it down the page for a value that is two words long.
+      className="min-h-32 overflow-auto rounded-lg border text-sm [&_.cm-editor]:min-h-32"
     />
   )
 }

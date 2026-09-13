@@ -197,7 +197,10 @@ export function TipTapSurface({ value, onChange, label, wiring, required }: Prop
           : { 'aria-describedby': wiring['aria-describedby'] }),
         ...(wiring['aria-invalid'] === undefined ? {} : { 'aria-invalid': 'true' }),
         ...(required ? { 'aria-required': 'true' } : {}),
-        class: 'prose prose-sm dark:prose-invert max-w-none p-3 focus:outline-none',
+        // A floor, for the reason the code field has one: a rich text field
+        // holding one line would be a one-line box, and a paragraph is the
+        // smallest thing anybody writes in one.
+        class: 'prose prose-sm dark:prose-invert min-h-32 max-w-none p-3 focus:outline-none',
       },
     },
     // An emptied editor is a property the document does not have, the same as
