@@ -7,6 +7,8 @@ import {
   expect,
   expectBoxToFit,
   expectFitsWhenNarrow,
+  fieldRow,
+  openComponent,
   openRowMenu,
   pathIs,
   putDocument,
@@ -17,9 +19,11 @@ import {
   signIn,
   stall,
   test,
+  typeIntoComponent,
   typeIntoEditor,
   unique,
 } from './helpers'
+import { bindLandingSchema, seedComponents } from './seeders'
 
 /**
  * The screens the schemas and references work added, photographed in each state
@@ -467,6 +471,30 @@ test('the schemas folder in the tree', async ({ page, seed }) => {
   // The only place the tree is audited with `_schemas/` open: `a11y.spec.ts`
   // walks addresses without a `?prefix=`, so the icons these rows draw instead
   // of a file are off screen there.
+  await axeIsClean(page)
+})
+
+test('the singletons folder in the tree', async ({ page }) => {
+  // Its own project, because the worker's seed holds no singleton and putting
+  // one in it would change the `_schemas/` count the test above is about.
+  const slug = await createProject(page.request, { slug: `pinned-${unique()}`, name: 'Pinned' })
+  await seedComponents(page.request, slug)
+  await putDocument(page.request, {
+    slug,
+    key: '_singletons/settings',
+    type: 'json',
+    content: { siteName: 'Acme' },
+  })
+
+  await page.goto(`/p/${slug}/docs?prefix=_singletons/`)
+  const tree = page.getByRole('tree', { name: 'Documents' })
+  await expect(tree.getByRole('treeitem', { name: /^settings/ })).toBeVisible()
+  // A pin rather than the braces a component draws: the one instance of a
+  // singleton is content, and the folder it lives in is served by delivery.
+  await expect(tree.getByRole('img', { name: 'Singleton' })).toHaveCount(1)
+  await expect(tree.getByRole('img', { name: 'Schema' })).toHaveCount(0)
+  await expectFitsWhenNarrow(page)
+  await shot(page, 'tree-singletons')
   await axeIsClean(page)
 })
 
@@ -976,5 +1004,282 @@ test.describe('the image field', () => {
     await expect(held).toBeVisible()
     await expectFitsWhenNarrow(page)
     await shot(page, 'field-loading')
+  })
+})
+
+// --- The builder ------------------------------------------------------------
+
+/** §4.4's library, on a project of its own — every screen below writes. */
+async function aProjectWithComponents(request: APIRequestContext): Promise<string> {
+  const slug = await createProject(request, { slug: `built-${unique()}`, name: 'Built' })
+  await seedComponents(request, slug)
+  return slug
+}
+
+test.describe('the builder', () => {
+  test('loading', async ({ page }) => {
+    const slug = await aProjectWithComponents(page.request)
+    // The library listing, not the document: the builder's panel waits for it
+    // before drawing anything, because the pickers need it to say what a field
+    // may point at (§3.8).
+    const loading = page.getByRole('status', { name: 'Loading the builder' })
+    await stall(page, componentsIn(slug), { loading })
+    await page.goto(`/p/${slug}/components/hero`)
+    await expect(loading).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'builder-loading')
+  })
+
+  test('empty', async ({ page }) => {
+    const slug = await aProjectWithComponents(page.request)
+    await page.goto(`/p/${slug}/components/new`)
+    // A component nobody has added a field to: the Name box is the only thing
+    // on this screen that is enabled, and the list below it is an empty box.
+    await expect(page.getByRole('textbox', { name: 'Name' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Add field' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'builder-empty')
+    await axeIsClean(page)
+  })
+
+  test('populated, with a field expanded', async ({ page }) => {
+    const slug = await aProjectWithComponents(page.request)
+    await openComponent(page, slug, 'hero')
+    // Collapsed, a row is its name, its type and its badges; expanded it is a
+    // dozen controls — and the second is the half no listing screenshot shows.
+    await fieldRow(page, 'image').getByRole('button', { name: 'Edit image' }).click()
+    await expect(fieldRow(page, 'image').getByLabel('Accept')).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'builder-field')
+    await axeIsClean(page)
+  })
+
+  test('the JSON tab, with a problem list', async ({ page }) => {
+    const slug = await aProjectWithComponents(page.request)
+    await openComponent(page, slug, 'hero')
+    await page.getByRole('tab', { name: 'JSON' }).click()
+    await typeIntoComponent(
+      page,
+      '{"type":"object","title":"Hero","properties":{"headline":{"type":"nope"}}}',
+    )
+    // Named "Problems" and counted in a live region under the editor, which is
+    // where the dotted paths can be read beside the text they are about.
+    const problems = page.getByRole('region', { name: 'Problems' })
+    await expect(problems).toContainText('problem in this component')
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'builder-json')
+    await axeIsClean(page)
+  })
+
+  test('blocked, with the sentence naming the keyword', async ({ page }) => {
+    const slug = await aProjectWithComponents(page.request)
+    await openComponent(page, slug, 'hero')
+    await page.getByRole('tab', { name: 'JSON' }).click()
+    await typeIntoComponent(
+      page,
+      '{"type":"object","title":"Hero","properties":{"headline":{"type":"string","examples":["Hi"]}}}',
+    )
+    // Reachable and explaining itself rather than `disabled`, and carrying an
+    // icon as a second signal: the muted colour alone measures 2.78:1 dimmed.
+    await expect(page.getByRole('tab', { name: 'Builder' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    await expect(page.getByText(/which the builder has no control for/)).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'builder-blocked')
+    await axeIsClean(page)
+  })
+})
+
+// --- The block editor -------------------------------------------------------
+
+/**
+ * A page instance made of two blocks, written through the API.
+ *
+ * Through the API because this file is about what the screen *looks* like:
+ * `components.spec.ts` next door builds exactly this body through the form,
+ * which is where the gestures belong.
+ */
+async function aProjectWithABlockedPage(request: APIRequestContext): Promise<string> {
+  const slug = await createProject(request, { slug: `blocked-${unique()}`, name: 'Blocked' })
+  await seedComponents(request, slug)
+  await bindLandingSchema(request, slug, 'page')
+  // Something for a link to point at: a link may not name its own document.
+  await putDocument(request, { slug, key: 'support/contact', type: 'json', content: {} })
+  await putDocument(request, {
+    slug,
+    key: 'landing/spring',
+    type: 'json',
+    title: 'Spring',
+    content: {
+      title: 'Spring sale',
+      audience: 'Everyone',
+      sections: [
+        {
+          _component: 'hero',
+          headline: 'Everything is 20% off',
+          sku: 'SP-1',
+          cta: { label: 'Shop now', link: { href: 'https://shop.example/sale' } },
+        },
+        { _component: 'cta', label: 'Questions?', link: { ref: 'support/contact' } },
+      ],
+    },
+  })
+  return slug
+}
+
+test.describe('the block editor', () => {
+  test('populated, with two blocks and an embedded component', async ({ page }) => {
+    const slug = await aProjectWithABlockedPage(page.request)
+    await page.goto(`/p/${slug}/docs/landing/spring`)
+    await expect(page.getByRole('group', { name: 'Hero, block 1 of 2' })).toBeVisible()
+    await expect(page.getByRole('group', { name: 'CTA, block 2 of 2' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'blocks-populated')
+    await axeIsClean(page)
+  })
+
+  test('with the Add block menu open', async ({ page }) => {
+    const slug = await aProjectWithABlockedPage(page.request)
+    await page.goto(`/p/${slug}/docs/landing/spring`)
+    await page.getByRole('button', { name: 'Add block' }).click()
+    const menu = page.getByRole('menu')
+    await expect(menu.getByRole('menuitem', { name: 'Hero' })).toBeVisible()
+    await expectBoxToFit(page, menu)
+    await shot(page, 'blocks-menu')
+    // Settled first: axe reads computed colour, and a menu caught mid-fade is
+    // measured half-blended into the form behind it.
+    await settle(menu)
+    await axeIsClean(page)
+  })
+
+  test('with a block refused under the field it is about', async ({ page }) => {
+    const slug = await aProjectWithABlockedPage(page.request)
+    await page.goto(`/p/${slug}/docs/landing/spring`)
+    const hero = page.getByRole('group', { name: 'Hero, block 1 of 2' })
+    await hero.getByRole('textbox', { name: 'headline', exact: true }).fill('')
+
+    const refused = page.waitForResponse(
+      (response) => response.request().method() === 'PUT' && response.status() === 422,
+    )
+    await page.getByRole('button', { name: 'Save' }).click()
+    await refused
+    // Under the box inside the block, not in a banner over a form five
+    // fieldsets deep: the API files it at `content.sections.0.headline`.
+    await expect(hero.getByText('Missing `headline`.')).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'blocks-refused')
+    await axeIsClean(page)
+  })
+})
+
+// --- The Instances sheet ----------------------------------------------------
+
+const instancesOf = (slug: string, name: string) =>
+  pathIs(`/api/v1/projects/${slug}/envs/main/schemas/${name}/validate`)
+
+test.describe('the instances sheet', () => {
+  test('loading', async ({ page }) => {
+    const slug = await aProjectWithABlockedPage(page.request)
+    const loading = page.getByRole('status', { name: 'Loading instances' })
+    await stall(page, instancesOf(slug, 'page'), { loading })
+    await page.goto(`/p/${slug}/components`)
+    await page.getByRole('button', { name: '1 instance' }).click()
+    await expect(loading).toBeVisible()
+    await shot(page, 'instances-loading')
+  })
+
+  test('error', async ({ page }) => {
+    const slug = await aProjectWithABlockedPage(page.request)
+    await serverError(page, instancesOf(slug, 'page'))
+    await page.goto(`/p/${slug}/components`)
+    await page.getByRole('button', { name: '1 instance' }).click()
+    const sheet = page.getByRole('dialog', { name: 'Instances of Page' })
+    await expect(sheet.getByRole('alert')).toContainText(SERVER_ERROR.message)
+    // Settled before it is measured as well as before it is audited: a sheet
+    // slides in from the right, and a box caught mid-transition has its right
+    // edge past the window through no fault of the layout.
+    await settle(sheet)
+    await expectBoxToFit(page, sheet)
+    await shot(page, 'instances-error')
+    await axeIsClean(page)
+  })
+
+  test('empty', async ({ page }) => {
+    const slug = await aProjectWithComponents(page.request)
+    await page.goto(`/p/${slug}/components`)
+    // A component nobody has made an instance of says so on the row, so the
+    // sheet's own empty state is reached from the one that has none either.
+    await page
+      .getByRole('row', { name: /^Hero/ })
+      .getByRole('button', { name: 'Actions for Hero' })
+      .click()
+    await expect(page.getByRole('menu')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('row', { name: /^Hero/ })).toContainText('No instances')
+    await shot(page, 'instances-none')
+  })
+})
+
+// --- The Versions sheet -----------------------------------------------------
+
+const versionsOfComponent = (slug: string, name: string) =>
+  pathIs(`/api/v1/projects/${slug}/envs/main/versions/_schemas/${name}`)
+
+test.describe('the versions sheet', () => {
+  test('loading', async ({ page }) => {
+    const slug = await aProjectWithComponents(page.request)
+    const loading = page.getByRole('status', { name: 'Loading the versions' })
+    await stall(page, versionsOfComponent(slug, 'hero'), { loading })
+    await openComponent(page, slug, 'hero')
+    await page.getByRole('button', { name: 'Versions' }).click()
+    await expect(loading).toBeVisible()
+    await shot(page, 'component-versions-loading')
+  })
+
+  test('error', async ({ page }) => {
+    const slug = await aProjectWithComponents(page.request)
+    await serverError(page, versionsOfComponent(slug, 'hero'))
+    await openComponent(page, slug, 'hero')
+    await page.getByRole('button', { name: 'Versions' }).click()
+    const sheet = page.getByRole('dialog', { name: 'Versions of Hero' })
+    await expect(sheet.getByRole('alert')).toContainText(SERVER_ERROR.message)
+    await settle(sheet)
+    await expectBoxToFit(page, sheet)
+    await shot(page, 'component-versions-error')
+    await axeIsClean(page)
+  })
+
+  test('populated, with a diff open', async ({ page }) => {
+    const slug = await aProjectWithComponents(page.request)
+    // A second version, so there is something to compare the head against.
+    await putDocument(page.request, {
+      slug,
+      key: '_schemas/cta',
+      type: 'json',
+      content: {
+        type: 'object',
+        title: 'CTA',
+        properties: {
+          label: { type: 'string' },
+          link: { type: 'object', 'x-quillet': { widget: 'link' } },
+          note: { type: 'string' },
+        },
+        required: ['label', 'link'],
+        additionalProperties: false,
+        'x-quillet': { preview: 'label', order: ['label', 'link', 'note'] },
+      },
+      message: 'Added a note',
+    })
+    await openComponent(page, slug, 'cta')
+    await page.getByRole('button', { name: 'Versions' }).click()
+    const sheet = page.getByRole('dialog', { name: 'Versions of CTA' })
+    await sheet.getByRole('button', { name: 'What changed in v2' }).click()
+    await expect(sheet.getByRole('group', { name: 'What changed in v2' })).toContainText('Added')
+    await settle(sheet)
+    await expectBoxToFit(page, sheet)
+    await shot(page, 'component-versions-populated')
+    await axeIsClean(page)
   })
 })

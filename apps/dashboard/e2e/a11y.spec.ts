@@ -93,6 +93,21 @@ const SCREENS: Screen[] = [
     signedIn: true,
   },
   {
+    // The builder over a component with fields in it: the field list, its
+    // rows' badges and the two tabs are the half of this screen a walk of an
+    // empty project would never reach.
+    path: (seed) => `/p/${seed.full}/components/hero`,
+    ready: (page) => page.getByRole('list', { name: 'Fields' }),
+    signedIn: true,
+  },
+  {
+    // And the same screen with nothing on it, which is a different page: the
+    // Name box is the only enabled control, and there is no list to audit.
+    path: (seed) => `/p/${seed.full}/components/new`,
+    ready: (page) => page.getByRole('textbox', { name: 'Name' }),
+    signedIn: true,
+  },
+  {
     path: (seed) => `/p/${seed.full}/settings`,
     ready: (page) => page.getByRole('button', { name: 'Save changes' }),
     signedIn: true,
