@@ -66,6 +66,46 @@ describe('the SVG scanner', () => {
     // are left alone: decoding them would refuse a drawing of a code snippet.
     ['markup shown as text', '<svg><text>&lt;script&gt;alert(1)&lt;/script&gt;</text></svg>'],
     ['an ampersand in an attribute value', '<svg><desc>x</desc><rect id="a&amp;b"/></svg>'],
+    // A stray quote in drawn text, in a comment, in a processing instruction
+    // or in a CDATA section is ordinary content. It must not change how
+    // anything after it is read — and it must not refuse the file either.
+    ['a quote in drawn text', '<svg><text>say a=" here</text><style>.a{fill:red}</style></svg>'],
+    ['a quote in a comment', '<svg><!-- x=" --><style>.a{fill:red}</style></svg>'],
+    [
+      'a quote in a processing instruction',
+      '<svg><?display a=" ?><style>.a{fill:red}</style></svg>',
+    ],
+    [
+      'a quote in a CDATA section',
+      '<svg><text><![CDATA[say a=" here]]></text><style>.a{fill:red}</style></svg>',
+    ],
+    ['an apostrophe in drawn text', "<svg><text>it's here</text><style>.a{fill:red}</style></svg>"],
+    // The rewrite exists to stop refusing real exports. These are the shapes
+    // the last three rounds each broke in turn.
+    [
+      'Tailwind-style escaped class selectors',
+      '<svg><style>.w\\:1\\/2{width:50%}.text-\\[\\#1da1f2\\]{color:#1da1f2}.p-\\[2\\.5rem\\]{padding:2.5rem}</style><rect class="w:1/2"/></svg>',
+    ],
+    [
+      'an icon font face with a glyph escape',
+      '<svg><style><![CDATA[@font-face{font-family:"icomoon";src:url(#embedded)}.i:before{content:"\\e901"}]]></style></svg>',
+    ],
+    [
+      'an Illustrator export',
+      '<?xml version="1.0" encoding="utf-8"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"><svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px" viewBox="0 0 24 24"><style type="text/css">.st0{fill:url(#SVGID_1_);}</style><linearGradient id="SVGID_1_"><stop offset="0" style="stop-color:#36C"/></linearGradient><path class="st0" d="M1 1h2v2H1z"/><use xlink:href="#SVGID_1_"/></svg>',
+    ],
+    [
+      'an Inkscape export',
+      '<?xml version="1.0" encoding="UTF-8" standalone="no"?><svg xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:svg="http://www.w3.org/2000/svg" xmlns="http://www.w3.org/2000/svg" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"><sodipodi:namedview inkscape:zoom="1.4" inkscape:current-layer="layer1"/><metadata><rdf:RDF><cc:Work xmlns:cc="http://creativecommons.org/ns#"><dc:title>Salt &amp; Pepper</dc:title></cc:Work></rdf:RDF></metadata><g inkscape:label="Layer 1" id="layer1"><rect style="fill:#36c;stroke-width:0.5" width="4" height="4"/></g></svg>',
+    ],
+    [
+      'a Figma export',
+      '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><g clip-path="url(#clip0_1_2)"><path d="M12 2L2 7" stroke="#1E1E1E" stroke-width="1.5" stroke-linecap="round"/></g><defs><clipPath id="clip0_1_2"><rect width="24" height="24" fill="white"/></clipPath></defs></svg>',
+    ],
+    [
+      'a typographic content escape beside a quote in drawn text',
+      '<svg><text>a " b</text><style>.a:after{content:"\\201C"}.b:after{content:"\\A"}</style></svg>',
+    ],
   ])('accepts %s', (_, text) => {
     expect(scanSvg(text)).toBeNull()
   })
@@ -264,6 +304,122 @@ describe('the SVG scanner', () => {
       '<svg><style>@&amp;amp;amp;amp;#92;69 mport "https://evil.example/x.css";</style></svg>',
       'nested encoding',
     ],
+    // A quote outside any tag used to end a region the decoder thought it was
+    // in, switching decoding off for everything after it.
+    [
+      'an import after a quote in drawn text',
+      '<svg><text>say a=" here</text><style>@\\69 mport "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'a url( in a style attribute after a quote in drawn text',
+      '<svg><text>say a=" here</text><rect style="fill:\\75 rl(https://evil.example/x.svg#p)"/></svg>',
+      'external reference',
+    ],
+    [
+      'a url( in a presentation attribute after a quote in drawn text',
+      '<svg><text>say a=" here</text><rect fill="\\75 rl(https://evil.example/x.svg#p)"/></svg>',
+      'external reference',
+    ],
+    [
+      'a reference-spelled url( after a quote in drawn text',
+      '<svg><text>say a=" here</text><rect style="fill:&#117;rl&#40;https://evil.example/x.svg#p&#41;"/></svg>',
+      'external reference',
+    ],
+    [
+      'an import after a quote in a comment',
+      '<svg><!-- x=" --><style>@\\69 mport "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'an import after a quote in a processing instruction',
+      '<svg><?display a=" ?><style>@\\69 mport "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'an import after a quote in a CDATA section',
+      '<svg><text><![CDATA[say a=" here]]></text><style>@\\69 mport "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'a nest past the budget after a quote in drawn text',
+      '<svg><text>say a=" here</text><rect id="&amp;amp;amp;amp;amp;#92;"/></svg>',
+      'nested encoding',
+    ],
+    // A decoded `&quot;` must not be able to move where the next attribute
+    // value is thought to begin: the regions are settled before any decoding.
+    [
+      'a url( behind a quote decoded out of an earlier attribute',
+      '<svg><rect id="&quot; style=" style="fill:\\75 rl(https://evil.example/x.svg#p)"/></svg>',
+      'external reference',
+    ],
+    [
+      'a url( in a presentation attribute behind a decoded quote',
+      '<svg><rect id="&quot; fill=" fill="\\75 rl(https://evil.example/x.svg#p)"/></svg>',
+      'external reference',
+    ],
+    [
+      'an import behind a quote decoded out of an earlier attribute',
+      '<svg><rect id="&quot; a="/><style>@\\69 mport "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'a url( behind an apostrophe decoded out of an earlier attribute',
+      "<svg><rect id='&apos; style=' style='fill:\\75 rl(https://evil.example/x.svg#p)'/></svg>",
+      'external reference',
+    ],
+    // `xmlns:svg` binds a prefix to the SVG namespace, so `<svg:style>` is the
+    // SVG style element and its body is a stylesheet. Every other rule already
+    // takes the prefix; the regions must too.
+    [
+      'an import in a prefixed style element',
+      '<svg xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg"><svg:style>&#64;import &#34;https://evil.example/x.css&#34;;</svg:style></svg>',
+      'external reference',
+    ],
+    [
+      'an escaped import in a prefixed style element',
+      '<svg xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg"><svg:style>@\\69 mport "https://evil.example/x.css";</svg:style></svg>',
+      'external reference',
+    ],
+    [
+      'an escaped url( in a prefixed style element',
+      '<svg xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg"><svg:style>rect{fill:\\75 rl(https://evil.example/x.svg#p)}</svg:style></svg>',
+      'external reference',
+    ],
+    // A construct that is never closed must not be read as "the rest of the
+    // file is inside me" — that is the same switch-the-pass-off shape, spelled
+    // with five characters instead of one quote. The scan resumes just past the
+    // opening delimiter, so what follows is still read.
+    [
+      'an import behind an unterminated comment',
+      '<svg><!-- x <style>@\\69 mport "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'an import behind an unterminated CDATA section',
+      '<svg><![CDATA[x <style>@\\69 mport "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'an import behind an unterminated processing instruction',
+      '<svg><?x <style>@\\69 mport "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'an import behind an unterminated internal subset',
+      '<svg><!DOCTYPE a [ <style>@\\69 mport "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'an import behind an internal subset a browser would close early',
+      '<svg><!DOCTYPE a [ ><style>@\\69 mport "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'an import behind an unterminated attribute in a style element',
+      '<svg><rect style="abc><style>@\\69 mport "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
   ])('refuses %s', (_, text, rule) => {
     expect(scanSvg(text)).toBe(rule)
   })
@@ -279,6 +435,15 @@ describe('the SVG scanner', () => {
     const started = Date.now()
     scanSvg(big)
     expect(Date.now() - started).toBeLessThan(2000)
+  })
+
+  // A style body big enough to overflow a backtracking stack. The region pass
+  // walks the document once by index, so size costs time and nothing else.
+  it('answers on a style body larger than a regex engine could hold', () => {
+    const big = '<svg><style>' + '.a{fill:#36c}'.repeat(700_000) + '</style></svg>'
+    const started = Date.now()
+    expect(scanSvg(big)).toBeNull()
+    expect(Date.now() - started).toBeLessThan(4000)
   })
 
   it('finishes quickly on a large body: every rule is anchored on a literal', () => {
