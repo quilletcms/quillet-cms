@@ -83,7 +83,17 @@ export const ERROR_SCHEMAS = {
       description:
         'The document is still referenced by live content, so it was not deleted and ' +
         'a batch containing the deletion applied nothing. `usedBy` names the first 50 ' +
-        'referrers; the references route lists them in full, with the path of each.',
+        'referrers; the references route lists them in full, with the path of each. ' +
+        'A component is refused with the same code and its own sentence, ' +
+        '`This component is in use.`, while a live json document is bound to it — by ' +
+        'its own `schema`, by the default locale’s row for its key, by a folder’s ' +
+        '`defaultSchema`, or by being its singleton — or another component embeds or ' +
+        'references it. Documents and components being ' +
+        'deleted in the same batch do not count. A folder’s `_index` is refused with ' +
+        'the same code and its own sentence, `This folder binds documents to a ' +
+        'component.`, while its `defaultSchema` is what binds live documents under it: ' +
+        'no operation may leave a document whose stored body was written under a ' +
+        'binding without that binding.',
     }),
   LocaleInUse: z
     .object({

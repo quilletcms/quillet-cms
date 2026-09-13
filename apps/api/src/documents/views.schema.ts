@@ -22,12 +22,30 @@ export const documentViewSchema = z
     /** Already resolved against the folder: never null, whatever was stored. */
     searchable: z.boolean(),
     searchableSource: z.enum(SEARCHABLE_SOURCES),
-    /** What the document names itself; null when it inherits its folder's. */
+    /** What *this row* names; null when the binding comes from somewhere else. */
     schema: z.string().nullable(),
-    /** The one in force, folder default included. Null for md and text. */
+    /**
+     * The one actually in force: the component this key is the instance of —
+     * `_singletons/<name>` is bound to `<name>` by its key, flag or no flag —
+     * else this row's name, else the default locale's row for the key, else the
+     * folder's `defaultSchema`. Null for md and text.
+     */
     effectiveSchema: z.string().nullable(),
-    /** Null exactly when `effectiveSchema` is. */
+    /**
+     * Null exactly when `effectiveSchema` is; otherwise where the name came
+     * from — this row, the key's default-locale row, a folder, or the key
+     * itself where it is a singleton's.
+     */
     schemaSource: z.enum(SCHEMA_SOURCES).nullable(),
+    preview: z
+      .string()
+      .nullable()
+      .meta({
+        description:
+          'The value of the component’s preview field in this document’s current body, ' +
+          'cut to 120 characters, or `null`. The dashboard labels an instance ' +
+          '`preview ?? title ?? key`.',
+      }),
     /** The draft head — what the dashboard edits — or null before the first write. */
     version: z.number().nullable(),
     contentHash: z.string().nullable(),
@@ -38,7 +56,21 @@ export const documentViewSchema = z
     updatedAt: isoDateTime,
     content: content.optional(),
   })
-  .meta({ description: 'One document in one locale, as the management API sees it.' })
+  .meta({
+    description:
+      'One document in one locale, as the management API sees it. `effectiveSchema` is ' +
+      'the binding of the *key*: this row’s `schema` where it names one, otherwise the ' +
+      'default locale’s row for the key, otherwise the folder’s `defaultSchema` — which ' +
+      'is what the body was measured against, so it is what a form should be drawn from. ' +
+      '`schemaSource` says which of the four it was: `document` for this row’s own ' +
+      '`schema`, `key` for the default locale’s row, `folder` for an ancestor ' +
+      '`_index`’s `defaultSchema`, and `singleton` for a key under `_singletons/`, ' +
+      'which *is* its component’s instance and outranks all three — whether or not that ' +
+      'component still carries `x-quillet.singleton`, since the key is the binding and ' +
+      'the flag decides how many instances there may be. A translation ' +
+      'written without `schema:` reads as `key`, so a translator is told the binding ' +
+      'lives on another row rather than on the one in front of them.',
+  })
 
 /** `DocumentPage`: one page of a listing, and where to resume. */
 export const documentPageSchema = z
@@ -83,6 +115,15 @@ export const referenceUseSchema = z
      * body *is* the reference — a json document may be nothing else.
      */
     path: z.string(),
+    preview: z
+      .string()
+      .nullable()
+      .meta({
+        description:
+          'The value of the component’s preview field in the *referrer’s* current body, ' +
+          'cut to 120 characters, or `null`. The dashboard labels an instance ' +
+          '`preview ?? title ?? key`.',
+      }),
   })
   .meta({
     description:

@@ -1,22 +1,26 @@
 import Ajv2020 from 'ajv/dist/2020'
 import addFormats from 'ajv-formats'
-import { xQuilletKeyword } from './x-quillet'
+import { SCHEMA_FORMATS, xQuilletKeyword } from './x-quillet'
 
-/**
- * The formats a schema author may name.
- *
- * An allow-list rather than all of `ajv-formats`: every format is one more
- * regular expression run against untrusted data, and the rest of the set
- * (`regex`, `json-pointer`, `hostname`, the IP and numeric formats) is either
- * unbounded or something no content field has ever asked for.
- *
- * A format not on this list is refused under `strict` — but at `compile`, not
- * at `validateSchema`: the meta-schema knows nothing about which formats are
- * registered, so `validateSchemaDocument` accepts such a schema and Task 3's
- * compile step is where the author is told, as a 422 on the schema rather than
- * a 500 on whoever referenced it.
- */
-const FORMATS = ['date-time', 'date', 'time', 'uri', 'email', 'uuid'] as const
+/** What a caller of `createAjv` has a reason to differ on. */
+export type AjvOptions = {
+  /**
+   * Whether each error carries the schema node that produced it.
+   *
+   * On for the compile path, and only there: the block-list sentence (§4.2)
+   * has to name the components a `oneOf` allowed, `params.passingSchemas` does
+   * not carry them, and `verbose` is what puts `parentSchema.oneOf` on the
+   * error for `humanise` to read. The cost is three references per error
+   * object — no copies — on a body that was going to be refused anyway, and a
+   * body that validates constructs no error objects at all.
+   *
+   * Off by default because the other caller is `metaValidator()`, which is one
+   * instance for the whole process: there the same three references would keep
+   * the last schema anybody got wrong reachable through `ajv.errors` until the
+   * next call, and that path reads only `instancePath` and `message`.
+   */
+  verbose?: boolean
+}
 
 /**
  * A 2020-12 validator configured the way every Quillet schema is read.
@@ -26,25 +30,31 @@ const FORMATS = ['date-time', 'date', 'time', 'uri', 'email', 'uuid'] as const
  * every field named at once; `unicodeRegExp` because a `pattern` has to mean
  * the same thing here as it does in the browser.
  *
- * `strict` bites at `compile`, though, not at `validateSchema`: an unknown
- * keyword or an unregistered format is a perfectly valid *document* by the
- * meta-schema, so meta-validation passes it and the compile in Task 3 is what
- * turns it into a 422 on the schema. Meta-validation is the bound on what may
- * be stored; compiling is the bound on what may be used.
+ * The formats it registers are `SCHEMA_FORMATS`, which lives beside the
+ * keyword so the gate and the engine read one list: `meta-validation` refuses
+ * a format outside it on save, so a schema that reaches here naming one is a
+ * body stored before that rule existed.
+ *
+ * `strict` still bites at `compile` rather than at `validateSchema`: an unknown
+ * keyword is a perfectly valid *document* by the meta-schema, so
+ * meta-validation passes it and the compile is what turns it into a 422 on the
+ * schema. Meta-validation is the bound on what may be stored; compiling is the
+ * bound on what may be used.
  *
  * A function rather than one shared instance: schemas are addressed by *name*
  * within an environment, so two environments both holding a `hero` would
  * collide in a single instance's schema registry. One instance per environment
  * cache, never shared across projects.
  */
-export function createAjv(): Ajv2020 {
+export function createAjv({ verbose = false }: AjvOptions = {}): Ajv2020 {
   const ajv = new Ajv2020({
     strict: true,
     allErrors: true,
     unicodeRegExp: true,
     allowUnionTypes: true,
+    verbose,
   })
-  addFormats(ajv, [...FORMATS])
+  addFormats(ajv, [...SCHEMA_FORMATS])
   ajv.addKeyword(xQuilletKeyword)
   return ajv
 }

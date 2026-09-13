@@ -21,14 +21,14 @@ export class DocumentVersion {
   // No index of its own: `{ documentId: 1, number: -1 }` below is a prefix
   // match for every query that filters on `documentId` alone, and a second
   // single-field index is one more thing every append has to write.
-  @Prop({ type: Types.ObjectId, required: true })
+  @Prop({ type: SchemaTypes.ObjectId, required: true })
   documentId!: Types.ObjectId
 
   /** Denormalised from the document so a project-wide sweep needs no join. */
-  @Prop({ type: Types.ObjectId, required: true })
+  @Prop({ type: SchemaTypes.ObjectId, required: true })
   projectId!: Types.ObjectId
 
-  @Prop({ type: Types.ObjectId, required: true })
+  @Prop({ type: SchemaTypes.ObjectId, required: true })
   envId!: Types.ObjectId
 
   /** Per document, starting at 1. */

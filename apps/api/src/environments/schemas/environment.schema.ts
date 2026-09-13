@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose'
-import { Types, type HydratedDocument } from 'mongoose'
+import { SchemaTypes, Types, type HydratedDocument } from 'mongoose'
 
 /** The environment every project is created with, and publishes to by default. */
 export const DEFAULT_ENVIRONMENT_KEY = 'main'
@@ -11,7 +11,7 @@ export const DEFAULT_ENVIRONMENT_KEY = 'main'
  */
 @Schema({ collection: 'environments', timestamps: true })
 export class Environment {
-  @Prop({ type: Types.ObjectId, required: true, index: true })
+  @Prop({ type: SchemaTypes.ObjectId, required: true, index: true })
   projectId!: Types.ObjectId
 
   /** Unique within the project, and the value that appears in delivery URLs. */

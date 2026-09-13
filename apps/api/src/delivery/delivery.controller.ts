@@ -94,7 +94,11 @@ export class DeliveryController {
       'the same locale in its own right, `null` where the target is not published — ' +
       'and `_meta.refs` lists what was reached. Every answer carries a weak `ETag` ' +
       'taken from the resolved body, references included, so a conditional request ' +
-      'costs a 304. A folder’s `_index` is not content and is never served here.',
+      'costs a 304. A folder’s `_index` is not content and is never served here. ' +
+      'A field marked `x-quillet.translatable: false` is shared across locales: every ' +
+      'merge takes the default locale’s value there, and it is not listed in ' +
+      '`_meta.fallbacks` — it is not untranslated, it is shared. Inside a list or a ' +
+      'block list the flag is inert, because an array is merged whole.',
     auth: [KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: contentQuerySchema,
@@ -169,7 +173,10 @@ export class DeliveryController {
       'The navigation under a prefix: the prefix’s own `_index` as `folder`, the ' +
       'folders below it as their published `_index` describes them, and the items in ' +
       'it. Each of the three is null or empty rather than absent when there is ' +
-      'nothing to say. Bodies are deliberately absent.',
+      'nothing to say. Bodies are deliberately absent. ' +
+      'The reserved folder `_singletons/` is listed like any other — `_singletons/<name>` ' +
+      'is the one instance of the component `<name>` and reports it as its `schema`, ' +
+      'which is how a site reads its settings — while `_schemas/` never appears.',
     auth: [KEY_AUTH],
     params: ['project', 'env'],
     query: listQuerySchema,

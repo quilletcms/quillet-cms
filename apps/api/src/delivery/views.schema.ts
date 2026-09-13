@@ -104,7 +104,10 @@ export const deliveryItemSchema = z
     title: z.string().nullable(),
     order: z.number(),
     tags: z.array(z.string()),
-    /** The schema in force for this item, folder default included. */
+    /**
+     * The schema in force for the item's *key*: its own, else the default
+     * locale's row, else the folder's `defaultSchema`.
+     */
     schema: z.string().nullable(),
     version: z.number(),
     publishedAt: isoDateTime,
@@ -113,7 +116,10 @@ export const deliveryItemSchema = z
   .meta({
     description:
       'Everything needed to draw a link, and nothing that would let a reader ' +
-      'reconstruct the body.',
+      'reconstruct the body. `schema` is the binding of the *key*: the item’s own ' +
+      'row where it names one, otherwise the default locale’s row for the key, ' +
+      'otherwise the folder’s `defaultSchema` — so an item that resolved to a ' +
+      'translation reports what its body was measured against rather than nothing.',
   })
 
 /** `DeliveryListing`: what `GET /list` answers. */

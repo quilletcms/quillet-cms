@@ -219,6 +219,12 @@ export class DeliveryCacheService {
    * reachable from it and stays cached until its TTL. Recording the published
    * version's references in a field of their own is the fix, and is a
    * follow-up rather than something this query can work around.
+   *
+   * `refs[]` is wider than what delivery *inlines*: a link's target is in it
+   * too (§8.4), and a link is served as written rather than resolved. So a
+   * document that only links to `key` has its cached answer invalidated when
+   * `key` changes, which is a little wasteful and never wrong — the answer is
+   * rebuilt identically.
    */
   private async referrersOf(projectId: string, envId: string, keys: string[]): Promise<string[]> {
     return this.documents.distinct('key', {

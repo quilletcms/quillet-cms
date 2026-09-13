@@ -3,6 +3,8 @@ import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
 import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
+import type { IdLike } from '../common/id'
+import { linkRefsOf } from '../schemas/links'
 import {
   collectReferences,
   noDocumentAt,
@@ -13,10 +15,19 @@ import {
 import { brokenSchema, publishSchemaFirst, schemaNameOf } from '../schemas/schema-key'
 import { bareRefsIn } from '../schemas/schema-walk'
 import { SCHEMA_CHANGED, type SchemaChangedEvent } from '../schemas/schemas.events'
+import { sanitiseAt } from '../schemas/sanitise'
 import { newSchemaBatchCache, SchemasService } from '../schemas/schemas.service'
-import { defaultLocaleBodies, mergedBody, type LocaleBases, type ResolvedBody } from './bases'
-import type { ContentContext } from './context'
-import { FoldersService, type IdLike } from './folders.service'
+import {
+  defaultLocaleBodies,
+  hasLiveBase,
+  mergedBody,
+  type LocaleBases,
+  type ResolvedBody,
+} from './bases'
+import { previewOf } from '../schemas/preview'
+import { contentHash } from './content-hash'
+import { scopeOf, type ContentContext } from './context'
+import { FoldersService } from './folders.service'
 import { parseRequestKey, resolveLocale } from './inputs'
 import { identityOf, type ParsedKey } from './key.util'
 import { attributeFallbacks } from './merge'
@@ -545,27 +556,96 @@ export class PublishingService {
         continue
       }
 
+      // What a reader will be served is the default locale's body with this
+      // locale's over it (§4.9), and the *binding* is that row's too: a schema
+      // binds a key, not a locale, so a translation that names none of its own
+      // is measured against whatever the key is bound to. The batch's own
+      // default-locale entry first, for the reason `alsoPublishing` exists — a
+      // page and its translation published together are one decision.
+      const inBatch = batchByIdentity.get(identityOf(document.key, ctx.project.defaultLocale))
       const { effectiveSchema } = effectiveSchemaOf(
-        { type: document.type, schemaName: document.schemaName ?? null },
+        { key: document.key, type: document.type, schemaName: document.schemaName ?? null },
         settings.get(document.key)?.defaultSchema ?? null,
+        inBatch?.schemaName ?? bases.get(document.key)?.schemaName ?? null,
       )
       if (effectiveSchema === null) continue
 
-      // What a reader will be served: the default locale's body with this
-      // locale's over it (§4.9). The default locale is its own body.
-      const inBatch = batchByIdentity.get(identityOf(document.key, ctx.project.defaultLocale))
+      // The second gate, and the only one that can catch a body whose schema
+      // moved under it: a field that was text on Monday and `richtext` on
+      // Tuesday was saved without ever meeting the sanitiser, and so was every
+      // body stored before its folder gained a default schema. Publish is
+      // already where a body is re-measured against what will be serving it
+      // (§8.2), so it is where this belongs too.
+      //
+      // The stored version is rewritten rather than a clean copy served: what
+      // delivery serves is the version this call is about to point at, so
+      // sanitising a local copy would change nothing. The hash is taken after,
+      // over what is now stored, which is what keeps `If-Match` and the
+      // dashboard's echo honest. Sanitising is idempotent, so the ordinary
+      // case is a body that comes back identical and no write at all.
+      const stored = sanitiseAt(
+        content,
+        await this.schemas.richtextPaths(scopeOf(ctx), effectiveSchema, 'published', {
+          session,
+          cache,
+          alsoPublishing,
+        }),
+      )
+      if (stored !== content && document.currentVersionId) {
+        await this.versions
+          .updateOne(
+            { _id: document.currentVersionId },
+            { content: stored, contentHash: contentHash(stored) },
+            { session },
+          )
+          .exec()
+        // So a translation merging over this body in the same batch sees what
+        // was actually stored.
+        contentOf.set(String(document.currentVersionId), stored)
+        // And the label that was derived from it. `documents.preview` is
+        // extracted from the content on every save, so a body rewritten here
+        // and not relabelled would keep markup the version no longer holds —
+        // the listing, the picker and the validate report would all draw a
+        // label out of a body that is gone. One field beside the hash write.
+        const preview = previewOf(
+          stored,
+          await this.schemas.previewFieldFor(scopeOf(ctx), effectiveSchema, 'published', {
+            session,
+            cache,
+            alsoPublishing,
+          }),
+        )
+        if (preview !== (document.preview ?? null)) {
+          document.preview = preview
+          await this.documents
+            .updateOne({ _id: document._id }, { $set: { preview } }, { session })
+            .exec()
+        }
+      }
+
+      // The default locale is its own body.
       const batched = inBatch?.currentVersionId ?? null
       // A key with no default-locale row at all has nothing to inherit from,
       // which is what `mergedBody` answers `null` fallbacks to; a row that
       // exists but has published nothing is a base of `{}`, so a missing field
       // is reported as inherited from it.
+      // The same set the save refused a shared field for, in the mode this
+      // surface serves under: what a reader gets at a shared path is the
+      // default locale's value, and a body stored before the flag was set
+      // resolves that way too (§5).
+      const shared = await this.schemas.sharedPaths(scopeOf(ctx), effectiveSchema, 'published', {
+        session,
+        cache,
+        alsoPublishing,
+      })
       const served: ResolvedBody =
         document.locale === ctx.project.defaultLocale
-          ? { body: content, fallbacks: null }
+          ? { body: stored, fallbacks: null }
           : mergedBody(
-              batched !== null || bases.has(document.key),
-              batched !== null ? contentOf.get(String(batched)) : bases.get(document.key),
-              content,
+              batched !== null || hasLiveBase(bases, document.key),
+              batched !== null ? contentOf.get(String(batched)) : bases.get(document.key)?.content,
+              stored,
+              shared,
             )
       const body = served.body
 
@@ -588,11 +668,32 @@ export class PublishingService {
           // for a field only the default locale can supply says so, rather than
           // naming an input the release's author does not have.
           for (const [field, text] of Object.entries(
-            attributeFallbacks(check.fields, content, served.fallbacks, ctx.project.defaultLocale),
+            attributeFallbacks(check.fields, stored, served.fallbacks, ctx.project.defaultLocale),
           )) {
             fields[`${at}.${field}`] = text
           }
           break
+      }
+
+      // A link's `ref` is the same promise as a typed reference — the route
+      // descriptions say it names a *live* json document — and it is in
+      // `refs[]` for the same reason. It is not a `{ "$ref": … }`, so
+      // `collectReferences` cannot see it and it has to be collected from the
+      // schema's link paths (§8.4). Before the `properties` shortcut below: a
+      // body whose only pointer is a link has no reference properties at all.
+      for (const reference of linkRefsOf(
+        body,
+        await this.schemas.linkPaths(scopeOf(ctx), effectiveSchema, 'published', {
+          session,
+          cache,
+          alsoPublishing,
+        }),
+      )) {
+        needed.push({
+          at: `${at}.${referenceField(reference.path)}`,
+          key: reference.key,
+          locale: document.locale,
+        })
       }
 
       // Where the schema marked a reference, what it points at has to be
@@ -607,7 +708,7 @@ export class PublishingService {
       // The same body: a reference a translation inherits is one delivery will
       // inline, so it has to have a live target too.
       for (const reference of collectReferences(body)) {
-        if (referenceNameAt(properties, reference.path) === null) continue
+        if (referenceNameAt(properties, reference.path, body) === null) continue
         needed.push({
           at: `${at}.${referenceField(reference.path)}`,
           key: reference.key,

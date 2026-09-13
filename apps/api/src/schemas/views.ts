@@ -13,6 +13,11 @@ export type ValidateResult = {
   locale: string
   valid: boolean
   fields: FieldErrors
+  /**
+   * The document's stored label (§8.3), so the Instances sheet this report
+   * doubles as can name a row by its content rather than by its key.
+   */
+  preview: string | null
 }
 
 /** What `POST …/schemas/{name}/validate` answers. */
@@ -35,6 +40,14 @@ export type SchemaSummary = {
   publishedVersion: number | null
   /** How many json documents this schema is in force for. */
   documents: number
+  /** The draft body's root `title`, else the document's, else `null`. */
+  title: string | null
+  /** How many root properties the draft declares. */
+  fields: number
+  /** The components this one reaches by bare `$ref`, direct only, sorted. */
+  embeds: string[]
+  /** Whether it has exactly one instance, at `_singletons/<name>` (§6.6). */
+  singleton: boolean
 }
 
 /** What `GET …/schemas` answers. */

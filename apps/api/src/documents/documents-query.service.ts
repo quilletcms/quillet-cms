@@ -1,8 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import type { Model, QueryFilter, Types } from 'mongoose'
+import { linkRefsOf } from '../schemas/links'
+import { defaultLocaleSchemas } from './bases'
 import { collectReferences } from '../schemas/references'
-import { documentFilter, type ContentContext } from './context'
+import { newSchemaBatchCache, SchemasService } from '../schemas/schemas.service'
+import { documentFilter, scopeOf, type ContentContext } from './context'
 import { FoldersService } from './folders.service'
 import {
   decodeCursor,
@@ -18,6 +21,7 @@ import { ABOVE_EVERY_KEY, INDEX_KEY } from './key.util'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
 import {
+  effectiveSchemaOf,
   toDocumentView,
   toVersionView,
   withContent,
@@ -89,6 +93,7 @@ export class DocumentsQueryService {
     @InjectModel(DocumentVersion.name)
     private readonly versions: Model<DocumentVersionDocument>,
     private readonly folders: FoldersService,
+    private readonly schemas: SchemasService,
   ) {}
 
   /** One document with its current body, or 404. */
@@ -104,7 +109,7 @@ export class DocumentsQueryService {
     const pointers = [document.currentVersionId, document.publishedVersionId].filter(
       (id): id is NonNullable<typeof id> => id !== null && id !== undefined,
     )
-    const [versions, effective] = await Promise.all([
+    const [versions, effective, bound] = await Promise.all([
       pointers.length ? this.versions.find({ _id: { $in: pointers } }).exec() : Promise.resolve([]),
       this.folders.effectiveSettings(
         ctx.project._id,
@@ -112,6 +117,10 @@ export class DocumentsQueryService {
         parsed.key,
         ctx.project.defaultLocale,
       ),
+      // The key's binding, which a translation that names none of its own is
+      // measured against everywhere else. Costs nothing for the default
+      // locale's own read, or for a row that names its schema.
+      defaultLocaleSchemas(this.documents, scopeOf(ctx), [document]),
     ])
     const byId = new Map(versions.map((version) => [String(version._id), version]))
     const current = document.currentVersionId
@@ -126,6 +135,7 @@ export class DocumentsQueryService {
           : null,
         folderSearchable: effective.searchable,
         folderDefaultSchema: effective.defaultSchema,
+        defaultLocaleSchema: bound.get(parsed.key) ?? null,
       }),
       current?.content,
     )
@@ -212,10 +222,19 @@ export class DocumentsQueryService {
         refs: parsed.key,
         deletedAt: null,
       })
-      .select({ key: 1, locale: 1, currentVersionId: 1 })
+      .select({ key: 1, locale: 1, type: 1, schemaName: 1, preview: 1, currentVersionId: 1 })
       .sort({ key: 1, locale: 1 })
       .limit(MAX_REFERENCES)
-      .lean<{ key: string; locale: string; currentVersionId?: Types.ObjectId | null }[]>()
+      .lean<
+        {
+          key: string
+          locale: string
+          type: string
+          schemaName?: string | null
+          preview?: string | null
+          currentVersionId?: Types.ObjectId | null
+        }[]
+      >()
       .exec()
 
     const versionIds = rows
@@ -230,13 +249,59 @@ export class DocumentsQueryService {
       : []
     const contentOf = new Map(versions.map((version) => [String(version._id), version.content]))
 
+    // The referrers' own bindings, for the link paths below: a component in a
+    // folder whose `_index` names `hero` is a hero, even though nothing on the
+    // row says so.
+    const settings = await this.folders.effectiveSettingsFor(
+      ctx.project._id,
+      ctx.environment._id,
+      rows.map((row) => row.key),
+      ctx.project.defaultLocale,
+    )
+    // One cache for the request, as a push and a publish each have: without it
+    // the first descent of every schema name resolves each bare `$ref` from
+    // Mongo once per path it is reachable down — which on a five-level graph is
+    // thousands of reads inside one GET. With it, the whole route costs one
+    // read per distinct `(mode, name)` and each schema is walked once.
+    const cache = newSchemaBatchCache()
+    // And their bindings, one query for the whole scan: a translation names no
+    // schema of its own, and a referrer with no binding has no link paths to
+    // read — so without this a link written in a translation is missing from
+    // this answer while the save that wrote it checked the very same link.
+    const bound = await defaultLocaleSchemas(this.documents, scopeOf(ctx), rows)
+
     const usedBy: ReferencesView['usedBy'] = []
     for (const row of rows) {
       const content = row.currentVersionId ? contentOf.get(String(row.currentVersionId)) : undefined
-      for (const reference of collectReferences(content)) {
+      const { effectiveSchema } = effectiveSchemaOf(
+        { key: row.key, type: row.type, schemaName: row.schemaName ?? null },
+        settings.get(row.key)?.defaultSchema ?? null,
+        bound.get(row.key) ?? null,
+      )
+      // A link is a pointer the schema marked rather than a `{ "$ref": … }` in
+      // the body (§8.4), so the places one document points at another are the
+      // two lists together.
+      const places = [
+        ...collectReferences(content),
+        ...(effectiveSchema
+          ? linkRefsOf(
+              content,
+              await this.schemas.linkPaths(scopeOf(ctx), effectiveSchema, 'current', { cache }),
+            )
+          : []),
+      ]
+      for (const reference of places) {
         if (reference.key !== parsed.key) continue
         if (usedBy.length >= MAX_REFERENCES) return { usedBy }
-        usedBy.push({ key: row.key, locale: row.locale, path: reference.path })
+        // The referrer's own label, off the row this scan already read: the
+        // panel this answers is a list of pages somebody is about to open, and
+        // a key is not what they recognise them by.
+        usedBy.push({
+          key: row.key,
+          locale: row.locale,
+          path: reference.path,
+          preview: row.preview ?? null,
+        })
       }
     }
     return { usedBy }
@@ -302,7 +367,7 @@ export class DocumentsQueryService {
       .flatMap((row) => [row.currentVersionId, row.publishedVersionId])
       .filter((id): id is NonNullable<typeof id> => id !== null && id !== undefined)
 
-    const [versions, settings] = await Promise.all([
+    const [versions, settings, bound] = await Promise.all([
       versionIds.length
         ? this.versions
             .find({ _id: { $in: versionIds } })
@@ -316,6 +381,9 @@ export class DocumentsQueryService {
         page.map((row) => row.key),
         ctx.project.defaultLocale,
       ),
+      // One query for the whole page, and none for a page of the default
+      // locale or of rows that name their own schema.
+      defaultLocaleSchemas(this.documents, scopeOf(ctx), page),
     ])
     const versionById = new Map(versions.map((version) => [String(version._id), version]))
 
@@ -329,6 +397,7 @@ export class DocumentsQueryService {
           : null,
         folderSearchable: settings.get(row.key)?.searchable ?? true,
         folderDefaultSchema: settings.get(row.key)?.defaultSchema ?? null,
+        defaultLocaleSchema: bound.get(row.key) ?? null,
       }),
     )
     const last = page[page.length - 1]

@@ -88,6 +88,7 @@ describe('the Used by panel', () => {
       key: `pages/p${at}`,
       locale: 'en-US',
       path: `hero.${at}`,
+      preview: null,
     }))
     server.use(http.get(REFERENCES, () => HttpResponse.json({ usedBy } satisfies ReferencesView)))
     const { panel } = await openHero()

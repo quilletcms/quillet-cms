@@ -656,23 +656,32 @@ describe('schema documents', () => {
 
     it('refuses a schema ajv will not compile, on the schema', async () => {
       const { api } = await bound()
-      // A format nobody registered, and an unknown keyword: both are valid
-      // *documents* by the meta-schema and neither will build under `strict`.
-      let res = await api
-        .put('_schemas/addr', 'en-US', {
-          type: 'json',
-          content: { type: 'object', properties: { ip: { type: 'string', format: 'ipv4' } } },
-        })
-        .expect(422)
-      expect(res.body.fields.content).toMatch(/^This schema does not compile: /)
-
-      res = await api
+      // An unknown keyword is a valid *document* by the meta-schema and will
+      // not build under `strict`, so the compile is where the author meets it.
+      const res = await api
         .put('_schemas/odd', 'en-US', {
           type: 'json',
           content: { type: 'object', properties: { x: { type: 'string', nope: 1 } } },
         })
         .expect(422)
       expect(res.body.fields.content).toMatch(/^This schema does not compile: /)
+    })
+
+    it('refuses a format nothing registers at the gate, on the property', async () => {
+      const { api } = await bound()
+      // This used to reach the compile and come back as "This schema does not
+      // compile: unknown format" — ajv's words, on `content`, about a keyword
+      // the author chose. The rule is the same six formats; the message now
+      // lands on the property that named one outside them.
+      const res = await api
+        .put('_schemas/addr', 'en-US', {
+          type: 'json',
+          content: { type: 'object', properties: { ip: { type: 'string', format: 'ipv4' } } },
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'content.properties.ip.format': 'Choose one of: date-time, date, time, uri, email, uuid.',
+      })
     })
 
     it('refuses a document bound to a schema that will not compile', async () => {
@@ -842,12 +851,13 @@ describe('schema documents', () => {
         await api.put(key, 'en-US', { type: 'json', content: { title: key } }).expect(200)
       }
 
-      // `schemaOf` is the read every compile starts with, and the batch cache
-      // is the only thing that can stop the second and third document from
-      // paying for it again — the process cache is deliberately skipped while a
-      // publish is redirecting names to their drafts.
+      // `schemaIn` is the read every compile starts with — the scoped one every
+      // other read funnels through — and the batch cache is the only thing that
+      // can stop the second and third document from paying for it again: the
+      // process cache is deliberately skipped while a publish is redirecting
+      // names to their drafts.
       const schemas = app.get(SchemasService)
-      const reads = jest.spyOn(schemas, 'schemaOf')
+      const reads = jest.spyOn(schemas, 'schemaIn')
       try {
         await api
           .publish([
@@ -1246,10 +1256,28 @@ describe('schema documents', () => {
 
       const res = await list(slug, cookie).expect(200)
       expect(res.body.items).toEqual([
-        { name: 'card', version: 2, publishedVersion: 1, documents: 1 },
+        {
+          name: 'card',
+          version: 2,
+          publishedVersion: 1,
+          documents: 1,
+          title: null,
+          fields: 2,
+          embeds: [],
+          singleton: false,
+        },
         // Bound by `landing/_index`'s `defaultSchema`, which nothing on the
         // row itself says: the count resolves the inherited binding.
-        { name: 'hero', version: 1, publishedVersion: null, documents: 1 },
+        {
+          name: 'hero',
+          version: 1,
+          publishedVersion: null,
+          documents: 1,
+          title: null,
+          fields: 2,
+          embeds: [],
+          singleton: false,
+        },
       ])
     })
 
@@ -1265,7 +1293,16 @@ describe('schema documents', () => {
 
       const res = await list(slug, cookie).expect(200)
       expect(res.body.items).toEqual([
-        { name: 'hero', version: 1, publishedVersion: null, documents: 2 },
+        {
+          name: 'hero',
+          version: 1,
+          publishedVersion: null,
+          documents: 2,
+          title: null,
+          fields: 2,
+          embeds: [],
+          singleton: false,
+        },
       ])
     })
   })

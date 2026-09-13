@@ -1,6 +1,106 @@
 import type { KeywordDefinition } from 'ajv'
 import { z } from 'zod'
 
+/**
+ * How many fields one object's `order` may name.
+ *
+ * The builder's own bound (§3.3: 100 at the root, 50 in a group), stated here
+ * because the API is the one that has to hold it — a form cannot be the limit
+ * on what a `sync/bulk` may push.
+ */
+export const MAX_ORDER_ENTRIES = 100
+
+/**
+ * The formats a schema author may name.
+ *
+ * An allow-list rather than all of `ajv-formats`: every format is one more
+ * regular expression run against untrusted data. The builder writes four of
+ * them — `date` stores `YYYY-MM-DD`, `date-time` stores RFC 3339 **with an
+ * offset** (`2026-09-12T08:30:00Z`, `2026-09-12T10:30:00+02:00`; ajv-formats'
+ * `date-time` refuses a local time with no zone, and delivery serves the
+ * string exactly as stored, so the offset is the author's statement and not
+ * the server's), `uri` an absolute URI and `email` an address. `time` and
+ * `uuid` are accepted and never written by the builder: a schema carrying one
+ * is form-editable but not buildable (§3.7).
+ *
+ * Lives here rather than in `ajv.ts` so the gate and the engine read one list:
+ * the engine registers exactly these and `meta-validation` refuses everything
+ * else on save, and a list in two places would let a format be stored that
+ * nothing validates.
+ */
+export const SCHEMA_FORMATS = ['date-time', 'date', 'time', 'uri', 'email', 'uuid'] as const
+
+/**
+ * Every widget a property may ask for.
+ *
+ * One list rather than one per type, with the two halves named separately: the
+ * `widget` a string may carry and the `widget` an object may carry are disjoint
+ * sets, and that is a rule about two keywords at once — which is why it lives
+ * in `meta-validation` and only the union lives here.
+ *
+ * `image` and `file` arrived with file storage (§8.2 there); `richtext`,
+ * `code`, `video` and `link` are this slice's.
+ */
+export const WIDGETS = [
+  'textarea',
+  'markdown',
+  'richtext',
+  'code',
+  'image',
+  'video',
+  'file',
+  'link',
+] as const
+
+export type Widget = (typeof WIDGETS)[number]
+
+/** The widgets that describe a string body. */
+export const STRING_WIDGETS: readonly Widget[] = ['textarea', 'markdown', 'richtext', 'code']
+
+/**
+ * The widgets whose value is a file in storage.
+ *
+ * The three that `accept` and `maxBytes` describe, named separately from the
+ * object widgets because `link` is the object widget those two say nothing
+ * about: a link holds a key or a URL, so a list of MIME types and a byte
+ * budget would be settings for an upload that never happens.
+ */
+export const FILE_WIDGETS: readonly Widget[] = ['image', 'video', 'file']
+
+/** The widgets that describe an object body: an asset, or a link. */
+export const OBJECT_WIDGETS: readonly Widget[] = [...FILE_WIDGETS, 'link']
+
+/**
+ * The languages a `code` field may declare.
+ *
+ * A fixed list because the dashboard loads a CodeMirror language package per
+ * entry (§8.2) and the generated types say `string` whichever it is: a language
+ * nothing can highlight is a field that silently loses its only feature.
+ */
+export const CODE_LANGUAGES = [
+  'plain',
+  'javascript',
+  'typescript',
+  'jsx',
+  'tsx',
+  'json',
+  'html',
+  'css',
+  'markdown',
+  'yaml',
+  'python',
+  'sql',
+  'shell',
+] as const
+
+export type CodeLanguage = (typeof CODE_LANGUAGES)[number]
+
+/** What a `widget` outside the list is told. */
+export const WIDGET_CHOICES = `Choose one of: ${WIDGETS.join(', ')}.`
+
+/** What a `language` outside the list is told. */
+export const LANGUAGE_CHOICES = `Choose one of: ${CODE_LANGUAGES.join(', ')}.`
+
 /** The one extension keyword a schema may carry, and everything it may say. */
 export const xQuilletSchema = z
   .object({
@@ -8,9 +108,30 @@ export const xQuilletSchema = z
       .string()
       .regex(/^(\*|[a-z0-9][a-z0-9-]*)$/, 'Name a schema, or "*" for any document.')
       .optional(),
-    widget: z.enum(['textarea', 'markdown'], 'Choose one of: textarea, markdown.').optional(),
+    widget: z.enum(WIDGETS, WIDGET_CHOICES).optional(),
+    language: z.enum(CODE_LANGUAGES, LANGUAGE_CHOICES).optional(),
     label: z.string().max(80, 'Use at most 80 characters.').optional(),
     help: z.string().max(200, 'Use at most 200 characters.').optional(),
+    // `true` is the default and may be written, so the flag is a boolean rather
+    // than the literal `false`: a builder that writes what it means is easier
+    // to read than one that writes a field's absence.
+    translatable: z.boolean('Choose yes or no.').optional(),
+    // Content, not presentation: `contentHash` canonicalises objects by sorted
+    // key, so a reorder that lived in key position would hash equal to the head
+    // and be dropped as a no-op (§2.2).
+    order: z
+      .array(z.string('Name a field.'), 'List the fields in display order.')
+      .min(1, 'List at least one field.')
+      .max(MAX_ORDER_ENTRIES, `List at most ${MAX_ORDER_ENTRIES} fields.`)
+      .optional(),
+    preview: z.string('Name a field.').optional(),
+    // Only `true` is meaningful: a component that is not a singleton simply
+    // does not carry the key, and `false` would be a second way to say nothing.
+    singleton: z.literal(true, 'Leave singleton out unless it is true.').optional(),
+    // From file storage §8.2, unchanged here and listed so `strict()` keeps
+    // accepting them.
+    accept: z.array(z.string()).optional(),
+    maxBytes: z.number().int().positive().optional(),
   })
   // Unknown keys are refused rather than stripped: an `x-quillet` the API has
   // never heard of is a hint the dashboard will silently not honour, and a typo
@@ -29,8 +150,10 @@ export const REF_NEEDS_OBJECT = 'A reference property must have type "object".'
  * schema carrying a keyword it has never heard of — and the meta-schema here is
  * what keeps a typo in one from reaching the dashboard as a silently ignored
  * hint. The shape is checked again by `validateSchemaDocument`, which is also
- * where `ref` requires `type: "object"`: that is a rule about two keywords at
- * once, which a keyword meta-schema cannot express.
+ * where the rules that span two keywords live: `ref` and the object widgets
+ * require `type: "object"`, `code` requires a `language`, and `preview` and
+ * `singleton` belong to the root — none of which a keyword meta-schema can
+ * express.
  */
 export const xQuilletKeyword: KeywordDefinition = {
   keyword: 'x-quillet',
@@ -38,9 +161,21 @@ export const xQuilletKeyword: KeywordDefinition = {
     type: 'object',
     properties: {
       ref: { type: 'string', pattern: '^(\\*|[a-z0-9][a-z0-9-]*)$' },
-      widget: { enum: ['textarea', 'markdown'] },
+      widget: { enum: [...WIDGETS] },
+      language: { enum: [...CODE_LANGUAGES] },
       label: { type: 'string', maxLength: 80 },
       help: { type: 'string', maxLength: 200 },
+      translatable: { type: 'boolean' },
+      order: {
+        type: 'array',
+        items: { type: 'string' },
+        minItems: 1,
+        maxItems: MAX_ORDER_ENTRIES,
+      },
+      preview: { type: 'string' },
+      singleton: { const: true },
+      accept: { type: 'array', items: { type: 'string' } },
+      maxBytes: { type: 'integer', exclusiveMinimum: 0 },
     },
     additionalProperties: false,
   },

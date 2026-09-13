@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose'
 import { Types, type Model, type QueryFilter } from 'mongoose'
 import { parseFolderSettings, type FolderSettings } from '../documents/folder-settings'
 import { FoldersService } from '../documents/folders.service'
+import { defaultLocaleSchemas } from '../documents/bases'
 import { effectiveSchemaOf } from '../documents/views'
 import { ABOVE_EVERY_KEY, indexFolderOf, INDEX_KEY } from '../documents/key.util'
 import type { ResolveContext } from '../documents/resolver.service'
@@ -129,20 +130,33 @@ export class DeliveryQueryService {
       (entry) => entry.row.type === 'json' && (entry.row.schemaName ?? null) === null,
     )
 
-    const settings = inheriting.length
-      ? await this.folders.effectiveSettingsFor(
-          ctx.projectId,
-          ctx.envId,
-          inheriting.map((entry) => entry.row.key),
-          ctx.defaultLocale,
-        )
-      : null
+    const [settings, bound] = await Promise.all([
+      inheriting.length
+        ? this.folders.effectiveSettingsFor(
+            ctx.projectId,
+            ctx.envId,
+            inheriting.map((entry) => entry.row.key),
+            ctx.defaultLocale,
+          )
+        : null,
+      // The key's binding, one query for the page: an item collapsed to its
+      // translation names no schema of its own, and reporting `null` there
+      // would disagree with every surface that measures the body.
+      defaultLocaleSchemas(
+        this.documents,
+        ctx,
+        items.map((entry) => entry.row),
+      ),
+    ])
 
     return new Map(
       items.map((entry) => [
         entry.row.key,
-        effectiveSchemaOf(entry.row, settings?.get(entry.row.key)?.defaultSchema ?? null)
-          .effectiveSchema,
+        effectiveSchemaOf(
+          entry.row,
+          settings?.get(entry.row.key)?.defaultSchema ?? null,
+          bound.get(entry.row.key) ?? null,
+        ).effectiveSchema,
       ]),
     )
   }

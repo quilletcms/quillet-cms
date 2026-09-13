@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose'
-import { Types, type HydratedDocument } from 'mongoose'
+import { SchemaTypes, Types, type HydratedDocument } from 'mongoose'
 import { ROLES, type Role } from '../roles'
 
 /**
@@ -10,10 +10,10 @@ import { ROLES, type Role } from '../roles'
  */
 @Schema({ collection: 'memberships', timestamps: true })
 export class Membership {
-  @Prop({ type: Types.ObjectId, required: true, index: true })
+  @Prop({ type: SchemaTypes.ObjectId, required: true, index: true })
   userId!: Types.ObjectId
 
-  @Prop({ type: Types.ObjectId, required: true, index: true })
+  @Prop({ type: SchemaTypes.ObjectId, required: true, index: true })
   projectId!: Types.ObjectId
 
   // `type: String` spelled out: `Role` is a union, and the decorator metadata

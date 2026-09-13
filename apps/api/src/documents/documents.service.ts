@@ -8,7 +8,14 @@ import {
   FORM_FIELD,
   type FieldErrors,
 } from '../common/errors/field-error'
-import { InUseException, MAX_USED_BY, type InUseReferrer } from '../common/errors/in-use'
+import {
+  BINDS_TRANSLATIONS,
+  COMPONENT_IN_USE,
+  FOLDER_BINDS_DOCUMENTS,
+  InUseException,
+  MAX_USED_BY,
+  type InUseReferrer,
+} from '../common/errors/in-use'
 import { WriteConflictException } from '../common/errors/write-conflict'
 import { ifMatchHash } from '../common/http/if-match'
 import { isDuplicateKeyOn } from '../db/duplicate-key'
@@ -19,10 +26,15 @@ import {
   SCHEMA_HAS_NO_SCHEMA,
   SCHEMA_NEEDS_JSON,
   schemaNameOf,
+  SCHEMAS_PREFIX,
   schemaWillNotCompile,
   typeNameKeyOf,
   typeNameOf,
+  unbindsDocument,
 } from '../schemas/schema-key'
+import { embedGraphOf, strayComponentsAt } from '../schemas/composition'
+import { linkRefsOf, validateLinks } from '../schemas/links'
+import { previewOf } from '../schemas/preview'
 import {
   collectReferences,
   noDocumentAt,
@@ -34,27 +46,54 @@ import {
   refusedReference,
   type ContentReference,
 } from '../schemas/references'
+import { sanitiseAt } from '../schemas/sanitise'
+import {
+  changeFolderDefaults,
+  deleteOtherInstances,
+  folderCannotDefaultTo,
+  isSingletonSchema,
+  needsSingletonComponent,
+  NO_SINGLETONS,
+  SINGLETON_BOUND,
+  singletonKeyOf,
+  singletonLivesAt,
+  singletonNameOf,
+} from '../schemas/singletons'
 import { SCHEMA_CHANGED, type SchemaChangedEvent } from '../schemas/schemas.events'
 import {
   forgetSchemaBatchCache,
+  newSchemaBatchCache,
   SchemasService,
   type SchemaBatchCache,
 } from '../schemas/schemas.service'
-import { defaultLocaleBodies, mergedBody, type LocaleBases, type ResolvedBody } from './bases'
+import {
+  defaultLocaleBodies,
+  hasLiveBase,
+  mergedBody,
+  type LocaleBases,
+  type ResolvedBody,
+} from './bases'
+import { boundByFolder, countBoundTo, referencesAnyOf, type BoundDeps } from './bound'
 import { contentHash } from './content-hash'
-import { documentFilter, type ContentContext } from './context'
+import { documentFilter, scopeOf, type ContentContext } from './context'
+import { parseFolderSettings } from './folder-settings'
 import { FOLDER_SETTINGS_CHANGED, type FolderSettingsChangedEvent } from './folders.events'
-import { FoldersService, type EffectiveFolderSettings } from './folders.service'
+import {
+  folderDefaultsApplyTo,
+  FoldersService,
+  type EffectiveFolderSettings,
+} from './folders.service'
 import {
   assertNotTooDeep,
   assertSchemaDocument,
+  assertSingletonKey,
   COULD_NOT_SAVE,
   NO_SUCH_DOCUMENT,
   parseRequestKey,
   resolveLocale,
 } from './inputs'
 import { identityOf, indexFolderOf, type ParsedKey } from './key.util'
-import { attributeFallbacks } from './merge'
+import { attributeFallbacks, sharedField, sharedIn, type SharedPaths } from './merge'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from './publishing.events'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
@@ -138,6 +177,11 @@ export function prepareWrite(ctx: ContentContext, input: UpsertInput): PreparedW
   // what a stack can hold is a 422 rather than whichever walk met it first.
   assertNotTooDeep(input.content)
   assertSchemaDocument(parsed, locale, ctx.project, input)
+  // The pure half of the `_singletons/` rule (§8.6). The other half — whether
+  // the component it names exists and is a singleton, and whether this key
+  // already holds one — reads the environment, so it is
+  // `assertUnderSingletons` inside the transaction.
+  assertSingletonKey(parsed, input)
   return { parsed, locale, input }
 }
 
@@ -157,6 +201,16 @@ export function prepareWrite(ctx: ContentContext, input: UpsertInput): PreparedW
  * be exactly as broken as one that reused neither.
  */
 export const MAX_ATTEMPTS = 3
+
+/**
+ * How many translations one delete may rebind.
+ *
+ * A key holds at most one row per project locale, so this is already far past
+ * any project — it exists so the rule is *stated* rather than assumed: the
+ * delete of a binding source either rebinds every remaining row or refuses,
+ * and "every remaining row" needs a number to be a promise rather than a hope.
+ */
+export const MAX_REBOUND = 100
 
 /** What a caller is told when a save lost the race every time it tried. */
 export const SAVE_RACE_LOST = 'Another writer changed this document; try again.'
@@ -281,7 +335,7 @@ export class DocumentsService {
     // barred from a `dashboard`-only folder could still learn, key by key,
     // which documents that folder holds.
     const checked = await assertMayWrite(this.folders, ctx, parsed)
-    const deleted = await this.removeInSession(null, ctx, parsed, wanted, checked, true)
+    const deleted = await this.removeOnce(ctx, parsed, wanted, checked)
     if (!deleted) throw new NotFoundException(NO_SUCH_DOCUMENT)
 
     // The same event a publish raises, and for the same reason: a document
@@ -355,7 +409,16 @@ export class DocumentsService {
     // After the existence probe on purpose: a key that holds nothing cannot be
     // deleted, and 409 "still in use" about a document that is not there would
     // be a worse answer than 404.
-    if (guardReferences) await this.assertKeysFree(session, ctx, [parsed.key])
+    if (guardReferences) {
+      await this.assertKeysFree(session, ctx, [parsed.key])
+      await this.assertComponentsFree(session, ctx, [parsed.key])
+      await this.assertFolderBindingsFree(session, ctx, [{ key: parsed.key, locale }])
+    }
+
+    // Before the row is marked deleted, and in the caller's session where
+    // there is one: a translation must never be left resolving its component
+    // through a row that is no longer there.
+    await this.rebindTranslations(session, ctx, parsed.key, locale, document)
 
     document.deletedAt = new Date()
     await document.save({ session: session ?? undefined })
@@ -364,6 +427,73 @@ export class DocumentsService {
     // a rule the environment no longer has — but the announcement belongs to
     // whoever owns the transaction, so both callers raise it after they commit.
     return true
+  }
+
+  /**
+   * Writes a key's binding onto its translations before the row that carries
+   * it goes away.
+   *
+   * A schema binds a *key* (§11), and the place that fact is stored is the
+   * default locale's row: a translation that names nothing of its own resolves
+   * through it. What keeps that true across this delete is that the binding is
+   * read from the row whether or not it is soft-deleted
+   * (`defaultLocaleSchemas`) — this stamp does not carry it, and nothing
+   * depends on it having run.
+   *
+   * It runs because an explicit binding on each row is cheaper to reason about
+   * than one inherited from a row that is no longer listed: every one of them
+   * ends up naming exactly what it resolved to a moment before. Before the
+   * delete rather than after it, and in the caller's session, which both
+   * callers now hold: the stamp and the delete are one decision, and a stamp
+   * that committed without its delete would rebind rows nothing asked to
+   * rebind.
+   *
+   * Past `MAX_REBOUND` rows it refuses instead. Fail closed: leaving some rows
+   * stamped and others unbound is the one outcome worse than either.
+   */
+  private async rebindTranslations(
+    session: ClientSession | null,
+    ctx: ContentContext,
+    key: string,
+    locale: string,
+    document: Pick<DocumentDocument, 'type'> & { schemaName?: string | null },
+  ): Promise<void> {
+    // Only the default locale's row is a binding source, and only a row that
+    // names a schema is one at all: a key already falling through to its
+    // folder's default goes on doing so, because the folder is still there.
+    if (document.type !== 'json' || locale !== ctx.project.defaultLocale) return
+    const name = document.schemaName ?? null
+    if (name === null) return
+
+    const filter = {
+      projectId: ctx.project._id,
+      envId: ctx.environment._id,
+      key,
+      locale: { $ne: locale },
+      deletedAt: null,
+      type: 'json',
+      // Only the rows that were resolving through this one. A translation that
+      // names its own schema is already bound by itself.
+      schemaName: null,
+    }
+    const rows = await this.documents
+      .find(filter)
+      .select({ locale: 1 })
+      .sort({ locale: 1 })
+      .limit(MAX_REBOUND + 1)
+      .session(session)
+      .lean<{ locale: string }[]>()
+      .exec()
+    if (rows.length === 0) return
+    if (rows.length > MAX_REBOUND) {
+      throw new InUseException(
+        rows.slice(0, MAX_USED_BY).map((row) => ({ key, locale: row.locale })),
+        BINDS_TRANSLATIONS,
+      )
+    }
+    await this.documents
+      .updateMany(filter, { $set: { schemaName: name } }, { session: session ?? undefined })
+      .exec()
   }
 
   /**
@@ -411,6 +541,18 @@ export class DocumentsService {
     const envId = ctx.environment._id
     const filter = { projectId, envId, key: parsed.key, locale }
 
+    // One for this write when the caller has none. A batch threads its own,
+    // covering the whole push; a single `PUT` had nothing, so each of the four
+    // questions this method asks of the schema — the rich text paths, the
+    // groups, the link paths and the reference properties — walked it from
+    // scratch and re-read every embedded schema from Mongo *per path it is
+    // reachable down*, inside the transaction. One descent per `(mode, name)`
+    // is the whole point of the walk being one walk. Created here rather than
+    // higher up so it lives exactly as long as this write and cannot go stale:
+    // `withTransaction` may run this callback again, and a fresh cache each
+    // attempt is the same reason `forgetSchemaBatchCache` exists.
+    const batch = cache ?? newSchemaBatchCache()
+
     // First, and before the document is read at all: `assertMayWrite` reads
     // only the folder's settings, so its 403 is the same answer whether or not
     // the key holds anything — and every refusal below this line is not. A
@@ -436,19 +578,80 @@ export class DocumentsService {
     // schemas whose names differ only by a hyphen would generate one type name,
     // and the second of them is a rename rather than a save.
     const definesSchema = schemaNameOf(parsed.key)
-    if (definesSchema !== null) await this.assertTypeNameFree(session, ctx, definesSchema, cache)
+    if (definesSchema !== null) await this.assertTypeNameFree(session, ctx, definesSchema, batch)
 
-    await this.assertSchemaBindable(session, ctx, parsed, input, cache)
+    await this.assertSchemaBindable(session, ctx, parsed, input, batch)
+
+    // Which components have exactly one instance, read once for this write and
+    // only where it can change the answer: the implicit binding of a
+    // `_singletons/` key and the two refusals below are the only readers, and a
+    // schema document, an md page and a text page are none of them. Memoised on
+    // the batch cache, so a push pays for it once.
+    //
+    // `NO_SINGLETONS` for a non-json write is safe only because
+    // `assertSingletonKey` has already refused a non-json document under
+    // `_singletons/` in `prepareWrite`: without that, the lookup below would
+    // silently answer "not a singleton" for a key that is one.
+    const singletons =
+      input.type === 'json' && definesSchema === null
+        ? await this.schemas.singletonsIn(scopeOf(ctx), { session, cache: batch })
+        : NO_SINGLETONS
+    await this.assertUnderSingletons(session, ctx, parsed, input, document, singletons)
+    this.assertFolderDefault(parsed, input, singletons)
+
+    // The default locale's draft for this key, where this write could need
+    // one. Read here rather than where the merge happens, because the *binding*
+    // is on this row too and the binding decides what the sanitiser below is
+    // even looking for: a schema binds a key, not a locale, so a translation
+    // saved without `schema:` on the wire — which is every translation the CLI
+    // and the dashboard send — is bound by the row that names one. A batch has
+    // read the whole set in one query and hands it down.
+    //
+    // The *body* half of it is speculative for a single `PUT`: only
+    // `schemaName` decides the binding, so the versions query behind this pays
+    // for a merge that a key bound to nothing never performs. Two reads on one
+    // save of one translation, against a pointer-only variant of this reader
+    // for every other caller to ignore.
+    const base =
+      input.type === 'json' && definesSchema === null && locale !== ctx.project.defaultLocale
+        ? (bases ?? (await this.currentBases(session, ctx, [parsed.key])))
+        : undefined
 
     // What the row will hold once this write lands: `schema` absent leaves
     // whatever is there, which is what `applyMetadata` does further down.
     const { effectiveSchema } = effectiveSchemaOf(
       {
+        key: parsed.key,
         type: input.type,
         schemaName: input.schema !== undefined ? input.schema : (document?.schemaName ?? null),
       },
       effective.defaultSchema,
+      base?.get(parsed.key)?.schemaName ?? null,
     )
+
+    // Against the binding this write will actually have, rather than against
+    // the request: whichever of the four routes named it, the answer above is
+    // the one the body is about to be measured by.
+    this.assertOnlyInstance(parsed, input, effectiveSchema, singletons)
+
+    // And against the binding it has *now*: a write may not take the last one
+    // away and supply a body in the same call.
+    this.assertStaysBound(parsed, document, effective, base, effectiveSchema)
+
+    // Before the body is validated and before it is hashed (§8.2): the stored
+    // body *is* the sanitised one, so `maxLength` is measured on what will be
+    // served, `contentHash` is taken over it, and the answer the editor
+    // replaces its draft with carries it. The prepared input is rewritten
+    // rather than a second body threaded through — a retry re-runs this
+    // transaction with the same `PreparedWrite`, and sanitising is idempotent,
+    // which is the same property that makes a pull after a push converge.
+    if (input.type === 'json' && definesSchema === null && effectiveSchema !== null) {
+      const richtext = await this.schemas.richtextPaths(scopeOf(ctx), effectiveSchema, 'current', {
+        session,
+        cache: batch,
+      })
+      input.content = sanitiseAt(input.content, richtext)
+    }
 
     // After the policy and before the hash, so a body nobody may write is
     // refused for that reason rather than for its contents, and a body that is
@@ -459,8 +662,8 @@ export class DocumentsService {
       parsed,
       locale,
       input,
-      { definesSchema, effectiveSchema, cache },
-      bases,
+      { definesSchema, effectiveSchema, cache: batch },
+      base,
     )
 
     // After the schema has accepted the shape and still before the hash: a
@@ -470,7 +673,7 @@ export class DocumentsService {
     const refs = await this.assertReferences(session, ctx, parsed, locale, input, {
       definesSchema,
       effectiveSchema,
-      cache,
+      cache: batch,
     })
 
     const hash = contentHash(input.content)
@@ -549,6 +752,23 @@ export class DocumentsService {
     // Derived from the body rather than from the request: `refs` is what this
     // version points at, so it moves with the content and with nothing else.
     document.refs = refs
+    // Derived from the same body and from the schema version this write was
+    // validated against (§8.3). A known bound, stated in the route
+    // description: changing a component's preview field relabels an instance on
+    // its next save, not on the change.
+    //
+    // `input.content` is the body *as written*, exactly as `refs` is taken from
+    // it: the label is a fact about this row, so a translation that omits the
+    // preview field has none rather than borrowing the default locale's.
+    document.preview = previewOf(
+      input.content,
+      effectiveSchema === null || input.type !== 'json' || definesSchema !== null
+        ? null
+        : await this.schemas.previewFieldFor(scopeOf(ctx), effectiveSchema, 'current', {
+            session,
+            cache: batch,
+          }),
+    )
     // A write to a deleted key revives it: the caller asked for this
     // content to exist at this key, which is exactly what undelete means.
     const revived = document.deletedAt !== null
@@ -557,8 +777,16 @@ export class DocumentsService {
 
     // The batch's view of the default locale, kept current by the batch's own
     // writes: a translation later in this push falls back to the body this
-    // entry has just established, not to the one the push started from.
-    if (bases && locale === ctx.project.defaultLocale) bases.set(parsed.key, input.content)
+    // entry has just established, not to the one the push started from — and
+    // is bound by the `schema:` this entry has just established, which is the
+    // ordinary shape of a push that creates a page and its translation at once.
+    if (bases && locale === ctx.project.defaultLocale) {
+      bases.set(parsed.key, {
+        content: input.content,
+        schemaName: document.schemaName ?? null,
+        live: true,
+      })
+    }
 
     if (definesSchema !== null) {
       // Everything this batch had worked out about the environment's schemas
@@ -566,7 +794,7 @@ export class DocumentsService {
       // validator compiled from the old body is the old rule. Batch-local, so
       // it belongs inside the transaction — unlike the process-wide
       // announcement, which each caller raises once it has committed.
-      forgetSchemaBatchCache(cache)
+      forgetSchemaBatchCache(batch)
     }
 
     return {
@@ -579,6 +807,9 @@ export class DocumentsService {
           published: await this.publishedVersion(document, latest, session),
           folderSearchable: effective.searchable,
           folderDefaultSchema: effective.defaultSchema,
+          // Off the row this write already read for the merge: the answer the
+          // view reports is the one this save was measured against.
+          defaultLocaleSchema: base?.get(parsed.key)?.schemaName ?? null,
         }),
         current?.content,
       ),
@@ -620,6 +851,204 @@ export class DocumentsService {
     if (!(await this.schemas.namesIn(ctx, session, cache)).has(name)) {
       throw new FieldValidationException({ schema: noSuchSchema(name) }, COULD_NOT_SAVE)
     }
+  }
+
+  /**
+   * What a key under the reserved `_singletons/` folder has to satisfy.
+   *
+   * Two refusals (§6.6). A key under `_singletons/` may only be *created* for a
+   * component that carries the flag: anything else would be arbitrary content
+   * stashed at a reserved key. An *existing* document there is left writable
+   * whatever the flag says, because §6.6 says turning the flag off leaves the
+   * singleton where it is, "a legal instance at a reserved key" — and a
+   * document that can be read and served but never saved is not legal, it is
+   * frozen. Worse in a push than in the dashboard: a checkout still holding
+   * `content/_singletons/settings.en.json` could not push that file or the four
+   * hundred beside it. A deleted row counts as absent, so a revive is a create.
+   *
+   * And a singleton's own key may not carry a `schema` at all — unconditionally,
+   * flag or no flag, because the key is the binding and a `schema` there is a
+   * statement about this document that the key overrules. `effectiveSchemaOf`
+   * now words the binding the same way and needs no set to do it: it used to
+   * stop binding when the flag went off, which left this refusal and that
+   * resolution disagreeing about the same key, and the leftover instance bound
+   * to nothing with a body that had been sanitised against the component.
+   *
+   * `singletons` was read in the session, like every other refusal that reads
+   * the environment: a push that writes the component and its singleton
+   * together has to see both.
+   */
+  private async assertUnderSingletons(
+    session: ClientSession,
+    ctx: ContentContext,
+    parsed: ParsedKey,
+    input: UpsertInput,
+    document: DocumentDocument | null,
+    singletons: ReadonlySet<string>,
+  ): Promise<void> {
+    const own = singletonNameOf(parsed.key)
+    if (own === null) return
+    // The key first, so a key that names no singleton at all hears that rather
+    // than a sentence about a binding it does not have.
+    if (!singletons.has(own) && !(await this.keyIsLive(session, ctx, parsed.key, document))) {
+      throw new FieldValidationException({ key: needsSingletonComponent(own) }, COULD_NOT_SAVE)
+    }
+    if (input.schema !== undefined && input.schema !== null) {
+      throw new FieldValidationException({ schema: SINGLETON_BOUND }, COULD_NOT_SAVE)
+    }
+  }
+
+  /**
+   * Whether this key holds a live document in *any* locale.
+   *
+   * The key rather than this row, because a binding is a property of the key
+   * (`effectiveSchemaOf`) and so is "does this instance exist": the first
+   * translation of a leftover instance is not a new document stashed under the
+   * reserved folder, and refusing it froze a whole push over one file a
+   * checkout legitimately held.
+   *
+   * The row this write already read answers it without a query whenever it is
+   * live, which is every save of an existing instance; the query is paid only
+   * on the path that is about to refuse, so an ordinary write never sees it. In
+   * the session, so a push that creates the default locale and its translation
+   * together sees its own first entry.
+   */
+  private async keyIsLive(
+    session: ClientSession,
+    ctx: ContentContext,
+    key: string,
+    document: DocumentDocument | null,
+  ): Promise<boolean> {
+    if (document !== null && document.deletedAt === null) return true
+    const other = await this.documents
+      .findOne({
+        projectId: ctx.project._id,
+        envId: ctx.environment._id,
+        key,
+        deletedAt: null,
+      })
+      .select({ _id: 1 })
+      .session(session)
+      .lean<{ _id: Types.ObjectId } | null>()
+      .exec()
+    return other !== null
+  }
+
+  /**
+   * Refuses a folder that defaults to a singleton component (§6.6).
+   *
+   * A folder default and "exactly one instance" are contradictory statements
+   * whatever the folder holds, so this is a predicate on the `_index` being
+   * written rather than a scan of what is under it — no count, and so no race.
+   * It has to be here rather than in `assertOnlyInstance`: `FoldersService`
+   * gives an `_index` key no `defaultSchema` of its own, so the write that
+   * establishes the folder default has no binding for that predicate to look
+   * at, and nothing re-checks the documents already in the folder. Without it,
+   * naming a singleton on an `_index` made every unbound json document in that
+   * folder a second live instance — and then refused their next save, which is
+   * the one state worse than refusing the `_index`.
+   *
+   * Read from the body as `FoldersService` will read it, so a malformed
+   * `defaultSchema` — which binds nothing — is refused by nobody.
+   */
+  private assertFolderDefault(
+    parsed: ParsedKey,
+    input: UpsertInput,
+    singletons: ReadonlySet<string>,
+  ): void {
+    if (!parsed.isIndex || input.type !== 'json') return
+    // A `defaultSchema` under `_schemas/` or `_singletons/` is inert
+    // (`folderDefaultsApplyTo`), so there is nothing here to contradict — and
+    // refusing it would freeze that `_index` over a value nothing reads, which
+    // is the state the flag-on refusal beside this one exists to prevent.
+    if (!folderDefaultsApplyTo(parsed.key)) return
+    const named = parseFolderSettings(input.content).defaultSchema
+    if (named !== undefined && singletons.has(named)) {
+      throw new FieldValidationException(
+        { 'content.defaultSchema': folderCannotDefaultTo(named) },
+        COULD_NOT_SAVE,
+      )
+    }
+  }
+
+  /**
+   * Refuses a second instance of a singleton component (§6.6).
+   *
+   * Measured against `effectiveSchema` — the binding this write will actually
+   * have — rather than against what the request said, because they are not the
+   * same thing and the difference was a hole: a `schema` is sent on the save
+   * that establishes a document and left off every save after it, a soft delete
+   * keeps `schemaName` on the row, and the flag-on count sees live rows only.
+   * So naming the component, deleting the document, turning the flag on and
+   * saving the same key again with no `schema` on the wire made a second live
+   * instance in four ordinary calls. The same predicate covers the two routes a
+   * request cannot state at all: an ancestor `_index`'s `defaultSchema`, and
+   * the default locale's row for a translation.
+   *
+   * The message follows the request rather than the binding: where this write
+   * named the component there is a `schema` field to put it under, and where it
+   * inherited one there is not, so it lands on `content` (§6.6).
+   *
+   * The component's own instance is the exception, and is the only key this
+   * rule is protecting: two concurrent creates of `_singletons/<name>` collide
+   * on the unique `(projectId, envId, key, locale)` index.
+   */
+  private assertOnlyInstance(
+    parsed: ParsedKey,
+    input: UpsertInput,
+    effectiveSchema: string | null,
+    singletons: ReadonlySet<string>,
+  ): void {
+    if (effectiveSchema === null || !singletons.has(effectiveSchema)) return
+    if (parsed.key === singletonKeyOf(effectiveSchema)) return
+    const named = input.schema !== undefined && input.schema !== null
+    throw new FieldValidationException(
+      { [named ? 'schema' : 'content']: singletonLivesAt(effectiveSchema) },
+      COULD_NOT_SAVE,
+    )
+  }
+
+  /**
+   * Refuses a write that would leave a bound document bound to nothing.
+   *
+   * The invariant `boundByFolder` states, on this side of it: no operation may
+   * leave a document whose stored body was written under a binding without that
+   * binding. There it is a folder's `_index` going; here it is a `schema: null`
+   * on the row itself — the only way one write can take a binding away, since
+   * every other route (the folder's default, the key's default-locale row, the
+   * reserved singleton key) is written down somewhere this request is not.
+   *
+   * And a write always carries a body, so this *is* the "unbind and supply
+   * content in one call" case: the body would be stored exactly as it was sent,
+   * published and delivered that way, one request after the same body was
+   * sanitised. Refused rather than sanitised against the outgoing component,
+   * which would be a rule nobody could state.
+   *
+   * Measured as the binding *before* against the binding *after*, both through
+   * `effectiveSchemaOf`, so a `schema: null` that unbinds nothing is untouched:
+   * a document the folder's default still binds — the dashboard's New instance
+   * sends exactly that (§6.4) — and one that never had a binding to lose. A
+   * document that does not exist yet has no stored body written under anything,
+   * and a soft-deleted one is not served, so neither is a violation and neither
+   * is refused; the latter is also what makes the sentence's advice true, since
+   * deleting has to leave the key writable again.
+   */
+  private assertStaysBound(
+    parsed: ParsedKey,
+    document: DocumentDocument | null,
+    effective: EffectiveFolderSettings,
+    base: LocaleBases | undefined,
+    effectiveSchema: string | null,
+  ): void {
+    if (effectiveSchema !== null) return
+    if (document === null || document.deletedAt !== null) return
+    const { effectiveSchema: before } = effectiveSchemaOf(
+      { key: parsed.key, type: document.type, schemaName: document.schemaName ?? null },
+      effective.defaultSchema,
+      base?.get(parsed.key)?.schemaName ?? null,
+    )
+    if (before === null) return
+    throw new FieldValidationException({ schema: unbindsDocument(before) }, COULD_NOT_SAVE)
   }
 
   /**
@@ -665,15 +1094,30 @@ export class DocumentsService {
     key: string,
     locale: string,
     content: unknown,
+    shared: SharedPaths,
     bases?: LocaleBases,
   ): Promise<ResolvedBody> {
     if (locale === ctx.project.defaultLocale) return { body: content, fallbacks: null }
+
+    // Before the merge, and refused rather than dropped: a push that silently
+    // lost what a file says would be diffed as changed on the very next pull,
+    // for ever (§5). About the request rather than about the result, which is
+    // why it is in front of the merge and not inside it — and so before the
+    // bases are read, which is why the sentence can name a default locale this
+    // key has no document in. That reads as the direction it is: the field
+    // belongs to that locale, so the fix is to write it there.
+    const held = sharedIn(content, shared)
+    if (held.length > 0) {
+      const fields: FieldErrors = {}
+      for (const path of held) fields[`content.${path}`] = sharedField(ctx.project.defaultLocale)
+      throw new FieldValidationException(fields, COULD_NOT_SAVE)
+    }
 
     // A batch has read every base it needs in one query and keeps the map
     // current as it writes, so an entry of a push costs nothing here; a single
     // `PUT` pays the two reads for the one key it is about.
     const found = bases ?? (await this.currentBases(session, ctx, [key]))
-    return mergedBody(found.has(key), found.get(key), content)
+    return mergedBody(hasLiveBase(found, key), found.get(key)?.content, content, shared)
   }
 
   /**
@@ -754,22 +1198,119 @@ export class DocumentsService {
           COULD_NOT_SAVE,
         )
       }
+      // After the compile, because a schema ajv will not build has nothing to
+      // measure: the depth and the cycle are facts about a graph of schemas
+      // that each individually work.
+      const composition = await this.schemas.assertComposable(
+        ctx,
+        binding.definesSchema,
+        input.content,
+        session,
+        binding.cache,
+      )
+      if (composition) throw new FieldValidationException(composition, COULD_NOT_SAVE)
+      // §6.6: "exactly one" has to be an API rule or it is a suggestion, and
+      // the moment the flag goes on is the only moment anybody is holding the
+      // component. Counted exactly, by the database: the listing's bounded scan
+      // is a report and may under-count, and this is a decision — one that read
+      // zero past the bound and let a second live instance be created.
+      //
+      // Reading in the session does *not* settle this one, and it is the only
+      // refusal on this path where that is true: this count and a concurrent
+      // save of an instance elsewhere touch different documents, so neither
+      // transaction conflicts with the other and both commit — flag on, plus an
+      // instance outside `_singletons/`. A unique index cannot close it either,
+      // because the binding it would have to cover may live in an ancestor
+      // `_index` body or on the default locale's row, so there is no field to
+      // index. Closing it would take a version guard on the component's own row
+      // (re-read `_schemas/<name>` at the end of this transaction and abort if
+      // it moved); the window is narrow, the state it produces is visible —
+      // the library row counts it and the delete guard names it — and the
+      // *other* refusal, which is a predicate rather than a count, is
+      // race-free, so it is documented rather than closed.
+      if (isSingletonSchema(input.content)) {
+        const elsewhere = await this.instancesElsewhere(session, ctx, binding.definesSchema)
+        if (elsewhere > 0) {
+          throw new FieldValidationException(
+            { 'content.x-quillet.singleton': deleteOtherInstances(elsewhere) },
+            COULD_NOT_SAVE,
+          )
+        }
+        // And the folders, which the count above cannot see: an empty folder
+        // whose `_index` names this component holds no instance today and binds
+        // every json document written into it tomorrow. Refused here rather
+        // than loosening `assertFolderDefault`, so the contradictory state is
+        // never created at all — otherwise an `_index` the API itself accepted
+        // could never be saved again, not even to change its title, and a
+        // checkout holding that file could not push anything.
+        //
+        // Read unbounded, for the reason the count beside it is exact: this is
+        // the other half of one decision, and a truncated read of it said yes
+        // where it meant no. Every locale, because `assertFolderDefault`
+        // refuses an `_index` naming a singleton in every locale — the pair
+        // has to agree about which folders count, or one of them freezes a
+        // document the other one accepted.
+        const folders = await this.folders.foldersDefaultingTo(
+          ctx.project._id,
+          ctx.environment._id,
+          binding.definesSchema,
+          session,
+        )
+        if (folders.length > 0) {
+          throw new FieldValidationException(
+            { 'content.x-quillet.singleton': changeFolderDefaults(folders.length) },
+            COULD_NOT_SAVE,
+          )
+        }
+      }
       return
     }
 
     const effectiveSchema = binding.effectiveSchema
     if (effectiveSchema === null) return
 
-    const resolved = await this.resolvedBody(session, ctx, parsed.key, locale, input.content, bases)
+    // Before ajv, and on the body as written rather than on the merge: a
+    // `_component` on a group is a property the *author* put there, and an
+    // inherited one was refused when the default locale was saved. Before,
+    // because ajv catches the same mistake only where the group happens to
+    // close itself — and then as "Unknown field `_component`", which says
+    // nothing about why that name in particular is not theirs to use.
+    const strays = strayComponentsAt(
+      input.content,
+      await this.schemas.groupPaths(scopeOf(ctx), effectiveSchema, 'current', {
+        session,
+        cache: binding.cache,
+      }),
+    )
+
+    // Read before the body is resolved, because the merge and the refusal are
+    // the same question asked of the same set: the paths this schema says
+    // belong to the document rather than to one language (§5).
+    const shared = await this.schemas.sharedPaths(scopeOf(ctx), effectiveSchema, 'current', {
+      session,
+      cache: binding.cache,
+    })
+    const resolved = await this.resolvedBody(
+      session,
+      ctx,
+      parsed.key,
+      locale,
+      input.content,
+      shared,
+      bases,
+    )
     const check = await this.schemas.check(ctx, effectiveSchema, 'current', resolved.body, {
       session,
       cache: binding.cache,
     })
     switch (check.outcome) {
       case 'ok':
+        // The strays on their own, if there are any: ajv had nothing to add.
+        if (strays) throw new FieldValidationException(strays, COULD_NOT_SAVE)
         return
       // Only a folder default can be missing here: a document's own `schema` is
-      // refused by `assertSchemaBindable` before this runs.
+      // refused by `assertSchemaBindable` before this runs. The strays are not
+      // reported alongside: nothing measured the body, so a group is a guess.
       case 'missing':
         throw new FieldValidationException(
           { schema: noSuchSchema(effectiveSchema) },
@@ -781,13 +1322,21 @@ export class DocumentsService {
           COULD_NOT_SAVE,
         )
       case 'invalid':
+        // One answer for both, so a body with a stray `_component` *and* a
+        // type error costs one round trip rather than two. The strays win a
+        // shared path: on a group that closes itself ajv also has something to
+        // say there, and "`_component` names a component" is the half that
+        // says why that name in particular is not the author's.
         throw new FieldValidationException(
-          attributeFallbacks(
-            check.fields,
-            input.content,
-            resolved.fallbacks,
-            ctx.project.defaultLocale,
-          ),
+          {
+            ...attributeFallbacks(
+              check.fields,
+              input.content,
+              resolved.fallbacks,
+              ctx.project.defaultLocale,
+            ),
+            ...strays,
+          },
           COULD_NOT_SAVE,
         )
     }
@@ -824,8 +1373,6 @@ export class DocumentsService {
     if (input.type !== 'json' || binding.definesSchema !== null) return []
 
     const references = collectReferences(input.content)
-    if (references.length === 0) return []
-
     const refused: FieldErrors = {}
     for (const reference of references) {
       const reason = refusedReference(reference.key, parsed.key)
@@ -835,16 +1382,42 @@ export class DocumentsService {
       throw new FieldValidationException(refused, COULD_NOT_SAVE)
     }
 
-    if (binding.effectiveSchema !== null) {
-      const properties = await this.schemas.referenceProperties(
-        ctx,
-        binding.effectiveSchema,
-        'current',
-        { session, cache: binding.cache },
-      )
-      await this.assertTargets(session, ctx, locale, references, properties)
-    }
-    return refKeysOf(references)
+    // No early return on an empty list: a body whose only pointer is a link
+    // holds no `{ "$ref": … }` and still has a target to check.
+    if (binding.effectiveSchema === null) return refKeysOf(references)
+
+    const links = await this.schemas.linkPaths(scopeOf(ctx), binding.effectiveSchema, 'current', {
+      session,
+      cache: binding.cache,
+    })
+    // After ajv has agreed each link is an object and before any target is
+    // read: a malformed link is the caller's to fix and should cost no query.
+    const bad = validateLinks(input.content, links, parsed.key)
+    if (bad) throw new FieldValidationException(bad, COULD_NOT_SAVE)
+
+    // A link says only "a document", which is exactly what `"*"` asks: it must
+    // exist and it must be json. Which component it happens to be is the
+    // site's business rather than the schema's (§8.4).
+    const linked = linkRefsOf(input.content, links)
+    const properties = await this.schemas.referenceProperties(
+      ctx,
+      binding.effectiveSchema,
+      'current',
+      { session, cache: binding.cache },
+    )
+    await this.assertTargets(
+      session,
+      ctx,
+      locale,
+      input.content,
+      references,
+      properties,
+      linked.map((reference) => ({ ...reference, ref: '*' })),
+    )
+    // A link's target is a reference for every purpose but delivery: it is in
+    // `refs[]`, so the delete guard and the references route cover it, and
+    // `collectReferences` never sees it because it is not a `{ "$ref": … }`.
+    return refKeysOf([...references, ...linked])
   }
 
   /**
@@ -861,15 +1434,33 @@ export class DocumentsService {
     session: ClientSession,
     ctx: ContentContext,
     locale: string,
+    /**
+     * The body the references came out of, which is what tells two components
+     * in one block list apart: `quote.rel` and `snippet.rel` are one path and
+     * may name different schemas (§4.2).
+     */
+    content: unknown,
     references: ContentReference[],
     properties: Awaited<ReturnType<SchemasService['referenceProperties']>>,
+    /**
+     * References the schema typed by something other than `x-quillet.ref` —
+     * today, links. Appended rather than merged into `references` so the
+     * locale rule, the one query and the `notJson` sentence are shared while
+     * the two kinds keep their own paths.
+     */
+    extra: (ContentReference & { ref: string })[] = [],
   ): Promise<void> {
-    if (properties.length === 0) return
-    const typed = references
-      .map((reference) => ({ ...reference, ref: referenceNameAt(properties, reference.path) }))
-      .filter(
-        (reference): reference is ContentReference & { ref: string } => reference.ref !== null,
-      )
+    const typed = [
+      ...references
+        .map((reference) => ({
+          ...reference,
+          ref: referenceNameAt(properties, reference.path, content),
+        }))
+        .filter(
+          (reference): reference is ContentReference & { ref: string } => reference.ref !== null,
+        ),
+      ...extra,
+    ]
     if (typed.length === 0) return
 
     const defaultLocale = ctx.project.defaultLocale
@@ -879,21 +1470,41 @@ export class DocumentsService {
         envId: ctx.environment._id,
         key: { $in: [...new Set(typed.map((reference) => reference.key))] },
         locale: { $in: [...new Set([locale, defaultLocale])] },
-        deletedAt: null,
       })
-      .select({ key: 1, locale: 1, type: 1, schemaName: 1 })
+      // Deleted rows too, sorted out below: a deleted row is not a document a
+      // reference may point at, but it is still where its key's binding is
+      // written down (`defaultLocaleSchemas`).
+      .select({ key: 1, locale: 1, type: 1, schemaName: 1, deletedAt: 1 })
       .session(session)
-      .lean<{ key: string; locale: string; type: string; schemaName?: string | null }[]>()
+      .lean<
+        {
+          key: string
+          locale: string
+          type: string
+          schemaName?: string | null
+          deletedAt?: Date | null
+        }[]
+      >()
       .exec()
 
     const byKey = new Map<string, (typeof rows)[number]>()
-    for (const row of rows) {
+    for (const row of rows.filter((row) => (row.deletedAt ?? null) === null)) {
       // The requesting locale wins where both exist; the default fills the gap.
       if (!byKey.has(row.key) || row.locale === locale) byKey.set(row.key, row)
     }
+    // And what each key is *bound* to, which is the default locale's row
+    // whatever the chosen one says: a schema binds a key, not a locale, and the
+    // row that wins above is the one whose translation names nothing. Off the
+    // query already made, which asked for both locales.
+    const boundByKey = new Map(
+      rows
+        .filter((row) => row.locale === defaultLocale)
+        .map((row) => [row.key, row.schemaName ?? null]),
+    )
     // The target's *own* binding, resolved the way its own view reports it —
     // a component in a folder whose `_index` names `hero` is a hero, even
-    // though nothing on the row says so.
+    // though nothing on the row says so, and a target under `_singletons/` is
+    // its component's instance for the same reason.
     const settings = await this.folders.effectiveSettingsFor(
       ctx.project._id,
       ctx.environment._id,
@@ -916,14 +1527,186 @@ export class DocumentsService {
         continue
       }
       const { effectiveSchema } = effectiveSchemaOf(
-        { type: target.type, schemaName: target.schemaName ?? null },
+        { key: target.key, type: target.type, schemaName: target.schemaName ?? null },
         settings.get(target.key)?.defaultSchema ?? null,
+        boundByKey.get(target.key) ?? null,
       )
       if (effectiveSchema !== reference.ref) {
         fields[at] ??= notOfSchema(reference.key, reference.ref)
       }
     }
     if (Object.keys(fields).length > 0) throw new FieldValidationException(fields, COULD_NOT_SAVE)
+  }
+
+  /**
+   * How many json documents this component is in force for, outside its own
+   * singleton key.
+   *
+   * Exact, and counted by the database (`countBoundTo`). It used to be the
+   * bounded scan the listing and the validate action share (§8.3), on the
+   * argument that the number in the refusal should be the number the library
+   * row shows — but the two questions are not the same question. The listing
+   * *reports*, and a report that stops at `MAX_SCANNED` says so; this one
+   * *decides*, and a decision that stops there reads zero past the bound and
+   * lets a second live instance of a singleton be created in four ordinary
+   * calls, with no race at all.
+   */
+  private async instancesElsewhere(
+    session: ClientSession,
+    ctx: ContentContext,
+    name: string,
+  ): Promise<number> {
+    const bound = await countBoundTo(this.boundDeps, session, ctx, [name], {
+      exclude: [singletonKeyOf(name)],
+    })
+    return bound.count
+  }
+
+  /** What the shared scan needs, in the one place this service assembles it. */
+  private get boundDeps(): BoundDeps {
+    return { documents: this.documents, folders: this.folders }
+  }
+
+  /**
+   * Everything still bound to any of these components, for the delete guard.
+   *
+   * Today's `refs[]` guard covers documents that *point* at a key; a component
+   * is not pointed at, it is *bound to* — by a document's own `schema`, by a
+   * folder's `defaultSchema`, by being its singleton, or by another schema that
+   * embeds or references it. Without this, deleting `_schemas/hero` succeeded
+   * and left every instance naming a schema the environment no longer had
+   * (§8.5).
+   *
+   * Two reads, covering the four ways to be bound: one exact `countBoundTo`,
+   * which answers the row's own name, the reserved key, the key's binding and
+   * the folder default together and names the first `MAX_USED_BY` of them; and
+   * one read of the environment's schema bodies for the schema-to-schema half.
+   * The count is *exact* on purpose — this decides a refusal, and the bounded
+   * scan it used to ask reported zero past `MAX_SCANNED`, so a component with a
+   * folder-inherited instance at a later-sorting key was deletable.
+   *
+   * `any` rather than `usedBy.length`, because the two are not the same number:
+   * a refusal names the first fifty and counts all of them.
+   *
+   * `going` is what the same call is about to remove, as `assertKeysFree`'s is:
+   * a push that deletes a section of a site deletes the pages and the
+   * components they are built from together, and a dependant that will not be
+   * there either is not a reason to refuse.
+   */
+  private async componentDependants(
+    session: ClientSession | null,
+    ctx: ContentContext,
+    names: string[],
+    going: { key: string; locale: string }[] = [],
+  ): Promise<{ any: boolean; usedBy: InUseReferrer[] }> {
+    if (names.length === 0) return { any: false, usedBy: [] }
+    const leaving = new Set(going.map((target) => identityOf(target.key, target.locale)))
+    // A set rather than a scan of what is already there: the two reads below
+    // can find the same document by different routes.
+    const seen = new Set<string>()
+    const found: InUseReferrer[] = []
+    const add = (key: string, locale: string): void => {
+      const identity = identityOf(key, locale)
+      if (leaving.has(identity) || seen.has(identity)) return
+      seen.add(identity)
+      found.push({ key, locale })
+    }
+
+    // Bound by the row, by the reserved key, by the key's default-locale row or
+    // by a folder — one exact count, with the first fifty named.
+    const bound = await countBoundTo(this.boundDeps, session, ctx, names, {
+      singletonKey: true,
+      going,
+      examples: MAX_USED_BY,
+    })
+    for (const row of bound.examples) add(row.key, row.locale)
+
+    // Bound by another component, which is a schema naming this one.
+    const bodies = await this.schemas.bodiesIn(scopeOf(ctx), 'current', { session })
+    const graph = embedGraphOf(bodies)
+    let embedded = false
+    for (const [other, body] of bodies) {
+      if (names.includes(other)) continue
+      const embeds = (graph.get(other) ?? []).some((edge) => names.includes(edge.name))
+      const references = referencesAnyOf(body, names)
+      if (!embeds && !references) continue
+      const key = SCHEMAS_PREFIX + other
+      if (!leaving.has(identityOf(key, ctx.project.defaultLocale))) embedded = true
+      add(key, ctx.project.defaultLocale)
+    }
+
+    // By key and then by locale, which is the order every other listing of
+    // documents answers in: the reads above find the same key in different
+    // ways, so without it the order would be an artefact of which read happened
+    // to see a row first.
+    return {
+      any: bound.count > 0 || embedded,
+      usedBy: found
+        .sort((a, b) => (a.key === b.key ? (a.locale < b.locale ? -1 : 1) : a.key < b.key ? -1 : 1))
+        .slice(0, MAX_USED_BY),
+    }
+  }
+
+  /** The component half of the same refusal, for whatever keys are going. */
+  private async assertComponentsFree(
+    session: ClientSession | null,
+    ctx: ContentContext,
+    keys: string[],
+    going: { key: string; locale: string }[] = [],
+  ): Promise<void> {
+    const names = keys
+      .map((key) => schemaNameOf(key))
+      .filter((name): name is string => name !== null)
+    const { any, usedBy } = await this.componentDependants(session, ctx, names, going)
+    if (any) throw new InUseException(usedBy, COMPONENT_IN_USE)
+  }
+
+  /**
+   * Refuses removing an `_index` whose `defaultSchema` is what binds the
+   * documents under it.
+   *
+   * The invariant `boundByFolder` states: no operation may leave a document
+   * whose stored body was written under a binding without that binding. This is
+   * the half about a folder. Deleting the *component* was already refused 409
+   * naming those very documents (`assertComponentsFree`); deleting the folder
+   * that binds them to it answered 204 with no guard and no rebind, so every
+   * one of them was bound to nothing from that moment, and the next ordinary
+   * save stored its rich text raw, published it and delivered it. The
+   * asymmetry was the whole defect, and this is the missing half of it — the
+   * same envelope and the same `usedBy`, so the two refusals read alike.
+   *
+   * Only the default locale's `_index` is guarded, because only that row is
+   * read for folder settings (`effectiveSettingsFor`): an `_index` in any other
+   * locale binds nothing, and refusing it would be a refusal about nothing.
+   *
+   * `going` is what the same call is about to remove, as the two guards above
+   * it have: a push that deletes a folder deletes the documents in it too, and
+   * a document that will not be there either is not left unbound.
+   *
+   * Per target rather than in one query: an `_index` delete is rare and a push
+   * carrying several of them is rarer still, while one query per folder is what
+   * keeps each refusal able to name the documents *that* folder binds.
+   */
+  private async assertFolderBindingsFree(
+    session: ClientSession | null,
+    ctx: ContentContext,
+    targets: { key: string; locale: string }[],
+    going: { key: string; locale: string }[] = [],
+  ): Promise<void> {
+    for (const target of targets) {
+      if (target.locale !== ctx.project.defaultLocale) continue
+      const folder = indexFolderOf(target.key)
+      // A `defaultSchema` under `_schemas/` or `_singletons/` is inert
+      // (`folderDefaultsApplyTo`), so such an `_index` binds nothing and there
+      // is nothing here to refuse.
+      if (folder === null || !folderDefaultsApplyTo(target.key)) continue
+      const bound = await boundByFolder(this.boundDeps, session, ctx, folder, {
+        going,
+        examples: MAX_USED_BY,
+      })
+      if (bound.count === 0) continue
+      throw new InUseException(bound.examples, FOLDER_BINDS_DOCUMENTS)
+    }
   }
 
   /**
@@ -988,11 +1771,17 @@ export class DocumentsService {
         deletedAt: null,
         $or: targets.map((target) => ({ key: target.key, locale: target.locale })),
       })
-      .select({ key: 1 })
+      .select({ key: 1, locale: 1 })
       .session(session)
-      .lean<{ key: string }[]>()
+      .lean<{ key: string; locale: string }[]>()
       .exec()
-    await this.assertKeysFree(session, ctx, [...new Set(live.map((row) => row.key))], targets)
+    const keys = [...new Set(live.map((row) => row.key))]
+    await this.assertKeysFree(session, ctx, keys, targets)
+    await this.assertComponentsFree(session, ctx, keys, targets)
+    // The rows that are actually there, for the reason above: a push re-sending
+    // a deletion it already applied must not be refused for a folder whose
+    // `_index` is already gone.
+    await this.assertFolderBindingsFree(session, ctx, live, targets)
   }
 
   /**
@@ -1082,6 +1871,40 @@ export class DocumentsService {
       }
     }
     return heads
+  }
+
+  /**
+   * The transactional part of a single delete.
+   *
+   * A delete is two writes, and they are one decision: the key's binding is
+   * stamped onto the translations that resolve through this row, and then the
+   * row is marked deleted (`rebindTranslations`). Held apart, a write landing
+   * between them was never stamped — and a stamp that commits without its
+   * delete rebinds rows nothing asked to rebind. `sync/bulk` reaches
+   * `removeInSession` inside the push's own transaction; this is the other
+   * route to it, and it holds one for the same reason.
+   *
+   * `withTransaction` rather than a manual start/commit/abort, exactly as
+   * `writeOnce` does: it retries the whole callback on the transient errors a
+   * replica set can raise mid-election. The callback assigns rather than
+   * appends, so a retry answers about the run that committed.
+   */
+  private async removeOnce(
+    ctx: ContentContext,
+    parsed: ParsedKey,
+    locale: string,
+    checked: EffectiveFolderSettings,
+  ): Promise<boolean> {
+    const session = await this.connection.startSession()
+    try {
+      let deleted = false
+      await session.withTransaction(async () => {
+        deleted = await this.removeInSession(session, ctx, parsed, locale, checked, true)
+      })
+      return deleted
+    } finally {
+      await session.endSession()
+    }
   }
 
   /** One attempt at the transactional part of a single write. */

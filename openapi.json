@@ -1869,7 +1869,7 @@
     },
     "/api/v1/projects/{project}/envs/{env}/documents": {
       "get": {
-        "description": "Drafts included, bodies excluded: a page of a hundred documents would otherwise carry a hundred bodies to draw a tree. Page with `cursor`, which is opaque and encodes both the key and the locale it stopped at. Folder `_index` documents are not content and never appear here.",
+        "description": "Drafts included, bodies excluded: a page of a hundred documents would otherwise carry a hundred bodies to draw a tree. Page with `cursor`, which is opaque and encodes both the key and the locale it stopped at. Folder `_index` documents are not content and never appear here. `preview` is the value of the component’s `x-quillet.preview` field in this document’s current body, trimmed and cut to 120 characters, or `null`. It is derived on every save from the schema version the save was measured against: changing a component’s preview field relabels an instance on its next save, not on the change. The dashboard labels an instance `preview ?? title ?? key`. `_singletons/<name>` holds the one instance of a singleton component — a component whose body carries `x-quillet.singleton: true`. Its `effectiveSchema` is that component whatever the row or the folder says — and whether or not the component still carries the flag, because the key is the binding and the flag decides how many instances there may be rather than what one is bound to — and `schemaSource` is `singleton`; a `schema` on it is refused, and creating the component’s instance anywhere else is too. Unlike `_schemas/`, the folder is served and listed by delivery.",
         "operationId": "documents.list",
         "parameters": [
           {
@@ -2018,7 +2018,7 @@
     },
     "/api/v1/projects/{project}/envs/{env}/documents/{key}": {
       "get": {
-        "description": "The draft head, body included — what the dashboard edits.",
+        "description": "The draft head, body included — what the dashboard edits. `preview` is the value of the component’s `x-quillet.preview` field in this document’s current body, trimmed and cut to 120 characters, or `null`. It is derived on every save from the schema version the save was measured against: changing a component’s preview field relabels an instance on its next save, not on the change. The dashboard labels an instance `preview ?? title ?? key`. `_singletons/<name>` holds the one instance of a singleton component — a component whose body carries `x-quillet.singleton: true`. Its `effectiveSchema` is that component whatever the row or the folder says — and whether or not the component still carries the flag, because the key is the binding and the flag decides how many instances there may be rather than what one is bound to — and `schemaSource` is `singleton`; a `schema` on it is refused, and creating the component’s instance anywhere else is too. Unlike `_schemas/`, the folder is served and listed by delivery.",
         "operationId": "documents.get",
         "parameters": [
           {
@@ -2141,7 +2141,7 @@
         ]
       },
       "put": {
-        "description": "Appends a version and moves the draft head. It never publishes: what delivery serves only changes when `publish` says so. Sending content equal to the head is a no-op rather than an empty version, and a `message` sent with it is discarded along with it: a commit message describes a version, and a no-op save has no version for it to sit on. Metadata in the same request is still applied. Send `If-Match: W/\"<contentHash>\"` to make the save conditional on the version you were editing. A translation is measured against the body a reader will get: this locale’s fields merged over the default locale’s current draft, which is how delivery resolves it. So an empty translation of a page with a required field is accepted, and one that sets that field to the wrong type is not.",
+        "description": "Appends a version and moves the draft head. It never publishes: what delivery serves only changes when `publish` says so. Sending content equal to the head is a no-op rather than an empty version, and a `message` sent with it is discarded along with it: a commit message describes a version, and a no-op save has no version for it to sit on. Metadata in the same request is still applied. Send `If-Match: W/\"<contentHash>\"` to make the save conditional on the version you were editing. A translation is measured against the body a reader will get: this locale’s fields merged over the default locale’s current draft, which is how delivery resolves it. So an empty translation of a page with a required field is accepted, and one that sets that field to the wrong type is not. A schema binds a *key* rather than one locale: a translation that sends no `schema:` is bound by the default locale’s row — sanitised, validated and reference-checked against it, on save and on publish alike — and a folder’s `defaultSchema` fills the gap only where no row for the key names one. `schema: null` clears this row’s own binding, and is refused with 422 on `schema` where nothing else is left to bind the document: a write always carries a body, and an unbound body is stored and served exactly as it was sent, so unbinding and supplying content in one call is one request from sanitised to raw on the delivery API. It stays legal wherever nothing is unbound by it — a document the folder’s default still binds, and one that never had a binding. Delete the document to write a body without one. A field marked `x-quillet.translatable: false` is shared across locales: it exists in the default locale only, and a body for another locale that holds one is refused at that path rather than having it dropped — so a push never silently loses what a file says. Every merge takes the default locale’s value there, and it is not listed in `_meta.fallbacks`: it is not untranslated, it is shared. Inside a list or a block list the flag is inert, because an array is merged whole. `_component` is reserved. When the API compiles a schema it adds `properties._component: { \"const\": \"<the schema’s own name>\" }` to the compiled copy — first, so the generated interface leads with it; never in `required`, so a body may omit it; on every schema it loads, not only the one being compiled. Stored bodies are untouched and `additionalProperties: false` is unaffected, because the property is in `properties`. A body that carries it must name the schema it is being checked against. That is what makes a block list’s `oneOf` decidable where two components have the same shape, and what gives the generated types a discriminant. An embedded component’s body may carry it; a *group* — an inline object with `properties` of its own — may not, because a group is not a component and has no name, which is how a reader tells the two apart. A `_component` on a group is refused whether or not the group closes itself. In a block list that names two or more components it is **required**: which component a block is decides whose rules that block is under, so a block that leaves it out is refused with \"Say which component this block is.\" at the block’s own path. A list that names one component keeps it optional — every block in it is that component — so a list that *gains* a second component needs `_component` added to the blocks already stored under it: until then those bodies are refused by this route and by `publish`, one message per block, and nothing about them is changed or lost. A rich text field — `x-quillet.widget: \"richtext\"` — is sanitised before the body is validated or hashed: the tags `p br strong em u s a h1–h6 ul ol li blockquote pre code hr`, `href` and `title` on a link, and the schemes `http https mailto tel`. Everything else is dropped and its text kept, `maxLength` is measured afterwards, and sanitising is idempotent — so the answer carries the stored body and a pull after a push converges. A link field holds `{ label?, href }` or `{ label?, ref }`, exactly one of the two; a `ref` names a live json document, joins `refs[]` and is served exactly as written. Which is why a schema document — a body under `_schemas/` — is refused when it uses a shape those rules cannot be applied through: `anyOf`, `allOf`, `not`, `if`/`then`/`else`, `contains`, `dependentSchemas`, `dependentRequired`, `propertyNames`, `patternProperties`, `unevaluatedProperties`, `unevaluatedItems`, an anchor keyword, an `additionalProperties` other than `false`, or a `$ref` to a pointer (`#/…`). Each of them can put a field where the walk that finds rich text, links, references and groups cannot report it, so the shape is refused rather than stored and half-enforced; one schema points at another by name, and §3.7 already calls all of these uneditable as a form. `preview` is the value of the component’s `x-quillet.preview` field in this document’s current body, trimmed and cut to 120 characters, or `null`. It is derived on every save from the schema version the save was measured against: changing a component’s preview field relabels an instance on its next save, not on the change. The dashboard labels an instance `preview ?? title ?? key`. `_singletons/<name>` holds the one instance of a singleton component — a component whose body carries `x-quillet.singleton: true`. Its `effectiveSchema` is that component whatever the row or the folder says — and whether or not the component still carries the flag, because the key is the binding and the flag decides how many instances there may be rather than what one is bound to — and `schemaSource` is `singleton`; a `schema` on it is refused, and creating the component’s instance anywhere else is too — including through a folder, so an `_index` in an ordinary folder may not name a singleton as its `defaultSchema`. The flag itself is refused in the other direction for the same reason: a component cannot become a singleton while documents are instances of it or an `_index` defaults to it, so neither value is ever left contradicting the other. Unlike `_schemas/`, the folder is served and listed by delivery.",
         "operationId": "documents.put",
         "parameters": [
           {
@@ -2350,7 +2350,7 @@
         ]
       },
       "delete": {
-        "description": "Soft: the document stops being served, its history stays, and a later write to the same key brings it back where it left off. Refused with 409 `in_use` while live content still references the key — the references route says what. The folder’s `syncSource` is decided before the document is looked for, so an actor the folder refuses hears the same 403 whether or not the key exists: the 404 is not an existence oracle for a folder the caller may not read.",
+        "description": "Soft: the document stops being served, its history stays, and a later write to the same key brings it back where it left off. Refused with 409 `in_use` while live content still references the key — the references route says what. Deleting a component (`_schemas/<name>`) is refused with 409 `in_use` and the message `This component is in use.` while anything is bound to it — a live json document by its own `schema`, by the default locale’s row for its key, by a folder’s `defaultSchema` or by being its singleton, or another component that embeds or references it; `usedBy` names the first 50, sorted by key then locale. Deleting the default locale’s row of a key does not unbind the key: its component is read from that row whether or not the row is deleted, so every translation stays bound to it, including one written after the delete. The remaining translations are given that component explicitly as well, in the same transaction; a key with more than 100 of them is refused with 409 `in_use` instead. Deleting a folder’s `_index` in the default locale is refused the same way, with the message `This folder binds documents to a component.`, while its `defaultSchema` is what binds live documents under it — `usedBy` names them. No operation may leave a document whose stored body was written under a binding without that binding: an unbound body is stored and served exactly as it was sent. Delete those documents, or bind them directly, and the folder goes. An `_index` in any other locale binds nothing and is never refused for this. The folder’s `syncSource` is decided before the document is looked for, so an actor the folder refuses hears the same 403 whether or not the key exists: the 404 is not an existence oracle for a folder the caller may not read.",
         "operationId": "documents.delete",
         "parameters": [
           {
@@ -2485,7 +2485,7 @@
     },
     "/api/v1/projects/{project}/envs/{env}/publish": {
       "post": {
-        "description": "Moves the pointer delivery reads, for up to 200 documents in one transaction, at one instant — so \"what was live at T\" has a single answer for the whole set. Needs `content:publish`, which a key can hold without ever being allowed to change a byte of content. 200 rather than 201: nothing was created. A document named twice is one target: the response carries one entry per distinct `key`+`locale`, so it can be shorter than the request. Bad input is reported two ways on purpose — a bad key is a 422 keyed by `key` when the grammar rejects it and by the key itself (`landing/typo`) when it names nothing, while a body a schema refuses is keyed by the entry that sent it (`documents.3.content.title`), because that one is about a position in the batch. A document whose current version has gone missing is refused with a 500 rather than published as an empty page: that is corruption, and the key is named in the log. A translation is measured against its resolved body — this locale’s fields over the default locale’s *published* ones — so publishing a translation over an unpublished default locale is refused rather than serving a hole. Publishing the pair in one call is one decision and is accepted. The check is one-directional: only the documents of the batch are measured, so publishing a change to the default locale alone is not re-checked against the translations already live that inherit from it.",
+        "description": "Moves the pointer delivery reads, for up to 200 documents in one transaction, at one instant — so \"what was live at T\" has a single answer for the whole set. Needs `content:publish`, which a key can hold without ever being allowed to change a byte of content. 200 rather than 201: nothing was created. A document named twice is one target: the response carries one entry per distinct `key`+`locale`, so it can be shorter than the request. Bad input is reported two ways on purpose — a bad key is a 422 keyed by `key` when the grammar rejects it and by the key itself (`landing/typo`) when it names nothing, while a body a schema refuses is keyed by the entry that sent it (`documents.3.content.title`), because that one is about a position in the batch. A document whose current version has gone missing is refused with a 500 rather than published as an empty page: that is corruption, and the key is named in the log. A translation is measured against its resolved body — this locale’s fields over the default locale’s *published* ones — so publishing a translation over an unpublished default locale is refused rather than serving a hole. Publishing the pair in one call is one decision and is accepted. The check is one-directional: only the documents of the batch are measured, so publishing a change to the default locale alone is not re-checked against the translations already live that inherit from it. A rich text field is sanitised here as well as on save, against the schema that will be serving it: a field that became `richtext` after a body was stored has never met the sanitiser, so the version being published is rewritten and re-hashed before it goes live — and its `preview` re-derived from the rewritten body, so no listing labels a row out of markup the stored version no longer holds. Sanitising is idempotent, so a body that is already clean is left exactly as it is. A link’s `ref` is checked here too, for the same liveness a typed reference is: publishing a document whose link points at a draft is refused unless the target is in the same call.",
         "operationId": "publishing.publish",
         "parameters": [
           {
@@ -2633,7 +2633,7 @@
     },
     "/api/v1/projects/{project}/envs/{env}/references/{key}": {
       "get": {
-        "description": "Every live document in the environment whose current version points at this key, once per place it does. This is what the dashboard’s “Used by” panel reads, and what makes a refused delete actionable. A key that holds nothing still answers: the question is about the referrers. Under `references/` rather than `documents/{key}/references`, for the reason `versions/` is: a suffix after a wildcard key is ambiguous with the perfectly legal key `docs/references`.",
+        "description": "Every live document in the environment whose current version points at this key, once per place it does. This is what the dashboard’s “Used by” panel reads, and what makes a refused delete actionable. A key that holds nothing still answers: the question is about the referrers. Under `references/` rather than `documents/{key}/references`, for the reason `versions/` is: a suffix after a wildcard key is ambiguous with the perfectly legal key `docs/references`. A link’s `ref` is reported here too, at the link’s own path. `preview` is the value of the component’s `x-quillet.preview` field in the *referrer’s* current body, trimmed and cut to 120 characters, or `null`. It is derived on every save from the schema version the save was measured against: changing a component’s preview field relabels an instance on its next save, not on the change. The dashboard labels an instance `preview ?? title ?? key`.",
         "operationId": "documents.references",
         "parameters": [
           {
@@ -2758,7 +2758,7 @@
     },
     "/api/v1/projects/{project}/envs/{env}/schemas": {
       "get": {
-        "description": "One entry per schema document under `_schemas/`, in name order. `version` is the draft head and `publishedVersion` is what delivery serves — the gap between them is the \"unpublished changes\" an author acts on — and each is `null` when there is no such version. `documents` counts the json documents the schema is in force for, folder-inherited bindings included; a binding that lives in an `_index` body cannot be counted by a query, so it is found by the same scan the validate action uses, over the first 2000 json keys of the environment in key order. A larger environment under-reports the counts rather than costing a full walk for a listing.",
+        "description": "One entry per schema document under `_schemas/`, in name order. `version` is the draft head and `publishedVersion` is what delivery serves — the gap between them is the \"unpublished changes\" an author acts on — and each is `null` when there is no such version. `documents` counts the json documents the schema is in force for, folder-inherited bindings included; a binding that lives in an `_index` body cannot be counted by a query, so it is found by the same scan the validate action uses, over the first 2000 json keys of the environment in key order. A larger environment under-reports the counts rather than costing a full walk for a listing. `_component` is reserved. When the API compiles a schema it adds `properties._component: { \"const\": \"<the schema’s own name>\" }` to the compiled copy — first, so the generated interface leads with it; never in `required`, so a body may omit it; on every schema it loads, not only the one being compiled. Stored bodies are untouched and `additionalProperties: false` is unaffected, because the property is in `properties`. A body that carries it must name the schema it is being checked against. That is what makes a block list’s `oneOf` decidable where two components have the same shape, and what gives the generated types a discriminant. An embedded component’s body may carry it; a *group* — an inline object with `properties` of its own — may not, because a group is not a component and has no name, which is how a reader tells the two apart. `title` is the draft body’s root `title`, the document’s `title` where the body has none, and `null` where neither does; `fields` counts the root properties; `embeds` names the components this one reaches by bare `$ref`, direct only and sorted, which is what makes a dependency visible before a delete is refused; `singleton` is `x-quillet.singleton`.",
         "operationId": "schemas.list",
         "parameters": [
           {
@@ -2852,7 +2852,7 @@
     },
     "/api/v1/projects/{project}/envs/{env}/schemas/{name}/validate": {
       "post": {
-        "description": "Reports, never writes. Changing a schema does not retro-check the documents under it — only a save refuses a body — so this is how an author sees what a change would cost before anybody tries to publish it. At most 500 documents, in key order. A folder-inherited binding cannot be expressed as a query, so the documents are found by scanning the first 2000 json keys of the environment and resolving each one’s folder settings: an environment larger than that may not be reported in full. A translation is reported against its resolved body, exactly as a save and a publish measure it, so an untranslated field is not a failure.",
+        "description": "Reports, never writes. Changing a schema does not retro-check the documents under it — only a save refuses a body — so this is how an author sees what a change would cost before anybody tries to publish it. At most 500 documents, in key order. A folder-inherited binding cannot be expressed as a query, so the documents are found by scanning the first 2000 json keys of the environment and resolving each one’s folder settings: an environment larger than that may not be reported in full. A translation is reported against its resolved body, exactly as a save and a publish measure it, so an untranslated field is not a failure. Each entry carries the document’s `preview` — its stored label, derived on its last save — so this report doubles as the list of what exists.",
         "operationId": "schemas.validate",
         "parameters": [
           {
@@ -2980,7 +2980,7 @@
     },
     "/api/v1/projects/{project}/envs/{env}/sync/bulk": {
       "post": {
-        "description": "Up to 500 documents and deletions together, in one transaction. A push produces drafts and never publishes. An optional `scope` makes the server refuse any entry outside it, so a mis-configured checkout cannot push past its own config. Any entry may carry `baseHash` — the head the lock file recorded, or `null` for \"must not exist yet\"; one stale base refuses the whole batch with 409 `base_mismatch`. On a deletion the same three states read as: a hash deletes only that head, `null` asserts there is nothing to delete and so is a no-op answering `not-found`, and leaving it out deletes whatever is there. A deletion of a document live content still references refuses the whole batch with 409 `in_use`. A document named twice in the same half of a call is refused with 422 on the second entry: two entries for one document are two answers to one question. Note the transport: the body ceiling is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as a 413 rather than being truncated. A write that brings a deleted key back reports `updated` even when the bytes are unchanged and no version is appended: the key is serving again, and `unchanged` would have a lock file record nothing about a change the push had just made.",
+        "description": "Up to 500 documents and deletions together, in one transaction. A push produces drafts and never publishes. An optional `scope` makes the server refuse any entry outside it, so a mis-configured checkout cannot push past its own config. Any entry may carry `baseHash` — the head the lock file recorded, or `null` for \"must not exist yet\"; one stale base refuses the whole batch with 409 `base_mismatch`. On a deletion the same three states read as: a hash deletes only that head, `null` asserts there is nothing to delete and so is a no-op answering `not-found`, and leaving it out deletes whatever is there. A deletion of a document live content still references refuses the whole batch with 409 `in_use`. A document named twice in the same half of a call is refused with 422 on the second entry: two entries for one document are two answers to one question. Note the transport: the body ceiling is `JSON_BODY_LIMIT` — 10MB by default — and a batch over it comes back as a 413 rather than being truncated. A write that brings a deleted key back reports `updated` even when the bytes are unchanged and no version is appended: the key is serving again, and `unchanged` would have a lock file record nothing about a change the push had just made. A schema binds a *key* rather than one locale: a translation that sends no `schema:` is bound by the default locale’s row — sanitised, validated and reference-checked against it, on save and on publish alike — and a folder’s `defaultSchema` fills the gap only where no row for the key names one. `schema: null` clears this row’s own binding, and is refused with 422 on `schema` where nothing else is left to bind the document: a write always carries a body, and an unbound body is stored and served exactly as it was sent, so unbinding and supplying content in one call is one request from sanitised to raw on the delivery API. It stays legal wherever nothing is unbound by it — a document the folder’s default still binds, and one that never had a binding. Delete the document to write a body without one. Deleting that row does not unbind the key: its component is read from that row whether or not the row is deleted, so every translation stays bound to it, including one written after the delete. The remaining translations are given that component explicitly as well, in the same transaction; a key with more than 100 of them refuses the batch with 409 `in_use` instead. A field marked `x-quillet.translatable: false` is shared across locales: it exists in the default locale only, and a body for another locale that holds one is refused at that path rather than having it dropped — so a push never silently loses what a file says. Every merge takes the default locale’s value there, and it is not listed in `_meta.fallbacks`: it is not untranslated, it is shared. Inside a list or a block list the flag is inert, because an array is merged whole. A rich text field — `x-quillet.widget: \"richtext\"` — is sanitised before the body is validated or hashed: the tags `p br strong em u s a h1–h6 ul ol li blockquote pre code hr`, `href` and `title` on a link, and the schemes `http https mailto tel`. Everything else is dropped and its text kept, `maxLength` is measured afterwards, and sanitising is idempotent — so a pull after a push converges. A link field holds `{ label?, href }` or `{ label?, ref }`, exactly one of the two; a `ref` names a live json document, joins `refs[]` and is served exactly as written. A block of a list that names two or more components must say which one it is, with `_component`: which component a block is decides whose rules it is under. A list naming one component leaves it optional. So a list that gains a second component needs `_component` added to the blocks already stored under it — until then a push carrying them is refused, one message per block, and nothing stored is changed or lost. Every write here also derives the document’s `preview` — the value of the component’s `x-quillet.preview` field in the body being written, trimmed and cut to 120 characters — from the schema version the write was measured against. It is what labels an instance in a listing, a picker and a validate report, so a push relabels what it writes and nothing else. `_singletons/` is an ordinary content prefix here — `_singletons/<name>` holds the one instance of the component `<name>`, is bound to it by its key whether or not that component still carries the flag, and is covered by the whole-environment scope or by naming the folder. Pushing a second instance of a singleton component, at any other key, is refused at that entry, and so is an `_index` in an ordinary folder naming one as its `defaultSchema` — as is the component itself, if the flag goes on while documents are instances of it or an `_index` defaults to it. Deleting a component (`_schemas/<name>`) is refused with 409 `in_use` and the message `This component is in use.` while anything is bound to it — a live json document by its own `schema`, by the default locale’s row for its key, by a folder’s `defaultSchema` or by being its singleton, or another component that embeds or references it; `usedBy` names the first 50, sorted by key then locale. Documents and components deleted in the same batch do not count, so a push may stop using a component and remove it at once. Deleting a folder’s `_index` in the default locale is refused the same way, with the message `This folder binds documents to a component.`, while its `defaultSchema` is what binds live documents under it — `usedBy` names them, and documents deleted in the same batch do not count. No operation may leave a document whose stored body was written under a binding without that binding: an unbound body is stored and served exactly as it was sent. An `_index` in any other locale binds nothing and is never refused for this.",
         "operationId": "sync.bulk",
         "parameters": [
           {
@@ -3423,7 +3423,7 @@
     },
     "/api/v1/projects/{project}/envs/{env}/types": {
       "get": {
-        "description": "One `.d.ts` for the whole environment: an interface per schema, named after it in PascalCase, a `Ref<T>` for the reference properties, and a `Schemas` map from each schema’s name to its type. Published versions by default — what a build against delivery should be typed by — and the drafts with `draft=1`. The `ETag` is taken from the versions the file was generated from, so a client that already has the file spends a 304 to find out nothing has changed. Never stored: the answer follows the drafts, and there is no shared cache this belongs in.",
+        "description": "One `.d.ts` for the whole environment: an interface per schema, named after it in PascalCase, a `Ref<T>` for the reference properties, and a `Schemas` map from each schema’s name to its type. Every component is one named interface, and an embedded component is that interface by name. Each one leads with `_component?: '<name>'`, from the `const` the API compiles the schema with. A block list naming two or more components requires that marker on every block, so that one is typed as an intersection per member — `((Hero & {_component: 'hero'}) | (Cta & {_component: 'cta'}))[]` — which a site can `switch` on, rule a name out of, and have checked for a case it forgot. `richtext` and `code` fields are `string`, as are `date`, `date-time`, `uri` and `email`; an image, video or file field is `Asset`; a link field is the declared `Link`. `order`, `preview`, `singleton`, `translatable`, `language`, `default`, `minItems` and `maxItems` are annotations and rules this file ignores — a consumer that wants the defaults applied reads `quillet/schemas/*.json`, which is the one place they live. A singleton has no type of its own: the site reads `_singletons/settings` as `Settings`. Published versions by default — what a build against delivery should be typed by — and the drafts with `draft=1`. The `ETag` is taken from the versions the file was generated from, so a client that already has the file spends a 304 to find out nothing has changed. Never stored: the answer follows the drafts, and there is no shared cache this belongs in.",
         "operationId": "schemas.types",
         "parameters": [
           {
@@ -4738,7 +4738,7 @@
     },
     "/d/v1/{project}/{env}/content/{key}": {
       "get": {
-        "description": "The requested locale’s content, with the project default filling any gap, and `_meta` recording the difference. Every `{ \"$ref\": … }` in the body is replaced by the document it names — `refs=` levels deep, each resolved into the same locale in its own right, `null` where the target is not published — and `_meta.refs` lists what was reached. Every answer carries a weak `ETag` taken from the resolved body, references included, so a conditional request costs a 304. A folder’s `_index` is not content and is never served here.",
+        "description": "The requested locale’s content, with the project default filling any gap, and `_meta` recording the difference. Every `{ \"$ref\": … }` in the body is replaced by the document it names — `refs=` levels deep, each resolved into the same locale in its own right, `null` where the target is not published — and `_meta.refs` lists what was reached. Every answer carries a weak `ETag` taken from the resolved body, references included, so a conditional request costs a 304. A folder’s `_index` is not content and is never served here. A field marked `x-quillet.translatable: false` is shared across locales: every merge takes the default locale’s value there, and it is not listed in `_meta.fallbacks` — it is not untranslated, it is shared. Inside a list or a block list the flag is inert, because an array is merged whole.",
         "operationId": "delivery.content",
         "parameters": [
           {
@@ -4950,7 +4950,7 @@
     },
     "/d/v1/{project}/{env}/list": {
       "get": {
-        "description": "The navigation under a prefix: the prefix’s own `_index` as `folder`, the folders below it as their published `_index` describes them, and the items in it. Each of the three is null or empty rather than absent when there is nothing to say. Bodies are deliberately absent.",
+        "description": "The navigation under a prefix: the prefix’s own `_index` as `folder`, the folders below it as their published `_index` describes them, and the items in it. Each of the three is null or empty rather than absent when there is nothing to say. Bodies are deliberately absent. The reserved folder `_singletons/` is listed like any other — `_singletons/<name>` is the one instance of the component `<name>` and reports it as its `schema`, which is how a site reads its settings — while `_schemas/` never appears.",
         "operationId": "delivery.list",
         "parameters": [
           {
@@ -5803,7 +5803,7 @@
           "contentHash"
         ],
         "additionalProperties": false,
-        "description": "Everything needed to draw a link, and nothing that would let a reader reconstruct the body."
+        "description": "Everything needed to draw a link, and nothing that would let a reader reconstruct the body. `schema` is the binding of the *key*: the item’s own row where it names one, otherwise the default locale’s row for the key, otherwise the folder’s `defaultSchema` — so an item that resolved to a translation reports what its body was measured against rather than nothing."
       },
       "DeliveryListing": {
         "type": "object",
@@ -5974,8 +5974,15 @@
             "type": "string",
             "enum": [
               "document",
-              "folder"
+              "key",
+              "folder",
+              "singleton"
             ]
+          },
+          "preview": {
+            "nullable": true,
+            "description": "The value of the component’s preview field in this document’s current body, cut to 120 characters, or `null`. The dashboard labels an instance `preview ?? title ?? key`.",
+            "type": "string"
           },
           "version": {
             "nullable": true,
@@ -6018,6 +6025,7 @@
           "schema",
           "effectiveSchema",
           "schemaSource",
+          "preview",
           "version",
           "contentHash",
           "publishedVersion",
@@ -6026,7 +6034,7 @@
           "updatedAt"
         ],
         "additionalProperties": false,
-        "description": "One document in one locale, as the management API sees it."
+        "description": "One document in one locale, as the management API sees it. `effectiveSchema` is the binding of the *key*: this row’s `schema` where it names one, otherwise the default locale’s row for the key, otherwise the folder’s `defaultSchema` — which is what the body was measured against, so it is what a form should be drawn from. `schemaSource` says which of the four it was: `document` for this row’s own `schema`, `key` for the default locale’s row, `folder` for an ancestor `_index`’s `defaultSchema`, and `singleton` for a key under `_singletons/`, which *is* its component’s instance and outranks all three — whether or not that component still carries `x-quillet.singleton`, since the key is the binding and the flag decides how many instances there may be. A translation written without `schema:` reads as `key`, so a translator is told the binding lives on another row rather than on the one in front of them."
       },
       "EnvironmentDeletion": {
         "type": "object",
@@ -6205,7 +6213,7 @@
           "usedBy"
         ],
         "additionalProperties": false,
-        "description": "The document is still referenced by live content, so it was not deleted and a batch containing the deletion applied nothing. `usedBy` names the first 50 referrers; the references route lists them in full, with the path of each."
+        "description": "The document is still referenced by live content, so it was not deleted and a batch containing the deletion applied nothing. `usedBy` names the first 50 referrers; the references route lists them in full, with the path of each. A component is refused with the same code and its own sentence, `This component is in use.`, while a live json document is bound to it — by its own `schema`, by the default locale’s row for its key, by a folder’s `defaultSchema`, or by being its singleton — or another component embeds or references it. Documents and components being deleted in the same batch do not count. A folder’s `_index` is refused with the same code and its own sentence, `This folder binds documents to a component.`, while its `defaultSchema` is what binds live documents under it: no operation may leave a document whose stored body was written under a binding without that binding."
       },
       "InlinedAsset": {
         "type": "object",
@@ -6816,12 +6824,18 @@
           },
           "path": {
             "type": "string"
+          },
+          "preview": {
+            "nullable": true,
+            "description": "The value of the component’s preview field in the *referrer’s* current body, cut to 120 characters, or `null`. The dashboard labels an instance `preview ?? title ?? key`.",
+            "type": "string"
           }
         },
         "required": [
           "key",
           "locale",
-          "path"
+          "path",
+          "preview"
         ],
         "additionalProperties": false,
         "description": "One reference to a document, and where in the referrer it sits. `path` is dotted and root-relative, with numeric array indexes — `blocks.2.cta` — and empty when the referrer’s whole body is the reference."
@@ -6972,13 +6986,33 @@
           },
           "documents": {
             "type": "number"
+          },
+          "title": {
+            "nullable": true,
+            "type": "string"
+          },
+          "fields": {
+            "type": "number"
+          },
+          "embeds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "singleton": {
+            "type": "boolean"
           }
         },
         "required": [
           "name",
           "version",
           "publishedVersion",
-          "documents"
+          "documents",
+          "title",
+          "fields",
+          "embeds",
+          "singleton"
         ],
         "additionalProperties": false,
         "description": "One schema, its draft and published versions, and its usage."
@@ -7093,16 +7127,22 @@
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "preview": {
+            "nullable": true,
+            "description": "The document’s stored label: the value of the component’s preview field in its current body, cut to 120 characters, or `null`. The dashboard labels an instance `preview ?? title ?? key`.",
+            "type": "string"
           }
         },
         "required": [
           "key",
           "locale",
           "valid",
-          "fields"
+          "fields",
+          "preview"
         ],
         "additionalProperties": false,
-        "description": "One document checked against a schema, and why it failed. For a locale other than the project’s default, `fields` describes the resolved body — this locale merged over the default’s — because that is what a reader receives."
+        "description": "One document checked against a schema, and why it failed. For a locale other than the project’s default, `fields` describes the resolved body — this locale merged over the default’s — because that is what a reader receives. A field marked `x-quillet.translatable: false` is measured with the default locale’s value, so a translation is never reported broken for one; inside a list or a block list the flag is inert, because an array is merged whole."
       },
       "ValidationError": {
         "type": "object",

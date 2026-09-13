@@ -95,7 +95,9 @@ describe('document references', () => {
       .expect(200)
 
     const res = await references(it, 'components/hero-a').expect(200)
-    expect(res.body).toEqual({ usedBy: [{ key: 'pages/home', locale: 'en-US', path: 'hero' }] })
+    expect(res.body).toEqual({
+      usedBy: [{ key: 'pages/home', locale: 'en-US', path: 'hero', preview: null }],
+    })
   })
 
   it('reports every path a referrer uses, and forgets one that stopped', async () => {
@@ -110,8 +112,8 @@ describe('document references', () => {
 
     let res = await references(it, 'components/hero-a').expect(200)
     expect(res.body.usedBy).toEqual([
-      { key: 'pages/home', locale: 'en-US', path: 'hero' },
-      { key: 'pages/home', locale: 'en-US', path: 'blocks.0' },
+      { key: 'pages/home', locale: 'en-US', path: 'hero', preview: null },
+      { key: 'pages/home', locale: 'en-US', path: 'blocks.0', preview: null },
     ])
 
     await it.api
@@ -173,9 +175,13 @@ describe('document references', () => {
     expect(res.body.fields).toEqual({ 'content.hero': 'Reserved documents cannot be referenced.' })
   })
 
-  it('checks a reference a schema factored into `$defs`', async () => {
+  it('checks a reference inside an array of components', async () => {
     const it = await bound()
-    await it.api
+    // Factored through `$defs` and a `#/…` pointer once, which is refused
+    // now: a pointer is form-uneditable (§3.7) and the gate refuses every
+    // shape the write path's walk cannot go through, so the shape a schema
+    // has for repeating itself is a component of its own.
+    const pointer = await it.api
       .put('_schemas/tiles', 'en-US', {
         type: 'json',
         content: {
@@ -185,6 +191,27 @@ describe('document references', () => {
             tile: {
               type: 'object',
               properties: { hero: { type: 'object', 'x-quillet': { ref: 'hero' } } },
+            },
+          },
+        },
+      })
+      .expect(422)
+    expect(pointer.body.fields).toEqual({
+      'content.properties.tiles.items.$ref': 'Reference another schema by name, such as "cta".',
+    })
+
+    await it.api
+      .put('_schemas/tiles', 'en-US', {
+        type: 'json',
+        content: {
+          type: 'object',
+          properties: {
+            tiles: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: { hero: { type: 'object', 'x-quillet': { ref: 'hero' } } },
+              },
             },
           },
         },
@@ -238,7 +265,9 @@ describe('document references', () => {
       })
       .expect(200)
     const used = await references(it, 'components/hero-a').expect(200)
-    expect(used.body.usedBy).toEqual([{ key: 'pages/lone', locale: 'en-US', path: '' }])
+    expect(used.body.usedBy).toEqual([
+      { key: 'pages/lone', locale: 'en-US', path: '', preview: null },
+    ])
   })
 
   it('checks an array of references, naming each bad element', async () => {
@@ -265,7 +294,9 @@ describe('document references', () => {
       })
       .expect(200)
     const res = await references(it, 'components/hero-a').expect(200)
-    expect(res.body.usedBy).toEqual([{ key: 'pages/home', locale: 'de-DE', path: 'hero' }])
+    expect(res.body.usedBy).toEqual([
+      { key: 'pages/home', locale: 'de-DE', path: 'hero', preview: null },
+    ])
   })
 
   it('refuses deleting a referenced document, in every channel', async () => {
@@ -408,7 +439,9 @@ describe('document references', () => {
       .expect(200)
 
     const res = await references(it, 'components/missing').expect(200)
-    expect(res.body.usedBy).toEqual([{ key: 'free/a', locale: 'en-US', path: 'any' }])
+    expect(res.body.usedBy).toEqual([
+      { key: 'free/a', locale: 'en-US', path: 'any', preview: null },
+    ])
   })
 
   it('takes a schema’s own bare $ref for a schema, not for a document', async () => {

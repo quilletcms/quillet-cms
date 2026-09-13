@@ -132,7 +132,21 @@ export class DocumentsController {
       'Drafts included, bodies excluded: a page of a hundred documents would ' +
       'otherwise carry a hundred bodies to draw a tree. Page with `cursor`, which is ' +
       'opaque and encodes both the key and the locale it stopped at. Folder ' +
-      '`_index` documents are not content and never appear here.',
+      '`_index` documents are not content and never appear here. ' +
+      '`preview` is the value of the component’s `x-quillet.preview` field in this ' +
+      'document’s current body, trimmed and cut to 120 characters, or `null`. It is ' +
+      'derived on every save from the schema version the save was measured against: ' +
+      'changing a component’s preview field relabels an instance on its next save, not ' +
+      'on the change. The dashboard labels an instance `preview ?? title ?? key`. ' +
+      '`_singletons/<name>` holds the one instance of a singleton component — a ' +
+      'component whose body carries `x-quillet.singleton: true`. Its `effectiveSchema` ' +
+      'is that component whatever the row or the folder says — and whether or not the ' +
+      'component still carries the flag, because the key is the binding and the flag ' +
+      'decides how many instances there may be rather than what one is bound to — and ' +
+      '`schemaSource` is ' +
+      '`singleton`; a `schema` on it is refused, and creating the component’s instance ' +
+      'anywhere else is too. Unlike `_schemas/`, the folder is served and listed by ' +
+      'delivery.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     query: listQuerySchema,
@@ -155,7 +169,22 @@ export class DocumentsController {
   @ApiRoute({
     id: 'documents.get',
     summary: 'Read a document',
-    description: 'The draft head, body included — what the dashboard edits.',
+    description:
+      'The draft head, body included — what the dashboard edits. ' +
+      '`preview` is the value of the component’s `x-quillet.preview` field in this ' +
+      'document’s current body, trimmed and cut to 120 characters, or `null`. It is ' +
+      'derived on every save from the schema version the save was measured against: ' +
+      'changing a component’s preview field relabels an instance on its next save, not ' +
+      'on the change. The dashboard labels an instance `preview ?? title ?? key`. ' +
+      '`_singletons/<name>` holds the one instance of a singleton component — a ' +
+      'component whose body carries `x-quillet.singleton: true`. Its `effectiveSchema` ' +
+      'is that component whatever the row or the folder says — and whether or not the ' +
+      'component still carries the flag, because the key is the binding and the flag ' +
+      'decides how many instances there may be rather than what one is bound to — and ' +
+      '`schemaSource` is ' +
+      '`singleton`; a `schema` on it is refused, and creating the component’s instance ' +
+      'anywhere else is too. Unlike `_schemas/`, the folder is served and listed by ' +
+      'delivery.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: localeQuerySchema,
@@ -189,7 +218,80 @@ export class DocumentsController {
       'A translation is measured against the body a reader will get: this locale’s ' +
       'fields merged over the default locale’s current draft, which is how delivery ' +
       'resolves it. So an empty translation of a page with a required field is ' +
-      'accepted, and one that sets that field to the wrong type is not.',
+      'accepted, and one that sets that field to the wrong type is not. ' +
+      'A schema binds a *key* rather than one locale: a translation that sends no ' +
+      '`schema:` is bound by the default locale’s row — sanitised, validated and ' +
+      'reference-checked against it, on save and on publish alike — and a folder’s ' +
+      '`defaultSchema` fills the gap only where no row for the key names one. ' +
+      '`schema: null` clears this row’s own binding, and is refused with 422 on `schema` ' +
+      'where nothing else is left to bind the document: a write always carries a body, ' +
+      'and an unbound body is stored and served exactly as it was sent, so unbinding ' +
+      'and supplying content in one call is one request from sanitised to raw on the ' +
+      'delivery API. It stays legal wherever nothing is unbound by it — a document the ' +
+      'folder’s default still binds, and one that never had a binding. Delete the ' +
+      'document to write a body without one. ' +
+      'A field marked `x-quillet.translatable: false` is shared across locales: it ' +
+      'exists in the default locale only, and a body for another locale that holds ' +
+      'one is refused at that path rather than having it dropped — so a push never ' +
+      'silently loses what a file says. Every merge takes the default locale’s value ' +
+      'there, and it is not listed in `_meta.fallbacks`: it is not untranslated, it is ' +
+      'shared. Inside a list or a block list the flag is inert, because an array is ' +
+      'merged whole. ' +
+      '`_component` is reserved. When the API compiles a schema it adds ' +
+      '`properties._component: { "const": "<the schema’s own name>" }` to the compiled ' +
+      'copy — first, so the generated interface leads with it; never in `required`, so a ' +
+      'body may omit it; on every schema it loads, not only the one being compiled. ' +
+      'Stored bodies are untouched and `additionalProperties: false` is unaffected, ' +
+      'because the property is in `properties`. A body that carries it must name the ' +
+      'schema it is being checked against. That is what makes a block list’s `oneOf` ' +
+      'decidable where two components have the same shape, and what gives the generated ' +
+      'types a discriminant. An embedded component’s body may carry it; a *group* — an ' +
+      'inline object with `properties` of its own — may not, because a group is not a ' +
+      'component and has no name, which is how a reader tells the two apart. ' +
+      'A `_component` on a group is refused whether or not the group closes itself. ' +
+      'In a block list that names two or more components it is **required**: which ' +
+      'component a block is decides whose rules that block is under, so a block that ' +
+      'leaves it out is refused with "Say which component this block is." at the block’s ' +
+      'own path. A list that names one component keeps it optional — every block in it is ' +
+      'that component — so a list that *gains* a second component needs `_component` ' +
+      'added to the blocks already stored under it: until then those bodies are refused ' +
+      'by this route and by `publish`, one message per block, and nothing about them is ' +
+      'changed or lost. ' +
+      'A rich text field — `x-quillet.widget: "richtext"` — is sanitised before the body ' +
+      'is validated or hashed: the tags `p br strong em u s a h1–h6 ul ol li blockquote ' +
+      'pre code hr`, `href` and `title` on a link, and the schemes `http https mailto tel`. ' +
+      'Everything else is dropped and its text kept, `maxLength` is measured afterwards, ' +
+      'and sanitising is idempotent — so the answer carries the stored body and a pull ' +
+      'after a push converges. A link field holds `{ label?, href }` or `{ label?, ref }`, ' +
+      'exactly one of the two; a `ref` names a live json document, joins `refs[]` and is ' +
+      'served exactly as written. ' +
+      'Which is why a schema document — a body under `_schemas/` — is refused when it ' +
+      'uses a shape those rules cannot be applied through: `anyOf`, `allOf`, `not`, ' +
+      '`if`/`then`/`else`, `contains`, `dependentSchemas`, `dependentRequired`, ' +
+      '`propertyNames`, `patternProperties`, `unevaluatedProperties`, ' +
+      '`unevaluatedItems`, an anchor keyword, an `additionalProperties` other than ' +
+      '`false`, or a `$ref` to a pointer (`#/…`). Each of them can put a field where the ' +
+      'walk that finds rich text, links, references and groups cannot report it, so the ' +
+      'shape is refused rather than stored and half-enforced; one schema points at ' +
+      'another by name, and §3.7 already calls all of these uneditable as a form. ' +
+      '`preview` is the value of the component’s `x-quillet.preview` field in this ' +
+      'document’s current body, trimmed and cut to 120 characters, or `null`. It is ' +
+      'derived on every save from the schema version the save was measured against: ' +
+      'changing a component’s preview field relabels an instance on its next save, not ' +
+      'on the change. The dashboard labels an instance `preview ?? title ?? key`. ' +
+      '`_singletons/<name>` holds the one instance of a singleton component — a ' +
+      'component whose body carries `x-quillet.singleton: true`. Its `effectiveSchema` ' +
+      'is that component whatever the row or the folder says — and whether or not the ' +
+      'component still carries the flag, because the key is the binding and the flag ' +
+      'decides how many instances there may be rather than what one is bound to — and ' +
+      '`schemaSource` is ' +
+      '`singleton`; a `schema` on it is refused, and creating the component’s instance ' +
+      'anywhere else is too — including through a folder, so an `_index` in an ordinary ' +
+      'folder may not name a singleton as its `defaultSchema`. The flag itself is refused in the other ' +
+      'direction for the same reason: a component cannot become a singleton while ' +
+      'documents are instances of it or an `_index` defaults to it, so neither value is ' +
+      'ever left contradicting the other. Unlike `_schemas/`, the folder is served and ' +
+      'listed by delivery.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: localeQuerySchema,
@@ -252,6 +354,25 @@ export class DocumentsController {
       'Soft: the document stops being served, its history stays, and a later write ' +
       'to the same key brings it back where it left off. Refused with 409 `in_use` ' +
       'while live content still references the key — the references route says what. ' +
+      'Deleting a component (`_schemas/<name>`) is refused with 409 `in_use` and the ' +
+      'message `This component is in use.` while anything is bound to it — a live json ' +
+      'document by its own `schema`, by the default locale’s row for its key, by a ' +
+      'folder’s `defaultSchema` or by being its singleton, or another component that ' +
+      'embeds or references it; `usedBy` names the ' +
+      'first 50, sorted by key then locale. ' +
+      'Deleting the default locale’s row of a key does not unbind the key: its component ' +
+      'is read from that row whether or not the row is deleted, so every translation ' +
+      'stays bound to it, including one written after the delete. The remaining ' +
+      'translations are given that component explicitly as well, in the same ' +
+      'transaction; a key with more than 100 of them is refused with 409 `in_use` ' +
+      'instead. ' +
+      'Deleting a folder’s `_index` in the default locale is refused the same way, with ' +
+      'the message `This folder binds documents to a component.`, while its ' +
+      '`defaultSchema` is what binds live documents under it — `usedBy` names them. No ' +
+      'operation may leave a document whose stored body was written under a binding ' +
+      'without that binding: an unbound body is stored and served exactly as it was ' +
+      'sent. Delete those documents, or bind them directly, and the folder goes. An ' +
+      '`_index` in any other locale binds nothing and is never refused for this. ' +
       'The folder’s `syncSource` is decided before the document is looked for, so an ' +
       'actor the folder refuses hears the same 403 whether or not the key exists: the ' +
       '404 is not an existence oracle for a folder the caller may not read.',
@@ -285,7 +406,13 @@ export class DocumentsController {
       'still answers: the question is about the referrers. Under `references/` ' +
       'rather than `documents/{key}/references`, for the reason `versions/` is: a ' +
       'suffix after a wildcard key is ambiguous with the perfectly legal key ' +
-      '`docs/references`.',
+      '`docs/references`. ' +
+      'A link’s `ref` is reported here too, at the link’s own path. ' +
+      '`preview` is the value of the component’s `x-quillet.preview` field in the ' +
+      '*referrer’s* current body, trimmed and cut to 120 characters, or `null`. It is ' +
+      'derived on every save from the schema version the save was measured against: ' +
+      'changing a component’s preview field relabels an instance on its next save, not ' +
+      'on the change. The dashboard labels an instance `preview ?? title ?? key`.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: localeQuerySchema,

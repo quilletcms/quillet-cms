@@ -8,6 +8,7 @@ import {
   documentPageSchema,
   documentViewSchema,
   publishResponseSchema,
+  referencesViewSchema,
   versionPageSchema,
 } from '../src/documents/views.schema'
 import {
@@ -208,6 +209,21 @@ describe('the documented response shapes', () => {
     const history = await content.versions('docs/guides/intro', 'en-US')
     expect(history.status).toBe(200)
     expectMatches(versionPageSchema, history.body)
+
+    // A json page that points at the md one above, so `ReferenceUse` is
+    // checked with an entry in it rather than as an empty array — an empty
+    // list satisfies any item schema, which is not a check at all.
+    const referrer = await content.put('docs/guides/index', 'en-US', {
+      type: 'json',
+      content: { see: { $ref: 'docs/guides/intro' } },
+    })
+    expect(referrer.status).toBe(200)
+    const usedBy = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${project.slug}/envs/main/references/docs/guides/intro`)
+      .set('Cookie', owner.cookie)
+    expect(usedBy.status).toBe(200)
+    expect((usedBy.body as { usedBy: unknown[] }).usedBy).toHaveLength(1)
+    expectMatches(referencesViewSchema, usedBy.body)
   })
 
   it('answers publishing routes as `PublishResponse` describes', async () => {

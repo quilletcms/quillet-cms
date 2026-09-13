@@ -3,6 +3,7 @@ import { AssetsModule } from '../assets/assets.module'
 import { DocumentsModule } from '../documents/documents.module'
 import { KeysModule } from '../keys/keys.module'
 import { ProjectsModule } from '../projects/projects.module'
+import { SchemasModule } from '../schemas/schemas.module'
 import { DeliveryCacheService } from './delivery-cache.service'
 import { DeliveryInvalidationListener } from './delivery-invalidation.listener'
 import { AssetDeliveryController } from './asset-delivery.controller'
@@ -15,9 +16,11 @@ import { DeliveryRateLimitGuard } from './guards/delivery-rate-limit.guard'
  * The public delivery API and the cache in front of it.
  *
  * It consumes and exports nothing: `DocumentsModule` gives it the resolver and
- * the models, `ProjectsModule` and `KeysModule` give it what the guard needs to
- * decide whether a key may read this environment, and nothing anywhere imports
- * this module back. The invalidation listener is the only wire in the other
+ * the models, `SchemasModule` the one question the listing asks about the
+ * environment's components — which of them have their single instance at a
+ * reserved key (§6.6) — `ProjectsModule` and `KeysModule` what the guard needs
+ * to decide whether a key may read this environment, and nothing anywhere
+ * imports this module back. The invalidation listener is the only wire in the other
  * direction, and it is an event subscription rather than a dependency — which
  * is what lets publishing stay unaware that a cache exists at all.
  *
@@ -26,7 +29,7 @@ import { DeliveryRateLimitGuard } from './guards/delivery-rate-limit.guard'
  * this surface at all.
  */
 @Module({
-  imports: [DocumentsModule, ProjectsModule, KeysModule, AssetsModule],
+  imports: [DocumentsModule, ProjectsModule, KeysModule, AssetsModule, SchemasModule],
   // `AssetDeliveryController` first, and the order is load-bearing: it is
   // mounted at `d/v1/:project/assets/:id` and `DeliveryController` at
   // `d/v1/:project/:env/…`, so Express would hand `/d/v1/acme/assets/b7k2…`

@@ -99,7 +99,71 @@ export class SyncController {
       'a 413 rather than being truncated. A write that brings a deleted key back ' +
       'reports `updated` even when the bytes are unchanged and no version is appended: ' +
       'the key is serving again, and `unchanged` would have a lock file record nothing ' +
-      'about a change the push had just made.',
+      'about a change the push had just made. ' +
+      'A schema binds a *key* rather than one locale: a translation that sends no ' +
+      '`schema:` is bound by the default locale’s row — sanitised, validated and ' +
+      'reference-checked against it, on save and on publish alike — and a folder’s ' +
+      '`defaultSchema` fills the gap only where no row for the key names one. ' +
+      '`schema: null` clears this row’s own binding, and is refused with 422 on `schema` ' +
+      'where nothing else is left to bind the document: a write always carries a body, ' +
+      'and an unbound body is stored and served exactly as it was sent, so unbinding ' +
+      'and supplying content in one call is one request from sanitised to raw on the ' +
+      'delivery API. It stays legal wherever nothing is unbound by it — a document the ' +
+      'folder’s default still binds, and one that never had a binding. Delete the ' +
+      'document to write a body without one. ' +
+      'Deleting that row does not unbind the key: its component is read from that row ' +
+      'whether or not the row is deleted, so every translation stays bound to it, ' +
+      'including one written after the delete. The remaining translations are given ' +
+      'that component explicitly as well, in the same transaction; a key with more ' +
+      'than 100 of them refuses the batch with 409 `in_use` instead. ' +
+      'A field marked `x-quillet.translatable: false` is shared across locales: it ' +
+      'exists in the default locale only, and a body for another locale that holds ' +
+      'one is refused at that path rather than having it dropped — so a push never ' +
+      'silently loses what a file says. Every merge takes the default locale’s value ' +
+      'there, and it is not listed in `_meta.fallbacks`: it is not untranslated, it is ' +
+      'shared. Inside a list or a block list the flag is inert, because an array is ' +
+      'merged whole. ' +
+      'A rich text field — `x-quillet.widget: "richtext"` — is sanitised before the body ' +
+      'is validated or hashed: the tags `p br strong em u s a h1–h6 ul ol li blockquote ' +
+      'pre code hr`, `href` and `title` on a link, and the schemes `http https mailto tel`. ' +
+      'Everything else is dropped and its text kept, `maxLength` is measured afterwards, ' +
+      'and sanitising is idempotent — so a pull after a push converges. A link field ' +
+      'holds `{ label?, href }` or `{ label?, ref }`, exactly one of the two; a `ref` ' +
+      'names a live json document, joins `refs[]` and is served exactly as written. ' +
+      'A block of a list that names two or more components must say which one it is, ' +
+      'with `_component`: which component a block is decides whose rules it is under. ' +
+      'A list naming one component leaves it optional. So a list that gains a second ' +
+      'component needs `_component` added to the blocks already stored under it — until ' +
+      'then a push carrying them is refused, one message per block, and nothing stored ' +
+      'is changed or lost. ' +
+      'Every write here also derives the document’s `preview` — the value of the ' +
+      'component’s `x-quillet.preview` field in the body being written, trimmed and cut ' +
+      'to 120 characters — from the schema version the write was measured against. It ' +
+      'is what labels an instance in a listing, a picker and a validate report, so a ' +
+      'push relabels what it writes and nothing else. ' +
+      '`_singletons/` is an ordinary content prefix here — `_singletons/<name>` holds ' +
+      'the one instance of the component `<name>`, is bound to it by its key whether or ' +
+      'not that component still carries the flag, and is ' +
+      'covered by the whole-environment scope or by naming the folder. Pushing a ' +
+      'second instance of a singleton component, at any other key, is refused at that ' +
+      'entry, and so is an `_index` in an ordinary folder naming one as its ' +
+      '`defaultSchema` — as is the ' +
+      'component itself, if the flag goes on while documents are instances of it or an ' +
+      '`_index` defaults to it. ' +
+      'Deleting a component (`_schemas/<name>`) is refused with 409 `in_use` and the ' +
+      'message `This component is in use.` while anything is bound to it — a live json ' +
+      'document by its own `schema`, by the default locale’s row for its key, by a ' +
+      'folder’s `defaultSchema` or by being its singleton, or another component that ' +
+      'embeds or references it; `usedBy` names the ' +
+      'first 50, sorted by key then locale. Documents and components deleted in the same ' +
+      'batch do not count, so a push may stop using a component and remove it at once. ' +
+      'Deleting a folder’s `_index` in the default locale is refused the same way, with ' +
+      'the message `This folder binds documents to a component.`, while its ' +
+      '`defaultSchema` is what binds live documents under it — `usedBy` names them, and ' +
+      'documents deleted in the same batch do not count. No operation may leave a ' +
+      'document whose stored body was written under a binding without that binding: an ' +
+      'unbound body is stored and served exactly as it was sent. An `_index` in any ' +
+      'other locale binds nothing and is never refused for this.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     body: bulkSchema,

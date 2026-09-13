@@ -1,4 +1,9 @@
-import { deepMergeWithFallbacks, isPlainObject } from '../src/documents/merge'
+import {
+  deepMergeWithFallbacks,
+  isPlainObject,
+  sharedField,
+  sharedIn,
+} from '../src/documents/merge'
 
 describe('deepMergeWithFallbacks', () => {
   it('takes present fields from the override and missing ones from the base', () => {
@@ -155,5 +160,102 @@ describe('isPlainObject', () => {
     expect(isPlainObject('a')).toBe(false)
     expect(isPlainObject(1)).toBe(false)
     expect(isPlainObject(new Date())).toBe(false)
+  })
+})
+
+describe('shared paths', () => {
+  it('takes the base at a shared path, whatever the override holds', () => {
+    const shared = new Set(['sku'])
+    expect(
+      deepMergeWithFallbacks(
+        { sku: 'A-1', name: 'Chair' },
+        { sku: 'B-2', name: 'Stuhl' },
+        '',
+        shared,
+      ),
+    ).toEqual({ merged: { sku: 'A-1', name: 'Stuhl' }, fallbacks: [] })
+  })
+
+  it('does not call a shared path a fallback: it is not untranslated, it is shared', () => {
+    const shared = new Set(['sku'])
+    expect(
+      deepMergeWithFallbacks({ sku: 'A-1', name: 'Chair' }, { name: 'Stuhl' }, '', shared),
+    ).toEqual({
+      merged: { sku: 'A-1', name: 'Stuhl' },
+      fallbacks: [],
+    })
+    // The same body without the flag *is* a fallback: the difference between
+    // "nobody has translated this" and "this is not translated at all".
+    expect(deepMergeWithFallbacks({ sku: 'A-1', name: 'Chair' }, { name: 'Stuhl' })).toEqual({
+      merged: { sku: 'A-1', name: 'Stuhl' },
+      fallbacks: ['sku'],
+    })
+  })
+
+  it('works at a path inside a group and an embedded component', () => {
+    const shared = new Set(['specs.weight', 'cta.href'])
+    expect(
+      deepMergeWithFallbacks(
+        { specs: { weight: '4kg', note: 'EN' }, cta: { label: 'Shop', href: '/shop' } },
+        { specs: { weight: '9kg', note: 'DE' }, cta: { label: 'Kaufen', href: '/kaufen' } },
+        '',
+        shared,
+      ),
+    ).toEqual({
+      merged: { specs: { weight: '4kg', note: 'DE' }, cta: { label: 'Kaufen', href: '/shop' } },
+      fallbacks: [],
+    })
+  })
+
+  it('keeps the base\u2019s absence: a shared path the base does not hold is absent', () => {
+    expect(deepMergeWithFallbacks({}, { sku: 'B-2' }, '', new Set(['sku']))).toEqual({
+      merged: {},
+      fallbacks: [],
+    })
+  })
+
+  it('is inert inside an array, because an array merges whole (\u00a75)', () => {
+    // `sections.*.sku` is never in the set — `sharedPathsOf` drops wildcards —
+    // and a path that names the array itself replaces the whole thing.
+    expect(
+      deepMergeWithFallbacks(
+        { sections: [{ sku: 'A-1' }] },
+        { sections: [{ sku: 'B-2' }, { sku: 'C-3' }] },
+        '',
+        new Set(['sections.0.sku']),
+      ),
+    ).toEqual({ merged: { sections: [{ sku: 'B-2' }, { sku: 'C-3' }] }, fallbacks: [] })
+  })
+
+  it('takes a whole object from the base at a shared pointer path', () => {
+    // A `link`, an `image` and an `x-quillet.ref` are each *one* path whose
+    // value is an object — the only shared paths that are not scalars — so the
+    // base wins the whole of it rather than field by field. Merged, this would
+    // be the base's `href` under the translation's `label`.
+    expect(
+      deepMergeWithFallbacks(
+        { more: { label: 'Shop', href: 'https://shop.test' } },
+        { more: { label: 'Kaufen' } },
+        '',
+        new Set(['more']),
+      ),
+    ).toEqual({
+      merged: { more: { label: 'Shop', href: 'https://shop.test' } },
+      fallbacks: [],
+    })
+  })
+
+  it('names the paths an override holds that it may not', () => {
+    expect(sharedIn({ sku: 'B-2', name: 'Stuhl' }, new Set(['sku']))).toEqual(['sku'])
+    expect(sharedIn({ specs: { weight: '9kg' } }, new Set(['specs.weight']))).toEqual([
+      'specs.weight',
+    ])
+    expect(sharedIn({ name: 'Stuhl' }, new Set(['sku']))).toEqual([])
+    // A blank is a value a translator chose, so it is still a refusal.
+    expect(sharedIn({ sku: '' }, new Set(['sku']))).toEqual(['sku'])
+  })
+
+  it('words the refusal with the locale to go and fix it in', () => {
+    expect(sharedField('en-US')).toBe('This field is shared across locales; edit it in `en-US`.')
   })
 })

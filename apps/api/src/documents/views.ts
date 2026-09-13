@@ -1,3 +1,4 @@
+import { singletonNameOf } from '../schemas/singletons'
 import type { DocumentVersion } from './schemas/document-version.schema'
 
 /** Whether `searchable` was decided by the document or inherited from a folder. */
@@ -5,8 +6,19 @@ export const SEARCHABLE_SOURCES = ['document', 'folder'] as const
 
 export type SearchableSource = (typeof SEARCHABLE_SOURCES)[number]
 
-/** Whether the schema in force was named by the document or by its folder. */
-export const SCHEMA_SOURCES = ['document', 'folder'] as const
+/**
+ * Where the schema in force was named.
+ *
+ * Four answers, because they are four different things to do something about:
+ * `document` — this very row names it; `key` — the *default locale's* row
+ * names it and this one inherits, which is every translation the CLI and the
+ * dashboard write; `folder` — an ancestor `_index` decided it; `singleton` —
+ * the key *is* the binding, because it is `_singletons/<name>` and `<name>` is
+ * a singleton component (§6.6). A translator holding a translation has to be
+ * told which, and `document` covering the first two would say that the row in
+ * front of them names a schema it does not.
+ */
+export const SCHEMA_SOURCES = ['document', 'key', 'folder', 'singleton'] as const
 
 export type SchemaSource = (typeof SCHEMA_SOURCES)[number]
 
@@ -20,26 +32,76 @@ export type SchemaBinding = {
 /**
  * The schema in force for a document, and where it came from.
  *
- * The one place the rule lives: a document's own name wins, a folder's
- * `defaultSchema` fills the gap, and `schemaSource` says which of the two
- * answered. Both the management view and the delivery listing item are built
- * from it, and a second copy would let the two surfaces disagree about what a
- * body was checked against.
+ * The one place the rule lives, in this order of authority: a key under
+ * `_singletons/<name>` *is* the instance of `<name>`, whatever the row or the
+ * folder says (§6.6) — the binding is the key, which is why a `schema` on one
+ * is refused rather than ignored. Otherwise the document's own name wins, the
+ * *key*'s binding — the default locale's row — comes next, and a folder's
+ * `defaultSchema` fills the gap. Both the management view and the delivery
+ * listing item are built from it, and a second copy would let the two surfaces
+ * disagree about what a body was checked against.
+ *
+ * The key binds whether or not `<name>` still carries `x-quillet.singleton`.
+ * The flag decides how many instances there may be, not what this one is bound
+ * to, and it used to decide both: turning it off left a document that had been
+ * sanitised and validated against the component bound to nothing, so its next
+ * ordinary save stored its rich text raw, published it and delivered it. That
+ * is the invariant (§8.5) — no operation may leave a document whose stored body
+ * was written under a binding without that binding — and it is why this reader
+ * needs no set: `assertUnderSingletons` already words the rule the same way,
+ * refusing a `schema` on such a key *unconditionally, flag or no flag, because
+ * the key is the binding*, and two readers of one rule is how this branch has
+ * been bitten repeatedly. Turning the flag off stays legal, as §6.6 sanctions;
+ * nothing becomes unbound by it. The component itself cannot go while the key
+ * is live — the delete guard counts `_singletons/<name>` as bound to `<name>`
+ * with no regard for the flag either — so the name this answers always names a
+ * component the environment still holds.
+ *
+ * `key` is taken rather than derived because only the key can say the first
+ * one: the row carries no mark, and `_singletons/settings` has to report
+ * `settings` on every surface that draws it.
+ *
+ * `defaultLocaleSchema` is what makes a binding a property of the key rather
+ * than of one locale. `schema:` is sent on the save that establishes a
+ * document and left off every translation of it — that is what the CLI writes
+ * and what the dashboard sends — so a translation read on its own is bound to
+ * nothing, and a body bound to nothing is never sanitised, validated or
+ * reference-checked. Left `null` by a caller that does not know the default
+ * locale's row, which is every listing: those report a binding rather than
+ * enforce one.
+ *
+ * `schemaSource` distinguishes the four: `singleton` is the key itself,
+ * `document` is this row's own name, `key` is the default locale's row,
+ * `folder` is an ancestor's `defaultSchema`. The four are the four places to go
+ * and change it, which is the question a reader is really asking.
  */
 export function effectiveSchemaOf(
-  document: { type: string; schemaName: string | null },
+  document: { key: string; type: string; schemaName: string | null },
   folderDefaultSchema: string | null,
+  defaultLocaleSchema: string | null = null,
 ): SchemaBinding {
+  if (document.type === 'json') {
+    const name = singletonNameOf(document.key)
+    if (name !== null) return { effectiveSchema: name, schemaSource: 'singleton' }
+  }
   // `?? null` rather than the stored value: a row written before this field
   // existed carries no `schemaName` at all, and a view may never serve
   // `undefined`.
-  const schema = document.schemaName ?? null
+  const own = document.schemaName ?? null
+  const schema = own ?? defaultLocaleSchema ?? null
   // A folder's `defaultSchema` binds its json documents only: there is no body
   // to check in an md or text page, so one inherits nothing.
   const effectiveSchema = document.type === 'json' ? (schema ?? folderDefaultSchema) : null
   return {
     effectiveSchema,
-    schemaSource: effectiveSchema === null ? null : schema === null ? 'folder' : 'document',
+    schemaSource:
+      effectiveSchema === null
+        ? null
+        : own !== null
+          ? 'document'
+          : schema !== null
+            ? 'key'
+            : 'folder',
   }
 }
 
@@ -70,6 +132,11 @@ export type DocumentView = {
   effectiveSchema: string | null
   /** `null` exactly when `effectiveSchema` is. */
   schemaSource: SchemaSource | null
+  /**
+   * The value of the component's preview field in this document's current
+   * body, cut to 120 characters, or `null` (§8.3).
+   */
+  preview: string | null
   version: number | null
   contentHash: string | null
   publishedVersion: number | null
@@ -96,6 +163,12 @@ export type DocumentRow = {
   searchable: boolean | null
   /** Named as it is stored; the view calls it `schema`. */
   schemaName: string | null
+  /**
+   * Derived on save from the body and the schema in force, and read straight
+   * out. Optional in the type, not on the wire: a row written before the field
+   * existed carries none at all, and the view answers `null` for it.
+   */
+  preview?: string | null
   createdBy: string
   createdAt: Date
   updatedAt: Date
@@ -111,6 +184,17 @@ export type DocumentViewParts = {
   folderSearchable: boolean
   /** The folder's `defaultSchema`, used only when the document names none. */
   folderDefaultSchema: string | null
+  /**
+   * The schema the *default locale's* row names for this key, or `null`.
+   *
+   * A binding belongs to the key rather than to one locale
+   * (`effectiveSchemaOf`), and a view that left this out would report
+   * `effectiveSchema: null` for a translation every enforcing surface measures
+   * against a schema — which is also what the dashboard renders its form from.
+   * `null` for the default locale's own view, where the row above *is* the
+   * answer.
+   */
+  defaultLocaleSchema: string | null
 }
 
 /**
@@ -119,7 +203,7 @@ export type DocumentViewParts = {
  * to the client, and the leak would be silent.
  */
 export function toDocumentView(row: DocumentRow, parts: DocumentViewParts): DocumentView {
-  const binding = effectiveSchemaOf(row, parts.folderDefaultSchema)
+  const binding = effectiveSchemaOf(row, parts.folderDefaultSchema, parts.defaultLocaleSchema)
 
   return {
     key: row.key,
@@ -135,6 +219,9 @@ export function toDocumentView(row: DocumentRow, parts: DocumentViewParts): Docu
     schema: row.schemaName ?? null,
     effectiveSchema: binding.effectiveSchema,
     schemaSource: binding.schemaSource,
+    // A row written before this field existed carries none, and a view may
+    // never serve `undefined`.
+    preview: row.preview ?? null,
     version: parts.current?.number ?? null,
     contentHash: parts.current?.contentHash ?? null,
     publishedVersion: parts.published?.number ?? null,
@@ -159,6 +246,12 @@ export type ReferenceUse = {
    * but `{ "$ref": … }`.
    */
   path: string
+  /**
+   * The referrer's own label (§8.3), so the "Used by" panel can name a page by
+   * its headline rather than by its key alone. `null` where the referrer's
+   * component names no preview field, or its body does not fill it.
+   */
+  preview: string | null
 }
 
 /**

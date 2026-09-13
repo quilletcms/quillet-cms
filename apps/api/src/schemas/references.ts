@@ -1,5 +1,14 @@
 import { indexFolderOf } from '../documents/key.util'
-import { isSchemaKey, SCHEMA_NAME_PATTERN } from './schema-key'
+import { isSchemaKey } from './schema-key'
+import {
+  matchesIn,
+  matchesPattern,
+  propertyPathsOf,
+  type BranchCondition,
+  type SchemaPath,
+  type SchemaResolver,
+  type WhenUnnamed,
+} from './schema-paths'
 
 /**
  * A reference in a document body: `{ "$ref": "<key>" }` and nothing else.
@@ -65,148 +74,43 @@ export function refKeysOf(references: ContentReference[]): string[] {
  * shape of an array says nothing about how many entries a body will put in it.
  * `*` stands for one array index — see `matchesPattern`.
  */
-export type ReferenceProperty = { path: string; ref: string }
-
-/** How the walk loads a schema another one names by bare `$ref`. */
-export type SchemaResolver = (name: string) => Promise<Record<string, unknown> | null>
+export type ReferenceProperty = {
+  path: string
+  ref: string
+  /** The block lists this property sits inside — see `BranchCondition`. */
+  branches?: readonly BranchCondition[]
+}
 
 /**
  * Every `x-quillet.ref` property of a schema, as a pattern into a body.
  *
- * Structural, and deliberately narrow: it descends `properties` (a named field),
- * `items` (an array element, which contributes a `*`) and `$ref` — either
- * `#/…`, resolved as a JSON pointer into the schema being walked, or a bare
- * name, loaded through the resolver. Those are the things that put a *value* at
- * a path a body can be addressed by. A `oneOf` or a `patternProperties`
- * describes several shapes at once, so no single path pattern is true of it, and
- * a check that guessed one would refuse bodies for a property the author never
- * wrote.
- *
- * `$defs` is the ordinary way to write a schema whose shape repeats, so a walk
- * that stopped at `#/$defs/…` would silently stop checking the references of
- * every schema that had been tidied up.
- *
- * The resolver is the caller's, so the version read matches the version the
- * body was validated against: the draft on a save, what is live on a publish.
- * A schema that is missing resolves to nothing rather than failing — §2.1
- * accepts a schema naming one that has not arrived yet, and publishing is where
- * that becomes an error.
+ * A projection of `propertyPathsOf` rather than a second walk: "is this
+ * property a reference" and "is this property a link" are asked of the same
+ * node on the same save, and two descents would answer differently the first
+ * time either was touched. The walk's own rules — which keywords put a value
+ * at a path a body can be addressed by, how a `$ref` and a cycle are followed,
+ * why a missing schema resolves to nothing — live in `schema-paths`.
  */
 export async function referencePropertiesOf(
   schema: unknown,
   resolve: SchemaResolver,
 ): Promise<ReferenceProperty[]> {
-  const found: ReferenceProperty[] = []
-  await descend(schema, [], {
-    found,
-    resolve,
-    root: schema,
-    names: new Set(),
-    pointers: new Set(),
-  })
-  return found
+  const paths = await propertyPathsOf(schema, resolve)
+  return referencePropertiesIn(paths)
 }
 
-/**
- * What a descent carries besides the node it is at and the path that reached it.
- *
- * Both `seen` sets are scoped to the *path* rather than to the walk: a schema
- * reachable down two different properties is two reference properties, and only
- * a branch that has already opened something is going round in a circle. They
- * are two sets rather than one because a pointer means nothing outside the
- * document it points into — `#/$defs/item` in `page` and in `cta` are two
- * different subschemas that happen to be spelled the same.
- */
-type Descent = {
-  found: ReferenceProperty[]
-  resolve: SchemaResolver
-  /** The schema `#/…` resolves against: whichever one is being walked now. */
-  root: unknown
-  names: ReadonlySet<string>
-  pointers: ReadonlySet<string>
+/** The reference half of a descent that has already been made. */
+export function referencePropertiesIn(paths: readonly SchemaPath[]): ReferenceProperty[] {
+  return paths
+    .filter((entry): entry is SchemaPath & { ref: string } => entry.ref !== undefined)
+    .map((entry) => ({
+      path: entry.path,
+      ref: entry.ref,
+      ...(entry.branches ? { branches: entry.branches } : {}),
+    }))
 }
 
-async function descend(node: unknown, path: string[], at: Descent): Promise<void> {
-  if (node === null || typeof node !== 'object' || Array.isArray(node)) return
-  const schema = node as Record<string, unknown>
-
-  const ref = referenceNameOf(schema)
-  if (ref !== null) {
-    // The property is the reference: nothing below it is part of the body.
-    at.found.push({ path: path.join('.'), ref })
-    return
-  }
-
-  const named = schema.$ref
-  // Cycles are ordinary — a page holds a page — and are cut by what has been
-  // opened rather than by a depth: a schema already open on this path would
-  // contribute the same properties one level deeper, for ever.
-  if (typeof named === 'string' && named.startsWith('#')) {
-    if (at.pointers.has(named)) return
-    const pointed = resolvePointer(at.root, named)
-    await descend(pointed, path, { ...at, pointers: new Set([...at.pointers, named]) })
-    return
-  }
-  if (typeof named === 'string' && SCHEMA_NAME_PATTERN.test(named)) {
-    if (at.names.has(named)) return
-    const other = await at.resolve(named)
-    // A new root, and no pointers: a `#/$defs/…` inside the schema just loaded
-    // points into *that* one, and the pointers opened here say nothing there.
-    await descend(other, path, {
-      ...at,
-      root: other,
-      names: new Set([...at.names, named]),
-      pointers: new Set(),
-    })
-    return
-  }
-
-  const properties = schema.properties
-  if (properties !== null && typeof properties === 'object' && !Array.isArray(properties)) {
-    for (const [name, value] of Object.entries(properties as Record<string, unknown>)) {
-      await descend(value, [...path, name], at)
-    }
-  }
-
-  // `prefixItems` types the array position by position, so each entry's index
-  // is a segment the schema really did name — a wildcard here would let a
-  // reference typed for slot 0 be checked against slot 1's schema.
-  //
-  // Before `items`, and that order is the rule rather than a preference: in
-  // 2020-12 `items` describes the elements *past* the prefix, and
-  // `referenceNameAt` takes the first pattern that matches — so the literal
-  // index has to be offered before the wildcard that would also swallow it.
-  if (Array.isArray(schema.prefixItems)) {
-    for (const [index, item] of schema.prefixItems.entries()) {
-      await descend(item, [...path, String(index)], at)
-    }
-  }
-
-  // `items` is the schema of every element the prefix did not name, so one
-  // pattern with a wildcard index covers the rest however long a body is.
-  if (schema.items !== undefined) {
-    await descend(schema.items, [...path, WILDCARD], at)
-  }
-}
-
-/**
- * The subschema a `#/…` reference names, or `null` when it names nothing.
- *
- * RFC 6901, which is two escapes and a walk. `#` on its own is the root, which
- * is how a recursive schema spells itself.
- */
-function resolvePointer(root: unknown, ref: string): unknown {
-  let node = root
-  for (const escaped of ref.slice(1).split('/')) {
-    if (escaped === '') continue
-    // `~1` before `~0`, or an escaped tilde in front of a `1` would be read as
-    // an escaped slash.
-    const segment = escaped.replace(/~1/g, '/').replace(/~0/g, '~')
-    if (node === null || typeof node !== 'object') return null
-    node = Array.isArray(node) ? node[Number(segment)] : (node as Record<string, unknown>)[segment]
-  }
-  return node ?? null
-}
+export { matchesPattern, type SchemaResolver } from './schema-paths'
 
 /**
  * The schema a property's `x-quillet.ref` names, or `null` for any other
@@ -224,25 +128,6 @@ export function referenceNameOf(schema: Record<string, unknown>): string | null 
   return typeof ref === 'string' ? ref : null
 }
 
-/** What a pattern puts where a body has an array index. */
-const WILDCARD = '*'
-
-/**
- * Whether a body path is one of the places a pattern describes.
- *
- * Segment for segment, with `*` matching exactly one — an array index, which is
- * the only thing a schema cannot name in advance. Never a suffix or a prefix
- * match: `blocks` and `blocks.0` are a property and an element of it, and a
- * check that confused the two would look for a reference where the body holds
- * the array itself.
- */
-export function matchesPattern(path: string, pattern: string): boolean {
-  const segments = path.split('.')
-  const wanted = pattern.split('.')
-  if (segments.length !== wanted.length) return false
-  return wanted.every((segment, index) => segment === WILDCARD || segment === segments[index])
-}
-
 /**
  * The schema a reference at `path` must point at, or `null` when the schema
  * says nothing about that path.
@@ -250,9 +135,29 @@ export function matchesPattern(path: string, pattern: string): boolean {
  * `null` is the schema-less case and stays permissive (§4.1): a `{ "$ref": … }`
  * somewhere the schema never marked is still extracted — so delivery inlines it
  * and a deletion is guarded — and its target is simply not checked.
+ *
+ * `content` is the body the path came out of, and it is what tells two
+ * components in one block list apart: `quote.rel` and `snippet.rel` are the
+ * same path and may name different schemas, so the block's `_component` is
+ * what decides which rule a given reference is under. A property qualified by
+ * a branch is skipped where the body names nothing — an untyped reference is
+ * the permissive case, not a refusal — and a caller with no body in hand gets
+ * only the unqualified properties, for the same reason.
  */
-export function referenceNameAt(properties: ReferenceProperty[], path: string): string | null {
-  return properties.find((property) => matchesPattern(path, property.path))?.ref ?? null
+export function referenceNameAt(
+  properties: readonly ReferenceProperty[],
+  path: string,
+  content?: unknown,
+  unnamed: WhenUnnamed = 'skip',
+): string | null {
+  const segments = path === '' ? [] : path.split('.')
+  return (
+    properties.find((property) =>
+      property.branches
+        ? matchesIn(property, segments, content, unnamed)
+        : matchesPattern(path, property.path),
+    )?.ref ?? null
+  )
 }
 
 /**

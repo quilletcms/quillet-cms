@@ -2,18 +2,44 @@ import { Injectable } from '@nestjs/common'
 import { OnEvent } from '@nestjs/event-emitter'
 import { InjectModel } from '@nestjs/mongoose'
 import type { ValidateFunction } from 'ajv'
-import type { ClientSession, Model, Types } from 'mongoose'
+import { Types, type ClientSession, type Model } from 'mongoose'
 import type { FieldErrors } from '../common/errors/field-error'
-import { documentFilter, type ContentContext } from '../documents/context'
+import {
+  documentFilterIn,
+  scopeOf,
+  type ContentContext,
+  type ContentScope,
+} from '../documents/context'
 import { ABOVE_EVERY_KEY } from '../documents/key.util'
+import { NO_SHARED_PATHS, type SharedPaths } from '../documents/merge'
 import {
   DocumentVersion,
   type DocumentVersionDocument,
 } from '../documents/schemas/document-version.schema'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
 import { createAjv } from './ajv'
-import { referencePropertiesOf, type ReferenceProperty } from './references'
+import {
+  cycleFrom,
+  deepestEmbedder,
+  depthOf,
+  embedGraphOf,
+  MAX_EMBED_DEPTH,
+  withComponent,
+  wouldCycle,
+  withNamedBlocks,
+  wouldNest,
+} from './composition'
+import { previewFieldOf } from './preview'
+import { referencePropertiesIn, type ReferenceProperty } from './references'
+import {
+  descendSchema,
+  pathsWithWidget,
+  sharedPathsOf,
+  type QualifiedPattern,
+  type SchemaDescent,
+} from './schema-paths'
 import { SCHEMAS_PREFIX, schemaNameOf } from './schema-key'
+import { isSingletonSchema } from './singletons'
 import { bareRefsIn, forEachSchemaNode } from './schema-walk'
 import { SCHEMA_CHANGED, type SchemaChangedEvent } from './schemas.events'
 import { validateBody } from './validate'
@@ -59,25 +85,42 @@ export type SchemaCheck =
  * `forget` is what keeps it honest: a batch may *write* a schema, and every
  * answer taken before that is about the environment as it was. It is the same
  * reaction `SCHEMA_CHANGED` causes in the process-wide cache.
+ *
+ * Every key here is `${mode}:${name}` with no project or environment in it,
+ * which is sound only because one of these never crosses either: a cache is
+ * created per push, per publish, per references request and per single write,
+ * and each of those is one `ContentContext`. Anything that threaded one
+ * through two scopes would serve another environment's `hero`.
  */
 export type SchemaBatchCache = {
   names?: Set<string>
+  /**
+   * Which of those names are singleton components (§6.6).
+   *
+   * Memoised beside `names` and for the same reason: every json write asks it —
+   * the key's implicit binding and the "one instance" refusals are read from
+   * it — and the answer is one read of the environment's schema bodies, which a
+   * push of five hundred documents must not make five hundred times.
+   */
+  singletons?: Set<string>
   /** The bodies themselves, so two questions about one schema are one read. */
   stored: Map<string, StoredSchema | null>
   compiled: Map<string, CompiledSchema | null>
-  references: Map<string, ReferenceProperty[]>
+  /** One descent per schema: see `describe` for what it answers. */
+  paths: Map<string, SchemaDescent>
 }
 
 export function newSchemaBatchCache(): SchemaBatchCache {
-  return { stored: new Map(), compiled: new Map(), references: new Map() }
+  return { stored: new Map(), compiled: new Map(), paths: new Map() }
 }
 
 export function forgetSchemaBatchCache(cache: SchemaBatchCache | undefined): void {
   if (!cache) return
   cache.names = undefined
+  cache.singletons = undefined
   cache.stored.clear()
   cache.compiled.clear()
-  cache.references.clear()
+  cache.paths.clear()
 }
 
 /** How a caller says which session to read in, and what it already knows. */
@@ -257,10 +300,11 @@ export class SchemasService {
   ): Promise<Set<string>> {
     if (cache?.names) return cache.names
 
+    const scope = scopeOf(ctx)
     const rows = await this.documents
       .find({
-        projectId: ctx.project._id,
-        envId: ctx.environment._id,
+        projectId: scope.projectId,
+        envId: scope.envId,
         deletedAt: null,
         key: { $gte: SCHEMAS_PREFIX, $lt: SCHEMAS_PREFIX + ABOVE_EVERY_KEY },
       })
@@ -293,10 +337,33 @@ export class SchemasService {
     mode: SchemaMode,
     session?: ClientSession | null,
   ): Promise<StoredSchema | null> {
+    return this.schemaIn(scopeOf(ctx), name, mode, session)
+  }
+
+  /**
+   * `schemaOf`, for a caller that holds a scope rather than a context.
+   *
+   * The whole read chain below this point is scoped: a schema is looked up by
+   * project, environment and default locale, and nothing about it depends on
+   * who is asking — which is what lets delivery (a `ResolveContext` and no
+   * membership) ask the same questions the management surfaces do.
+   *
+   * The one read every other read funnels through, `schemaOf` included, which
+   * is why it is public rather than private: "how many times did this batch go
+   * to the database for `hero`" is a question about *this* method, and a test
+   * that asked it of the context-holding wrapper would stop seeing the reads
+   * the moment one caller converted its own scope.
+   */
+  async schemaIn(
+    scope: ContentScope,
+    name: string,
+    mode: SchemaMode,
+    session?: ClientSession | null,
+  ): Promise<StoredSchema | null> {
     // A schema lives in the default locale and nowhere else (§2.1), so this is
     // the whole document rather than one translation of it.
     const document = await this.documents
-      .findOne(documentFilter(ctx, SCHEMAS_PREFIX + name, ctx.project.defaultLocale))
+      .findOne(documentFilterIn(scope, SCHEMAS_PREFIX + name, scope.defaultLocale))
       .select({ currentVersionId: 1, publishedVersionId: 1 })
       .session(session ?? null)
       .lean<{
@@ -337,7 +404,7 @@ export class SchemasService {
     const known = options.cache?.compiled.get(batchKey)
     if (known !== undefined) return known
 
-    const compiled = await this.compileNamed(ctx, name, mode, options)
+    const compiled = await this.compileNamed(scopeOf(ctx), name, mode, options)
     options.cache?.compiled.set(batchKey, compiled)
     return compiled
   }
@@ -365,40 +432,128 @@ export class SchemasService {
   }
 
   /**
-   * Where a schema says a body carries references, and what each must point at.
+   * The one descent of a schema, remembered for the batch that asked.
    *
-   * Read in the same mode as the validator that just ran, and through the same
-   * `$ref` resolution: the properties of a draft schema describe a draft body,
+   * Five questions are asked of the same nodes on the same write — where a
+   * reference belongs, where a rich text field is, where a link is, which
+   * paths are shared across locales, and which objects are groups — so there
+   * is one walk and five projections of it. Five walks would eventually
+   * disagree about whether a path inside an embedded component counts.
+   *
+   * Read in the same mode as the validator that is about to run, through the
+   * same `$ref` resolution: the paths of a draft schema describe a draft body,
    * and measuring one against the other is the whole reason both are read in
    * the caller's session.
    *
-   * Cached per batch beside the compiled validators rather than per process. It
-   * is two cheap reads and a walk of a body-less object, where compiling is
-   * code generation — and a push of five hundred pages in one folder is the
-   * only place the repetition is worth anything.
+   * Keyed by the version actually being read, as `readSchema` is: a publish
+   * making `hero` live reads its draft, and an entry stored under
+   * `published:hero` would be handed to the next call that meant the old one.
+   *
+   * Cached per batch rather than per process: it is two cheap reads and a walk
+   * of a body-less object, where compiling is code generation — and a push of
+   * five hundred pages in one folder is the only place the repetition is worth
+   * anything.
    */
+  async describe(
+    scope: ContentScope,
+    name: string,
+    mode: SchemaMode,
+    options: SchemaReadOptions = {},
+  ): Promise<SchemaDescent> {
+    const key = `${this.modeFor(name, mode, options)}:${name}`
+    const known = options.cache?.paths.get(key)
+    if (known) return known
+
+    const stored = await this.readSchema(scope, name, mode, options)
+    const descent = stored
+      ? await descendSchema(stored.content, async (other) => {
+          const resolved = await this.readSchema(scope, other, mode, options)
+          return resolved?.content ?? null
+        })
+      : { paths: [], groups: [] }
+    options.cache?.paths.set(key, descent)
+    return descent
+  }
+
+  /**
+   * Every `widget: richtext` path of a schema, as patterns.
+   *
+   * What the sanitiser rewrites before a body is validated or hashed (§8.2).
+   */
+  async richtextPaths(
+    scope: ContentScope,
+    name: string,
+    mode: SchemaMode,
+    options: SchemaReadOptions = {},
+  ): Promise<QualifiedPattern[]> {
+    return pathsWithWidget((await this.describe(scope, name, mode, options)).paths, 'richtext')
+  }
+
+  /** The same for `widget: link` (§8.4). */
+  async linkPaths(
+    scope: ContentScope,
+    name: string,
+    mode: SchemaMode,
+    options: SchemaReadOptions = {},
+  ): Promise<QualifiedPattern[]> {
+    return pathsWithWidget((await this.describe(scope, name, mode, options)).paths, 'link')
+  }
+
+  /**
+   * The paths the schema in force marks shared, as a set (§5).
+   *
+   * A scope rather than a `ContentContext`, because delivery is one of the four
+   * surfaces that has to agree about this and holds no context at all. Read
+   * from the same descent the reference properties and the widget paths come
+   * from, in the mode the caller is resolving in: a save merges over the
+   * default locale's draft and delivery merges over what is live, and the
+   * schema version follows the surface exactly as it does everywhere else.
+   */
+  async sharedPaths(
+    scope: ContentScope,
+    name: string,
+    mode: SchemaMode,
+    options: SchemaReadOptions = {},
+  ): Promise<SharedPaths> {
+    const paths = sharedPathsOf((await this.describe(scope, name, mode, options)).paths)
+    return paths.length === 0 ? NO_SHARED_PATHS : new Set(paths)
+  }
+
+  /** Every inline object of a schema, which is where `_component` is nobody's. */
+  async groupPaths(
+    scope: ContentScope,
+    name: string,
+    mode: SchemaMode,
+    options: SchemaReadOptions = {},
+  ): Promise<QualifiedPattern[]> {
+    return (await this.describe(scope, name, mode, options)).groups
+  }
+
+  /**
+   * The schema's preview field, read through the batch's own schema cache.
+   *
+   * A read rather than a projection of the descent: the setting is on the root
+   * body and the descent walks the fields under it, so this is the one question
+   * about a schema that the walk has no answer to.
+   */
+  async previewFieldFor(
+    scope: ContentScope,
+    name: string,
+    mode: SchemaMode,
+    options: SchemaReadOptions = {},
+  ): Promise<string | null> {
+    const stored = await this.readSchema(scope, name, mode, options)
+    return stored ? previewFieldOf(stored.content) : null
+  }
+
+  /** Where a schema says a body carries references, and what each must point at. */
   async referenceProperties(
     ctx: ContentContext,
     name: string,
     mode: SchemaMode,
     options: SchemaReadOptions = {},
   ): Promise<ReferenceProperty[]> {
-    // Keyed by the version actually being read, as `readSchema` is: a publish
-    // that is making `hero` live reads its draft, and an entry stored under
-    // `published:hero` would be handed to the next call that meant the old one.
-    const batchKey = `${this.modeFor(name, mode, options)}:${name}`
-    const known = options.cache?.references.get(batchKey)
-    if (known) return known
-
-    const stored = await this.readSchema(ctx, name, mode, options)
-    const properties = stored
-      ? await referencePropertiesOf(stored.content, async (other) => {
-          const resolved = await this.readSchema(ctx, other, mode, options)
-          return resolved?.content ?? null
-        })
-      : []
-    options.cache?.references.set(batchKey, properties)
-    return properties
+    return referencePropertiesIn((await this.describe(scopeOf(ctx), name, mode, options)).paths)
   }
 
   /**
@@ -419,7 +574,150 @@ export class SchemasService {
     content: unknown,
     session: ClientSession,
   ): Promise<CompiledSchema> {
-    return this.compile(ctx, content, 'current', { session }, name)
+    return this.compile(scopeOf(ctx), content, 'current', { session }, name)
+  }
+
+  /**
+   * Every schema body of the environment in one mode, by name.
+   *
+   * Two queries for the whole set: the rows over the reserved folder's key
+   * range, and their versions in one `$in`. Three callers need it and all
+   * three need *all* of them — the composition rules measure a subtree and
+   * every component above it (§4.3), the delete guard asks which schemas name
+   * this one (§8.5), and the listing reports each one's title and field count
+   * (§8.3) — so a read per name would be a fan-out on the write path.
+   *
+   * Bounded by what an environment holds: a handful of schemas, the same set
+   * `namesIn` scans. In the caller's session where there is one, so a push that
+   * writes `page` and `section` together measures them against each other.
+   */
+  async bodiesIn(
+    scope: ContentScope,
+    mode: SchemaMode,
+    options: SchemaReadOptions = {},
+  ): Promise<Map<string, Record<string, unknown>>> {
+    const rows = await this.documents
+      .find({
+        // Cast for the reason `documentFilterIn` gives: a scope carries either
+        // form, and the filter says which one it compares.
+        projectId: new Types.ObjectId(scope.projectId),
+        envId: new Types.ObjectId(scope.envId),
+        deletedAt: null,
+        locale: scope.defaultLocale,
+        key: { $gte: SCHEMAS_PREFIX, $lt: SCHEMAS_PREFIX + ABOVE_EVERY_KEY },
+      })
+      .select({ key: 1, currentVersionId: 1, publishedVersionId: 1 })
+      .session(options.session ?? null)
+      .lean<
+        {
+          key: string
+          currentVersionId?: Types.ObjectId | null
+          publishedVersionId?: Types.ObjectId | null
+        }[]
+      >()
+      .exec()
+
+    const wanted = new Map<string, Types.ObjectId>()
+    for (const row of rows) {
+      const name = schemaNameOf(row.key)
+      if (name === null) continue
+      const id =
+        this.modeFor(name, mode, options) === 'published'
+          ? row.publishedVersionId
+          : row.currentVersionId
+      if (id) wanted.set(name, id)
+    }
+    if (wanted.size === 0) return new Map()
+
+    const versions = await this.versions
+      .find({ _id: { $in: [...wanted.values()] } })
+      .select({ content: 1 })
+      .session(options.session ?? null)
+      .lean<{ _id: Types.ObjectId; content?: unknown }[]>()
+      .exec()
+    const contentById = new Map(versions.map((version) => [String(version._id), version.content]))
+
+    const bodies = new Map<string, Record<string, unknown>>()
+    for (const [name, id] of wanted) {
+      const content = contentById.get(String(id))
+      if (content === null || typeof content !== 'object' || Array.isArray(content)) continue
+      bodies.set(name, content as Record<string, unknown>)
+    }
+    return bodies
+  }
+
+  /**
+   * The names of the components that carry `x-quillet.singleton: true`.
+   *
+   * One read of the environment's schema bodies, memoised on the batch cache
+   * where the caller has one. It is the current draft's flag on every surface,
+   * delivery included, for the reason the binding is (api R11): it is what the
+   * last save was measured against.
+   */
+  async singletonsIn(scope: ContentScope, options: SchemaReadOptions = {}): Promise<Set<string>> {
+    if (options.cache?.singletons) return options.cache.singletons
+    const bodies = await this.bodiesIn(scope, 'current', options)
+    const names = new Set<string>()
+    for (const [name, body] of bodies) if (isSingletonSchema(body)) names.add(name)
+    if (options.cache) options.cache.singletons = names
+    return names
+  }
+
+  /**
+   * Refuses a schema whose embeddings would nest too deep or close a cycle.
+   *
+   * Read from the environment with the body being written substituted in, so
+   * both directions of §4.3 are one measurement: saving `page` measures its own
+   * subtree, and saving `card` measures every component that embeds it. The
+   * batch's own entries come first because `bodiesIn` reads in the session —
+   * a push carrying `page` and `section` together measures them against each
+   * other rather than against what the environment held before it.
+   *
+   * The cycle first: a name on a cycle has no depth, so measuring one would
+   * report a number instead of the shape that produced it.
+   */
+  async assertComposable(
+    ctx: ContentContext,
+    name: string,
+    content: unknown,
+    session: ClientSession,
+    cache?: SchemaBatchCache,
+  ): Promise<FieldErrors | null> {
+    const bodies = await this.bodiesIn(scopeOf(ctx), 'current', { session, cache })
+    if (content !== null && typeof content === 'object' && !Array.isArray(content)) {
+      bodies.set(name, content as Record<string, unknown>)
+    } else {
+      bodies.delete(name)
+    }
+    const graph = embedGraphOf(bodies)
+
+    const cycle = cycleFrom(name, graph)
+    if (cycle) {
+      return { [`content.${cycle.path.join('.')}`]: wouldCycle(name, cycle.through) }
+    }
+
+    const above = deepestEmbedder(name, graph)
+    for (const edge of graph.get(name) ?? []) {
+      const below = depthOf(edge.name, graph)
+      // A component with no depth is one on a cycle of its own, which this save
+      // is not part of — `cycleFrom` above only finds cycles through `name`, so
+      // the only way to be here is a body stored before these rules were, which
+      // is the migration case. The author gets the shape that is actually wrong
+      // rather than "Infinity levels deep", on their own edge, because deleting
+      // it is the one fix available to them.
+      if (!Number.isFinite(below)) {
+        const beneath = cycleFrom(edge.name, graph)
+        if (beneath) {
+          return {
+            [`content.${edge.path.join('.')}`]: wouldCycle(edge.name, beneath.through),
+          }
+        }
+      }
+      const depth = above + 1 + below
+      if (depth <= MAX_EMBED_DEPTH) continue
+      return { [`content.${edge.path.join('.')}`]: wouldNest(edge.name, depth) }
+    }
+    return null
   }
 
   /**
@@ -432,17 +730,17 @@ export class SchemasService {
    * Publishes are rare and compiling is the cheap half of them.
    */
   private async compileNamed(
-    ctx: ContentContext,
+    scope: ContentScope,
     name: string,
     mode: SchemaMode,
     options: SchemaReadOptions,
   ): Promise<CompiledSchema | null> {
-    const envId = String(ctx.environment._id)
+    const envId = String(scope.envId)
     // Read before the schema is, so an invalidation that arrives while this
     // call is compiling is one this entry loses to rather than outlives.
     const generation = this.generationOf(envId)
     const reading = this.modeFor(name, mode, options)
-    const stored = await this.readSchema(ctx, name, mode, options)
+    const stored = await this.readSchema(scope, name, mode, options)
     if (!stored) return null
 
     const cacheable = !options.alsoPublishing?.size
@@ -450,7 +748,7 @@ export class SchemasService {
     const cached = cacheable ? this.cachedEntry(envId, key) : undefined
     if (cached) return cached
 
-    const compiled = await this.compile(ctx, stored.content, mode, options, name)
+    const compiled = await this.compile(scope, stored.content, mode, options, name)
     if (cacheable) this.remember(envId, key, compiled, generation)
     return compiled
   }
@@ -466,7 +764,7 @@ export class SchemasService {
    * else (`forgetSchemaBatchCache`).
    */
   private async readSchema(
-    ctx: ContentContext,
+    scope: ContentScope,
     name: string,
     mode: SchemaMode,
     options: SchemaReadOptions,
@@ -476,7 +774,7 @@ export class SchemasService {
     const known = options.cache?.stored.get(key)
     if (known !== undefined) return known
 
-    const stored = await this.schemaOf(ctx, name, reading, options.session)
+    const stored = await this.schemaIn(scope, name, reading, options.session)
     options.cache?.stored.set(key, stored)
     return stored
   }
@@ -503,22 +801,35 @@ export class SchemasService {
    * `self` is the name the schema being compiled is known by, registered
    * alongside the rest so a recursive schema can name itself — and registered
    * from the body in hand rather than from the database, which on a save is a
-   * version behind.
+   * version behind. It is also the name this schema's own `_component` is a
+   * `const` of; a compile with no `self` — which no current caller makes, since
+   * both `compileDraft` and `compileNamed` pass a name — gets none, because a
+   * body with no name has nothing to be the `const` of.
    */
   private async compile(
-    ctx: ContentContext,
+    scope: ContentScope,
     content: unknown,
     mode: SchemaMode,
     options: SchemaReadOptions,
     self?: string,
   ): Promise<CompiledSchema> {
-    const referenced = await this.resolveRefs(ctx, content, mode, options, self)
-    const ajv = createAjv()
+    const referenced = await this.resolveRefs(scope, content, mode, options, self)
+    // `verbose` here and nowhere else: this instance's errors become the
+    // sentences a *content editor* reads, and the block-list one is read off
+    // the failing schema node (`AjvOptions.verbose`).
+    const ajv = createAjv({ verbose: true })
     try {
-      for (const [name, body] of referenced) ajv.addSchema(withoutIds(body), name)
+      // `_component` on every schema in the registry, not only on the one being
+      // compiled: the property is what makes a `oneOf` of components decidable,
+      // and the schemas it decides between are the *referenced* ones (§4.2).
+      for (const [name, body] of referenced) {
+        ajv.addSchema(withComponent(withNamedBlocks(withoutIds(body)), name) as object, name)
+      }
       // One stripped copy, registered and compiled: two calls with two copies
       // would put the same schema in the registry twice.
-      const own = withoutIds(content)
+      const own = self
+        ? (withComponent(withNamedBlocks(withoutIds(content)), self) as object)
+        : (withNamedBlocks(withoutIds(content)) as object)
       if (self) ajv.addSchema(own, self)
       return { ok: true, validate: ajv.compile(own) }
     } catch (err) {
@@ -535,7 +846,7 @@ export class SchemasService {
    * draft references, and what is live against what is live.
    */
   private async resolveRefs(
-    ctx: ContentContext,
+    scope: ContentScope,
     content: unknown,
     mode: SchemaMode,
     options: SchemaReadOptions,
@@ -550,7 +861,7 @@ export class SchemasService {
       for (const name of frontier) {
         if (seen.has(name)) continue
         seen.add(name)
-        const stored = await this.readSchema(ctx, name, mode, options)
+        const stored = await this.readSchema(scope, name, mode, options)
         // Missing: registered as "anything" so the compile still succeeds.
         resolved.set(name, stored?.content ?? {})
         if (stored) next.push(...bareRefsIn(stored.content).map((ref) => ref.name))

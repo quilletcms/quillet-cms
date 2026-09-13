@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose'
-import { Types, type HydratedDocument } from 'mongoose'
+import { SchemaTypes, Types, type HydratedDocument } from 'mongoose'
 import { KEY_KINDS, SCOPES, type KeyKind, type Scope } from '../scopes'
 
 /**
@@ -12,7 +12,7 @@ import { KEY_KINDS, SCOPES, type KeyKind, type Scope } from '../scopes'
  */
 @Schema({ collection: 'api_keys', timestamps: true })
 export class ApiKey {
-  @Prop({ type: Types.ObjectId, required: true })
+  @Prop({ type: SchemaTypes.ObjectId, required: true })
   projectId!: Types.ObjectId
 
   /**
@@ -20,7 +20,7 @@ export class ApiKey {
    * the project. A delivery key always names one; a CLI key may. What tells the
    * two kinds apart is `kind`, never this.
    */
-  @Prop({ type: Types.ObjectId, default: null })
+  @Prop({ type: SchemaTypes.ObjectId, default: null })
   envId!: Types.ObjectId | null
 
   /** What a person calls it in the dashboard — "CI", "marketing site". */

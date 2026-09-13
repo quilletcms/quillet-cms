@@ -1,4 +1,14 @@
 import type { ErrorObject } from 'ajv'
+import { COMPONENT_KEY, SAY_WHICH_COMPONENT } from './composition'
+
+export { SAY_WHICH_COMPONENT }
+
+/** What a body that matched none of a `oneOf`'s branches is told. */
+export const NO_SHAPE_MATCHED = 'This value does not match any of the allowed shapes.'
+
+/** What a block that could be any of several components is told. */
+export const mustBeOneOf = (names: string[]): string =>
+  `Must be one of: ${names.join(', ')} — say which with \`${COMPONENT_KEY}\`.`
 
 /**
  * One ajv error as a sentence somebody can act on.
@@ -19,7 +29,12 @@ export function humanise(error: ErrorObject): string {
   const params = error.params as Record<string, unknown>
   switch (error.keyword) {
     case 'required':
-      return `Missing \`${String(params.missingProperty)}\`.`
+      // The marker is the compiler's, required only on a block of a list that
+      // names several components (§4.2), so its absence is not a field the
+      // author forgot — it is the list asking which of its components this is.
+      return params.missingProperty === COMPONENT_KEY
+        ? SAY_WHICH_COMPONENT
+        : `Missing \`${String(params.missingProperty)}\`.`
     case 'type':
       return `Must be ${article(types(params.type))}.`
     case 'enum':
@@ -49,9 +64,51 @@ export function humanise(error: ErrorObject): string {
       return `Unknown field \`${String(params.unevaluatedProperty)}\`.`
     case 'format':
       return `Must be a valid ${String(params.format)}.`
+    // Reachable because of the injection (§4.2): a body that carries
+    // `_component` has to name the schema it is being checked against, and the
+    // name is both the rule and the fix, so the sentence is the value itself.
+    // `validate.ts` is what keeps a *block list*'s rejected branch from
+    // reporting this against a name that was right.
+    case 'const':
+      return `Must be \`${String(params.allowedValue)}\`.`
+    case 'oneOf': {
+      // A block list is the one place a `oneOf` is legal (§4.2), so its
+      // branches are bare component names and the sentence can name them —
+      // which is also the fix: the item has to say which one it is. `verbose`
+      // is what puts the node on the error; anything else falls back.
+      const names = blockNamesOf(error)
+      return names.length > 0 ? mustBeOneOf(names) : NO_SHAPE_MATCHED
+    }
     default:
       return 'Invalid value.'
   }
+}
+
+/**
+ * The components a failed `oneOf` was choosing between, or nothing.
+ *
+ * Read from the schema node ajv attached rather than from `params`, which
+ * carries only which branches passed. Every branch has to be a bare name for
+ * the list to mean anything: a `oneOf` of inline objects is refused on save
+ * (§4.2) but a body stored before that rule existed still has to produce a
+ * sentence rather than a half-written one.
+ *
+ * A `#/$defs/` prefix is stripped if one ever arrives. Nothing produces it
+ * today — every schema this API compiles names its components bare — so this
+ * is a pointer-shaped wrapper's *hypothetical* form, not a caller's: if one is
+ * ever validated here, the reader answers with names rather than pointers.
+ */
+function blockNamesOf(error: ErrorObject): string[] {
+  const branches = (error as { parentSchema?: { oneOf?: unknown } }).parentSchema?.oneOf
+  if (!Array.isArray(branches)) return []
+  const names = branches.map((branch) =>
+    branch !== null && typeof branch === 'object' && !Array.isArray(branch)
+      ? (branch as { $ref?: unknown }).$ref
+      : undefined,
+  )
+  return names.every((name): name is string => typeof name === 'string')
+    ? names.map((name) => name.replace(/^#\/\$defs\//, ''))
+    : []
 }
 
 /**
@@ -68,7 +125,11 @@ export function humanise(error: ErrorObject): string {
 export function fieldOf(error: ErrorObject): string {
   const params = error.params as Record<string, unknown>
   const segments = ['content', ...pointerSegments(error.instancePath)]
-  if (error.keyword === 'required') segments.push(String(params.missingProperty))
+  // …except the marker, which the block itself has to supply: the author
+  // never wrote a `_component` input and cannot be pointed at one.
+  if (error.keyword === 'required' && params.missingProperty !== COMPONENT_KEY) {
+    segments.push(String(params.missingProperty))
+  }
   if (error.keyword === 'additionalProperties') segments.push(String(params.additionalProperty))
   if (error.keyword === 'unevaluatedProperties') segments.push(String(params.unevaluatedProperty))
   return segments.join('.')

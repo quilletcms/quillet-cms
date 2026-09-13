@@ -24,8 +24,26 @@ describe('the schema handlers', () => {
     // `landing/` hands its documents `hero`, so both locales of `landing/hero`
     // count; `cta` is a draft nobody has bound anything to yet.
     expect(data?.items).toEqual([
-      { name: 'cta', version: 1, publishedVersion: null, documents: 0 },
-      { name: 'hero', version: 2, publishedVersion: 1, documents: 2 },
+      {
+        name: 'cta',
+        version: 1,
+        publishedVersion: null,
+        documents: 0,
+        title: null,
+        fields: 2,
+        embeds: [],
+        singleton: false,
+      },
+      {
+        name: 'hero',
+        version: 2,
+        publishedVersion: 1,
+        documents: 2,
+        title: null,
+        fields: 2,
+        embeds: [],
+        singleton: false,
+      },
     ])
   })
 
@@ -48,8 +66,8 @@ describe('the schema handlers', () => {
   it('validates every document the schema is in force for, in key order', async () => {
     const { data } = await api.POST(VALIDATE, { params: { path: { ...acme, name: 'hero' } } })
     expect(data?.results).toEqual([
-      { key: 'landing/hero', locale: 'de-DE', valid: true, fields: {} },
-      { key: 'landing/hero', locale: 'en-US', valid: true, fields: {} },
+      { key: 'landing/hero', locale: 'de-DE', valid: true, fields: {}, preview: null },
+      { key: 'landing/hero', locale: 'en-US', valid: true, fields: {}, preview: null },
     ])
   })
 
@@ -64,6 +82,7 @@ describe('the schema handlers', () => {
       locale: 'en-US',
       valid: false,
       fields: { 'content.title': 'Missing `title`.', 'content.subtitle': 'Must be a string.' },
+      preview: null,
     })
   })
 
@@ -78,6 +97,7 @@ describe('the schema handlers', () => {
       locale: 'en-US',
       valid: false,
       fields: { 'content.tagline': 'Unknown field `tagline`.' },
+      preview: null,
     })
   })
 
@@ -93,7 +113,7 @@ describe('the schema handlers', () => {
       params: { path: { ...acme, name: 'hero' }, query: { mode: 'published' } },
     })
     expect(live.data?.results).toEqual([
-      { key: 'landing/hero', locale: 'en-US', valid: true, fields: {} },
+      { key: 'landing/hero', locale: 'en-US', valid: true, fields: {}, preview: null },
     ])
   })
 
@@ -157,6 +177,60 @@ describe('the schema handlers', () => {
       schema: null,
       effectiveSchema: 'hero',
       schemaSource: 'folder',
+    })
+  })
+
+  it('derives a document’s preview from the schema in force, as the API does', async () => {
+    // The schema names a preview field, the way the builder writes one (§2.1).
+    await api.PUT(DOCUMENT, {
+      params: { path: { ...acme, key: '_schemas/hero' }, query: { locale: 'en-US' } },
+      body: {
+        type: 'json',
+        content: { ...structuredClone(fx.heroSchema), 'x-quillet': { preview: 'title' } },
+      },
+    })
+
+    const saved = await api.PUT(DOCUMENT, {
+      params: { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en-US' } },
+      body: { type: 'json', content: { title: '  Everything is 20% off  ' } },
+    })
+    expect(saved.data?.preview).toBe('Everything is 20% off')
+
+    // Cut to 120, and `null` for a field the body leaves empty.
+    const long = await api.PUT(DOCUMENT, {
+      params: { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en-US' } },
+      body: { type: 'json', content: { title: 'x'.repeat(200) } },
+    })
+    expect(long.data?.preview).toHaveLength(120)
+
+    const empty = await api.PUT(DOCUMENT, {
+      params: { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en-US' } },
+      body: { type: 'json', content: { title: '' } },
+    })
+    expect(empty.data?.preview).toBeNull()
+  })
+
+  it('reports a component’s title, field count, embeds and singleton flag', async () => {
+    await api.PUT(DOCUMENT, {
+      params: { path: { ...acme, key: '_schemas/page' }, query: { locale: 'en-US' } },
+      body: {
+        type: 'json',
+        title: 'From the metadata',
+        content: {
+          type: 'object',
+          title: 'Page',
+          properties: { hero: { $ref: 'hero' }, cta: { $ref: 'cta' } },
+          'x-quillet': { singleton: true },
+        },
+      },
+    })
+    const { data } = await api.GET(SCHEMAS, { params: { path: acme } })
+    // The body's own title wins over the document's metadata (§8.3).
+    expect(data?.items.find((item) => item.name === 'page')).toMatchObject({
+      title: 'Page',
+      fields: 2,
+      embeds: ['cta', 'hero'],
+      singleton: true,
     })
   })
 

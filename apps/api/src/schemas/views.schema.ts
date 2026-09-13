@@ -11,12 +11,24 @@ export const validateResultSchema = z
      * renders a report and a refused save the same way. Empty when valid.
      */
     fields: z.record(z.string(), z.string()),
+    preview: z
+      .string()
+      .nullable()
+      .meta({
+        description:
+          'The document’s stored label: the value of the component’s preview field in ' +
+          'its current body, cut to 120 characters, or `null`. The dashboard labels an ' +
+          'instance `preview ?? title ?? key`.',
+      }),
   })
   .meta({
     description:
       'One document checked against a schema, and why it failed. For a locale other ' +
       'than the project’s default, `fields` describes the resolved body — this locale ' +
-      'merged over the default’s — because that is what a reader receives.',
+      'merged over the default’s — because that is what a reader receives. A field ' +
+      'marked `x-quillet.translatable: false` is measured with the default locale’s ' +
+      'value, so a translation is never reported broken for one; inside a list or a ' +
+      'block list the flag is inert, because an array is merged whole.',
   })
 
 /** `SchemaSummary`: one schema of an environment, as a listing describes it. */
@@ -34,6 +46,17 @@ export const schemaSummarySchema = z
      * full table walk for a listing.
      */
     documents: z.number(),
+    /**
+     * The draft body's root `title`, the document's `title` where the body has
+     * none, and `null` where neither does.
+     */
+    title: z.string().nullable(),
+    /** How many root properties the draft declares. */
+    fields: z.number(),
+    /** The schemas this one reaches by bare `$ref`, direct only, sorted. */
+    embeds: z.array(z.string()),
+    /** `x-quillet.singleton`: one instance, at `_singletons/<name>`. */
+    singleton: z.boolean(),
   })
   .meta({ description: 'One schema, its draft and published versions, and its usage.' })
 

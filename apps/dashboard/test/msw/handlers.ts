@@ -811,8 +811,8 @@ export const handlers: RequestHandler[] = [
     // changed nothing.
     if (existing && existing.contentHash === contentHash) {
       const touched = applyMetadata(existing, body)
-      state.documents.set(id, touched)
-      return HttpResponse.json(viewOf(touched))
+      state.documents.set(id, { ...touched, preview: previewFor(key, body, existing) })
+      return HttpResponse.json(viewOf(state.documents.get(id) ?? touched))
     }
 
     const version = (existing?.version ?? 0) + 1
@@ -825,6 +825,9 @@ export const handlers: RequestHandler[] = [
       contentHash,
       publishedVersion: existing?.publishedVersion ?? null,
       content: body.content,
+      // Derived from the same body the version is taken from, as the API does
+      // it beside `refs[]`.
+      preview: previewFor(key, body, existing),
       updatedAt: NOW,
     }
     state.documents.set(id, saved)
@@ -915,11 +918,18 @@ export const handlers: RequestHandler[] = [
     const view: SchemasView = {
       items: schemaNames().map((name) => {
         const document = schemaDocumentOf(name)
+        const body = document ? contentIn(document, 'current')?.value : undefined
         return {
           name,
           version: document?.version ?? null,
           publishedVersion: document?.publishedVersion ?? null,
           documents: counts.get(name) ?? 0,
+          // The body's own title first, the document's metadata second, as
+          // §8.3 orders them.
+          title: rootTitleOf(body) ?? document?.title ?? null,
+          fields: fieldCountOf(body),
+          embeds: embedsOf(body),
+          singleton: isSingletonSchema(body),
         }
       }),
     }
@@ -957,6 +967,8 @@ export const handlers: RequestHandler[] = [
         locale: row.locale,
         valid: Object.keys(fields).length === 0,
         fields,
+        // The stored label, read rather than recomputed: this route reports.
+        preview: row.preview ?? null,
       })
     }
     const response: ValidateResponse = { results }
@@ -981,7 +993,12 @@ export const handlers: RequestHandler[] = [
     for (const document of rowsInKeyOrder()) {
       for (const reference of referencesIn(document)) {
         if (reference.key !== key || usedBy.length >= MAX_REFERENCES) continue
-        usedBy.push({ key: document.key, locale: document.locale, path: reference.path })
+        usedBy.push({
+          key: document.key,
+          locale: document.locale,
+          path: reference.path,
+          preview: document.preview ?? null,
+        })
       }
     }
     const view: ReferencesView = { usedBy }
@@ -1290,6 +1307,95 @@ function contentIn(
   const history = state.versions.get(documentId(document.key, document.locale)) ?? []
   const version = history.find((entry) => entry.number === document.publishedVersion)
   return version ? { value: version.content } : null
+}
+
+/**
+ * How much of a preview value the API keeps (`PREVIEW_LIMIT`, §8.3).
+ *
+ * A copy of the constant rather than an import: the double may not reach into
+ * the API's source tree, and a label cut to a different length here would make
+ * a row look right in a test and wrong in the browser.
+ */
+const PREVIEW_LIMIT = 120
+
+/** The root property a schema names as its preview, or `null` (§2.1). */
+function previewFieldOf(schema: unknown): string | null {
+  const keyword = rootOf(schema)['x-quillet']
+  const preview = rootOf(keyword).preview
+  return typeof preview === 'string' && preview !== '' ? preview : null
+}
+
+/** The label a saved body gives an instance, trimmed and cut, or `null`. */
+function previewOf(content: unknown, field: string | null): string | null {
+  if (field === null) return null
+  const value = rootOf(content)[field]
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (trimmed === '') return null
+  return trimmed.length > PREVIEW_LIMIT ? trimmed.slice(0, PREVIEW_LIMIT) : trimmed
+}
+
+/**
+ * The label a save would derive, exactly as `documents.service` derives it:
+ * from the body *as written* — never the merge a translation resolves to — and
+ * from the schema in force at the moment of the write.
+ */
+function previewFor(key: string, body: PutBody, existing: DocumentView | undefined): string | null {
+  const type = body.type ?? existing?.type ?? 'json'
+  const schema = body.schema !== undefined ? body.schema : (existing?.schema ?? null)
+  const { effectiveSchema } = schemaBindingOf({ key, type, schema })
+  if (effectiveSchema === null) return null
+  const rules = schemaDocumentOf(effectiveSchema)
+  return rules ? previewOf(body.content, previewFieldOf(rules.content)) : null
+}
+
+/** A value as a plain object, so a reader can index it without narrowing twice. */
+function rootOf(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {}
+}
+
+/** A schema body's root `title`, or `null` — never an inner one (§2.1). */
+function rootTitleOf(schema: unknown): string | null {
+  const title = rootOf(schema).title
+  return typeof title === 'string' && title !== '' ? title : null
+}
+
+/** How many fields the component declares at its root. */
+function fieldCountOf(schema: unknown): number {
+  return Object.keys(rootOf(rootOf(schema).properties)).length
+}
+
+/** Whether the component says it has exactly one instance (§6.6). */
+function isSingletonSchema(schema: unknown): boolean {
+  return rootOf(rootOf(schema)['x-quillet']).singleton === true
+}
+
+/**
+ * The components a schema reaches by *bare* `$ref`, direct only and sorted.
+ *
+ * Bare, because that is what names another component: a pointer `$ref` is a
+ * shape the API refuses outright, so anything with a `#` in it is not an edge.
+ */
+function embedsOf(schema: unknown): string[] {
+  const names = new Set<string>()
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item)
+      return
+    }
+    if (node === null || typeof node !== 'object') return
+    for (const [keyword, value] of Object.entries(node as Record<string, unknown>)) {
+      if (keyword === '$ref' && typeof value === 'string' && !value.includes('#')) {
+        names.add(value)
+      } else {
+        walk(value)
+      }
+    }
+  }
+  walk(schema)
+  return [...names].sort()
 }
 
 /**

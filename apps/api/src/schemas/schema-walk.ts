@@ -32,7 +32,16 @@ const SCHEMA_MAPS = new Set([
   'dependentSchemas',
 ])
 
-/** What one visit is told: the node, and the dotted path of keys that reached it. */
+/**
+ * What one visit is told: the node and the dotted path of keys that reached it.
+ *
+ * The keyword above the node used to come with it, for one rule: a `oneOf` was
+ * only a block list in `items` position. That rule is now the same in every
+ * position — a `oneOf` may list bare component names wherever it sits (§4.2) —
+ * so nothing reads the keyword any more and the walk stops offering a fact no
+ * caller can be trusted to interpret. The path still ends in it for a rule
+ * that wants to look.
+ */
 export type SchemaVisitor = (node: Record<string, unknown>, path: string[]) => void
 
 /**

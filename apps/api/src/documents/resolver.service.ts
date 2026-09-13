@@ -2,29 +2,34 @@ import { Injectable, Logger } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
 import { collectReferences, refusedReference } from '../schemas/references'
+import {
+  newSchemaBatchCache,
+  SchemasService,
+  type SchemaBatchCache,
+} from '../schemas/schemas.service'
 import { contentHash } from './content-hash'
+import type { ContentScope } from './context'
 import type { DocumentType } from './folder-settings'
-import type { IdLike } from './folders.service'
-import { deepMergeWithFallbacks } from './merge'
+import { folderDefaultsApplyTo, FoldersService } from './folders.service'
+import { parseKey, type ParsedKey } from './key.util'
+import { deepMergeWithFallbacks, NO_SHARED_PATHS, type SharedPaths } from './merge'
 import { PublishingService } from './publishing.service'
 import { MAX_INLINED_REFS, type ResolvedDocument, type ResolvedReference } from './resolved'
 import type { DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
+import { effectiveSchemaOf } from './views'
 
 /**
  * The project and environment a resolution happens in, and the locale that
  * backs every other one.
  *
- * A plain object rather than `ContentContext` because delivery has no
- * membership and no role by the time it gets here — a public request carries a
- * key, a locale and nothing else — and because this is also all a background
- * cache warm has: three values it can hold without a request behind it.
+ * The same three facts `ContentScope` names, under the name delivery has
+ * always called them: this surface holds no `ContentContext` — there is no
+ * actor and no role on it, a public request carries a key and a locale and
+ * nothing else, and a background cache warm has no request at all — and the
+ * schema reads take the scope for exactly that reason.
  */
-export type ResolveContext = {
-  projectId: IdLike
-  envId: IdLike
-  defaultLocale: string
-}
+export type ResolveContext = ContentScope
 
 /** Whole-document fallback: every field came from the other locale. */
 const WHOLE_DOCUMENT = '*'
@@ -32,12 +37,17 @@ const WHOLE_DOCUMENT = '*'
 /** The one type whose locales are merged field by field rather than whole. */
 const MERGEABLE_TYPE = 'json'
 
-/** One locale's published body, with the type the row it came from declares. */
+/** One locale's published body, with what the row it came from declares. */
 type Candidate = {
   version: DocumentVersionDocument
   type: DocumentType
+  /** The schema this row names, or `null` where it inherits one. */
+  schemaName: string | null
   content: unknown
 }
+
+/** The two fields of a document row this surface reads off it. */
+type RowFacts = { type: DocumentType; schemaName: string | null }
 
 /**
  * What one request's worth of resolution shares.
@@ -56,6 +66,39 @@ type InlineSession = {
   at: Date | null
   memo: Map<string, Promise<ResolvedDocument | null>>
   budget: { left: number; truncated: boolean }
+  /**
+   * One schema descent per `(mode, name)` for the whole request.
+   *
+   * The third thing that only makes sense per request, and for the same reason
+   * the memo does: a page and the twenty components it inlines are usually two
+   * or three schemas between them, and every one of those reads is a document
+   * and a version out of Mongo plus a walk. Without it a cold
+   * `content?locale=de&refs=2` pays that per *document*, up to the inline
+   * budget — the shape the write path's own cache exists to stop.
+   *
+   * Sound because a cache's keys carry no project or environment and one of
+   * these never leaves one request, which is one environment.
+   */
+  cache: SchemaBatchCache
+  /** The shared paths already worked out for a key, by key. */
+  shared: Map<string, Promise<SharedPaths>>
+  /**
+   * The component a folder binds its documents to, by folder.
+   *
+   * The last of the per-request memos, and the one the others left behind: the
+   * schema descent is shared by `(mode, name)` and the resolution by key, but
+   * the *binding* of a folder-bound document was still a question asked once
+   * per document — two queries each, for an answer that is a property of the
+   * folder. A cold `refs=2` over twenty components of one folder paid twenty
+   * of them.
+   *
+   * Keyed by the folder rather than by the key, because that is what the
+   * answer depends on: `effectiveSettingsFor` resolves a key's ancestors and
+   * the deepest one that names a `defaultSchema` wins, so two documents in one
+   * folder cannot differ. Bounded by the inline budget, like every other memo
+   * here, and thrown away with the request.
+   */
+  folders: Map<string, Promise<string | null>>
 }
 
 /** What resolution decided, before it is dressed as a `ResolvedDocument`. */
@@ -89,6 +132,8 @@ export class ResolverService {
   constructor(
     @InjectModel(Document.name) private readonly documents: Model<DocumentDocument>,
     private readonly publishing: PublishingService,
+    private readonly folders: FoldersService,
+    private readonly schemas: SchemasService,
   ) {}
 
   /**
@@ -118,6 +163,9 @@ export class ResolverService {
       at,
       memo: new Map(),
       budget: { left: MAX_INLINED_REFS, truncated: false },
+      cache: newSchemaBatchCache(),
+      shared: new Map(),
+      folders: new Map(),
     }
     const resolved = await this.resolveIn(session, key, depth)
     if (resolved === null || !session.budget.truncated) return resolved
@@ -173,14 +221,16 @@ export class ResolverService {
     ])
     if (!requestedVersion && !fallbackVersion) return null
 
-    const typeOf = await this.typesOf([requestedVersion, fallbackVersion])
-    const resolution = this.decide(
-      ctx,
-      key,
-      locale,
-      candidateOf(requestedVersion, typeOf),
-      candidateOf(fallbackVersion, typeOf),
-    )
+    const rowOf = await this.rowsOf([requestedVersion, fallbackVersion])
+    const requested = candidateOf(requestedVersion, rowOf)
+    const fallback = candidateOf(fallbackVersion, rowOf)
+    // Only a merge can be affected, so only a merge pays for the question —
+    // which is every document in the default locale, and so most of them.
+    const shared =
+      requested !== null && fallback !== null && requested.type === MERGEABLE_TYPE
+        ? await this.sharedFor(session, key, requested, fallback.schemaName)
+        : NO_SHARED_PATHS
+    const resolution = this.decide(ctx, key, locale, requested, fallback, shared)
     if (!resolution) return null
 
     const { content, refs } = await this.inline(session, key, resolution.content, depth)
@@ -320,6 +370,7 @@ export class ResolverService {
     locale: string,
     requested: Candidate | null,
     fallback: Candidate | null,
+    shared: SharedPaths,
   ): Resolution | null {
     if (!requested) {
       if (!fallback) return null
@@ -358,34 +409,140 @@ export class ResolverService {
     }
     if (requested.type !== MERGEABLE_TYPE) return alone
 
-    const { merged, fallbacks } = deepMergeWithFallbacks(fallback.content, requested.content)
+    const { merged, fallbacks } = deepMergeWithFallbacks(
+      fallback.content,
+      requested.content,
+      '',
+      shared,
+    )
     return { source: requested, resolvedLocale: locale, content: merged, fallbacks }
   }
 
   /**
-   * The type of each version's document, by document id.
+   * The shared paths in force for one key, or nothing — once per key per
+   * request.
+   *
+   * The *binding* comes from the rows, as it does on every surface (design
+   * §3.1, api R11) — it is what the last save was measured against, and a
+   * translation that names no schema of its own is bound by the default
+   * locale's row — while the schema *version* is the published one, because
+   * that is the rule delivery is serving under. The folder tree is read only
+   * where neither row names a schema, exactly as the delivery listing reads
+   * it; a save of an `_index` retires the environment's listings, so the answer
+   * does not sit in the cache behind the change.
+   *
+   * An empty set where nothing binds the document: the merge is then v1's,
+   * unchanged.
+   *
+   * The schema read goes through the session's cache, so a page and everything
+   * it inlines cost one read per distinct `(mode, name)` rather than one per
+   * document. The folder read is still per folder-bound key: it is a question
+   * about a key's ancestors, and the resolver meets its keys one at a time.
+   */
+  private sharedFor(
+    session: InlineSession,
+    key: string,
+    row: RowFacts,
+    defaultLocaleSchema: string | null,
+  ): Promise<SharedPaths> {
+    const memoised = session.shared.get(key)
+    if (memoised) return memoised
+
+    const pending = this.readShared(session, key, row, defaultLocaleSchema)
+    session.shared.set(key, pending)
+    return pending
+  }
+
+  /** The same answer, with nothing memoised in front. */
+  private async readShared(
+    session: InlineSession,
+    key: string,
+    row: RowFacts,
+    defaultLocaleSchema: string | null,
+  ): Promise<SharedPaths> {
+    const { ctx } = session
+    const folderDefault =
+      (row.schemaName ?? defaultLocaleSchema) === null
+        ? await this.folderDefaultFor(session, key)
+        : null
+    const { effectiveSchema } = effectiveSchemaOf(
+      { ...row, key },
+      folderDefault,
+      defaultLocaleSchema,
+    )
+    if (effectiveSchema === null) return NO_SHARED_PATHS
+    return this.schemas.sharedPaths(ctx, effectiveSchema, 'published', { cache: session.cache })
+  }
+
+  /**
+   * The component `key`'s folder binds its documents to, once per folder.
+   *
+   * Asked only where neither the row nor the default locale's row names one,
+   * so most keys never reach it. The two shapes that can never inherit a
+   * binding are answered without a query at all — an `_index` *is* the
+   * settings that carry the default, and a key inside `_schemas/` or
+   * `_singletons/` is bound by its folder's own rule (`folderDefaultsApplyTo`)
+   * — which is what `effectiveSettingsFor` would have answered after reading
+   * the ancestors anyway.
+   *
+   * The promise is memoised rather than the value, as the resolution memo
+   * does it, so slots resolved concurrently in future share the read.
+   *
+   * A key the grammar rejects inherits nothing, rather than throwing: the keys
+   * here come straight out of the database, and `effectiveSettingsFor` — whose
+   * answer this stands in for — skips them for exactly that reason. One
+   * unusable row must not make a delivery request that merely *references* it
+   * fail, and a 500 is what an unguarded parse would have made of it.
+   */
+  private folderDefaultFor(session: InlineSession, key: string): Promise<string | null> {
+    let parsed: ParsedKey
+    try {
+      parsed = parseKey(key)
+    } catch {
+      return Promise.resolve(null)
+    }
+    if (parsed.isIndex || !folderDefaultsApplyTo(key)) return Promise.resolve(null)
+
+    const memoised = session.folders.get(parsed.folder)
+    if (memoised) return memoised
+
+    const { ctx } = session
+    const pending = this.folders
+      .effectiveSettingsFor(ctx.projectId, ctx.envId, [key], ctx.defaultLocale)
+      .then((settings) => settings.get(key)?.defaultSchema ?? null)
+    session.folders.set(parsed.folder, pending)
+    return pending
+  }
+
+  /**
+   * The type and the schema of each version's document, by document id.
    *
    * A version holds a body and its history; what the body *is* belongs to the
-   * row, so the type takes a lookup of its own. Both locales are fetched in one
+   * row, so both take a lookup of its own. Both locales are fetched in one
    * query rather than one each, and only the locales that turned out to have
    * something published are asked about.
    */
-  private async typesOf(
+  private async rowsOf(
     versions: (DocumentVersionDocument | null)[],
-  ): Promise<Map<string, DocumentType>> {
+  ): Promise<Map<string, RowFacts>> {
     const ids = versions.filter((version) => version !== null).map((version) => version.documentId)
     if (ids.length === 0) return new Map()
 
     const rows = await this.documents
       .find({ _id: { $in: ids } })
-      .select({ type: 1 })
+      .select({ type: 1, schemaName: 1 })
       .exec()
     // Narrowed here rather than on the schema, which stays `string` because a
     // write arrives as one. The `@Prop`'s `enum` and the `z.enum(DOCUMENT_TYPES)`
     // on the request body are what make this safe, and only because every write
     // to `type` goes through `create()`: a write that bypassed validation
     // (`bulkWrite`, an `updateOne` without `runValidators`) would make it a lie.
-    return new Map(rows.map((row) => [String(row._id), row.type as DocumentType]))
+    return new Map(
+      rows.map((row) => [
+        String(row._id),
+        { type: row.type as DocumentType, schemaName: row.schemaName ?? null },
+      ]),
+    )
   }
 }
 
@@ -399,11 +556,11 @@ export class ResolverService {
  */
 function candidateOf(
   version: DocumentVersionDocument | null,
-  typeOf: Map<string, DocumentType>,
+  rowOf: Map<string, RowFacts>,
 ): Candidate | null {
-  const type = version && typeOf.get(String(version.documentId))
-  if (!version || !type) return null
-  return { version, type, content: version.content }
+  const row = version && rowOf.get(String(version.documentId))
+  if (!version || !row) return null
+  return { version, type: row.type, schemaName: row.schemaName, content: version.content }
 }
 
 /**

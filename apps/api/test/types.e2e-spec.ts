@@ -35,6 +35,47 @@ const HERO_V2 = {
   properties: { ...HERO.properties, subtitle: { type: 'string' } },
 }
 
+/** The three components of design §4.4, exactly as the builder saves them. */
+const CTA_SCHEMA = {
+  type: 'object',
+  properties: {
+    label: { type: 'string' },
+    link: { type: 'object', 'x-quillet': { widget: 'link' } },
+  },
+  required: ['label', 'link'],
+  additionalProperties: false,
+  'x-quillet': { order: ['label', 'link'] },
+}
+
+const HERO_SCHEMA = {
+  type: 'object',
+  description: 'The block at the top of a landing page.',
+  properties: {
+    headline: { type: 'string' },
+    image: { type: 'object', 'x-quillet': { widget: 'image' } },
+    prose: { type: 'string', 'x-quillet': { widget: 'richtext' } },
+    cta: { $ref: 'cta' },
+  },
+  required: ['headline'],
+  additionalProperties: false,
+  'x-quillet': { preview: 'headline', order: ['headline', 'image', 'prose', 'cta'] },
+}
+
+const PAGE_SCHEMA = {
+  type: 'object',
+  properties: {
+    title: { type: 'string' },
+    sections: {
+      type: 'array',
+      items: { oneOf: [{ $ref: 'hero' }, { $ref: 'cta' }] },
+      maxItems: 20,
+    },
+  },
+  required: ['title'],
+  additionalProperties: false,
+  'x-quillet': { preview: 'title', order: ['title', 'sections'] },
+}
+
 type Fixture = {
   api: DocumentsClient
   cookie: string[]
@@ -155,6 +196,46 @@ describe('the types endpoint', () => {
     const moved = await types(it).set('If-None-Match', etag).expect(200)
     expect(moved.headers.etag).not.toBe(etag)
     expect(moved.text).toContain('subtitle?: string')
+  })
+
+  it('emits the doc comment, the _component literals, the union and Link', async () => {
+    const it = await fixture()
+    await it.api.put('_schemas/cta', 'en-US', { type: 'json', content: CTA_SCHEMA }).expect(200)
+    await it.api.put('_schemas/hero', 'en-US', { type: 'json', content: HERO_SCHEMA }).expect(200)
+    await it.api.put('_schemas/page', 'en-US', { type: 'json', content: PAGE_SCHEMA }).expect(200)
+    await it.api
+      .publish([{ key: '_schemas/cta' }, { key: '_schemas/hero' }, { key: '_schemas/page' }])
+      .expect(200)
+
+    const res = await types(it).expect(200)
+
+    expect(res.text).toContain('/**\n * The block at the top of a landing page.\n */')
+    expect(res.text).toContain("_component?: 'hero'")
+    expect(res.text).toContain(
+      "sections?: ((Hero & {_component: 'hero'}) | (Cta & {_component: 'cta'}))[]",
+    )
+    expect(res.text).toContain('export type Link =')
+    expect(res.text).toContain('image?: Asset')
+  })
+
+  it('refuses `link` as a schema name, so the declaration cannot be shadowed', async () => {
+    const it = await fixture()
+
+    const res = await it.api
+      .put('_schemas/link', 'en-US', { type: 'json', content: CTA_SCHEMA })
+      .expect(422)
+
+    expect(res.body.fields).toEqual({ key: '"link" is reserved for the generated types.' })
+  })
+
+  it('refuses `asset` as a schema name, for the same reason', async () => {
+    const it = await fixture()
+
+    const res = await it.api
+      .put('_schemas/asset', 'en-US', { type: 'json', content: CTA_SCHEMA })
+      .expect(422)
+
+    expect(res.body.fields).toEqual({ key: '"asset" is reserved for the generated types.' })
   })
 
   it('lets a CLI key read the types, and no delivery key or stranger at all', async () => {

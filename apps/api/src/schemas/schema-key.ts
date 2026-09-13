@@ -60,14 +60,26 @@ export function typeNameKeyOf(name: string): string {
 /**
  * The names the type generator needs for itself.
  *
- * The generated module declares a `Ref<T>` for a document reference and a
- * `Schemas` map of every type in the environment; a schema called `ref` or
+ * The generated module declares a `Ref<T>` for a document reference, a `Link`
+ * for a `widget: link` property, an `Asset` and the `ResolvedAsset` behind it
+ * for a media property (§8.7) and a `Schemas` map of every type in the
+ * environment; a schema called `ref`, `link`, `asset`, `resolved-asset` or
  * `schemas` would generate an identifier with the same name and shadow one of
  * them, which is a build error in the consumer's project rather than anything
  * this API would notice. Cheaper to refuse the name while the author is still
  * looking at the form.
+ *
+ * Reserved whether or not an environment has made the generator emit the
+ * declaration: the file is regenerated on every pull, so a name that is legal
+ * today would break the build on the day somebody adds an image field.
  */
-export const RESERVED_SCHEMA_NAMES: readonly string[] = ['ref', 'schemas']
+export const RESERVED_SCHEMA_NAMES: readonly string[] = [
+  'asset',
+  'link',
+  'ref',
+  'resolved-asset',
+  'schemas',
+]
 
 /** What a schema named after one of the generator's own identifiers is told. */
 export const reservedSchemaName = (name: string): string =>
@@ -94,6 +106,22 @@ export const SCHEMA_HAS_NO_SCHEMA = 'A schema document has no schema.'
 
 /** What a document naming a schema this environment does not hold is told. */
 export const noSuchSchema = (name: string): string => `This project has no schema named "${name}".`
+
+/**
+ * What a save that would take a document's last binding away is told.
+ *
+ * The invariant (§8.5): no operation may leave a document whose stored body was
+ * written under a binding without that binding. A write always carries a body,
+ * so `schema: null` on a document nothing else binds is one call from
+ * bound-and-sanitised to raw-on-delivery — the body it carries is stored
+ * exactly as it was sent, published and served that way.
+ *
+ * Deleting is the way out, and the sentence says so: it is a thing the caller
+ * can actually do, and it takes the stored body with it rather than leaving one
+ * behind that nothing measures any more.
+ */
+export const unbindsDocument = (name: string): string =>
+  `This document is bound to \`${name}\`; delete it to write a body without one.`
 
 /**
  * What a schema that ajv will not build is told, on the schema itself.

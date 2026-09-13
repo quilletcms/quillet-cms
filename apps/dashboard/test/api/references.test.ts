@@ -30,8 +30,8 @@ describe('the references handler', () => {
       params: { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en-US' } },
     })
     expect(data?.usedBy).toEqual([
-      { key: 'pages/home', locale: 'en-US', path: 'hero' },
-      { key: 'pages/home', locale: 'en-US', path: 'blocks.0' },
+      { key: 'pages/home', locale: 'en-US', path: 'hero', preview: null },
+      { key: 'pages/home', locale: 'en-US', path: 'blocks.0', preview: null },
     ])
   })
 
