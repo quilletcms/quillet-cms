@@ -52,7 +52,9 @@ const NO_SUCH_DOCUMENT = 'No such document.'
 const NO_SUCH_KEY = 'No such API key.'
 const NO_SUCH_ENVIRONMENT = 'No such environment.'
 const COULD_NOT_DELETE_ENVIRONMENT = 'Could not delete the environment.'
-const MAIN_CANNOT_BE_DELETED = 'The main environment cannot be deleted.'
+const DEFAULT_CANNOT_BE_DELETED = 'The default environment cannot be deleted.'
+/** The API's sentence for a key the project already has, wherever it is written. */
+const ENVIRONMENT_KEY_TAKEN = 'This project already has an environment with that key.'
 const NO_SUCH_SCHEMA = 'No such schema.'
 const COMPONENT_IN_USE = 'This component is in use.'
 const SINGLETON_IS_BOUND = 'A singleton is bound to its component.'
@@ -637,7 +639,10 @@ export const handlers: RequestHandler[] = [
   http.post('/api/v1/projects', async ({ request }) => {
     const me = session()
     if (isResponse(me)) return me
-    const body = (await request.json()) as Partial<ProjectView>
+    const body = (await request.json()) as Partial<ProjectView> & {
+      environments?: { key: string; name?: string }[]
+      defaultEnvironment?: string
+    }
     const locales = body.locales ?? ['en-US']
     const defaultLocale = body.defaultLocale ?? 'en-US'
     const off = offCatalogue(locales, defaultLocale, new Set())
@@ -646,6 +651,26 @@ export const handlers: RequestHandler[] = [
     // form is checked before anything that costs a write.
     if (!locales.includes(defaultLocale)) {
       return invalid({ defaultLocale: DEFAULT_NOT_LISTED }, COULD_NOT_CREATE_PROJECT)
+    }
+    // The environments the project asked for, checked the way the API checks
+    // them: a repeated key at the row that repeats it, then the relation
+    // between the list and the default. Faithful on purpose — a double that
+    // accepted anything would let the form send a shape the API refuses.
+    const requested = body.environments ?? [{ key: 'prod' }]
+    const keys = requested.map((environment) => environment.key)
+    const repeated = keys.findIndex((key, index) => keys.indexOf(key) !== index)
+    if (repeated !== -1) {
+      return invalid(
+        { [`environments.${repeated}.key`]: ENVIRONMENT_KEY_TAKEN },
+        COULD_NOT_CREATE_PROJECT,
+      )
+    }
+    const defaultEnvironment = body.defaultEnvironment ?? keys[0]
+    if (!keys.includes(defaultEnvironment)) {
+      return invalid(
+        { defaultEnvironment: 'Choose one of the project environments as the default.' },
+        COULD_NOT_CREATE_PROJECT,
+      )
     }
     if (state.projects.some((project) => project.slug === body.slug)) {
       return invalid({ slug: 'That slug is already taken.' }, COULD_NOT_CREATE_PROJECT)
@@ -663,6 +688,10 @@ export const handlers: RequestHandler[] = [
       limits: { assetMaxBytes: fx.project.limits.assetMaxBytes },
     }
     state.projects.push(project)
+    // The created environments are deliberately *not* added to
+    // `state.environments`: that list belongs to the fixture project, and
+    // `GET …/environments` answers with it whole. What a test about this form
+    // needs is what the form sent, which it reads off the request.
     return HttpResponse.json(project, { status: 201 })
   }),
 
@@ -745,10 +774,7 @@ export const handlers: RequestHandler[] = [
     if (denied) return denied
     const body = (await request.json()) as { key?: string; name?: string }
     if (state.environments.some((env) => env.key === body.key)) {
-      return invalid(
-        { key: 'This project already has an environment with that key.' },
-        'Could not create the environment.',
-      )
+      return invalid({ key: ENVIRONMENT_KEY_TAKEN }, 'Could not create the environment.')
     }
     const environment: EnvironmentView = {
       id: `e${state.environments.length + 1}`,
@@ -776,7 +802,7 @@ export const handlers: RequestHandler[] = [
     const index = state.environments.findIndex((env) => env.key === key)
     if (index === -1) return envelope(404, 'not_found', NO_SUCH_ENVIRONMENT)
     if (state.environments[index].isDefault) {
-      return invalid({ env: MAIN_CANNOT_BE_DELETED }, COULD_NOT_DELETE_ENVIRONMENT)
+      return invalid({ env: DEFAULT_CANNOT_BE_DELETED }, COULD_NOT_DELETE_ENVIRONMENT)
     }
     const { documents } = environmentCounts(key)
     let keys = 0

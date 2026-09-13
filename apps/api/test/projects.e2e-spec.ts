@@ -2,7 +2,10 @@ import { getModelToken } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
 import request from 'supertest'
 import { CATALOGUE_ETAG } from '../src/locales/locales.controller'
-import { MAX_SETTINGS_BYTES } from '../src/projects/projects.controller'
+import {
+  MAX_ENVIRONMENTS_AT_CREATION,
+  MAX_SETTINGS_BYTES,
+} from '../src/projects/projects.controller'
 import { Membership } from '../src/projects/schemas/membership.schema'
 import { Project, type ProjectDocument } from '../src/projects/schemas/project.schema'
 import {
@@ -32,7 +35,7 @@ describe('projects', () => {
     await ctx?.close()
   })
 
-  it('creates a project with an owner membership and a default main environment', async () => {
+  it('creates a project with an owner membership and a default prod environment', async () => {
     const res = await http()
       .post('/api/v1/projects')
       .set('Cookie', cookie)
@@ -49,7 +52,151 @@ describe('projects', () => {
       .get('/api/v1/projects/quillet/environments')
       .set('Cookie', cookie)
       .expect(200)
-    expect(envs.body).toEqual([expect.objectContaining({ key: 'main', isDefault: true })])
+    expect(envs.body).toEqual([expect.objectContaining({ key: 'prod', isDefault: true })])
+  })
+
+  describe('the environments a project is created with', () => {
+    /**
+     * An owner of its own, because these tests create projects by the handful
+     * and the suite above asserts on exactly which projects `cookie` belongs
+     * to. A shared fixture that grows is a test that fails somewhere else.
+     */
+    let cookie: string[]
+    beforeAll(async () => {
+      cookie = (await registerAndLogin(ctx.app)).cookie
+    })
+
+    let sequence = 0
+    const slugFor = () => `envs-${process.env.JEST_WORKER_ID ?? '1'}-${++sequence}`
+
+    /** A creation body with everything but the environments already decided. */
+    const body = (extra: Record<string, unknown>) => ({
+      slug: slugFor(),
+      name: 'Environments',
+      defaultLocale: 'en-US',
+      locales: ['en-US'],
+      ...extra,
+    })
+
+    const listEnvironments = async (slug: string) =>
+      (await http().get(`/api/v1/projects/${slug}/environments`).set('Cookie', cookie).expect(200))
+        .body as { key: string; name: string; isDefault: boolean }[]
+
+    it('creates the ones it was given, with the one it was told is the default', async () => {
+      const sent = body({
+        environments: [{ key: 'prod', name: 'Production' }, { key: 'staging' }, { key: 'qa' }],
+        defaultEnvironment: 'staging',
+      })
+      await http().post('/api/v1/projects').set('Cookie', cookie).send(sent).expect(201)
+
+      // Listed default-first and then by key, which is what `list` promises —
+      // so this asserts the default as much as the set.
+      expect(await listEnvironments(sent.slug)).toEqual([
+        expect.objectContaining({ key: 'staging', name: 'Staging', isDefault: true }),
+        expect.objectContaining({ key: 'prod', name: 'Production', isDefault: false }),
+        expect.objectContaining({ key: 'qa', name: 'Qa', isDefault: false }),
+      ])
+    })
+
+    it('names an environment after its key when nobody named it', async () => {
+      const sent = body({ environments: [{ key: 'pre-prod' }] })
+      await http().post('/api/v1/projects').set('Cookie', cookie).send(sent).expect(201)
+
+      expect(await listEnvironments(sent.slug)).toEqual([
+        expect.objectContaining({ key: 'pre-prod', name: 'Pre-prod', isDefault: true }),
+      ])
+    })
+
+    it('makes the first one the default when no default is named', async () => {
+      const sent = body({ environments: [{ key: 'live' }, { key: 'staging' }] })
+      await http().post('/api/v1/projects').set('Cookie', cookie).send(sent).expect(201)
+
+      const created = await listEnvironments(sent.slug)
+      expect(created.find((environment) => environment.isDefault)?.key).toBe('live')
+    })
+
+    it('falls back to one prod environment when none are named', async () => {
+      const sent = body({})
+      await http().post('/api/v1/projects').set('Cookie', cookie).send(sent).expect(201)
+
+      expect(await listEnvironments(sent.slug)).toEqual([
+        // Named by the same rule as any other unnamed environment: there is no
+        // conventional long name that only `prod` gets.
+        expect.objectContaining({ key: 'prod', name: 'Prod', isDefault: true }),
+      ])
+    })
+
+    it('refuses a default that is not one of them, on its own field', async () => {
+      const res = await http()
+        .post('/api/v1/projects')
+        .set('Cookie', cookie)
+        .send(body({ environments: [{ key: 'prod' }], defaultEnvironment: 'staging' }))
+        .expect(422)
+
+      expect(res.body).toEqual({
+        error: 'validation_failed',
+        message: 'Could not create the project.',
+        fields: { defaultEnvironment: 'Choose one of the project environments as the default.' },
+      })
+    })
+
+    it('refuses a repeated key at the row that repeats it', async () => {
+      const res = await http()
+        .post('/api/v1/projects')
+        .set('Cookie', cookie)
+        .send(body({ environments: [{ key: 'prod' }, { key: 'staging' }, { key: 'prod' }] }))
+        .expect(422)
+
+      expect(res.body.fields).toEqual({
+        'environments.2.key': 'This project already has an environment with that key.',
+      })
+    })
+
+    it('refuses the keys delivery has taken for itself', async () => {
+      const res = await http()
+        .post('/api/v1/projects')
+        .set('Cookie', cookie)
+        .send(body({ environments: [{ key: 'assets' }] }))
+        .expect(422)
+
+      // The same sentence `POST /environments` uses, because it is the same
+      // rule read out of the same module.
+      expect(res.body.fields).toEqual({ 'environments.0.key': '"assets" is reserved.' })
+    })
+
+    it('refuses a list with nothing in it', async () => {
+      const res = await http()
+        .post('/api/v1/projects')
+        .set('Cookie', cookie)
+        .send(body({ environments: [] }))
+        .expect(422)
+
+      expect(res.body.fields).toEqual({ environments: 'Choose at least one environment.' })
+    })
+
+    it('refuses more than a form could hold', async () => {
+      const many = Array.from({ length: MAX_ENVIRONMENTS_AT_CREATION + 1 }, (_, i) => ({
+        key: `env-${i}`,
+      }))
+      const res = await http()
+        .post('/api/v1/projects')
+        .set('Cookie', cookie)
+        .send(body({ environments: many }))
+        .expect(422)
+
+      expect(res.body.fields).toEqual({
+        environments: `Use at most ${MAX_ENVIRONMENTS_AT_CREATION} environments.`,
+      })
+    })
+
+    it('creates nothing at all when the environments are refused', async () => {
+      const sent = body({ environments: [{ key: 'prod' }], defaultEnvironment: 'nope' })
+      await http().post('/api/v1/projects').set('Cookie', cookie).send(sent).expect(422)
+
+      // The slug is a global index: a project half-created by a refused request
+      // would hold its name for ever with no way to reach or repair it.
+      await http().get(`/api/v1/projects/${sent.slug}`).set('Cookie', cookie).expect(404)
+    })
   })
 
   it('returns only the public shape of a project', async () => {
@@ -679,17 +826,17 @@ describe('the locale catalogue and project locales', () => {
       .set('Cookie', cookie)
       .send({ key: 'staging', name: 'Staging' })
       .expect(201)
-    const main = docs(ctx.app, cookie, project.slug, 'main')
+    const prod = docs(ctx.app, cookie, project.slug, 'prod')
     const staging = docs(ctx.app, cookie, project.slug, 'staging')
-    await main
+    await prod
       .put('landing/hero', 'en-US', { type: 'json', content: { title: 'Hello' } })
       .expect(200)
-    await main
+    await prod
       .put('landing/hero', 'de-DE', { type: 'json', content: { title: 'Hallo' } })
       .expect(200)
     await staging.put('docs/intro', 'de-DE', { type: 'md', content: '# Einführung' }).expect(200)
-    await main.put('docs/intro', 'de-DE', { type: 'md', content: '# Einführung' }).expect(200)
-    await main.put('docs/intro', 'fr-FR', { type: 'md', content: '# Intro' }).expect(200)
+    await prod.put('docs/intro', 'de-DE', { type: 'md', content: '# Einführung' }).expect(200)
+    await prod.put('docs/intro', 'fr-FR', { type: 'md', content: '# Intro' }).expect(200)
 
     // The default rule answers first: dropping the default is a 422 on the
     // field, never a 409 about the documents the default holds.
@@ -710,12 +857,12 @@ describe('the locale catalogue and project locales', () => {
     expect(res.body).toEqual({
       error: 'in_use',
       message: 'Remove the 3 documents in de-DE and the 1 document in fr-FR first.',
-      // One entry per key per environment — `docs/intro` in `main` is there in
+      // One entry per key per environment — `docs/intro` in `prod` is there in
       // both removed locales and is one thing to fix — environments by key,
       // then keys.
       usedBy: [
-        { env: 'main', key: 'docs/intro' },
-        { env: 'main', key: 'landing/hero' },
+        { env: 'prod', key: 'docs/intro' },
+        { env: 'prod', key: 'landing/hero' },
         { env: 'staging', key: 'docs/intro' },
       ],
     })
@@ -726,7 +873,7 @@ describe('the locale catalogue and project locales', () => {
     expect(unchanged.body.locales).toEqual(['en-US', 'de-DE', 'fr-FR'])
 
     // A deleted document no longer holds its locale.
-    await main.del('docs/intro', 'fr-FR').expect(204)
+    await prod.del('docs/intro', 'fr-FR').expect(204)
     const after = await http()
       .patch(`/api/v1/projects/${project.slug}`)
       .set('Cookie', cookie)
@@ -746,8 +893,8 @@ describe('the locale catalogue and project locales', () => {
       .set('Cookie', cookie)
       .send({ locales: ['en-US', 'de-DE', 'fr-FR'] })
       .expect(200)
-    const main = docs(ctx.app, cookie, project.slug, 'main')
-    await main
+    const prod = docs(ctx.app, cookie, project.slug, 'prod')
+    await prod
       .put('landing/_index', 'fr-FR', { type: 'json', content: { title: 'Atterrissage' } })
       .expect(200)
 

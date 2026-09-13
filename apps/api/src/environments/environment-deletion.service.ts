@@ -15,7 +15,13 @@ import { Environment, type EnvironmentDocument } from './schemas/environment.sch
 import type { DeletedCounts, EnvironmentCounts } from './views'
 
 export const COULD_NOT_DELETE = 'Could not delete the environment.'
-export const MAIN_CANNOT_BE_DELETED = 'The main environment cannot be deleted.'
+/**
+ * Named for the flag rather than for a key. The default environment used to be
+ * `main` for every project, so the sentence could name it; now a project is
+ * created with whichever environments its owner asked for, and any of them may
+ * be the default. The guard has always been `isDefault`.
+ */
+export const DEFAULT_CANNOT_BE_DELETED = 'The default environment cannot be deleted.'
 const NO_SUCH_ENVIRONMENT = 'No such environment.'
 
 /**
@@ -88,7 +94,7 @@ export class EnvironmentDeletionService {
    */
   async remove(environment: EnvironmentDocument): Promise<DeletedCounts> {
     if (environment.isDefault) {
-      throw new FieldValidationException({ env: MAIN_CANNOT_BE_DELETED }, COULD_NOT_DELETE)
+      throw new FieldValidationException({ env: DEFAULT_CANNOT_BE_DELETED }, COULD_NOT_DELETE)
     }
     const scope = { projectId: environment.projectId, envId: environment._id }
 

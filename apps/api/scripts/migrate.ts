@@ -6,7 +6,7 @@ import { parseFolderSettings } from '../src/documents/folder-settings'
 import { folderDefaultsApplyTo } from '../src/documents/folders.service'
 import { ancestorFolders, INDEX_KEY, INDEX_SEGMENT } from '../src/documents/key.util'
 import { effectiveSchemaOf, NO_KEY_BINDING, type KeyBinding } from '../src/documents/views'
-import { RESERVED_ENVIRONMENT_KEYS } from '../src/environments/environments.controller'
+import { RESERVED_ENVIRONMENT_KEYS } from '../src/environments/environment-key'
 
 /** What one model's reconciliation did, as one line of the job's output. */
 export type IndexSyncReport = {

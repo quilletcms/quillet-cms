@@ -104,7 +104,7 @@ export type ProjectOverrides = {
  * asserting on the response are looking at the same shape.
  *
  * Through HTTP rather than the models, for the same reason `registerAndLogin`
- * is: the owner membership and the default `main` environment are created by
+ * is: the owner membership and the project's environments are created by
  * the endpoint, and a fixture that wrote the row directly would quietly stop
  * matching what a real project looks like.
  */

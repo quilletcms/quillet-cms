@@ -77,7 +77,7 @@ describe('the environment detail handlers', () => {
       api.DELETE(ENVIRONMENT, { params: { path: { project: 'acme', env: 'main' } } }),
     ).rejects.toMatchObject({
       status: 422,
-      fields: { env: 'The main environment cannot be deleted.' },
+      fields: { env: 'The default environment cannot be deleted.' },
     })
     expect(state.environments).toHaveLength(2)
   })

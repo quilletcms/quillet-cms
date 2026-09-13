@@ -41,7 +41,7 @@ describe('folder settings inheritance', () => {
       locales: ['en-US', 'de-DE'],
     })
     projectId = project.id
-    envId = (await app.get(EnvironmentsService).byKey(project.id, 'main'))._id.toString()
+    envId = (await app.get(EnvironmentsService).byKey(project.id, 'prod'))._id.toString()
   })
 
   /** Seeds one folder's `_index` in this test's project. */

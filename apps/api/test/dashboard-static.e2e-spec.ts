@@ -78,7 +78,7 @@ describe('dashboard static serving', () => {
      */
     it('does not answer an unknown api or delivery path with the dashboard', async () => {
       await http().get('/api/v1/nothing-here').expect(404).expect('content-type', /json/)
-      await http().get('/d/v1/acme/main/content/landing/hero').expect(401)
+      await http().get('/d/v1/acme/prod/content/landing/hero').expect(401)
       // The keyless bytes route answers no differently: it is already under
       // the excluded `/d` prefix, and an `<img>` whose src 404s must get the
       // API's JSON rather than a 200 of `index.html` that a browser would try

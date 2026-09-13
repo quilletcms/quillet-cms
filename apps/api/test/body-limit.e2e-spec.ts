@@ -13,7 +13,7 @@ function document(index: number) {
   }
 }
 
-/** A project, and a CLI key allowed to push to its `main` environment. */
+/** A project, and a CLI key allowed to push to its default environment. */
 async function pushable(app: INestApplication) {
   const { cookie } = await registerAndLogin(app)
   const project = await createProject(app, cookie)
@@ -48,7 +48,7 @@ describe('a body the default limit accommodates', () => {
     const body = { documents }
     expect(JSON.stringify(body).length).toBeGreaterThan(2_000_000)
 
-    const res = await sync(app, authorization, slug, 'main').bulk(body).expect(200)
+    const res = await sync(app, authorization, slug, 'prod').bulk(body).expect(200)
     expect(res.body.results).toHaveLength(200)
     // Two hundred documents in one transaction is the slowest test in the repo;
     // it gets headroom of its own rather than raising the ceiling for everyone.
@@ -74,7 +74,7 @@ describe('a body over the configured limit', () => {
   })
 
   it('refuses a push with 413 and a payload_too_large envelope', async () => {
-    const res = await sync(app, authorization, slug, 'main')
+    const res = await sync(app, authorization, slug, 'prod')
       .bulk({ documents: [document(0), document(1), document(2), document(3), document(4)] })
       .expect(413)
     expect(res.body).toEqual({ error: 'payload_too_large', message: expect.any(String) })
@@ -83,7 +83,7 @@ describe('a body over the configured limit', () => {
 
   it('refuses a single oversized document the same way', async () => {
     const res = await request(app.getHttpServer())
-      .put(`/api/v1/projects/${slug}/envs/main/documents/docs/big?locale=en-US`)
+      .put(`/api/v1/projects/${slug}/envs/prod/documents/docs/big?locale=en-US`)
       .set('Authorization', authorization)
       .send({ type: 'md', content: 'x'.repeat(64 * 1024) })
       .expect(413)
@@ -91,7 +91,7 @@ describe('a body over the configured limit', () => {
   })
 
   it('still accepts a body under the limit', async () => {
-    await sync(app, authorization, slug, 'main')
+    await sync(app, authorization, slug, 'prod')
       .bulk({ documents: [{ key: 'docs/small', locale: 'en-US', type: 'md', content: 'hi' }] })
       .expect(200)
   })
@@ -103,7 +103,7 @@ describe('a body over the configured limit', () => {
    */
   it('answers malformed JSON with a 400 rather than an HTML page', async () => {
     const res = await request(app.getHttpServer())
-      .post(`/api/v1/projects/${slug}/envs/main/sync/bulk`)
+      .post(`/api/v1/projects/${slug}/envs/prod/sync/bulk`)
       .set('Authorization', authorization)
       .set('Content-Type', 'application/json')
       .send('{"documents":')

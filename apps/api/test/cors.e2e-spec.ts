@@ -34,7 +34,7 @@ describe('cors on the delivery api', () => {
    */
   it('answers a delivery preflight with what a browser needs', async () => {
     const res = await request(app.getHttpServer())
-      .options('/d/v1/some-project/main/list')
+      .options('/d/v1/some-project/prod/list')
       .set('Origin', ORIGIN)
       .set('Access-Control-Request-Method', 'GET')
       .set('Access-Control-Request-Headers', 'authorization,if-none-match')
@@ -55,7 +55,7 @@ describe('cors on the delivery api', () => {
    */
   it('allows no credentials', async () => {
     const res = await request(app.getHttpServer())
-      .options('/d/v1/some-project/main/content/docs/intro')
+      .options('/d/v1/some-project/prod/content/docs/intro')
       .set('Origin', ORIGIN)
       .set('Access-Control-Request-Method', 'GET')
       .expect(204)
@@ -81,7 +81,7 @@ describe('cors on the delivery api', () => {
    */
   it('exposes the cache headers on a real delivery request', async () => {
     const res = await request(app.getHttpServer())
-      .get('/d/v1/some-project/main/list')
+      .get('/d/v1/some-project/prod/list')
       .set('Origin', ORIGIN)
 
     expect(res.status).toBeGreaterThanOrEqual(400)

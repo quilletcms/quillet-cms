@@ -42,11 +42,11 @@ test.beforeEach(async ({ page, seed }) => {
 })
 
 /** The routes each screen's primary query goes to. */
-const documentsIn = (slug: string) => pathIs(`/api/v1/projects/${slug}/envs/main/documents`)
+const documentsIn = (slug: string) => pathIs(`/api/v1/projects/${slug}/envs/prod/documents`)
 const documentAt = (slug: string, key: string) =>
-  pathIs(`/api/v1/projects/${slug}/envs/main/documents/${key}`)
+  pathIs(`/api/v1/projects/${slug}/envs/prod/documents/${key}`)
 const versionsOf = (slug: string, key: string) =>
-  pathIs(`/api/v1/projects/${slug}/envs/main/versions/${key}`)
+  pathIs(`/api/v1/projects/${slug}/envs/prod/versions/${key}`)
 const projectOf = (slug: string) => pathIs(`/api/v1/projects/${slug}`)
 const membersOf = (slug: string) => pathIs(`/api/v1/projects/${slug}/members`)
 const keysOf = (slug: string) => pathIs(`/api/v1/projects/${slug}/keys`)
@@ -357,7 +357,7 @@ test.describe('settings, environments', () => {
   })
 
   test('empty', async ({ page, seed }) => {
-    // The smallest a real project gets: the `main` every project is created
+    // The smallest a real project gets: the `prod` every project is created
     // with, and nothing beside it.
     await page.goto(`/p/${seed.empty}/settings/environments`)
     await expect(page.getByText('Default')).toBeVisible()
