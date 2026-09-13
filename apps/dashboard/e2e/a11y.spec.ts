@@ -129,20 +129,71 @@ const SCREENS: Screen[] = [
   },
 ]
 
+/** The path, written from the shape of the seed rather than from a seed. */
+function titleOf(screen: Screen): string {
+  return screen.path({ owner: '', editor: '', full: ':project', empty: ':project' })
+}
+
+async function auditScreen(page: Page, screen: Screen, seed: Seed): Promise<void> {
+  if (screen.signedIn) await signIn(page.request, seed.owner)
+  await page.goto(screen.path(seed))
+  await expect(screen.ready(page)).toBeVisible()
+
+  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+  expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+}
+
 for (const screen of SCREENS) {
-  // The path is only known once the seed is, so the title is written from the
-  // shape of it rather than from the address itself.
-  const title = screen.path({ owner: '', editor: '', full: ':project', empty: ':project' })
-
-  test(`${title} has no WCAG A/AA violations`, async ({ page, seed }) => {
-    if (screen.signedIn) await signIn(page.request, seed.owner)
-    await page.goto(screen.path(seed))
-    await expect(screen.ready(page)).toBeVisible()
-
-    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
-    expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+  test(`${titleOf(screen)} has no WCAG A/AA violations`, async ({ page, seed }) => {
+    await auditScreen(page, screen, seed)
   })
 }
+
+/**
+ * And again with the palette inverted, because the dark theme is a second
+ * appearance of every one of these screens rather than a variation on one.
+ *
+ * It is here because it has already gone wrong once, in the way only a real
+ * browser can see: the code editors used to install CodeMirror's packaged light
+ * theme, which paints a white surface and gives a brace no colour of its own —
+ * so a brace took the *page's* text colour, and in the dark theme that is white
+ * on white. Nothing in jsdom can measure that, and axe measures it exactly:
+ * eleven `color-contrast` violations on the document editor alone.
+ *
+ * The choice is written to storage before the page's own scripts run, which is
+ * where `index.html` reads it — so every navigation in the test arrives already
+ * dark and nothing is ever audited mid-repaint.
+ *
+ * At the wide viewport only. The dark theme changes colour and not layout, and
+ * the narrow project exists for the things that reflow; running both would
+ * double this file to prove the same palette twice.
+ */
+test.describe('in the dark theme', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      try {
+        localStorage.setItem('quillet.theme', 'dark')
+      } catch {
+        // `about:blank` has no storage to write to; the next document does.
+      }
+    })
+  })
+
+  for (const screen of SCREENS) {
+    test(`${titleOf(screen)} has no WCAG A/AA violations`, async ({ page, seed }, testInfo) => {
+      // At the wide viewport only. The dark theme changes colour and not
+      // layout, and the narrow project is the one that exists for the things
+      // that reflow; running both would double this file to prove the same
+      // palette twice.
+      test.skip(testInfo.project.name !== 'wide', 'colour, not layout')
+
+      await auditScreen(page, screen, seed)
+      // The audit is worthless if the page came up light, and a palette that
+      // silently failed to apply would make every assertion above pass.
+      await expect(page.locator('html')).toHaveClass(/\bdark\b/)
+    })
+  }
+})
 
 // Everything below is a signed-in screen, driven rather than merely visited.
 test.describe('signed in', () => {

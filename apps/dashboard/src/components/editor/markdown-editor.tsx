@@ -3,7 +3,9 @@ import { markdown } from '@codemirror/lang-markdown'
 import { EditorView } from '@codemirror/view'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { codeTheme } from './code-theme'
 import { contentLabel, readOnlyExtension } from './content-label'
+import { useIsDark } from '@/lib/theme'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useMediaQuery } from '@/lib/use-media-query'
 
@@ -35,12 +37,18 @@ interface MarkdownEditorProps {
 }
 
 function Source({ value, onChange, readOnly, label, contentAttributes }: MarkdownEditorProps) {
+  const isDark = useIsDark()
   return (
     <CodeMirror
       value={value}
       onChange={onChange}
+      // `none`, so the package's own light theme is never installed: it paints
+      // a white surface under text that takes the page's colour, which in the
+      // dark theme is white on white. `codeTheme` supplies both halves.
+      theme="none"
       extensions={[
         markdown(),
+        codeTheme(isDark),
         contentLabel(label),
         ...(contentAttributes ? [EditorView.contentAttributes.of(contentAttributes)] : []),
         ...(readOnly ? [readOnlyExtension] : []),

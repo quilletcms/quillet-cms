@@ -1,6 +1,8 @@
 import CodeMirror from '@uiw/react-codemirror'
 import { EditorView } from '@codemirror/view'
+import { codeTheme } from '@/components/editor/code-theme'
 import { contentLabel } from '@/components/editor/content-label'
+import { useIsDark } from '@/lib/theme'
 import type { Extension } from '@codemirror/state'
 import type { FieldWiring } from '@/components/form/field'
 
@@ -31,12 +33,18 @@ export function CodeSurface({
   wiring,
   grammar,
 }: CodeSurfaceProps) {
+  const isDark = useIsDark()
   return (
     <CodeMirror
       value={value}
       onChange={onChange}
+      // `none`, so the package's own light theme is never installed: it paints
+      // a white surface under text that takes the page's colour, which in the
+      // dark theme is white on white. `codeTheme` supplies both halves.
+      theme="none"
       extensions={[
         ...(grammar === null ? [] : [grammar]),
+        codeTheme(isDark),
         contentLabel(label),
         EditorView.contentAttributes.of({
           id: wiring.id,
