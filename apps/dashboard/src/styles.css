@@ -7,6 +7,8 @@
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: 'Geist Variable', sans-serif;
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -48,7 +50,30 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/**
+ * The one colour in the dashboard.
+ *
+ * Everything else in this palette is neutral — every `--chart-*` and every
+ * surface is chroma 0 — because the content a person is editing is the only
+ * thing on the screen that should be asking for attention. The brand is the
+ * exception, and it is spent in one place: the mark in `logo.tsx` and the
+ * icons in `public/`, which are the same two colours written as hex in
+ * `mark.ts` because a favicon is loaded with no stylesheet to read.
+ *
+ * The same value in both themes. White on it is 5.17:1, which clears AA for
+ * the nib; the tile reads 5.17:1 against the light background and 3.83:1
+ * against the dark one, and a graphic owes 3:1. A second, lighter brand for
+ * dark mode would buy nothing and be a second colour to keep in step with
+ * five generated files.
+ */
+:root,
+.dark {
+  --brand: oklch(0.55 0.2 275);
+  --brand-foreground: oklch(1 0 0);
+}
+
 :root {
+  color-scheme: light;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -84,6 +109,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);

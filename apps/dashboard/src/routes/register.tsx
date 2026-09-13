@@ -1,12 +1,14 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { z } from 'zod'
 import { useRegister } from '@/api/hooks/auth'
+import { QuilletLogo } from '@/components/brand/logo'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { copy } from '@/lib/copy'
+import { useDocumentTitle } from '@/lib/use-document-title'
 
 /**
  * The client-side rules are the API's own, in the API's own words — a password
@@ -29,6 +31,7 @@ export const Route = createFileRoute('/register')({
 function RegisterPage() {
   const navigate = useNavigate()
   const register = useRegister()
+  useDocumentTitle(copy.createAccount)
   const { form, submit, banner, pending } = useApiForm({
     schema,
     defaultValues: { name: '', email: '', password: '' },
@@ -40,6 +43,7 @@ function RegisterPage() {
 
   return (
     <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-6 p-6">
+      <QuilletLogo markClassName="size-8" className="gap-2.5 text-xl" />
       <h1 className="text-2xl font-semibold">{copy.createAccount}</h1>
       <ApiForm form={form} onSubmit={submit} banner={banner}>
         <Field control={form.control} name="name" label="Name">

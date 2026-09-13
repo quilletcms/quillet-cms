@@ -16,6 +16,7 @@ import { DefaultLocaleSelect, LocalePicker } from '@/components/settings/locale-
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { copy } from '@/lib/copy'
+import { useDocumentTitle } from '@/lib/use-document-title'
 
 /** The API's own slug grammar: lowercase, hyphenated, never starting on a hyphen. */
 const SLUG = /^[a-z0-9][a-z0-9-]*$/
@@ -55,6 +56,7 @@ export const Route = createFileRoute('/_app/projects/new')({
 function NewProjectPage() {
   const navigate = useNavigate()
   const create = useCreateProject()
+  useDocumentTitle('Create a project')
 
   const catalogue = useLocales()
   /**

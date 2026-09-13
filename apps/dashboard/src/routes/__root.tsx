@@ -98,7 +98,7 @@ function RootErrorBoundary({ error, reset }: ErrorComponentProps) {
 
 function RootNotFound() {
   return (
-    <RouteStatusPage>
+    <RouteStatusPage title="Page not found">
       <EmptyState
         title="Page not found"
         description="That address does not lead anywhere in this dashboard."

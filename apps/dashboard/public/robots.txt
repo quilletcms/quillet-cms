@@ -1,0 +1,4 @@
+# The dashboard is behind a session; there is nothing here to index, and a
+# crawler following a project link would only collect sign-in pages.
+User-agent: *
+Disallow: /

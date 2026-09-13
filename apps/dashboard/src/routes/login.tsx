@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { z } from 'zod'
 import { useLogin } from '@/api/hooks/auth'
+import { QuilletLogo } from '@/components/brand/logo'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
@@ -9,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { copy } from '@/lib/copy'
 import { safeRedirect } from '@/lib/safe-redirect'
+import { useDocumentTitle } from '@/lib/use-document-title'
 
 /**
  * `redirect` is where the guard interrupted the person; `registered` is the
@@ -39,6 +41,7 @@ function LoginPage() {
   const { redirect, registered } = Route.useSearch()
   const navigate = useNavigate()
   const login = useLogin()
+  useDocumentTitle(copy.signIn)
   const { form, submit, banner, pending } = useApiForm({
     schema,
     defaultValues: { email: '', password: '' },
@@ -51,6 +54,9 @@ function LoginPage() {
 
   return (
     <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-6 p-6">
+      {/* The one screen a person can reach without being signed in, so the one
+          screen that has to say what they are signing in to. */}
+      <QuilletLogo markClassName="size-8" className="gap-2.5 text-xl" />
       <h1 className="text-2xl font-semibold">{copy.signIn}</h1>
       {registered === '1' ? <Banner tone="info">{copy.accountCreated}</Banner> : null}
       <ApiForm form={form} onSubmit={submit} banner={banner}>
