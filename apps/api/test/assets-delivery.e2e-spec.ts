@@ -125,6 +125,18 @@ describe('delivering asset bytes', () => {
 
     res = await bytesOf(fx.slug, pdf.id).set('Range', `bytes=${pdf.size}-`).expect(416)
     expect(res.headers['content-range']).toBe(`bytes */${pdf.size}`)
+    // 416 is storable once an explicit `public, max-age` says so, and this
+    // route sends no `Vary` — so a 416 wearing the asset's own freshness lets
+    // one client's bogus Range make a shared cache answer 416 to everyone for
+    // a year, with `immutable` forbidding the revalidation that would undo it.
+    // It is a failure, so it retracts what a 200 had promised.
+    expect(res.headers['cache-control']).toBe('no-store')
+    expect(res.headers.etag).toBeUndefined()
+    expect(res.headers['content-type']).toBeUndefined()
+    expect(res.headers['content-disposition']).toBeUndefined()
+    expect(res.headers['accept-ranges']).toBeUndefined()
+    // The one header that stays: it costs nothing and forbids a guess.
+    expect(res.headers['x-content-type-options']).toBe('nosniff')
 
     // Two ranges are ignored: the whole body, 200.
     res = await bytesOf(fx.slug, pdf.id).set('Range', 'bytes=0-1,4-5').expect(200)

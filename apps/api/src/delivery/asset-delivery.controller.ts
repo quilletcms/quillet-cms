@@ -257,6 +257,14 @@ export class AssetDeliveryController {
       asset.size,
     )
     if (range === 'unsatisfiable') {
+      // A failure, so it takes back what a 200 had promised — before
+      // `Content-Range`, which is the one header a 416 owes. 416 is not
+      // cacheable by default, but an explicit `public, max-age` makes it
+      // storable, and with no `Vary` a shared cache may reuse it for a plain
+      // `GET` of the same URL: one client's bogus `Range` would make the image
+      // answer 416 to everyone behind that cache for a year, with `immutable`
+      // forbidding the revalidation that would undo it.
+      this.retract(res)
       res.setHeader('Content-Range', `bytes */${asset.size}`)
       res.status(416).end()
       return
