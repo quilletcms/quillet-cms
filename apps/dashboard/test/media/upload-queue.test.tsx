@@ -222,6 +222,45 @@ describe('the upload queue', () => {
     await waitFor(() => expect(within(row).getByText('Uploaded')).toBeInTheDocument())
   })
 
+  it('tells somebody the delay the API actually sent, not the default one', async () => {
+    // "in a minute" is right at the default window and wrong at every other
+    // one. The API sends `Retry-After` with the window it is really using, and
+    // until now nothing read it.
+    server.use(
+      http.post(ASSETS, () =>
+        HttpResponse.json(
+          { error: 'rate_limited', message: 'Too many attempts. Try again in a minute.' },
+          { status: 429, headers: { 'retry-after': '120' } },
+        ),
+      ),
+    )
+    const { input } = await openMedia()
+    await userEvent.upload(input, png2('slow.png'))
+    const row = await screen.findByRole('listitem', { name: 'slow.png' })
+    await waitFor(() =>
+      expect(within(row).getByRole('alert')).toHaveTextContent(
+        'Too many uploads at once; try again in 2 minutes.',
+      ),
+    )
+    expect(within(row).getByRole('button', { name: 'Retry slow.png' })).toBeInTheDocument()
+  })
+
+  it("falls back to the spec's sentence when the answer carried no delay", async () => {
+    server.use(
+      http.post(ASSETS, () =>
+        HttpResponse.json({ error: 'rate_limited', message: 'No.' }, { status: 429 }),
+      ),
+    )
+    const { input } = await openMedia()
+    await userEvent.upload(input, png2('bare.png'))
+    const row = await screen.findByRole('listitem', { name: 'bare.png' })
+    await waitFor(() =>
+      expect(within(row).getByRole('alert')).toHaveTextContent(
+        'Too many uploads at once; try again in a minute.',
+      ),
+    )
+  })
+
   it('offers Retry when the connection dropped, and when the server is having trouble', async () => {
     server.use(http.post(ASSETS, () => HttpResponse.error()))
     const { input } = await openMedia()

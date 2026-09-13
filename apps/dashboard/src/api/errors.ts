@@ -34,6 +34,17 @@ export class ApiError extends Error {
      * without first asking which envelope arrived.
      */
     readonly usedBy: UsedBy[] = [],
+    /**
+     * `Retry-After` in seconds, where the answer carried one.
+     *
+     * Only a 429 and a 503 send it, and only as delta-seconds: the API writes
+     * `ceil(windowMs / 1000)` off the window it is actually configured with,
+     * which is the one thing that makes "try again in …" true at a deployment
+     * that did not keep the default. `undefined` for a header that is absent
+     * or is an HTTP-date, because a caller that cannot say a number should say
+     * the general thing rather than a wrong number.
+     */
+    readonly retryAfterSeconds?: number,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -128,7 +139,15 @@ export async function toApiError(res: Response): Promise<ApiError> {
     message,
     readFields(envelope.fields),
     readUsedBy(envelope.usedBy),
+    readRetryAfter(res.headers.get('retry-after')),
   )
+}
+
+/** `Retry-After` as whole seconds, or `undefined` for anything else. */
+function readRetryAfter(raw: string | null): number | undefined {
+  if (raw === null || !/^\s*\d+\s*$/.test(raw)) return undefined
+  const seconds = Number(raw.trim())
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : undefined
 }
 
 /**

@@ -76,7 +76,14 @@ const SVG_UNSAFE =
   'This SVG contains scripts, event handlers or external references; remove them first.'
 const ASSET_IN_USE = 'This file is used by documents; remove it from them first.'
 const BAD_MIME = 'Use a type like image/png, or a family like image/*.'
-const RATE_LIMITED = 'Too many uploads; try again in a minute.'
+/**
+ * The API's own 429 sentence, word for word (`rate-limit.guard.ts`).
+ *
+ * The screen replaces it outright with §9.2's, so nothing on a page ever
+ * renders this — which is exactly why it had drifted into a sentence of its
+ * own. A double that lies is one the next reader will believe.
+ */
+const RATE_LIMITED = 'Too many attempts. Try again in a minute.'
 /** §5.2's default allow-list, verbatim. */
 const ALLOWLIST = new Set([
   'image/jpeg',

@@ -24,8 +24,33 @@ export interface UploadRow {
   retryable: boolean
 }
 
-/** What a 429 says: the API's envelope names the window, this names the fix. */
-export const TOO_MANY = 'Too many uploads at once; try again in a minute.'
+/**
+ * What a 429 says: the API's envelope names the window, this names the fix.
+ *
+ * The delay is the one the answer carried rather than the one the spec was
+ * written against. `Retry-After` is `ceil(window / 1000)` off the limiter's
+ * real configuration, so "in a minute" is exactly right at the default
+ * `ASSET_UPLOAD_RATE_LIMIT_WINDOW_MS=60000` and exactly wrong at any other
+ * value — and telling somebody to come back in a minute when the window is ten
+ * is telling them to fail again. With no header, the general sentence stands.
+ */
+export function tooManyMessage(retryAfterSeconds?: number): string {
+  return `Too many uploads at once; try again ${inWords(retryAfterSeconds)}.`
+}
+
+/** A delay in seconds as a person would say it, rounded the safe way — up. */
+function inWords(seconds: number | undefined): string {
+  if (seconds === undefined) return 'in a minute'
+  if (seconds < 60) {
+    const whole = Math.ceil(seconds)
+    return `in ${whole} second${whole === 1 ? '' : 's'}`
+  }
+  const minutes = Math.ceil(seconds / 60)
+  return minutes === 1 ? 'in a minute' : `in ${minutes} minutes`
+}
+
+/** The sentence at the default window, which is the one spec §9.2 quotes. */
+export const TOO_MANY = tooManyMessage()
 
 /**
  * What a row is called when its file is not.
@@ -288,7 +313,9 @@ function refusal(error: unknown): { message: string; retryable: boolean } {
     // A dropped connection: the same file can go up once it is back.
     return { message: copy.somethingWentWrong, retryable: true }
   }
-  if (error.status === 429) return { message: TOO_MANY, retryable: true }
+  if (error.status === 429) {
+    return { message: tooManyMessage(error.retryAfterSeconds), retryable: true }
+  }
   // The limiter fails closed on a Redis it cannot reach — 503, "Please try
   // again shortly." — and every other 5xx is the same shape of answer: the
   // bytes were never the problem, so the one useful offer is to send them
