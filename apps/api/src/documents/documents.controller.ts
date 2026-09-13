@@ -140,7 +140,10 @@ export class DocumentsController {
       'on the change. The dashboard labels an instance `preview ?? title ?? key`. ' +
       '`_singletons/<name>` holds the one instance of a singleton component — a ' +
       'component whose body carries `x-quillet.singleton: true`. Its `effectiveSchema` ' +
-      'is that component whatever the row or the folder says and `schemaSource` is ' +
+      'is that component whatever the row or the folder says — and whether or not the ' +
+      'component still carries the flag, because the key is the binding and the flag ' +
+      'decides how many instances there may be rather than what one is bound to — and ' +
+      '`schemaSource` is ' +
       '`singleton`; a `schema` on it is refused, and creating the component’s instance ' +
       'anywhere else is too. Unlike `_schemas/`, the folder is served and listed by ' +
       'delivery.',
@@ -175,7 +178,10 @@ export class DocumentsController {
       'on the change. The dashboard labels an instance `preview ?? title ?? key`. ' +
       '`_singletons/<name>` holds the one instance of a singleton component — a ' +
       'component whose body carries `x-quillet.singleton: true`. Its `effectiveSchema` ' +
-      'is that component whatever the row or the folder says and `schemaSource` is ' +
+      'is that component whatever the row or the folder says — and whether or not the ' +
+      'component still carries the flag, because the key is the binding and the flag ' +
+      'decides how many instances there may be rather than what one is bound to — and ' +
+      '`schemaSource` is ' +
       '`singleton`; a `schema` on it is refused, and creating the component’s instance ' +
       'anywhere else is too. Unlike `_schemas/`, the folder is served and listed by ' +
       'delivery.',
@@ -275,7 +281,10 @@ export class DocumentsController {
       'on the change. The dashboard labels an instance `preview ?? title ?? key`. ' +
       '`_singletons/<name>` holds the one instance of a singleton component — a ' +
       'component whose body carries `x-quillet.singleton: true`. Its `effectiveSchema` ' +
-      'is that component whatever the row or the folder says and `schemaSource` is ' +
+      'is that component whatever the row or the folder says — and whether or not the ' +
+      'component still carries the flag, because the key is the binding and the flag ' +
+      'decides how many instances there may be rather than what one is bound to — and ' +
+      '`schemaSource` is ' +
       '`singleton`; a `schema` on it is refused, and creating the component’s instance ' +
       'anywhere else is too — including through a folder, so an `_index` in an ordinary ' +
       'folder may not name a singleton as its `defaultSchema`. The flag itself is refused in the other ' +

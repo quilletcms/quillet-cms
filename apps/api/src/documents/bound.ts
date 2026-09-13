@@ -1,20 +1,18 @@
 import { type ClientSession, type Model, type QueryFilter, type Types } from 'mongoose'
 import { forEachSchemaNode } from '../schemas/schema-walk'
 import { referenceNameOf } from '../schemas/references'
-import { NO_SINGLETONS, singletonKeyOf, singletonNameOf } from '../schemas/singletons'
-import type { SchemasService } from '../schemas/schemas.service'
+import { singletonKeyOf } from '../schemas/singletons'
 import { defaultLocaleSchemas } from './bases'
-import { scopeOf, type ContentContext, type ContentScope } from './context'
+import { scopeOf, type ContentContext } from './context'
 import { INDEX_KEY } from './key.util'
 import type { FoldersService } from './folders.service'
 import type { DocumentDocument } from './schemas/document.schema'
 import { effectiveSchemaOf } from './views'
 
-/** What the scan needs: the rows, the folder tree, and the singleton names. */
+/** What the scan needs: the rows and the folder tree. */
 export type BoundDeps = {
   documents: Model<DocumentDocument>
   folders: FoldersService
-  schemas: SchemasService
 }
 
 /** One scanned row, with the schema actually in force for it. */
@@ -93,26 +91,14 @@ export async function boundTo(
   // The *current* folder settings whichever mode the caller is in, exactly as
   // publishing reads them (api R11): `effectiveSchema` is what the dashboard
   // shows beside a document and what its last save was measured against.
-  const [settings, singletons] = await Promise.all([
-    deps.folders.effectiveSettingsFor(
-      ctx.project._id,
-      ctx.environment._id,
-      rows.map((row) => row.key),
-      ctx.project.defaultLocale,
-      'current',
-      session ?? undefined,
-    ),
-    // Through the same predicate every other reader uses: an environment with
-    // no `_singletons/` key among these rows cannot be answered differently by
-    // the set, and this scan runs behind the components listing and "validate
-    // all" — two queries each, on every call, for nothing.
-    singletonsFor(
-      deps.schemas,
-      scopeOf(ctx),
-      rows.map((row) => row.key),
-      { session },
-    ),
-  ])
+  const settings = await deps.folders.effectiveSettingsFor(
+    ctx.project._id,
+    ctx.environment._id,
+    rows.map((row) => row.key),
+    ctx.project.defaultLocale,
+    'current',
+    session ?? undefined,
+  )
 
   // The binding is the key's rather than one locale's: a translation saved
   // without a `schema:` of its own is bound by the default locale's row, so
@@ -145,7 +131,6 @@ export async function boundTo(
       { key: row.key, type: row.type, schemaName: row.schemaName ?? null },
       settings.get(row.key)?.defaultSchema ?? null,
       boundByKey.get(row.key) ?? elsewhere.get(row.key) ?? null,
-      singletons,
     ).effectiveSchema,
   }))
   return names === undefined
@@ -384,27 +369,6 @@ export async function boundByFolder(
   const name = byFolder.get(folder)
   if (name === undefined) return { count: 0, examples: [] }
   return countBoundTo(deps, session, ctx, [name], { ...options, folder })
-}
-
-/**
- * The environment's singleton component names, but only where one of `keys`
- * could be answered by them.
- *
- * Every surface that draws a binding needs the set (§6.6) and none of them
- * needs a read for it: only a key under `_singletons/` is bound by its key, so
- * a page of ordinary content, a single read of one, a publish of one and a
- * delivery listing of one all skip the two queries entirely. The one place the
- * predicate lives, because the alternative is six call sites each deciding for
- * themselves when the binding may be left unresolved.
- */
-export async function singletonsFor(
-  schemas: Pick<SchemasService, 'singletonsIn'>,
-  scope: ContentScope,
-  keys: string[],
-  options: { session?: ClientSession | null } = {},
-): Promise<ReadonlySet<string>> {
-  if (!keys.some((key) => singletonNameOf(key) !== null)) return NO_SINGLETONS
-  return schemas.singletonsIn(scope, { session: options.session })
 }
 
 /**

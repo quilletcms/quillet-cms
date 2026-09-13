@@ -25,7 +25,8 @@ export const documentViewSchema = z
     /** What *this row* names; null when the binding comes from somewhere else. */
     schema: z.string().nullable(),
     /**
-     * The one actually in force: the component this key is the singleton of,
+     * The one actually in force: the component this key is the instance of —
+     * `_singletons/<name>` is bound to `<name>` by its key, flag or no flag —
      * else this row's name, else the default locale's row for the key, else the
      * folder's `defaultSchema`. Null for md and text.
      */
@@ -64,7 +65,9 @@ export const documentViewSchema = z
       '`schemaSource` says which of the four it was: `document` for this row’s own ' +
       '`schema`, `key` for the default locale’s row, `folder` for an ancestor ' +
       '`_index`’s `defaultSchema`, and `singleton` for a key under `_singletons/`, ' +
-      'which *is* its component’s one instance and outranks all three. A translation ' +
+      'which *is* its component’s instance and outranks all three — whether or not that ' +
+      'component still carries `x-quillet.singleton`, since the key is the binding and ' +
+      'the flag decides how many instances there may be. A translation ' +
       'written without `schema:` reads as `key`, so a translator is told the binding ' +
       'lives on another row rather than on the one in front of them.',
   })

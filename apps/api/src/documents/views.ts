@@ -1,4 +1,4 @@
-import { NO_SINGLETONS, singletonNameOf } from '../schemas/singletons'
+import { singletonNameOf } from '../schemas/singletons'
 import type { DocumentVersion } from './schemas/document-version.schema'
 
 /** Whether `searchable` was decided by the document or inherited from a folder. */
@@ -33,14 +33,29 @@ export type SchemaBinding = {
  * The schema in force for a document, and where it came from.
  *
  * The one place the rule lives, in this order of authority: a key under
- * `_singletons/` whose name is still a singleton component *is* that
- * component's instance, whatever the row or the folder says (§6.6) — the
- * binding is the key, which is why a `schema` on one is refused rather than
- * ignored. Otherwise the document's own name wins, the *key*'s binding — the
- * default locale's row — comes next, and a folder's `defaultSchema` fills the
- * gap. Both the management view and the delivery listing item are built from
- * it, and a second copy would let the two surfaces disagree about what a body
- * was checked against.
+ * `_singletons/<name>` *is* the instance of `<name>`, whatever the row or the
+ * folder says (§6.6) — the binding is the key, which is why a `schema` on one
+ * is refused rather than ignored. Otherwise the document's own name wins, the
+ * *key*'s binding — the default locale's row — comes next, and a folder's
+ * `defaultSchema` fills the gap. Both the management view and the delivery
+ * listing item are built from it, and a second copy would let the two surfaces
+ * disagree about what a body was checked against.
+ *
+ * The key binds whether or not `<name>` still carries `x-quillet.singleton`.
+ * The flag decides how many instances there may be, not what this one is bound
+ * to, and it used to decide both: turning it off left a document that had been
+ * sanitised and validated against the component bound to nothing, so its next
+ * ordinary save stored its rich text raw, published it and delivered it. That
+ * is the invariant (§8.5) — no operation may leave a document whose stored body
+ * was written under a binding without that binding — and it is why this reader
+ * needs no set: `assertUnderSingletons` already words the rule the same way,
+ * refusing a `schema` on such a key *unconditionally, flag or no flag, because
+ * the key is the binding*, and two readers of one rule is how this branch has
+ * been bitten repeatedly. Turning the flag off stays legal, as §6.6 sanctions;
+ * nothing becomes unbound by it. The component itself cannot go while the key
+ * is live — the delete guard counts `_singletons/<name>` as bound to `<name>`
+ * with no regard for the flag either — so the name this answers always names a
+ * component the environment still holds.
  *
  * `key` is taken rather than derived because only the key can say the first
  * one: the row carries no mark, and `_singletons/settings` has to report
@@ -64,24 +79,10 @@ export function effectiveSchemaOf(
   document: { key: string; type: string; schemaName: string | null },
   folderDefaultSchema: string | null,
   defaultLocaleSchema: string | null = null,
-  /**
-   * The names that are singleton components right now.
-   *
-   * A set rather than a lookup, because every caller resolves a page of rows at
-   * once and already reads the environment's schemas for the folder settings.
-   * Left out — which is every caller that cannot be looking at a `_singletons/`
-   * key — the implicit binding is simply not applied, and the three other
-   * answers are unchanged. Which is also what §6.6 asks for when the flag goes
-   * off: the singleton stays where it is, a legal instance at a reserved key,
-   * bound to nothing.
-   */
-  singletons: ReadonlySet<string> = NO_SINGLETONS,
 ): SchemaBinding {
   if (document.type === 'json') {
     const name = singletonNameOf(document.key)
-    if (name !== null && singletons.has(name)) {
-      return { effectiveSchema: name, schemaSource: 'singleton' }
-    }
+    if (name !== null) return { effectiveSchema: name, schemaSource: 'singleton' }
   }
   // `?? null` rather than the stored value: a row written before this field
   // existed carries no `schemaName` at all, and a view may never serve
@@ -194,16 +195,6 @@ export type DocumentViewParts = {
    * answer.
    */
   defaultLocaleSchema: string | null
-  /**
-   * The environment's singleton component names, for a view that could be
-   * drawing a `_singletons/` key.
-   *
-   * Optional because it costs a read of the environment's schema bodies and
-   * only a key under the reserved folder can be answered differently by it
-   * (§6.6): every caller reads it exactly when the page it is building holds
-   * one, which is never on the overwhelming majority of them.
-   */
-  singletons?: ReadonlySet<string>
 }
 
 /**
@@ -212,12 +203,7 @@ export type DocumentViewParts = {
  * to the client, and the leak would be silent.
  */
 export function toDocumentView(row: DocumentRow, parts: DocumentViewParts): DocumentView {
-  const binding = effectiveSchemaOf(
-    row,
-    parts.folderDefaultSchema,
-    parts.defaultLocaleSchema,
-    parts.singletons,
-  )
+  const binding = effectiveSchemaOf(row, parts.folderDefaultSchema, parts.defaultLocaleSchema)
 
   return {
     key: row.key,

@@ -2549,9 +2549,12 @@ describe('component settings, end to end', () => {
       await api
         .put('_schemas/settings', 'en-US', { type: 'json', content: PLAIN_SETTINGS })
         .expect(200)
+      // …and the key goes on being the binding with the flag off, so the
+      // reserved `_index` is still not what binds this document: the flag
+      // decides how many instances there may be, not what one is bound to.
       expect((await api.get('_singletons/settings', 'en-US').expect(200)).body).toMatchObject({
-        effectiveSchema: null,
-        schemaSource: null,
+        effectiveSchema: 'settings',
+        schemaSource: 'singleton',
       })
       // …and on again.
       await api.put('_schemas/settings', 'en-US', { type: 'json', content: SETTINGS }).expect(200)
@@ -2581,8 +2584,10 @@ describe('component settings, end to end', () => {
         .put('_schemas/settings', 'en-US', { type: 'json', content: PLAIN_SETTINGS })
         .expect(200)
       const res = await api.get('_singletons/settings', 'en-US').expect(200)
-      // A legal instance at a reserved key, with no implicit binding left.
-      expect(res.body).toMatchObject({ effectiveSchema: null, schemaSource: null })
+      // A legal instance at a reserved key, still bound to its component: the
+      // key is the binding, flag or no flag, and unbinding it would leave a
+      // body that had been sanitised against `settings` measured by nothing.
+      expect(res.body).toMatchObject({ effectiveSchema: 'settings', schemaSource: 'singleton' })
     })
 
     it('has one document per locale, and `translatable` applies', async () => {
@@ -2753,7 +2758,7 @@ describe('component settings, end to end', () => {
       const saved = await api
         .put('_singletons/settings', 'en-US', { type: 'json', content: { title: 'Edited' } })
         .expect(200)
-      expect(saved.body).toMatchObject({ effectiveSchema: null, schemaSource: null })
+      expect(saved.body).toMatchObject({ effectiveSchema: 'settings', schemaSource: 'singleton' })
       // And pushable, which is the case that took 499 other entries down with it.
       await cli
         .bulk({
@@ -2782,8 +2787,8 @@ describe('component settings, end to end', () => {
         .expect(200)
       expect(translated.body).toMatchObject({
         locale: 'de-DE',
-        effectiveSchema: null,
-        schemaSource: null,
+        effectiveSchema: 'settings',
+        schemaSource: 'singleton',
       })
       await cli
         .bulk({
@@ -2825,18 +2830,26 @@ describe('component settings, end to end', () => {
       await api
         .put('_schemas/settings', 'en-US', { type: 'json', content: PLAIN_SETTINGS })
         .expect(200)
-      // Named once the flag is off, which is the only moment an `_index` may
-      // name it at all.
+      // A *different* component, so the answer below says which of the two
+      // bound the document rather than agreeing with both.
       await api
-        .put('_singletons/_index', 'en-US', {
-          type: 'json',
-          content: { defaultSchema: 'settings' },
-        })
+        .put('_schemas/other', 'en-US', { type: 'json', content: PLAIN_SETTINGS })
+        .expect(200)
+      await api
+        .put('_singletons/_index', 'en-US', { type: 'json', content: { defaultSchema: 'other' } })
         .expect(200)
       // The key is the only binding under `_singletons/`, exactly as under
-      // `_schemas/`: with the flag off the instance is bound to nothing.
+      // `_schemas/`: the folder's default binds nothing here whatever it names,
+      // and the key binds whatever the flag says.
       const res = await api.get('_singletons/settings', 'en-US').expect(200)
-      expect(res.body).toMatchObject({ effectiveSchema: null, schemaSource: null })
+      expect(res.body).toMatchObject({ effectiveSchema: 'settings', schemaSource: 'singleton' })
+
+      // And with the flag back on, which is the other direction.
+      await api.put('_schemas/settings', 'en-US', { type: 'json', content: SETTINGS }).expect(200)
+      expect((await api.get('_singletons/settings', 'en-US').expect(200)).body).toMatchObject({
+        effectiveSchema: 'settings',
+        schemaSource: 'singleton',
+      })
     })
   })
 
@@ -3120,6 +3133,37 @@ describe('component settings, end to end', () => {
       await api
         .put('notes/plain', 'en-US', { type: 'json', schema: null, content: { body: DIRTY } })
         .expect(200)
+    })
+
+    it('keeps the singleton bound to its component once the flag goes off', async () => {
+      const { api, d } = await fixture()
+      const settings = {
+        type: 'object',
+        properties: { body: { type: 'string', 'x-quillet': { widget: 'richtext' } } },
+        additionalProperties: false,
+        'x-quillet': { singleton: true },
+      }
+      await api.put('_schemas/settings', 'en-US', { type: 'json', content: settings }).expect(200)
+      await api
+        .put('_singletons/settings', 'en-US', { type: 'json', content: { body: DIRTY } })
+        .expect(200)
+
+      // §6.6 sanctions turning the flag off, and it stays legal. What it may
+      // not do is unbind the instance: the key *is* the binding, flag or no
+      // flag, which is what the `schema` refusal on that key already says.
+      const plain = { ...settings, 'x-quillet': {} }
+      await api.put('_schemas/settings', 'en-US', { type: 'json', content: plain }).expect(200)
+
+      const res = await api
+        .put('_singletons/settings', 'en-US', { type: 'json', content: { body: DIRTY } })
+        .expect(200)
+      expect(res.body.content).toEqual({ body: '<p>Hallo</p>' })
+      expect(res.body).toMatchObject({ effectiveSchema: 'settings', schemaSource: 'singleton' })
+
+      await api.publish([{ key: '_schemas/settings' }, { key: '_singletons/settings' }]).expect(200)
+      expect((await d.content('_singletons/settings').expect(200)).body.content).toEqual({
+        body: '<p>Hallo</p>',
+      })
     })
   })
 

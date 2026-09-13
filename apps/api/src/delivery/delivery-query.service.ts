@@ -4,7 +4,6 @@ import { Types, type Model, type QueryFilter } from 'mongoose'
 import { parseFolderSettings, type FolderSettings } from '../documents/folder-settings'
 import { FoldersService } from '../documents/folders.service'
 import { defaultLocaleSchemas } from '../documents/bases'
-import { singletonsFor } from '../documents/bound'
 import { effectiveSchemaOf } from '../documents/views'
 import { ABOVE_EVERY_KEY, indexFolderOf, INDEX_KEY } from '../documents/key.util'
 import type { ResolveContext } from '../documents/resolver.service'
@@ -14,7 +13,6 @@ import {
 } from '../documents/schemas/document-version.schema'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
 import { isSchemaKey } from '../schemas/schema-key'
-import { SchemasService } from '../schemas/schemas.service'
 import type { ListQuery } from './inputs'
 import {
   byOrderThen,
@@ -65,7 +63,6 @@ export class DeliveryQueryService {
     @InjectModel(DocumentVersion.name)
     private readonly versions: Model<DocumentVersionDocument>,
     private readonly folders: FoldersService,
-    private readonly schemas: SchemasService,
   ) {}
 
   async list(ctx: ResolveContext, query: ListQuery): Promise<DeliveryListView> {
@@ -133,7 +130,7 @@ export class DeliveryQueryService {
       (entry) => entry.row.type === 'json' && (entry.row.schemaName ?? null) === null,
     )
 
-    const [settings, bound, singletons] = await Promise.all([
+    const [settings, bound] = await Promise.all([
       inheriting.length
         ? this.folders.effectiveSettingsFor(
             ctx.projectId,
@@ -150,15 +147,6 @@ export class DeliveryQueryService {
         ctx,
         items.map((entry) => entry.row),
       ),
-      // And, only for a page that holds one, which components have their one
-      // instance at a reserved key (§6.6): `_singletons/settings` is bound to
-      // `settings` whatever its row says, and this surface has to say so
-      // because it is how a site finds its settings.
-      singletonsFor(
-        this.schemas,
-        ctx,
-        items.map((entry) => entry.row.key),
-      ),
     ])
 
     return new Map(
@@ -168,7 +156,6 @@ export class DeliveryQueryService {
           entry.row,
           settings?.get(entry.row.key)?.defaultSchema ?? null,
           bound.get(entry.row.key) ?? null,
-          singletons,
         ).effectiveSchema,
       ]),
     )

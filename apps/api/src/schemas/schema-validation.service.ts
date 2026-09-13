@@ -328,7 +328,7 @@ export class SchemaValidationService {
 
   /** What the shared scan needs, in the one place this service assembles it. */
   private get scanDeps(): BoundDeps {
-    return { documents: this.documents, folders: this.folders, schemas: this.schemas }
+    return { documents: this.documents, folders: this.folders }
   }
 
   /** Their bodies, in one query, by version id. */

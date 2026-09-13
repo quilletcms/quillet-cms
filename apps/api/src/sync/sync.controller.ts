@@ -142,7 +142,8 @@ export class SyncController {
       'is what labels an instance in a listing, a picker and a validate report, so a ' +
       'push relabels what it writes and nothing else. ' +
       '`_singletons/` is an ordinary content prefix here — `_singletons/<name>` holds ' +
-      'the one instance of the component `<name>`, is bound to it by its key, and is ' +
+      'the one instance of the component `<name>`, is bound to it by its key whether or ' +
+      'not that component still carries the flag, and is ' +
       'covered by the whole-environment scope or by naming the folder. Pushing a ' +
       'second instance of a singleton component, at any other key, is refused at that ' +
       'entry, and so is an `_index` in an ordinary folder naming one as its ' +

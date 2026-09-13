@@ -3,7 +3,6 @@ import { InjectModel } from '@nestjs/mongoose'
 import type { Model, QueryFilter, Types } from 'mongoose'
 import { linkRefsOf } from '../schemas/links'
 import { defaultLocaleSchemas } from './bases'
-import { singletonsFor } from './bound'
 import { collectReferences } from '../schemas/references'
 import { newSchemaBatchCache, SchemasService } from '../schemas/schemas.service'
 import { documentFilter, scopeOf, type ContentContext } from './context'
@@ -110,7 +109,7 @@ export class DocumentsQueryService {
     const pointers = [document.currentVersionId, document.publishedVersionId].filter(
       (id): id is NonNullable<typeof id> => id !== null && id !== undefined,
     )
-    const [versions, effective, bound, singletons] = await Promise.all([
+    const [versions, effective, bound] = await Promise.all([
       pointers.length ? this.versions.find({ _id: { $in: pointers } }).exec() : Promise.resolve([]),
       this.folders.effectiveSettings(
         ctx.project._id,
@@ -122,10 +121,6 @@ export class DocumentsQueryService {
       // measured against everywhere else. Costs nothing for the default
       // locale's own read, or for a row that names its schema.
       defaultLocaleSchemas(this.documents, scopeOf(ctx), [document]),
-      // And, only for a key under `_singletons/`, whether the component it
-      // names still has one instance (§6.6): no other key can be answered
-      // differently by it, so no other read pays for it.
-      singletonsFor(this.schemas, scopeOf(ctx), [parsed.key]),
     ])
     const byId = new Map(versions.map((version) => [String(version._id), version]))
     const current = document.currentVersionId
@@ -141,7 +136,6 @@ export class DocumentsQueryService {
         folderSearchable: effective.searchable,
         folderDefaultSchema: effective.defaultSchema,
         defaultLocaleSchema: bound.get(parsed.key) ?? null,
-        singletons,
       }),
       current?.content,
     )
@@ -258,19 +252,12 @@ export class DocumentsQueryService {
     // The referrers' own bindings, for the link paths below: a component in a
     // folder whose `_index` names `hero` is a hero, even though nothing on the
     // row says so.
-    const [settings, singletons] = await Promise.all([
-      this.folders.effectiveSettingsFor(
-        ctx.project._id,
-        ctx.environment._id,
-        rows.map((row) => row.key),
-        ctx.project.defaultLocale,
-      ),
-      singletonsFor(
-        this.schemas,
-        scopeOf(ctx),
-        rows.map((row) => row.key),
-      ),
-    ])
+    const settings = await this.folders.effectiveSettingsFor(
+      ctx.project._id,
+      ctx.environment._id,
+      rows.map((row) => row.key),
+      ctx.project.defaultLocale,
+    )
     // One cache for the request, as a push and a publish each have: without it
     // the first descent of every schema name resolves each bare `$ref` from
     // Mongo once per path it is reachable down — which on a five-level graph is
@@ -290,7 +277,6 @@ export class DocumentsQueryService {
         { key: row.key, type: row.type, schemaName: row.schemaName ?? null },
         settings.get(row.key)?.defaultSchema ?? null,
         bound.get(row.key) ?? null,
-        singletons,
       )
       // A link is a pointer the schema marked rather than a `{ "$ref": … }` in
       // the body (§8.4), so the places one document points at another are the
@@ -381,7 +367,7 @@ export class DocumentsQueryService {
       .flatMap((row) => [row.currentVersionId, row.publishedVersionId])
       .filter((id): id is NonNullable<typeof id> => id !== null && id !== undefined)
 
-    const [versions, settings, bound, singletons] = await Promise.all([
+    const [versions, settings, bound] = await Promise.all([
       versionIds.length
         ? this.versions
             .find({ _id: { $in: versionIds } })
@@ -398,13 +384,6 @@ export class DocumentsQueryService {
       // One query for the whole page, and none for a page of the default
       // locale or of rows that name their own schema.
       defaultLocaleSchemas(this.documents, scopeOf(ctx), page),
-      // And none at all for a page that holds no `_singletons/` key, which is
-      // every page but the one listing that folder.
-      singletonsFor(
-        this.schemas,
-        scopeOf(ctx),
-        page.map((row) => row.key),
-      ),
     ])
     const versionById = new Map(versions.map((version) => [String(version._id), version]))
 
@@ -419,7 +398,6 @@ export class DocumentsQueryService {
         folderSearchable: settings.get(row.key)?.searchable ?? true,
         folderDefaultSchema: settings.get(row.key)?.defaultSchema ?? null,
         defaultLocaleSchema: bound.get(row.key) ?? null,
-        singletons,
       }),
     )
     const last = page[page.length - 1]

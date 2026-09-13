@@ -627,7 +627,6 @@ export class DocumentsService {
       },
       effective.defaultSchema,
       base?.get(parsed.key)?.schemaName ?? null,
-      singletons,
     )
 
     // Against the binding this write will actually have, rather than against
@@ -637,7 +636,7 @@ export class DocumentsService {
 
     // And against the binding it has *now*: a write may not take the last one
     // away and supply a body in the same call.
-    this.assertStaysBound(parsed, document, effective, base, singletons, effectiveSchema)
+    this.assertStaysBound(parsed, document, effective, base, effectiveSchema)
 
     // Before the body is validated and before it is hashed (§8.2): the stored
     // body *is* the sanitised one, so `maxLength` is measured on what will be
@@ -811,9 +810,6 @@ export class DocumentsService {
           // Off the row this write already read for the merge: the answer the
           // view reports is the one this save was measured against.
           defaultLocaleSchema: base?.get(parsed.key)?.schemaName ?? null,
-          // And the same set, so the answer says `singleton` where the key is
-          // the binding rather than reporting the row's own nothing.
-          singletons,
         }),
         current?.content,
       ),
@@ -872,7 +868,11 @@ export class DocumentsService {
    *
    * And a singleton's own key may not carry a `schema` at all — unconditionally,
    * flag or no flag, because the key is the binding and a `schema` there is a
-   * statement about this document that the key overrules.
+   * statement about this document that the key overrules. `effectiveSchemaOf`
+   * now words the binding the same way and needs no set to do it: it used to
+   * stop binding when the flag went off, which left this refusal and that
+   * resolution disagreeing about the same key, and the leftover instance bound
+   * to nothing with a body that had been sanitised against the component.
    *
    * `singletons` was read in the session, like every other refusal that reads
    * the environment: a push that writes the component and its singleton
@@ -1038,7 +1038,6 @@ export class DocumentsService {
     document: DocumentDocument | null,
     effective: EffectiveFolderSettings,
     base: LocaleBases | undefined,
-    singletons: ReadonlySet<string>,
     effectiveSchema: string | null,
   ): void {
     if (effectiveSchema !== null) return
@@ -1047,7 +1046,6 @@ export class DocumentsService {
       { key: parsed.key, type: document.type, schemaName: document.schemaName ?? null },
       effective.defaultSchema,
       base?.get(parsed.key)?.schemaName ?? null,
-      singletons,
     )
     if (before === null) return
     throw new FieldValidationException({ schema: unbindsDocument(before) }, COULD_NOT_SAVE)
@@ -1506,20 +1504,13 @@ export class DocumentsService {
     // The target's *own* binding, resolved the way its own view reports it —
     // a component in a folder whose `_index` names `hero` is a hero, even
     // though nothing on the row says so, and a target under `_singletons/` is
-    // its component's instance for the same reason. The set is read only when
-    // one of the targets could be answered by it: a typed reference at a
-    // reserved key is rare, and every other body pays nothing.
-    const [settings, singletons] = await Promise.all([
-      this.folders.effectiveSettingsFor(
-        ctx.project._id,
-        ctx.environment._id,
-        [...byKey.keys()],
-        defaultLocale,
-      ),
-      [...byKey.keys()].some((key) => singletonNameOf(key) !== null)
-        ? this.schemas.singletonsIn(scopeOf(ctx), { session })
-        : NO_SINGLETONS,
-    ])
+    // its component's instance for the same reason.
+    const settings = await this.folders.effectiveSettingsFor(
+      ctx.project._id,
+      ctx.environment._id,
+      [...byKey.keys()],
+      defaultLocale,
+    )
 
     const fields: FieldErrors = {}
     for (const reference of typed) {
@@ -1539,7 +1530,6 @@ export class DocumentsService {
         { key: target.key, type: target.type, schemaName: target.schemaName ?? null },
         settings.get(target.key)?.defaultSchema ?? null,
         boundByKey.get(target.key) ?? null,
-        singletons,
       )
       if (effectiveSchema !== reference.ref) {
         fields[at] ??= notOfSchema(reference.key, reference.ref)
@@ -1574,7 +1564,7 @@ export class DocumentsService {
 
   /** What the shared scan needs, in the one place this service assembles it. */
   private get boundDeps(): BoundDeps {
-    return { documents: this.documents, folders: this.folders, schemas: this.schemas }
+    return { documents: this.documents, folders: this.folders }
   }
 
   /**
