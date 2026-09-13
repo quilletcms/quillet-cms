@@ -95,7 +95,7 @@ const NAMED_REFERENCES: Record<string, string> = {
   lpar: '(',
   lsqb: '[',
   lt: '<',
-  nbsp: ' ',
+  nbsp: ' ',
   newline: '\n',
   num: '#',
   percnt: '%',
@@ -112,24 +112,19 @@ const NAMED_REFERENCES: Record<string, string> = {
   verbar: '|',
 }
 
-/** `&#92;`, `&#x5c;`, `&bsol;`. The semicolon is required: this is XML, not HTML. */
-const CHARACTER_REFERENCE = /&(?:#(\d{1,8});|#x([0-9a-f]{1,6});|([a-z]{2,8});)/gi
+/**
+ * `&#92;`, `&#x5c;`, `&bsol;`. The semicolon is required: this is XML, not HTML.
+ *
+ * The digit runs are unbounded on purpose. XML puts no limit on leading zeros
+ * and a browser decodes `&#000000064;` to `@` like any other spelling, so a
+ * decoder that counts digits is a decoder that padding walks past. What a run
+ * of digits *means* is the only thing that can reject it, and `codePointOf`
+ * does that.
+ */
+const CHARACTER_REFERENCE = /&(?:#(\d+);|#x([0-9a-f]+);|([a-z]{2,8});)/gi
 
 /** `\69`, `\0069 `, `\ `, and the escaped newline that continues a line. */
 const CSS_ESCAPE = /\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\r\n\f])?|(\r\n|[\n\r\f])|([\s\S]))/gi
-
-/**
- * The two places a decoded character is *interpreted* rather than drawn: the
- * body of a `<style>` element, and an attribute's value. Text content is left
- * alone deliberately — `&lt;script&gt;` between `<text>` tags is a picture of a
- * script, not a script, and decoding it would refuse a drawing of a code
- * snippet. The `<style>` open tag stops at the first `<` or `>` so a run of
- * unterminated `<style` cannot be rescanned to the end of the file once per
- * occurrence, and the body takes any `<` that does not start `</style` so a
- * CDATA section is covered too.
- */
-const REGION =
-  /(<style\b[^<>]*>)((?:[^<]|<(?!\/style))*)|(\s([a-z_:][\w:.-]*)\s*=\s*")([^"]*)|(\s([a-z_:][\w:.-]*)\s*=\s*')([^']*)/gi
 
 /**
  * Attributes whose value a browser hands to the CSS tokeniser, where a `\`
@@ -169,11 +164,24 @@ function fromCode(code: number): string | null {
   return String.fromCodePoint(code)
 }
 
+/**
+ * The character a run of digits denotes. Leading zeros carry no meaning, so
+ * they are dropped before the value is read rather than counted: what is left
+ * is either a code point or it is out of range, and out of range is `null`.
+ */
+function codePointOf(digits: string, radix: number): string | null {
+  const significant = digits.replace(/^0+/, '')
+  // Longer than any code point can be spelled, so out of range by its length
+  // alone — and a guard against handing megabytes of digits to `parseInt`.
+  if (significant.length === 0 || significant.length > 8) return null
+  return fromCode(Number.parseInt(significant, radix))
+}
+
 function decodeReferences(value: string): string {
   if (!value.includes('&')) return value
   return value.replace(CHARACTER_REFERENCE, (match, decimal, hex, name) => {
-    if (decimal !== undefined) return fromCode(Number.parseInt(decimal, 10)) ?? match
-    if (hex !== undefined) return fromCode(Number.parseInt(hex, 16)) ?? match
+    if (decimal !== undefined) return codePointOf(decimal as string, 10) ?? match
+    if (hex !== undefined) return codePointOf(hex as string, 16) ?? match
     return NAMED_REFERENCES[(name as string).toLowerCase()] ?? match
   })
 }
@@ -181,43 +189,425 @@ function decodeReferences(value: string): string {
 function decodeCssEscapes(value: string): string {
   if (!value.includes('\\')) return value
   return value.replace(CSS_ESCAPE, (_match, hex, newline, literal) => {
-    if (hex !== undefined) return fromCode(Number.parseInt(hex, 16)) ?? '�'
+    if (hex !== undefined) return fromCode(Number.parseInt(hex as string, 16)) ?? '�'
     if (newline !== undefined) return ''
     return literal as string
   })
 }
 
-/** A prefixed presentation attribute is in nobody's namespace but its own; the local name decides. */
-function isCssValued(name: string): boolean {
-  const local = name.slice(name.lastIndexOf(':') + 1).toLowerCase()
-  return CSS_VALUED_ATTRIBUTES.has(local)
+/** A prefixed name is in nobody's namespace but its own; the local name decides. */
+function localName(name: string): string {
+  return name.slice(name.lastIndexOf(':') + 1).toLowerCase()
 }
 
-/** Rewrite every interpreted region of the document through `decode`, leaving the markup around it alone. */
-function mapRegions(text: string, decode: (value: string, css: boolean) => string): string {
-  return text.replace(
-    REGION,
-    (
-      _match: string,
-      styleOpen: string | undefined,
-      styleBody: string | undefined,
-      leadDouble: string | undefined,
-      nameDouble: string | undefined,
-      valueDouble: string | undefined,
-      leadSingle: string | undefined,
-      nameSingle: string | undefined,
-      valueSingle: string | undefined,
-    ) => {
-      if (styleOpen !== undefined) return styleOpen + decode(styleBody ?? '', true)
-      const lead = leadDouble ?? leadSingle ?? ''
-      const name = nameDouble ?? nameSingle ?? ''
-      return lead + decode(valueDouble ?? valueSingle ?? '', isCssValued(name))
-    },
+function isCssValued(name: string): boolean {
+  return CSS_VALUED_ATTRIBUTES.has(localName(name))
+}
+
+const enum Char {
+  tab = 0x09,
+  newline = 0x0a,
+  formFeed = 0x0c,
+  carriageReturn = 0x0d,
+  space = 0x20,
+  quote = 0x22,
+  apostrophe = 0x27,
+  hyphen = 0x2d,
+  period = 0x2e,
+  slash = 0x2f,
+  zero = 0x30,
+  nine = 0x39,
+  colon = 0x3a,
+  less = 0x3c,
+  equals = 0x3d,
+  greater = 0x3e,
+  upperA = 0x41,
+  upperZ = 0x5a,
+  openBracket = 0x5b,
+  closeBracket = 0x5d,
+  underscore = 0x5f,
+  lowerA = 0x61,
+  lowerZ = 0x7a,
+  ascii = 0x7f,
+}
+
+function isSpace(code: number): boolean {
+  return (
+    code === Char.space ||
+    code === Char.tab ||
+    code === Char.newline ||
+    code === Char.carriageReturn ||
+    code === Char.formFeed
+  )
+}
+
+/** Everything above ASCII is a name character in XML; enumerating the ranges buys nothing here. */
+function isNameStart(code: number): boolean {
+  return (
+    (code >= Char.lowerA && code <= Char.lowerZ) ||
+    (code >= Char.upperA && code <= Char.upperZ) ||
+    code === Char.underscore ||
+    code === Char.colon ||
+    code > Char.ascii
+  )
+}
+
+function isNameChar(code: number): boolean {
+  return (
+    isNameStart(code) ||
+    (code >= Char.zero && code <= Char.nine) ||
+    code === Char.hyphen ||
+    code === Char.period
   )
 }
 
 /**
+ * A span of the document a browser interprets, whether CSS is what interprets
+ * it, and whether it is an element's body rather than an attribute value —
+ * which is what decides whether the span has a text content to reconstruct.
+ */
+type Region = { start: number; end: number; css: boolean; body: boolean }
+
+/**
+ * The index just past `terminator`, or `-1` when the document never writes it.
+ *
+ * A missing terminator is never read as "the rest of the file is inside this
+ * construct". That reading is what lets five characters — `<!--`, `<?`,
+ * `<![CDATA[` — hide every style element after them, and an unterminated
+ * construct is malformed in the first place: no exporter writes one. The caller
+ * resumes just past the opening delimiter instead, so the file is read on
+ * rather than skipped, and the strictness lands only on files that are already
+ * broken.
+ */
+function endOf(text: string, terminator: string, from: number): number {
+  const end = text.indexOf(terminator, from)
+  return end < 0 ? -1 : end + terminator.length
+}
+
+/**
+ * Past a `<!…>` declaration — a doctype, with or without an internal subset —
+ * or `-1` when it is never closed. The subset is bracketed and may hold `>`
+ * inside declarations and inside quoted literals, so neither ends the
+ * declaration while it is open.
+ */
+function endOfDeclaration(text: string, from: number): number {
+  let index = from
+  let depth = 0
+  while (index < text.length) {
+    const code = text.charCodeAt(index)
+    if (code === Char.quote || code === Char.apostrophe) {
+      const quoted = endOf(text, text[index], index + 1)
+      if (quoted < 0) return -1
+      index = quoted
+      continue
+    }
+    if (code === Char.openBracket) depth += 1
+    else if (code === Char.closeBracket) depth -= 1
+    else if (code === Char.greater && depth <= 0) return index + 1
+    index += 1
+  }
+  return -1
+}
+
+/**
+ * The index just past a tag that starts at `from`, or `-1` when what starts
+ * there is not a tag after all.
+ *
+ * A `>` inside an attribute value does not end a tag, which is what lets
+ * `<d a="</style>"/>` sit inside a stylesheet without closing it. A quote only
+ * opens a value when it follows the `=`, and a `<` cannot appear in a tag at
+ * all — so one here means the `<` this started from was never markup, and
+ * saying so keeps a stylesheet that merely writes `content:"<b"` from
+ * swallowing its own end tag.
+ */
+function endOfTag(text: string, from: number): number {
+  let index = from + 1
+  let afterEquals = false
+  while (index < text.length) {
+    const code = text.charCodeAt(index)
+    if (afterEquals && (code === Char.quote || code === Char.apostrophe)) {
+      const quoted = endOf(text, text[index], index + 1)
+      if (quoted < 0) return -1
+      index = quoted
+      afterEquals = false
+      continue
+    }
+    if (code === Char.less) return -1
+    if (code === Char.greater) return index + 1
+    if (code === Char.equals) afterEquals = true
+    else if (!isSpace(code)) afterEquals = false
+    index += 1
+  }
+  return -1
+}
+
+/**
+ * Where a style element's body ends: the end tag that closes the start tag it
+ * was opened with. An unterminated body runs to the end of the file, which is
+ * the widest reading and so the strict one.
+ *
+ * Four kinds of `</style>` do **not** end it, because they do not end it for a
+ * parser either — and a region that stops early is a region whose remainder is
+ * never decoded, which is the whole of the stylesheet the browser goes on to
+ * load. One inside a CDATA section, a comment or a processing instruction is
+ * character data; one inside a child element's attribute value is part of that
+ * tag. And in XML an end tag closes a start tag only when the names match, so
+ * `</stylE>` and `</:style>` close nothing: they make the document ill-formed,
+ * and here they leave the region running to the real end tag instead of
+ * truncating it there. The start tag itself is still recognised case-blind,
+ * which is the lenient direction on the side where leniency is safe.
+ */
+function findStyleEnd(text: string, from: number, name: string): number {
+  let index = from
+  while (index < text.length) {
+    const less = text.indexOf('<', index)
+    if (less < 0) return text.length
+    if (text.startsWith('<![CDATA[', less)) {
+      const cdata = endOf(text, ']]>', less + 9)
+      index = cdata < 0 ? text.length : cdata
+      continue
+    }
+    if (text.startsWith('<!--', less)) {
+      const comment = endOf(text, '-->', less + 4)
+      index = comment < 0 ? text.length : comment
+      continue
+    }
+    if (text.startsWith('<?', less)) {
+      const instruction = endOf(text, '?>', less + 2)
+      index = instruction < 0 ? text.length : instruction
+      continue
+    }
+    if (text.startsWith('</', less)) {
+      const after = less + 2 + name.length
+      if (
+        text.startsWith(name, less + 2) &&
+        (text.charCodeAt(after) === Char.greater || isSpace(text.charCodeAt(after)))
+      )
+        return less
+      index = less + 2
+      continue
+    }
+    // A child element's start tag, whose attribute values are part of the tag
+    // and not of the stylesheet — a `</style>` written in one closes nothing.
+    if (isNameStart(text.charCodeAt(less + 1))) {
+      const tag = endOfTag(text, less)
+      index = tag < 0 ? less + 1 : tag
+      continue
+    }
+    index = less + 1
+  }
+  return text.length
+}
+
+/**
+ * A style element's body as the browser reads it: its text content, with the
+ * markup that is not text taken back out. `null` when the body holds no markup
+ * at all and the raw slice therefore already is its own text content — which is
+ * every real export, so the common file pays nothing for this.
+ *
+ * A browser does not run the CSS tokeniser over the bytes between the tags. It
+ * builds the element's text content first — CDATA payloads merged in as text,
+ * comments and processing instructions dropped, a child element's tags dropped
+ * and its text kept — and tokenises *that*. So `@<![CDATA[]]>import`,
+ * `@<!---->import`, `@<?p?>import` and `@<desc/>import` are all the at-rule
+ * `@import` to a browser and none of them is the literal `@import` in the file.
+ * Matching the reconstruction rather than the slice is the only thing that
+ * closes that family, and it closes all of it at once, because it stops
+ * guessing at the bytes and models what the parser does with them.
+ *
+ * Reconstruction is for matching only. The stored asset is served byte for
+ * byte; nothing here is ever written back.
+ */
+function textContentOf(body: string): string | null {
+  let less = body.indexOf('<')
+  if (less < 0) return null
+  const parts: string[] = []
+  let index = 0
+  while (less >= 0) {
+    parts.push(body.slice(index, less))
+    if (body.startsWith('<![CDATA[', less)) {
+      const close = body.indexOf(']]>', less + 9)
+      // An unterminated section is text to the end, the widest reading again.
+      if (close < 0) return parts.join('') + body.slice(less + 9)
+      parts.push(body.slice(less + 9, close))
+      index = close + 3
+    } else if (body.startsWith('<!--', less)) {
+      const close = endOf(body, '-->', less + 4)
+      index = close < 0 ? less + 4 : close
+    } else if (body.startsWith('<?', less)) {
+      const close = endOf(body, '?>', less + 2)
+      index = close < 0 ? less + 2 : close
+    } else if (body.startsWith('<!', less)) {
+      const close = endOfDeclaration(body, less + 2)
+      index = close < 0 ? less + 2 : close
+    } else {
+      const cursor = less + (body.charCodeAt(less + 1) === Char.slash ? 2 : 1)
+      const close = isNameStart(body.charCodeAt(cursor)) ? endOfTag(body, less) : -1
+      // A `<` that opens nothing is one character of text, as everywhere else.
+      if (close < 0) {
+        parts.push('<')
+        index = less + 1
+      } else index = close
+    }
+    less = body.indexOf('<', index)
+  }
+  parts.push(body.slice(index))
+  return parts.join('')
+}
+
+/**
+ * Every region of the document a browser interprets, found in one left-to-right
+ * pass that never looks backwards.
+ *
+ * This replaces the expression that used to find the same regions. An
+ * expression has to guess where it is from the characters under it, and three
+ * rounds of this scanner were spent on the ways that guess can be made wrong: a
+ * lone `"` in drawn text made the next attribute value start in the wrong
+ * place and switched decoding off for the rest of the file; a prefixed
+ * `<svg:style>` was not the literal `<style` the pattern wanted, so its body
+ * was never a stylesheet; and a body long enough overflowed the engine's
+ * backtracking stack and threw. A scan that carries its own state has none of
+ * those failures available to it, because it is never guessing — it knows
+ * whether it is in a tag, in an attribute value and under which quote, in a
+ * style element's body, in a comment, in a CDATA section, in a processing
+ * instruction or in a doctype's internal subset, because it walked in.
+ *
+ * Text content is deliberately not a region. `&lt;script&gt;` between `<text>`
+ * tags is a picture of a script, not a script, and decoding it would refuse any
+ * SVG that draws a code snippet.
+ *
+ * Every index moves forwards only, so the cost is the length of the file.
+ */
+function interpretedRegions(text: string): Region[] {
+  const regions: Region[] = []
+  const length = text.length
+  let index = 0
+
+  while (index < length) {
+    const less = text.indexOf('<', index)
+    if (less < 0) break
+    index = less
+
+    // The four things that open with `<` and are not a tag. A browser reads
+    // none of them as markup, and none of them is interpreted, so the scan
+    // steps over each to its own terminator and nothing inside can be mistaken
+    // for the start of an attribute value. One that is never terminated ends
+    // at its opening delimiter instead — see `endOf`.
+    if (text.startsWith('<!--', index)) {
+      index = Math.max(endOf(text, '-->', index + 4), index + 4)
+      continue
+    }
+    if (text.startsWith('<![CDATA[', index)) {
+      index = Math.max(endOf(text, ']]>', index + 9), index + 9)
+      continue
+    }
+    if (text.startsWith('<?', index)) {
+      index = Math.max(endOf(text, '?>', index + 2), index + 2)
+      continue
+    }
+    if (text.startsWith('<!', index)) {
+      index = Math.max(endOfDeclaration(text, index + 2), index + 2)
+      continue
+    }
+
+    let cursor = index + 1
+    const closing = text.charCodeAt(cursor) === Char.slash
+    if (closing) cursor += 1
+    if (cursor >= length || !isNameStart(text.charCodeAt(cursor))) {
+      // A `<` that opens nothing — drawn text in a file no XML parser would
+      // accept. It is one character of content; the scan does not rewind.
+      index = less + 1
+      continue
+    }
+    const nameStart = cursor
+    while (cursor < length && isNameChar(text.charCodeAt(cursor))) cursor += 1
+    const name = text.slice(nameStart, cursor)
+
+    // Inside the tag, where an attribute value is the only interpreted thing.
+    let lastSlash = -1
+    let selfClosing = false
+    while (cursor < length) {
+      const code = text.charCodeAt(cursor)
+      if (code === Char.greater) {
+        selfClosing = lastSlash === cursor - 1
+        cursor += 1
+        break
+      }
+      if (code === Char.slash) {
+        lastSlash = cursor
+        cursor += 1
+        continue
+      }
+      if (!isNameStart(code)) {
+        // Whitespace between attributes, or a character that belongs to no
+        // attribute at all. Either way it is one character.
+        cursor += 1
+        continue
+      }
+      const attributeStart = cursor
+      cursor += 1
+      while (cursor < length && isNameChar(text.charCodeAt(cursor))) cursor += 1
+      const attribute = text.slice(attributeStart, cursor)
+
+      let after = cursor
+      while (after < length && isSpace(text.charCodeAt(after))) after += 1
+      if (text.charCodeAt(after) !== Char.equals) continue // a valueless attribute
+      after += 1
+      while (after < length && isSpace(text.charCodeAt(after))) after += 1
+
+      const quote = text.charCodeAt(after)
+      let valueStart: number
+      let valueEnd: number
+      if (quote === Char.quote || quote === Char.apostrophe) {
+        valueStart = after + 1
+        const close = text.indexOf(text[after], valueStart)
+        valueEnd = close < 0 ? length : close
+        cursor = close < 0 ? length : close + 1
+      } else {
+        valueStart = after
+        let end = after
+        while (
+          end < length &&
+          !isSpace(text.charCodeAt(end)) &&
+          text.charCodeAt(end) !== Char.greater
+        )
+          end += 1
+        valueEnd = end
+        cursor = end
+      }
+      if (valueEnd > valueStart)
+        regions.push({
+          start: valueStart,
+          end: valueEnd,
+          css: isCssValued(attribute),
+          body: false,
+        })
+    }
+
+    // A style element's body is a stylesheet, under whatever prefix the file
+    // binds to the SVG namespace — every rule above already takes the prefix,
+    // and the region it applies to has to take it too.
+    if (!closing && !selfClosing && localName(name) === 'style') {
+      const bodyEnd = findStyleEnd(text, cursor, name)
+      if (bodyEnd > cursor) regions.push({ start: cursor, end: bodyEnd, css: true, body: true })
+      index = bodyEnd
+      continue
+    }
+    index = cursor
+  }
+
+  return regions
+}
+
+/**
  * The document as the browser will read it, and whether the decoding finished.
+ *
+ * The regions are found once, in the text as written, and every round of
+ * decoding then rewrites those same spans. That order is the point rather than
+ * an implementation detail: a `&quot;` decoded inside an attribute value used
+ * to be able to move where the *next* value was thought to begin, which let a
+ * crafted attribute switch the pass off for everything after it. A span decided
+ * before any decoding happens cannot be moved by what the decoding produces.
  *
  * References are decoded to a fixed point rather than once, because a single
  * pass is walked past by `&amp;#92;`. The fixed point is budgeted: each round
@@ -230,22 +620,65 @@ function mapRegions(text: string, decode: (value: string, css: boolean) => strin
  * CSS escapes are then decoded once and only once, which is what a browser
  * does: `\\69 mport` is a literal backslash followed by text, not `@import`,
  * and a second pass would invent a reference that is not there.
+ *
+ * A style element's body comes back twice: rewritten in place, as every region
+ * does, and again as the element's reconstructed text content. The second copy
+ * is what the browser's CSS tokeniser actually receives, and it is built in the
+ * browser's order — references first, because the XML parser decodes them
+ * before the tree exists; then the markup taken out; then the CSS escapes,
+ * because only now is there a stylesheet for them to belong to. Doing the
+ * escapes last is not tidiness: `\\7<![CDATA[]]>5 rl(` is `url(` to a browser
+ * and would be a lone U+0007 to any pass that decoded before it rejoined.
  */
-function normalise(text: string): { text: string; settled: boolean } {
-  let decoded = text
+function normalise(text: string): { text: string; contents: string[]; settled: boolean } {
+  const regions = interpretedRegions(text)
+  if (regions.length === 0) return { text, contents: [], settled: true }
+
+  const values = regions.map((region) => text.slice(region.start, region.end))
+  let touched = false
   let settled = false
   for (let round = 0; round <= MAX_REFERENCE_ROUNDS; round += 1) {
-    const next = mapRegions(decoded, (value) => decodeReferences(value))
-    if (next === decoded) {
+    let changed = false
+    for (let at = 0; at < values.length; at += 1) {
+      const next = decodeReferences(values[at])
+      if (next !== values[at]) {
+        values[at] = next
+        changed = true
+      }
+    }
+    if (!changed) {
       settled = true
       break
     }
-    decoded = next
+    touched = true
   }
-  return {
-    text: mapRegions(decoded, (value, css) => (css ? decodeCssEscapes(value) : value)),
-    settled,
+  const contents: string[] = []
+  for (let at = 0; at < values.length; at += 1) {
+    if (regions[at].body) {
+      const content = textContentOf(values[at])
+      // Only when the markup came out: a body that is already its own text
+      // content is matched by the rewritten document and needs no second copy.
+      if (content !== null && content !== values[at]) {
+        contents.push(content)
+        const spelled = decodeCssEscapes(content)
+        if (spelled !== content) contents.push(spelled)
+      }
+    }
+    if (!regions[at].css) continue
+    const next = decodeCssEscapes(values[at])
+    if (next === values[at]) continue
+    values[at] = next
+    touched = true
   }
+  if (!touched) return { text, contents, settled }
+
+  let rewritten = ''
+  let cursor = 0
+  for (let at = 0; at < regions.length; at += 1) {
+    rewritten += text.slice(cursor, regions[at].start) + values[at]
+    cursor = regions[at].end
+  }
+  return { text: rewritten + text.slice(cursor), contents, settled }
 }
 
 function firstRule(text: string): string | null {
@@ -253,14 +686,31 @@ function firstRule(text: string): string | null {
   return null
 }
 
-/** The name of the first rule the text trips, or `null` when it trips none. */
+/**
+ * The name of the first rule the text trips, or `null` when it trips none.
+ *
+ * The text is UTF-8, and this file assumes it: a UTF-16 document is NUL-
+ * interleaved, so no rule and no region here would find anything in one. What
+ * guarantees the assumption is one layer earlier and in another file —
+ * `looksLikeSvg` in `sniff.ts` cannot match `<\0s\0v\0g`, so a UTF-16 upload is
+ * refused as an unrecognised type and never reaches the scanner. The two are
+ * edited independently; loosening that recogniser without teaching this file
+ * about UTF-16 would open a hole here.
+ */
 export function scanSvg(text: string): string | null {
   const written = firstRule(text)
   if (written !== null) return written
-  const { text: decoded, settled } = normalise(text)
+  const { text: decoded, contents, settled } = normalise(text)
   if (decoded !== text) {
     const spelled = firstRule(decoded)
     if (spelled !== null) return spelled
+  }
+  // The style bodies as their elements' text content — the stylesheet the
+  // browser is handed, which the bytes between the tags are only one spelling
+  // of. Last, so that a file trips its plainest rule first.
+  for (const content of contents) {
+    const rebuilt = firstRule(content)
+    if (rebuilt !== null) return rebuilt
   }
   return settled ? null : 'nested encoding'
 }
