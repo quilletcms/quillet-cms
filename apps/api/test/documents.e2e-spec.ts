@@ -89,18 +89,18 @@ describe('documents', () => {
     await harness?.close()
   })
 
-  /** A fresh owner, project and `main` environment. */
+  /** A fresh owner, project and default environment. */
   async function fixture(locales: string[] = ['en-US', 'de-DE']): Promise<Fixture> {
     const { cookie } = await registerAndLogin(app)
     const project = await createProject(app, cookie, { defaultLocale: locales[0], locales })
-    const envId = (await app.get(EnvironmentsService).byKey(project.id, 'main'))._id.toString()
+    const envId = (await app.get(EnvironmentsService).byKey(project.id, 'prod'))._id.toString()
     return {
       cookie,
       slug: project.slug,
       projectId: project.id,
       envId,
-      api: docs(app, cookie, project.slug, 'main'),
-      as: (auth) => docs(app, auth, project.slug, 'main'),
+      api: docs(app, cookie, project.slug, 'prod'),
+      as: (auth) => docs(app, auth, project.slug, 'prod'),
       key: async (...scopes) => {
         const minted = await createKey(app, cookie, project.slug, { name: 'CLI', scopes })
         return basicAuth(minted.keyId, minted.secret)
@@ -368,7 +368,7 @@ describe('documents', () => {
       // server cannot rely on one having done so.
       const escaped = await rawGet(
         app,
-        `/api/v1/projects/${fx.slug}/envs/main/documents/landing/%2e%2e/secrets?locale=en-US`,
+        `/api/v1/projects/${fx.slug}/envs/prod/documents/landing/%2e%2e/secrets?locale=en-US`,
         fx.cookie,
       )
       expect(escaped.status).toBe(422)
@@ -1007,7 +1007,7 @@ describe('documents', () => {
         .send({ email: editor.user.email, role: 'editor' })
         .expect(201)
 
-      const res = await docs(app, editor.cookie, fx.slug, 'main')
+      const res = await docs(app, editor.cookie, fx.slug, 'prod')
         .put('locked/_index', 'en-US', { type: 'json', content: { syncSource: 'any' } })
         .expect(403)
       expect(res.body.message).toMatch(/cli/i)
@@ -1126,7 +1126,7 @@ describe('documents', () => {
         .send({ email: viewer.user.email, role: 'viewer' })
         .expect(201)
 
-      const api = docs(app, viewer.cookie, fx.slug, 'main')
+      const api = docs(app, viewer.cookie, fx.slug, 'prod')
       await api.get('landing/hero', 'en-US').expect(200)
       await api.put('landing/hero', 'en-US', { type: 'json', content: {} }).expect(403)
       await api.del('landing/hero', 'en-US').expect(403)
@@ -1134,7 +1134,7 @@ describe('documents', () => {
 
     it('hides the whole environment from someone who is not a member', async () => {
       const stranger = await registerAndLogin(app)
-      const api = docs(app, stranger.cookie, fx.slug, 'main')
+      const api = docs(app, stranger.cookie, fx.slug, 'prod')
       await api.list().expect(404)
       await api.get('landing/hero', 'en-US').expect(404)
       await api.put('landing/hero', 'en-US', { type: 'json', content: {} }).expect(404)

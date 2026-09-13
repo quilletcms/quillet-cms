@@ -61,7 +61,7 @@ describe('schema documents', () => {
     await harness?.close()
   })
 
-  /** A fresh owner, project, `main` environment and delivery key. */
+  /** A fresh owner, project, default environment and delivery key. */
   async function fixture(): Promise<Fixture> {
     const { cookie } = await registerAndLogin(app)
     const project = await createProject(app, cookie, {
@@ -71,16 +71,16 @@ describe('schema documents', () => {
     const key = await createKey(app, cookie, project.slug, {
       kind: 'delivery',
       scopes: ['content:read'],
-      env: 'main',
+      env: 'prod',
     })
     return {
-      api: docs(app, cookie, project.slug, 'main'),
-      cli: sync(app, cookie, project.slug, 'main'),
-      d: delivery(app, project.slug, 'main', basicAuth(key.keyId, key.secret)),
+      api: docs(app, cookie, project.slug, 'prod'),
+      cli: sync(app, cookie, project.slug, 'prod'),
+      d: delivery(app, project.slug, 'prod', basicAuth(key.keyId, key.secret)),
       cookie,
       slug: project.slug,
       projectId: project.id,
-      envId: (await app.get(EnvironmentsService).byKey(project.id, 'main'))._id.toString(),
+      envId: (await app.get(EnvironmentsService).byKey(project.id, 'prod'))._id.toString(),
     }
   }
 
@@ -889,7 +889,7 @@ describe('schema documents', () => {
       await seedDocument(app, { projectId, envId, key: 'landing/c', content: { title: 7 } })
 
       const res = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${slug}/envs/main/schemas/hero/validate`)
+        .post(`/api/v1/projects/${slug}/envs/prod/schemas/hero/validate`)
         .set('Cookie', cookie)
         .expect(200)
 
@@ -925,7 +925,7 @@ describe('schema documents', () => {
       await api.put('landing/draft', 'en-US', { type: 'json', content: { title: 'D' } }).expect(200)
 
       const res = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${slug}/envs/main/schemas/hero/validate?mode=published`)
+        .post(`/api/v1/projects/${slug}/envs/prod/schemas/hero/validate?mode=published`)
         .set('Cookie', cookie)
         .expect(200)
       expect(res.body.results.map((result: { key: string }) => result.key)).toEqual(['landing/a'])
@@ -937,7 +937,7 @@ describe('schema documents', () => {
       await api.put('landing/hero', 'de-DE', { type: 'json', content: {} }).expect(200)
 
       const res = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${slug}/envs/main/schemas/hero/validate`)
+        .post(`/api/v1/projects/${slug}/envs/prod/schemas/hero/validate`)
         .set('Cookie', cookie)
         .expect(200)
 
@@ -966,7 +966,7 @@ describe('schema documents', () => {
         .expect(200)
 
       const res = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${slug}/envs/main/schemas/hero/validate`)
+        .post(`/api/v1/projects/${slug}/envs/prod/schemas/hero/validate`)
         .set('Cookie', cookie)
         .expect(200)
 
@@ -995,7 +995,7 @@ describe('schema documents', () => {
       await api.del('landing/hero', 'en-US').expect(204)
 
       const res = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${slug}/envs/main/schemas/hero/validate`)
+        .post(`/api/v1/projects/${slug}/envs/prod/schemas/hero/validate`)
         .set('Cookie', cookie)
         .expect(200)
 
@@ -1014,7 +1014,7 @@ describe('schema documents', () => {
     it('answers 404 for a schema this environment does not have', async () => {
       const { cookie, slug } = await bound()
       await request(app.getHttpServer())
-        .post(`/api/v1/projects/${slug}/envs/main/schemas/nowhere/validate`)
+        .post(`/api/v1/projects/${slug}/envs/prod/schemas/nowhere/validate`)
         .set('Cookie', cookie)
         .expect(404)
     })
@@ -1257,7 +1257,7 @@ describe('schema documents', () => {
     /** `GET …/schemas` as the dashboard calls it. */
     function list(slug: string, cookie: string[]): request.Test {
       return request(app.getHttpServer())
-        .get(`/api/v1/projects/${slug}/envs/main/schemas`)
+        .get(`/api/v1/projects/${slug}/envs/prod/schemas`)
         .set('Cookie', cookie)
     }
 

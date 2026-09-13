@@ -75,13 +75,13 @@ describe('a key is bound by its default locale row, however that row is bound', 
     const key = await createKey(app, cookie, project.slug, {
       kind: 'delivery',
       scopes: ['content:read'],
-      env: 'main',
+      env: 'prod',
     })
     return {
-      api: docs(app, cookie, project.slug, 'main'),
-      d: delivery(app, project.slug, 'main', basicAuth(key.keyId, key.secret)),
+      api: docs(app, cookie, project.slug, 'prod'),
+      d: delivery(app, project.slug, 'prod', basicAuth(key.keyId, key.secret)),
       documents: app.get<Model<DocumentDocument>>(getModelToken(DocumentSchemaClass.name)),
-      envId: (await app.get(EnvironmentsService).byKey(project.id, 'main'))._id.toString(),
+      envId: (await app.get(EnvironmentsService).byKey(project.id, 'prod'))._id.toString(),
     }
   }
 

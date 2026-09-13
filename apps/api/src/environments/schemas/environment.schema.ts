@@ -1,11 +1,22 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose'
 import { SchemaTypes, Types, type HydratedDocument } from 'mongoose'
 
-/** The environment every project is created with, and publishes to by default. */
-export const DEFAULT_ENVIRONMENT_KEY = 'main'
+/**
+ * The environment a project gets when whoever created it named none, and the
+ * one it publishes to by default.
+ *
+ * `prod` rather than `main`: a branch is called `main` and an environment is
+ * not a branch — the word pulled the wrong mental model across from git, where
+ * `main` is the line of development rather than the place a reader sees. Only
+ * new projects are affected. Nothing in the API resolves an environment by
+ * name — the default is the row with `isDefault`, and every other one is
+ * addressed by the key in the URL — so a project created before this keeps
+ * `main` and keeps working.
+ */
+export const DEFAULT_ENVIRONMENT_KEY = 'prod'
 
 /**
- * A named copy of a project's content — `main`, `staging`, a throwaway branch.
+ * A named copy of a project's content — `prod`, `staging`, a throwaway branch.
  * Content rows carry an environment id, so this is the axis every delivery
  * query filters on.
  */

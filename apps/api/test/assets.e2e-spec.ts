@@ -395,7 +395,7 @@ describe('the asset management api', () => {
       const bound = await createKey(app, it.cookie, it.slug, {
         kind: 'cli',
         scopes: ['content:read', 'content:write'],
-        env: 'main',
+        env: 'prod',
       })
       await assets(app, basicAuth(bound.keyId, bound.secret), it.slug)
         .upload('pixel.png')
@@ -409,7 +409,7 @@ describe('the asset management api', () => {
         .expect(403)
       const deliveryKey = await createKey(app, it.cookie, it.slug, {
         kind: 'delivery',
-        env: 'main',
+        env: 'prod',
       })
       await assets(app, basicAuth(deliveryKey.keyId, deliveryKey.secret), it.slug)
         .list()

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
@@ -6,6 +6,7 @@ import { renderRoute } from '../render'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
 import { copy } from '@/lib/copy'
+import { environmentCopy } from '@/components/settings/environment-fields'
 
 describe('the project list', () => {
   it('shows the loading state first', async () => {
@@ -51,11 +52,174 @@ describe('the project list', () => {
   })
 })
 
+/** Adds an environment the way somebody would: type the key, press Add. */
+async function addEnvironment(key: string) {
+  await userEvent.type(screen.getByLabelText(environmentCopy.addLabel), key)
+  await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+}
+
+/** The body of the last `POST /projects` the form sent. */
+function lastCreateBody(): Record<string, unknown> {
+  const body = sent.at(-1)
+  if (!body) throw new Error('The form sent no create request.')
+  return body
+}
+
+/** Every create body the form has sent, in order. */
+const sent: Record<string, unknown>[] = []
+
+beforeEach(() => {
+  sent.length = 0
+  // Watches rather than replaces: the double still answers, so the assertions
+  // about what the form *did* stay true beside the ones about what it sent.
+  server.events.on('request:start', ({ request }) => {
+    if (request.method !== 'POST' || !request.url.endsWith('/api/v1/projects')) return
+    void request
+      .clone()
+      .json()
+      .then((body) => sent.push(body as Record<string, unknown>))
+      .catch(() => undefined)
+  })
+})
+
+afterEach(() => server.events.removeAllListeners())
+
 /** Chooses a locale from the catalogue by typing and clicking the match. */
 async function pick(tag: string, typed: string) {
   await userEvent.type(screen.getByRole('combobox', { name: 'Locales' }), typed)
   await userEvent.click(await screen.findByRole('option', { name: new RegExp(`· ${tag}$`) }))
 }
+
+describe('the environments a project is created with', () => {
+  /** Everything but the environments, so each test only says its own part. */
+  async function fillTheRest(slug: string) {
+    await userEvent.type(screen.getByLabelText('Name'), 'Beta')
+    await userEvent.type(screen.getByLabelText('Slug'), slug)
+    await pick('en-US', 'engl')
+  }
+
+  it('starts on prod, and says so rather than implying it', async () => {
+    await renderRoute('/projects/new')
+
+    // On the screen, because a default nobody can see is a default nobody can
+    // change — and this is the one that replaced `main`.
+    expect(screen.getByRole('button', { name: 'Remove Prod' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Default environment')).toHaveDisplayValue('Prod (prod)')
+  })
+
+  it('sends the environments that were added, and the one chosen as default', async () => {
+    await renderRoute('/projects/new')
+    await fillTheRest('beta')
+    await addEnvironment('staging')
+    await addEnvironment('qa')
+    await userEvent.selectOptions(screen.getByLabelText('Default environment'), 'staging')
+    await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
+
+    await waitFor(() => expect(state.projects).toHaveLength(2))
+    expect(lastCreateBody()).toMatchObject({
+      // Keys alone: the API names an environment after its key, and a form that
+      // sent `Staging` would be handing back the server's own default.
+      environments: [{ key: 'prod' }, { key: 'staging' }, { key: 'qa' }],
+      defaultEnvironment: 'staging',
+    })
+  })
+
+  it('lets the default be taken away entirely and rebuilt', async () => {
+    await renderRoute('/projects/new')
+    await fillTheRest('beta')
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Prod' }))
+    expect(screen.getByLabelText('Default environment')).toHaveDisplayValue(
+      'Add an environment first',
+    )
+
+    await addEnvironment('live')
+    await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
+
+    await waitFor(() => expect(state.projects).toHaveLength(2))
+    // The default followed the list rather than being left naming nothing.
+    expect(lastCreateBody()).toMatchObject({
+      environments: [{ key: 'live' }],
+      defaultEnvironment: 'live',
+    })
+  })
+
+  it('refuses a key the API would refuse, before asking it', async () => {
+    await renderRoute('/projects/new')
+
+    await userEvent.type(screen.getByLabelText(environmentCopy.addLabel), 'Staging Two')
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(environmentCopy.badKey)
+    expect(screen.queryByRole('button', { name: /^Remove Staging/ })).toBeNull()
+  })
+
+  it('refuses a key the project already has, and the ones delivery has taken', async () => {
+    await renderRoute('/projects/new')
+
+    await userEvent.type(screen.getByLabelText(environmentCopy.addLabel), 'prod')
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(environmentCopy.duplicate)
+
+    await userEvent.clear(screen.getByLabelText(environmentCopy.addLabel))
+    await userEvent.type(screen.getByLabelText(environmentCopy.addLabel), 'assets')
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(environmentCopy.reserved('assets'))
+  })
+
+  it('will not create a project with no environment at all', async () => {
+    await renderRoute('/projects/new')
+    await fillTheRest('beta')
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Prod' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
+
+    await waitFor(() =>
+      expect(screen.getByLabelText(environmentCopy.addLabel)).toHaveAccessibleDescription(
+        new RegExp(environmentCopy.chooseOne),
+      ),
+    )
+    expect(state.projects).toHaveLength(1)
+  })
+
+  it('puts a refusal about one row under the field that draws the rows', async () => {
+    // The API keys this by position, and the form has one control holding the
+    // whole list — so the message has to be moved onto it and say which key it
+    // was about, or it lands under nothing.
+    server.use(
+      http.post('/api/v1/projects', () =>
+        HttpResponse.json(
+          {
+            error: 'validation_failed',
+            message: 'Could not create the project.',
+            fields: {
+              'environments.1.key': 'This project already has an environment with that key.',
+            },
+          },
+          { status: 422 },
+        ),
+      ),
+    )
+    await renderRoute('/projects/new')
+    await fillTheRest('beta')
+    await addEnvironment('staging')
+    await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
+
+    await waitFor(() =>
+      expect(screen.getByLabelText(environmentCopy.addLabel)).toHaveAccessibleDescription(
+        /already has an environment with that key: staging\./,
+      ),
+    )
+  })
+
+  it('adds the key on Enter rather than creating the project', async () => {
+    await renderRoute('/projects/new')
+    await fillTheRest('beta')
+    await userEvent.type(screen.getByLabelText(environmentCopy.addLabel), 'staging{Enter}')
+
+    expect(screen.getByRole('button', { name: 'Remove Staging' })).toBeInTheDocument()
+    // The form is still here, and nothing was created by the keystroke.
+    expect(screen.getByRole('button', { name: 'Create project' })).toBeInTheDocument()
+    expect(state.projects).toHaveLength(1)
+  })
+})
 
 describe('creating a project', () => {
   it('creates a project and attaches a duplicate-slug error to the slug field', async () => {

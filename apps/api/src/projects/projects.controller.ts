@@ -18,6 +18,7 @@ import { ConfigService } from '../config/config.module'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
 import { view, viewArray } from '../openapi/components'
 import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
+import { environmentKey, environmentName } from '../environments/environment-key'
 import { ProjectRoleGuard, projectOf } from './guards/project-role.guard'
 import { RequireRole } from './guards/require-role.decorator'
 import { ProjectsService } from './projects.service'
@@ -52,6 +53,49 @@ const name = z
 const locales = z.array(locale).min(1, 'Choose at least one locale.')
 
 /**
+ * How many environments a project may be created with in one call.
+ *
+ * Not a limit on how many a project may *have* — `POST /environments` adds
+ * them one at a time and has never had a ceiling. It is a limit on what one
+ * unvalidated request body can make the creation transaction do, and ten is
+ * more environments than a form has room for.
+ */
+export const MAX_ENVIRONMENTS_AT_CREATION = 10
+
+/**
+ * The environments a project is born with, each a key and an optional name.
+ *
+ * The key rules are `environment-key.ts`'s, which is the same module
+ * `POST /environments` parses with — so a key this form accepts is a key that
+ * route would have accepted too. The name is optional here and required there
+ * on purpose: adding one environment deliberately is a moment to name it,
+ * while listing three on a creation form is not, and an omitted name is
+ * derived from the key.
+ *
+ * Duplicates are refused at the index they repeat rather than deduplicated
+ * silently: two rows with one key is a form somebody filled in wrong, and a
+ * project that quietly came back with fewer environments than were asked for
+ * would be the kind of answer nobody reads closely enough to catch.
+ */
+const environments = z
+  .array(z.object({ key: environmentKey, name: environmentName.optional() }))
+  .min(1, 'Choose at least one environment.')
+  .max(MAX_ENVIRONMENTS_AT_CREATION, `Use at most ${MAX_ENVIRONMENTS_AT_CREATION} environments.`)
+  .superRefine((rows, ctx) => {
+    const seen = new Set<string>()
+    rows.forEach((row, index) => {
+      if (seen.has(row.key)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [index, 'key'],
+          message: 'This project already has an environment with that key.',
+        })
+      }
+      seen.add(row.key)
+    })
+  })
+
+/**
  * How large a project's `settings` may be, serialised.
  *
  * Settings are opaque to the API — a place for a client to keep its own
@@ -77,6 +121,11 @@ const createProjectSchema = z.object({
   name,
   defaultLocale: locale,
   locales,
+  environments: environments.optional(),
+  // Not `environmentKey`: this one names a row rather than creating one, so it
+  // is compared to the keys as parsed and the service says whether it is among
+  // them. Lower-cased and trimmed the same way, so `Prod` finds `prod`.
+  defaultEnvironment: z.string().trim().toLowerCase().optional(),
   settings: settings.optional(),
 })
 
@@ -115,11 +164,18 @@ export class ProjectsController {
     id: 'projects.create',
     summary: 'Create a project',
     description:
-      'The caller becomes its owner, and a default `main` environment is created ' +
-      'alongside it. A session only: a key is issued for one project and cannot ' +
-      'make another. `locales` and `defaultLocale` must come from `GET /locales`; ' +
-      'a tag outside it is a 422 on `locales.N` or `defaultLocale`. `settings` is ' +
-      'opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`.',
+      'The caller becomes its owner, and the project’s environments are created ' +
+      'alongside it in one transaction. A session only: a key is issued for one ' +
+      'project and cannot make another. `locales` and `defaultLocale` must come from ' +
+      '`GET /locales`; a tag outside it is a 422 on `locales.N` or `defaultLocale`. ' +
+      '`environments` is a list of `{ key, name? }` — the key rules are the ones ' +
+      '`POST /environments` enforces, a repeated key is a 422 on `environments.N.key`, ' +
+      'and a missing `name` is the key with its first letter capitalised. Omit the ' +
+      'list and the project gets one environment, `prod` (“Prod”). ' +
+      '`defaultEnvironment` names the one that carries `isDefault` and defaults to the ' +
+      'first in the list; naming one that is not listed is a 422 on `defaultEnvironment`. ' +
+      '`settings` is opaque to the API and capped at 64 KB serialised; a larger one is ' +
+      'a 422 on `settings`.',
     auth: [SESSION_AUTH],
     body: createProjectSchema,
     status: 201,
