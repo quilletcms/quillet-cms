@@ -22,6 +22,9 @@ function spec(overrides: Partial<RefSpec> = {}): RefSpec {
     name: 'target',
     label: 'Target',
     required: false,
+    // Every field says whether it is translated per locale or shared from the
+    // default one (§5); `true` is the keyword's own default.
+    translatable: true,
     target: 'hero',
     ...overrides,
   }

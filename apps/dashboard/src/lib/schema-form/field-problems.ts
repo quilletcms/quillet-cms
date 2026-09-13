@@ -1,5 +1,6 @@
 import { CONTENT, type Problem } from '../json-schema-problems'
-import type { FieldSpec } from './simple-schema'
+import { childrenOf } from './field-spec'
+import type { FieldSpec } from './field-spec'
 
 /**
  * Which problem belongs under which control, and which belongs to no control
@@ -23,14 +24,23 @@ export interface Placement {
   unplaced: Problem[]
 }
 
-/** Every path a control on the form is responsible for, deepest first. */
-function slotsOf(fields: FieldSpec[]): string[] {
+/**
+ * Every path a control on the form is responsible for, deepest first.
+ *
+ * Recursive now, and through the two kinds that hold fields — a group and an
+ * embedded component — because a body is as deep as the components it is made
+ * of, and a problem can be about `sections.0.cta.link`. A block list
+ * contributes its own path and stops: which block sits at index 2 is a fact
+ * about the body rather than about the schema, so the list itself is the
+ * deepest slot the schema can name and whoever draws the list re-places what
+ * lands inside it against the block it actually holds.
+ */
+function slotsOf(fields: FieldSpec[], prefix = ''): string[] {
   const paths: string[] = []
   for (const field of fields) {
-    paths.push(field.name)
-    if (field.kind === 'object') {
-      for (const sub of field.fields) paths.push(`${field.name}.${sub.name}`)
-    }
+    const path = prefix === '' ? field.name : `${prefix}.${field.name}`
+    paths.push(path)
+    for (const sub of childrenOf(field)) paths.push(...slotsOf([sub], path))
   }
   // Longest first, so `hero.title` is tried before `hero` and the message lands
   // on the box rather than on the group holding it.

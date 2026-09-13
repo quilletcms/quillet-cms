@@ -12,6 +12,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { ArrayField } from './array-field'
 import { AssetField } from './asset-field'
 import { MarkdownField } from './markdown-field'
+import { NotDrawnYet } from './not-drawn-yet'
 import { RefField } from './ref-field'
 import type { FieldWiring } from '@/components/form/field'
 import type { LeafSpec } from '@/lib/schema-form/simple-schema'
@@ -94,6 +95,13 @@ export function LeafField({
   if (spec.kind === 'array') {
     return <ArrayField spec={spec} value={value} onChange={onChange} error={error} />
   }
+  // A link holds an object — `{ label?, href }` or `{ label?, ref }` — so there
+  // is no box here that could hold one, and the slice that gives it a control
+  // is the one that draws it. Named rather than left out, so a field the schema
+  // declares is not a gap on the form.
+  if (spec.kind === 'link') {
+    return <NotDrawnYet label={spec.label} help={spec.help} />
+  }
 
   return (
     <FieldLayout label={spec.label} help={spec.help} error={error}>
@@ -131,6 +139,17 @@ export function LeafField({
               onChange(text === '' || Number.isNaN(next) ? undefined : next)
             }}
             className="max-w-40"
+          />
+        ) : spec.kind === 'richtext' || spec.kind === 'code' ? (
+          // Both hold a string, and a plain box holds one exactly — so the
+          // value round-trips rather than being lost while the editor these
+          // kinds are named after is still to arrive. `x-quillet.widget` says
+          // which editor they *want*, and the slice that adds it reads it.
+          <StringControl
+            spec={{ ...spec, kind: 'string', widget: 'textarea' }}
+            value={value}
+            onChange={onChange}
+            wiring={wiring}
           />
         ) : (
           <StringControl spec={spec} value={value} onChange={onChange} wiring={wiring} />

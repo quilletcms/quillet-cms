@@ -1,6 +1,35 @@
 import { isObject } from '../json-schema-problems'
 import { FILE_WIDGETS, type FileWidget } from '../mime'
 import { bareRefNames } from '../schema-refs'
+import {
+  CODE_LANGUAGES,
+  extensionOf,
+  helpOf,
+  labelOf,
+  titleOf,
+  type BlockSpec,
+  type CodeLanguage,
+  type FieldSpec,
+  type LeafSpec,
+  type Named,
+  type PrimitiveSpec,
+  type StringFormat,
+} from './field-spec'
+
+export type {
+  BlockSpec,
+  BlocksSpec,
+  CodeLanguage,
+  ComponentSpec,
+  FieldSpec,
+  GroupSpec,
+  LeafSpec,
+  MediaWidget,
+  Named,
+  PrimitiveSpec,
+  StringFormat,
+  StringWidget,
+} from './field-spec'
 
 /**
  * Which schemas a generated form can edit, and what it should draw for each.
@@ -20,6 +49,11 @@ import { bareRefNames } from '../schema-refs'
  * wrong the day somebody writes a keyword nobody thought to list, and wrong
  * silently, by drawing a form that cannot express the constraint.
  *
+ * It is now closed on `x-quillet` too (`refuseExtension`), for exactly the same
+ * reason: the extension carries real constraints — a language, an `accept`, a
+ * `translatable: false` that decides which locale a field lives in — so a key
+ * the rule does not read is a constraint a form would silently ignore.
+ *
  * The sentences are part of the contract: somebody reading one is being told
  * why a button is unavailable, so each names the shape that stopped it rather
  * than the keyword the walk tripped over.
@@ -35,8 +69,19 @@ export const REASONS = {
     'Schemas with pattern properties or open additional properties are not editable as a form yet.',
   conditional: 'Schemas using const or if/then are not editable as a form yet.',
   composed: 'Schemas that compose other schemas are not editable as a form yet.',
+  /** §3.7's new sentences, each naming the shape rather than the keyword. */
+  blockListItems:
+    'Block lists may only list components; an inline object in `oneOf` is not editable as a form yet.',
+  tooDeep: 'Components nested deeper than 5 levels are not editable as a form yet.',
+  badFormat: 'Only the date, date and time, URL and email formats are editable as a form yet.',
+  codeNeedsLanguage: 'A code field needs a language.',
+  reservedComponent: '`_component` is reserved for block lists and cannot be a field.',
   /** Everything with no sentence of its own: a type no control here can hold. */
   unsupported: 'This schema has a field the form cannot edit yet.',
+  /** A component that contains itself, named by the schema that closes it. */
+  cycle: (name: string) => `\`${name}\` contains itself, which is not editable as a form.`,
+  /** An `x-quillet` key the rule does not list. */
+  extension: (key: string) => `Schemas using x-quillet.${key} are not editable as a form yet.`,
 } as const
 
 /**
@@ -74,7 +119,7 @@ const ANNOTATIONS = [
  * Every keyword each kind of node may carry, and nothing else.
  *
  * One entry per shape the walk below can end at — an object with properties, a
- * bare `$ref`, a reference by `x-quillet.ref`, and the four kinds of leaf. The
+ * bare `$ref`, a reference by `x-quillet.ref`, and the kinds of leaf. The
  * bounds are per kind on purpose: `minLength` on a number and `minimum` on a
  * string are both constraints no control here honours, so both refuse rather
  * than being quietly ignored.
@@ -90,48 +135,51 @@ const ALLOWED: Record<string, ReadonlySet<string>> = {
   reference: new Set([...ANNOTATIONS, '$ref']),
   ref: new Set([...ANNOTATIONS, 'type']),
   asset: new Set([...ANNOTATIONS, 'type']),
+  link: new Set([...ANNOTATIONS, 'type']),
   string: new Set([...ANNOTATIONS, 'type', 'enum', 'format', 'minLength', 'maxLength']),
   number: new Set([...ANNOTATIONS, 'type', 'minimum', 'maximum']),
   boolean: new Set([...ANNOTATIONS, 'type']),
   array: new Set([...ANNOTATIONS, 'type', 'items', 'minItems', 'maxItems', 'uniqueItems']),
 }
 
-/** The three kinds that fit in one control — and so in one chip of a list. */
-export type PrimitiveSpec =
-  | { kind: 'string'; enum?: string[]; format?: string; minLength?: number; maxLength?: number }
-  | { kind: 'number'; integer: boolean; minimum?: number; maximum?: number }
-  | { kind: 'boolean' }
+/**
+ * The `x-quillet` keys the rule knows, per position.
+ *
+ * `preview` and `singleton` are facts about a *component* — which field labels
+ * its instances, and how many there may be — so they belong to a root and
+ * nowhere else. A property carrying one is somebody's mistake rather than a
+ * constraint this could honour.
+ */
+const PROPERTY_EXTENSION: ReadonlySet<string> = new Set([
+  'label',
+  'help',
+  'translatable',
+  'widget',
+  'language',
+  'ref',
+  'accept',
+  'maxBytes',
+  'order',
+])
+const ROOT_EXTENSION: ReadonlySet<string> = new Set([...PROPERTY_EXTENSION, 'preview', 'singleton'])
 
-/** What every field carries, whatever its kind. */
-interface Named {
-  /** The property name, which is also how a value is read out of the body. */
-  name: string
-  /** `x-quillet.label`, then `title`, then the property name itself. */
-  label: string
-  /** `x-quillet.help`, then `description`. */
-  help?: string
-  required: boolean
-}
+/** The reserved property no author may declare (§4.2). */
+const RESERVED = '_component'
 
-/** A field with no field inside it. What a one-level object may be made of. */
-export type LeafSpec = Named &
-  (
-    | (Extract<PrimitiveSpec, { kind: 'string' }> & { widget?: 'textarea' | 'markdown' })
-    | Extract<PrimitiveSpec, { kind: 'number' }>
-    | Extract<PrimitiveSpec, { kind: 'boolean' }>
-    | { kind: 'array'; items: PrimitiveSpec }
-    /** A pointer at another document: `x-quillet.ref`, `'*'` for any of them. */
-    | { kind: 'ref'; target: string }
-    /** A file of the project's, chosen by the picker: `x-quillet.widget:
-     * image | video | file`, with the bounds the schema set on it (file
-     * storage §8.2, widened by the component builder's §8.1). */
-    | { kind: 'asset'; widget: FileWidget; accept?: string[]; maxBytes?: number }
-  )
+/**
+ * A leaf's own shape, before the name, label and flags every field carries.
+ *
+ * Distributed over the union rather than `Omit`ped as one type, because `Omit`
+ * over a union collapses it into one object with the properties they share —
+ * which is how a `code` field would come to be allowed an `enum`.
+ */
+type WithoutName<T> = T extends unknown ? Omit<T, keyof Named> : never
+type LeafBody = WithoutName<
+  Extract<LeafSpec, { kind: 'string' | 'number' | 'boolean' | 'richtext' | 'code' }>
+>
 
-/** One level of nesting and no more, which is a `<fieldset>` and its legend. */
-export type ObjectSpec = Named & { kind: 'object'; fields: LeafSpec[] }
-
-export type FieldSpec = LeafSpec | ObjectSpec
+/** The deepest a component may be embedded, counted along `$ref` edges (§4.3). */
+const MAX_DEPTH = 5
 
 /**
  * What the analysis can say, which is three things rather than two.
@@ -166,13 +214,13 @@ class Pending extends Error {}
  *
  * `refs` is the closure the editor already loaded to validate against — every
  * schema this one reaches by bare `$ref`, by name. A reference is *inlined*
- * rather than followed at render time, and only where the result still fits in
- * one level: that keeps "what the form can edit" a question about shape rather
- * than about how deep somebody's composition happens to go.
+ * rather than followed at render time, to the depth §4.3 allows: that keeps
+ * "what the form can edit" a question about shape rather than about how deep
+ * somebody's composition happens to go.
  */
 export function analyseSchema(schema: unknown, refs: Record<string, unknown> = {}): Analysis {
   try {
-    return { simple: true, fields: readObject(schema, refs, 0) }
+    return { simple: true, fields: readObject(schema, refs, [], true) }
   } catch (error) {
     if (error instanceof Pending) return { simple: null }
     if (error instanceof NotSimple) return { simple: false, reason: error.reason }
@@ -181,27 +229,60 @@ export function analyseSchema(schema: unknown, refs: Record<string, unknown> = {
 }
 
 /**
- * The fields of an object schema, at `depth` levels below the root.
+ * The fields of an object schema, with `path` the components already entered.
  *
- * The root is depth 0 and may hold objects; a property object is depth 1 and
- * may hold anything but another object. One function for both because they are
- * the same rules with one line's difference, and two would be two places for
- * `additionalProperties` to be forgotten.
+ * `path` is one value doing two jobs, because they are the same question asked
+ * twice: its *length* is how many `$ref` edges have been crossed (§4.3's
+ * depth), and its *membership* is whether this component is already on the way
+ * down (§4.3's cycle). Two counters would be two places for a `page` inside a
+ * `page` inside a `page` to be measured differently.
  */
-function readObject(schema: unknown, refs: Record<string, unknown>, depth: number): FieldSpec[] {
+function readObject(
+  schema: unknown,
+  refs: Record<string, unknown>,
+  path: string[],
+  isRoot: boolean,
+): FieldSpec[] {
   if (!isObject(schema) || schema.type !== 'object' || !isObject(schema.properties)) {
-    // The sentence depends on where the walk is: at the top it is the whole
-    // schema that is the wrong shape, and below it one property that is.
-    throw new NotSimple(depth === 0 ? REASONS.root : REASONS.unsupported)
+    // The sentence depends on where the walk is: at the very top it is the
+    // whole schema that is the wrong shape, and anywhere below one property is.
+    throw new NotSimple(isRoot && path.length === 0 ? REASONS.root : REASONS.unsupported)
   }
   refuseComposition(schema)
   refuseOpenProperties(schema)
   refuseUnknown(schema, 'object')
+  refuseExtension(schema, isRoot ? ROOT_EXTENSION : PROPERTY_EXTENSION)
+  const properties = schema.properties
+  if (RESERVED in properties) throw new NotSimple(REASONS.reservedComponent)
   const required = new Set(Array.isArray(schema.required) ? schema.required.map(String) : [])
 
-  return Object.entries(schema.properties).map(([name, property]) =>
-    readField(name, property, required.has(name), refs, depth),
+  return orderedNames(schema, properties).map((name) =>
+    readField(name, properties[name], required.has(name), refs, path),
   )
+}
+
+/**
+ * The property names in display order: `x-quillet.order` where it is written,
+ * insertion order where it is not (§2.2).
+ *
+ * A partial or wrong `order` is not an error here. Meta-validation refuses one
+ * (§8.1) and this is the reader: a schema saved before the keyword existed has
+ * none, and one hand-edited to name eight of nine fields should still draw all
+ * nine rather than lose one silently. So the listed names come first in the
+ * order they are listed, and anything unlisted follows in key position.
+ */
+function orderedNames(
+  schema: Record<string, unknown>,
+  properties: Record<string, unknown>,
+): string[] {
+  const order = extensionOf(schema).order
+  const keys = Object.keys(properties)
+  if (!Array.isArray(order)) return keys
+  const listed = order.filter(
+    (name): name is string => typeof name === 'string' && name in properties,
+  )
+  const seen = new Set(listed)
+  return [...listed, ...keys.filter((name) => !seen.has(name))]
 }
 
 /** One property, as the control that can hold it. */
@@ -210,73 +291,153 @@ function readField(
   property: unknown,
   required: boolean,
   refs: Record<string, unknown>,
-  depth: number,
+  path: string[],
 ): FieldSpec {
   if (!isObject(property)) throw new NotSimple(REASONS.unsupported)
-  refuseComposition(property)
+  if (name === RESERVED) throw new NotSimple(REASONS.reservedComponent)
 
-  const named: Named = { name, label: labelOf(name, property), help: helpOf(property), required }
+  const named: Named = {
+    name,
+    label: labelOf(name, property),
+    help: helpOf(property),
+    required,
+    translatable: extensionOf(property).translatable !== false,
+  }
 
-  // A bare `$ref` is how one Quillet schema composes another, and the only
-  // reference that has to be fetched. Inlined where the result still fits —
-  // anything else is a composition a form has nowhere to put.
+  // A bare `$ref` is an embedded component: the one reference that has to be
+  // fetched, and the one edge the depth and cycle rules are counted along.
   if ('$ref' in property) {
     refuseUnknown(property, 'reference')
-    return { ...named, kind: 'object', fields: inline(property.$ref, refs, depth) }
+    const component = bareRefNames({ $ref: property.$ref })[0]
+    if (component === undefined) throw new NotSimple(REASONS.composed)
+    return { ...named, kind: 'component', component, fields: enter(component, refs, path) }
   }
 
-  if (property.type === 'object') {
-    const ref = refOf(property)
-    const widget = assetWidgetOf(property)
-    // A property is a reference or a file, never both: the API refuses that
-    // schema outright (§8.2), and a form that drew one of the two would be
-    // picking which half of it to believe.
-    if (ref !== undefined && widget !== undefined) throw new NotSimple(REASONS.unsupported)
-    if (ref !== undefined) {
-      refuseUnknown(property, 'ref')
-      return { ...named, kind: 'ref', target: ref }
+  refuseComposition(property)
+
+  if (property.type === 'array') return readArray(named, property, refs, path)
+  if (property.type === 'object') return readObjectProperty(named, property, refs, path)
+
+  const primitive = readLeaf(property)
+  return { ...named, ...primitive }
+}
+
+/** An array: a block list when its `items` is a `oneOf`, else a list. */
+function readArray(
+  named: Named,
+  property: Record<string, unknown>,
+  refs: Record<string, unknown>,
+  path: string[],
+): FieldSpec {
+  refuseUnknown(property, 'array')
+  refuseExtension(property, PROPERTY_EXTENSION)
+  const items = property.items
+  if (isObject(items) && 'oneOf' in items) {
+    return {
+      ...named,
+      kind: 'blocks',
+      blocks: readBlocks(items, refs, path),
+      minItems: numberOr(property.minItems),
+      maxItems: numberOr(property.maxItems),
     }
-    if (widget !== undefined) {
-      refuseUnknown(property, 'asset')
-      const x = extension(property)
-      return {
-        ...named,
-        kind: 'asset',
-        widget,
-        accept: stringList(x.accept),
-        maxBytes: numberOr(x.maxBytes),
-      }
+  }
+  return {
+    ...named,
+    kind: 'array',
+    items: readItems(items),
+    minItems: numberOr(property.minItems),
+    maxItems: numberOr(property.maxItems),
+    uniqueItems: property.uniqueItems === true ? true : undefined,
+    default: Array.isArray(property.default) ? property.default : undefined,
+  }
+}
+
+/** The allowed components of a block list: bare `$ref`s and nothing else. */
+function readBlocks(
+  items: Record<string, unknown>,
+  refs: Record<string, unknown>,
+  path: string[],
+): BlockSpec[] {
+  // Exactly `{ oneOf: [...] }`: an `items` that also carries `type` or bounds
+  // of its own is describing something this cannot draw.
+  if (Object.keys(items).length !== 1 || !Array.isArray(items.oneOf)) {
+    throw new NotSimple(REASONS.blockListItems)
+  }
+  if (items.oneOf.length === 0) throw new NotSimple(REASONS.blockListItems)
+  return items.oneOf.map((entry) => {
+    if (!isObject(entry) || Object.keys(entry).length !== 1 || !('$ref' in entry)) {
+      throw new NotSimple(REASONS.blockListItems)
     }
-    if (depth > 0) throw new NotSimple(REASONS.deepObject)
-    return { ...named, kind: 'object', fields: leaves(readObject(property, refs, depth + 1)) }
-  }
+    const component = bareRefNames({ $ref: entry.$ref })[0]
+    if (component === undefined) throw new NotSimple(REASONS.blockListItems)
+    return {
+      component,
+      label: titleOf(component, refs[component]),
+      fields: enter(component, refs, path),
+    }
+  })
+}
 
-  if (property.type === 'array') {
-    refuseUnknown(property, 'array')
-    return { ...named, kind: 'array', items: readItems(property.items) }
+/** An object property: a reference, a media or link widget, or a group. */
+function readObjectProperty(
+  named: Named,
+  property: Record<string, unknown>,
+  refs: Record<string, unknown>,
+  path: string[],
+): FieldSpec {
+  const extension = extensionOf(property)
+  const ref = typeof extension.ref === 'string' ? extension.ref : undefined
+  const media = mediaWidgetOf(property)
+  const isLink = extension.widget === 'link'
+  // A property is one of the three, never two: the API refuses that schema
+  // outright (§8.2), and a form that drew one of them would be picking which
+  // half of it to believe.
+  if ([ref !== undefined, media !== undefined, isLink].filter(Boolean).length > 1) {
+    throw new NotSimple(REASONS.unsupported)
   }
-
-  const primitive = readPrimitive(property)
-  return primitive.kind === 'string'
-    ? { ...named, ...primitive, widget: widgetOf(property) }
-    : { ...named, ...primitive }
+  if (ref !== undefined) {
+    refuseUnknown(property, 'ref')
+    refuseExtension(property, PROPERTY_EXTENSION)
+    return { ...named, kind: 'ref', target: ref }
+  }
+  if (media !== undefined) {
+    refuseUnknown(property, 'asset')
+    refuseExtension(property, PROPERTY_EXTENSION)
+    return {
+      ...named,
+      kind: 'asset',
+      media,
+      accept: stringList(extension.accept),
+      maxBytes: numberOr(extension.maxBytes),
+    }
+  }
+  if (isLink) {
+    refuseUnknown(property, 'link')
+    refuseExtension(property, PROPERTY_EXTENSION)
+    return { ...named, kind: 'link' }
+  }
+  // A group. One inline level: its own properties must all be leaves, and a
+  // group inside a group is what embedding exists for.
+  return {
+    ...named,
+    kind: 'group',
+    fields: leaves(readObject(property, refs, path, false)),
+  }
 }
 
 /**
- * A referenced schema's fields, in place of the property naming it.
+ * The fields of the component `name`, one `$ref` edge further down.
  *
- * Only a name, only one level down, and only when the closure actually carries
- * it: everything else is the composition this cannot draw, and says so in the
- * one sentence that is true of all of them — the person's fix is the same
- * either way, which is to use the JSON view.
+ * Both of §4.3's bounds live here because both are properties of the edge
+ * rather than of either end: the depth is how many edges have been crossed to
+ * get here, and the cycle is whether this component is one of the ones crossed
+ * to get here. A schema that trips either is refused with the sentence that
+ * names it, and the cycle's names the component that closes the loop — which is
+ * the one somebody has to change.
  */
-function inline(ref: unknown, refs: Record<string, unknown>, depth: number): LeafSpec[] {
-  if (depth > 0) throw new NotSimple(REASONS.composed)
-  // Through `bareRefNames` rather than a pattern of its own, so "a name the
-  // closure will supply" means exactly what it means to the hook that fetches
-  // the closure. A pointer — `#/$defs/…` — is not one, and never will be.
-  const name = bareRefNames({ $ref: ref })[0]
-  if (name === undefined) throw new NotSimple(REASONS.composed)
+function enter(name: string, refs: Record<string, unknown>, path: string[]): FieldSpec[] {
+  if (path.includes(name)) throw new NotSimple(REASONS.cycle(name))
+  if (path.length + 1 > MAX_DEPTH) throw new NotSimple(REASONS.tooDeep)
   // Not there at all, or there and still loading — the two shapes the closure
   // passes through on its way to being whole (`useDocumentSchema` adds the key
   // the moment it discovers the name, with the body `undefined` until it
@@ -284,20 +445,24 @@ function inline(ref: unknown, refs: Record<string, unknown>, depth: number): Lea
   if (!(name in refs) || refs[name] === undefined) throw new Pending()
   const target = refs[name]
   if (!isObject(target)) throw new NotSimple(REASONS.composed)
-  try {
-    return leaves(readObject(target, refs, depth + 1))
-  } catch (error) {
-    // A reference of its own that has not arrived is still not an answer.
-    if (error instanceof Pending) throw error
-    // Whatever the referenced schema's own trouble was, from here it is one
-    // fact: this schema is made of another one that a form cannot draw.
-    throw new NotSimple(REASONS.composed)
-  }
+  return readObject(target, refs, [...path, name], true)
 }
 
-/** The same fields, having checked that none of them is an object. */
+/**
+ * The same fields, having checked that none of them holds fields of its own.
+ *
+ * A group is one inline level and no more: a group inside a group is the
+ * nesting embedding exists for, and a component or a block list inside one is
+ * a composition with nowhere to sit. Two sentences rather than one, because
+ * they are two different fixes — flatten the object, or embed the component.
+ */
 function leaves(fields: FieldSpec[]): LeafSpec[] {
-  for (const field of fields) if (field.kind === 'object') throw new NotSimple(REASONS.deepObject)
+  for (const field of fields) {
+    if (field.kind === 'group') throw new NotSimple(REASONS.deepObject)
+    if (field.kind === 'component' || field.kind === 'blocks') {
+      throw new NotSimple(REASONS.composed)
+    }
+  }
   return fields as LeafSpec[]
 }
 
@@ -306,44 +471,97 @@ function readItems(items: unknown): PrimitiveSpec {
   if (!isObject(items)) throw new NotSimple(REASONS.unsupported)
   refuseComposition(items)
   if (items.type === 'object' || '$ref' in items) throw new NotSimple(REASONS.arrayOfObjects)
-  return readPrimitive(items)
+  const leaf = readLeaf(items)
+  // A list of rich text or of code is a shape §3.5 has no chip for: the
+  // primitives are what fit in one row of a list.
+  if (leaf.kind !== 'string' && leaf.kind !== 'number' && leaf.kind !== 'boolean') {
+    throw new NotSimple(REASONS.unsupported)
+  }
+  return leaf
 }
 
-/** A string, a number or a boolean, with the bounds a control can honour. */
-function readPrimitive(schema: Record<string, unknown>): PrimitiveSpec {
+/**
+ * A string, a number or a boolean — or the two string widgets that are kinds.
+ *
+ * `richtext` and `code` are returned as their own kinds rather than as a
+ * `widget` on a string, which is what keeps a renderer from reading an `enum`
+ * off an HTML body (see `field-spec.ts`).
+ */
+function readLeaf(schema: Record<string, unknown>): LeafBody {
   // A closed list is a select, and only a string field has one here. Dropping
   // it silently would draw a free box for a constraint the schema will refuse,
   // which is the one failure mode the whole rule exists to prevent.
   if ('enum' in schema && schema.type !== 'string') throw new NotSimple(REASONS.unsupported)
   if (schema.type === 'string') {
-    // The file widgets describe a property that holds `{ "$asset": id }`,
-    // which is an object. The API says the same thing with its reworded
-    // REF_NEEDS_OBJECT, and a text box drawn here would accept exactly what
-    // the server then refuses on every save.
-    if (assetWidgetOf(schema) !== undefined) throw new NotSimple(REASONS.unsupported)
+    const widget = extensionOf(schema).widget
+    // The media widgets describe a property that holds `{ "$asset": id }` and
+    // a link one that holds `{ href }`, both of which are objects. The API says
+    // the same thing with its reworded REF_NEEDS_OBJECT, and a text box drawn
+    // here would accept exactly what the server then refuses on every save.
+    if (mediaWidgetOf(schema) !== undefined || widget === 'link') {
+      throw new NotSimple(REASONS.unsupported)
+    }
     refuseUnknown(schema, 'string')
+    refuseExtension(schema, PROPERTY_EXTENSION)
+    if (widget === 'richtext') {
+      return { kind: 'richtext', maxLength: numberOr(schema.maxLength) }
+    }
+    if (widget === 'code') {
+      const language = extensionOf(schema).language
+      if (!CODE_LANGUAGES.includes(language as CodeLanguage)) {
+        throw new NotSimple(REASONS.codeNeedsLanguage)
+      }
+      return {
+        kind: 'code',
+        language: language as CodeLanguage,
+        maxLength: numberOr(schema.maxLength),
+      }
+    }
     return {
       kind: 'string',
       enum: stringList(schema.enum),
-      format: typeof schema.format === 'string' ? schema.format : undefined,
+      format: readFormat(schema.format),
+      widget: widget === 'textarea' || widget === 'markdown' ? widget : undefined,
       minLength: numberOr(schema.minLength),
       maxLength: numberOr(schema.maxLength),
+      default: typeof schema.default === 'string' ? schema.default : undefined,
     }
   }
   if (schema.type === 'number' || schema.type === 'integer') {
     refuseUnknown(schema, 'number')
+    refuseExtension(schema, PROPERTY_EXTENSION)
     return {
       kind: 'number',
       integer: schema.type === 'integer',
       minimum: numberOr(schema.minimum),
       maximum: numberOr(schema.maximum),
+      default: typeof schema.default === 'number' ? schema.default : undefined,
     }
   }
   if (schema.type === 'boolean') {
     refuseUnknown(schema, 'boolean')
-    return { kind: 'boolean' }
+    refuseExtension(schema, PROPERTY_EXTENSION)
+    return {
+      kind: 'boolean',
+      default: typeof schema.default === 'boolean' ? schema.default : undefined,
+    }
   }
   throw new NotSimple(REASONS.unsupported)
+}
+
+/**
+ * One of the four, or nothing at all — and never a fifth.
+ *
+ * The API's own allow-list is wider (`time`, `uuid`), and a `format` this has
+ * no control for is a constraint a plain box would accept and the server would
+ * refuse — the one failure mode the whole rule exists to prevent.
+ */
+function readFormat(value: unknown): StringFormat | undefined {
+  if (value === undefined) return undefined
+  if (value === 'date' || value === 'date-time' || value === 'uri' || value === 'email') {
+    return value
+  }
+  throw new NotSimple(REASONS.badFormat)
 }
 
 /**
@@ -379,6 +597,13 @@ function refuseUnknown(schema: Record<string, unknown>, kind: keyof typeof ALLOW
   }
 }
 
+/** Every `x-quillet` key on this node has to be one the rule reads. */
+function refuseExtension(schema: Record<string, unknown>, allowed: ReadonlySet<string>): void {
+  for (const key of Object.keys(extensionOf(schema))) {
+    if (!allowed.has(key)) throw new NotSimple(REASONS.extension(key))
+  }
+}
+
 /**
  * An object may say nothing about extra properties, or refuse them outright.
  *
@@ -392,19 +617,8 @@ function refuseOpenProperties(schema: Record<string, unknown>): void {
   }
 }
 
-/** `x-quillet`, where a schema carries one. */
-function extension(schema: Record<string, unknown>): Record<string, unknown> {
-  const x = schema['x-quillet']
-  return isObject(x) ? x : {}
-}
-
-function refOf(schema: Record<string, unknown>): string | undefined {
-  const ref = extension(schema).ref
-  return typeof ref === 'string' ? ref : undefined
-}
-
 /**
- * Which of the file widgets a property asked for, if any.
+ * Which of the media widgets a property asked for, if any.
  *
  * All three of them — the API's `FILE_WIDGETS` is `image`, `video`, `file`,
  * and a widget this did not recognise was not merely a field left undrawn: it
@@ -413,33 +627,9 @@ function refOf(schema: Record<string, unknown>): string | undefined {
  * nobody had filled in yet therefore disabled the Form tab and took every
  * unrelated field with it.
  */
-function assetWidgetOf(schema: Record<string, unknown>): FileWidget | undefined {
-  const widget = extension(schema).widget
+function mediaWidgetOf(schema: Record<string, unknown>): FileWidget | undefined {
+  const widget = extensionOf(schema).widget
   return FILE_WIDGETS.includes(widget as FileWidget) ? (widget as FileWidget) : undefined
-}
-
-function widgetOf(schema: Record<string, unknown>): 'textarea' | 'markdown' | undefined {
-  const widget = extension(schema).widget
-  return widget === 'textarea' || widget === 'markdown' ? widget : undefined
-}
-
-/**
- * What the field is called: the schema's own label, the title it would show in
- * any other tool, and failing both the property name — which is at least what
- * the JSON view calls it.
- */
-function labelOf(name: string, schema: Record<string, unknown>): string {
-  const label = extension(schema).label
-  if (typeof label === 'string' && label !== '') return label
-  return typeof schema.title === 'string' && schema.title !== '' ? schema.title : name
-}
-
-function helpOf(schema: Record<string, unknown>): string | undefined {
-  const help = extension(schema).help
-  if (typeof help === 'string' && help !== '') return help
-  return typeof schema.description === 'string' && schema.description !== ''
-    ? schema.description
-    : undefined
 }
 
 /** A list of allowed values, or nothing — and never a half-readable one. */

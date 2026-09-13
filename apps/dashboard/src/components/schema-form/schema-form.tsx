@@ -9,7 +9,8 @@ import {
 import { isObject } from '@/lib/json-schema-problems'
 import { placeProblems } from '@/lib/schema-form/field-problems'
 import { LeafField } from './leaf-field'
-import type { FieldSpec, ObjectSpec } from '@/lib/schema-form/simple-schema'
+import { NotDrawnYet } from './not-drawn-yet'
+import type { ComponentSpec, FieldSpec, GroupSpec } from '@/lib/schema-form/simple-schema'
 import type { Problem } from '@/lib/json-schema-problems'
 
 /** A body, as the form reads and writes it. */
@@ -79,20 +80,78 @@ export function SchemaForm({
 
   return (
     <FieldGroup>
+      <Fields
+        slug={slug}
+        env={env}
+        defaultLocale={defaultLocale}
+        documentKey={documentKey}
+        fields={fields}
+        content={content}
+        prefix=""
+        errorAt={(path) => placed.byField.get(path)}
+        onChange={onChange}
+      />
+    </FieldGroup>
+  )
+}
+
+interface FieldsProps {
+  slug: string
+  env: string
+  defaultLocale: string
+  documentKey: string
+  fields: FieldSpec[]
+  content: Content
+  /** The dotted path of the object these fields sit in; `''` at the root. */
+  prefix: string
+  errorAt: (path: string) => string | undefined
+  onChange: (next: Content) => void
+}
+
+/**
+ * One object's fields, at whatever depth it sits.
+ *
+ * Recursive, because a component is made of components: a group and an embedded
+ * component both hold fields, and the only difference between them on screen is
+ * where the fields came from. The path is carried down rather than recomputed,
+ * so a problem the server filed under `content.hero.cta.label` lands under that
+ * box and not under the fieldset two levels up.
+ */
+function Fields({
+  slug,
+  env,
+  defaultLocale,
+  documentKey,
+  fields,
+  content,
+  prefix,
+  errorAt,
+  onChange,
+}: FieldsProps) {
+  const pathOf = (name: string) => (prefix === '' ? name : `${prefix}.${name}`)
+
+  return (
+    <>
       {fields.map((field) =>
-        field.kind === 'object' ? (
-          <ObjectFieldSet
+        field.kind === 'group' || field.kind === 'component' ? (
+          <NestedFieldSet
             key={field.name}
             slug={slug}
             env={env}
             defaultLocale={defaultLocale}
             documentKey={documentKey}
             spec={field}
+            path={pathOf(field.name)}
             value={content[field.name]}
-            error={placed.byField.get(field.name)}
-            errorFor={(name) => placed.byField.get(`${field.name}.${name}`)}
+            errorAt={errorAt}
             onChange={(next) => onChange(withProperty(content, field.name, next))}
           />
+        ) : field.kind === 'blocks' ? (
+          // A list whose items are each one of several components: drawn by the
+          // slice that gives it an Add block menu. Until then the JSON view is
+          // what edits it, and saying so is better than a gap where a field the
+          // schema declares ought to be.
+          <NotDrawnYet key={field.name} label={field.label} help={field.help} />
         ) : (
           <LeafField
             key={field.name}
@@ -102,26 +161,26 @@ export function SchemaForm({
             documentKey={documentKey}
             spec={field}
             value={content[field.name]}
-            error={placed.byField.get(field.name)}
+            error={errorAt(pathOf(field.name))}
             onChange={(next) => onChange(withProperty(content, field.name, next))}
           />
         ),
       )}
-    </FieldGroup>
+    </>
   )
 }
 
-interface ObjectFieldSetProps {
+interface NestedFieldSetProps {
   slug: string
   env: string
   defaultLocale: string
   documentKey: string
-  spec: ObjectSpec
+  spec: GroupSpec | ComponentSpec
+  /** This object's own dotted path, which its fields hang below. */
+  path: string
   value: unknown
   onChange: (next: Content | undefined) => void
-  /** What is wrong with the group itself, rather than with a field in it. */
-  error?: string
-  errorFor: (name: string) => string | undefined
+  errorAt: (path: string) => string | undefined
 }
 
 /**
@@ -130,23 +189,26 @@ interface ObjectFieldSetProps {
  * A fieldset because that is what a group of fields with one name is: the
  * legend is read before each control inside it, so "Title" under "Hero"
  * announces as the hero's title without the label having to repeat the group's
- * name.
+ * name. An embedded component draws the same way for the same reason — what it
+ * is made of is somebody else's schema, and that is not a fact a reader of the
+ * body has to be told twice.
  */
-function ObjectFieldSet({
+function NestedFieldSet({
   slug,
   env,
   defaultLocale,
   documentKey,
   spec,
+  path,
   value,
   onChange,
-  error,
-  errorFor,
-}: ObjectFieldSetProps) {
+  errorAt,
+}: NestedFieldSetProps) {
   const id = useId()
   const helpId = `${id}-help`
   const errorId = `${id}-error`
   const held = isObject(value) ? value : {}
+  const error = errorAt(path)
   const describedBy = [spec.help ? helpId : null, error ? errorId : null].filter(Boolean).join(' ')
 
   return (
@@ -158,22 +220,20 @@ function ObjectFieldSet({
       <FieldLegend variant="label">{spec.label}</FieldLegend>
       {spec.help ? <FieldDescription id={helpId}>{spec.help}</FieldDescription> : null}
       {error ? <FieldError id={errorId}>{error}</FieldError> : null}
-      {spec.fields.map((sub) => (
-        <LeafField
-          key={sub.name}
-          slug={slug}
-          env={env}
-          defaultLocale={defaultLocale}
-          documentKey={documentKey}
-          spec={sub}
-          value={held[sub.name]}
-          error={errorFor(sub.name)}
-          // An object with nothing left in it is a property the document does
-          // not have: clearing the last field inside a group should not leave
-          // `"hero": {}` behind for the schema to complain about.
-          onChange={(next) => onChange(orNothing(withProperty(held, sub.name, next)))}
-        />
-      ))}
+      <Fields
+        slug={slug}
+        env={env}
+        defaultLocale={defaultLocale}
+        documentKey={documentKey}
+        fields={spec.fields}
+        content={held}
+        prefix={path}
+        errorAt={errorAt}
+        // An object with nothing left in it is a property the document does
+        // not have: clearing the last field inside a group should not leave
+        // `"hero": {}` behind for the schema to complain about.
+        onChange={(next) => onChange(orNothing(next))}
+      />
     </FieldSet>
   )
 }

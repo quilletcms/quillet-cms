@@ -38,8 +38,13 @@ type Content = Record<string, unknown>
  * edit straight back. `seen.content` is that body, so a test can ask what the
  * document would be saved as rather than what the inputs happen to show.
  */
-function renderForm(schema: unknown, content: Content = {}, problems: Problem[] = []) {
-  const analysis = analyseSchema(schema, {})
+function renderForm(
+  schema: unknown,
+  content: Content = {},
+  problems: Problem[] = [],
+  refs: Record<string, unknown> = {},
+) {
+  const analysis = analyseSchema(schema, refs)
   if (analysis.simple !== true) throw new Error('not a simple schema')
   const fields = analysis.fields
   const seen = { content }
@@ -262,5 +267,105 @@ describe('a property a schema asked to be written as Markdown', () => {
 
     await userEvent.type(editor, '# Hi')
     expect(seen.content).toEqual({ body: '# Hi' })
+  })
+})
+
+/**
+ * A component's fields are drawn where it is embedded (§4.1): the body is one
+ * document, so a reader edits `cta.label` in the form rather than being sent to
+ * the component that declares it.
+ */
+describe('an embedded component', () => {
+  const CTA = {
+    type: 'object',
+    title: 'Call to action',
+    properties: {
+      label: { type: 'string' },
+      badge: {
+        type: 'object',
+        title: 'Badge',
+        properties: { text: { type: 'string' } },
+      },
+    },
+  }
+  const PAGE = { type: 'object', properties: { cta: { $ref: 'cta' } } }
+
+  it('draws as a fieldset of its own fields, named by the property', () => {
+    renderForm(PAGE, { cta: { label: 'Buy' } }, [], { cta: CTA })
+
+    const group = screen.getByRole('group', { name: 'cta' })
+    expect(within(group).getByRole('textbox', { name: 'label' })).toHaveValue('Buy')
+  })
+
+  it('writes an edit back at the property the component sits in', async () => {
+    const { seen } = renderForm(PAGE, {}, [], { cta: CTA })
+
+    await userEvent.type(screen.getByRole('textbox', { name: 'label' }), 'Buy')
+
+    await waitFor(() => expect(seen.content).toEqual({ cta: { label: 'Buy' } }))
+  })
+
+  it('puts a problem about a field two levels down under that field', () => {
+    // Not under the fieldset, and not in the list of problems with nowhere to
+    // sit: the path names a box the form drew, and that is where it belongs.
+    renderForm(
+      PAGE,
+      { cta: { badge: { text: 7 } } },
+      [{ path: 'content.cta.badge.text', message: 'Must be a string.' }],
+      { cta: CTA },
+    )
+
+    const badge = screen.getByRole('group', { name: 'Badge' })
+    expect(within(badge).getByRole('textbox', { name: 'text' })).toHaveAccessibleDescription(
+      /Must be a string\./,
+    )
+  })
+
+  it('clears the property when the last field inside it is emptied', async () => {
+    const { seen } = renderForm(PAGE, { cta: { label: 'Buy' } }, [], { cta: CTA })
+
+    await userEvent.clear(screen.getByRole('textbox', { name: 'label' }))
+
+    await waitFor(() => expect(seen.content).toEqual({}))
+  })
+})
+
+/**
+ * The form rule is a verdict about the *schema* — whether the JSON is drawable
+ * at all — so a component with one field this slice has no control for must not
+ * take the form away from the fields beside it. The field is named and says
+ * where to edit it, because a blank space reads as a field the schema does not
+ * have.
+ */
+describe('a field with no control yet', () => {
+  it('names a link and says where it is edited', () => {
+    renderForm({
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        cta: { type: 'object', 'x-quillet': { widget: 'link', label: 'Call to action' } },
+      },
+    })
+
+    expect(screen.getByRole('textbox', { name: 'title' })).toBeInTheDocument()
+    expect(screen.getByText('Call to action')).toBeInTheDocument()
+    expect(screen.getByText('Edit this field in the JSON view.')).toBeInTheDocument()
+  })
+
+  it('names a block list the same way', () => {
+    renderForm(
+      {
+        type: 'object',
+        properties: {
+          sections: { type: 'array', items: { oneOf: [{ $ref: 'hero' }] } },
+        },
+      },
+      {},
+      [],
+      { hero: { type: 'object', properties: { headline: { type: 'string' } } } },
+    )
+
+    expect(screen.getByText('sections')).toBeInTheDocument()
+    expect(screen.getByText('Edit this field in the JSON view.')).toBeInTheDocument()
   })
 })

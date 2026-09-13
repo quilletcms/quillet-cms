@@ -40,6 +40,11 @@ describe('the kinds a form can edit', () => {
       name: 'it',
       label: 'it',
       required: true,
+      // Whether the field is translated per locale or shared from the default
+      // one (§5). Asserted rather than dropped from the comparison: `toEqual`
+      // would pass on a field that carried nothing, and a field with no opinion
+      // is a field that is translated.
+      translatable: true,
       minLength: 2,
       maxLength: 8,
       format: 'email',
@@ -95,8 +100,11 @@ describe('the kinds a form can edit', () => {
       properties: { title: { type: 'string' }, count: { type: 'integer' } },
       required: ['title'],
     })
-    expect(field).toMatchObject({ kind: 'object' })
-    expect(field.kind === 'object' && field.fields).toMatchObject([
+    // `group` rather than `object`: an inline object and an embedded component
+    // are both "an object" and are drawn differently, so the kinds are named
+    // after what they are rather than after their JSON Schema type.
+    expect(field).toMatchObject({ kind: 'group' })
+    expect(field.kind === 'group' && field.fields).toMatchObject([
       { kind: 'string', name: 'title', required: true },
       { kind: 'number', name: 'count', required: false },
     ])
@@ -128,13 +136,14 @@ describe('the kinds a form can edit', () => {
       name: 'it',
       label: 'it',
       required: false,
-      widget: 'image',
+      translatable: true,
+      media: 'image',
       accept: ['image/png', 'image/svg+xml'],
       maxBytes: 10485760,
     })
     expect(fieldOf({ type: 'object', 'x-quillet': { widget: 'file' } })).toMatchObject({
       kind: 'asset',
-      widget: 'file',
+      media: 'file',
       accept: undefined,
       maxBytes: undefined,
     })
@@ -155,7 +164,8 @@ describe('the kinds a form can edit', () => {
       name: 'it',
       label: 'it',
       required: false,
-      widget: 'video',
+      translatable: true,
+      media: 'video',
       accept: ['video/mp4'],
       maxBytes: 52428800,
     })
@@ -188,8 +198,8 @@ describe('the kinds a form can edit', () => {
       type: 'object',
       properties: { cover: { type: 'object', 'x-quillet': { widget: 'image' } } },
     })
-    expect(field.kind === 'object' && field.fields).toMatchObject([
-      { kind: 'asset', widget: 'image' },
+    expect(field.kind === 'group' && field.fields).toMatchObject([
+      { kind: 'asset', media: 'image' },
     ])
   })
 
@@ -198,15 +208,18 @@ describe('the kinds a form can edit', () => {
       type: 'object',
       properties: { target: { type: 'object', 'x-quillet': { ref: '*' } } },
     })
-    expect(field.kind === 'object' && field.fields).toMatchObject([{ kind: 'ref', target: '*' }])
+    expect(field.kind === 'group' && field.fields).toMatchObject([{ kind: 'ref', target: '*' }])
   })
 
-  it('inlines a bare $ref whose schema is itself one level of object', () => {
+  it('reads a bare $ref as the component it names, with that component’s fields', () => {
     const field = fieldsOf(withProperty({ $ref: 'hero' }), {
       hero: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] },
     })[0]
-    expect(field).toMatchObject({ kind: 'object' })
-    expect(field.kind === 'object' && field.fields).toMatchObject([
+    // Stronger than it was: the fields are still inlined, and the kind now also
+    // carries *which* component supplied them — which is what tells an embedded
+    // component apart from a group in the body it is drawn from (§4.1).
+    expect(field).toMatchObject({ kind: 'component', component: 'hero' })
+    expect(field.kind === 'component' && field.fields).toMatchObject([
       { kind: 'string', name: 'title', required: true },
     ])
   })
@@ -321,6 +334,10 @@ describe('the schemas a form cannot edit, and what it says about each', () => {
   })
 
   it('refuses a referenced schema that composes at its own root', () => {
+    // More specific than it was, not less: the reason used to be flattened to
+    // "made of another schema a form cannot draw", which named neither the
+    // shape nor the fix. A component's fields are inlined, so its own trouble
+    // is the reader's trouble and is reported in its own words.
     expect(
       reasonFor(withProperty({ $ref: 'hero' }), {
         hero: {
@@ -329,7 +346,7 @@ describe('the schemas a form cannot edit, and what it says about each', () => {
           allOf: [{ required: ['title'] }],
         },
       }),
-    ).toBe(REASONS.composed)
+    ).toBe(REASONS.composition)
   })
 
   it('refuses an image widget on anything but an object, and an object that is both a ref and a file', () => {
@@ -382,15 +399,23 @@ describe('the schemas a form cannot edit, and what it says about each', () => {
     )
   })
 
-  it('refuses a reference to a schema that is not itself one level of object', () => {
-    // Resolved, and two levels deep once it is inlined.
-    expect(
-      reasonFor(withProperty({ $ref: 'hero' }), {
-        hero: { type: 'object', properties: { inner: { type: 'object', properties: {} } } },
-      }),
-    ).toBe(REASONS.composed)
-    // A pointer rather than a name: not something Quillet fetches at all.
+  it('refuses a $ref that is a pointer rather than a component’s name', () => {
+    // Not something Quillet fetches at all: one schema names another, and a
+    // `#/$defs/…` is already in the body.
     expect(reasonFor(withProperty({ $ref: '#/$defs/thing' }))).toBe(REASONS.composed)
+  })
+
+  it('takes a component that holds a group, which is what embedding is for', () => {
+    // It used to be `composed`: a referenced schema had to be one flat level,
+    // because a reference was inlined into the one level a form had room for.
+    // A component is now a field of its own and may hold anything a root may,
+    // to the depth of §4.3 — so this is a schema the API accepts and the form
+    // now draws rather than refusing with a sentence about composition.
+    expect(
+      analyseSchema(withProperty({ $ref: 'hero' }), {
+        hero: { type: 'object', properties: { inner: { type: 'object', properties: {} } } },
+      }).simple,
+    ).toBe(true)
   })
 
   it('refuses a bare $ref below the one level a form has room for', () => {

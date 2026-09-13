@@ -19,7 +19,10 @@ function spec(overrides: Partial<AssetSpec> = {}): AssetSpec {
     name: 'cover',
     label: 'Cover',
     required: false,
-    widget: 'image',
+    translatable: true,
+    // `media` rather than `widget`: the three file widgets are one kind with a
+    // family, and the name says which of `x-quillet.widget`'s meanings it is.
+    media: 'image',
     ...overrides,
   }
 }
@@ -115,7 +118,7 @@ describe('the image/file field', () => {
   })
 
   it('says only "not found" for a file widget, which takes any type', async () => {
-    renderField(spec({ widget: 'file', label: 'Attachment' }), { $asset: GONE })
+    renderField(spec({ media: 'file', label: 'Attachment' }), { $asset: GONE })
     expect(await screen.findByText('This file was not found.')).toBeInTheDocument()
     expect(screen.getByRole('group', { name: 'Attachment' })).toBeInTheDocument()
   })
@@ -123,7 +126,7 @@ describe('the image/file field', () => {
   it('draws the third widget as its own field rather than refusing the form', async () => {
     // The API's `FILE_WIDGETS` is image, video, file. A `video` property used
     // to fall past the asset branch and throw for the whole schema.
-    renderField(spec({ widget: 'video', label: 'Clip' }))
+    renderField(spec({ media: 'video', label: 'Clip' }))
     const group = screen.getByRole('group', { name: 'Clip' })
     await userEvent.click(within(group).getByRole('button', { name: 'Choose a video' }))
     const dialog = await screen.findByRole('dialog', { name: 'Choose a video' })
@@ -133,7 +136,7 @@ describe('the image/file field', () => {
   })
 
   it('says "not a video" for a video widget, in the API\'s own family sentence', async () => {
-    renderField(spec({ widget: 'video', label: 'Clip' }), { $asset: state.assets[1].id })
+    renderField(spec({ media: 'video', label: 'Clip' }), { $asset: state.assets[1].id })
     expect(
       await screen.findByText('This file was not found or is not a video.'),
     ).toBeInTheDocument()

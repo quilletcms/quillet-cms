@@ -47,8 +47,8 @@ export function AssetField({ slug, spec, value, onChange, error }: AssetFieldPro
   // The family the widget insists on, where it insists on one: `image` and
   // `video` both do and `file` takes any type, which is the same three-way
   // split the API's own target check makes (§8.3).
-  const family = WIDGET_FAMILY[spec.widget]
-  const chooseLabel = `Choose ${WIDGET_NOUN[spec.widget]}`
+  const family = WIDGET_FAMILY[spec.media]
+  const chooseLabel = `Choose ${WIDGET_NOUN[spec.media]}`
 
   const notFound = asset.isError && isApiError(asset.error) && asset.error.status === 404
   const wrongType =
@@ -61,7 +61,7 @@ export function AssetField({ slug, spec, value, onChange, error }: AssetFieldPro
       ? null
       : family === undefined
         ? 'This file was not found.'
-        : `This file was not found or is not ${WIDGET_NOUN[spec.widget]}.`
+        : `This file was not found or is not ${WIDGET_NOUN[spec.media]}.`
 
   return (
     <FieldLayout label={spec.label} help={spec.help} error={error}>
@@ -150,7 +150,7 @@ export function AssetField({ slug, spec, value, onChange, error }: AssetFieldPro
             slug={slug}
             open={open}
             onOpenChange={setOpen}
-            widget={spec.widget}
+            widget={spec.media}
             accept={spec.accept}
             maxBytes={spec.maxBytes}
             onChoose={(chosen) => onChange({ [ASSET]: chosen.id })}
