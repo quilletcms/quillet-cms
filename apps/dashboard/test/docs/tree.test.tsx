@@ -71,11 +71,12 @@ describe('the document tree', () => {
 
     // `docs/` is named by its `_index`; `landing/`'s names no title of its own
     // and so keeps its key, and `_schemas/` and `notes/` have none at all.
-    // `docs/` comes first because it asked for `order: 1`; the other three say
-    // nothing about their order and so sort after everything that does.
+    // `_schemas/` comes first because it is reserved, above even the folder
+    // that asked for `order: 1`; the rest sort by order with the unordered
+    // last.
     expect(items().map((item) => item.textContent)).toEqual([
-      'Documentation2',
       '_schemas4',
+      'Documentation2',
       'landing2',
       'notes2',
     ])
@@ -223,8 +224,8 @@ describe('the document tree', () => {
       await renderRoute(`/p/acme/docs?prefix=${prefix}`)
       expect(await screen.findByRole('treeitem', { name: /Documentation/ })).toBeInTheDocument()
       expect(items().map((item) => item.textContent)).toEqual([
-        'Documentation2',
         '_schemas4',
+        'Documentation2',
         'landing2',
         'notes2',
       ])
@@ -318,9 +319,10 @@ describe('the document tree keyboard', () => {
     expect(items()[0]).toHaveFocus()
 
     // Right opens the folder the focus is on, which is what "expand" means when
-    // the level in view is the URL.
+    // the level in view is the URL. The first row is `_schemas/`, which sorts
+    // above the folders somebody made.
     await userEvent.keyboard('{ArrowRight}')
-    await waitFor(() => expect(router.state.location.search).toEqual({ prefix: 'docs/' }))
+    await waitFor(() => expect(router.state.location.search).toEqual({ prefix: '_schemas/' }))
   })
 
   it('goes up to the containing folder with the left arrow', async () => {

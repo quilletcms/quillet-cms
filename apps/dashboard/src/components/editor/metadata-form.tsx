@@ -13,8 +13,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Field as FieldRoot, FieldDescription, FieldTitle } from '@/components/ui/field'
 import { Textarea } from '@/components/ui/textarea'
-import { isIndexKey, isSchemaKey } from '@/lib/key'
+import { componentLabel } from '@/lib/components'
+import { isIndexKey, isSchemaKey, isSingletonKey } from '@/lib/key'
+import { leafName } from '@/lib/tree'
 import type { components } from '@/api/schema'
 
 type DocumentView = components['schemas']['DocumentView']
@@ -68,6 +71,19 @@ const INHERIT = 'Inherit'
 const SCHEMA_HELP = "Validates this document's content. Inherit from the folder, or pick one here."
 
 /**
+ * What a singleton's instance says where the Schema select would be (§6.6).
+ *
+ * There is nothing to choose: the key *is* the binding, and the API refuses a
+ * `schema` on it — "A singleton is bound to its component." — so a select here
+ * would be a control whose every answer is a 422. The component is named the
+ * way every other screen names one (`componentLabel`), because "the settings
+ * component" and "the Settings component" would be two things to the reader.
+ */
+function singletonNote(label: string): string {
+  return `This is the one instance of the ${label} component.`
+}
+
+/**
  * Whether a document is one a schema can describe.
  *
  * Only a json body has fields to check, and the two reserved keys are rules
@@ -78,7 +94,16 @@ const SCHEMA_HELP = "Validates this document's content. Inherit from the folder,
  * is absent rather than present and ineffective.
  */
 function bindsSchema(document: DocumentView): boolean {
-  return document.type === 'json' && !isIndexKey(document.key) && !isSchemaKey(document.key)
+  return (
+    document.type === 'json' &&
+    !isIndexKey(document.key) &&
+    !isSchemaKey(document.key) &&
+    // A singleton's instance is bound by its key rather than by a field, and
+    // the API refuses a `schema` on it whether or not the component still
+    // carries the flag (§8.6) — so the key is what this asks, not the row's
+    // `schemaSource`, which is the same answer arrived at from further away.
+    !isSingletonKey(document.key)
+  )
 }
 
 /**
@@ -196,6 +221,12 @@ export function MetadataForm({
 }: MetadataFormProps) {
   const inherits = document.searchableSource === 'folder'
   const binds = bindsSchema(document)
+  // The other document with no select: one that has a component and no say in
+  // it. `effectiveSchema` is that component — the API answers the name off the
+  // key — and the key's own last segment is the same name, for the row that
+  // arrived without one.
+  const singleton = isSingletonKey(document.key)
+  const bound = singleton ? (document.effectiveSchema ?? leafName(document.key)) : null
 
   // Every schema this environment holds, for the select to list — and only
   // where there is a select, because a Markdown document or a reserved key
@@ -206,7 +237,10 @@ export function MetadataForm({
   // inherit, and whatever this document is already bound to. A document that
   // *has* a schema must never be drawn as one that has none because a listing
   // was slow or a request went wrong.
-  const schemas = useQuery({ ...schemasQuery(slug, env), enabled: binds })
+  // For the singleton too, which shows no select and still has to name the
+  // component: its title is what the library, the pickers and every dialog
+  // call it, and that lives on the same listing.
+  const schemas = useQuery({ ...schemasQuery(slug, env), enabled: binds || singleton })
   const names = schemas.data?.items.map((item) => item.name) ?? []
   // Sorted only where the fallback is used: the API answers in name order, and
   // a name it did not list would otherwise jump the fence to the end.
@@ -377,6 +411,23 @@ export function MetadataForm({
             </Select>
           )}
         </Field>
+      ) : singleton && bound !== null ? (
+        // A title rather than a label, because there is no control for a label
+        // to be `for` — and the row still reads as one of the fields beside it,
+        // which is where somebody looks for the answer to "what validates this".
+        <FieldRoot>
+          <FieldTitle>Schema</FieldTitle>
+          <FieldDescription>
+            {singletonNote(
+              componentLabel(
+                schemas.data?.items.find((item) => item.name === bound) ?? {
+                  name: bound,
+                  title: null,
+                },
+              ),
+            )}
+          </FieldDescription>
+        </FieldRoot>
       ) : null}
 
       <Field

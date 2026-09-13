@@ -4,7 +4,16 @@ import { CornerLeftUp } from 'lucide-react'
 import { useAllDocuments, useFolderMeta, useFolderMetas } from '@/api/hooks/documents'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
-import { buildTree, leafName, parentPrefix, type TreeDocument, type TreeFolder } from '@/lib/tree'
+import {
+  buildTree,
+  isReservedFolder,
+  leafName,
+  parentPrefix,
+  type TreeDocument,
+  type TreeFolder,
+} from '@/lib/tree'
+import { isSingletonKey } from '@/lib/key'
+import { SINGLETON_FIXED } from '@/lib/components'
 import { DeleteDocument } from './delete-document'
 import { NewDocumentDialog } from './new-document-dialog'
 import { RenameDialog } from './rename-dialog'
@@ -68,10 +77,19 @@ export function DocumentTree({ project, env, urlEnv, prefix, openKey }: Document
     meta: metas[index]?.data ?? null,
     label: metas[index]?.data?.title ?? folder.name,
   }))
-  // Order ascending with the unordered last, then the folder's own name — the
-  // rule delivery lists by (`byOrderThen`, spec §5.2), because the tree and the
-  // public site must not disagree about what comes first.
+  // The reserved folders first, then order ascending with the unordered last,
+  // then the folder's own name — the rule delivery lists by (`byOrderThen`,
+  // spec §5.2), because the tree and the public site must not disagree about
+  // what comes first.
+  //
+  // `_schemas/` and `_singletons/` are lifted out of that rule rather than
+  // left to fall where their leading underscore puts them: they are the
+  // system's own folders, they take no `_index` of their own, and one folder
+  // somebody ordered first would otherwise sit above them — which reads as
+  // though the system's folders were content somebody had filed.
   named.sort((a, b) => {
+    const leftReserved = isReservedFolder(a.folder.path)
+    if (leftReserved !== isReservedFolder(b.folder.path)) return leftReserved ? -1 : 1
     const left = a.meta?.order ?? null
     const right = b.meta?.order ?? null
     if (left !== right) {
@@ -281,8 +299,15 @@ function DocumentActions({ project, env, urlEnv, document, claimRow }: DocumentA
   const [renaming, setRenaming] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const anchor = useRef<HTMLButtonElement>(null)
+  // A refusal the key makes rather than one the environment makes, so it needs
+  // nothing read: a singleton's instance lives at a key its component decides
+  // (§6.6), and neither action here is one the API would take.
+  const fixed = isSingletonKey(document.key) ? SINGLETON_FIXED : null
   const referrers = useReferrers(project.slug, env, document.key, project.defaultLocale, {
-    enabled: menuOpen || renaming || deleting,
+    // Not while the answer is already known: what points at a singleton's
+    // instance cannot make it any less renameable, and asking would be a
+    // request spent on a question nothing depends on.
+    enabled: fixed === null && (menuOpen || renaming || deleting),
   })
   const leaving = useRef(false)
   const focusRow = useCallback(() => {
@@ -331,6 +356,7 @@ function DocumentActions({ project, env, urlEnv, document, claimRow }: DocumentA
         open={menuOpen}
         onOpenChange={setMenuOpen}
         referrers={referrers}
+        fixed={fixed}
         onRename={startRename}
         onDelete={startDelete}
         onDismiss={focusRow}
@@ -341,6 +367,7 @@ function DocumentActions({ project, env, urlEnv, document, claimRow }: DocumentA
         urlEnv={urlEnv}
         document={document}
         referrers={referrers}
+        fixed={fixed}
         open={renaming}
         onOpenChange={setRenaming}
         onCloseAutoFocus={returnFocus}
@@ -351,6 +378,7 @@ function DocumentActions({ project, env, urlEnv, document, claimRow }: DocumentA
         env={env}
         document={document}
         referrers={referrers}
+        fixed={fixed}
         open={deleting}
         onOpenChange={setDeleting}
         onCloseAutoFocus={returnFocus}

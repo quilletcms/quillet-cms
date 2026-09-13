@@ -1,5 +1,5 @@
 import { encodeKey } from '@/api/encode'
-import { INDEX_SEGMENT } from './key'
+import { INDEX_SEGMENT, SCHEMAS_SEGMENT, SINGLETONS_SEGMENT } from './key'
 import type { components } from '@/api/schema'
 
 type DocumentView = components['schemas']['DocumentView']
@@ -75,6 +75,25 @@ export function buildTree(
       (a, b) => a.order - b.order || a.key.localeCompare(b.key),
     ),
   }
+}
+
+/**
+ * Whether this folder is one the API reserves.
+ *
+ * `_schemas/` and `_singletons/` — the two holes in the key grammar, and the
+ * two folders nobody puts a document in by hand. Both sort first in the tree,
+ * so the folders somebody made are not below the ones the system did, and both
+ * are left out of the Folder list a new instance is created into: a document
+ * created there would be refused by the key rule or bound by the singleton
+ * rule, and a dialog that offers a refusal is a dialog that wasted a round
+ * trip.
+ *
+ * `startsWith` rather than equality, because `_schemas/a/b` is a key the
+ * grammar accepts: the folder `_schemas/a/` is as reserved as its root, and a
+ * predicate that said otherwise would offer it.
+ */
+export function isReservedFolder(prefix: string): boolean {
+  return prefix.startsWith(`${SCHEMAS_SEGMENT}/`) || prefix.startsWith(`${SINGLETONS_SEGMENT}/`)
 }
 
 /** The last segment of a key: what the document is called inside its folder. */

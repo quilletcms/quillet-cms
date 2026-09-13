@@ -1,10 +1,74 @@
 import { memo, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { cn } from 'cn'
-import { Braces, FileText, Folder } from 'lucide-react'
-import { folderOf, isSchemaKey } from '@/lib/key'
+import { Braces, FileText, Folder, Pin } from 'lucide-react'
+import {
+  folderOf,
+  isSchemaKey,
+  isSingletonKey,
+  SCHEMAS_SEGMENT,
+  SINGLETONS_SEGMENT,
+} from '@/lib/key'
 import { documentPath, leafName, type TreeDocument, type TreeFolder } from '@/lib/tree'
 import type { TreeItemProps } from './use-tree-keyboard'
+
+/** Every icon in the tree, at the one size and colour the rows share. */
+const ICON = 'size-4 shrink-0 text-muted-foreground'
+
+/**
+ * Which icon a row draws, which is a question about what the key *is*.
+ *
+ * Three answers rather than two now. A `_schemas/` document is a component, and
+ * `Braces` says "this is a shape"; a `_singletons/` document is one instance of
+ * one, and `Pin` says "this is the only one of these, and it lives here". Both
+ * are named, because in a row that says nothing but `settings` the icon is the
+ * only thing telling a screen reader which of the three this is (§9.4).
+ *
+ * An ordinary document's icon is not named, and that is the same rule rather
+ * than an exception to it: a tree of documents announcing "Document" forty
+ * times says nothing the tree has not already said.
+ */
+function iconFor(key: string): RowIconProps {
+  if (isSchemaKey(key)) return { icon: Braces, name: 'Schema' }
+  if (isSingletonKey(key)) return { icon: Pin, name: 'Singleton' }
+  return { icon: FileText, name: null }
+}
+
+/**
+ * Which icon a folder draws.
+ *
+ * The two reserved folders draw what the documents inside them draw, so that
+ * `_schemas` and `_singletons` are recognisable from the level above as well as
+ * from inside. Never named: the row already reads `_schemas`, and an icon that
+ * repeated it would have a screen reader say the same thing twice.
+ */
+function folderIconFor(path: string): RowIconProps {
+  if (path === `${SCHEMAS_SEGMENT}/`) return { icon: Braces, name: null }
+  if (path === `${SINGLETONS_SEGMENT}/`) return { icon: Pin, name: null }
+  return { icon: Folder, name: null }
+}
+
+interface RowIconProps {
+  icon: typeof FileText
+  /** What to call it, or `null` for an icon that is decoration. */
+  name: string | null
+}
+
+/**
+ * A row's icon, named or not.
+ *
+ * One component rather than the icon rendered at each call site, because the
+ * icon *is* a component: chosen during a render and assigned to a capitalised
+ * name, it would be a new component type on every render as far as React — and
+ * the linter — is concerned.
+ */
+function RowIcon({ icon: Icon, name }: RowIconProps) {
+  return name === null ? (
+    <Icon aria-hidden="true" className={ICON} />
+  ) : (
+    <Icon role="img" aria-label={name} className={ICON} />
+  )
+}
 
 /** The one row shape, so a folder and a document line up down the sidebar. */
 const ROW =
@@ -106,7 +170,7 @@ export const FolderRow = memo(function FolderRow({
         search={{ env, prefix: folder.path }}
         className={cn(ROW, 'font-medium')}
       >
-        <Folder aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <RowIcon {...folderIconFor(folder.path)} />
         <span className="truncate">{label}</span>
         {/* A row tints itself `bg-muted` on hover, so its count is text on a
             muted surface for as long as somebody is pointing at it. */}
@@ -164,11 +228,12 @@ export const DocumentRow = memo(function DocumentRow({
   actions,
 }: DocumentRowProps) {
   const name = leafName(document.key)
-  // A schema is a document like any other to the API and nothing like one to
-  // the person reading the tree: it is the rule the documents beside it are
-  // checked against. Named rather than hidden, because the difference is the
-  // only thing the icon is there to say.
-  const schema = isSchemaKey(document.key)
+  // A schema and a singleton's instance are documents like any other to the
+  // API and nothing like one to the person reading the tree: one is the rule
+  // the documents beside it are checked against, the other the one instance
+  // its component is allowed. Named rather than hidden, because the difference
+  // is the only thing the icon is there to say.
+  const icon = iconFor(document.key)
   return (
     <Row
       label={name}
@@ -183,15 +248,7 @@ export const DocumentRow = memo(function DocumentRow({
         search={(current) => ({ ...current, env, prefix: folderOf(document.key) })}
         className={ROW}
       >
-        {schema ? (
-          <Braces
-            role="img"
-            aria-label="Schema"
-            className="size-4 shrink-0 text-muted-foreground"
-          />
-        ) : (
-          <FileText aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        )}
+        <RowIcon {...icon} />
         <span className="truncate">{name}</span>
         <span className="ml-auto shrink-0 text-xs text-on-muted">
           {document.locales.join(' · ')}

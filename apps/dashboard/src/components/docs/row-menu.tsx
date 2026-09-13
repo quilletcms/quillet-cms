@@ -5,6 +5,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
@@ -21,6 +22,18 @@ interface RowMenuProps {
    * before it is picked.
    */
   referrers: Referrers
+  /**
+   * A refusal the *key* makes, whatever points at the document — today only a
+   * singleton's instance (§6.6) — or `null` for a row neither action is fixed
+   * on.
+   *
+   * Separate from `referrers` because it is a different fact and a different
+   * answer: what points here can be removed, and this cannot. It is also the
+   * one refusal with nowhere else to be said — the dialogs behind these items
+   * explain a reference by naming the documents, and there is nothing to name
+   * here — so it is said in the menu, and picking the item does nothing.
+   */
+  fixed: string | null
   onRename: () => void
   onDelete: () => void
   /**
@@ -57,6 +70,7 @@ export function RowMenu({
   open,
   onOpenChange,
   referrers,
+  fixed,
   onRename,
   onDelete,
   onDismiss,
@@ -70,12 +84,23 @@ export function RowMenu({
   // focus alone then, and so does this.
   const outside = useRef(false)
   // `aria-disabled` rather than `disabled`, the trade the Form tab makes: a
-  // control that cannot be reached can never say why it is there. Both still
-  // open — onto the reason rather than onto the question.
+  // control that cannot be reached can never say why it is there. A reference
+  // still opens its dialog — onto the reason rather than onto the question,
+  // and that dialog is where the documents are named — while a fixed key does
+  // not, because there is nothing further for a dialog to say and opening one
+  // would look like a question.
+  const reason = fixed ?? referrers.reason
+  const blocked = fixed !== null || referrers.blocked
   const refused = {
-    'aria-disabled': referrers.blocked || undefined,
-    'aria-description': referrers.reason ?? undefined,
-    className: referrers.blocked ? 'opacity-50' : undefined,
+    'aria-disabled': blocked || undefined,
+    'aria-description': reason ?? undefined,
+    className: blocked ? 'opacity-50' : undefined,
+  }
+  // Picked, not merely hovered: the sentence is in the menu for everybody, and
+  // the item stays reachable so a keyboard can land on it and hear why.
+  const refuse = (event: Event) => {
+    if (fixed === null) return
+    event.preventDefault()
   }
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange} modal={false}>
@@ -106,14 +131,35 @@ export function RowMenu({
           if (!wasPicked && !wasOutside) onDismiss()
         }}
       >
-        <DropdownMenuItem onSelect={pick(onRename)} {...refused}>
+        <DropdownMenuItem
+          onSelect={(event) => {
+            refuse(event)
+            if (fixed === null) pick(onRename)()
+          }}
+          {...refused}
+        >
           <Pencil aria-hidden="true" />
           Rename <DropdownMenuShortcut>(F2)</DropdownMenuShortcut>
         </DropdownMenuItem>
-        <DropdownMenuItem variant="destructive" onSelect={pick(onDelete)} {...refused}>
+        <DropdownMenuItem
+          variant="destructive"
+          onSelect={(event) => {
+            refuse(event)
+            if (fixed === null) pick(onDelete)()
+          }}
+          {...refused}
+        >
           <Trash2 aria-hidden="true" />
           Delete <DropdownMenuShortcut>(Del)</DropdownMenuShortcut>
         </DropdownMenuItem>
+        {/* Drawn as well as described, because `aria-description` is not
+            something a sighted keyboard user can read — the Components
+            library's own row menu says its refusal the same way. */}
+        {reason === null ? null : (
+          <DropdownMenuLabel className="max-w-56 text-xs font-normal text-wrap text-muted-foreground">
+            {reason}
+          </DropdownMenuLabel>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

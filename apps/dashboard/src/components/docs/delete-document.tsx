@@ -16,6 +16,14 @@ interface DeleteDocumentProps {
    * with is the one the menu item already said.
    */
   referrers: Referrers
+  /**
+   * A refusal the key itself makes — a singleton's instance (§6.6) — or `null`.
+   *
+   * Passed in as well as said in the menu because the Delete key opens this
+   * dialog without going through the menu at all, and a confirmation that
+   * offered to delete what cannot be deleted would be answered by a 422.
+   */
+  fixed: string | null
   /** Controlled by the row: the menu and the Delete key both open this. */
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -45,6 +53,7 @@ export function DeleteDocument({
   env,
   document,
   referrers,
+  fixed,
   open,
   onOpenChange,
   onCloseAutoFocus,
@@ -64,9 +73,11 @@ export function DeleteDocument({
       target={document.key}
       description={`Every locale goes: ${locales}. Its history is kept, and writing the key again brings the document back where it left off.`}
       // The API's refusal where there has been one, and otherwise the one this
-      // already knows about: both are the same sentence in the same place.
-      error={failure ?? referrers.refusal}
-      confirmDisabled={referrers.blocked}
+      // already knows about: both are the same sentence in the same place. The
+      // fixed key comes before the referrers, because it is the reason that
+      // cannot be removed by going and editing something else.
+      error={failure ?? fixed ?? referrers.refusal}
+      confirmDisabled={fixed !== null || referrers.blocked}
       confirmLabel="Delete document"
       destructive
       onConfirm={async () => {

@@ -50,6 +50,14 @@ interface RenameDialogProps {
    * to the dialog and the menu alike.
    */
   referrers: Referrers
+  /**
+   * A refusal the key itself makes — a singleton's instance (§6.6) — or `null`.
+   *
+   * Passed in as well as said in the menu because F2 opens this dialog without
+   * going through the menu at all: a singleton renamed is a document naming a
+   * component with no instance where the API expects one.
+   */
+  fixed: string | null
   /** Controlled by the row: the menu and F2 are both ways of opening this. */
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -76,6 +84,7 @@ export function RenameDialog({
   urlEnv,
   document,
   referrers,
+  fixed,
   open,
   onOpenChange,
   onCloseAutoFocus,
@@ -90,6 +99,7 @@ export function RenameDialog({
           urlEnv={urlEnv}
           document={document}
           referrers={referrers}
+          fixed={fixed}
           onDone={() => onOpenChange(false)}
           onRenamed={onRenamed}
         />
@@ -104,11 +114,12 @@ function RenameForm({
   urlEnv,
   document,
   referrers,
+  fixed,
   onDone,
   onRenamed,
 }: Pick<
   RenameDialogProps,
-  'project' | 'env' | 'urlEnv' | 'document' | 'referrers' | 'onRenamed'
+  'project' | 'env' | 'urlEnv' | 'document' | 'referrers' | 'fixed' | 'onRenamed'
 > & {
   onDone: () => void
 }) {
@@ -222,7 +233,11 @@ function RenameForm({
       <ApiForm form={form} onSubmit={submit} banner={banner}>
         {/* `status` rather than `alert`: nothing has been attempted yet. It is
             the state of the document, said before anybody types a key. */}
-        {referrers.refusal === null ? null : <Banner tone="info">{referrers.refusal}</Banner>}
+        {/* The fixed key first, because it is the reason that cannot be
+            removed by going and editing something else. */}
+        {(fixed ?? referrers.refusal) === null ? null : (
+          <Banner tone="info">{fixed ?? referrers.refusal}</Banner>
+        )}
         <TakenKeysNotice keys={keys} />
         <Field
           control={form.control}
@@ -241,7 +256,10 @@ function RenameForm({
           {/* Not just the mutation: a rename that cannot be checked against the
               environment's keys is the one that overwrites a document and then
               deletes the original. */}
-          <Button type="submit" disabled={pending || !keys.ready || referrers.blocked}>
+          <Button
+            type="submit"
+            disabled={pending || !keys.ready || referrers.blocked || fixed !== null}
+          >
             Rename
           </Button>
         </DialogFooter>

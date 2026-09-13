@@ -146,3 +146,20 @@ export function isSingletonSchema(body: unknown): boolean {
 export function singletonRefusal(component: string): string {
   return `\`${component}\` is a singleton; its one instance is \`${singletonKeyOf(component)}\`.`
 }
+
+/**
+ * Why a singleton's instance cannot be renamed or deleted from the tree (§6.6).
+ *
+ * The key is the binding (§8.6): renamed, it is a document naming a component
+ * that no longer has an instance at the key the API expects — and a key under
+ * `_singletons/` that names no singleton component is refused outright;
+ * deleted, the library offers to create it again on the next Open instance,
+ * which is not a deletion so much as a round trip. The operation somebody
+ * actually wants is on the component, so the sentence points there.
+ *
+ * Here beside the other singleton sentences rather than in the row menu that
+ * first needed it: the menu says it before the attempt, and the rename and
+ * delete dialogs F2 and Delete open say it again.
+ */
+export const SINGLETON_FIXED =
+  'A singleton lives at a fixed key; delete its component to remove it.'

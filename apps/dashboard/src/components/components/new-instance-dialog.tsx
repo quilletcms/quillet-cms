@@ -34,11 +34,9 @@ import {
   KEY_MESSAGE,
   KEY_TAKEN_MESSAGE,
   KEYS_UNCHECKED_MESSAGE,
-  SCHEMAS_SEGMENT,
-  SINGLETONS_SEGMENT,
 } from '@/lib/key'
 import { seedFor } from '@/lib/schema-seed'
-import { documentPath } from '@/lib/tree'
+import { documentPath, isReservedFolder } from '@/lib/tree'
 import type { components } from '@/api/schema'
 
 type ProjectView = components['schemas']['ProjectView']
@@ -275,9 +273,9 @@ function useFolderChoices(slug: string, env: string): string[] {
     for (const item of items) {
       const folder = folderOf(item.key)
       if (folder === '') continue
-      if (folder.startsWith(`${SCHEMAS_SEGMENT}/`) || folder.startsWith(`${SINGLETONS_SEGMENT}/`)) {
-        continue
-      }
+      // The one predicate the tree's ordering reads too, so the folders the
+      // system owns are the same set on both screens.
+      if (isReservedFolder(folder)) continue
       // Every ancestor too: a folder with nothing directly in it is still a
       // place, and the listing only ever names the deepest one.
       for (const ancestor of ancestorsOf(folder)) if (ancestor !== '') folders.add(ancestor)
