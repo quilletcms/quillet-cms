@@ -418,7 +418,7 @@ A `richtext` value is HTML the site will render, written by an editor the site d
 
 - `SchemaSummary` gains `title: string | null` (the draft body's root `title`, else the document's `title`, else `null`), `fields: number` (root `properties` count), `embeds: string[]` (the names this schema reaches by bare `$ref`, direct only, sorted) and `singleton: boolean`. `documents` stays, unrenamed.
 - `DocumentView`, listing items and `ValidateResult` gain `preview: string | null`: the value of the effective schema's `x-quillet.preview` property in the document's **current** body when it is a non-empty string, cut to 120 characters; `null` otherwise. Stored on `documents.preview`, extracted on every save beside `refs[]`, from the schema version the save was validated against — and re-derived at publish whenever publish rewrites the stored body (§8.2), beside the content and the hash, so a label is never drawn out of markup the stored version no longer holds. Known bound, in the route description: changing a component's preview field relabels an instance on its next save. The dashboard's label for an instance everywhere is `preview ?? title ?? key`.
-- `DocumentView.schemaSource` gains `'singleton'`.
+- `DocumentView.schemaSource` gains `'singleton'` and `'key'`, so the full list is `'document' | 'key' | 'folder' | 'singleton' | null` — `document` for this row's own `schema`, `key` for the one it inherits from the default locale's row (§11), `folder` for a `defaultSchema`, `singleton` for `_singletons/<name>`.
 
 ### 8.4 Links
 
