@@ -3,6 +3,7 @@ import { forEachSchemaNode } from '../schemas/schema-walk'
 import { referenceNameOf } from '../schemas/references'
 import { NO_SINGLETONS, singletonKeyOf, singletonNameOf } from '../schemas/singletons'
 import type { SchemasService } from '../schemas/schemas.service'
+import { defaultLocaleSchemas } from './bases'
 import { scopeOf, type ContentContext, type ContentScope } from './context'
 import { INDEX_KEY } from './key.util'
 import type { FoldersService } from './folders.service'
@@ -124,12 +125,26 @@ export async function boundTo(
       .map((row) => [row.key, row.schemaName ?? null]),
   )
 
+  // The keys whose default-locale row the scan did not meet: soft-deleted, so
+  // outside it by filter, or past `MAX_SCANNED`. Such a row still binds its key
+  // (`defaultLocaleSchemas`), and without this the listing would report a
+  // translation as bound to nothing while its next save is measured against the
+  // component — the two readers of one rule disagreeing about the same row.
+  // `defaultLocaleSchemas` narrows to the rows that could need it and issues no
+  // query at all when none does, which is every ordinary environment.
+  const elsewhere = await defaultLocaleSchemas(
+    deps.documents,
+    scopeOf(ctx),
+    rows.filter((row) => !boundByKey.has(row.key)),
+    session,
+  )
+
   const bound = rows.map((row) => ({
     ...row,
     effectiveSchema: effectiveSchemaOf(
       { key: row.key, type: row.type, schemaName: row.schemaName ?? null },
       settings.get(row.key)?.defaultSchema ?? null,
-      boundByKey.get(row.key) ?? null,
+      boundByKey.get(row.key) ?? elsewhere.get(row.key) ?? null,
       singletons,
     ).effectiveSchema,
   }))
@@ -193,13 +208,15 @@ export async function countBoundTo(
 ): Promise<BoundCount> {
   if (names.length === 0) return { count: 0, examples: [] }
   const defaultLocale = ctx.project.defaultLocale
-  const scope = {
+  // The two reads that ask where a *binding* is written, rather than which rows
+  // are bound, leave `deletedAt` out: see `namedKeys` below.
+  const bindingScope = {
     projectId: ctx.project._id,
     envId: ctx.environment._id,
-    deletedAt: null,
     // Only a json document has a body a schema could describe.
     type: 'json',
   }
+  const scope = { ...bindingScope, deletedAt: null }
 
   // The row says so itself.
   const clauses: QueryFilter<DocumentDocument>[] = [{ schemaName: { $in: names } }]
@@ -211,8 +228,14 @@ export async function countBoundTo(
   // The *key* says so: a translation that names nothing of its own is bound by
   // the default locale's row. Those keys are the ones the first clause already
   // found in the default locale, so this asks the database for them by name.
+  //
+  // `bindingScope`, not `scope`: a soft-deleted default-locale row goes on
+  // binding its key (`defaultLocaleSchemas`), so its live translations are
+  // still instances of the component and still a reason to refuse a delete.
+  // The rows *counted* are live either way — this only decides which of them
+  // are bound.
   const namedKeys = await deps.documents
-    .distinct('key', { ...scope, locale: defaultLocale, schemaName: { $in: names } })
+    .distinct('key', { ...bindingScope, locale: defaultLocale, schemaName: { $in: names } })
     .session(session)
     .exec()
   if (namedKeys.length > 0) {
@@ -246,7 +269,7 @@ export async function countBoundTo(
     // names one is the third's — either way the folder is not what binds it.
     const keyBound = await deps.documents
       .distinct('key', {
-        ...scope,
+        ...bindingScope,
         locale: defaultLocale,
         schemaName: { $ne: null },
         $or: inherits,

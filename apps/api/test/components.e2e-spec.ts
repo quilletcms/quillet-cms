@@ -103,12 +103,17 @@ describe('component settings, end to end', () => {
     await harness?.close()
   })
 
-  /** A fresh owner, project, `main` environment and delivery key. */
-  async function fixture(): Promise<Fixture> {
+  /**
+   * A fresh owner, project, `main` environment and delivery key.
+   *
+   * `locales` is the project's, default locale first — a third one is what
+   * lets a test write a translation the key has never held before.
+   */
+  async function fixture(locales: string[] = ['en-US', 'de-DE']): Promise<Fixture> {
     const { cookie } = await registerAndLogin(app)
     const project = await createProject(app, cookie, {
-      defaultLocale: 'en-US',
-      locales: ['en-US', 'de-DE'],
+      defaultLocale: locales[0],
+      locales,
     })
     const key = await createKey(app, cookie, project.slug, {
       kind: 'delivery',
@@ -1276,6 +1281,49 @@ describe('component settings, end to end', () => {
         .publish([{ key: '_schemas/note' }, { key: 'notes/one', locale: 'de-DE' }])
         .expect(200)
       const served = await d.content('notes/one', { locale: 'de-DE' }).expect(200)
+      expect(served.body.content).toEqual({ body: '<p>Hallo</p>' })
+    })
+
+    it('binds a translation written after the binding row was deleted', async () => {
+      const { api, d } = await fixture(['en-US', 'de-DE', 'fr-FR'])
+      const dirty = '<p onclick="steal()">Hallo<script>steal()</script></p>'
+      await api.put('_schemas/note', 'en-US', { type: 'json', content: NOTE }).expect(200)
+      await api
+        .put('notes/two', 'en-US', { type: 'json', schema: 'note', content: { body: '<p>Hi</p>' } })
+        .expect(200)
+      await api
+        .put('notes/two', 'de-DE', { type: 'json', content: { body: '<p>Hallo</p>' } })
+        .expect(200)
+      await api.del('notes/two', 'en-US').expect(204)
+
+      // The key is still bound — the translation that was already there says
+      // so, and the component cannot be deleted while it is.
+      expect((await api.get('notes/two', 'de-DE').expect(200)).body).toMatchObject({
+        effectiveSchema: 'note',
+      })
+
+      // So a locale this key has never held must be bound by it too. Stamping
+      // the rows that existed cannot reach this one: the binding itself has to
+      // survive the delete, which is what reading the deleted row gives it.
+      const res = await api.put('notes/two', 'fr-FR', { type: 'json', content: { body: dirty } })
+      expect(res.status).toBe(200)
+      expect(res.body.content).toEqual({ body: '<p>Hallo</p>' })
+      expect(res.body.schema).toBeNull()
+      expect(res.body.effectiveSchema).toBe('note')
+      // The key's, not this row's own: nothing stamped it.
+      expect(res.body.schemaSource).toBe('key')
+
+      // And it counts as an instance, so the component is still in use.
+      const refused = await api.del('_schemas/note', 'en-US').expect(409)
+      expect(refused.body.usedBy).toEqual([
+        { key: 'notes/two', locale: 'de-DE' },
+        { key: 'notes/two', locale: 'fr-FR' },
+      ])
+
+      await api
+        .publish([{ key: '_schemas/note' }, { key: 'notes/two', locale: 'fr-FR' }])
+        .expect(200)
+      const served = await d.content('notes/two', { locale: 'fr-FR' }).expect(200)
       expect(served.body.content).toEqual({ body: '<p>Hallo</p>' })
     })
 

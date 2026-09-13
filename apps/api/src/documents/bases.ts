@@ -12,11 +12,19 @@ import type { DocumentDocument } from './schemas/document.schema'
  * locale. `content` is what a translation merges over; `schemaName` is what it
  * is bound by when its own row names nothing, which is every translation the
  * CLI writes (`effectiveSchemaOf`).
+ *
+ * The two halves do not agree about a *deleted* row, which is why `live` is
+ * here. A soft-deleted default locale has no body for anything to merge over —
+ * it is not there any more — but it is still where the key's binding is
+ * written down, and `defaultLocaleSchemas` says why that half goes on being
+ * read.
  */
 export type LocaleBase = {
   /** `undefined` where the row holds nothing at the pointer asked for. */
   content: unknown
   schemaName: string | null
+  /** Whether the row is still there, rather than soft-deleted. */
+  live: boolean
 }
 
 /**
@@ -98,7 +106,9 @@ export async function defaultLocaleBodies(
     .find({
       projectId: ctx.project._id,
       envId: ctx.environment._id,
-      deletedAt: null,
+      // Deleted rows included, and sorted out below: the *binding* half of this
+      // read survives a delete (`defaultLocaleSchemas`), and the body half does
+      // not. One query for both, rather than a second one for the rarer half.
       type: 'json',
       key: { $in: [...new Set(keys)] },
       locale: ctx.project.defaultLocale,
@@ -106,20 +116,26 @@ export async function defaultLocaleBodies(
     // `schemaName` too: the binding is the key's, and the row that decides it
     // is exactly this one (`effectiveSchemaOf`). It comes off the query the
     // merge already issues rather than a second read per translation.
-    .select({ key: 1, schemaName: 1, currentVersionId: 1, publishedVersionId: 1 })
+    .select({ key: 1, schemaName: 1, deletedAt: 1, currentVersionId: 1, publishedVersionId: 1 })
     .session(session ?? null)
     .lean<
       {
         key: string
         schemaName?: string | null
+        deletedAt?: Date | null
         currentVersionId?: IdOrNull
         publishedVersionId?: IdOrNull
       }[]
     >()
     .exec()
 
-  const idOf = (row: { currentVersionId?: IdOrNull; publishedVersionId?: IdOrNull }) =>
-    pointer === 'published' ? row.publishedVersionId : row.currentVersionId
+  const isLive = (row: { deletedAt?: Date | null }) => (row.deletedAt ?? null) === null
+  const idOf = (row: {
+    deletedAt?: Date | null
+    currentVersionId?: IdOrNull
+    publishedVersionId?: IdOrNull
+  }) =>
+    isLive(row) ? (pointer === 'published' ? row.publishedVersionId : row.currentVersionId) : null
   const ids = rows.map(idOf).filter((id): id is Types.ObjectId => id !== null && id !== undefined)
   const versions = ids.length
     ? await models.versions
@@ -141,9 +157,23 @@ export async function defaultLocaleBodies(
     bases.set(row.key, {
       content: id ? contentById.get(String(id)) : undefined,
       schemaName: row.schemaName ?? null,
+      live: isLive(row),
     })
   }
   return bases
+}
+
+/**
+ * Whether the environment still has a default-locale document for `key`.
+ *
+ * The predicate every merge asks, and the reason it is not `bases.has(key)`
+ * any more: the map carries soft-deleted rows for their *binding*, and a
+ * deleted row is not a base. `mergedBody`'s `hasBase` is what tells "inherited
+ * from `en`, go and fix it there" apart from "this environment has no `en` for
+ * this key", and a deleted row is the second.
+ */
+export function hasLiveBase(bases: LocaleBases, key: string): boolean {
+  return bases.get(key)?.live === true
 }
 
 /** The fields a row has to carry for its binding to be resolvable. */
@@ -171,6 +201,18 @@ export type BindableRow = {
  * A key absent from the result has no default-locale json row to be bound by;
  * so does one whose row names nothing. Both mean the same to
  * `effectiveSchemaOf`, which then falls through to the folder's default.
+ *
+ * **A soft-deleted row still binds, and this is where that is decided.** A
+ * binding is a property of the KEY (§11) and the default locale's row is the
+ * one place it is written down, so a filter on `deletedAt` here is what made
+ * deleting that row unbind the key — silently, and only for the rows written
+ * *afterwards*, since the delete stamps the ones already there. A translation
+ * created next is then bound to nothing: its rich text is stored raw, published
+ * raw and delivered with its `<script>` intact, while the translations beside it
+ * still report the component. The row is soft-deleted precisely so the key can
+ * come back, and what it was is still true of it — so the binding is read from
+ * it whether or not it is there, and the stamp is the cheaper copy of a fact
+ * that no longer depends on it.
  */
 export async function defaultLocaleSchemas(
   documents: Model<DocumentDocument>,
@@ -194,7 +236,8 @@ export async function defaultLocaleSchemas(
     .find({
       projectId: new Types.ObjectId(scope.projectId),
       envId: new Types.ObjectId(scope.envId),
-      deletedAt: null,
+      // No `deletedAt` clause: see above. One row per (key, locale) exists at
+      // most, so dropping it cannot widen the answer — only keep it.
       type: 'json',
       locale: scope.defaultLocale,
       key: { $in: [...wanted] },

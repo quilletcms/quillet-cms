@@ -64,7 +64,13 @@ import {
   SchemasService,
   type SchemaBatchCache,
 } from '../schemas/schemas.service'
-import { defaultLocaleBodies, mergedBody, type LocaleBases, type ResolvedBody } from './bases'
+import {
+  defaultLocaleBodies,
+  hasLiveBase,
+  mergedBody,
+  type LocaleBases,
+  type ResolvedBody,
+} from './bases'
 import { countBoundTo, referencesAnyOf, type BoundDeps } from './bound'
 import { contentHash } from './content-hash'
 import { documentFilter, scopeOf, type ContentContext } from './context'
@@ -770,7 +776,11 @@ export class DocumentsService {
     // is bound by the `schema:` this entry has just established, which is the
     // ordinary shape of a push that creates a page and its translation at once.
     if (bases && locale === ctx.project.defaultLocale) {
-      bases.set(parsed.key, { content: input.content, schemaName: document.schemaName ?? null })
+      bases.set(parsed.key, {
+        content: input.content,
+        schemaName: document.schemaName ?? null,
+        live: true,
+      })
     }
 
     if (definesSchema !== null) {
@@ -1058,7 +1068,7 @@ export class DocumentsService {
     // current as it writes, so an entry of a push costs nothing here; a single
     // `PUT` pays the two reads for the one key it is about.
     const found = bases ?? (await this.currentBases(session, ctx, [key]))
-    return mergedBody(found.has(key), found.get(key)?.content, content, shared)
+    return mergedBody(hasLiveBase(found, key), found.get(key)?.content, content, shared)
   }
 
   /**
@@ -1404,15 +1414,25 @@ export class DocumentsService {
         envId: ctx.environment._id,
         key: { $in: [...new Set(typed.map((reference) => reference.key))] },
         locale: { $in: [...new Set([locale, defaultLocale])] },
-        deletedAt: null,
       })
-      .select({ key: 1, locale: 1, type: 1, schemaName: 1 })
+      // Deleted rows too, sorted out below: a deleted row is not a document a
+      // reference may point at, but it is still where its key's binding is
+      // written down (`defaultLocaleSchemas`).
+      .select({ key: 1, locale: 1, type: 1, schemaName: 1, deletedAt: 1 })
       .session(session)
-      .lean<{ key: string; locale: string; type: string; schemaName?: string | null }[]>()
+      .lean<
+        {
+          key: string
+          locale: string
+          type: string
+          schemaName?: string | null
+          deletedAt?: Date | null
+        }[]
+      >()
       .exec()
 
     const byKey = new Map<string, (typeof rows)[number]>()
-    for (const row of rows) {
+    for (const row of rows.filter((row) => (row.deletedAt ?? null) === null)) {
       // The requesting locale wins where both exist; the default fills the gap.
       if (!byKey.has(row.key) || row.locale === locale) byKey.set(row.key, row)
     }

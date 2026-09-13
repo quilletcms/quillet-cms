@@ -17,7 +17,13 @@ import { bareRefsIn } from '../schemas/schema-walk'
 import { SCHEMA_CHANGED, type SchemaChangedEvent } from '../schemas/schemas.events'
 import { sanitiseAt } from '../schemas/sanitise'
 import { newSchemaBatchCache, SchemasService } from '../schemas/schemas.service'
-import { defaultLocaleBodies, mergedBody, type LocaleBases, type ResolvedBody } from './bases'
+import {
+  defaultLocaleBodies,
+  hasLiveBase,
+  mergedBody,
+  type LocaleBases,
+  type ResolvedBody,
+} from './bases'
 import { singletonsFor } from './bound'
 import { previewOf } from '../schemas/preview'
 import { contentHash } from './content-hash'
@@ -650,7 +656,7 @@ export class PublishingService {
         document.locale === ctx.project.defaultLocale
           ? { body: stored, fallbacks: null }
           : mergedBody(
-              batched !== null || bases.has(document.key),
+              batched !== null || hasLiveBase(bases, document.key),
               batched !== null ? contentOf.get(String(batched)) : bases.get(document.key)?.content,
               stored,
               shared,

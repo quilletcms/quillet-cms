@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import type { Model, Types } from 'mongoose'
 import { FieldValidationException } from '../common/errors/field-error'
-import { defaultLocaleBodies, mergedBody, type LocaleBases } from '../documents/bases'
+import { defaultLocaleBodies, hasLiveBase, mergedBody, type LocaleBases } from '../documents/bases'
 import { scopeOf, type ContentContext } from '../documents/context'
 import { FoldersService } from '../documents/folders.service'
 import { attributeFallbacks } from '../documents/merge'
@@ -147,7 +147,12 @@ export class SchemaValidationService {
       const served =
         document.locale === defaultLocale
           ? { body: content, fallbacks: null }
-          : mergedBody(bases.has(document.key), bases.get(document.key)?.content, content, shared)
+          : mergedBody(
+              hasLiveBase(bases, document.key),
+              bases.get(document.key)?.content,
+              content,
+              shared,
+            )
       const fields = validateBody(compiled.validate, served.body)
       results.push({
         key: document.key,
