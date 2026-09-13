@@ -331,14 +331,15 @@ describe('an embedded component', () => {
 })
 
 /**
- * The form rule is a verdict about the *schema* — whether the JSON is drawable
- * at all — so a component with one field this slice has no control for must not
- * take the form away from the fields beside it. The field is named and says
- * where to edit it, because a blank space reads as a field the schema does not
- * have.
+ * A link and a block list both stood as a named placeholder saying "edit this
+ * in the JSON view" until this slice, because the form rule is a verdict about
+ * the *schema* — whether the JSON is drawable at all — and one kind without a
+ * control must not take the form away from the fields beside it. Both have
+ * controls now, so what those two tests asserted has moved from the sentence to
+ * the control that replaced it. Nothing on this form says it any more.
  */
-describe('a field with no control yet', () => {
-  it('names a link and says where it is edited', () => {
+describe('a link', () => {
+  it('is drawn as a named field with a choice of what it points at', () => {
     renderForm({
       type: 'object',
       properties: {
@@ -348,16 +349,13 @@ describe('a field with no control yet', () => {
     })
 
     expect(screen.getByRole('textbox', { name: 'title' })).toBeInTheDocument()
-    expect(screen.getByText('Call to action')).toBeInTheDocument()
-    expect(screen.getByText('Edit this field in the JSON view.')).toBeInTheDocument()
+    const group = screen.getByRole('group', { name: 'Call to action' })
+    expect(within(group).getByRole('radio', { name: 'A web address' })).toBeInTheDocument()
+    expect(within(group).getByLabelText('Address')).toBeInTheDocument()
+    expect(screen.queryByText('Edit this field in the JSON view.')).toBeNull()
   })
 })
 
-/**
- * A block list had the same placeholder until this slice, and now has a
- * control: the same schema that used to say "edit this in the JSON view" draws
- * a named list with a way to add to it, which is what the assertion moved to.
- */
 describe('a block list', () => {
   it('is drawn as a named list with its own Add control', () => {
     renderForm(

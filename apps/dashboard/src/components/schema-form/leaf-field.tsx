@@ -12,8 +12,9 @@ import { Textarea } from '@/components/ui/textarea'
 import { ArrayField } from './array-field'
 import { AssetField } from './asset-field'
 import { CodeField } from './code-field'
+import { DateField } from './date-field'
+import { LinkField } from './link-field'
 import { MarkdownField } from './markdown-field'
-import { NotDrawnYet } from './not-drawn-yet'
 import { RefField } from './ref-field'
 import { RichTextField } from './richtext-field'
 import type { FieldWiring } from '@/components/form/field'
@@ -30,13 +31,12 @@ const CHOSEN = (value: string) => `v:${value}`
 const NOTHING = 'nothing'
 
 /**
- * The `type` a `format` is worth turning into, and nothing more.
+ * The `type` a `format` is worth turning into, for the formats that are still
+ * a box of text.
  *
- * Two, because these are the two where the browser's own keyboard and
- * autofill are a real improvement and the text it produces is still exactly
- * what the schema asked for. A `date` or a `date-time` box is not: it round-trips
- * through a control with its own idea of what a moment is, which is how a
- * timezone goes missing from a document nobody edited.
+ * `date` and `date-time` are not here any more: §3.5 gives them controls of
+ * their own, and `date-field.tsx` is where the round trip that costs — a
+ * control with its own idea of what a moment is — is pinned down.
  */
 function inputType(format: string | undefined): string {
   if (format === 'email') return 'email'
@@ -97,12 +97,19 @@ export function LeafField({
   if (spec.kind === 'array') {
     return <ArrayField spec={spec} value={value} onChange={onChange} error={error} />
   }
-  // A link holds an object — `{ label?, href }` or `{ label?, ref }` — so there
-  // is no box here that could hold one, and the slice that gives it a control
-  // is the one that draws it. Named rather than left out, so a field the schema
-  // declares is not a gap on the form.
   if (spec.kind === 'link') {
-    return <NotDrawnYet label={spec.label} help={spec.help} />
+    return (
+      <LinkField
+        slug={slug}
+        env={env}
+        defaultLocale={defaultLocale}
+        documentKey={documentKey}
+        spec={spec}
+        value={value}
+        onChange={onChange}
+        error={error}
+      />
+    )
   }
 
   return (
@@ -218,6 +225,18 @@ function StringControl({ spec, value, onChange, wiring }: StringControlProps) {
           ))}
         </SelectContent>
       </Select>
+    )
+  }
+
+  if (spec.format === 'date' || spec.format === 'date-time') {
+    return (
+      <DateField
+        format={spec.format}
+        value={value}
+        onChange={onChange}
+        required={spec.required}
+        wiring={wiring}
+      />
     )
   }
 
