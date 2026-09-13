@@ -176,12 +176,14 @@ function PickerBody({
 
   const empty = assets.isSuccess && items.length === 0
   const filtered = deferredQ !== '' || type !== 'all'
+  /** The project holds nothing at all — not "nothing matches". */
+  const bare = empty && !filtered
   // The one state whose action is the whole point: an empty project needs an
   // upload, so that button takes focus rather than a search box with nothing
   // to search.
   useEffect(() => {
-    if (empty && !filtered) uploadButton.current?.focus()
-  }, [empty, filtered])
+    if (bare) uploadButton.current?.focus()
+  }, [bare])
 
   const at = active === null ? -1 : items.findIndex((asset) => asset.id === active)
   const optionId = (index: number) => `${listId}-${index}`
@@ -226,19 +228,29 @@ function PickerBody({
       </DialogHeader>
 
       <div className="flex flex-wrap items-end gap-3">
-        <div className="flex min-w-48 flex-1 flex-col gap-1">
-          <label htmlFor={`${baseId}-search`} className="text-xs font-medium text-muted-foreground">
-            Search by name
-          </label>
-          <Input
-            id={`${baseId}-search`}
-            type="search"
-            value={q}
-            onChange={(event) => setQ(event.target.value)}
-            maxLength={MAX_QUERY}
-          />
-        </div>
-        {pinned || widget === 'image' ? null : (
+        {/* A search box and a type over nothing at all are two controls that
+            cannot change what is on screen — the same rule the Media page
+            keeps. They come back with the first file, and stay while a filter
+            is what emptied the dialog, because that is the state they are the
+            way out of. */}
+        {bare ? null : (
+          <div className="flex min-w-48 flex-1 flex-col gap-1">
+            <label
+              htmlFor={`${baseId}-search`}
+              className="text-xs font-medium text-muted-foreground"
+            >
+              Search by name
+            </label>
+            <Input
+              id={`${baseId}-search`}
+              type="search"
+              value={q}
+              onChange={(event) => setQ(event.target.value)}
+              maxLength={MAX_QUERY}
+            />
+          </div>
+        )}
+        {bare || pinned || widget === 'image' ? null : (
           <div className="flex flex-col gap-1">
             <label htmlFor={`${baseId}-type`} className="text-xs font-medium text-muted-foreground">
               Type
@@ -256,7 +268,14 @@ function PickerBody({
             </NativeSelect>
           </div>
         )}
-        <Button ref={uploadButton} variant="outline" onClick={() => fileInput.current?.click()}>
+        <Button
+          ref={uploadButton}
+          variant="outline"
+          // The only offer a project with no files in it has, so it is the
+          // whole row rather than the end of one.
+          className={cn(bare && 'ml-auto')}
+          onClick={() => fileInput.current?.click()}
+        >
           <Upload aria-hidden="true" />
           Upload
         </Button>
@@ -337,7 +356,12 @@ function PickerBody({
                 className={cn(
                   TILE_FRAME,
                   'cursor-default',
-                  index === at ? 'ring-3 ring-ring' : 'hover:border-ring/40',
+                  // `primary` rather than `ring`: the highlight is the only
+                  // thing saying which file Choose will take, and `ring` on a
+                  // card measures 2.59:1 — under the 3:1 a state indicator
+                  // owes anybody, and not a rule axe has. The checkbox marks
+                  // itself checked with the same colour.
+                  index === at ? 'border-primary ring-2 ring-primary' : 'hover:border-ring/40',
                 )}
               >
                 <div className="aspect-[4/3] w-full overflow-hidden rounded-lg bg-muted">

@@ -216,6 +216,10 @@ describe('the asset picker', () => {
       await screen.findByText('No files in this project yet — upload one.'),
     ).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: 'Upload' })).toHaveFocus())
+    // A search box and a type over nothing at all cannot change what is on
+    // screen, so they are not drawn — the Media page's rule, kept here.
+    expect(screen.queryByRole('searchbox', { name: 'Search by name' })).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Type' })).toBeNull()
     third.unmount()
 
     state.assets = [fx.storedAsset({ name: 'only.png' })]

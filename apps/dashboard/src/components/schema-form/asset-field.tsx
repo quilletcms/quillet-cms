@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { cn } from 'cn'
 import { X } from 'lucide-react'
 import { isApiError } from '@/api/errors'
 import { useAsset } from '@/api/hooks/assets'
@@ -90,7 +91,14 @@ export function AssetField({ slug, spec, value, onChange, error }: AssetFieldPro
                 {/* The id while the file is still being fetched, and for one
                     that is gone: it is the only true thing known about the
                     value, and a blank line would read as an empty field. */}
-                <p className="truncate text-sm font-medium">{asset.data?.name ?? id}</p>
+                <p
+                  className={cn(
+                    'truncate text-sm',
+                    asset.data ? 'font-medium' : 'font-mono text-muted-foreground',
+                  )}
+                >
+                  {asset.data?.name ?? id}
+                </p>
                 {asset.data ? (
                   <p className="text-xs text-muted-foreground tabular-nums">
                     {formatBytes(asset.data.size)}
