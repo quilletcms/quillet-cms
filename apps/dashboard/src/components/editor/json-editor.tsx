@@ -4,12 +4,14 @@ import { json } from '@codemirror/lang-json'
 import { forceLinting, linter, type Diagnostic } from '@codemirror/lint'
 import { StateEffect, StateField } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
+import { codeTheme } from './code-theme'
 import { contentLabel, readOnlyExtension } from './content-label'
 import { EditorToolbar } from './editor-toolbar'
 import { Button } from '@/components/ui/button'
 import { locate } from '@/lib/json-locate'
 import { describeJsonError } from '@/lib/json-parse-error'
 import { problemSegments, type Problem } from '@/lib/json-schema-problems'
+import { useIsDark } from '@/lib/theme'
 
 /** What the editor can be asked to do from outside it. */
 export interface JsonEditorApi {
@@ -202,6 +204,7 @@ export function JsonEditor({
   tools,
 }: JsonEditorProps) {
   const viewRef = useRef<EditorView | null>(null)
+  const isDark = useIsDark()
   // Derived rather than held: whether the text is JSON is a fact about the
   // text, and state would be a second copy of it that can fall behind.
   const result = useMemo(() => parse(value), [value])
@@ -271,6 +274,7 @@ export function JsonEditor({
   const extensions = useMemo(
     () => [
       json(),
+      codeTheme(isDark),
       jsonLinter,
       problemsField,
       schemaLinter,
@@ -290,7 +294,7 @@ export function JsonEditor({
       EditorView.lineWrapping,
       ...(readOnly ? [readOnlyExtension] : []),
     ],
-    [jsonLinter, label, readOnly],
+    [isDark, jsonLinter, label, readOnly],
   )
 
   return (
@@ -330,6 +334,12 @@ export function JsonEditor({
           viewRef.current = view
           carry(view, diagnostics)
         }}
+        // `none`, so the package's own light theme is never installed: it
+        // paints a white surface under text that takes the page's colour,
+        // which in the dark theme is white on white — a JSON document with no
+        // braces, brackets, commas or colons visible in it. `codeTheme`
+        // supplies the surface and the syntax colours together.
+        theme="none"
         extensions={extensions}
         height="100%"
         className="min-h-0 flex-1 overflow-auto rounded-lg border text-sm"

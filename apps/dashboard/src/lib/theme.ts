@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 
 /**
  * Light, dark, or whichever the operating system is set to.
@@ -98,4 +98,33 @@ export function useThemeChoice(): [ThemeChoice, (next: ThemeChoice) => void] {
   }, [])
 
   return [choice, choose]
+}
+
+/**
+ * Whether the dark palette is in force *right now*.
+ *
+ * Read off the document rather than off the choice, because the two are not the
+ * same question: `system` is an answer to "what did you pick" and not to "which
+ * way round are the colours". Anything that has to be told the theme rather
+ * than inheriting it — CodeMirror, which paints its own surface — needs the
+ * second one.
+ *
+ * A `MutationObserver` on the one class that decides it, so this follows every
+ * way the theme can change: the menu, the operating system turning dark at
+ * sunset, and the script in `index.html` that runs before React exists.
+ */
+export function useIsDark(): boolean {
+  return useSyncExternalStore(
+    subscribeToTheme,
+    () => document.documentElement.classList.contains(DARK_CLASS),
+    // On a server there is no document and so no class; light is the half of
+    // the palette a wrong guess degrades most gracefully into.
+    () => false,
+  )
+}
+
+function subscribeToTheme(onChange: () => void): () => void {
+  const observer = new MutationObserver(onChange)
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+  return () => observer.disconnect()
 }
