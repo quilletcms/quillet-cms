@@ -390,6 +390,46 @@ describe('delivering asset bytes', () => {
       expect(head.headers['accept-ranges']).toBeUndefined()
     })
 
+    /**
+     * The same defect the original path had, one route over.
+     *
+     * A HEAD of a variant some replica has already made went through
+     * `serve()`, which opens the object because it has a body to hand back,
+     * and the controller then destroyed the stream. On S3 that is a whole
+     * `GetObject` — bandwidth and cost — for a request whose entire point is
+     * that it carries no bytes. The length is in the header the store already
+     * answers.
+     */
+    it('answers HEAD on a warm variant without reading a byte from the store', async () => {
+      const query = '?w=1280&f=webp'
+      // Warmed first: a variant nobody has made yet has no length to report
+      // without encoding it, so that one case does have to transform.
+      const body = await bytesOf(fx.slug, wide.id, query).expect(200)
+      const key = variantKey(await projectOf(wide.id), wide.id, 1280, 'webp')
+      const reads: string[] = []
+      const backing = store()
+      const get = backing.get.bind(backing)
+      const spy = jest.spyOn(backing, 'get').mockImplementation(async (asked, range) => {
+        reads.push(asked)
+        return get(asked, range)
+      })
+      try {
+        const head = await request(app.getHttpServer())
+          .head(`/d/v1/${fx.slug}/assets/${wide.id}${query}`)
+          .expect(200)
+        expect(head.headers['content-length']).toBe(body.headers['content-length'])
+        expect(head.headers.etag).toBe(`"${wide.sha256}-w1280-webp"`)
+        expect(head.text).toBeFalsy()
+        expect(reads).toEqual([])
+        // And a GET of the same URL still opens it, so the spy is watching the
+        // call the HEAD is meant to have skipped.
+        await bytesOf(fx.slug, wide.id, query).expect(200)
+        expect(reads).toEqual([key])
+      } finally {
+        spy.mockRestore()
+      }
+    })
+
     it('applies orientation before it scales', async () => {
       const jpg = (await fx.media.upload('rotated.jpg').expect(201)).body as Uploaded
       const res = await bytesOf(fx.slug, jpg.id, '?w=320&f=png').expect(200)

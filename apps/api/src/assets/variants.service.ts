@@ -227,8 +227,31 @@ export class VariantsService {
 
   /** Whether the winner's file has landed yet, without opening it. */
   private async present(key: string): Promise<boolean> {
+    return (await this.sizeOf(key)) !== null
+  }
+
+  /**
+   * The variant's size without opening it, or `null` when no replica has made
+   * it yet.
+   *
+   * What a `HEAD` needs and the whole of what it needs (§6.1). `serve()` cannot
+   * answer this question cheaply: it reads the object because it has a body to
+   * hand back, so a `HEAD` routed through it paid a full `GetObject` for a
+   * header — the same defect the original path had before `@Head` was declared
+   * ahead of `@Get`. A variant that does not exist yet answers `null` rather
+   * than a size, because its length cannot be known without encoding it.
+   */
+  async peek(asset: Stored, variant: Variant): Promise<number | null> {
+    return this.sizeOf(
+      variantKey(String(asset.projectId), asset._id, variant.width, variant.format),
+    )
+  }
+
+  /** The object's size from its header alone; a store that is down is the same 503 as everywhere else here. */
+  private async sizeOf(key: string): Promise<number | null> {
     try {
-      return (await this.store.head(key)) !== null
+      const found = await this.store.head(key)
+      return found ? found.size : null
     } catch (err) {
       this.report(key, err)
       throw new StorageUnavailableException()

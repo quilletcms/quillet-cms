@@ -341,6 +341,27 @@ export class AssetDeliveryController {
     variant: Variant,
     withBody: boolean,
   ): Promise<void> {
+    // A `HEAD` asks the store for a header first, exactly as the original path
+    // does: a variant some replica has already made needs nothing but its
+    // length, and `serve()` would open the object to get it — a whole
+    // `GetObject` on S3, destroyed a line later, for a request that carries no
+    // bytes. A variant nobody has made yet falls through and is transformed,
+    // because there is no other way to know how long it is; that transform
+    // warms it for the `GET` that follows.
+    if (!withBody) {
+      let known: number | null
+      try {
+        known = await this.variants.peek(asset, variant)
+      } catch (err) {
+        this.retract(res)
+        throw this.retryable(res, err)
+      }
+      if (known !== null) {
+        res.setHeader('Content-Length', String(known))
+        res.end()
+        return
+      }
+    }
     let made: { stream: Readable; size: number }
     try {
       made = await this.variants.serve(asset, variant)
@@ -349,7 +370,8 @@ export class AssetDeliveryController {
       throw this.retryable(res, err)
     }
     res.setHeader('Content-Length', String(made.size))
-    // A `HEAD` gets the length the transform produced and none of its bytes.
+    // A cold variant had to be made to be measured: the length the transform
+    // produced, and none of its bytes.
     if (!withBody) {
       made.stream.destroy()
       res.end()
