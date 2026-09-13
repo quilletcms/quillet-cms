@@ -103,7 +103,9 @@ export class PublishingController {
       'A rich text field is sanitised here as well as on save, against the schema that ' +
       'will be serving it: a field that became `richtext` after a body was stored has ' +
       'never met the sanitiser, so the version being published is rewritten and re-hashed ' +
-      'before it goes live. Sanitising is idempotent, so a body that is already clean is ' +
+      'before it goes live — and its `preview` re-derived from the rewritten body, so no ' +
+      'listing labels a row out of markup the stored version no longer holds. Sanitising ' +
+      'is idempotent, so a body that is already clean is ' +
       'left exactly as it is. A link’s `ref` is checked here too, for the same liveness a ' +
       'typed reference is: publishing a document whose link points at a draft is refused ' +
       'unless the target is in the same call.',

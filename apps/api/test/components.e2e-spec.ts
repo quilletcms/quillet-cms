@@ -1160,6 +1160,33 @@ describe('component settings, end to end', () => {
       expect(again.body.version).toBe(after.body.version)
     })
 
+    it('relabels the instance it rewrites, rather than leaving a stale preview', async () => {
+      const { api } = await fixture()
+      const plain = { ...PLAIN, 'x-quillet': { preview: 'body' } }
+      const rich = { ...RICH, 'x-quillet': { preview: 'body' } }
+      await api.put('_schemas/post', 'en-US', { type: 'json', content: plain }).expect(200)
+      const saved = await api
+        .put('posts/c', 'en-US', {
+          type: 'json',
+          schema: 'post',
+          content: { body: '<p onclick="steal()">Hi</p>' },
+        })
+        .expect(200)
+      expect(saved.body.preview).toBe('<p onclick="steal()">Hi</p>')
+
+      await api.put('_schemas/post', 'en-US', { type: 'json', content: rich }).expect(200)
+      await api.publish([{ key: '_schemas/post' }, { key: 'posts/c' }]).expect(200)
+
+      // The label is derived from the body, and publish has just rewritten the
+      // body: a preview naming markup the stored version no longer holds is a
+      // row labelled out of a body that is gone.
+      const after = await api.get('posts/c', 'en-US').expect(200)
+      expect(after.body.content).toEqual({ body: '<p>Hi</p>' })
+      expect(after.body.preview).toBe('<p>Hi</p>')
+      const listed = await api.list({ prefix: 'posts/' }).expect(200)
+      expect(listed.body.items).toEqual([expect.objectContaining({ preview: '<p>Hi</p>' })])
+    })
+
     it('refuses a publish whose link target is not live yet', async () => {
       const { api } = await fixture()
       await api.put('_schemas/post', 'en-US', { type: 'json', content: RICH }).expect(200)

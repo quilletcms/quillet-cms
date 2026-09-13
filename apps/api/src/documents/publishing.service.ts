@@ -19,6 +19,7 @@ import { sanitiseAt } from '../schemas/sanitise'
 import { newSchemaBatchCache, SchemasService } from '../schemas/schemas.service'
 import { defaultLocaleBodies, mergedBody, type LocaleBases, type ResolvedBody } from './bases'
 import { singletonsFor } from './bound'
+import { previewOf } from '../schemas/preview'
 import { contentHash } from './content-hash'
 import { scopeOf, type ContentContext } from './context'
 import { FoldersService } from './folders.service'
@@ -609,6 +610,25 @@ export class PublishingService {
         // So a translation merging over this body in the same batch sees what
         // was actually stored.
         contentOf.set(String(document.currentVersionId), stored)
+        // And the label that was derived from it. `documents.preview` is
+        // extracted from the content on every save, so a body rewritten here
+        // and not relabelled would keep markup the version no longer holds —
+        // the listing, the picker and the validate report would all draw a
+        // label out of a body that is gone. One field beside the hash write.
+        const preview = previewOf(
+          stored,
+          await this.schemas.previewFieldFor(scopeOf(ctx), effectiveSchema, 'published', {
+            session,
+            cache,
+            alsoPublishing,
+          }),
+        )
+        if (preview !== (document.preview ?? null)) {
+          document.preview = preview
+          await this.documents
+            .updateOne({ _id: document._id }, { $set: { preview } }, { session })
+            .exec()
+        }
       }
 
       // The default locale is its own body.
