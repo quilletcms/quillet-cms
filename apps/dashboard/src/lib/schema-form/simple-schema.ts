@@ -3,6 +3,7 @@ import { FILE_WIDGETS, type FileWidget } from '../mime'
 import { bareRefNames } from '../schema-refs'
 import {
   CODE_LANGUAGES,
+  COMPONENT_KEY,
   extensionOf,
   helpOf,
   labelOf,
@@ -164,7 +165,7 @@ const PROPERTY_EXTENSION: ReadonlySet<string> = new Set([
 const ROOT_EXTENSION: ReadonlySet<string> = new Set([...PROPERTY_EXTENSION, 'preview', 'singleton'])
 
 /** The reserved property no author may declare (§4.2). */
-const RESERVED = '_component'
+const RESERVED = COMPONENT_KEY
 
 /**
  * A leaf's own shape, before the name, label and flags every field carries.

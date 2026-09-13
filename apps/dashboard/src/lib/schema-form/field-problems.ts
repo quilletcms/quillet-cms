@@ -1,6 +1,6 @@
-import { CONTENT, type Problem } from '../json-schema-problems'
-import { childrenOf } from './field-spec'
-import type { FieldSpec } from './field-spec'
+import { CONTENT, isObject, type Problem } from '../json-schema-problems'
+import { childrenOf, COMPONENT_KEY } from './field-spec'
+import type { BlockSpec, FieldSpec } from './field-spec'
 
 /**
  * Which problem belongs under which control, and which belongs to no control
@@ -27,28 +27,56 @@ export interface Placement {
 /**
  * Every path a control on the form is responsible for, deepest first.
  *
- * Recursive now, and through the two kinds that hold fields — a group and an
- * embedded component — because a body is as deep as the components it is made
- * of, and a problem can be about `sections.0.cta.link`. A block list
- * contributes its own path and stops: which block sits at index 2 is a fact
- * about the body rather than about the schema, so the list itself is the
- * deepest slot the schema can name and whoever draws the list re-places what
- * lands inside it against the block it actually holds.
+ * Recursive through the two kinds that hold fields — a group and an embedded
+ * component — because a body is as deep as the components it is made of, and a
+ * problem can be about `sections.0.cta.link`.
+ *
+ * A block list is the one place the *body* is consulted: which component sits
+ * at index 2 is a fact about the content rather than about the schema, so the
+ * slots under a list can only be known from what it is holding. Without a body
+ * the list is the deepest slot the schema can name, which is what a caller that
+ * has no content — a listing, a test about the schema alone — asks for.
  */
-function slotsOf(fields: FieldSpec[], prefix = ''): string[] {
+function slotsOf(fields: FieldSpec[], content: unknown, prefix = ''): string[] {
   const paths: string[] = []
+  const held = isObject(content) ? content : undefined
   for (const field of fields) {
     const path = prefix === '' ? field.name : `${prefix}.${field.name}`
+    const value = held?.[field.name]
     paths.push(path)
-    for (const sub of childrenOf(field)) paths.push(...slotsOf([sub], path))
+    for (const sub of childrenOf(field)) paths.push(...slotsOf([sub], value, path))
+    if (field.kind !== 'blocks' || !Array.isArray(value)) continue
+    value.forEach((item, index) => {
+      const block = blockFor(field.blocks, item)
+      if (block === undefined) return
+      paths.push(...slotsOf(block.fields, item, `${path}.${index}`))
+    })
   }
   // Longest first, so `hero.title` is tried before `hero` and the message lands
   // on the box rather than on the group holding it.
   return paths.sort((a, b) => b.length - a.length)
 }
 
-export function placeProblems(fields: FieldSpec[], problems: Problem[]): Placement {
-  const slots = slotsOf(fields)
+/**
+ * Which of the allowed components a stored block says it is (§4.2).
+ *
+ * The same reading the form draws by, so a problem about `sections.1.label`
+ * lands on the box the second block actually drew — and a block whose
+ * component the list no longer allows contributes no slots, because it has no
+ * controls to put one under.
+ */
+function blockFor(blocks: BlockSpec[], item: unknown): BlockSpec | undefined {
+  if (!isObject(item)) return undefined
+  return blocks.find((block) => block.component === item[COMPONENT_KEY])
+}
+
+export function placeProblems(
+  fields: FieldSpec[],
+  problems: Problem[],
+  /** The body the fields are drawn against; only a block list needs it. */
+  content?: unknown,
+): Placement {
+  const slots = slotsOf(fields, content)
   const byField = new Map<string, string>()
   const unplaced: Problem[] = []
 

@@ -10,6 +10,17 @@ import type { FileWidget } from '../mime'
  * every consumer import the walk to name a type.
  */
 
+/**
+ * The reserved property every block of a list carries: which component it is
+ * (§4.2).
+ *
+ * Here rather than beside any one reader, because three of them have to agree
+ * about it — the rule that refuses it as an author's field, the form that
+ * writes it onto every block it adds, and the placement that reads it to know
+ * which component a stored block was drawn as.
+ */
+export const COMPONENT_KEY = '_component'
+
 /** The four `format`s a control here can hold and put back exactly (§3.7). */
 export type StringFormat = 'date' | 'date-time' | 'uri' | 'email'
 

@@ -195,9 +195,12 @@ export function useEditorProblems({
   // check.
   const loading = checked && undecided && unreadable.length === 0 && !truncated
 
+  // The body goes in with the fields: a problem about one block of a list is
+  // placed against the component that block says it is, so it is not reported
+  // as having nowhere to sit while the form is showing it under a control.
   const unplaced = useMemo(
-    () => (fields === null ? problems : placeProblems(fields, problems).unplaced),
-    [fields, problems],
+    () => (fields === null ? problems : placeProblems(fields, problems, content).unplaced),
+    [fields, problems, content],
   )
 
   return {

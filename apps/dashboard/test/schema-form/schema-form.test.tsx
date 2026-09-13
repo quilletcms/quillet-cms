@@ -351,8 +351,15 @@ describe('a field with no control yet', () => {
     expect(screen.getByText('Call to action')).toBeInTheDocument()
     expect(screen.getByText('Edit this field in the JSON view.')).toBeInTheDocument()
   })
+})
 
-  it('names a block list the same way', () => {
+/**
+ * A block list had the same placeholder until this slice, and now has a
+ * control: the same schema that used to say "edit this in the JSON view" draws
+ * a named list with a way to add to it, which is what the assertion moved to.
+ */
+describe('a block list', () => {
+  it('is drawn as a named list with its own Add control', () => {
     renderForm(
       {
         type: 'object',
@@ -365,7 +372,8 @@ describe('a field with no control yet', () => {
       { hero: { type: 'object', properties: { headline: { type: 'string' } } } },
     )
 
-    expect(screen.getByText('sections')).toBeInTheDocument()
-    expect(screen.getByText('Edit this field in the JSON view.')).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'sections' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add block' })).toBeInTheDocument()
+    expect(screen.queryByText('Edit this field in the JSON view.')).toBeNull()
   })
 })

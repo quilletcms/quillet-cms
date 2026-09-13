@@ -8,8 +8,8 @@ import {
 } from '@/components/ui/field'
 import { isObject } from '@/lib/json-schema-problems'
 import { placeProblems } from '@/lib/schema-form/field-problems'
+import { BlockListField } from './block-list-field'
 import { LeafField } from './leaf-field'
-import { NotDrawnYet } from './not-drawn-yet'
 import type { ComponentSpec, FieldSpec, GroupSpec } from '@/lib/schema-form/simple-schema'
 import type { Problem } from '@/lib/json-schema-problems'
 
@@ -35,16 +35,30 @@ function orNothing(content: Content): Content | undefined {
   return Object.keys(content).length === 0 ? undefined : content
 }
 
-interface SchemaFormProps {
-  /**
-   * Which environment the body belongs to, for the one field that needs more
-   * than the schema to be drawn: a reference is chosen from real documents.
-   */
+/**
+ * What every field on the form needs and none of them holds: which
+ * environment's documents it may point at, and where a problem about it is.
+ *
+ * One object threaded down rather than five props re-listed at every level,
+ * because the recursion is four callers deep — the root, a group, an embedded
+ * component and a block's body — and a prop added to one of them and forgotten
+ * in another is a field that works everywhere except inside a block.
+ */
+export interface FormContext {
   slug: string
   env: string
   /** The locale a reference's candidates are named in. */
   defaultLocale: string
   /** The document this body belongs to, which no reference in it may name. */
+  documentKey: string
+  /** What to say under the control at this dotted path, if anything. */
+  errorAt: (path: string) => string | undefined
+}
+
+interface SchemaFormProps {
+  slug: string
+  env: string
+  defaultLocale: string
   documentKey: string
   fields: FieldSpec[]
   /** The body as JSON — the draft's parse, never a copy the form keeps. */
@@ -75,112 +89,129 @@ export function SchemaForm({
   onChange,
   problems,
 }: SchemaFormProps) {
-  const content = isObject(value) ? value : {}
-  const placed = useMemo(() => placeProblems(fields, problems), [fields, problems])
+  // Memoised so the placement below has a stable dependency: `{}` for a body
+  // that is not an object would be a new object on every render, and the
+  // placement would be recomputed for every keystroke anywhere on the form.
+  const content = useMemo(() => (isObject(value) ? value : {}), [value])
+  // The body goes in too, because a block list's slots are a fact about what it
+  // is holding: a problem at `sections.1.label` can only find the box the
+  // second block drew by looking at which component that block says it is.
+  const placed = useMemo(
+    () => placeProblems(fields, problems, content),
+    [fields, problems, content],
+  )
+  const context = useMemo<FormContext>(
+    () => ({
+      slug,
+      env,
+      defaultLocale,
+      documentKey,
+      errorAt: (path) => placed.byField.get(path),
+    }),
+    [slug, env, defaultLocale, documentKey, placed],
+  )
 
   return (
     <FieldGroup>
-      <Fields
-        slug={slug}
-        env={env}
-        defaultLocale={defaultLocale}
-        documentKey={documentKey}
-        fields={fields}
-        content={content}
-        prefix=""
-        errorAt={(path) => placed.byField.get(path)}
-        onChange={onChange}
-      />
+      <Fields fields={fields} content={content} at="" onChange={onChange} context={context} />
     </FieldGroup>
   )
 }
 
 interface FieldsProps {
-  slug: string
-  env: string
-  defaultLocale: string
-  documentKey: string
   fields: FieldSpec[]
   content: Content
   /** The dotted path of the object these fields sit in; `''` at the root. */
-  prefix: string
-  errorAt: (path: string) => string | undefined
+  at: string
   onChange: (next: Content) => void
+  context: FormContext
 }
 
 /**
  * One object's fields, at whatever depth it sits.
  *
- * Recursive, because a component is made of components: a group and an embedded
- * component both hold fields, and the only difference between them on screen is
- * where the fields came from. The path is carried down rather than recomputed,
- * so a problem the server filed under `content.hero.cta.label` lands under that
- * box and not under the fieldset two levels up.
+ * Recursive, because a component is made of components: a group, an embedded
+ * component and one block of a list all hold fields, and the only difference
+ * between them on screen is the wrapper around them. The path is carried down
+ * rather than recomputed, so a problem the server filed under
+ * `content.hero.cta.label` lands under that box and not under the fieldset two
+ * levels up.
  */
-function Fields({
-  slug,
-  env,
-  defaultLocale,
-  documentKey,
-  fields,
-  content,
-  prefix,
-  errorAt,
-  onChange,
-}: FieldsProps) {
-  const pathOf = (name: string) => (prefix === '' ? name : `${prefix}.${name}`)
-
+export function Fields({ fields, content, at, onChange, context }: FieldsProps) {
   return (
     <>
-      {fields.map((field) =>
-        field.kind === 'group' || field.kind === 'component' ? (
-          <NestedFieldSet
-            key={field.name}
-            slug={slug}
-            env={env}
-            defaultLocale={defaultLocale}
-            documentKey={documentKey}
-            spec={field}
-            path={pathOf(field.name)}
-            value={content[field.name]}
-            errorAt={errorAt}
-            onChange={(next) => onChange(withProperty(content, field.name, next))}
-          />
-        ) : field.kind === 'blocks' ? (
-          // A list whose items are each one of several components: drawn by the
-          // slice that gives it an Add block menu. Until then the JSON view is
-          // what edits it, and saying so is better than a gap where a field the
-          // schema declares ought to be.
-          <NotDrawnYet key={field.name} label={field.label} help={field.help} />
-        ) : (
-          <LeafField
-            key={field.name}
-            slug={slug}
-            env={env}
-            defaultLocale={defaultLocale}
-            documentKey={documentKey}
-            spec={field}
-            value={content[field.name]}
-            error={errorAt(pathOf(field.name))}
-            onChange={(next) => onChange(withProperty(content, field.name, next))}
-          />
-        ),
-      )}
+      {fields.map((field) => (
+        <FieldNode
+          key={field.name}
+          spec={field}
+          value={content[field.name]}
+          at={at === '' ? field.name : `${at}.${field.name}`}
+          onChange={(next) => onChange(withProperty(content, field.name, next))}
+          context={context}
+        />
+      ))}
     </>
   )
 }
 
+interface FieldNodeProps {
+  spec: FieldSpec
+  value: unknown
+  /** This field's own dotted path below the body. */
+  at: string
+  onChange: (next: unknown) => void
+  context: FormContext
+}
+
+/** The one place a kind becomes a control, so no kind can be drawn twice. */
+function FieldNode({ spec, value, at, onChange, context }: FieldNodeProps) {
+  if (spec.kind === 'group' || spec.kind === 'component') {
+    return (
+      <NestedFieldSet spec={spec} at={at} value={value} onChange={onChange} context={context} />
+    )
+  }
+
+  if (spec.kind === 'blocks') {
+    return (
+      <BlockListField
+        spec={spec}
+        value={value}
+        onChange={onChange}
+        error={context.errorAt(at)}
+        renderBlock={({ block, item, index, onChange: onBlockChange }) => (
+          <Fields
+            fields={block.fields}
+            content={item}
+            at={`${at}.${index}`}
+            onChange={onBlockChange}
+            context={context}
+          />
+        )}
+      />
+    )
+  }
+
+  return (
+    <LeafField
+      slug={context.slug}
+      env={context.env}
+      defaultLocale={context.defaultLocale}
+      documentKey={context.documentKey}
+      spec={spec}
+      value={value}
+      error={context.errorAt(at)}
+      onChange={onChange}
+    />
+  )
+}
+
 interface NestedFieldSetProps {
-  slug: string
-  env: string
-  defaultLocale: string
-  documentKey: string
   spec: GroupSpec | ComponentSpec
   /** This object's own dotted path, which its fields hang below. */
-  path: string
+  at: string
   value: unknown
   onChange: (next: Content | undefined) => void
-  errorAt: (path: string) => string | undefined
+  context: FormContext
 }
 
 /**
@@ -191,24 +222,19 @@ interface NestedFieldSetProps {
  * announces as the hero's title without the label having to repeat the group's
  * name. An embedded component draws the same way for the same reason — what it
  * is made of is somebody else's schema, and that is not a fact a reader of the
- * body has to be told twice.
+ * body has to be told twice. Nothing is referenced and nothing is fetched: the
+ * embedded component's fields live directly under this property, so there is no
+ * picker here and no "open the other document".
+ *
+ * Indented by its border rather than by a margin, so the five levels §4.3
+ * allows still fit at 1024px.
  */
-function NestedFieldSet({
-  slug,
-  env,
-  defaultLocale,
-  documentKey,
-  spec,
-  path,
-  value,
-  onChange,
-  errorAt,
-}: NestedFieldSetProps) {
+function NestedFieldSet({ spec, at, value, onChange, context }: NestedFieldSetProps) {
   const id = useId()
   const helpId = `${id}-help`
   const errorId = `${id}-error`
   const held = isObject(value) ? value : {}
-  const error = errorAt(path)
+  const error = context.errorAt(at)
   const describedBy = [spec.help ? helpId : null, error ? errorId : null].filter(Boolean).join(' ')
 
   return (
@@ -221,14 +247,10 @@ function NestedFieldSet({
       {spec.help ? <FieldDescription id={helpId}>{spec.help}</FieldDescription> : null}
       {error ? <FieldError id={errorId}>{error}</FieldError> : null}
       <Fields
-        slug={slug}
-        env={env}
-        defaultLocale={defaultLocale}
-        documentKey={documentKey}
         fields={spec.fields}
         content={held}
-        prefix={path}
-        errorAt={errorAt}
+        at={at}
+        context={context}
         // An object with nothing left in it is a property the document does
         // not have: clearing the last field inside a group should not leave
         // `"hero": {}` behind for the schema to complain about.
