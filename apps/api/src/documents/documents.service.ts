@@ -9,6 +9,7 @@ import {
   type FieldErrors,
 } from '../common/errors/field-error'
 import {
+  BINDS_TRANSLATIONS,
   COMPONENT_IN_USE,
   InUseException,
   MAX_USED_BY,
@@ -192,6 +193,16 @@ export function prepareWrite(ctx: ContentContext, input: UpsertInput): PreparedW
  * be exactly as broken as one that reused neither.
  */
 export const MAX_ATTEMPTS = 3
+
+/**
+ * How many translations one delete may rebind.
+ *
+ * A key holds at most one row per project locale, so this is already far past
+ * any project — it exists so the rule is *stated* rather than assumed: the
+ * delete of a binding source either rebinds every remaining row or refuses,
+ * and "every remaining row" needs a number to be a promise rather than a hope.
+ */
+export const MAX_REBOUND = 100
 
 /** What a caller is told when a save lost the race every time it tried. */
 export const SAVE_RACE_LOST = 'Another writer changed this document; try again.'
@@ -395,6 +406,11 @@ export class DocumentsService {
       await this.assertComponentsFree(session, ctx, [parsed.key])
     }
 
+    // Before the row is marked deleted, and in the caller's session where
+    // there is one: a translation must never be left resolving its component
+    // through a row that is no longer there.
+    await this.rebindTranslations(session, ctx, parsed.key, locale, document)
+
     document.deletedAt = new Date()
     await document.save({ session: session ?? undefined })
     // A deleted schema is a schema that changed — whatever is holding a
@@ -402,6 +418,74 @@ export class DocumentsService {
     // a rule the environment no longer has — but the announcement belongs to
     // whoever owns the transaction, so both callers raise it after they commit.
     return true
+  }
+
+  /**
+   * Writes a key's binding onto its translations before the row that carries
+   * it goes away.
+   *
+   * A schema binds a *key* (§11), and the place that fact is stored is the
+   * default locale's row: a translation that names nothing of its own resolves
+   * through it. Soft-deleting that row therefore unbound every translation of
+   * the key with no refusal and no trace — a body sanitised a moment earlier
+   * was stored raw on its next save, delivered raw, no longer validated, no
+   * longer reference-checked and no longer counted by the delete guard, so the
+   * component became deletable underneath a live instance of it.
+   *
+   * So the binding moves onto the rows that are staying, which leaves every one
+   * of them bound to exactly what it was bound to a moment before and is the
+   * same fact written in a place the delete does not remove. Before the delete
+   * rather than after it, and in the caller's session where there is one: a
+   * stamp that lands without the delete is a no-op — each row names what it
+   * already resolved to — where a delete that lands without the stamp is the
+   * defect.
+   *
+   * Past `MAX_REBOUND` rows it refuses instead. Fail closed: leaving some rows
+   * stamped and others unbound is the one outcome worse than either.
+   */
+  private async rebindTranslations(
+    session: ClientSession | null,
+    ctx: ContentContext,
+    key: string,
+    locale: string,
+    document: Pick<DocumentDocument, 'type'> & { schemaName?: string | null },
+  ): Promise<void> {
+    // Only the default locale's row is a binding source, and only a row that
+    // names a schema is one at all: a key already falling through to its
+    // folder's default goes on doing so, because the folder is still there.
+    if (document.type !== 'json' || locale !== ctx.project.defaultLocale) return
+    const name = document.schemaName ?? null
+    if (name === null) return
+
+    const filter = {
+      projectId: ctx.project._id,
+      envId: ctx.environment._id,
+      key,
+      locale: { $ne: locale },
+      deletedAt: null,
+      type: 'json',
+      // Only the rows that were resolving through this one. A translation that
+      // names its own schema is already bound by itself.
+      schemaName: null,
+    }
+    const rows = await this.documents
+      .find(filter)
+      .select({ locale: 1 })
+      .sort({ locale: 1 })
+      .limit(MAX_REBOUND + 1)
+      .session(session)
+      .lean<{ locale: string }[]>()
+      .exec()
+    if (rows.length === 0) return
+    if (rows.length > MAX_REBOUND) {
+      throw new InUseException(
+        rows.slice(0, MAX_USED_BY).map((row) => ({ key, locale: row.locale })),
+        BINDS_TRANSLATIONS,
+      )
+    }
+    await this.documents
+      .updateMany(filter, { $set: { schemaName: name } }, { session: session ?? undefined })
+      .exec()
   }
 
   /**

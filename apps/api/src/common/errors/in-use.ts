@@ -25,6 +25,20 @@ export const IN_USE =
 export const COMPONENT_IN_USE = 'This component is in use.'
 
 /**
+ * The sentence a delete refused for holding a key's binding gets.
+ *
+ * A schema binds a *key*, and the default locale's row is where that binding
+ * is written down — so deleting that row would take the binding away from
+ * every translation of the key, whose prose would then be stored and served
+ * unsanitised. The delete rebinds them instead, stamping the name it resolved
+ * onto each remaining row inside the same call; past `MAX_REBOUND` rows it
+ * refuses rather than leave any of them unbound. Fail closed: the caller
+ * deletes the translations first, which is a thing they can do.
+ */
+export const BINDS_TRANSLATIONS =
+  'This document binds more translations than one delete can rebind; delete those first.'
+
+/**
  * How many referrers one refusal names.
  *
  * A component used by four hundred pages is a fact somebody has to act on

@@ -1220,6 +1220,58 @@ describe('component settings, end to end', () => {
       expect(res.body.schema).toBeNull()
     })
 
+    it('keeps a translation bound when the row that binds it is deleted', async () => {
+      const { api, d } = await notes()
+      const dirty = '<p onclick="steal()">Hallo<script>steal()</script></p>'
+      await api.put('notes/one', 'de-DE', { type: 'json', content: { body: dirty } }).expect(200)
+
+      // The binding is the KEY's, and the default locale's row is where it is
+      // written down. Deleting that row must not quietly take it away: a body
+      // sanitised a moment before would be stored raw on its next save, served
+      // raw, and the component would become deletable underneath it.
+      await api.del('notes/one', 'en-US').expect(204)
+
+      const res = await api
+        .put('notes/one', 'de-DE', { type: 'json', content: { body: dirty } })
+        .expect(200)
+      expect(res.body.content).toEqual({ body: '<p>Hallo</p>' })
+      // Stamped onto the row, so nothing is resolving through a row that is
+      // no longer there.
+      expect(res.body.schema).toBe('note')
+      expect(res.body.effectiveSchema).toBe('note')
+      expect(res.body.schemaSource).toBe('document')
+
+      // And the component is still in use, which §8.5 is about.
+      const refused = await api.del('_schemas/note', 'en-US').expect(409)
+      expect(refused.body.usedBy).toEqual([{ key: 'notes/one', locale: 'de-DE' }])
+
+      await api
+        .publish([{ key: '_schemas/note' }, { key: 'notes/one', locale: 'de-DE' }])
+        .expect(200)
+      const served = await d.content('notes/one', { locale: 'de-DE' }).expect(200)
+      expect(served.body.content).toEqual({ body: '<p>Hallo</p>' })
+    })
+
+    it('leaves an unbound key alone: there was nothing to stamp', async () => {
+      const { api } = await notes()
+      await api.put('plain/x', 'en-US', { type: 'json', content: { a: 1 } }).expect(200)
+      await api.put('plain/x', 'de-DE', { type: 'json', content: { a: 2 } }).expect(200)
+      await api.del('plain/x', 'en-US').expect(204)
+      const res = await api.get('plain/x', 'de-DE').expect(200)
+      expect(res.body.schema).toBeNull()
+      expect(res.body.effectiveSchema).toBeNull()
+    })
+
+    it('stamps the binding on a push that deletes the default locale’s row', async () => {
+      const { api, cli } = await notes()
+      await api.put('notes/one', 'de-DE', { type: 'json', content: { body: '<p>Hallo</p>' } })
+      await cli
+        .bulk({ documents: [], deletions: [{ key: 'notes/one', locale: 'en-US' }] })
+        .expect(200)
+      const res = await api.get('notes/one', 'de-DE').expect(200)
+      expect(res.body.schema).toBe('note')
+    })
+
     it('validates such a translation against the key’s schema', async () => {
       const { api } = await notes()
       const res = await api
