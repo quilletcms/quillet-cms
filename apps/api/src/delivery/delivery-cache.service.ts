@@ -160,7 +160,7 @@ export class DeliveryCacheService {
    * here has already retired them anyway.
    */
   async invalidateReferrers(projectId: string, envId: string, key: string): Promise<void> {
-    const referrers = await this.referrerClosure(projectId, envId, key)
+    const referrers = await this.referrerClosure(projectId, envId, [key])
     if (referrers.length === 0) return
 
     await this.purgeKeys(projectId, envId, referrers)
@@ -177,9 +177,12 @@ export class DeliveryCacheService {
    * id is a different asset, and nothing here can address it.
    *
    * Grouped by environment because a cache key names one, and each group is
-   * then followed one hop further — a page holding a component holding the
-   * image — exactly as `invalidateReferrers` climbs, and by naming the keys
-   * rather than scanning for them.
+   * then followed through the same `referrerClosure` a publish climbs — the
+   * same `REFERRER_HOPS`, from every holder at once — and by naming the keys
+   * rather than scanning for them. One hop was not "exactly as
+   * `invalidateReferrers` climbs": a page holding a component holding a
+   * component holding the image kept serving the old `name` and `alt` for the
+   * whole hour, and a stale answer is a wrong one rather than a slow one.
    *
    * No generation bump: a listing carries no bodies and so carries no assets,
    * and renaming a file changes no listing anywhere.
@@ -199,12 +202,10 @@ export class DeliveryCacheService {
     }
     for (const [envId, keys] of byEnv) {
       const direct = [...keys]
-      // The second hop, deduplicated against the first so a page that both
-      // names the asset and references one of its holders is purged once.
-      const oneHop = (await this.referrersOf(projectId, envId, direct)).filter(
-        (key) => !keys.has(key),
-      )
-      await this.purgeKeys(projectId, envId, [...direct, ...oneHop])
+      // Deduplicated against the holders by the closure itself, so a page that
+      // both names the asset and references one of its holders is purged once.
+      const climbed = await this.referrerClosure(projectId, envId, direct)
+      await this.purgeKeys(projectId, envId, [...direct, ...climbed])
     }
   }
 
@@ -242,16 +243,27 @@ export class DeliveryCacheService {
   }
 
   /**
-   * Every key that inlines `key`, and every key that inlines one of those.
+   * Every key that inlines one of `from`, and every key that inlines one of
+   * those.
    *
    * Collected across both hops before anything is deleted, so the purge is one
    * command rather than one per key — and deduplicated, so a reference loop
    * cannot make it go round twice.
+   *
+   * A *set* of seeds rather than one key, because both callers climb the same
+   * ladder from a different rung: a publish starts at the key that changed, an
+   * asset change at every document in the environment that names the asset. One
+   * function so the two cannot climb different distances, which is exactly the
+   * defect this shape was written to remove.
    */
-  private async referrerClosure(projectId: string, envId: string, key: string): Promise<string[]> {
-    const seen = new Set([key])
+  private async referrerClosure(
+    projectId: string,
+    envId: string,
+    from: readonly string[],
+  ): Promise<string[]> {
+    const seen = new Set(from)
     const found: string[] = []
-    let frontier = [key]
+    let frontier = [...from]
     for (let hop = 0; hop < REFERRER_HOPS && frontier.length > 0; hop++) {
       const referrers = (await this.referrersOf(projectId, envId, frontier)).filter(
         (referrer) => !seen.has(referrer),

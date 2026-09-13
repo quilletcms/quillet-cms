@@ -333,6 +333,42 @@ describe('the delivery cache', () => {
       expect(await cached(mainId, 'hop/page')).toBe(0)
     })
 
+    it('climbs the second hop, exactly as a publish does', async () => {
+      // The chain the docblock claims to follow: the asset is named by a
+      // component, that component is inlined by another, and a page inlines
+      // *that*. A publish of the leaf climbs two hops; an asset change said it
+      // climbed "exactly as `invalidateReferrers` climbs" and climbed one, so
+      // the page two hops away served the old name and alt for the whole TTL.
+      await holder(mainId, 'deep/logo', [ASSET])
+      await holder(mainId, 'deep/card', [], ['deep/logo'])
+      await holder(mainId, 'deep/page', [], ['deep/card'])
+      await Promise.all([
+        warm(mainId, 'deep/logo'),
+        warm(mainId, 'deep/card'),
+        warm(mainId, 'deep/page'),
+      ])
+
+      await cache.invalidateAssetReferrers(projectId, ASSET)
+
+      expect(await cached(mainId, 'deep/logo')).toBe(0)
+      expect(await cached(mainId, 'deep/card')).toBe(0)
+      expect(await cached(mainId, 'deep/page')).toBe(0)
+    })
+
+    it('stops at the second hop, as a publish does', async () => {
+      await holder(mainId, 'far/logo', [ASSET])
+      await holder(mainId, 'far/one', [], ['far/logo'])
+      await holder(mainId, 'far/two', [], ['far/one'])
+      await holder(mainId, 'far/three', [], ['far/two'])
+      await Promise.all([warm(mainId, 'far/two'), warm(mainId, 'far/three')])
+
+      await cache.invalidateAssetReferrers(projectId, ASSET)
+
+      expect(await cached(mainId, 'far/two')).toBe(0)
+      // Three hops away: covered by the TTL, exactly as a publish leaves it.
+      expect(await cached(mainId, 'far/three')).toBe(1)
+    })
+
     it('never reaches across projects', async () => {
       await holder(mainId, 'shared/page', [ASSET], [], { project: otherProjectId })
       await warm(mainId, 'shared/page', otherProjectId)
