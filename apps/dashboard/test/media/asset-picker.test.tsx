@@ -271,6 +271,94 @@ describe('the asset picker', () => {
     expect(seen).toHaveLength(before)
   })
 
+  it("says the field's own limits emptied it, not the project (§9.4)", async () => {
+    // A project holding two files, opened through a field that takes neither:
+    // the dialog used to say "No files in this project yet — upload one." and
+    // take the search box away with it, which is two lies at once.
+    const byType = renderPicker({ widget: 'file', accept: ['video/mp4'] })
+    const first = await screen.findByRole('dialog')
+    expect(within(first).getByText('Showing MP4 files.')).toBeInTheDocument()
+    expect(await within(first).findByText('No files match')).toBeInTheDocument()
+    expect(within(first).queryByText('No files in this project yet — upload one.')).toBeNull()
+    expect(
+      within(first).getByText(
+        'Nothing in this project matches the type this field takes, shown above.',
+      ),
+    ).toBeInTheDocument()
+    // The way out of a filter is the filter, so the search box stays — and the
+    // Upload button does not steal focus, because this is not an empty project.
+    expect(within(first).getByRole('searchbox', { name: 'Search by name' })).toBeInTheDocument()
+    expect(within(first).getByRole('button', { name: 'Upload' })).not.toHaveFocus()
+    byType.unmount()
+
+    // The same for the filter the API never sees: `maxBytes` is applied to
+    // each page here, so it empties the dialog without emptying the listing.
+    const bySize = renderPicker({ widget: 'file', maxBytes: 1 })
+    const second = await screen.findByRole('dialog')
+    expect(await within(second).findByText('No files match')).toBeInTheDocument()
+    expect(
+      within(second).getByText(
+        'Nothing in this project matches the size this field takes, shown above.',
+      ),
+    ).toBeInTheDocument()
+    expect(within(second).getByRole('searchbox', { name: 'Search by name' })).toBeInTheDocument()
+    bySize.unmount()
+
+    // Both at once, and a search on top of them: the person's sentence first,
+    // because the box they can clear is the one in front of them.
+    renderPicker({ widget: 'image', accept: ['image/png'], maxBytes: 1 })
+    const third = await screen.findByRole('dialog')
+    await userEvent.type(within(third).getByRole('searchbox', { name: 'Search by name' }), 'dot')
+    expect(await within(third).findByText('No files match')).toBeInTheDocument()
+    expect(
+      within(third).getByText(
+        'Nothing here is called \u201cdot\u201d. Nothing in this project matches the type and size this field takes, shown above.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('still says "no files yet" where nothing but the project could have emptied it', async () => {
+    state.assets = []
+    // A picker with no `accept`, no `maxBytes` and the widget that pins no
+    // family: the listing it asked for is the whole project, so an empty
+    // answer *is* an empty project and the upload is the only thing to offer.
+    const plain = renderPicker({ widget: 'file' })
+    const first = await screen.findByRole('dialog')
+    expect(
+      await within(first).findByText('No files in this project yet — upload one.'),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(within(first).getByRole('button', { name: 'Upload' })).toHaveFocus())
+    expect(within(first).queryByRole('searchbox', { name: 'Search by name' })).toBeNull()
+    plain.unmount()
+
+    // Through a field with limits, the same empty project is a listing the
+    // dialog never saw all of — so it says the one thing that is true either
+    // way rather than guessing which it is.
+    renderPicker({ widget: 'file', accept: ['video/mp4'], maxBytes: 10 })
+    const second = await screen.findByRole('dialog')
+    expect(await within(second).findByText('No files match')).toBeInTheDocument()
+    expect(within(second).queryByText('No files in this project yet — upload one.')).toBeNull()
+  })
+
+  it('offers the next page from the empty state rather than under it', async () => {
+    // Fifty-one files, none of which this field takes: the API answers a full
+    // page with a cursor and `maxBytes` empties it here, so the dialog is
+    // empty *and* has another page behind it.
+    state.assets = Array.from({ length: 51 }, (_, i) =>
+      fx.storedAsset({
+        name: `file-${i}.png`,
+        createdAt: `2026-09-${String(i + 1).padStart(2, '0')}T00:00:00.000Z`,
+      }),
+    )
+    renderPicker({ widget: 'file', maxBytes: 1 })
+    const dialog = await screen.findByRole('dialog')
+    const heading = await within(dialog).findByText('No files match')
+    const state_ = heading.closest('div') as HTMLElement
+    // Inside the empty state, as its one action — not a stray control drawn
+    // under a panel that says there is nothing.
+    expect(within(state_).getByRole('button', { name: 'Load more' })).toBeInTheDocument()
+  })
+
   it('is a drop target too', async () => {
     renderPicker()
     const dialog = await screen.findByRole('dialog')

@@ -29,3 +29,27 @@ export function noMatchDescription(q: string, type: TypeFilter): string {
   const ofType = type === 'all' ? '' : ' of that type'
   return `Nothing here is${called}${ofType}.`
 }
+
+/**
+ * Why a picker the *schema's* own filters emptied is empty (spec §9.4, §8.2).
+ *
+ * `accept` and `maxBytes` are filters nobody in the dialog set and nobody in
+ * the dialog can clear, so a project full of files can open through a field
+ * that takes none of them. Saying "No files in this project yet" there is
+ * false twice over — about the project, and about what to do next.
+ *
+ * What it names is the cause rather than the limits: the dialog's own
+ * description one line above already says "Showing PDF files up to 100 B.",
+ * and a second copy of that sentence would read as a second constraint.
+ */
+export function fieldLimitDescription(
+  widget: 'image' | 'video' | 'file',
+  accept: string[] | undefined,
+  maxBytes: number | undefined,
+): string {
+  // A widget that is not `file` pins a family on its own, with or without a
+  // list: an `image` field is asking the API for `image/*` either way.
+  const byType = widget !== 'file' || (accept !== undefined && accept.length > 0)
+  const what = byType && maxBytes !== undefined ? 'type and size' : byType ? 'type' : 'size'
+  return `Nothing in this project matches the ${what} this field takes, shown above.`
+}

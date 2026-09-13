@@ -17,7 +17,7 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { describeAccept, TYPE_FILTERS, type TypeFilter } from '@/lib/mime'
 import { AssetGridSkeleton, LoadMore, TILE_COLUMNS } from './asset-grid'
-import { assetMeta, noMatchDescription } from './asset-meta'
+import { assetMeta, fieldLimitDescription, noMatchDescription } from './asset-meta'
 import { AssetThumb, TILE_FRAME } from './asset-tile'
 import { DropZone } from './drop-zone'
 import { UploadPanel } from './upload-panel'
@@ -196,7 +196,19 @@ function PickerBody({
   })
 
   const empty = assets.isSuccess && items.length === 0
-  const filtered = deferredQ !== '' || type !== 'all'
+  /** What the person set, and can therefore clear: the box and the select. */
+  const searched = deferredQ !== '' || type !== 'all'
+  /**
+   * What the *schema* set, which nobody in this dialog set or can clear
+   * (§8.2): `accept` — or the family an `image` or `video` widget pins without
+   * one — and `maxBytes`, which is applied to each page as it lands.
+   *
+   * It counts as a filter for exactly the reason the search box does: a
+   * listing it emptied is not an empty project, and a dialog that says it is
+   * has told somebody to go and upload a file that is already there.
+   */
+  const constrained = pinned || widget !== 'file' || maxBytes !== undefined
+  const filtered = searched || constrained
   /** The project holds nothing at all — not "nothing matches". */
   const bare = empty && !filtered
   // The one state whose action is the whole point: an empty project needs an
@@ -337,75 +349,96 @@ function PickerBody({
           <ErrorState error={assets.error} onRetry={assets.refetch} />
         ) : empty ? (
           <EmptyState
-            title={filtered ? 'No files match' : 'No files in this project yet — upload one.'}
+            title={bare ? 'No files in this project yet — upload one.' : 'No files match'}
             description={
-              filtered
-                ? noMatchDescription(deferredQ, pinned || widget === 'image' ? 'all' : type)
-                : 'Every uploaded file is public to anyone with its link.'
+              bare
+                ? 'Every uploaded file is public to anyone with its link.'
+                : [
+                    searched
+                      ? noMatchDescription(deferredQ, pinned || widget !== 'file' ? 'all' : type)
+                      : null,
+                    constrained ? fieldLimitDescription(widget, accept, maxBytes) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' ')
+            }
+            // The page behind an emptied one is still there: `maxBytes` takes
+            // files out of a page that had a `nextCursor`, so "nothing here"
+            // can have another page behind it. The offer belongs *in* the
+            // state rather than under it — a Load more drawn beside a panel
+            // saying there is nothing is the pair of them disagreeing.
+            action={
+              <LoadMore
+                hasNextPage={assets.hasNextPage}
+                isFetchingNextPage={assets.isFetchingNextPage}
+                onLoadMore={assets.fetchNextPage}
+              />
             }
           />
         ) : (
-          <ul
-            id={listId}
-            role="listbox"
-            aria-label="Files"
-            tabIndex={0}
-            // The files are the last filter's while the next one is in flight,
-            // faded and busy rather than thrown away for a skeleton — the same
-            // trade the grid makes, and the reason the highlight is held by id.
-            aria-busy={assets.isNarrowing || undefined}
-            aria-activedescendant={at >= 0 ? optionId(at) : undefined}
-            onKeyDown={onKeyDown}
-            className={cn(
-              TILE_COLUMNS,
-              'rounded-lg p-1 transition-opacity outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
-              assets.isNarrowing && 'opacity-60',
-            )}
-          >
-            {items.map((asset, index) => (
-              <li
-                key={asset.id}
-                id={optionId(index)}
-                role="option"
-                // Named by the file and nothing else: the name and the meta
-                // below are the same words drawn, so a screen reader hears the
-                // file once rather than twice.
-                aria-label={asset.name}
-                aria-selected={index === at}
-                onClick={() => setActive(asset.id)}
-                onDoubleClick={() => choose(index)}
-                className={cn(
-                  TILE_FRAME,
-                  'cursor-default',
-                  // `primary` rather than `ring`: the highlight is the only
-                  // thing saying which file Choose will take, and `ring` on a
-                  // card measures 2.59:1 — under the 3:1 a state indicator
-                  // owes anybody, and not a rule axe has. The checkbox marks
-                  // itself checked with the same colour.
-                  index === at ? 'border-primary ring-2 ring-primary' : 'hover:border-ring/40',
-                )}
-              >
-                <div className="aspect-[4/3] w-full overflow-hidden rounded-lg bg-muted">
-                  <AssetThumb asset={asset} />
-                </div>
-                <span aria-hidden="true" className="truncate text-sm font-medium">
-                  {asset.name}
-                </span>
-                <span
-                  aria-hidden="true"
-                  className="truncate text-xs text-muted-foreground tabular-nums"
+          <>
+            <ul
+              id={listId}
+              role="listbox"
+              aria-label="Files"
+              tabIndex={0}
+              // The files are the last filter's while the next one is in flight,
+              // faded and busy rather than thrown away for a skeleton — the same
+              // trade the grid makes, and the reason the highlight is held by id.
+              aria-busy={assets.isNarrowing || undefined}
+              aria-activedescendant={at >= 0 ? optionId(at) : undefined}
+              onKeyDown={onKeyDown}
+              className={cn(
+                TILE_COLUMNS,
+                'rounded-lg p-1 transition-opacity outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+                assets.isNarrowing && 'opacity-60',
+              )}
+            >
+              {items.map((asset, index) => (
+                <li
+                  key={asset.id}
+                  id={optionId(index)}
+                  role="option"
+                  // Named by the file and nothing else: the name and the meta
+                  // below are the same words drawn, so a screen reader hears the
+                  // file once rather than twice.
+                  aria-label={asset.name}
+                  aria-selected={index === at}
+                  onClick={() => setActive(asset.id)}
+                  onDoubleClick={() => choose(index)}
+                  className={cn(
+                    TILE_FRAME,
+                    'cursor-default',
+                    // `primary` rather than `ring`: the highlight is the only
+                    // thing saying which file Choose will take, and `ring` on a
+                    // card measures 2.59:1 — under the 3:1 a state indicator
+                    // owes anybody, and not a rule axe has. The checkbox marks
+                    // itself checked with the same colour.
+                    index === at ? 'border-primary ring-2 ring-primary' : 'hover:border-ring/40',
+                  )}
                 >
-                  {assetMeta(asset)}
-                </span>
-              </li>
-            ))}
-          </ul>
+                  <div className="aspect-[4/3] w-full overflow-hidden rounded-lg bg-muted">
+                    <AssetThumb asset={asset} />
+                  </div>
+                  <span aria-hidden="true" className="truncate text-sm font-medium">
+                    {asset.name}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="truncate text-xs text-muted-foreground tabular-nums"
+                  >
+                    {assetMeta(asset)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <LoadMore
+              hasNextPage={assets.hasNextPage}
+              isFetchingNextPage={assets.isFetchingNextPage}
+              onLoadMore={assets.fetchNextPage}
+            />
+          </>
         )}
-        <LoadMore
-          hasNextPage={assets.hasNextPage}
-          isFetchingNextPage={assets.isFetchingNextPage}
-          onLoadMore={assets.fetchNextPage}
-        />
       </DropZone>
 
       <DialogFooter>
