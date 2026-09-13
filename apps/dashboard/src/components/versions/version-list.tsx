@@ -1,28 +1,11 @@
 import { EmptyState } from '@/components/states/empty-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { author } from '@/lib/author'
 import { relativeTime } from '@/lib/relative-time'
 import type { components } from '@/api/schema'
 
 type VersionView = components['schemas']['VersionView']
-
-/**
- * Who made a version, in terms the person reading has.
- *
- * `createdBy` is a reference the API writes for machines — `user:<id>` or
- * `key:<keyId>` — and an id on screen tells nobody anything. The signed-in
- * person is "you", a CLI or CI write is named by the key id that did it, which
- * is the string the keys screen shows beside its name, and anything else stays
- * as it arrived rather than being guessed at.
- */
-function author(createdBy: string, me: string | undefined): string {
-  if (me && createdBy === `user:${me}`) return 'you'
-  const [kind, ...rest] = createdBy.split(':')
-  const id = rest.join(':')
-  if (kind === 'key' && id) return `key ${id}`
-  if (kind === 'user' && id) return `user ${id}`
-  return createdBy
-}
 
 interface VersionListProps {
   /** Newest first, as the API serves them. */
