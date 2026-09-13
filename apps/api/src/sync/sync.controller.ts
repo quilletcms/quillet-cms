@@ -148,7 +148,14 @@ export class SyncController {
       'folder’s `defaultSchema` or by being its singleton, or another component that ' +
       'embeds or references it; `usedBy` names the ' +
       'first 50, sorted by key then locale. Documents and components deleted in the same ' +
-      'batch do not count, so a push may stop using a component and remove it at once.',
+      'batch do not count, so a push may stop using a component and remove it at once. ' +
+      'Deleting a folder’s `_index` in the default locale is refused the same way, with ' +
+      'the message `This folder binds documents to a component.`, while its ' +
+      '`defaultSchema` is what binds live documents under it — `usedBy` names them, and ' +
+      'documents deleted in the same batch do not count. No operation may leave a ' +
+      'document whose stored body was written under a binding without that binding: an ' +
+      'unbound body is stored and served exactly as it was sent. An `_index` in any ' +
+      'other locale binds nothing and is never refused for this.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     body: bulkSchema,

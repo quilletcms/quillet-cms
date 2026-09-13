@@ -11,6 +11,7 @@ import {
 import {
   BINDS_TRANSLATIONS,
   COMPONENT_IN_USE,
+  FOLDER_BINDS_DOCUMENTS,
   InUseException,
   MAX_USED_BY,
   type InUseReferrer,
@@ -71,7 +72,7 @@ import {
   type LocaleBases,
   type ResolvedBody,
 } from './bases'
-import { countBoundTo, referencesAnyOf, type BoundDeps } from './bound'
+import { boundByFolder, countBoundTo, referencesAnyOf, type BoundDeps } from './bound'
 import { contentHash } from './content-hash'
 import { documentFilter, scopeOf, type ContentContext } from './context'
 import { parseFolderSettings } from './folder-settings'
@@ -410,6 +411,7 @@ export class DocumentsService {
     if (guardReferences) {
       await this.assertKeysFree(session, ctx, [parsed.key])
       await this.assertComponentsFree(session, ctx, [parsed.key])
+      await this.assertFolderBindingsFree(session, ctx, [{ key: parsed.key, locale }])
     }
 
     // Before the row is marked deleted, and in the caller's session where
@@ -1620,6 +1622,54 @@ export class DocumentsService {
   }
 
   /**
+   * Refuses removing an `_index` whose `defaultSchema` is what binds the
+   * documents under it.
+   *
+   * The invariant `boundByFolder` states: no operation may leave a document
+   * whose stored body was written under a binding without that binding. This is
+   * the half about a folder. Deleting the *component* was already refused 409
+   * naming those very documents (`assertComponentsFree`); deleting the folder
+   * that binds them to it answered 204 with no guard and no rebind, so every
+   * one of them was bound to nothing from that moment, and the next ordinary
+   * save stored its rich text raw, published it and delivered it. The
+   * asymmetry was the whole defect, and this is the missing half of it — the
+   * same envelope and the same `usedBy`, so the two refusals read alike.
+   *
+   * Only the default locale's `_index` is guarded, because only that row is
+   * read for folder settings (`effectiveSettingsFor`): an `_index` in any other
+   * locale binds nothing, and refusing it would be a refusal about nothing.
+   *
+   * `going` is what the same call is about to remove, as the two guards above
+   * it have: a push that deletes a folder deletes the documents in it too, and
+   * a document that will not be there either is not left unbound.
+   *
+   * Per target rather than in one query: an `_index` delete is rare and a push
+   * carrying several of them is rarer still, while one query per folder is what
+   * keeps each refusal able to name the documents *that* folder binds.
+   */
+  private async assertFolderBindingsFree(
+    session: ClientSession | null,
+    ctx: ContentContext,
+    targets: { key: string; locale: string }[],
+    going: { key: string; locale: string }[] = [],
+  ): Promise<void> {
+    for (const target of targets) {
+      if (target.locale !== ctx.project.defaultLocale) continue
+      const folder = indexFolderOf(target.key)
+      // A `defaultSchema` under `_schemas/` or `_singletons/` is inert
+      // (`folderDefaultsApplyTo`), so such an `_index` binds nothing and there
+      // is nothing here to refuse.
+      if (folder === null || !folderDefaultsApplyTo(target.key)) continue
+      const bound = await boundByFolder(this.boundDeps, session, ctx, folder, {
+        going,
+        examples: MAX_USED_BY,
+      })
+      if (bound.count === 0) continue
+      throw new InUseException(bound.examples, FOLDER_BINDS_DOCUMENTS)
+    }
+  }
+
+  /**
    * Refuses the call when live content still points at any of these keys.
    *
    * A key rather than a key and a locale: a reference carries no locale of its
@@ -1681,13 +1731,17 @@ export class DocumentsService {
         deletedAt: null,
         $or: targets.map((target) => ({ key: target.key, locale: target.locale })),
       })
-      .select({ key: 1 })
+      .select({ key: 1, locale: 1 })
       .session(session)
-      .lean<{ key: string }[]>()
+      .lean<{ key: string; locale: string }[]>()
       .exec()
     const keys = [...new Set(live.map((row) => row.key))]
     await this.assertKeysFree(session, ctx, keys, targets)
     await this.assertComponentsFree(session, ctx, keys, targets)
+    // The rows that are actually there, for the reason above: a push re-sending
+    // a deletion it already applied must not be refused for a folder whose
+    // `_index` is already gone.
+    await this.assertFolderBindingsFree(session, ctx, live, targets)
   }
 
   /**

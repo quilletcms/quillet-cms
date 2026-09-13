@@ -2971,6 +2971,114 @@ describe('component settings, end to end', () => {
     })
   })
 
+  describe('nothing may be left bound to nothing', () => {
+    /** A component with a rich text field: the body is sanitised while bound. */
+    const NOTE = {
+      type: 'object',
+      properties: { body: { type: 'string', 'x-quillet': { widget: 'richtext' } } },
+      additionalProperties: false,
+    }
+
+    /** What a caller writes when it wants a script on the delivery API. */
+    const DIRTY = '<p onclick="steal()">Hallo<script>steal()</script></p>'
+
+    /** `zzz/` defaults to `note`, and `zzz/p` is bound by the folder alone. */
+    async function folderBound(): Promise<Fixture> {
+      const it = await fixture()
+      await it.api.put('_schemas/note', 'en-US', { type: 'json', content: NOTE }).expect(200)
+      await it.api
+        .put('zzz/_index', 'en-US', { type: 'json', content: { defaultSchema: 'note' } })
+        .expect(200)
+      const saved = await it.api
+        .put('zzz/p', 'en-US', { type: 'json', content: { body: DIRTY } })
+        .expect(200)
+      expect(saved.body.content).toEqual({ body: '<p>Hallo</p>' })
+      expect(saved.body.schemaSource).toBe('folder')
+      return it
+    }
+
+    it('refuses deleting an `_index` that binds documents, and names them', async () => {
+      const { api, d } = await folderBound()
+
+      // The asymmetry this closes: deleting the component is refused *for
+      // these very documents*, and deleting the folder that binds them was a
+      // 204 with no guard at all — so the next ordinary save stored the script
+      // verbatim, published it and delivered it.
+      const component = await api.del('_schemas/note', 'en-US').expect(409)
+      expect(component.body.usedBy).toEqual([{ key: 'zzz/p', locale: 'en-US' }])
+
+      const res = await api.del('zzz/_index', 'en-US').expect(409)
+      expect(res.body).toEqual({
+        error: 'in_use',
+        message: 'This folder binds documents to a component.',
+        usedBy: [{ key: 'zzz/p', locale: 'en-US' }],
+      })
+
+      // Still bound, so the body is still sanitised, published and served.
+      const again = await api.put('zzz/p', 'en-US', { type: 'json', content: { body: DIRTY } })
+      expect(again.status).toBe(200)
+      expect(again.body.content).toEqual({ body: '<p>Hallo</p>' })
+      await api.publish([{ key: '_schemas/note' }, { key: 'zzz/p' }]).expect(200)
+      const served = await d.content('zzz/p').expect(200)
+      expect(served.body.content).toEqual({ body: '<p>Hallo</p>' })
+    })
+
+    it('allows it once nothing under the folder is bound by it', async () => {
+      const { api } = await folderBound()
+      await api.del('zzz/p', 'en-US').expect(204)
+      await api.del('zzz/_index', 'en-US').expect(204)
+    })
+
+    it('allows an `_index` that binds nothing, and one in another locale', async () => {
+      const { api } = await folderBound()
+      // Folder settings are read from the default locale's row, so no other
+      // locale's `_index` binds anything and none of them is refused.
+      await api.put('zzz/_index', 'de-DE', { type: 'json', content: { title: 'Z' } }).expect(200)
+      await api.del('zzz/_index', 'de-DE').expect(204)
+
+      // And a folder that names no default binds nothing whatever it holds.
+      await api.put('aaa/_index', 'en-US', { type: 'json', content: { title: 'A' } }).expect(200)
+      await api.put('aaa/q', 'en-US', { type: 'json', content: {} }).expect(200)
+      await api.del('aaa/_index', 'en-US').expect(204)
+    })
+
+    it('does not count a document bound nearer than the folder', async () => {
+      const { api } = await folderBound()
+      // Its own `schema:` is what binds it, so the folder default is not.
+      await api
+        .put('zzz/p', 'en-US', { type: 'json', schema: 'note', content: { body: DIRTY } })
+        .expect(200)
+      await api.del('zzz/_index', 'en-US').expect(204)
+    })
+
+    it('refuses the whole push, or lets the folder go with its documents', async () => {
+      const { api, cli } = await folderBound()
+      const refused = await cli
+        .bulk({
+          documents: [{ key: 'notes/x', locale: 'en-US', type: 'json', content: {} }],
+          deletions: [{ key: 'zzz/_index', locale: 'en-US' }],
+        })
+        .expect(409)
+      expect(refused.body).toMatchObject({
+        error: 'in_use',
+        message: 'This folder binds documents to a component.',
+        usedBy: [{ key: 'zzz/p', locale: 'en-US' }],
+      })
+      await api.get('notes/x', 'en-US').expect(404)
+
+      // The documents it binds go in the same push, so nothing is left unbound.
+      await cli
+        .bulk({
+          deletions: [
+            { key: 'zzz/p', locale: 'en-US' },
+            { key: 'zzz/_index', locale: 'en-US' },
+          ],
+        })
+        .expect(200)
+      await api.get('zzz/_index', 'en-US').expect(404)
+    })
+  })
+
   describe('a decision never rests on a bounded scan', () => {
     /**
      * `MAX_SCANNED` bounds the scan behind the component listing and the

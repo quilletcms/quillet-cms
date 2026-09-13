@@ -167,6 +167,16 @@ export type CountOptions = {
   going?: readonly BoundReferrer[]
   /** Whether `_singletons/<name>` itself counts as bound to `<name>`. */
   singletonKey?: boolean
+  /**
+   * Count only the rows *this folder's own* `defaultSchema` binds, rather than
+   * every row bound to the names by any route.
+   *
+   * What `boundByFolder` asks with, and the only narrowing that changes which
+   * clauses are written: a row bound by its own `schema`, by its key or by a
+   * deeper folder is not bound by this one, so removing this folder's default
+   * leaves it exactly where it was.
+   */
+  folder?: string
   /** How many rows to name. `0` asks for the count alone. */
   examples?: number
 }
@@ -218,12 +228,20 @@ export async function countBoundTo(
   }
   const scope = { ...bindingScope, deletedAt: null }
 
+  // Narrowed to one folder's own default, the first three routes are the ones
+  // that say this folder is *not* what binds the row — so the question is the
+  // folder clause alone.
+  const only = options.folder
+
   // The row says so itself.
-  const clauses: QueryFilter<DocumentDocument>[] = [{ schemaName: { $in: names } }]
+  const clauses: QueryFilter<DocumentDocument>[] = []
+  if (only === undefined) clauses.push({ schemaName: { $in: names } })
 
   // The reserved key says so: `_singletons/<name>` is the one instance of
   // `<name>` whatever its row carries (§6.6).
-  if (options.singletonKey) clauses.push({ key: { $in: names.map(singletonKeyOf) } })
+  if (only === undefined && options.singletonKey) {
+    clauses.push({ key: { $in: names.map(singletonKeyOf) } })
+  }
 
   // The *key* says so: a translation that names nothing of its own is bound by
   // the default locale's row. Those keys are the ones the first clause already
@@ -234,10 +252,13 @@ export async function countBoundTo(
   // still instances of the component and still a reason to refuse a delete.
   // The rows *counted* are live either way — this only decides which of them
   // are bound.
-  const namedKeys = await deps.documents
-    .distinct('key', { ...bindingScope, locale: defaultLocale, schemaName: { $in: names } })
-    .session(session)
-    .exec()
+  const namedKeys =
+    only === undefined
+      ? await deps.documents
+          .distinct('key', { ...bindingScope, locale: defaultLocale, schemaName: { $in: names } })
+          .session(session)
+          .exec()
+      : []
   if (namedKeys.length > 0) {
     clauses.push({ key: { $in: namedKeys }, locale: { $ne: defaultLocale }, schemaName: null })
   }
@@ -253,7 +274,9 @@ export async function countBoundTo(
     defaultLocale,
     session,
   )
-  const naming = [...byFolder].filter(([, name]) => names.includes(name)).map(([folder]) => folder)
+  const naming = [...byFolder]
+    .filter(([folder, name]) => names.includes(name) && (only === undefined || folder === only))
+    .map(([folder]) => folder)
   if (naming.length > 0) {
     const folders = [...byFolder.keys()]
     const inherits = naming.map((folder) => ({
@@ -291,6 +314,10 @@ export async function countBoundTo(
     })
   }
 
+  // Narrowed to a folder that turns out to name none of these components, no
+  // clause was written at all — and `$or: []` is not a filter Mongo accepts.
+  if (clauses.length === 0) return { count: 0, examples: [] }
+
   const filter: QueryFilter<DocumentDocument> = {
     ...scope,
     ...(options.exclude?.length ? { key: { $nin: [...options.exclude] } } : {}),
@@ -312,6 +339,51 @@ export async function countBoundTo(
     .lean<BoundReferrer[]>()
     .exec()
   return { count, examples: examples.map((row) => ({ key: row.key, locale: row.locale })) }
+}
+
+/**
+ * The live documents a folder's own `defaultSchema` is what binds — which is
+ * to say the documents deleting that folder's `_index` would leave bound to
+ * nothing.
+ *
+ * **The invariant**: no operation may leave a document whose stored body was
+ * written under a binding without that binding. A bound body is sanitised on
+ * the way in and again at publish; an unbound one is stored exactly as it was
+ * sent and delivered the same way. So taking a binding away from a document
+ * that already has one is how a `<script>` reaches the public API, and it is
+ * refused wherever it can happen: here for a folder's `_index`, and in
+ * `DocumentsService.assertStaysBound` for a save that would clear a row's own
+ * `schema`.
+ *
+ * Refusal rather than rebinding, because a folder can bind unboundedly many
+ * documents while a refusal is bounded and predictable — the caller deletes the
+ * documents, or binds them directly, and then the folder goes.
+ *
+ * Through `countBoundTo`, so the refusal that stops a folder's `_index` going
+ * and the refusal that stops the *component* going are the same reader asking
+ * the same question two ways round. Two readers of one rule is how this branch
+ * has been bitten five times.
+ *
+ * Answers nothing for a folder whose `_index` names no default, for the two
+ * reserved folders — where a `defaultSchema` is inert (`folderDefaultsApplyTo`)
+ * — and for a folder whose default names a component nothing inherits.
+ */
+export async function boundByFolder(
+  deps: BoundDeps,
+  session: ClientSession | null,
+  ctx: ContentContext,
+  folder: string,
+  options: Pick<CountOptions, 'going' | 'examples'> = {},
+): Promise<BoundCount> {
+  const byFolder = await deps.folders.defaultSchemasByFolder(
+    ctx.project._id,
+    ctx.environment._id,
+    ctx.project.defaultLocale,
+    session,
+  )
+  const name = byFolder.get(folder)
+  if (name === undefined) return { count: 0, examples: [] }
+  return countBoundTo(deps, session, ctx, [name], { ...options, folder })
 }
 
 /**

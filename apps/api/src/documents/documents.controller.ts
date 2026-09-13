@@ -350,6 +350,13 @@ export class DocumentsController {
       'translations are given that component explicitly as well, in the same ' +
       'transaction; a key with more than 100 of them is refused with 409 `in_use` ' +
       'instead. ' +
+      'Deleting a folder’s `_index` in the default locale is refused the same way, with ' +
+      'the message `This folder binds documents to a component.`, while its ' +
+      '`defaultSchema` is what binds live documents under it — `usedBy` names them. No ' +
+      'operation may leave a document whose stored body was written under a binding ' +
+      'without that binding: an unbound body is stored and served exactly as it was ' +
+      'sent. Delete those documents, or bind them directly, and the folder goes. An ' +
+      '`_index` in any other locale binds nothing and is never refused for this. ' +
       'The folder’s `syncSource` is decided before the document is looked for, so an ' +
       'actor the folder refuses hears the same 403 whether or not the key exists: the ' +
       '404 is not an existence oracle for a folder the caller may not read.',

@@ -25,6 +25,20 @@ export const IN_USE =
 export const COMPONENT_IN_USE = 'This component is in use.'
 
 /**
+ * The sentence a folder's `_index` gets when its `defaultSchema` is what binds
+ * the documents under it.
+ *
+ * The same envelope and the same register as `COMPONENT_IN_USE`, because it is
+ * the other half of one rule: deleting the component was already refused 409
+ * naming those very documents, and deleting the folder that binds them to it
+ * was a 204 with no guard at all — which left every one of them bound to
+ * nothing, so the next ordinary save stored its rich text raw and delivery
+ * served it. `usedBy` names them for the same reason it does there: a caller
+ * told only that something is bound has nothing to go and change.
+ */
+export const FOLDER_BINDS_DOCUMENTS = 'This folder binds documents to a component.'
+
+/**
  * The sentence a delete refused for holding a key's binding gets.
  *
  * A schema binds a *key*, and the default locale's row is where that binding

@@ -644,6 +644,14 @@ curl -s -i -X DELETE "$E/documents/_schemas/hero?locale=en-US" -u "$CLI"
 #  "usedBy":[{"key":"landing/spring","locale":"en-US"}]}
 ```
 
+Deleting the _folder_ that binds them is refused the same way — `DELETE
+…/documents/landing/_index` answers 409 `This folder binds documents to a
+component.` with the same `usedBy`. No operation may leave a document whose
+stored body was written under a binding without that binding: a bound body is
+sanitised on the way in and again at publish, and an unbound one is stored and
+served exactly as it was sent. Delete the documents, or bind them directly, and
+the `_index` goes.
+
 A **singleton** lives at the reserved key `_singletons/<name>`, is bound to its
 component by that key alone, and — unlike `_schemas/` — is served and listed by
 delivery, which is how a site reads its settings:
