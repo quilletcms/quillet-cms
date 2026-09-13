@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "build": "nest build",
-    "dev": "nest start --watch",
+    "dev": "node --env-file-if-exists=../../.env ../../node_modules/.bin/nest start --watch",
     "test": "NODE_OPTIONS=\"--experimental-vm-modules --no-warnings=ExperimentalWarning\" jest",
     "lint": "eslint .",
     "migrate": "tsc -p tsconfig.migrate.json && node dist/.scripts/scripts/migrate.js",

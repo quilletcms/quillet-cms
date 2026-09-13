@@ -26,11 +26,11 @@ cp .env.example .env         # then put a real SESSION_SECRET in it
 
 `SESSION_SECRET` has to be at least 32 characters; `openssl rand -base64 48`
 produces something suitable. It signs the session cookie, so rotating it
-invalidates every session at once. Nothing loads `.env` for you — the API reads the
-process environment — so export it before starting:
+invalidates every session at once. `npm run dev` reads `.env` for you; the API
+itself reads only the process environment, so a deployment passes real variables
+in and needs no file:
 
 ```bash
-set -a && . ./.env && set +a
 npm run dev
 ```
 
@@ -107,7 +107,7 @@ checkout. Every address, button and sentence below is the one on screen; each
 step is one action, followed by what you should see. Two `curl` steps use the
 key a step above prints once.
 
-1. **Start the stack.** `docker compose up -d`, then `set -a && . ./.env && set +a && npm run dev` — the API answers on http://localhost:3000 (`curl http://localhost:3000/readyz` prints `{"status":"ok","mongo":"up","redis":"up"}`) and the dashboard on http://localhost:5173.
+1. **Start the stack.** `docker compose up -d`, then `npm run dev` — the API answers on http://localhost:3000 (`curl http://localhost:3000/readyz` prints `{"status":"ok","mongo":"up","redis":"up"}`) and the dashboard on http://localhost:5173.
 2. **Open http://localhost:5173** — you are sent to **Sign in** (`/login`).
 3. **Press "Create one"** under the form — **Create account**. Fill Name, Email and a Password of at least 12 characters, press **Create account** — back on **Sign in** with the notice "Account created — sign in to continue."
 4. **Sign in** — **Projects**, "No projects yet", with a **Create a project** button.
