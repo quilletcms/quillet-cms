@@ -6,6 +6,42 @@ import path from 'node:path'
 
 const api = process.env.VITE_API_ORIGIN ?? 'http://localhost:3000'
 
+/**
+ * One line when the dev server is actually listening, in the shape the API
+ * writes — so `npm run dev` ends in two lines that say the same kind of thing
+ * about both halves, rather than Vite's banner beside a JSON record.
+ *
+ * Vite's own banner still prints; this is the line that matches the API's, and
+ * it is the one that is true of the port finally bound, which is not always the
+ * configured one when something else already holds it.
+ */
+function announce() {
+  return {
+    name: 'quillet-announce',
+    apply: 'serve' as const,
+    configureServer(server: {
+      httpServer: { once(e: string, fn: () => void): void } | null
+      resolvedUrls: { local: string[] } | null
+    }) {
+      server.httpServer?.once('listening', () => {
+        // Deferred a tick: `resolvedUrls` is filled in after this event.
+        setTimeout(() => {
+          const url = server.resolvedUrls?.local[0] ?? 'http://localhost:5173'
+          process.stdout.write(
+            JSON.stringify({
+              level: 'info',
+              time: new Date().toISOString(),
+              requestId: null,
+              context: 'Quillet',
+              message: `Dashboard listening on ${url.replace(/\/$/, '')} — API on ${api}`,
+            }) + '\n',
+          )
+        }, 0)
+      })
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => ({
   plugins: [
     // Order matters: the router plugin must run before react so route files are
@@ -13,6 +49,7 @@ export default defineConfig(({ mode }) => ({
     tanstackRouter({ target: 'react', autoCodeSplitting: true }),
     react(),
     tailwindcss(),
+    announce(),
   ],
   resolve: { alias: { '@': path.resolve(import.meta.dirname, 'src') } },
   server: {
