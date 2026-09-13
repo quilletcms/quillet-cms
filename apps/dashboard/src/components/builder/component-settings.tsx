@@ -141,7 +141,11 @@ export function ComponentSettings({
               aria-invalid={wiring['aria-invalid']}
               className="w-full max-w-80"
             >
-              <SelectValue />
+              {/* A placeholder, so a value matching no item still reads as
+                  something. `setComponent` keeps `preview` naming a field that
+                  exists, so this is the belt under the braces rather than the
+                  thing on screen. */}
+              <SelectValue placeholder="None" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={NONE}>None</SelectItem>

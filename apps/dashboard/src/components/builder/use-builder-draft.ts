@@ -8,7 +8,7 @@ import { isObject } from '@/lib/json-schema-problems'
 import { SCHEMAS_SEGMENT } from '@/lib/key'
 import { componentPath } from '@/lib/tree'
 import { emitSchema, newComponent, parseSchema, type BuilderComponent } from '@/lib/schema-builder'
-import { NO_PROBLEMS, placeBuilderProblems, type BuilderProblems } from './model'
+import { holdsText, NO_PROBLEMS, placeBuilderProblems, type BuilderProblems } from './model'
 import type { components } from '@/api/schema'
 
 type DocumentView = components['schemas']['DocumentView']
@@ -165,7 +165,18 @@ export function useBuilderDraft({ slug, env, locale, name, urlEnv, doc }: Option
   )
 
   const [source, setSource] = useState<'model' | 'text'>(opening === 'builder' ? 'model' : 'text')
-  const [component, setComponent] = useState<BuilderComponent>(initial.component)
+  const [component, setModel] = useState<BuilderComponent>(initial.component)
+  /**
+   * Which *row* the preview names, by id.
+   *
+   * `x-quillet.preview` is emitted as a name, and a name is exactly what a
+   * rename changes; a row keeps its id through one. So the id is what can
+   * follow the field the person actually chose, and the name is recomputed
+   * from it on every edit (`setComponent` below).
+   */
+  const previewId = useRef<string | null>(
+    initial.component.fields.find((field) => field.name === initial.component.preview)?.id ?? null,
+  )
   const [text, setText] = useState(initial.text)
   const [typedName, setTypedName] = useState('')
   const [problems, setProblems] = useState<BuilderProblems>(NO_PROBLEMS)
@@ -177,6 +188,49 @@ export function useBuilderDraft({ slug, env, locale, name, urlEnv, doc }: Option
   // "leave without saving?" over a component that has just been saved is the
   // screen arguing with itself.
   const [departing, setDeparting] = useState(false)
+
+  /**
+   * The builder's own edits, with `x-quillet.preview` kept honest (§3.2).
+   *
+   * Nothing reconciled it before, and all three ways a field can stop being
+   * one the preview may name went the same way: the select's value matched no
+   * item, so the trigger drew the empty string — not "None", not the stale
+   * name — while the draft kept the old name and the API refused the save
+   * (`notAField`, or `PREVIEW_MUST_BE_TEXT` for a retype). The control said
+   * nothing at all until a save was attempted, about a thing that was
+   * invisible.
+   *
+   * Only the builder's edits go through here. The JSON → Builder crossing
+   * deliberately does not: §3.8 is that the builder never rewrites a schema it
+   * did not open, and repointing somebody's `preview` on a tab change would be
+   * exactly that.
+   */
+  const setComponent = useCallback(
+    (next: BuilderComponent) => {
+      // A pick. Remember the row it named; `''` is None, which names no row.
+      if (next.preview !== component.preview) {
+        previewId.current =
+          next.preview === ''
+            ? null
+            : (next.fields.find((field) => field.name === next.preview)?.id ?? null)
+        setModel(next)
+        return
+      }
+      const row = next.fields.find((field) => field.id === previewId.current)
+      // Removed, or no longer a field that holds text: there is nothing left
+      // for `preview` to name, and the stale name is a save the API refuses.
+      if (previewId.current === null || row === undefined || !holdsText(row)) {
+        previewId.current = null
+        setModel(next.preview === '' ? next : { ...next, preview: '' })
+        return
+      }
+      // Renamed: follow it — including through the empty middle of somebody
+      // clearing the Name box before typing the new one, which reads as None
+      // for those keystrokes and comes back with the name.
+      setModel(row.name === next.preview ? next : { ...next, preview: row.name })
+    },
+    [component.preview],
+  )
 
   /**
    * Why the Builder tab cannot be entered, for the text as it stands.
@@ -222,7 +276,10 @@ export function useBuilderDraft({ slug, env, locale, name, urlEnv, doc }: Option
         }
         const result = parseSchema(parsed)
         if (!result.buildable) return
-        setComponent(result.component)
+        setModel(result.component)
+        previewId.current =
+          result.component.fields.find((field) => field.name === result.component.preview)?.id ??
+          null
       }
       setSource('model')
       setChosen('builder')
@@ -323,10 +380,13 @@ export function useBuilderDraft({ slug, env, locale, name, urlEnv, doc }: Option
     })
   }, [departing, navigate, slug, urlEnv])
 
-  const onComponentChange = useCallback((next: BuilderComponent) => {
-    setComponent(next)
-    setSaved(false)
-  }, [])
+  const onComponentChange = useCallback(
+    (next: BuilderComponent) => {
+      setComponent(next)
+      setSaved(false)
+    },
+    [setComponent],
+  )
 
   const onTextChange = useCallback((next: string) => {
     setText(next)

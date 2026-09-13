@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { server } from '../msw/server'
@@ -8,6 +8,9 @@ import { renderRoute } from '../render'
 import { builderPath, give, HERO } from './world'
 
 const PUT = '/api/v1/projects/:project/envs/:env/documents/*'
+
+const bodyOf = (name: string) =>
+  state.documents.get(`_schemas/${name}@en-US`)!.content as Record<string, unknown>
 
 describe('a component’s own settings', () => {
   it('offers the five settings, with the name disabled on an existing component', async () => {
@@ -160,5 +163,67 @@ describe('a component’s own settings', () => {
     await user.clear(name)
     await user.type(name, 'ref')
     expect(screen.getByText('`ref` is reserved for the generated types.')).toBeInTheDocument()
+  })
+})
+
+/**
+ * What `x-quillet.preview` does when the field it names stops being a field it
+ * can name (§3.2).
+ *
+ * Nothing reconciled it, so all three of these left the trigger drawing the
+ * empty string — not "None", not the stale name, nothing — while the draft
+ * kept the old name and the API refused the save with `notAField` or
+ * `PREVIEW_MUST_BE_TEXT`. Invisible to the rest of the suite by construction:
+ * the msw double does not meta-validate a schema at all.
+ */
+describe('the preview field, when the field it names changes', () => {
+  it('follows a rename', async () => {
+    give('hero', HERO)
+    const user = userEvent.setup()
+    await renderRoute(builderPath('hero'))
+
+    const row = await screen.findByRole('listitem', { name: /^headline/ })
+    await user.click(within(row).getByRole('button', { name: 'Edit headline' }))
+    const name = within(row).getByLabelText('Name')
+    await user.clear(name)
+    await user.type(name, 'heading')
+
+    expect(screen.getByRole('combobox', { name: 'Preview field' })).toHaveTextContent('heading')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(bodyOf('hero')['x-quillet']).toMatchObject({ preview: 'heading' }))
+  })
+
+  it('clears when the field is removed', async () => {
+    give('hero', HERO)
+    const user = userEvent.setup()
+    await renderRoute(builderPath('hero'))
+
+    const row = await screen.findByRole('listitem', { name: /^headline/ })
+    await user.click(within(row).getByRole('button', { name: 'Remove headline' }))
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Remove the field `headline`?' })).getByRole(
+        'button',
+        { name: 'Remove' },
+      ),
+    )
+
+    expect(screen.getByRole('combobox', { name: 'Preview field' })).toHaveTextContent('None')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(bodyOf('hero')['x-quillet']).not.toHaveProperty('preview'))
+  })
+
+  it('clears when the field stops holding text', async () => {
+    give('hero', HERO)
+    const user = userEvent.setup()
+    await renderRoute(builderPath('hero'))
+
+    const row = await screen.findByRole('listitem', { name: /^headline/ })
+    await user.click(within(row).getByRole('button', { name: 'Edit headline' }))
+    await user.click(within(row).getByRole('combobox', { name: 'Type' }))
+    await user.click(screen.getByRole('option', { name: 'Image' }))
+
+    expect(screen.getByRole('combobox', { name: 'Preview field' })).toHaveTextContent('None')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(bodyOf('hero')['x-quillet']).not.toHaveProperty('preview'))
   })
 })
