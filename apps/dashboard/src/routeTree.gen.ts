@@ -22,6 +22,8 @@ import { Route as AppPProjectMediaRouteImport } from './routes/_app/p.$project/m
 import { Route as AppPProjectSchemasRouteImport } from './routes/_app/p.$project/schemas'
 import { Route as AppPProjectSettingsRouteImport } from './routes/_app/p.$project/settings'
 import { Route as AppPProjectComponentsIndexRouteImport } from './routes/_app/p.$project/components/index'
+import { Route as AppPProjectComponentsNameRouteImport } from './routes/_app/p.$project/components/$name'
+import { Route as AppPProjectComponentsNewRouteImport } from './routes/_app/p.$project/components/new'
 import { Route as AppPProjectDocsIndexRouteImport } from './routes/_app/p.$project/docs/index'
 import { Route as AppPProjectDocsSplatRouteImport } from './routes/_app/p.$project/docs.$'
 import { Route as AppPProjectSettingsIndexRouteImport } from './routes/_app/p.$project/settings/index'
@@ -94,6 +96,18 @@ const AppPProjectComponentsIndexRoute =
     path: '/',
     getParentRoute: () => AppPProjectComponentsRoute,
   } as any)
+const AppPProjectComponentsNameRoute =
+  AppPProjectComponentsNameRouteImport.update({
+    id: '/$name',
+    path: '/$name',
+    getParentRoute: () => AppPProjectComponentsRoute,
+  } as any)
+const AppPProjectComponentsNewRoute =
+  AppPProjectComponentsNewRouteImport.update({
+    id: '/new',
+    path: '/new',
+    getParentRoute: () => AppPProjectComponentsRoute,
+  } as any)
 const AppPProjectDocsIndexRoute = AppPProjectDocsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -140,6 +154,8 @@ export interface FileRoutesByFullPath {
   '/p/$project/schemas': typeof AppPProjectSchemasRoute
   '/p/$project/settings': typeof AppPProjectSettingsRouteWithChildren
   '/p/$project/': typeof AppPProjectIndexRoute
+  '/p/$project/components/$name': typeof AppPProjectComponentsNameRoute
+  '/p/$project/components/new': typeof AppPProjectComponentsNewRoute
   '/p/$project/docs/$': typeof AppPProjectDocsSplatRoute
   '/p/$project/settings/environments': typeof AppPProjectSettingsEnvironmentsRoute
   '/p/$project/settings/keys': typeof AppPProjectSettingsKeysRoute
@@ -156,6 +172,8 @@ export interface FileRoutesByTo {
   '/p/$project/media': typeof AppPProjectMediaRoute
   '/p/$project/schemas': typeof AppPProjectSchemasRoute
   '/p/$project': typeof AppPProjectIndexRoute
+  '/p/$project/components/$name': typeof AppPProjectComponentsNameRoute
+  '/p/$project/components/new': typeof AppPProjectComponentsNewRoute
   '/p/$project/docs/$': typeof AppPProjectDocsSplatRoute
   '/p/$project/settings/environments': typeof AppPProjectSettingsEnvironmentsRoute
   '/p/$project/settings/keys': typeof AppPProjectSettingsKeysRoute
@@ -178,6 +196,8 @@ export interface FileRoutesById {
   '/_app/p/$project/schemas': typeof AppPProjectSchemasRoute
   '/_app/p/$project/settings': typeof AppPProjectSettingsRouteWithChildren
   '/_app/p/$project/': typeof AppPProjectIndexRoute
+  '/_app/p/$project/components/$name': typeof AppPProjectComponentsNameRoute
+  '/_app/p/$project/components/new': typeof AppPProjectComponentsNewRoute
   '/_app/p/$project/docs/$': typeof AppPProjectDocsSplatRoute
   '/_app/p/$project/settings/environments': typeof AppPProjectSettingsEnvironmentsRoute
   '/_app/p/$project/settings/keys': typeof AppPProjectSettingsKeysRoute
@@ -200,6 +220,8 @@ export interface FileRouteTypes {
     | '/p/$project/schemas'
     | '/p/$project/settings'
     | '/p/$project/'
+    | '/p/$project/components/$name'
+    | '/p/$project/components/new'
     | '/p/$project/docs/$'
     | '/p/$project/settings/environments'
     | '/p/$project/settings/keys'
@@ -216,6 +238,8 @@ export interface FileRouteTypes {
     | '/p/$project/media'
     | '/p/$project/schemas'
     | '/p/$project'
+    | '/p/$project/components/$name'
+    | '/p/$project/components/new'
     | '/p/$project/docs/$'
     | '/p/$project/settings/environments'
     | '/p/$project/settings/keys'
@@ -237,6 +261,8 @@ export interface FileRouteTypes {
     | '/_app/p/$project/schemas'
     | '/_app/p/$project/settings'
     | '/_app/p/$project/'
+    | '/_app/p/$project/components/$name'
+    | '/_app/p/$project/components/new'
     | '/_app/p/$project/docs/$'
     | '/_app/p/$project/settings/environments'
     | '/_app/p/$project/settings/keys'
@@ -345,6 +371,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPProjectComponentsIndexRouteImport
       parentRoute: typeof AppPProjectComponentsRoute
     }
+    '/_app/p/$project/components/$name': {
+      id: '/_app/p/$project/components/$name'
+      path: '/$name'
+      fullPath: '/p/$project/components/$name'
+      preLoaderRoute: typeof AppPProjectComponentsNameRouteImport
+      parentRoute: typeof AppPProjectComponentsRoute
+    }
+    '/_app/p/$project/components/new': {
+      id: '/_app/p/$project/components/new'
+      path: '/new'
+      fullPath: '/p/$project/components/new'
+      preLoaderRoute: typeof AppPProjectComponentsNewRouteImport
+      parentRoute: typeof AppPProjectComponentsRoute
+    }
     '/_app/p/$project/docs/': {
       id: '/_app/p/$project/docs/'
       path: '/'
@@ -391,10 +431,14 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppPProjectComponentsRouteChildren {
+  AppPProjectComponentsNameRoute: typeof AppPProjectComponentsNameRoute
+  AppPProjectComponentsNewRoute: typeof AppPProjectComponentsNewRoute
   AppPProjectComponentsIndexRoute: typeof AppPProjectComponentsIndexRoute
 }
 
 const AppPProjectComponentsRouteChildren: AppPProjectComponentsRouteChildren = {
+  AppPProjectComponentsNameRoute: AppPProjectComponentsNameRoute,
+  AppPProjectComponentsNewRoute: AppPProjectComponentsNewRoute,
   AppPProjectComponentsIndexRoute: AppPProjectComponentsIndexRoute,
 }
 

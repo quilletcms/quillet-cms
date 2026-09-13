@@ -23,6 +23,16 @@ interface HistorySheetProps {
   locale: string
   /** The version on screen, when the address is showing a past one. */
   viewing?: number
+  /**
+   * Controlled openness, for a sheet the address opens.
+   *
+   * The builder's library row links to `?versions=` (§6.7), which is a *link*:
+   * a menu item that had to mount the screen and then reach into it would be
+   * one click that navigates and a second that opens. Left out, the sheet owns
+   * the state itself, which is what the trigger wants.
+   */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }
 
 /**
@@ -36,11 +46,25 @@ interface HistorySheetProps {
  * document, and fetching it for every document anybody opens would be a request
  * per navigation for a panel most visits never show.
  */
-export function HistorySheet({ slug, env, documentKey, locale, viewing }: HistorySheetProps) {
-  const [open, setOpen] = useState(false)
+export function HistorySheet({
+  slug,
+  env,
+  documentKey,
+  locale,
+  viewing,
+  open: controlledOpen,
+  onOpenChange,
+}: HistorySheetProps) {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const navigate = useNavigate()
   const me = useMe()
+  const open = controlledOpen ?? uncontrolledOpen
   const versions = useVersions(slug, env, documentKey, locale, { enabled: open })
+
+  function setOpen(next: boolean) {
+    if (controlledOpen === undefined) setUncontrolledOpen(next)
+    onOpenChange?.(next)
+  }
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>

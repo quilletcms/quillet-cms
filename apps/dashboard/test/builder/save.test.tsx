@@ -1,0 +1,142 @@
+import { describe, expect, it } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { fx } from '../msw/fixtures'
+import { server } from '../msw/server'
+import { state } from '../msw/state'
+import { renderRoute } from '../render'
+import { builderPath, give, HERO } from './world'
+
+const bodyOf = (name: string) =>
+  state.documents.get(`_schemas/${name}@en-US`)!.content as Record<string, unknown>
+
+describe('saving a component', () => {
+  it('saves what the builder holds as the component’s body', async () => {
+    const user = userEvent.setup()
+    await renderRoute(builderPath('cta'))
+    await screen.findByRole('list', { name: 'Fields' })
+
+    await user.click(screen.getByRole('button', { name: 'Add field' }))
+    const row = within(screen.getByRole('list', { name: 'Fields' }))
+      .getAllByRole('listitem')
+      .at(-1)!
+    await user.type(within(row).getByLabelText('Name'), 'note')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      const body = bodyOf('cta')
+      expect((body.properties as Record<string, unknown>).note).toEqual({ type: 'string' })
+      expect((body['x-quillet'] as { order: string[] }).order).toContain('note')
+    })
+  })
+
+  it('keeps a reorder, which the content hash cannot see as a change', async () => {
+    give('hero', HERO)
+    const user = userEvent.setup()
+    await renderRoute(builderPath('hero'))
+
+    const handle = await screen.findByRole('button', { name: 'Move image' })
+    handle.focus()
+    await user.keyboard('{Alt>}{ArrowUp}{/Alt}')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      // The order is written into `x-quillet.order` precisely because the hash
+      // canonicalises objects by sorted key: a reorder in key position would
+      // hash equal to the head and be dropped as a no-op (§2.2).
+      expect((bodyOf('hero')['x-quillet'] as { order: string[] }).order).toEqual([
+        'image',
+        'headline',
+        'cta',
+        'sku',
+      ])
+    })
+  })
+
+  it('creates the component on the first save of a new one', async () => {
+    const user = userEvent.setup()
+    const { router } = await renderRoute(`/p/${fx.project.slug}/components/new`)
+
+    await user.type(await screen.findByLabelText('Name'), 'faq')
+    await user.type(screen.getByLabelText('Title'), 'FAQ')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/p/${fx.project.slug}/components/faq`),
+    )
+    // In the project's default locale: a component is not translated content,
+    // and the API reads the default locale's copy as the one in force.
+    expect(state.documents.has('_schemas/faq@en-US')).toBe(true)
+    // The smallest component the API will take: no `x-quillet` at all, because
+    // an empty `order` is a 422 ("List at least one field.").
+    expect(bodyOf('faq')).toEqual({
+      type: 'object',
+      title: 'FAQ',
+      properties: {},
+      additionalProperties: false,
+    })
+    // The document's title *is* the component's title (§2.1).
+    expect(state.documents.get('_schemas/faq@en-US')!.title).toBe('FAQ')
+  })
+
+  it('sends nothing while there is nothing to save', async () => {
+    const sent: string[] = []
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'PUT') sent.push(request.url)
+    })
+    give('hero', HERO)
+    const user = userEvent.setup()
+    await renderRoute(builderPath('hero'))
+
+    const save = await screen.findByRole('button', { name: 'Save' })
+    expect(save).toHaveAttribute('aria-disabled', 'true')
+    await user.click(save)
+
+    expect(sent).toEqual([])
+  })
+
+  it('warns before leaving with unsaved changes', async () => {
+    give('hero', HERO)
+    const user = userEvent.setup()
+    await renderRoute(builderPath('hero'))
+
+    await user.type(await screen.findByLabelText('Title'), '!')
+    // The sidebar's own link, not the breadcrumb's: both lead to the library.
+    const nav = screen.getByRole('navigation', { name: 'Project sections' })
+    await user.click(within(nav).getByRole('link', { name: 'Components' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Leave without saving?' })
+    // Named, so the dialog is about a thing rather than about "changes".
+    expect(within(dialog).getByText('_schemas/hero')).toBeInTheDocument()
+  })
+
+  it('says so once a save has landed, and goes quiet again', async () => {
+    give('hero', HERO)
+    const user = userEvent.setup()
+    await renderRoute(builderPath('hero'))
+
+    await user.type(await screen.findByLabelText('Title'), '!')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Saved.')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true'),
+    )
+  })
+
+  it('publishes the component through the same controls a document has', async () => {
+    const user = userEvent.setup()
+    await renderRoute(builderPath('cta'))
+
+    await user.click(await screen.findByRole('button', { name: 'Publish' }))
+
+    await waitFor(() => expect(screen.getByText('Published v1')).toBeInTheDocument())
+  })
+
+  it('opens the history from the address the library’s Versions item links to', async () => {
+    await renderRoute(`${builderPath('hero')}?versions=true`)
+
+    const sheet = await screen.findByRole('dialog', { name: 'History' })
+    expect(within(sheet).getByText('_schemas/hero (en-US)')).toBeInTheDocument()
+  })
+})

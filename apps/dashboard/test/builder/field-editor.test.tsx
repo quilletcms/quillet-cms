@@ -1,0 +1,351 @@
+import { describe, expect, it } from 'vitest'
+import { screen, within, type within as Within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { CODE_LANGUAGES } from '@/lib/schema-builder'
+import { server } from '../msw/server'
+import { renderRoute } from '../render'
+import { builderPath, give, HERO } from './world'
+
+const PUT = '/api/v1/projects/:project/envs/:env/documents/*'
+
+/** Every setting any type offers, so "exactly its own" can be checked. */
+const EVERY_SETTING = [
+  'Min length',
+  'Max length',
+  'Minimum',
+  'Maximum',
+  'Language',
+  'Options',
+  'Accept',
+  'Largest file (MB)',
+  'Target',
+  'Allowed components',
+  'Items',
+  'Minimum items',
+  'Maximum items',
+  'Values must be different',
+  'Default',
+]
+
+/** The builder open on `hero`, with one field expanded. */
+async function openField(name: string) {
+  give('hero', HERO)
+  const user = userEvent.setup()
+  await renderRoute(builderPath('hero'))
+  const row = await screen.findByRole('listitem', { name: new RegExp(`^${name}`) })
+  await user.click(within(row).getByRole('button', { name: `Edit ${name}` }))
+  return { user, row }
+}
+
+/** Switches the open field to another type, through the select somebody uses. */
+async function choose(
+  user: ReturnType<typeof userEvent.setup>,
+  scope: ReturnType<typeof Within>,
+  label: string,
+  option: string,
+) {
+  await user.click(scope.getByRole('combobox', { name: label }))
+  await user.click(screen.getByRole('option', { name: option }))
+}
+
+describe('a field’s settings', () => {
+  it('offers the six settings every field has', async () => {
+    const { row } = await openField('headline')
+    const field = within(row)
+
+    expect(field.getByLabelText('Name')).toHaveValue('headline')
+    expect(field.getByLabelText('Label')).toBeInTheDocument()
+    expect(field.getByLabelText('Help')).toBeInTheDocument()
+    expect(field.getByRole('combobox', { name: 'Type' })).toBeInTheDocument()
+    expect(field.getByRole('checkbox', { name: 'Required' })).toBeChecked()
+    expect(field.getByRole('checkbox', { name: 'Translatable' })).toBeChecked()
+  })
+
+  it('groups the type select as §3.4 groups it', async () => {
+    const { user, row } = await openField('headline')
+
+    await user.click(within(row).getByRole('combobox', { name: 'Type' }))
+    for (const group of ['Text', 'Values', 'Media', 'Links', 'Structure']) {
+      expect(screen.getByRole('group', { name: group })).toBeInTheDocument()
+    }
+    expect(screen.getByRole('option', { name: 'Block list' })).toBeInTheDocument()
+  })
+
+  it.each([
+    // `Headline` is *accepted*: §3.4's grammar is `^[a-zA-Z][a-zA-Z0-9_]*$`,
+    // so the refusal the brief asserted is a rule nobody wrote. A `$`-led name
+    // is the case that matters — a property called `$asset` would make every
+    // instance's body an asset pointer.
+    ['$asset', 'Use letters, numbers and underscores, starting with a letter.'],
+    ['_component', '`_component` is reserved.'],
+    ['image', 'Another field is already called `image`.'],
+  ])('refuses the name %s under the box', async (name, message) => {
+    const { user, row } = await openField('headline')
+    const box = within(row).getByLabelText('Name')
+
+    await user.clear(box)
+    await user.type(box, name)
+
+    expect(within(row).getByText(message)).toBeInTheDocument()
+    expect(box).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('accepts a capital, which the grammar allows', async () => {
+    const { user, row } = await openField('headline')
+    const box = within(row).getByLabelText('Name')
+
+    await user.clear(box)
+    await user.type(box, 'Headline')
+
+    expect(box).not.toHaveAttribute('aria-invalid')
+  })
+
+  it('keeps what carries over when the type changes, and drops what does not', async () => {
+    const { user, row } = await openField('headline')
+
+    await user.type(within(row).getByLabelText('Label'), 'Headline')
+    await user.type(within(row).getByLabelText('Max length'), '80')
+    await choose(user, within(row), 'Type', 'Select')
+
+    expect(within(row).getByLabelText('Label')).toHaveValue('Headline')
+    expect(within(row).getByRole('checkbox', { name: 'Required' })).toBeChecked()
+    expect(within(row).queryByLabelText('Max length')).toBeNull()
+    expect(within(row).getByRole('button', { name: 'Add option' })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['Text', ['Min length', 'Max length', 'Default']],
+    ['Long text', ['Min length', 'Max length', 'Default']],
+    ['Markdown', ['Min length', 'Max length', 'Default']],
+    ['Rich text', ['Max length']],
+    ['Code', ['Language', 'Max length', 'Default']],
+    ['Number', ['Minimum', 'Maximum', 'Default']],
+    ['Integer', ['Minimum', 'Maximum', 'Default']],
+    ['Boolean', ['Default']],
+    ['Select', ['Options', 'Default']],
+    ['Date', ['Default']],
+    ['URL', ['Default']],
+    ['Image', ['Accept', 'Largest file (MB)']],
+    ['Link', []],
+    ['Reference', ['Target']],
+    ['List', ['Items', 'Minimum items', 'Maximum items', 'Values must be different', 'Default']],
+    ['Component', ['Target']],
+    ['Block list', ['Allowed components', 'Minimum items', 'Maximum items']],
+  ])('offers %s exactly its own settings', async (type, expected) => {
+    const { user, row } = await openField('headline')
+
+    await choose(user, within(row), 'Type', type)
+
+    for (const setting of EVERY_SETTING) {
+      const present = within(row).queryByLabelText(setting) !== null
+      expect({ setting, present }).toEqual({ setting, present: expected.includes(setting) })
+    }
+  })
+
+  it.each(['Image', 'Video', 'File', 'Link', 'Reference', 'Group', 'Component', 'Block list'])(
+    'offers no default for %s',
+    async (type) => {
+      const { user, row } = await openField('headline')
+
+      await choose(user, within(row), 'Type', type)
+
+      expect(within(row).queryByLabelText('Default')).toBeNull()
+    },
+  )
+
+  it('offers the thirteen languages and nothing else', async () => {
+    const { user, row } = await openField('headline')
+
+    await choose(user, within(row), 'Type', 'Code')
+    await user.click(within(row).getByRole('combobox', { name: 'Language' }))
+
+    expect(screen.getAllByRole('option')).toHaveLength(CODE_LANGUAGES.length)
+    expect(CODE_LANGUAGES).toHaveLength(13)
+    expect(screen.getByRole('option', { name: 'shell' })).toBeInTheDocument()
+  })
+
+  it('refuses a minimum above the maximum, on the minimum', async () => {
+    const { user, row } = await openField('headline')
+
+    await user.type(within(row).getByLabelText('Max length'), '10')
+    await user.type(within(row).getByLabelText('Min length'), '20')
+
+    expect(within(row).getByText('Use a minimum no greater than the maximum.')).toBeInTheDocument()
+    expect(within(row).getByLabelText('Min length')).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('refuses a default outside the field’s own rules', async () => {
+    const { user, row } = await openField('headline')
+
+    await user.type(within(row).getByLabelText('Max length'), '3')
+    await user.type(within(row).getByLabelText('Default'), 'toolong')
+
+    expect(
+      await within(row).findByText("The default must satisfy the field's own rules."),
+    ).toBeInTheDocument()
+  })
+
+  it('uses the field’s own control for its default', async () => {
+    const { user, row } = await openField('headline')
+
+    await choose(user, within(row), 'Type', 'Boolean')
+    expect(within(row).getByRole('checkbox', { name: 'Default' })).toBeInTheDocument()
+
+    await choose(user, within(row), 'Type', 'Date')
+    expect(within(row).getByLabelText('Default')).toHaveAttribute('type', 'date')
+  })
+
+  it('manages a select’s options: add, remove, reorder, and the two refusals', async () => {
+    const { user, row } = await openField('headline')
+    await choose(user, within(row), 'Type', 'Select')
+
+    expect(within(row).getByText('Add at least one option.')).toBeInTheDocument()
+
+    await user.type(within(row).getByLabelText('Options'), 'a')
+    await user.click(within(row).getByRole('button', { name: 'Add option' }))
+    await user.type(within(row).getByLabelText('Options'), 'a')
+    await user.click(within(row).getByRole('button', { name: 'Add option' }))
+
+    expect(within(row).getByText('Options must be different: `a` is repeated.')).toBeInTheDocument()
+
+    within(row).getAllByRole('button', { name: 'Move a' })[0].focus()
+    await user.keyboard('{Alt>}{ArrowDown}{/Alt}')
+    expect(within(row).getByText('a moved to position 2 of 2.')).toBeInTheDocument()
+
+    await user.click(within(row).getAllByRole('button', { name: 'Remove a' })[0])
+    expect(within(row).getAllByRole('button', { name: 'Move a' })).toHaveLength(1)
+  })
+
+  it('offers the library as a component target, this component excluded', async () => {
+    const { user, row } = await openField('headline')
+
+    await choose(user, within(row), 'Type', 'Component')
+    await user.click(within(row).getByRole('combobox', { name: 'Target' }))
+
+    const options = screen.getAllByRole('option').map((option) => option.textContent ?? '')
+    expect(options).toContain('cta')
+    expect(options.some((option) => option.startsWith('Hero'))).toBe(false)
+    expect(options).not.toContain('Any component')
+  })
+
+  it('offers this component as a reference target, and Any component first', async () => {
+    const { user, row } = await openField('headline')
+
+    await choose(user, within(row), 'Type', 'Reference')
+    await user.click(within(row).getByRole('combobox', { name: 'Target' }))
+
+    const options = screen.getAllByRole('option').map((option) => option.textContent ?? '')
+    expect(options[0]).toBe('Any component')
+    expect(options.some((option) => option.startsWith('Hero'))).toBe(true)
+  })
+
+  it('takes allowed components for a block list, and says so while there are none', async () => {
+    const { user, row } = await openField('headline')
+
+    await choose(user, within(row), 'Type', 'Block list')
+    expect(within(row).getByText('Choose at least one component.')).toBeInTheDocument()
+
+    await choose(user, within(row), 'Allowed components', 'cta')
+    expect(within(row).getByRole('button', { name: 'Remove cta' })).toBeInTheDocument()
+    expect(within(row).queryByText('Choose at least one component.')).toBeNull()
+  })
+
+  it('says a block’s translatable flag is inert rather than offering one', async () => {
+    const { user, row } = await openField('headline')
+
+    await choose(user, within(row), 'Type', 'Block list')
+
+    expect(within(row).queryByRole('checkbox', { name: 'Translatable' })).toBeNull()
+    expect(
+      within(row).getByText('Inside a block list, blocks are translated whole.'),
+    ).toBeInTheDocument()
+  })
+
+  it('offers an embedded component neither a label, a help nor a translatable flag', async () => {
+    const { user, row } = await openField('headline')
+
+    // §3.5 gives the whole emission as `{ "$ref": "<name>" }`, so all three
+    // would be controls that silently throw away what was typed.
+    await choose(user, within(row), 'Type', 'Component')
+
+    expect(within(row).queryByLabelText('Label')).toBeNull()
+    expect(within(row).queryByLabelText('Help')).toBeNull()
+    expect(within(row).queryByRole('checkbox', { name: 'Translatable' })).toBeNull()
+    expect(
+      within(row).getByText("The embedded component's own fields decide what is translated."),
+    ).toBeInTheDocument()
+  })
+
+  it('offers a group only leaf types for its own fields', async () => {
+    const { user, row } = await openField('headline')
+
+    await choose(user, within(row), 'Type', 'Group')
+    await user.click(within(row).getByRole('button', { name: 'Add field' }))
+    const sub = within(row).getAllByRole('listitem').at(-1)!
+    await user.click(within(sub).getByRole('combobox', { name: 'Type' }))
+
+    for (const absent of ['Group', 'Component', 'Block list']) {
+      expect(screen.queryByRole('option', { name: absent })).toBeNull()
+    }
+    expect(screen.getByRole('option', { name: 'Text' })).toBeInTheDocument()
+  })
+
+  it('puts the server’s refusal of a field under that field’s control', async () => {
+    server.use(
+      http.put(PUT, () =>
+        HttpResponse.json(
+          {
+            error: 'validation_failed',
+            message: 'Could not save the document.',
+            fields: {
+              'content.properties.headline.maxLength': 'Must be an integer.',
+              'content.properties.cta.$ref': '`hero` would contain itself through `cta`.',
+            },
+          },
+          { status: 422 },
+        ),
+      ),
+    )
+    give('hero', HERO)
+    const user = userEvent.setup()
+    await renderRoute(builderPath('hero'))
+
+    await user.type(await screen.findByLabelText('Title'), '!')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    const headline = await screen.findByRole('listitem', { name: /^headline/ })
+    expect(within(headline).getByText('Must be an integer.')).toBeInTheDocument()
+    expect(within(headline).getByLabelText('Max length')).toHaveAttribute('aria-invalid', 'true')
+
+    const cta = screen.getByRole('listitem', { name: /^cta/ })
+    expect(within(cta).getByText('`hero` would contain itself through `cta`.')).toBeInTheDocument()
+    expect(within(cta).getByRole('combobox', { name: 'Target' })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+  })
+
+  it('puts a path with no control in the banner', async () => {
+    server.use(
+      http.put(PUT, () =>
+        HttpResponse.json(
+          {
+            error: 'validation_failed',
+            message: 'Could not save the document.',
+            fields: { 'content.$defs.thing': 'Unknown keyword `$defs`.' },
+          },
+          { status: 422 },
+        ),
+      ),
+    )
+    give('hero', HERO)
+    const user = userEvent.setup()
+    await renderRoute(builderPath('hero'))
+
+    await user.type(await screen.findByLabelText('Title'), '!')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('$defs.thing — Unknown keyword `$defs`.')).toBeInTheDocument()
+  })
+})
