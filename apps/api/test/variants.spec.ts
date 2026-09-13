@@ -6,9 +6,14 @@ import { TransformBusyException } from '../src/common/errors/transform-busy'
 import { FieldValidationException } from '../src/common/errors/field-error'
 import { parseVariantQuery } from '../src/assets/variant-query'
 import type { AssetStore } from '../src/assets/store/asset-store'
+import type { ConfigService } from '../src/config/config.module'
 import { decideVariant, defaultFormatOf, VariantsService } from '../src/assets/variants.service'
 
 const WIDTHS = [320, 640, 960, 1280, 1920, 2560]
+
+/** Only what `VariantsService` reads: the transform ceiling. */
+const settings = (transformConcurrency = 4) =>
+  ({ get: () => ({ assets: { transformConcurrency } }) }) as unknown as ConfigService
 const wide = { mime: 'image/png', animated: false, width: 2400 }
 
 describe('variant parameters', () => {
@@ -144,7 +149,7 @@ describe('the transform queue', () => {
   const slotsOf = (service: VariantsService) => (service as unknown as { pending: number }).pending
 
   /** A store with nothing in it whose originals cannot be read, and a lock nobody else holds. */
-  function failing(): { service: VariantsService; lock: string[] } {
+  function failing(concurrency = 4): { service: VariantsService; lock: string[] } {
     const lock: string[] = []
     const store = {
       head: async () => null,
@@ -162,7 +167,7 @@ describe('the transform queue', () => {
         return 1
       },
     } as unknown as Redis
-    return { service: new VariantsService(store, redis), lock }
+    return { service: new VariantsService(store, redis, settings(concurrency)), lock }
   }
 
   beforeAll(() => {
@@ -186,14 +191,25 @@ describe('the transform queue', () => {
     ])
   })
 
-  it('refuses past MAX_PENDING rather than queueing, and takes no slot doing it', async () => {
+  it('refuses past the configured ceiling rather than queueing, and takes no slot doing it', async () => {
     const { service, lock } = failing()
-    ;(service as unknown as { pending: number }).pending = VariantsService.MAX_PENDING
+    expect(service.maxPending).toBe(4)
+    ;(service as unknown as { pending: number }).pending = service.maxPending
     await expect(service.serve(SOURCE, { width: 320, format: 'webp' })).rejects.toBeInstanceOf(
       TransformBusyException,
     )
-    expect(slotsOf(service)).toBe(VariantsService.MAX_PENDING)
+    expect(slotsOf(service)).toBe(service.maxPending)
     expect(lock.at(-1)).toBe('del q:av:aaaaaaaaaaaaaaaaaaaaaaaaaa:320.webp')
+  })
+
+  /**
+   * The ceiling is a memory bound, so a deployment that raises its memory limit
+   * has to be able to raise this with it — and one that does not must not be
+   * stuck with a number derived from a container it is not running in.
+   */
+  it('takes its ceiling from the configuration', () => {
+    const { service } = failing(2)
+    expect(service.maxPending).toBe(2)
   })
 })
 
@@ -245,7 +261,7 @@ describe('one transform at a time per variant', () => {
         return 1
       },
     } as unknown as Redis
-    const service = new VariantsService(store, redis)
+    const service = new VariantsService(store, redis, settings())
     const knobs = service as unknown as { waitMs: number; pollMs: number }
     knobs.waitMs = options.waitMs
     knobs.pollMs = 25

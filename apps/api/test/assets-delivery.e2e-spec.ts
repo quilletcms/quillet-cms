@@ -423,9 +423,10 @@ describe('delivering asset bytes', () => {
     }, 30_000)
 
     it('answers 503 with Retry-After when the transform queue is full', async () => {
-      const variants = app.get(VariantsService) as unknown as { pending: number }
-      const before = variants.pending
-      variants.pending = VariantsService.MAX_PENDING
+      const variants = app.get(VariantsService)
+      const slots = variants as unknown as { pending: number }
+      const before = slots.pending
+      slots.pending = variants.maxPending
       try {
         const res = await bytesOf(fx.slug, png.id, '?f=webp').expect(503)
         expect(res.body).toEqual({
@@ -438,7 +439,7 @@ describe('delivering asset bytes', () => {
         expect(res.headers.etag).not.toBe(`"${png.sha256}-w1-webp"`)
         expect(res.headers['content-disposition']).toBeUndefined()
       } finally {
-        variants.pending = before
+        slots.pending = before
       }
     })
 

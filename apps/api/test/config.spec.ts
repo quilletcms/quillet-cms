@@ -32,6 +32,22 @@ describe('parseConfig', () => {
     ).toBe('mongodb+srv://user:pw@cluster.example.net/quillet')
   })
 
+  /**
+   * The memory ceiling of the variant route, and a deployment's one way to
+   * move it. `sharp.concurrency(2)` bounds libvips' threads inside a pipeline
+   * and not the number of pipelines, so this number is what stands between a
+   * burst of cold `?w=` URLs and a pod that dies of it.
+   */
+  it('caps concurrent transforms at four, and lets a deployment move it', () => {
+    expect(parseConfig(valid).assets.transformConcurrency).toBe(4)
+    expect(
+      parseConfig({ ...valid, ASSET_TRANSFORM_CONCURRENCY: '8' }).assets.transformConcurrency,
+    ).toBe(8)
+    expect(() => parseConfig({ ...valid, ASSET_TRANSFORM_CONCURRENCY: '0' })).toThrow(
+      /ASSET_TRANSFORM_CONCURRENCY/,
+    )
+  })
+
   it('rejects a mongo uri that is not a uri at all', () => {
     expect(() => parseConfig({ ...valid, MONGO_URI: 'not a uri' })).toThrow(/MONGO_URI/)
   })
@@ -105,6 +121,7 @@ describe('parseConfig', () => {
     expect(assets.imageWidths).toEqual([320, 640, 960, 1280, 1920, 2560])
     expect(assets.uploadRateLimit).toBe(60)
     expect(assets.uploadRateLimitWindowMs).toBe(60_000)
+    expect(assets.transformConcurrency).toBe(4)
   })
 
   it('requires the whole s3 group together, one issue per variable, and ignores it under disk', () => {

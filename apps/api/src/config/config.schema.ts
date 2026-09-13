@@ -166,6 +166,9 @@ const shape = z.object({
   // Counted per actor — a session user or a CLI key — rather than per address.
   ASSET_UPLOAD_RATE_LIMIT: z.coerce.number().int().positive().default(60),
   ASSET_UPLOAD_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
+  // The variant route's memory ceiling. See `AssetConfig.transformConcurrency`
+  // for where the four comes from.
+  ASSET_TRANSFORM_CONCURRENCY: z.coerce.number().int().positive().default(4),
 })
 
 /** What an `s3` backend cannot be configured without. */
@@ -247,6 +250,25 @@ export type AssetConfig = {
   imageWidths: number[]
   uploadRateLimit: number
   uploadRateLimitWindowMs: number
+  /**
+   * How many transforms one process runs at once (§7.2).
+   *
+   * A memory bound and a denial-of-service control, not a throughput knob:
+   * this route is public and unauthenticated, and nothing else caps how much
+   * of the pod a burst of distinct cold `?w=` URLs can take. `sharp`'s own
+   * `concurrency(2)` does not do it — it bounds libvips' worker threads
+   * *inside* one pipeline, not the number of pipelines, and six concurrent
+   * 23.5-megapixel transforms were measured at 396 MB peak RSS against 172 MB
+   * for the same six run one after another.
+   *
+   * Four is what the deployment's memory limit holds: at §7.6's ~200 MB for a
+   * 50-megapixel decode, four in flight is roughly 800 MB of transform working
+   * set at the very worst, and the thirty-two this used to permit was several
+   * gigabytes — the pod died of it long before anyone saw the 503 that exists
+   * to stop the pod dying of it. Raise it only alongside the container's memory
+   * limit.
+   */
+  transformConcurrency: number
 }
 
 export class ConfigError extends Error {
@@ -310,6 +332,7 @@ export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
       imageWidths: v.ASSET_IMAGE_WIDTHS,
       uploadRateLimit: v.ASSET_UPLOAD_RATE_LIMIT,
       uploadRateLimitWindowMs: v.ASSET_UPLOAD_RATE_LIMIT_WINDOW_MS,
+      transformConcurrency: v.ASSET_TRANSFORM_CONCURRENCY,
     },
   }
 }

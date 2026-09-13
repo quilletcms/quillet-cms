@@ -10,6 +10,7 @@ import { pipeline } from 'node:stream/promises'
 import sharp from 'sharp'
 import { StorageUnavailableException } from '../common/errors/storage-unavailable'
 import { TransformBusyException } from '../common/errors/transform-busy'
+import { ConfigService } from '../config/config.module'
 import { REDIS } from '../db/redis.module'
 import { isVariantSource, MAX_PIXELS } from './image-probe'
 import type { Asset } from './schemas/asset.schema'
@@ -90,16 +91,6 @@ const POLL_MS = 250
 
 @Injectable()
 export class VariantsService {
-  /**
-   * More than this many transforms pending in one process is a 503.
-   *
-   * The ceiling is a denial-of-service control rather than a tuning knob: this
-   * route is public and unauthenticated, a 50-megapixel decode costs `sharp`
-   * something like 200 MB of working memory (§7.6), and an unbounded queue
-   * would turn a burst of distinct `?w=` URLs into a pod that dies of it. A
-   * refusal a caller can retry is a better answer than a restart.
-   */
-  static readonly MAX_PENDING = 32
   private readonly logger = new Logger(VariantsService.name)
   private pending = 0
   // Fields rather than the constants directly, so a test can drive the waiting
@@ -110,7 +101,25 @@ export class VariantsService {
   constructor(
     @Inject(ASSET_STORE) private readonly store: AssetStore,
     @Inject(REDIS) private readonly redis: Redis,
+    private readonly config: ConfigService,
   ) {}
+
+  /**
+   * More than this many transforms in flight in one process is a 503.
+   *
+   * A memory ceiling, not a tuning knob, and read from the configuration
+   * because it has to move with the container's memory limit rather than being
+   * frozen into the image. `sharp.concurrency(2)` does *not* bound this: it
+   * caps libvips' worker threads inside one pipeline, while this caps how many
+   * pipelines run at once — six concurrent 23.5-megapixel transforms were
+   * measured at 396 MB peak RSS against 172 MB for the same six in sequence.
+   * The old thirty-two was several gigabytes against a 768Mi limit, so the pod
+   * died of the very burst the 503 exists to refuse. See
+   * `AssetConfig.transformConcurrency`.
+   */
+  get maxPending(): number {
+    return this.config.get().assets.transformConcurrency
+  }
 
   decide(asset: Source, request: VariantRequest): Variant | null {
     return decideVariant(asset, request)
@@ -211,7 +220,7 @@ export class VariantsService {
   ): Promise<{ stream: Readable; size: number }> {
     // Before a byte is read and before a slot is taken: a queue that refuses
     // after doing the expensive part would not be a queue.
-    if (this.pending >= VariantsService.MAX_PENDING) throw new TransformBusyException()
+    if (this.pending >= this.maxPending) throw new TransformBusyException()
     this.pending += 1
     const source = join(tmpdir(), `quillet-variant-src-${randomBytes(8).toString('hex')}`)
     const out = join(tmpdir(), `quillet-variant-${randomBytes(8).toString('hex')}`)
