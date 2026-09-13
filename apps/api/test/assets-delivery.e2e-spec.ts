@@ -316,6 +316,50 @@ describe('delivering asset bytes', () => {
       )
     })
 
+    /**
+     * §6.5's identity rule, exercised rather than read back off a header: a
+     * variant answers only under its *own* strong tag. A cache in front has to
+     * be able to tell `?w=640&f=webp` from the original and from `?w=320` —
+     * they are different bytes at the same URL path — without asking.
+     */
+    it('matches If-None-Match against the variant’s own tag and no other', async () => {
+      const variant = `"${wide.sha256}-w640-webp"`
+      const query = '?w=640&f=webp'
+      await bytesOf(fx.slug, wide.id, query).expect(200)
+
+      const same = await bytesOf(fx.slug, wide.id, query).set('If-None-Match', variant).expect(304)
+      expect(same.headers.etag).toBe(variant)
+      expect(same.headers['cache-control']).toBe('public, max-age=31536000, immutable')
+      expect(same.text).toBeFalsy()
+
+      // The original's tag is not this answer's, and neither is another
+      // variant's: both are a 200 with the variant's own.
+      for (const held of [`"${wide.sha256}"`, `"${wide.sha256}-w320-webp"`]) {
+        const res = await bytesOf(fx.slug, wide.id, query).set('If-None-Match', held).expect(200)
+        expect(res.headers.etag).toBe(variant)
+      }
+      // And `*` matches anything this URL would have served.
+      await bytesOf(fx.slug, wide.id, query).set('If-None-Match', '*').expect(304)
+    })
+
+    /** `HEAD` answers a variant exactly as `GET` does, minus the bytes (§6.1). */
+    it('answers HEAD on a variant with the transform’s headers and no body', async () => {
+      // A width of its own: the lock cases below need `w320.webp` still cold.
+      const query = '?w=960&f=webp'
+      const body = await bytesOf(fx.slug, wide.id, query).expect(200)
+      const head = await request(app.getHttpServer())
+        .head(`/d/v1/${fx.slug}/assets/${wide.id}${query}`)
+        .expect(200)
+      expect(head.headers['content-type']).toBe('image/webp')
+      expect(head.headers.etag).toBe(`"${wide.sha256}-w960-webp"`)
+      expect(head.headers['cache-control']).toBe('public, max-age=31536000, immutable')
+      // The length the transform produced, and none of its bytes.
+      expect(head.headers['content-length']).toBe(body.headers['content-length'])
+      expect(head.text).toBeFalsy()
+      // A variant never advertises a range it would not honour.
+      expect(head.headers['accept-ranges']).toBeUndefined()
+    })
+
     it('applies orientation before it scales', async () => {
       const jpg = (await fx.media.upload('rotated.jpg').expect(201)).body as Uploaded
       const res = await bytesOf(fx.slug, jpg.id, '?w=320&f=png').expect(200)
