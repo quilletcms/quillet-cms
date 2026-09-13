@@ -475,17 +475,9 @@ curl -s "http://localhost:3000/d/v1/handbook/main/list?prefix=landing/" -u "$DEL
 
 ### In the dashboard
 
-The **Components** page (`/p/<project>/components`, and `/p/<project>/schemas`
-redirects to it keeping `?env=`) is the `_schemas/` folder as a library: each
-component's title over its name in mono, how many fields it declares, what it
-embeds, the version of its draft, the version that is published — or "Not
-published", or "v2 · draft ahead" — and how many instances it has, which counts
-the documents bound to it directly and through a folder alike. The instance
-count opens a sheet listing every one of them by its label, with "Valid" or a
-count of problems on each row and a link to go and fix it; a singleton shows its
-one instance instead (§6.6). In the page header, "Download types" hands over the
-`.d.ts` of step 9, published or draft, and "New component" writes the smallest
-component the builder can open and goes there.
+Components have a screen of their own — the library and the builder — described
+under [Components](#components). What follows is what the _document_ editor does
+with the component a document is bound to.
 
 A document is **bound** to a schema from the Details panel beside the editor:
 the _Schema_ select lists every schema in the environment, and its first option
@@ -504,10 +496,13 @@ advisory — Save stays enabled, because the server is the one that decides — 
 a refusal that comes back replaces what the browser thought, path by path. A
 Form/JSON toggle sits above the editor of any json document with a schema, and
 both views are views of one draft; the choice is remembered per document. The
-Form tab is available where the schema is _simple_ enough to draw controls for
-and unavailable where it is not, saying why in one sentence — "Arrays of objects
-are not editable as a form yet." — and while the text is not JSON at all it says
-"Fix the JSON first." instead.
+Form tab is available for everything the builder can write — every field type of
+the table under [Components](#components), embedded components and block lists
+included — and unavailable for a schema outside that grammar, saying why in one
+sentence: "Arrays of objects are not editable as a form yet.", "Block lists may
+only list components; an inline object in `oneOf` is not editable as a form
+yet.", "Components nested deeper than 5 levels are not editable as a form yet."
+While the text is not JSON at all it says "Fix the JSON first." instead.
 
 A **reference** property is a picker: a searchable list of the documents bound to
 the schema the slot demands — or of every json document, where the schema asks
@@ -750,6 +745,167 @@ delivery, which is how a site reads its settings:
 curl -s "http://localhost:3000/d/v1/handbook/main/content/_singletons/settings" -u "$DELIVERY"
 # {"key":"_singletons/settings","locale":"en-US","type":"json","content":{"title":"Acme"}, ... }
 ```
+
+### The builder
+
+Nobody writes the JSON above by hand. **Components** in the sidebar opens the
+library (`/p/<project>/components?env=`), **New component** asks for a name —
+"Lowercase letters, digits and dashes; this becomes the type name." — and writes
+the smallest component the builder can open, `v1`, at
+`/p/<project>/components/<name>`. From there it is a form: the component's own
+settings, then a list of fields, then **Add field**. The top bar is the document
+editor's — the draft version, **Save**, the **Draft** / **Published v2** pill,
+**Publish** — with **Versions** in place of History.
+
+The settings are **Name** (fixed once the component exists: "A component keeps
+the name it was created with." — a rename is a different operation, because
+every instance, every embedding component and the generated types say it),
+**Title**, **Description** (which becomes the doc comment in the generated
+types), **Preview field** — "Which field labels an instance in listings and
+pickers.", a select over the component's own text fields with "None" first — and
+**Singleton**, whose consequence is written under it: "One instance, at
+`_singletons/<name>`. The library opens it instead of creating instances."
+
+A field's row collapses to its label, its type and its **Required** and **Not
+translated** badges, with **Edit** and **Remove**; expanded it holds **Name**
+("Letters, numbers and underscores; this is the key in the stored body."),
+**Label**, **Help**, **Type**, **Required** ("A body without this field is
+refused."), **Translatable** ("Off keeps one value across every locale.") and
+whatever the type itself needs. Rows are dragged with a pointer or moved from
+the keyboard — the handle says "Alt+Up and Alt+Down move this field; drag it
+with a pointer.", and each move is announced. Removing a field that instances
+have says how many before it does it: the builder changes what a save will
+accept, never what is already stored.
+
+A field is one of twenty-two types, in five groups:
+
+| Group     | Types                                                             |
+| --------- | ----------------------------------------------------------------- |
+| Text      | Text, Long text, Markdown, Rich text, Code                        |
+| Values    | Number, Integer, Boolean, Select, Date, Date and time, URL, Email |
+| Media     | Image, Video, File                                                |
+| Links     | Link, Reference                                                   |
+| Structure | List, Group, Component, Block list                                |
+
+Five of them are worth saying in words. **Code** carries a language, from a
+fixed list. **Image**, **Video** and **File** hold a file from the project's
+media library: their settings are **Accept** — "The types an upload may have.
+Any type the project allows, where this is empty." — and **Largest file (MB)**,
+and the instance stores `{"$asset": "<id>"}`. **Link** holds either a web
+address or the key of a json document in this environment, and the instance's
+form offers exactly that choice: **A web address** or **A document in this
+project**. **Reference** points at another document, which delivery inlines; its
+**Target** select offers "Any component" first and this component among the
+rest, because a pointer may point at its own kind. **Component** embeds another
+component's fields inline, and **Block list** is a list whose items may each be
+one of several components — "Up to 20. A block is one of these, and says which
+in `_component`." — which is how a page is made of sections. Both leave this
+component out of their own target lists, and in an environment that holds
+nothing else the select says "This environment has no other component to allow
+yet." Inside a block list the Translatable checkbox is inert and says so:
+"Inside a block list, blocks are translated whole."
+
+The **JSON** tab beside **Builder** is the same draft as the wire format —
+"This is the component's JSON Schema, which is what the API stores and the CLI
+pulls. Checked against the specification as you type; the server has the final
+word." Anything the builder can write round-trips between the two without loss.
+A component carrying a keyword the builder has no control for opens in the JSON
+tab with the **Builder** tab unavailable and a sentence naming the keyword and
+the field — "This component uses `examples` on `label`, which the builder has no
+control for. Edit it as JSON." — and while the text is not JSON at all it says
+"Fix the JSON first." The builder never rewrites a component it could not open.
+
+### The library
+
+The **Components** page (`/p/<project>/components`, and `/p/<project>/schemas`
+redirects to it keeping `?env=`) is the `_schemas/` folder as a table:
+"Reusable shapes of content in Main. An instance is a document made from one; a
+page embeds them, or holds one by reference." Each row is a component's title
+over its name in mono, with "Embeds cta, hero" and "Singleton" under it where
+they apply; then how many fields it declares, the version of its draft, the
+version that is published — or "Not published", or "v2 · draft ahead" — and how
+many instances it has, which counts the documents bound to it directly and
+through a folder alike, in every locale. "2 instances" is a button: it opens
+**Instances of Hero**, "Every document this component is in force for, and
+whether it still matches.", one row per document and locale, each labelled by
+its preview field (and by its key where the row has no preview value of its own,
+which is what a body written before the component existed has), badged **Valid**
+or with a count of problems, and each a link into the editor. A **Draft /
+Published** toggle says which bodies are being measured.
+
+Each row's ⋮ holds **Open**, **New instance**, **Duplicate**, **Versions** and
+**Delete**. **New instance** asks for a **Folder** and a **Key** — "A document
+with Page's fields, which the editor opens as a form." — and seeds the body from
+the component, every required field at its default or the emptiest value of its
+type, so the first save is not a refusal; the folder list is made of the folders
+the environment's documents make, so a folder holding nothing but its `_index`
+is not yet one of them. A **singleton**'s row offers **Open instance** instead,
+its Instances column reads "Singleton · not created yet" until there is one, and
+its instance is `_singletons/<name>` — whose editor says, where the Schema
+select would be, "This is the one instance of the Site settings component."
+
+**Versions** opens **Versions of Hero** over the component's own history: a
+**From / To** pair for any two versions and a **What changed in v2** disclosure
+on every row, both drawing the same sentences —
+
+```
+Settings: title "" → "Hero" · preview none → title
+Added title (Text)
+Added cta (Text)
+Added blurb (Rich text)
+Added image (Image)
+Added sku (Text)
+```
+
+— with **Show JSON** beside them for the two bodies side by side, and **Restore
+as new draft** at the foot. **Delete** is unavailable while anything uses the
+component, with the reason on the item ("Used by 2 instances"); the API's 409 is
+the rule, and the dashboard says it early. **Download types** in the page header
+hands over the generated `.d.ts`, published or draft.
+
+### What the generated types look like
+
+`GET …/types` — and **Download types** — write one interface per component, the
+component's `description` as its doc comment, and the declarations a body needs.
+For the `cta`, `hero` and `page` of the walkthrough above:
+
+```ts
+export type Ref<T> = { $ref: string } | T
+
+export type Link =
+  { label?: string; href: string; ref?: never } | { label?: string; ref: string; href?: never }
+
+export type Asset = { $asset: string } | ResolvedAsset
+
+export interface Cta {
+  _component?: 'cta'
+  label: string
+  link: Link
+}
+export interface Hero {
+  _component?: 'hero'
+  title: string
+  cta?: string
+  blurb?: string
+  image?: Asset
+  sku?: string
+}
+export interface Page {
+  _component?: 'page'
+  title: string
+  hero?: Ref<Hero>
+  sections?: ((Hero & { _component: 'hero' }) | (Cta & { _component: 'cta' }))[]
+}
+```
+
+`ResolvedAsset` is declared above them, with the fields file delivery inlines.
+An embedded component is the named type; a block list is one intersection per
+member, which is what makes `switch (section._component)` exhaustive in both
+directions; `Link` and `Asset` are emitted only where a component uses them.
+`minItems` and `maxItems` are deliberately left out of the types: the tool turns
+a bounded array into one tuple alternative per legal length, so a list of at
+most twenty would be twenty-one tuples and a site that appended a block would
+stop compiling. A length is a rule the API keeps on save.
 
 ### The files a repository holds
 
