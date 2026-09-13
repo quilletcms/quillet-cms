@@ -30,6 +30,7 @@ function renderForm(
       <MetadataForm
         slug="acme"
         env="main"
+        defaultLocale="en-US"
         formId={FORM_ID}
         document={document}
         onSave={onSave}
@@ -146,6 +147,58 @@ describe('MetadataForm', () => {
 
     await waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ schema: null })),
+    )
+  })
+
+  // A schema binds a KEY rather than one locale: a translation that names none
+  // of its own is bound by the default locale's row, and until this label
+  // existed the select read "None" for it — a translation the API was
+  // validating, sanitising and reference-checking, told it had no component at
+  // all. The locale is named because it is a row somebody can open.
+  it('names the locale a translation inherits its binding from', () => {
+    renderForm(
+      fx.documentView({
+        key: 'landing/spring',
+        locale: 'de-DE',
+        tags: [],
+        schema: null,
+        effectiveSchema: 'cta',
+        schemaSource: 'key',
+      }),
+      vi.fn(),
+    )
+
+    expect(screen.getByRole('combobox', { name: 'Schema' })).toHaveTextContent(
+      'Inherited from en-US: cta',
+    )
+  })
+
+  // Clearing a binding is refused where nothing else is left to bind the
+  // document (spec §8.5) — a body written under a component would otherwise be
+  // stored and served exactly as it was sent. The sentence names the component
+  // and what to do, and it belongs under the select that asked for it.
+  it('puts the refusal to unbind the document under the Schema select', async () => {
+    const onSave = vi.fn().mockRejectedValue(
+      new ApiError(422, 'validation_failed', 'Could not save the document.', {
+        schema: 'This document is bound to `cta`; delete it to write a body without one.',
+      }),
+    )
+    renderForm(
+      fx.documentView({ key: 'promo', tags: [], schema: 'cta', effectiveSchema: 'cta' }),
+      onSave,
+    )
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Schema' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Inherit from folder' }))
+    await save()
+
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ schema: null })),
+    )
+    const select = screen.getByRole('combobox', { name: 'Schema' })
+    await waitFor(() => expect(select).toHaveAttribute('aria-invalid', 'true'))
+    expect(select).toHaveAccessibleDescription(
+      /This document is bound to `cta`; delete it to write a body without one\./,
     )
   })
 

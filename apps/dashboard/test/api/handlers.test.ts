@@ -587,6 +587,74 @@ describe('a PUT measured against the schema in force', () => {
   })
 })
 
+/**
+ * A schema binds a *key* rather than one locale (spec §8.5), which is the third
+ * of the four answers `schemaSource` can give and the one nothing here used to
+ * reach: a translation that names no schema of its own is bound — and validated
+ * — by the default locale's row, and only where no row for the key names one
+ * does the folder's `defaultSchema` get a say.
+ */
+describe('a binding the default locale’s row supplies', () => {
+  const path = '/api/v1/projects/{project}/envs/{env}/documents/{key}' as const
+  const at = (locale: string) => ({ path: { ...acme, key: 'landing/hero' }, query: { locale } })
+
+  /** Binds the key by writing the row a binding is read from, as a person would. */
+  const bindTheKey = () =>
+    api.PUT(path, {
+      params: at('en-US'),
+      body: { type: 'json', content: { label: 'Buy' }, schema: 'cta' },
+    })
+
+  it('reports the key’s binding on a translation that names none of its own', async () => {
+    await bindTheKey()
+    const { data } = await api.GET(path, { params: at('de-DE') })
+    // `landing/` defaults to `hero`; the row says `cta`, and the row is nearer.
+    expect(data).toMatchObject({ schema: null, effectiveSchema: 'cta', schemaSource: 'key' })
+  })
+
+  it('still reads as the row’s own on the default locale', async () => {
+    await bindTheKey()
+    const { data } = await api.GET(path, { params: at('en-US') })
+    expect(data).toMatchObject({ effectiveSchema: 'cta', schemaSource: 'document' })
+  })
+
+  it('lets a translation’s own schema win over the key’s', async () => {
+    await bindTheKey()
+    // Arranged on the row rather than written through the API: `cta` and `hero`
+    // close themselves over disjoint properties, so no one body could be saved
+    // under both, and what is under test is the order the two are read in.
+    state.documents.get('landing/hero@de-DE')!.schema = 'hero'
+    const { data } = await api.GET(path, { params: at('de-DE') })
+    expect(data).toMatchObject({ effectiveSchema: 'hero', schemaSource: 'document' })
+  })
+
+  it('falls back to the folder where no row for the key names one', async () => {
+    const { data } = await api.GET(path, { params: at('de-DE') })
+    expect(data).toMatchObject({ effectiveSchema: 'hero', schemaSource: 'folder' })
+  })
+
+  it('measures a translation against the component its key is bound to', async () => {
+    await bindTheKey()
+    // `cta` wants `label` and closes itself; the folder's `hero` wants `title`.
+    // The key's binding is what the translation is measured against.
+    await expect(
+      api.PUT(path, { params: at('de-DE'), body: { type: 'json', content: { title: 'Hallo' } } }),
+    ).rejects.toMatchObject({
+      status: 422,
+      fields: { 'content.title': 'Unknown field `title`.' },
+    })
+  })
+
+  it('keeps the key bound when the default locale’s row is deleted', async () => {
+    await bindTheKey()
+    await api.DELETE(path, { params: at('en-US') })
+    const { data } = await api.GET(path, { params: at('de-DE') })
+    // Deleting the row a binding is read from does not unbind the key: the
+    // translation was written under `cta` and is still measured against it.
+    expect(data).toMatchObject({ effectiveSchema: 'cta', schemaSource: 'key' })
+  })
+})
+
 describe('project handlers', () => {
   it('reports the caller role on every project view', async () => {
     state.role = 'editor'

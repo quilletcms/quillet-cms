@@ -1,7 +1,9 @@
 import {
   assetId,
+  DEFAULT_LOCALE,
   folderDefaults,
   fx,
+  keyBindings,
   pdfBytes,
   resetAssetCounter,
   type DocumentView,
@@ -63,6 +65,15 @@ export type HandlerState = {
    * a handler reads it — see the note there for why it cannot live here alone.
    */
   folderDefaults: Map<string, string>
+  /**
+   * The own `schema` of each key's default-locale row, by key.
+   *
+   * The authority on the `key` source of a binding: a translation that names no
+   * schema of its own is bound by this, and only where it says nothing does the
+   * folder get a say. The same object as `keyBindings` in `fixtures.ts` — see
+   * the note there for why it cannot live here alone.
+   */
+  keyBindings: Map<string, string>
   /** Every asset of the project; the handlers sort newest first. */
   assets: StoredAsset[]
   /** The project's `assetBytes` counter, kept in step by upload and delete. */
@@ -103,6 +114,7 @@ function seed(): HandlerState {
   // under `landing/` inherits, so the folders have to have their say first.
   folderDefaults.clear()
   for (const [prefix, name] of FOLDER_DEFAULTS) folderDefaults.set(prefix, name)
+  keyBindings.clear()
 
   // Ids and stand-in hashes start from the same place every time, so a test
   // that names an asset by its id names the same one on every run.
@@ -175,6 +187,14 @@ function seed(): HandlerState {
   ]
   const ids = documents.map((document) => documentId(document.key, document.locale))
 
+  // Derived rather than listed, so a key bound by the seed cannot disagree with
+  // the row the binding is supposed to be read off: every default-locale row
+  // that names a component of its own is what its translations inherit (§8.5).
+  for (const document of documents) {
+    if (document.locale !== DEFAULT_LOCALE || document.schema === null) continue
+    keyBindings.set(document.key, document.schema)
+  }
+
   // Every row is copied out of `fx`, never referenced — and copied *deeply*.
   // The handlers write through the objects they are given — revoking a key
   // sets `revokedAt` on the row it found, a project PATCH replaces `locales` —
@@ -198,6 +218,10 @@ function seed(): HandlerState {
     // The map itself, not a copy: `fx.documentView` reads that object, and two
     // of them would let a test arrange a folder default the fixtures never see.
     folderDefaults,
+    // The map itself for the same reason `folderDefaults` is: `fx.documentView`
+    // reads that object, and a copy would let a test arrange a key binding the
+    // fixtures never see.
+    keyBindings,
     assets,
     assetBytes: assets.reduce((sum, asset) => sum + asset.size, 0),
     quotaBytes: 5 * 1024 ** 3,

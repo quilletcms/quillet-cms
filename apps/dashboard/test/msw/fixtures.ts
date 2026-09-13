@@ -159,23 +159,66 @@ export function defaultSchemaFor(key: string): string | null {
 }
 
 /**
+ * The locale every binding is read from (spec §8.5).
+ *
+ * A key's binding lives on its default-locale row, a folder's on the
+ * default-locale `_index`, and a component exists in this locale and nowhere
+ * else — which is why the API refuses to move a project's `defaultLocale` while
+ * it holds a component. One constant, so the double cannot disagree with
+ * `fx.project.defaultLocale` about which row is the authority.
+ */
+export const DEFAULT_LOCALE = 'en-US'
+
+/**
+ * The own `schema` of each key's **default-locale** row, by key.
+ *
+ * A schema binds a *key* rather than one locale: a translation that names no
+ * schema of its own is bound — and validated, sanitised and reference-checked —
+ * by the default locale's row, and only where no row for the key names one does
+ * the folder's `defaultSchema` get a say. That is the `key` source of
+ * `DocumentView.schemaSource`, and without it here no dashboard test ever
+ * exercises the path at all: every translation read as `folder`, or as nothing.
+ *
+ * Beside `folderDefaults` and for the same reason — `state` is seeded *from*
+ * these factories, so importing it back would leave `fx` in the temporal dead
+ * zone while the seed runs. The `PUT` handler keeps it current; a `DELETE` does
+ * not clear it, because deleting the default locale's row does not unbind the
+ * key (§8.5) and every translation stays bound to what it was.
+ */
+export const keyBindings = new Map<string, string>()
+
+/**
  * The schema in force for a document and where it came from, as
  * `effectiveSchemaOf` decides it in `apps/api/src/documents/views.ts`: the
- * document's own name wins, the folder's default fills the gap, and only a json
- * body has either.
+ * row's own name first, then the default locale's row for the key, then the
+ * folder's default — and only a json body at an unreserved key has any of them.
+ *
+ * Three routes rather than two. The middle one is what makes a *key* the unit a
+ * component binds: both locales of a page have to be measured against one
+ * component, so a translation written without `schema:` reads as `key` and its
+ * author is told the binding lives on another row rather than on the one in
+ * front of them.
+ *
+ * `locale` is optional only so a caller with a partial row — the write path,
+ * which is deciding what to measure a body against — need not invent one; where
+ * it is the default locale, the key's binding is that row's own answer and
+ * consulting the map would be the row reading itself.
  */
 export function schemaBindingOf(
-  document: Pick<DocumentView, 'key' | 'type' | 'schema'>,
+  document: Pick<DocumentView, 'key' | 'type' | 'schema'> & { locale?: string },
 ): Pick<DocumentView, 'effectiveSchema' | 'schemaSource'> {
   if (document.type !== 'json' || isReservedKey(document.key)) {
     return { effectiveSchema: null, schemaSource: null }
   }
-  const effectiveSchema = document.schema ?? defaultSchemaFor(document.key)
-  return {
-    effectiveSchema,
-    schemaSource:
-      effectiveSchema === null ? null : document.schema === null ? 'folder' : 'document',
+  if (document.schema !== null && document.schema !== undefined) {
+    return { effectiveSchema: document.schema, schemaSource: 'document' }
   }
+  const fromKey = document.locale === DEFAULT_LOCALE ? undefined : keyBindings.get(document.key)
+  if (fromKey !== undefined) return { effectiveSchema: fromKey, schemaSource: 'key' }
+  const fromFolder = defaultSchemaFor(document.key)
+  return fromFolder === null
+    ? { effectiveSchema: null, schemaSource: null }
+    : { effectiveSchema: fromFolder, schemaSource: 'folder' }
 }
 
 /**
@@ -260,7 +303,7 @@ export const fx = {
     id: 'p1',
     slug: 'acme',
     name: 'Acme',
-    defaultLocale: 'en-US',
+    defaultLocale: DEFAULT_LOCALE,
     locales: ['en-US', 'de-DE'],
     settings: {},
     createdAt: NOW,

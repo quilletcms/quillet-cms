@@ -508,6 +508,7 @@ export function DocumentEditor({
           <MetadataForm
             slug={slug}
             env={env}
+            defaultLocale={defaultLocale}
             formId={METADATA_FORM}
             document={doc}
             onSave={draft.save}

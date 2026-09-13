@@ -56,6 +56,16 @@ const IN_USE = 'This document is referenced by other documents; remove those ref
 const LAST_OWNER = 'A project must keep at least one owner. Add another owner first.'
 const COULD_NOT_CHANGE_MEMBERS = 'Could not change the project members.'
 const COULD_NOT_SAVE = 'Could not save the document.'
+/**
+ * Why `schema: null` is refused where nothing is left to bind the document
+ * (spec §8.5), as `unbindsDocument` words it.
+ *
+ * A write always carries a body, so unbinding and supplying content is one call
+ * from bound-and-sanitised to raw-on-delivery. Deleting is the way out, and the
+ * sentence says so, because it is the thing the caller can actually do.
+ */
+const unbindsDocument = (name: string): string =>
+  `This document is bound to \`${name}\`; delete it to write a body without one.`
 const COULD_NOT_READ = 'Could not read the document.'
 const COULD_NOT_LIST = 'Could not list the documents.'
 const BAD_CURSOR = 'Use the cursor from the previous page, or leave it out to start again.'
@@ -339,6 +349,25 @@ function applyMetadata(document: DocumentView, body: PutBody): DocumentView {
  * `_index` has to keep the two agreeing — which is what makes "change the
  * folder default and the documents under it rebind" testable at all.
  */
+/**
+ * A key's own binding, applied to what its *translations* inherit.
+ *
+ * The mirror of `rememberFolderDefault` one level down: a schema binds a key
+ * rather than one locale, so the default locale's row is where the answer lives
+ * and writing that row is how a key rebinds. Only that row is read — a
+ * translation's own `schema` binds nothing but itself (§8.5).
+ *
+ * Never cleared by a delete, and that is the rule rather than an omission:
+ * deleting the default locale's row does not unbind the key, so its
+ * translations stay bound to what they were written under, including one
+ * written after the delete.
+ */
+function rememberKeyBinding(key: string, locale: string, schema: string | null): void {
+  if (locale !== fx.project.defaultLocale) return
+  if (schema === null) state.keyBindings.delete(key)
+  else state.keyBindings.set(key, schema)
+}
+
 function rememberFolderDefault(key: string, content: unknown): void {
   const folder = key.slice(0, key.length - INDEX_SEGMENT.length)
   const settings = (typeof content === 'object' && content !== null ? content : {}) as {
@@ -455,6 +484,31 @@ function byKeyThenLocale(a: DocumentView, b: DocumentView): number {
 }
 
 /**
+ * The component this write would leave the document without, or `null`.
+ *
+ * Only a row's own `schema: null` can take a binding away in one write: the
+ * folder's default, the key's default-locale row and the reserved singleton key
+ * are all written down somewhere this request is not. So the question is asked
+ * of one field, and answered by resolving the binding twice — with the stored
+ * name and without it — rather than by a second reading of the rules.
+ */
+function unbinds(
+  key: string,
+  locale: string,
+  body: PutBody,
+  existing: DocumentView | undefined,
+): string | null {
+  // A document that does not exist yet has no stored body written under
+  // anything, so nothing of its is left unbound by this write.
+  if (!existing || body.schema !== null) return null
+  const type = body.type ?? existing.type
+  const before = schemaBindingOf({ key, locale, type, schema: existing.schema })
+  if (before.effectiveSchema === null) return null
+  const after = schemaBindingOf({ key, locale, type, schema: null })
+  return after.effectiveSchema === null ? before.effectiveSchema : null
+}
+
+/**
  * What `DocumentsService.assertBodyValid` would refuse this write for, or
  * `null` when nothing would.
  *
@@ -479,7 +533,7 @@ function measure(
 ): Record<string, string> | null {
   const type = body.type ?? existing?.type ?? 'json'
   const schema = body.schema !== undefined ? body.schema : (existing?.schema ?? null)
-  const { effectiveSchema } = schemaBindingOf({ key, type, schema })
+  const { effectiveSchema } = schemaBindingOf({ key, locale, type, schema })
   if (effectiveSchema === null) return null
   // A name this environment has never held is stored rather than refused, as
   // the gap below says; there is nothing to measure against.
@@ -832,6 +886,19 @@ export const handlers: RequestHandler[] = [
       )
     }
 
+    // Before the body is measured, as `assertStaysBound` runs before the
+    // validation it would otherwise be measured *by*: a save that takes a
+    // binding away from a document that has one is refused whatever the body
+    // says, and the sentence names the component rather than the field.
+    //
+    // Measured as the binding *before* against the binding *after*, both
+    // through `schemaBindingOf`, so the two answers cannot drift. It stays
+    // legal wherever nothing is unbound by it — a document that does not exist
+    // yet, one the folder's default or its key still binds (which is what the
+    // dashboard's New instance sends), and one that never had a binding.
+    const unbound = unbinds(key, locale, body, existing)
+    if (unbound) return invalid({ schema: unbindsDocument(unbound) }, COULD_NOT_SAVE)
+
     // The body against the schema in force, resolved the way a reader will get
     // it: a translation is measured over the default locale's current draft,
     // and a refusal of a field it did not set is worded as inherited.
@@ -854,7 +921,8 @@ export const handlers: RequestHandler[] = [
     // changed nothing.
     if (existing && existing.contentHash === contentHash) {
       const touched = applyMetadata(existing, body)
-      state.documents.set(id, { ...touched, preview: previewFor(key, body, existing) })
+      state.documents.set(id, { ...touched, preview: previewFor(key, locale, body, existing) })
+      rememberKeyBinding(key, locale, touched.schema)
       return HttpResponse.json(viewOf(state.documents.get(id) ?? touched))
     }
 
@@ -870,10 +938,12 @@ export const handlers: RequestHandler[] = [
       content: body.content,
       // Derived from the same body the version is taken from, as the API does
       // it beside `refs[]`.
-      preview: previewFor(key, body, existing),
+      preview: previewFor(key, locale, body, existing),
       updatedAt: NOW,
     }
     state.documents.set(id, saved)
+    // What the key's translations inherit, before the folder gets a say.
+    rememberKeyBinding(key, locale, saved.schema)
     // A folder's settings are a document like any other, and writing one is how
     // its `defaultSchema` changes.
     if (INDEX_KEY.test(key) && locale === fx.project.defaultLocale) {
@@ -1595,10 +1665,15 @@ function previewOf(content: unknown, field: string | null): string | null {
  * from the body *as written* — never the merge a translation resolves to — and
  * from the schema in force at the moment of the write.
  */
-function previewFor(key: string, body: PutBody, existing: DocumentView | undefined): string | null {
+function previewFor(
+  key: string,
+  locale: string,
+  body: PutBody,
+  existing: DocumentView | undefined,
+): string | null {
   const type = body.type ?? existing?.type ?? 'json'
   const schema = body.schema !== undefined ? body.schema : (existing?.schema ?? null)
-  const { effectiveSchema } = schemaBindingOf({ key, type, schema })
+  const { effectiveSchema } = schemaBindingOf({ key, locale, type, schema })
   if (effectiveSchema === null) return null
   const rules = schemaDocumentOf(effectiveSchema)
   return rules ? previewOf(body.content, previewFieldOf(rules.content)) : null

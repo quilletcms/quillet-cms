@@ -137,6 +137,14 @@ interface MetadataFormProps {
   /** Whose schemas the Schema select is a list of. */
   slug: string
   env: string
+  /**
+   * The project's default locale — the row every binding is read from.
+   *
+   * Named rather than described, because the Schema select has to say *where* an
+   * inherited binding came from and "the default locale" is not somewhere a
+   * translator can go. `en-US` is.
+   */
+  defaultLocale: string
   document: DocumentView
   /**
    * The form's DOM id. The Save button is in the top bar and nowhere else
@@ -179,6 +187,7 @@ interface MetadataFormProps {
 export function MetadataForm({
   slug,
   env,
+  defaultLocale,
   document,
   formId,
   onSave,
@@ -335,20 +344,29 @@ export function MetadataForm({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {/* Three labels, because there are three things this option
-                    can mean. Inheriting already: the schema it is getting,
+                {/* Four labels, because there are four things this option can
+                    mean. Inheriting from a folder: the schema it is getting,
                     named — the API says which one is in force, though not which
                     ancestor supplied it, so the folder itself is not named.
-                    Bound to its own: what choosing this *does*, since the
-                    document's own answer is the only one the API reports and
-                    the folder's is unknown until the binding is gone. Neither:
-                    plain absence, with no folder promised that may not exist. */}
+                    Inheriting from the key: a schema binds a key rather than one
+                    locale, so a translation with no binding of its own is bound
+                    by the default locale's row — and the locale is named,
+                    because that is a row a translator can actually open, where
+                    "the folder" is not. Until this label existed such a
+                    translation read `None` while it was in fact bound, which is
+                    the one answer that is not merely vague but false. Bound to
+                    its own: what choosing this *does*, since the document's own
+                    answer is the only one the API reports and what is left is
+                    unknown until the binding is gone. Neither: plain absence,
+                    with no folder promised that may not exist. */}
                 <SelectItem value={INHERIT}>
                   {document.schemaSource === 'folder'
                     ? `Inherited from folder: ${document.effectiveSchema}`
-                    : document.schemaSource === 'document'
-                      ? 'Inherit from folder'
-                      : 'None'}
+                    : document.schemaSource === 'key'
+                      ? `Inherited from ${defaultLocale}: ${document.effectiveSchema}`
+                      : document.schemaSource === 'document'
+                        ? 'Inherit from folder'
+                        : 'None'}
                 </SelectItem>
                 {options.map((name) => (
                   <SelectItem key={name} value={name}>
