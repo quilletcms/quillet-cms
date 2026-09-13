@@ -213,6 +213,9 @@ export const fx = {
     // seeded session owns it; `state.role` is what the read handlers answer
     // with, so a test that lowers the role lowers this too.
     role: 'owner',
+    // The API's own default for `ASSET_MAX_BYTES` (§5.6): the upload form
+    // reads it rather than hard-coding a number an operator may have changed.
+    limits: { assetMaxBytes: 25 * 1024 * 1024 },
   } satisfies ProjectView,
 
   environments: [

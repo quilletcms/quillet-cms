@@ -553,6 +553,7 @@ export const handlers: RequestHandler[] = [
       createdAt: NOW,
       // Whoever creates a project owns it.
       role: 'owner',
+      limits: { assetMaxBytes: fx.project.limits.assetMaxBytes },
     }
     state.projects.push(project)
     return HttpResponse.json(project, { status: 201 })

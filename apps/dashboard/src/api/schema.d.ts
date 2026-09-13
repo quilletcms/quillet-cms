@@ -152,6 +152,75 @@ export interface paths {
         patch: operations["projects.update"];
         trace?: never;
     };
+    "/api/v1/projects/{project}/assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a project’s files
+         * @description Newest first, paged with an opaque `cursor`; `q` searches names, `mime` filters by type or family and may repeat. Every page carries the project’s usage against its quota.
+         */
+        get: operations["assets.list"];
+        put?: never;
+        /**
+         * Upload a file
+         * @description One multipart file part named `file`, an optional text part `alt`. The type is sniffed from the bytes and must be on the allow-list; a raster image is stored after one pass that applies EXIF orientation and strips every metadata block. The same bytes already in the project answer 200 with the existing asset — nothing about it changes. Over the cap is 413; over the project’s quota is 409 `quota_exceeded`; too many uploads is 429 with `Retry-After`.
+         */
+        post: operations["assets.upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project}/assets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one file’s metadata */
+        get: operations["assets.get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a file
+         * @description Hard: the bytes and the row. Refused with 409 `in_use` while any live document in any environment names the asset — the referrers, with their environment, are in the body, and the references route lists them in full.
+         */
+        delete: operations["assets.delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename a file or change its alt text
+         * @description The only two mutable fields; neither is versioned, and a change reaches every page that embeds the asset on its next read without a publish. `alt: null` clears it.
+         */
+        patch: operations["assets.patch"];
+        trace?: never;
+    };
+    "/api/v1/projects/{project}/assets/{id}/references": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the documents that use a file
+         * @description Every live document in every environment whose current version points at the asset, once per place, capped at 200 and sorted by environment, key, locale and path.
+         */
+        get: operations["assets.references"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project}/environments": {
         parameters: {
             query?: never;
@@ -513,6 +582,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/d/v1/{project}/assets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a file’s bytes
+         * @description Public and immutable: an `<img>` sends no key, and the id is the only thing between the bytes and a reader who does not know it (§10). `?w=` and `?f=` ask for a scaled, re-encoded copy of a raster image; both are ignored on an SVG, an animated GIF or a non-image. `HEAD` answers the same headers.
+         */
+        get: operations["delivery.asset"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/d/v1/{project}/{env}/content/{key}": {
         parameters: {
             query?: never;
@@ -601,6 +690,69 @@ export interface components {
         ApiError: {
             error: string;
             message: string;
+        };
+        /** @description The file is still named by live content, so it was not deleted. Not the document `InUse` body: an asset is shared by every environment of a project, so each referrer says which environment it is in. `usedBy` names the first 50, sorted by environment, key and locale; the references route lists them in full, with the path of each. */
+        AssetInUse: {
+            /** @enum {string} */
+            error: "in_use";
+            message: string;
+            usedBy: {
+                env: string;
+                key: string;
+                locale: string;
+            }[];
+        };
+        /** @description A page of a project’s files, newest first, and the project’s usage. */
+        AssetPage: {
+            items: components["schemas"]["AssetView"][];
+            nextCursor: string | null;
+            usage: components["schemas"]["AssetUsage"];
+        };
+        /** @description One place, in one document of one environment, that names the asset. */
+        AssetReferenceUse: {
+            env: string;
+            key: string;
+            locale: string;
+            path: string;
+        };
+        /** @description Every live document in every environment whose current version points at the asset, once per place, capped at 200 and sorted by environment, key, locale and path. */
+        AssetReferencesView: {
+            usedBy: components["schemas"]["AssetReferenceUse"][];
+        };
+        /** @description What this project’s files add up to, against its quota. On every page rather than on a route of its own: the Media page shows both together, and one request is one loading state. */
+        AssetUsage: {
+            bytes: number;
+            quotaBytes: number | null;
+        };
+        /** @description The scaled copies this image can be asked for: the configured widths that are not above its own, and the four output formats. Enough to build a `srcset` without knowing the deployment’s configuration. */
+        AssetVariants: {
+            widths: number[];
+            formats: ("webp" | "avif" | "jpeg" | "png")[];
+        };
+        /** @description One file of a project. The bytes never change — `name` and `alt` are the only mutable fields, and neither is versioned. `url` is public to anyone who has it. */
+        AssetView: {
+            id: string;
+            name: string;
+            mime: string;
+            size: number;
+            sha256: string;
+            width: number | null;
+            height: number | null;
+            animated: boolean;
+            alt: string | null;
+            url: string;
+            variants: components["schemas"]["AssetVariants"] | null;
+            createdBy: string;
+            /**
+             * Format: date-time
+             * @example 2026-01-31T12:00:00.000Z
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @example 2026-01-31T12:00:00.000Z
+             */
+            updatedAt: string;
         };
         /** @description A push named a base for some documents and the server has moved past it. Nothing was applied. `conflicts` lists each one with the head it has now; pull, resolve, and push again. */
         BaseMismatch: {
@@ -774,6 +926,18 @@ export interface components {
                 locale: string;
             }[];
         };
+        /** @description An asset as delivery inlines it: everything a page needs to draw an `<img>`, and nothing that describes the upload. */
+        InlinedAsset: {
+            id: string;
+            url: string;
+            name: string;
+            mime: string;
+            size: number;
+            width: number | null;
+            height: number | null;
+            alt: string | null;
+            variants: components["schemas"]["AssetVariants"] | null;
+        };
         /** @description Something failed for a reason that is not the caller’s. */
         Internal: {
             /** @enum {string} */
@@ -878,11 +1042,15 @@ export interface components {
             revokedAt: string | null;
             secret: string;
         };
-        /** @description The request body is bigger than `JSON_BODY_LIMIT`. Mechanically actionable, which is why it has an envelope of its own: a client that reads this splits its batch and pushes again. */
+        /** @description The request body is bigger than `JSON_BODY_LIMIT`, or `ASSET_MAX_BYTES` on an upload. Mechanically actionable, which is why it has an envelope of its own: a client that reads this splits its batch and pushes again. */
         PayloadTooLarge: {
             /** @enum {string} */
             error: "payload_too_large";
             message: string;
+        };
+        /** @description The configured caps a client should check before it sends: today the largest single upload, in bytes. */
+        ProjectLimits: {
+            assetMaxBytes: number;
         };
         /** @description A project: its slug, its locales and its settings. `role` is the caller’s own membership rather than a fact about the project — `null` for an API key, which holds scopes and no role. */
         ProjectView: {
@@ -901,6 +1069,7 @@ export interface components {
             createdAt: string;
             /** @enum {string|null} */
             role: "viewer" | "editor" | "owner" | null;
+            limits: components["schemas"]["ProjectLimits"];
         };
         /** @description The state of every document in the batch after the call. */
         PublishResponse: {
@@ -918,6 +1087,14 @@ export interface components {
             publishedAt: string | null;
             /** @enum {string} */
             status: "published" | "unchanged" | "unpublished";
+        };
+        /** @description The project has filled `ASSET_PROJECT_QUOTA_BYTES` and the upload was not stored. The two numbers are on the body as well as in the sentence, so a dashboard can draw the bar without parsing prose. Delete something and try again. */
+        QuotaExceeded: {
+            /** @enum {string} */
+            error: "quota_exceeded";
+            message: string;
+            usedBytes: number;
+            quotaBytes: number;
         };
         /** @description The caller has spent its budget for the current window. */
         RateLimited: {
@@ -993,6 +1170,12 @@ export interface components {
         ServiceUnavailable: {
             /** @enum {string} */
             error: "rate_limit_unavailable";
+            message: string;
+        };
+        /** @description The asset store was reachable at boot and is not now, so the bytes were neither written nor removed. Nothing was half-applied. Transient. */
+        StorageUnavailable: {
+            /** @enum {string} */
+            error: "unavailable";
             message: string;
         };
         /** @description A person, as they may be shown to a client. */
@@ -1467,7 +1650,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1537,7 +1720,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1562,6 +1745,484 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "assets.list": {
+        parameters: {
+            query?: {
+                /** @description A case-insensitive substring of the name. */
+                q?: string;
+                /** @description A full type (`image/png`) or a family (`image/*`); repeat it to OR several. */
+                mime?: string | string[];
+                /** @description 1 to 100, 50 by default. */
+                limit?: string;
+                /** @description The `nextCursor` of the previous page. Opaque. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of assets, and the project’s usage. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetPage"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "assets.upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description Exactly one file part. Its type is sniffed; the declared one is ignored.
+                     */
+                    file: string;
+                    /** @description Alternative text for an image. Optional. */
+                    alt?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description These bytes were already in the project; this is that asset. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetView"];
+                };
+            };
+            /** @description The asset that was created — or, on 200, the one that already held these bytes. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The project has no room left for this file; nothing was stored. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotaExceeded"];
+                };
+            };
+            /** @description The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, 10MB by default, or `ASSET_MAX_BYTES` on an upload; split the request — or shrink the file — and send it again. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayloadTooLarge"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Too many requests in the current window. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimited"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+            /** @description The asset store cannot be reached, or the image transform queue is full. Retry shortly. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageUnavailable"];
+                };
+            };
+        };
+    };
+    "assets.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The asset id: 26 lowercase base32 characters. */
+                id: string;
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The asset. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "assets.delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The asset id: 26 lowercase base32 characters. */
+                id: string;
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The asset and its bytes are gone. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Live content still names this file (`in_use` — remove it from those documents first); nothing was deleted. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetInUse"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+            /** @description The asset store cannot be reached, or the image transform queue is full. Retry shortly. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageUnavailable"];
+                };
+            };
+        };
+    };
+    "assets.patch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The asset id: 26 lowercase base32 characters. */
+                id: string;
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string;
+                    alt?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The asset as it now stands. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "assets.references": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The asset id: 26 lowercase base32 characters. */
+                id: string;
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where the file is used. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetReferencesView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             /** @description Something went wrong on our side. */
@@ -1614,7 +2275,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1680,7 +2341,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1750,7 +2411,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1811,7 +2472,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1887,7 +2548,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1962,7 +2623,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2054,7 +2715,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2072,7 +2733,7 @@ export interface operations {
                     "application/json": components["schemas"]["Conflict"];
                 };
             };
-            /** @description The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, 10MB by default; split the request and send it again. */
+            /** @description The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, 10MB by default, or `ASSET_MAX_BYTES` on an upload; split the request — or shrink the file — and send it again. */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -2145,7 +2806,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2233,7 +2894,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2317,7 +2978,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2387,7 +3048,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2453,7 +3114,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2552,7 +3213,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"] | components["schemas"]["ForbiddenBatch"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2570,7 +3231,7 @@ export interface operations {
                     "application/json": components["schemas"]["Conflict"] | components["schemas"]["BaseMismatch"] | components["schemas"]["InUse"];
                 };
             };
-            /** @description The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, 10MB by default; split the request and send it again. */
+            /** @description The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, 10MB by default, or `ASSET_MAX_BYTES` on an upload; split the request — or shrink the file — and send it again. */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -2656,7 +3317,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2747,7 +3408,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2826,7 +3487,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2916,7 +3577,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2984,7 +3645,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3054,7 +3715,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3122,7 +3783,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3181,7 +3842,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3249,7 +3910,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3317,7 +3978,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3342,6 +4003,138 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "delivery.asset": {
+        parameters: {
+            query?: {
+                /** @description One of the configured widths (`ASSET_IMAGE_WIDTHS`). At or above the image’s own width serves the image’s width — never an upscale. */
+                w?: string;
+                /** @description One of `webp`, `avif`, `jpeg`, `png`. Absent keeps the original’s format; a GIF becomes `png`. */
+                f?: string;
+            };
+            header?: {
+                /** @description The strong ETag this client holds, or `*`. */
+                "If-None-Match"?: string;
+                /** @description One `bytes=` range, honoured on an original. */
+                Range?: string;
+            };
+            path: {
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+                /** @description The asset id: 26 lowercase base32 characters. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bytes, under the sniffed content type. */
+            200: {
+                headers: {
+                    /** @description Strong: the sha256 of the bytes served, with a `-w{width}-{format}` suffix on a variant. */
+                    ETag?: string;
+                    /** @description `public, max-age=31536000, immutable`: the bytes at this URL never change. */
+                    "Cache-Control"?: string;
+                    /** @description `inline` for images, PDFs, video and audio; `attachment` for everything else. Carries the asset’s name. */
+                    "Content-Disposition"?: string;
+                    /** @description `bytes`. One `Range` is honoured on an original; a variant ignores it. */
+                    "Accept-Ranges"?: string;
+                    /** @description `nosniff`: the sniffed type is the only type. */
+                    "X-Content-Type-Options"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description The requested range, with `Content-Range`. */
+            206: {
+                headers: {
+                    /** @description Strong: the sha256 of the bytes served, with a `-w{width}-{format}` suffix on a variant. */
+                    ETag?: string;
+                    /** @description `public, max-age=31536000, immutable`: the bytes at this URL never change. */
+                    "Cache-Control"?: string;
+                    /** @description `inline` for images, PDFs, video and audio; `attachment` for everything else. Carries the asset’s name. */
+                    "Content-Disposition"?: string;
+                    /** @description `bytes`. One `Range` is honoured on an original; a variant ignores it. */
+                    "Accept-Ranges"?: string;
+                    /** @description `nosniff`: the sniffed type is the only type. */
+                    "X-Content-Type-Options"?: string;
+                    /** @description `bytes {start}-{end}/{size}`, measured from the stored object. */
+                    "Content-Range"?: string;
+                    /** @description The length of the part served, not of the whole object. */
+                    "Content-Length"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The copy the caller holds is the bytes. `ETag` and `Cache-Control` are repeated. */
+            304: {
+                headers: {
+                    /** @description Strong: the sha256 of the bytes served, with a `-w{width}-{format}` suffix on a variant. */
+                    ETag?: string;
+                    /** @description `public, max-age=31536000, immutable`: the bytes at this URL never change. */
+                    "Cache-Control"?: string;
+                    /** @description `inline` for images, PDFs, video and audio; `attachment` for everything else. Carries the asset’s name. */
+                    "Content-Disposition"?: string;
+                    /** @description `bytes`. One `Range` is honoured on an original; a variant ignores it. */
+                    "Accept-Ranges"?: string;
+                    /** @description `nosniff`: the sniffed type is the only type. */
+                    "X-Content-Type-Options"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The range starts past the end. `Content-Range: bytes *\/<size>`, and none of the headers a 200 carries. */
+            416: {
+                headers: {
+                    /** @description `bytes *\/{size}` — the size the range was refused against. */
+                    "Content-Range"?: string;
+                    /** @description `no-store`: a refusal is never stored. */
+                    "Cache-Control"?: string;
+                    /** @description `nosniff`, which survives every failure on this route. */
+                    "X-Content-Type-Options"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+            /** @description The asset store cannot be reached, or the image transform queue is full. Retry shortly. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageUnavailable"];
                 };
             };
         };
@@ -3418,7 +4211,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3539,7 +4332,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No such resource, or none this credential is allowed to know about. */
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
             404: {
                 headers: {
                     [name: string]: unknown;
