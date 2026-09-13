@@ -38,6 +38,18 @@ describe('the SVG scanner', () => {
       'an animation of something that is not a handler',
       '<svg><animate attributeName="x" to="1"/></svg>',
     ],
+    [
+      'a legacy SVG 1.1 doctype',
+      '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"><svg/>',
+    ],
+    [
+      'an attribute that merely ends in href',
+      '<svg><rect data-href="https://evil.example/x"/></svg>',
+    ],
+    [
+      'a stylesheet with no escape in it',
+      '<svg><style>.a{fill:#36c;font-family:"DejaVu Sans"}</style></svg>',
+    ],
   ])('accepts %s', (_, text) => {
     expect(scanSvg(text)).toBeNull()
   })
@@ -108,6 +120,61 @@ describe('the SVG scanner', () => {
       'an external paint server in an attribute',
       '<svg><rect fill="url(https://evil.example/x.svg#p)"/></svg>',
       'external reference',
+    ],
+    [
+      'a script reached through a prefix bound to the SVG namespace',
+      '<svg xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg"><svg:script>alert(1)</svg:script></svg>',
+      'script',
+    ],
+    [
+      'a script in the XHTML namespace',
+      '<svg xmlns:h="http://www.w3.org/1999/xhtml"><h:script>alert(1)</h:script></svg>',
+      'script',
+    ],
+    [
+      'a prefixed foreignObject',
+      '<svg xmlns:s="http://www.w3.org/2000/svg"><s:foreignObject><div/></s:foreignObject></svg>',
+      'foreignObject',
+    ],
+    [
+      'a prefixed handler',
+      '<svg xmlns:s="http://www.w3.org/2000/svg"><s:handler type="text/javascript">alert(1)</s:handler></svg>',
+      'handler',
+    ],
+    [
+      'an href under a prefix of the author’s own choosing',
+      '<svg xmlns:xl="http://www.w3.org/1999/xlink"><image xl:href="https://evil.example/x.png"/></svg>',
+      'external reference',
+    ],
+    [
+      'an href installed by SMIL, where the value is not in an href attribute at all',
+      '<svg><set attributeName="xlink:href" to="https://evil.example/x.png"/></svg>',
+      'external reference',
+    ],
+    [
+      'an unprefixed href installed by SMIL',
+      '<svg><animate attributeName=href values="https://evil.example/x.png"/></svg>',
+      'external reference',
+    ],
+    [
+      'an external DTD',
+      '<!DOCTYPE svg SYSTEM "https://evil.example/x.dtd"><svg>&x;</svg>',
+      'external reference',
+    ],
+    [
+      'a stylesheet instruction',
+      '<?xml-stylesheet type="text/xsl" href="#s"?><svg/>',
+      'stylesheet instruction',
+    ],
+    [
+      'an @import hidden behind a CSS escape',
+      '<svg><style>@\\69 mport "https://evil.example/x.css";</style></svg>',
+      'css escape',
+    ],
+    [
+      'a url() hidden behind a CSS escape in a style attribute',
+      '<svg><rect style="fill:\\75 rl(https://evil.example/x.svg#p)"/></svg>',
+      'css escape',
     ],
   ])('refuses %s', (_, text, rule) => {
     expect(scanSvg(text)).toBe(rule)
