@@ -11,9 +11,11 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { ArrayField } from './array-field'
 import { AssetField } from './asset-field'
+import { CodeField } from './code-field'
 import { MarkdownField } from './markdown-field'
 import { NotDrawnYet } from './not-drawn-yet'
 import { RefField } from './ref-field'
+import { RichTextField } from './richtext-field'
 import type { FieldWiring } from '@/components/form/field'
 import type { LeafSpec } from '@/lib/schema-form/simple-schema'
 
@@ -140,15 +142,21 @@ export function LeafField({
             }}
             className="max-w-40"
           />
-        ) : spec.kind === 'richtext' || spec.kind === 'code' ? (
-          // Both hold a string, and a plain box holds one exactly — so the
-          // value round-trips rather than being lost while the editor these
-          // kinds are named after is still to arrive. `x-quillet.widget` says
-          // which editor they *want*, and the slice that adds it reads it.
-          <StringControl
-            spec={{ ...spec, kind: 'string', widget: 'textarea' }}
+        ) : spec.kind === 'richtext' ? (
+          <RichTextField
             value={value}
             onChange={onChange}
+            label={spec.label}
+            required={spec.required}
+            wiring={wiring}
+          />
+        ) : spec.kind === 'code' ? (
+          <CodeField
+            value={value}
+            onChange={onChange}
+            label={spec.label}
+            language={spec.language}
+            required={spec.required}
             wiring={wiring}
           />
         ) : (

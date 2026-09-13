@@ -1,0 +1,55 @@
+import CodeMirror from '@uiw/react-codemirror'
+import { EditorView } from '@codemirror/view'
+import { contentLabel } from '@/components/editor/content-label'
+import type { Extension } from '@codemirror/state'
+import type { FieldWiring } from '@/components/form/field'
+
+interface CodeSurfaceProps {
+  value: string
+  onChange: (next: string) => void
+  label: string
+  required: boolean
+  wiring: FieldWiring
+  /** The grammar for this field's language, or `null` for an unhighlighted one. */
+  grammar: Extension | null
+}
+
+/**
+ * A code field's editing surface: CodeMirror, and whichever grammar arrived.
+ *
+ * The same editor the JSON and Markdown views are written in, so a person
+ * editing a code field is in the editor they already know — and the wiring goes
+ * onto the `contenteditable` that actually has the textbox role rather than
+ * onto a wrapper, which is the one thing every field in this form has in
+ * common.
+ */
+export function CodeSurface({
+  value,
+  onChange,
+  label,
+  required,
+  wiring,
+  grammar,
+}: CodeSurfaceProps) {
+  return (
+    <CodeMirror
+      value={value}
+      onChange={onChange}
+      extensions={[
+        ...(grammar === null ? [] : [grammar]),
+        contentLabel(label),
+        EditorView.contentAttributes.of({
+          id: wiring.id,
+          ...(wiring['aria-describedby'] === undefined
+            ? {}
+            : { 'aria-describedby': wiring['aria-describedby'] }),
+          ...(wiring['aria-invalid'] === undefined ? {} : { 'aria-invalid': 'true' }),
+          ...(required ? { 'aria-required': 'true' } : {}),
+        }),
+        EditorView.lineWrapping,
+      ]}
+      basicSetup={{ lineNumbers: true, foldGutter: false, highlightActiveLine: false }}
+      className="overflow-auto rounded-lg border text-sm"
+    />
+  )
+}

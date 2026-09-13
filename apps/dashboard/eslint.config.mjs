@@ -28,6 +28,16 @@ export default [
                 'Loaded on demand: use `useLazyModule(() => import(…))`, or the light helpers in `json-schema-problems.ts` and `schema-refs.ts`.',
             },
             {
+              // The two editing surfaces, for the reason the group below gives
+              // about the libraries inside them: a static import of either
+              // would put TipTap or CodeMirror back into a route's chunk
+              // without anything else changing. `richtext-field.tsx` and
+              // `code-field.tsx` reach them through `React.lazy`.
+              group: ['**/tiptap-surface', '**/code-surface'],
+              message:
+                'Loaded on demand: reach it through the `lazy()` in `richtext-field.tsx` or `code-field.tsx`.',
+            },
+            {
               // TipTap carries ProseMirror and each CodeMirror language carries
               // its own Lezer grammar. A component with one rich text field must
               // not put either into the documents route's chunk, so they are
@@ -55,5 +65,17 @@ export default [
         },
       ],
     },
+  },
+  {
+    // The one file the rule above exists to create.
+    //
+    // A guard that says "reach TipTap through `React.lazy`" has to allow the
+    // module on the other side of that `lazy()` to import it: the boundary is
+    // this file, `richtext-field.tsx` is the only door to it, and every other
+    // module under `src/` is still an error. The same arrangement the two
+    // CodeMirror grammars are in, spelled here by file because a package
+    // exemption would exempt every importer.
+    files: ['src/components/schema-form/tiptap-surface.tsx'],
+    rules: { 'no-restricted-imports': 'off' },
   },
 ]

@@ -74,6 +74,33 @@ globalThis.ResizeObserver = class {
 Range.prototype.getClientRects = () =>
   ({ length: 0, item: () => null, [Symbol.iterator]: function* () {} }) as never
 
+// And its single rectangle, for the same reason and one step further along:
+// ProseMirror asks a range for its rectangles, gets the empty list above, and
+// falls back to `getBoundingClientRect` — which jsdom implements on an element
+// and not on a range, so scrolling a selection into view throws out of a
+// handler nobody can catch. A zero rectangle is what a page with no layout
+// honestly has.
+Range.prototype.getBoundingClientRect = () =>
+  ({
+    x: 0,
+    y: 0,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    width: 0,
+    height: 0,
+    toJSON: () => ({}),
+  }) as DOMRect
+
+// ProseMirror asks the document what is under a point whenever it has to turn
+// a click into a position in the text, and jsdom has no such method at all —
+// not an empty answer, an absent function, which is an uncaught TypeError out
+// of an event handler. `null` is the honest answer for a page with no layout,
+// and it is the one ProseMirror already handles: it falls back to reading the
+// DOM selection.
+document.elementFromPoint = () => null
+
 // jsdom has no media queries either — `window.matchMedia` is simply absent — so
 // a component that asks how wide the window is crashes instead of getting an
 // answer. "No" is the honest default for a viewport with no size: it is the
@@ -121,6 +148,8 @@ await Promise.all(
   [
     import('@/components/editor/json-editor'),
     import('@/components/editor/markdown-editor'),
+    import('@/components/schema-form/tiptap-surface'),
+    import('@/components/schema-form/code-surface'),
     import('@/lib/schema-validate'),
     import('@/lib/meta-schema'),
   ].map((chunk) => chunk.catch(() => undefined)),

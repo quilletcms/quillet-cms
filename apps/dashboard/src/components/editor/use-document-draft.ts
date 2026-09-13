@@ -164,9 +164,27 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
           ...(metadata.message === undefined ? {} : { message: metadata.message }),
         },
       })
-      // What is on screen is now what the API holds, whatever it does to the
-      // whitespace on the way in — and the head is the version it just made.
-      setBaseline(draft)
+      // What is on screen is now what the API holds — and where those two are
+      // not the same thing, the API's answer wins.
+      //
+      // A body can be changed on the way in: rich text is sanitised before it
+      // is stored and the answer carries the cleaned string (§8.2), so an
+      // editor that kept showing what it sent would be showing a version of
+      // the document that does not exist, and the next save would send it
+      // again. Only where it actually differs, though: replacing the text
+      // every time would re-print a document somebody had spaced their own way,
+      // which is the whole reason the baseline is the draft rather than a
+      // re-serialisation of it.
+      const sent = document.type === 'json' ? content : draft
+      const kept = document.type === 'json' ? saved.content : String(saved.content ?? '')
+      if (JSON.stringify(kept) === JSON.stringify(sent)) {
+        setBaseline(draft)
+      } else {
+        const text = serialise(saved)
+        setDraft(text)
+        setContent(saved.content)
+        setBaseline(text)
+      }
       setHead(saved.contentHash)
       setSaved(true)
       setServerProblems(NO_PROBLEMS)
