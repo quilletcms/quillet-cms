@@ -7,13 +7,16 @@ import { FieldValidationException } from '../src/common/errors/field-error'
 import { parseVariantQuery } from '../src/assets/variant-query'
 import type { AssetStore } from '../src/assets/store/asset-store'
 import type { ConfigService } from '../src/config/config.module'
+import { SHUTDOWN_GRACE_MS_DEFAULT } from '../src/config/config.schema'
 import { decideVariant, defaultFormatOf, VariantsService } from '../src/assets/variants.service'
 
 const WIDTHS = [320, 640, 960, 1280, 1920, 2560]
 
-/** Only what `VariantsService` reads: the transform ceiling. */
-const settings = (transformConcurrency = 4) =>
-  ({ get: () => ({ assets: { transformConcurrency } }) }) as unknown as ConfigService
+/** Only what `VariantsService` reads: the transform ceiling and the shutdown drain. */
+const settings = (transformConcurrency = 4, shutdownGraceMs = SHUTDOWN_GRACE_MS_DEFAULT) =>
+  ({
+    get: () => ({ assets: { transformConcurrency }, shutdownGraceMs }),
+  }) as unknown as ConfigService
 const wide = { mime: 'image/png', animated: false, width: 2400 }
 
 describe('variant parameters', () => {
@@ -290,6 +293,37 @@ describe('one transform at a time per variant', () => {
       })
     return { service, counts }
   }
+
+  /**
+   * The wait and the shutdown drain govern the same request from opposite
+   * ends, and the drain is the one that wins.
+   *
+   * A waiter may hold a connection open for twenty seconds; a pod that has
+   * been told to stop waits `SHUTDOWN_GRACE_MS` for its in-flight requests and
+   * then closes anyway. With the wait the longer of the two, a rolling deploy
+   * handed a cold-variant reader a dropped connection rather than its image or
+   * its deliberate 503 — and a dropped connection is the one answer a caller
+   * cannot act on.
+   */
+  it('never waits longer than the drain will honour', () => {
+    const budgetOf = (graceMs: number): number => {
+      const service = new VariantsService(
+        {} as unknown as AssetStore,
+        {} as unknown as Redis,
+        settings(4, graceMs),
+      )
+      return (service as unknown as { waitMs: number }).waitMs
+    }
+    // The default drain is ten seconds, so the full twenty is not available.
+    expect(budgetOf(SHUTDOWN_GRACE_MS_DEFAULT)).toBe(8_000)
+    expect(budgetOf(SHUTDOWN_GRACE_MS_DEFAULT)).toBeLessThan(SHUTDOWN_GRACE_MS_DEFAULT)
+    // Raising the drain is what buys the full wait back, and it stops there.
+    expect(budgetOf(30_000)).toBe(20_000)
+    expect(budgetOf(120_000)).toBe(20_000)
+    // And a drain shorter than the margin still leaves one poll turn, rather
+    // than a budget that refuses before the loop has looked once.
+    expect(budgetOf(500)).toBe(250)
+  })
 
   it('lets exactly one caller transform when the winner outlasts every waiter’s budget', async () => {
     // The measured case: a large AVIF takes longer than a reader will wait, so

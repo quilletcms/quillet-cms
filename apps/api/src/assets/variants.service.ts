@@ -91,6 +91,37 @@ const WAIT_MS = 20_000
 const POLL_MS = 250
 
 /**
+ * How much of the shutdown drain a waiter must leave for its own answer.
+ *
+ * A waiter that gave up at the exact moment the pod closed would have nowhere
+ * to write its 503. One poll turn is not enough margin for a refusal to reach
+ * the socket through an event loop that is also finishing everything else.
+ */
+const DRAIN_MARGIN_MS = 2_000
+
+/**
+ * The wait a **draining** process can actually honour.
+ *
+ * The two numbers govern the same request from opposite ends: this one says how
+ * long a waiter may hold a connection open, and `SHUTDOWN_GRACE_MS` says how
+ * long a pod that has been told to stop will wait for its in-flight requests
+ * before closing anyway. When the wait is the longer of the two — 20 s against
+ * the 10 s default — a rolling deploy hands a cold-variant reader a dropped
+ * connection instead of its image or its deliberate 503, which is the one
+ * answer a caller cannot retry on.
+ *
+ * **The drain governs.** A 503 a caller can act on beats a socket that closes
+ * mid-wait, so the budget is clamped to the grace period less
+ * `DRAIN_MARGIN_MS`. At the 10 s default that is 8 s, which is only just above
+ * the 7.45 s a 49.9-megapixel AVIF was measured at: a deployment that serves
+ * originals near §7.6's ceiling should raise `SHUTDOWN_GRACE_MS` to at least
+ * the wait it wants plus this margin, and raising it is what buys the full 20 s
+ * back. Never below one poll turn, or the loop would refuse before it looked.
+ */
+const waitBudget = (shutdownGraceMs: number): number =>
+  Math.max(POLL_MS, Math.min(WAIT_MS, shutdownGraceMs - DRAIN_MARGIN_MS))
+
+/**
  * Release the lock only if it is still ours.
  *
  * A bare `DEL` deletes whatever holds the key now, so a transform that outran
@@ -106,14 +137,16 @@ export class VariantsService {
   private pending = 0
   // Fields rather than the constants directly, so a test can drive the waiting
   // loop without sitting through twenty real seconds of it.
-  private waitMs = WAIT_MS
+  private waitMs: number
   private pollMs = POLL_MS
 
   constructor(
     @Inject(ASSET_STORE) private readonly store: AssetStore,
     @Inject(REDIS) private readonly redis: Redis,
     private readonly config: ConfigService,
-  ) {}
+  ) {
+    this.waitMs = waitBudget(config.get().shutdownGraceMs)
+  }
 
   /**
    * More than this many transforms in flight in one process is a 503.
@@ -149,6 +182,14 @@ export class VariantsService {
    * them at once. A waiter that runs out of budget is refused with the busy
    * 503, which is an answer a caller can retry — a second decode of the same
    * image is not.
+   *
+   * **What that costs, per waiting turn:** one store `head` *and* one Redis
+   * `SET NX`. Re-attempting the lock is what buys the guarantee above, and it
+   * is not free: over a whole budget a single waiter was measured at 83 `head`
+   * and 84 `SET`, so thirty-nine readers arriving on one cold URL together are
+   * ~3.1k store `HEAD`s and ~3.1k Redis commands inside the wait. The Redis
+   * half is the one to watch — the object store is per-deployment, while Redis
+   * is the single dependency every route in this service shares.
    */
   async serve(asset: Stored, variant: Variant): Promise<{ stream: Readable; size: number }> {
     const projectId = String(asset.projectId)
