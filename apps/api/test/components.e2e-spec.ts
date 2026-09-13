@@ -3003,6 +3003,77 @@ describe('component settings, end to end', () => {
       additionalProperties: false,
     }
 
+    /** `count` bare `_index` rows in key order, straight through the model. */
+    async function fillFolders(projectId: string, envId: string, count: number): Promise<void> {
+      const documents = app.get<Model<DocumentDocument>>(getModelToken(DocumentSchemaClass.name))
+      await documents.insertMany(
+        Array.from({ length: count }, (_, index) => ({
+          projectId: new Types.ObjectId(projectId),
+          envId: new Types.ObjectId(envId),
+          key: `bulk/${String(index).padStart(5, '0')}/_index`,
+          locale: 'en-US',
+          type: 'json',
+          createdBy: 'user:000000000000000000000000',
+        })),
+      )
+    }
+
+    it('refuses the singleton flag for a folder default past the scan bound', async () => {
+      const { api, projectId, envId } = await fixture()
+      await api.put('_schemas/hero', 'en-US', { type: 'json', content: PLAIN }).expect(200)
+      // Sorts after every filler folder, so a truncated scan cannot see it.
+      await api
+        .put('zzz/_index', 'en-US', { type: 'json', content: { defaultSchema: 'hero' } })
+        .expect(200)
+      await fillFolders(projectId, envId, BEYOND)
+
+      const res = await api
+        .put('_schemas/hero', 'en-US', {
+          type: 'json',
+          content: { ...PLAIN, 'x-quillet': { singleton: true } },
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'content.x-quillet.singleton':
+          'Change the folder defaults first: 1 folder defaults to this component.',
+      })
+
+      // Which is the whole point of the refusal: past the bound the flag went
+      // on, and `zzz/_index` could then never be saved again — not even to
+      // change its title — while every document written into that folder was
+      // refused as a second instance.
+      await api
+        .put('zzz/_index', 'en-US', {
+          type: 'json',
+          content: { defaultSchema: 'hero', title: 'Z' },
+        })
+        .expect(200)
+      await api.put('zzz/real', 'en-US', { type: 'json', content: { t: 'en' } }).expect(200)
+    })
+
+    it('refuses the singleton flag for a folder default in another locale', async () => {
+      const { api } = await fixture()
+      await api.put('_schemas/hero', 'en-US', { type: 'json', content: PLAIN }).expect(200)
+      // An `_index` is refused in every locale for naming a singleton
+      // (`assertFolderDefault` does not look at one), so the refusal that
+      // mirrors it has to see every locale too — a reader narrowed to the
+      // default locale would freeze this row instead.
+      await api
+        .put('zzz/_index', 'de-DE', { type: 'json', content: { defaultSchema: 'hero' } })
+        .expect(200)
+
+      const res = await api
+        .put('_schemas/hero', 'en-US', {
+          type: 'json',
+          content: { ...PLAIN, 'x-quillet': { singleton: true } },
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'content.x-quillet.singleton':
+          'Change the folder defaults first: 1 folder defaults to this component.',
+      })
+    })
+
     it('refuses the singleton flag for an instance past the scan bound', async () => {
       const { api, projectId, envId } = await fixture()
       await api.put('_schemas/settings', 'en-US', { type: 'json', content: PLAIN }).expect(200)

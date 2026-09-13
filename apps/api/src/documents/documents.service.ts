@@ -1193,6 +1193,13 @@ export class DocumentsService {
         // never created at all — otherwise an `_index` the API itself accepted
         // could never be saved again, not even to change its title, and a
         // checkout holding that file could not push anything.
+        //
+        // Read unbounded, for the reason the count beside it is exact: this is
+        // the other half of one decision, and a truncated read of it said yes
+        // where it meant no. Every locale, because `assertFolderDefault`
+        // refuses an `_index` naming a singleton in every locale — the pair
+        // has to agree about which folders count, or one of them freezes a
+        // document the other one accepted.
         const folders = await this.folders.foldersDefaultingTo(
           ctx.project._id,
           ctx.environment._id,

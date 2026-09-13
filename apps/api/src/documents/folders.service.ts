@@ -57,15 +57,6 @@ export function folderDefaultsApplyTo(key: string): boolean {
   return !isSchemaKey(key) && !isSingletonKey(key)
 }
 
-/**
- * How many `_index` documents `foldersDefaultingTo` may read.
- *
- * One per folder per locale, and it is read on one write in the system — the
- * one that turns a component into a singleton. The same order of magnitude as
- * the instance scan it sits beside, and bounded for the same reason.
- */
-const MAX_FOLDERS_SCANNED = 2000
-
 /** What a folder gets when no `_index` above it says otherwise. */
 export const FOLDER_DEFAULTS: EffectiveFolderSettings = {
   searchable: true,
@@ -100,8 +91,15 @@ export class FoldersService {
    *
    * Two queries — the `_index` rows in one range-free scan of the key index,
    * their current bodies in one `$in` — and it is read on one write only, the
-   * one that turns `x-quillet.singleton` on. Bounded like the instance scan
-   * beside it, and under-reporting past the bound the same way.
+   * one that turns `x-quillet.singleton` on.
+   *
+   * Unbounded, like `defaultSchemasByFolder` and for the same reason: a
+   * decision may not rest on a truncated read. It used to stop at two thousand
+   * rows, and past that it reported no folder and the flag went on — leaving
+   * an `_index` that names the component permanently unsavable, not even to
+   * change its title, and every document written into that folder refused as a
+   * second instance. It reads one row per folder per locale, which is the
+   * shape of the content tree rather than of the content.
    */
   async foldersDefaultingTo(
     projectId: IdLike,
@@ -118,7 +116,6 @@ export class FoldersService {
       })
       .select({ key: 1, currentVersionId: 1 })
       .sort({ key: 1, locale: 1 })
-      .limit(MAX_FOLDERS_SCANNED)
       .session(session ?? null)
       .lean<{ key: string; currentVersionId?: Types.ObjectId | null }[]>()
       .exec()
