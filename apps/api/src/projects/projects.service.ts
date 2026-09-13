@@ -6,9 +6,14 @@ import { FieldValidationException, type FieldErrors } from '../common/errors/fie
 import { MAX_USED_BY } from '../common/errors/in-use'
 import { isDuplicateKeyOn } from '../db/duplicate-key'
 import { INDEX_KEY } from '../documents/key.util'
+import {
+  DocumentVersion,
+  type DocumentVersionDocument,
+} from '../documents/schemas/document-version.schema'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
 import { EnvironmentsService } from '../environments/environments.service'
 import { CHOOSE_FROM_LIST, isKnownLocale } from '../locales/catalogue'
+import { bindingsMovedBy, DefaultLocaleInUseException } from './binding-move'
 import { LocaleInUseException, type LocaleReferrer, type LocaleUse } from './locale-in-use'
 import { MembershipsService } from './memberships.service'
 import { PROJECT_LOCALES_CHANGED, type ProjectLocalesChangedEvent } from './projects.events'
@@ -41,6 +46,11 @@ export class ProjectsService {
     @InjectConnection() private readonly connection: Connection,
     @InjectModel(Project.name) private readonly projects: Model<ProjectDocument>,
     @InjectModel(Document.name) private readonly documents: Model<DocumentDocument>,
+    // Read here for one question only: what a folder's `_index` says its
+    // `defaultSchema` is, which decides whether moving the default locale would
+    // move a binding.
+    @InjectModel(DocumentVersion.name)
+    private readonly versions: Model<DocumentVersionDocument>,
     private readonly memberships: MembershipsService,
     private readonly environments: EnvironmentsService,
     private readonly events: EventEmitter2,
@@ -165,6 +175,12 @@ export class ProjectsService {
     const removed = project.locales.filter((locale) => !locales.includes(locale))
     if (removed.length > 0) await this.assertLocalesUnused(project, removed)
 
+    // Before anything is assigned, and after the cheap field rules: moving the
+    // default locale moves every binding in the project with it.
+    if (defaultLocale !== project.defaultLocale) {
+      await this.assertBindingsStay(project, defaultLocale)
+    }
+
     // Read before the assignments below overwrite them: what a delivery read
     // resolves against is the project's *locales*, so a change to either is a
     // change to every published answer in every environment at once.
@@ -237,6 +253,51 @@ export class ProjectsService {
       fields.defaultLocale = CHOOSE_FROM_LIST
     }
     if (Object.keys(fields).length > 0) throw new FieldValidationException(fields, message)
+  }
+
+  /**
+   * A default locale with a binding read from it stays where it is.
+   *
+   * Every binding in this API is read from a row at the project's default
+   * locale — a key's from its default-locale row, a folder's from the
+   * default-locale `_index`, a component from `_schemas/<name>`, which may only
+   * exist in the default locale at all. So this one `PATCH` moved every binding
+   * in the project at once, touching no document: the folder still visibly said
+   * "everything here is a post" while every document in it was bound to
+   * nothing, and a body bound to nothing is stored exactly as it was sent,
+   * published that way and delivered that way. Four ordinary calls from
+   * sanitised to a `<script>` on the public API. The same request made every
+   * component unreadable and every explicitly-bound document unsavable as well,
+   * which fails closed but does it silently and totally.
+   *
+   * Refused rather than rebound, and the refusal is what ends the class: six
+   * routes to an unbound document were closed one at a time, all of them the
+   * same shape — the binding lives somewhere other than the row it governs —
+   * and guarding the *move* makes that row immovable instead of chasing each
+   * thing that can move it. Every document is stamped with the binding its body
+   * was written under as well (`Document.boundSchema`), which keeps existing
+   * content bound if a row ever moves anyway; this is what stops it moving.
+   *
+   * The cost is real and is the trade taken: a project that holds a component
+   * cannot change its default locale, because a schema exists only in the
+   * default locale (slice 2 §2.1) and so cannot be prepared at the new one.
+   * Moving a default locale under live components is a migration, not a form
+   * field, and the previous behaviour was to perform it silently and wrongly.
+   *
+   * `bindingsMovedBy` is the reader; `usedBy` names the rows a binding is read
+   * from, which are the rows that would have to move.
+   */
+  private async assertBindingsStay(project: ProjectDocument, after: string): Promise<void> {
+    const environments = await this.environments.list(project._id.toString())
+    const moved = await bindingsMovedBy(
+      this.documents,
+      this.versions,
+      project._id,
+      environments.map((environment) => ({ id: environment._id, key: environment.key })),
+      project.defaultLocale,
+      after,
+    )
+    if (moved.length > 0) throw new DefaultLocaleInUseException(after, moved)
   }
 
   /**

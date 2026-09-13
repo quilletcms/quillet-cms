@@ -689,6 +689,28 @@ sanitised on the way in and again at publish, and an unbound one is stored and
 served exactly as it was sent. Delete the documents, or bind them directly, and
 the `_index` goes.
 
+Every one of those bindings is read from the row at the project's **default
+locale** — a key's from its default-locale row, a folder's from the
+default-locale `_index`, a component from `_schemas/<name>`, which exists only
+in the default locale. So moving the default locale would move all of them at
+once, and `PATCH /api/v1/projects/{slug}` refuses it with 409 `in_use` while any
+binding would change, naming the rows it is read from:
+
+```bash
+curl -s -X PATCH "$API/projects/handbook" -u "$CLI" \
+  -H 'Content-Type: application/json' -d '{"defaultLocale":"de-DE"}'
+# {"error":"in_use",
+#  "message":"Changing the default locale to de-DE would move what 2 documents are bound to: ...",
+#  "usedBy":[{"env":"main","key":"_schemas/hero"},{"env":"main","key":"landing/_index"}]}
+```
+
+A project with no components and no folder defaults moves its default locale
+freely. One that has them cannot: a schema exists only in the default locale and
+so cannot be prepared at the new one, which makes the move a migration rather
+than a form field. Each document also records the component its stored body was
+written under, so content that already exists stays bound even if a row it
+inherited from ever moves anyway.
+
 A **singleton** lives at the reserved key `_singletons/<name>`, is bound to its
 component by that key alone, and — unlike `_schemas/` — is served and listed by
 delivery, which is how a site reads its settings:

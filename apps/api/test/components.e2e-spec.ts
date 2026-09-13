@@ -3265,6 +3265,140 @@ describe('component settings, end to end', () => {
     })
   })
 
+  /**
+   * The sixth route, and the one that moves every binding in the project at
+   * once: bindings are read from the **default locale** — a key's from its
+   * default-locale row, a folder's from the default-locale `_index`, a
+   * component from `_schemas/<name>` at that locale — so `PATCH
+   * /api/v1/projects/{slug}` with a new `defaultLocale` unbound every document
+   * in the project without touching one of them, and the next ordinary save
+   * stored, published and delivered a `<script>`.
+   *
+   * The stamp below is the second layer; this is the first, and it is the one
+   * that ends the class rather than closing a seventh route: it makes the row a
+   * binding is read from immovable instead of chasing each thing that can move
+   * it.
+   */
+  describe('the row a binding is read from cannot move', () => {
+    const NOTE = {
+      type: 'object',
+      properties: { body: { type: 'string', 'x-quillet': { widget: 'richtext' } } },
+      additionalProperties: false,
+    }
+    const DIRTY = '<p onclick="steal()">Hallo<script>steal()</script></p>'
+
+    const moveDefault = (it: Fixture, defaultLocale: string) =>
+      request(app.getHttpServer())
+        .patch(`/api/v1/projects/${it.slug}`)
+        .set('Cookie', it.cookie)
+        .send({ defaultLocale })
+
+    it('refuses the move while a folder binds documents, naming what would change', async () => {
+      const it_ = await fixture()
+      await it_.api.put('_schemas/note', 'en-US', { type: 'json', content: NOTE }).expect(200)
+      await it_.api
+        .put('pages/_index', 'en-US', { type: 'json', content: { defaultSchema: 'note' } })
+        .expect(200)
+      const saved = await it_.api
+        .put('pages/a', 'en-US', { type: 'json', content: { body: DIRTY } })
+        .expect(200)
+      expect(saved.body.schemaSource).toBe('folder')
+
+      const res = await moveDefault(it_, 'de-DE').expect(409)
+      expect(res.body).toMatchObject({ error: 'in_use' })
+      // Named by the rows a binding is *read from*, which are the rows that
+      // would have to move: the component, the folder settings.
+      expect(res.body.usedBy).toEqual(
+        expect.arrayContaining([
+          { env: 'main', key: '_schemas/note' },
+          { env: 'main', key: 'pages/_index' },
+        ]),
+      )
+
+      // Nothing moved, so nothing unbound: the same save is still sanitised,
+      // and the delivery answer still is too.
+      const again = await it_.api
+        .put('pages/a', 'en-US', { type: 'json', content: { body: DIRTY } })
+        .expect(200)
+      expect(again.body.effectiveSchema).toBe('note')
+      expect(again.body.content).toEqual({ body: '<p>Hallo</p>' })
+      await it_.api.publish([{ key: '_schemas/note' }, { key: 'pages/a' }]).expect(200)
+      const served = await it_.d.content('pages/a').expect(200)
+      expect(served.body.content).toEqual({ body: '<p>Hallo</p>' })
+    })
+
+    it('refuses it while a key binds its translations through the default locale', async () => {
+      const it_ = await fixture()
+      await it_.api.put('_schemas/note', 'en-US', { type: 'json', content: NOTE }).expect(200)
+      await it_.api
+        .put('blog/p', 'en-US', { type: 'json', schema: 'note', content: { body: '<p>hi</p>' } })
+        .expect(200)
+      const fr = await it_.api
+        .put('blog/p', 'de-DE', { type: 'json', content: { body: DIRTY } })
+        .expect(200)
+      expect(fr.body.schemaSource).toBe('key')
+
+      const res = await moveDefault(it_, 'de-DE').expect(409)
+      expect(res.body.usedBy).toEqual(
+        expect.arrayContaining([
+          { env: 'main', key: '_schemas/note' },
+          { env: 'main', key: 'blog/p' },
+        ]),
+      )
+    })
+
+    /**
+     * The half that fails closed rather than open, and is Important for that:
+     * `_schemas/<name>` is itself a row at the default locale, so the move made
+     * every component in the project unreadable and every explicitly-bound
+     * document unsavable — from one 200 on a route whose documented purpose is
+     * to add a locale.
+     */
+    it('refuses it while the project holds a component at all', async () => {
+      const it_ = await fixture()
+      await it_.api.put('_schemas/note', 'en-US', { type: 'json', content: NOTE }).expect(200)
+
+      const res = await moveDefault(it_, 'de-DE').expect(409)
+      expect(res.body.usedBy).toEqual([{ env: 'main', key: '_schemas/note' }])
+
+      // Still readable, and still savable against.
+      const listed = await it_.api.list()
+      expect(listed.status).toBe(200)
+      await it_.api
+        .put('blog/p', 'en-US', { type: 'json', schema: 'note', content: { body: '<p>hi</p>' } })
+        .expect(200)
+    })
+
+    it('lets the move through when nothing reads a binding from the old locale', async () => {
+      const it_ = await fixture()
+      await it_.api.put('pages/a', 'en-US', { type: 'json', content: { body: DIRTY } }).expect(200)
+      await it_.api
+        .put('pages/_index', 'en-US', { type: 'json', content: { title: 'Pages' } })
+        .expect(200)
+
+      await moveDefault(it_, 'de-DE').expect(200)
+      const after = await it_.api.get('pages/a', 'en-US').expect(200)
+      expect(after.body.effectiveSchema).toBeNull()
+    })
+
+    it('leaves every other project update alone', async () => {
+      const it_ = await fixture()
+      await it_.api.put('_schemas/note', 'en-US', { type: 'json', content: NOTE }).expect(200)
+      // A rename, and adding a locale, touch no binding at all.
+      await request(app.getHttpServer())
+        .patch(`/api/v1/projects/${it_.slug}`)
+        .set('Cookie', it_.cookie)
+        .send({ name: 'Renamed', locales: ['en-US', 'de-DE', 'fr-FR'] })
+        .expect(200)
+      // And a default locale sent unchanged is not a move.
+      await request(app.getHttpServer())
+        .patch(`/api/v1/projects/${it_.slug}`)
+        .set('Cookie', it_.cookie)
+        .send({ defaultLocale: 'en-US' })
+        .expect(200)
+    })
+  })
+
   describe('a decision never rests on a bounded scan', () => {
     /**
      * `MAX_SCANNED` bounds the scan behind the component listing and the

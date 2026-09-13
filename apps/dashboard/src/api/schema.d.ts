@@ -147,7 +147,7 @@ export interface paths {
         head?: never;
         /**
          * Update a project
-         * @description Owners only, and never the slug: the slug is the project’s URL, and renaming it would break every link, key and cached response pointing at the old one. A locale being *added* must come from `GET /locales` (422 on `locales.N`); one the project already holds is kept as it is. A locale being *removed* must hold no live document in any environment, or the update is refused with 409 `in_use` naming them. The default locale cannot be removed without moving it first. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`.
+         * @description Owners only, and never the slug: the slug is the project’s URL, and renaming it would break every link, key and cached response pointing at the old one. A locale being *added* must come from `GET /locales` (422 on `locales.N`); one the project already holds is kept as it is. A locale being *removed* must hold no live document in any environment, or the update is refused with 409 `in_use` naming them. The default locale cannot be removed without moving it first. **Moving the default locale is refused with 409 `in_use` while any binding would move with it**, and `usedBy` names the rows a binding is read from — a component (`_schemas/<name>`), a folder’s `_index`, or a key’s default-locale row — because those are the rows that would have to say the same thing at the new locale. Every binding in this API is read from the row at the default locale, so moving it silently unbound every document in the project at once, and an unbound body is stored and served exactly as it was sent. A project that holds a component therefore cannot change its default locale, since a schema exists only in the default locale and cannot be prepared at the new one: that is a migration rather than a form field. A project with no bindings moves freely. `settings` is opaque to the API and capped at 64 KB serialised; a larger one is a 422 on `settings`.
          */
         patch: operations["projects.update"];
         trace?: never;
@@ -986,7 +986,7 @@ export interface components {
         LocaleCatalogue: {
             items: components["schemas"]["LocaleView"][];
         };
-        /** @description A locale being removed from the project still has live documents, so the update applied nothing. A document here is what the document listing lists — live rows, folder `_index` metadata excluded — so every key named is one a client can reach. The message counts them per locale; `usedBy` names the first 50 keys that hold one, once per environment however many removed locales it is in, environments in key order then keys. Not the document `InUse` body: `usedBy` here is `{ env, key }`, not `{ key, locale }`. Remove or move those documents, then try again. */
+        /** @description A locale being removed from the project still has live documents, so the update applied nothing. A document here is what the document listing lists — live rows, folder `_index` metadata excluded — so every key named is one a client can reach. The message counts them per locale; `usedBy` names the first 50 keys that hold one, once per environment however many removed locales it is in, environments in key order then keys. Not the document `InUse` body: `usedBy` here is `{ env, key }`, not `{ key, locale }`. Remove or move those documents, then try again. The same body answers a **default locale being moved** while a binding is read from it: every binding is read from the row at the project default locale — a key from its default-locale row, a folder from its default-locale `_index`, a component from `_schemas/<name>`, which exists only in the default locale — so moving it would unbind content, and an unbound body is stored and served exactly as it was sent. `usedBy` names the rows a binding is read from rather than the documents bound by them, because those are the rows that would have to move. */
         LocaleInUse: {
             /** @enum {string} */
             error: "in_use";
@@ -1749,7 +1749,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description A locale being removed still has documents (`in_use` — remove them first); nothing was changed. */
+            /** @description A locale being removed still has documents, or a default locale being moved still has bindings read from it (`in_use` — fix those first); nothing was changed. */
             409: {
                 headers: {
                     [name: string]: unknown;

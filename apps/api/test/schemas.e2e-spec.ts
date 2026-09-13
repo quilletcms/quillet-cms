@@ -1048,19 +1048,30 @@ describe('schema documents', () => {
       ])
     })
 
-    it('measures it against a default the same push removes', async () => {
+    it('measures it against a default the same push changes', async () => {
       const { api, cli } = await fixture()
       await api.put('_schemas/hero', 'en-US', { type: 'json', content: HERO }).expect(200)
+      await api
+        .put('_schemas/memo', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            properties: { note: { type: 'string' } },
+            required: ['note'],
+            additionalProperties: false,
+          },
+        })
+        .expect(200)
       await cli.bulk({ documents: entries('A') }).expect(200)
 
-      // The folder stops naming a schema and its documents stop having to
-      // satisfy one, in one command. Read from before the transaction, the old
-      // default would refuse a body nothing is bound to any more.
+      // The folder names a different component and its documents satisfy that
+      // one instead, in one command. Read from before the transaction, the old
+      // default would refuse a body nothing is measured against any more.
       const res = await cli
         .bulk({
           documents: [
-            { key: 'landing/_index', type: 'json', content: {} },
-            { key: 'landing/a', type: 'json', content: { anything: [1, 2] } },
+            { key: 'landing/_index', type: 'json', content: { defaultSchema: 'memo' } },
+            { key: 'landing/a', type: 'json', content: { note: 'moved' } },
           ],
         })
         .expect(200)
@@ -1068,6 +1079,25 @@ describe('schema documents', () => {
         'updated',
         'updated',
       ])
+      expect((await api.get('landing/a', 'en-US').expect(200)).body.effectiveSchema).toBe('memo')
+
+      // Taking the default away instead is the one shape this push may not
+      // have: it would leave `landing/a` bound to nothing with a body written
+      // in the same call, which is exactly what the `_index` delete is refused
+      // for. Same reader, same envelope.
+      const refused = await cli
+        .bulk({
+          documents: [
+            { key: 'landing/_index', type: 'json', content: {} },
+            { key: 'landing/a', type: 'json', content: { anything: [1, 2] } },
+          ],
+        })
+        .expect(409)
+      expect(refused.body).toMatchObject({
+        error: 'in_use',
+        message: 'This folder binds documents to a component.',
+        usedBy: [{ key: 'landing/a', locale: 'en-US' }],
+      })
     })
   })
 

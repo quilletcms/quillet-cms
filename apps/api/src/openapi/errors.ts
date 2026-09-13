@@ -111,7 +111,14 @@ export const ERROR_SCHEMAS = {
         'The message counts them per locale; `usedBy` names the first 50 ' +
         'keys that hold one, once per environment however many removed locales it is in, ' +
         'environments in key order then keys. Not the document `InUse` body: `usedBy` here ' +
-        'is `{ env, key }`, not `{ key, locale }`. Remove or move those documents, then try again.',
+        'is `{ env, key }`, not `{ key, locale }`. Remove or move those documents, then try again. ' +
+        'The same body answers a **default locale being moved** while a binding is read ' +
+        'from it: every binding is read from the row at the project default locale — a ' +
+        'key from its default-locale row, a folder from its default-locale `_index`, a ' +
+        'component from `_schemas/<name>`, which exists only in the default locale — so ' +
+        'moving it would unbind content, and an unbound body is stored and served exactly ' +
+        'as it was sent. `usedBy` names the rows a binding is read from rather than the ' +
+        'documents bound by them, because those are the rows that would have to move.',
     }),
   AssetInUse: z
     .object({
@@ -252,8 +259,8 @@ export const ERROR_RESPONSES = {
   localeInUse: {
     status: 409,
     description:
-      'A locale being removed still has documents (`in_use` — remove them first); nothing ' +
-      'was changed.',
+      'A locale being removed still has documents, or a default locale being moved still ' +
+      'has bindings read from it (`in_use` — fix those first); nothing was changed.',
     schema: errorRef('LocaleInUse'),
   },
   baseMismatch: {
