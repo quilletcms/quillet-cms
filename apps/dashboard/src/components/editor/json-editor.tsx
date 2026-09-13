@@ -275,6 +275,19 @@ export function JsonEditor({
       problemsField,
       schemaLinter,
       contentLabel(label),
+      // Wrapped rather than scrolled sideways. `.cm-scroller` is
+      // `overflow-x: auto` with `tabindex="-1"`, so any document whose longest
+      // line is wider than the pane is a live axe `scrollable-region-focusable`
+      // violation — a region somebody can scroll with a pointer and cannot
+      // reach with a keyboard. "Insert file…" guarantees such a line, because
+      // an asset pointer is 26 characters of id inside an object on one line,
+      // and at 1024 the pane is narrow enough that it always overflows.
+      //
+      // Wrapping rather than `tabindex="0"` on the scroller: it removes the
+      // horizontal scroll instead of making it reachable, it makes an inserted
+      // pointer readable without scrolling at all, and it adds no second tab
+      // stop beside the `contenteditable` that is already one.
+      EditorView.lineWrapping,
       ...(readOnly ? [readOnlyExtension] : []),
     ],
     [jsonLinter, label, readOnly],
