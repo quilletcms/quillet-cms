@@ -655,6 +655,11 @@ export class DocumentsService {
     // away and supply a body in the same call.
     this.assertStaysBound(parsed, document, effective, base, effectiveSchema)
 
+    // The same rule about the *folder*, for the one write that carries a
+    // folder's default: saving an `_index` without one is exactly as much of a
+    // removal as deleting it.
+    await this.assertFolderStaysBinding(session, ctx, parsed, locale, input)
+
     // Before the body is validated and before it is hashed (§8.2): the stored
     // body *is* the sanitised one, so `maxLength` is measured on what will be
     // served, `contentHash` is taken over it, and the answer the editor
@@ -1080,6 +1085,65 @@ export class DocumentsService {
     )
     if (before === null) return
     throw new FieldValidationException({ schema: unbindsDocument(before) }, COULD_NOT_SAVE)
+  }
+
+  /**
+   * Refuses saving a folder's `_index` without the `defaultSchema` the
+   * documents under it are bound by.
+   *
+   * The same invariant as `boundByFolder` and `assertStaysBound`, on the third
+   * and last thing that can take a binding away in one write. `assertStaysBound`
+   * above covers a row's own `schema`, and its docblock once called that "the
+   * only way one write can take a binding away, since every other route is
+   * written down somewhere this request is not" — which is false of exactly
+   * this request, because an `_index` *is* where the folder's default is
+   * written down. Emptying one was an ordinary 200 that unbound every document
+   * in the folder, while *deleting* the very same row was refused 409 naming
+   * those same documents. The asymmetry was the whole defect.
+   *
+   * Through `boundByFolder` — the reader the delete guard already asks — so the
+   * 200 and the 409 are one rule asked two ways and cannot drift. Same
+   * envelope, same `usedBy`, same sentence.
+   *
+   * Measured on the *parsed* settings, never on the request: `parseFolderSettings`
+   * drops a field it cannot read rather than refusing the body, so
+   * `{"defaultSchema": 12345}` and `{"defaultSchema": "NOT A NAME!!"}` both
+   * leave the settings without one and both unbind the folder. A well-formed
+   * name for a component that does not exist keeps the binding and fails closed
+   * on the next save, so it is not a removal and is not refused here.
+   *
+   * A default replaced by another component's name is not a removal either: the
+   * documents move to it, and nothing is left bound to nothing, which is what
+   * the invariant says. The default locale's `_index` alone, for the reason the
+   * delete guard says: no other locale's row is read for folder settings.
+   *
+   * Known bound, the same one the delete side already carries: a push that
+   * empties an `_index` *and* deletes the documents it binds is refused,
+   * because the writes of a batch are applied before its deletions and the
+   * documents are still live when this runs. Emptying a folder is two pushes,
+   * exactly as deleting one is two steps.
+   */
+  private async assertFolderStaysBinding(
+    session: ClientSession,
+    ctx: ContentContext,
+    parsed: ParsedKey,
+    locale: string,
+    input: UpsertInput,
+  ): Promise<void> {
+    if (input.type !== 'json' || locale !== ctx.project.defaultLocale) return
+    const folder = indexFolderOf(parsed.key)
+    // A `defaultSchema` under `_schemas/` or `_singletons/` is inert
+    // (`folderDefaultsApplyTo`), so such an `_index` binds nothing.
+    if (folder === null || !folderDefaultsApplyTo(parsed.key)) return
+    // What the folder will say once this write lands. Present is not a removal,
+    // whatever it names.
+    if (parseFolderSettings(input.content).defaultSchema !== undefined) return
+
+    const bound = await boundByFolder(this.boundDeps, session, ctx, folder, {
+      examples: MAX_USED_BY,
+    })
+    if (bound.count === 0) return
+    throw new InUseException(bound.examples, FOLDER_BINDS_DOCUMENTS)
   }
 
   /**

@@ -230,6 +230,16 @@ export class DocumentsController {
       'delivery API. It stays legal wherever nothing is unbound by it — a document the ' +
       'folder’s default still binds, and one that never had a binding. Delete the ' +
       'document to write a body without one. ' +
+      'Saving a folder’s `_index` in the default locale *without* a `defaultSchema` is ' +
+      'the same removal made from the other side, and is refused the same way the ' +
+      'deletion of that `_index` is: 409 `in_use` with the message `This folder binds ' +
+      'documents to a component.` and `usedBy` naming the live documents its ' +
+      '`defaultSchema` binds. It is decided on the settings as parsed, so a ' +
+      '`defaultSchema` of the wrong type or of a name no key could hold is a removal ' +
+      'like any other — those fields are dropped rather than refused. Naming a ' +
+      '*different* component is not a removal: the documents move to it and none of ' +
+      'them is left bound to nothing. An `_index` in any other locale binds nothing and ' +
+      'is never refused for this. ' +
       'A field marked `x-quillet.translatable: false` is shared across locales: it ' +
       'exists in the default locale only, and a body for another locale that holds ' +
       'one is refused at that path rather than having it dropped — so a push never ' +
@@ -331,7 +341,10 @@ export class DocumentsController {
     status: 200,
     response: view('DocumentView'),
     responseDescription: 'The document as it now stands.',
-    errors: ['forbidden', 'notFound', 'conflict', 'payloadTooLarge', 'validation'],
+    // `inUse` rather than `conflict`: one key per status, and this route's 409
+    // is either envelope — a lost race, or an `_index` save that would unbind
+    // the documents under its folder.
+    errors: ['forbidden', 'notFound', 'inUse', 'payloadTooLarge', 'validation'],
   })
   async put(
     @Req() req: Request,

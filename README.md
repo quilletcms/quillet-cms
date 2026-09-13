@@ -680,7 +680,10 @@ curl -s -i -X DELETE "$E/documents/_schemas/hero?locale=en-US" -u "$CLI"
 
 Deleting the _folder_ that binds them is refused the same way — `DELETE
 …/documents/landing/_index` answers 409 `This folder binds documents to a
-component.` with the same `usedBy`. No operation may leave a document whose
+component.` with the same `usedBy` — and so is **saving** that `_index` without
+its `defaultSchema`, which takes the same binding away from the other side and
+is asked of the same reader. Naming a different component instead is fine: the
+documents move to it. No operation may leave a document whose
 stored body was written under a binding without that binding: a bound body is
 sanitised on the way in and again at publish, and an unbound one is stored and
 served exactly as it was sent. Delete the documents, or bind them directly, and

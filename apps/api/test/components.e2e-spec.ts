@@ -3036,6 +3036,104 @@ describe('component settings, end to end', () => {
       expect(served.body.content).toEqual({ body: '<p>Hallo</p>' })
     })
 
+    /**
+     * The seventh route, and the same asymmetry as the fifth: *deleting* the
+     * `_index` was refused 409 naming the documents it binds, while *saving* it
+     * without a `defaultSchema` did exactly the same thing and answered 200.
+     * The next ordinary save then stored the script verbatim, published it and
+     * delivered it. One reader, asked two ways.
+     */
+    it('refuses saving an `_index` that drops the default the documents under it are bound by', async () => {
+      const { api, d } = await folderBound()
+
+      const res = await api.put('zzz/_index', 'en-US', { type: 'json', content: {} }).expect(409)
+      expect(res.body).toEqual({
+        error: 'in_use',
+        message: 'This folder binds documents to a component.',
+        usedBy: [{ key: 'zzz/p', locale: 'en-US' }],
+      })
+
+      // Nothing was written: the folder still binds, so the body is still
+      // sanitised on the way in and still served sanitised.
+      const again = await api
+        .put('zzz/p', 'en-US', { type: 'json', content: { body: DIRTY } })
+        .expect(200)
+      expect(again.body.content).toEqual({ body: '<p>Hallo</p>' })
+      await api.publish([{ key: '_schemas/note' }, { key: 'zzz/p' }]).expect(200)
+      const served = await d.content('zzz/p').expect(200)
+      expect(served.body.content).toEqual({ body: '<p>Hallo</p>' })
+    })
+
+    it('refuses the same write through sync/bulk, and applies none of the push', async () => {
+      const { api, cli } = await folderBound()
+      const refused = await cli
+        .bulk({
+          documents: [
+            { key: 'notes/x', locale: 'en-US', type: 'json', content: {} },
+            { key: 'zzz/_index', locale: 'en-US', type: 'json', content: { title: 'Zed' } },
+          ],
+        })
+        .expect(409)
+      expect(refused.body).toMatchObject({
+        error: 'in_use',
+        message: 'This folder binds documents to a component.',
+        usedBy: [{ key: 'zzz/p', locale: 'en-US' }],
+      })
+      await api.get('notes/x', 'en-US').expect(404)
+    })
+
+    /**
+     * `parseFolderSettings` drops a field it cannot read rather than refusing
+     * the body (folder metadata is data, not a request), so a `defaultSchema`
+     * of the wrong type or an impossible name leaves the settings *without*
+     * one — which is the hole exactly. The refusal is about what the parsed
+     * settings say, never about what the caller wrote.
+     */
+    it('refuses a `defaultSchema` the settings parser drops, whatever it was written as', async () => {
+      const { api } = await folderBound()
+      for (const defaultSchema of [12345, 'NOT A NAME!!', null, { name: 'note' }]) {
+        const res = await api
+          .put('zzz/_index', 'en-US', { type: 'json', content: { defaultSchema } })
+          .expect(409)
+        expect(res.body.usedBy).toEqual([{ key: 'zzz/p', locale: 'en-US' }])
+      }
+    })
+
+    it('allows every `_index` save that leaves the documents bound to something', async () => {
+      const { api } = await folderBound()
+      // The same default, with other settings beside it.
+      await api
+        .put('zzz/_index', 'en-US', {
+          type: 'json',
+          content: { defaultSchema: 'note', title: 'Zed' },
+        })
+        .expect(200)
+      // A *different* component: the documents move to it, and none of them is
+      // left bound to nothing, which is the whole of the invariant.
+      await api.put('_schemas/memo', 'en-US', { type: 'json', content: NOTE }).expect(200)
+      await api
+        .put('zzz/_index', 'en-US', { type: 'json', content: { defaultSchema: 'memo' } })
+        .expect(200)
+      expect((await api.get('zzz/p', 'en-US').expect(200)).body.effectiveSchema).toBe('memo')
+      // A well-formed name for a component that does not exist fails closed —
+      // the binding is still there and the next save is refused 422 — so it is
+      // not a way to unbind anything either.
+      await api
+        .put('zzz/_index', 'en-US', { type: 'json', content: { defaultSchema: 'ghost' } })
+        .expect(200)
+
+      // And a folder that binds nothing is untouched by any of this.
+      await api.put('aaa/_index', 'en-US', { type: 'json', content: { title: 'A' } }).expect(200)
+      await api.put('aaa/q', 'en-US', { type: 'json', content: {} }).expect(200)
+      await api.put('aaa/_index', 'en-US', { type: 'json', content: {} }).expect(200)
+    })
+
+    it('is about the default locale`s `_index` alone, as the delete is', async () => {
+      const { api } = await folderBound()
+      await api.put('zzz/_index', 'de-DE', { type: 'json', content: { title: 'Z' } }).expect(200)
+      await api.put('zzz/_index', 'de-DE', { type: 'json', content: {} }).expect(200)
+    })
+
     it('allows it once nothing under the folder is bound by it', async () => {
       const { api } = await folderBound()
       await api.del('zzz/p', 'en-US').expect(204)

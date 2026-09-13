@@ -91,7 +91,9 @@ export const ERROR_SCHEMAS = {
         'references it. Documents and components being ' +
         'deleted in the same batch do not count. A folder’s `_index` is refused with ' +
         'the same code and its own sentence, `This folder binds documents to a ' +
-        'component.`, while its `defaultSchema` is what binds live documents under it: ' +
+        'component.`, while its `defaultSchema` is what binds live documents under it — ' +
+        'and so is a *save* of that `_index` that leaves the `defaultSchema` out, which ' +
+        'takes the same binding away through the same reader: ' +
         'no operation may leave a document whose stored body was written under a ' +
         'binding without that binding.',
     }),

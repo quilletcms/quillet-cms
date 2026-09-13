@@ -176,7 +176,11 @@ export class SyncController {
       'Deleting a folder’s `_index` in the default locale is refused the same way, with ' +
       'the message `This folder binds documents to a component.`, while its ' +
       '`defaultSchema` is what binds live documents under it — `usedBy` names them, and ' +
-      'documents deleted in the same batch do not count. No operation may leave a ' +
+      'documents deleted in the same batch do not count. Pushing that same `_index` ' +
+      '*without* a `defaultSchema` is refused identically, because it takes the same ' +
+      'binding away — the writes of a batch are applied before its deletions, so ' +
+      'emptying a folder and deleting the documents it binds are two pushes. No ' +
+      'operation may leave a ' +
       'document whose stored body was written under a binding without that binding: an ' +
       'unbound body is stored and served exactly as it was sent. An `_index` in any ' +
       'other locale binds nothing and is never refused for this.',
