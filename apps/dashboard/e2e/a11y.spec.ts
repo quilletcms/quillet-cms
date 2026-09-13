@@ -1,15 +1,23 @@
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
 import type { Locator, Page } from '@playwright/test'
 import {
   activeElement,
+  createProject,
   expect,
   openRowMenu,
+  putDocument,
   settle,
   signIn,
   tabUntil,
   test,
+  unique,
   type Seed,
 } from './helpers'
+
+/** The fixture the picker is audited with — one real PNG, one real option. */
+const FIXTURES = path.resolve(import.meta.dirname, 'fixtures')
 
 /**
  * The accessibility baseline of spec §9.4, checked by a tool rather than by eye.
@@ -69,6 +77,14 @@ const SCREENS: Screen[] = [
     // problem list by `editor-schema.spec.ts`, each on a project it binds.
     path: (seed) => `/p/${seed.full}/docs/landing/hero`,
     ready: (page) => page.getByRole('textbox', { name: 'Document content' }),
+    signedIn: true,
+  },
+  {
+    // Populated, because the seed uploads a file into `full`: the tiles, the
+    // usage line and the filter row are the half of this page a walk of an
+    // empty project would never reach.
+    path: (seed) => `/p/${seed.full}/media`,
+    ready: (page) => page.getByRole('list', { name: 'Files' }),
     signedIn: true,
   },
   {
@@ -152,6 +168,57 @@ test.describe('signed in', () => {
     await expect(menu.getByRole('menuitem', { name: 'Rename (F2)' })).toBeVisible()
     // Once it has stopped fading in: axe reads computed colour.
     await settle(menu)
+
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+    expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+  })
+
+  /**
+   * The picker open over the editor: a listbox in a dialog is the one control
+   * this work added that no static audit of a page reaches, and its active
+   * option is the one most likely to be wrong in a way only a tool notices.
+   */
+  test('the asset picker has no WCAG A/AA violations', async ({ page }) => {
+    const slug = await createProject(page.request, { slug: `a11y-${unique()}`, name: 'A11y' })
+    await putDocument(page.request, {
+      slug,
+      key: '_schemas/page',
+      type: 'json',
+      content: {
+        type: 'object',
+        properties: {
+          cover: { type: 'object', 'x-quillet': { widget: 'image', label: 'Cover' } },
+        },
+      },
+    })
+    await putDocument(page.request, {
+      slug,
+      key: 'pages/_index',
+      type: 'json',
+      content: { defaultSchema: 'page' },
+    })
+    await putDocument(page.request, { slug, key: 'pages/home', type: 'json', content: {} })
+    const upload = await page.request.post(`/api/v1/projects/${slug}/assets`, {
+      multipart: {
+        file: {
+          name: 'one.png',
+          mimeType: 'image/png',
+          buffer: await readFile(path.join(FIXTURES, 'one.png')),
+        },
+      },
+    })
+    expect(upload.ok(), await upload.text()).toBe(true)
+
+    await page.goto(`/p/${slug}/docs/pages/home`)
+    await page
+      .getByRole('group', { name: 'Cover' })
+      .getByRole('button', { name: 'Choose an image' })
+      .click()
+    const picker = page.getByRole('dialog', { name: 'Choose an image' })
+    await expect(picker.getByRole('option')).toHaveCount(1)
+    await picker.getByRole('listbox', { name: 'Files' }).focus()
+    await page.keyboard.press('ArrowDown')
+    await settle(picker)
 
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
     expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])

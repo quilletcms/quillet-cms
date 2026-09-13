@@ -512,6 +512,31 @@ the tree's rename and delete are taken away with the reason on the button — a
 rename is a copy and a delete, and the API refuses both with a 409 rather than
 leave a page pointing at nothing.
 
+The **Media** page (`/p/<project>/media`) is a project's files — shared by every
+environment, so the page ignores the environment switcher. Files are uploaded
+with the button or by dropping them anywhere on the page, two at a time, each
+with a progress bar and, if refused, the reason under it: a file over the
+deployment's cap is refused before a byte is sent, in the same sentence the API
+would use; a file the API will not take — an unrecognised type, an executable
+renamed `.png`, an SVG with a script in it — is refused with the API's sentence
+from `fields.file`; a full project is refused with the quota sentence. The same
+bytes uploaded twice are one file, and the row says so. A tile opens a sheet:
+the preview, the name and alt text (the only two things about a file that
+change), the size and dimensions, the URL with a copy of it and of
+`{ "$asset": "<id>" }`, and **Used by** — every document in every environment
+that embeds the file, each a link. Delete is taken away while Used by is not
+empty, with the reason on the button; the API's 409 is what refuses, and the
+dashboard says it early.
+
+In the editor, a schema property marked `x-quillet.widget: "image"` or `"file"`
+is drawn as a field holding the chosen file's thumbnail, name and size, with
+Change and Clear; choosing opens the **asset picker**, a searchable listbox of
+the project's files filtered by the property's `accept` (sent to the API as the
+listing's own `mime` filter) and `maxBytes`, with an Upload button and a drop
+target of its own. The JSON view's toolbar has "Insert file…", which opens the
+same picker and writes the pointer at the cursor — on any json document except
+a `_schemas/` one, where a `$asset` is not something the API will store.
+
 **Project settings** (`/p/<project>/settings`) is where a project's locales are
 chosen — from a list, not typed. The _Locales_ box searches the API's catalogue
 (`GET /api/v1/locales`: every ISO 639-1 language with a written form, in each
@@ -1041,7 +1066,10 @@ stops them again; the API is given `apps/dashboard/e2e/api.env`, which points it
 at a database of its own — `quillet-e2e`, dropped at the start of every run — and
 at Redis database 2, so a run cannot disturb anything a dev server is using. The
 file is committed and holds no secrets: every value in it addresses a container
-from `docker-compose.yml`.
+from `docker-compose.yml`. It also points the asset store at `.e2e-assets/` at
+the repository root — gitignored, and emptied at the start of every run beside
+the database drop, under the same guard: only a path named for the suite is
+ever removed.
 
 The one thing to know: `reuseExistingServer` is on, so a dev server **you**
 already have on :3000 or :5173 is used as it is, with whatever environment it
@@ -1053,20 +1081,21 @@ refusal or a schema's document count calls `bindLandingSchema(request, slug,
 name)` from `e2e/seeders.ts` on a project of its own: it writes `landing/_index`
 with `defaultSchema`, which changes what every document under `landing/` is.
 
-The suite is ten files:
+The suite is eleven files:
 
-| File                       | What it proves                                                                                                                                                                                                                                                                                                                                   |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `flow.spec.ts`             | One person registers, creates a project, writes and publishes a document, translates one field of it, mints a delivery key — and a `GET /d/v1/…?locale=de-DE` with that key reports `fallbacks: ["cta"]`.                                                                                                                                        |
-| `states.spec.ts`           | Every screen of §9.1 in its loading, empty, error and populated state. At 1024 px each populated screen must also fit without a horizontal scrollbar.                                                                                                                                                                                            |
-| `a11y.spec.ts`             | Zero `wcag2a`/`wcag2aa` violations on every screen, plus the keyboard path through the document tree to Save.                                                                                                                                                                                                                                    |
-| `schemas.spec.ts`          | The Schemas page's own gestures: a validation report in a sheet, the types file handed to the browser as a download, and a new schema written and opened.                                                                                                                                                                                        |
-| `editor-schema.spec.ts`    | A document that breaks its schema is told so while it is typed and again when the API refuses the save, in one list that points at the field.                                                                                                                                                                                                    |
-| `form-view.spec.ts`        | One draft behind both views, a 422 landing under the field it is about, and the one sentence a schema no form can be drawn from gets instead.                                                                                                                                                                                                    |
-| `references.spec.ts`       | A reference picked in the form is inlined by delivery, listed under Used by, and refuses to be renamed or deleted while it is.                                                                                                                                                                                                                   |
-| `component-states.spec.ts` | Every screen the schemas and references work added — the Schemas page, both editor views, the New schema dialog, the picker, Used by, the refusal — in each state it has, at both widths, fitting 1024 px and axe-clean in every state but the wait.                                                                                             |
-| `followup-states.spec.ts`  | The states the v1 follow-ups added — the role refusals on Keys and Members, a save refused above the editor, the conflict's reload and the edit it offers back, a translation's inherited problem, the unknown-locale state, a schema closure cut off at its bound, a history of more than one page — photographed at both widths and axe-clean. |
-| `project-settings.spec.ts` | The locale picker searched from the keyboard on both project forms, a locale the API will not let go refused under its field, an environment deleted with its counts named first and the keys it revoked shown as revoked — each photographed in its states at both widths and audited.                                                          |
+| File                       | What it proves                                                                                                                                                                                                                                                                                                                                               |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `flow.spec.ts`             | One person registers, creates a project, writes and publishes a document, translates one field of it, mints a delivery key — and a `GET /d/v1/…?locale=de-DE` with that key reports `fallbacks: ["cta"]`.                                                                                                                                                    |
+| `states.spec.ts`           | Every screen of §9.1 in its loading, empty, error and populated state. At 1024 px each populated screen must also fit without a horizontal scrollbar.                                                                                                                                                                                                        |
+| `a11y.spec.ts`             | Zero `wcag2a`/`wcag2aa` violations on every screen, plus the keyboard path through the document tree to Save.                                                                                                                                                                                                                                                |
+| `schemas.spec.ts`          | The Schemas page's own gestures: a validation report in a sheet, the types file handed to the browser as a download, and a new schema written and opened.                                                                                                                                                                                                    |
+| `editor-schema.spec.ts`    | A document that breaks its schema is told so while it is typed and again when the API refuses the save, in one list that points at the field.                                                                                                                                                                                                                |
+| `form-view.spec.ts`        | One draft behind both views, a 422 landing under the field it is about, and the one sentence a schema no form can be drawn from gets instead.                                                                                                                                                                                                                |
+| `references.spec.ts`       | A reference picked in the form is inlined by delivery, listed under Used by, and refuses to be renamed or deleted while it is.                                                                                                                                                                                                                               |
+| `media.spec.ts`            | A real JPEG through the chooser and a PNG by drop, the same bytes recognised as one file, an executable and an oversize file refused under their rows, alt text saved, the URL copied and fetched as a WebP variant, the image placed in a page from the form, named under Used by, refused a delete until the page lets go, then deleted with its URL gone. |
+| `component-states.spec.ts` | Every screen the schemas and references work added — the Schemas page, both editor views, the New schema dialog, the picker, Used by, the refusal — and the Media page, the detail sheet, the asset picker and the image field, in each state each has, at both widths, fitting 1024 px and axe-clean in every state but the wait.                           |
+| `followup-states.spec.ts`  | The states the v1 follow-ups added — the role refusals on Keys and Members, a save refused above the editor, the conflict's reload and the edit it offers back, a translation's inherited problem, the unknown-locale state, a schema closure cut off at its bound, a history of more than one page — photographed at both widths and axe-clean.             |
+| `project-settings.spec.ts` | The locale picker searched from the keyboard on both project forms, a locale the API will not let go refused under its field, an environment deleted with its counts named first and the keys it revoked shown as revoked — each photographed in its states at both widths and audited.                                                                      |
 
 Every populated screen is also measured: at 1024 px it must not scroll
 sideways, inside the project shell it must not scroll as a whole (only the

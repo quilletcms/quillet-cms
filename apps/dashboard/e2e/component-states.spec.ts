@@ -1,5 +1,7 @@
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
-import type { APIRequestContext, Page } from '@playwright/test'
+import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import {
   createProject,
   expect,
@@ -51,9 +53,18 @@ test.beforeEach(async ({ page, seed }) => {
   await signIn(page.request, seed.owner)
 })
 
+/** The fixtures the file states are photographed with — real bytes, sniffed. */
+const FIXTURES = path.resolve(import.meta.dirname, 'fixtures')
+
 const schemasIn = (slug: string) => pathIs(`/api/v1/projects/${slug}/envs/main/schemas`)
 const referencesTo = (slug: string, key: string) =>
   pathIs(`/api/v1/projects/${slug}/envs/main/references/${key}`)
+const assetsIn = (slug: string) => pathIs(`/api/v1/projects/${slug}/assets`)
+const assetIs = (slug: string, id: string) => pathIs(`/api/v1/projects/${slug}/assets/${id}`)
+/** Every `…/assets/<id>/references`, whichever file the sheet was opened on. */
+const assetReferences = (slug: string) => (url: URL) =>
+  url.pathname.startsWith(`/api/v1/projects/${slug}/assets/`) &&
+  url.pathname.endsWith('/references')
 
 /** The audit every screen in this file is held to (spec §9.4). */
 async function axeIsClean(page: Page): Promise<void> {
@@ -454,4 +465,453 @@ test('the schemas folder in the tree', async ({ page, seed }) => {
   // walks addresses without a `?prefix=`, so the icons these rows draw instead
   // of a file are off screen there.
   await axeIsClean(page)
+})
+
+// --- The files of a project -------------------------------------------------
+
+/**
+ * A cover-image schema and two pages under it, plus three uploaded files — one
+ * of them embedded.
+ *
+ * Its own project, like everything else below the seed: every screen here is
+ * reached by writing something, and the file that a page points at has to be
+ * the file this test opened.
+ */
+async function aProjectWithFiles(
+  request: APIRequestContext,
+): Promise<{ slug: string; embedded: string }> {
+  const slug = await createProject(request, { slug: `media-${unique()}`, name: 'Media' })
+  await putDocument(request, {
+    slug,
+    key: '_schemas/page',
+    type: 'json',
+    content: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        cover: {
+          type: 'object',
+          'x-quillet': {
+            widget: 'image',
+            label: 'Cover',
+            accept: ['image/png', 'image/jpeg'],
+            maxBytes: 10485760,
+          },
+        },
+      },
+      required: ['title'],
+    },
+  })
+  await putDocument(request, {
+    slug,
+    key: 'pages/_index',
+    type: 'json',
+    content: { defaultSchema: 'page' },
+  })
+  // Declared as bytes rather than as a type: the API sniffs, and a fixture
+  // that announced its own type would be proving the declaration instead.
+  const ids: Record<string, string> = {}
+  for (const name of ['one.png', 'photo.jpg', 'note.pdf']) {
+    const response = await request.post(`/api/v1/projects/${slug}/assets`, {
+      multipart: {
+        file: {
+          name,
+          mimeType: 'application/octet-stream',
+          buffer: await readFile(path.join(FIXTURES, name)),
+        },
+      },
+    })
+    expect(response.ok(), await response.text()).toBe(true)
+    ids[name] = ((await response.json()) as { id: string }).id
+  }
+  await putDocument(request, {
+    slug,
+    key: 'pages/home',
+    type: 'json',
+    content: { title: 'Home', cover: { $asset: ids['photo.jpg'] } },
+    title: 'Home',
+  })
+  // The page with no cover: the field's empty state, and the picker's own
+  // screens, are reached from a document that really has nothing in the slot.
+  await putDocument(request, {
+    slug,
+    key: 'pages/about',
+    type: 'json',
+    content: { title: 'About' },
+    title: 'About',
+  })
+  return { slug, embedded: ids['photo.jpg'] }
+}
+
+// --- The Media page ---------------------------------------------------------
+
+test.describe('the media page', () => {
+  test('loading', async ({ page, seed }) => {
+    const loading = page.getByRole('status', { name: 'Loading files' })
+    await stall(page, assetsIn(seed.full), { loading })
+    await page.goto(`/p/${seed.full}/media`)
+    await expect(loading).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'media-loading')
+  })
+
+  test('empty', async ({ page, seed }) => {
+    // A project nobody has uploaded anything into, which is the only way this
+    // screen is really empty.
+    await page.goto(`/p/${seed.empty}/media`)
+    await expect(page.getByText('No files yet')).toBeVisible()
+    // The one sentence in the dashboard that says assets are public (§10).
+    await expect(
+      page.getByText('Every uploaded file is public to anyone with its link.'),
+    ).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'media-empty')
+    await axeIsClean(page)
+  })
+
+  test('error', async ({ page, seed }) => {
+    await serverError(page, assetsIn(seed.full))
+    await page.goto(`/p/${seed.full}/media`)
+    await expect(page.getByRole('alert')).toContainText(SERVER_ERROR.message)
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'media-error')
+    await axeIsClean(page)
+  })
+
+  test('populated, as a grid and as a list', async ({ page }) => {
+    const { slug } = await aProjectWithFiles(page.request)
+    await page.goto(`/p/${slug}/media`)
+    const list = page.getByRole('list', { name: 'Files' })
+    await expect(list.getByRole('listitem')).toHaveCount(3)
+    // The size and the dimensions are the tile's description rather than part
+    // of its name, so a file is announced once and measured after.
+    await expect(list.getByRole('button', { name: 'photo.jpg' })).toHaveAccessibleDescription(
+      /2400 × 1350$/,
+    )
+    await expect(page.getByTestId('media-usage')).toHaveText(/of 5 GB used$/)
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'media-grid')
+    await axeIsClean(page)
+
+    await page
+      .getByRole('radiogroup', { name: 'Layout' })
+      .getByRole('radio', { name: 'List' })
+      .click()
+    await expect(page.getByRole('table', { name: 'Files' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'media-list')
+    await axeIsClean(page)
+  })
+
+  test('filter-empty', async ({ page }) => {
+    const { slug } = await aProjectWithFiles(page.request)
+    await page.goto(`/p/${slug}/media`)
+    await page.getByRole('searchbox', { name: 'Search by name' }).fill('logo')
+    await page.getByRole('combobox', { name: 'Type' }).selectOption('Fonts')
+    await expect(page.getByText('No files match')).toBeVisible()
+    await expect(page.getByText('Nothing here is called “logo” of that type.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Clear filters' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'media-filter-empty')
+    await axeIsClean(page)
+  })
+
+  test('with the upload queue, one refused', async ({ page }) => {
+    const { slug } = await aProjectWithFiles(page.request)
+    await page.goto(`/p/${slug}/media`)
+    const chooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Upload files' }).click()
+    await (
+      await chooser
+    ).setFiles([path.join(FIXTURES, 'logo.svg'), path.join(FIXTURES, 'not-an-image.png')])
+    await expect(
+      page.getByRole('listitem', { name: 'logo.svg' }).getByText('Uploaded'),
+    ).toBeVisible()
+    // The renamed executable, refused by the API's own sentence under its row.
+    await expect(
+      page.getByRole('listitem', { name: 'not-an-image.png' }).getByRole('alert'),
+    ).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'media-uploads')
+    await axeIsClean(page)
+  })
+})
+
+// --- The detail sheet -------------------------------------------------------
+
+test.describe('the detail sheet', () => {
+  /**
+   * Puts Used by in the frame before the photograph.
+   *
+   * The sheet's own body is what scrolls, and on a 768 px laptop the preview
+   * and the two editable fields fill it — so a shot taken as the sheet opens
+   * is a picture of the top of it and not of the state the test is named for.
+   */
+  async function showUsedBy(sheet: Locator): Promise<void> {
+    await sheet.getByRole('heading', { name: 'Used by' }).scrollIntoViewIfNeeded()
+  }
+
+  test('used-by loading', async ({ page }) => {
+    const { slug } = await aProjectWithFiles(page.request)
+    const sheet = page.getByRole('dialog', { name: 'photo.jpg' })
+    const loading = sheet.getByRole('status', { name: 'Checking where this file is used…' })
+    await stall(page, assetReferences(slug), { ms: 3000, loading })
+    await page.goto(`/p/${slug}/media`)
+    await page.getByRole('button', { name: 'photo.jpg' }).click()
+    await expect(loading).toBeVisible()
+    // Measured once it has finished sliding in. A `side="right"` sheet enters
+    // translated 50 px past its own edge, so a box read the moment it appears
+    // is 50 px off the right of the window — a measurement of the animation
+    // rather than of the layout. (`shot` disables animations and never saw
+    // it.) The skeletons inside pulse for ever and are left alone: `settle`
+    // waits only for what ends.
+    await settle(sheet)
+    await expectBoxToFit(page, sheet)
+    await showUsedBy(sheet)
+    await shot(page, 'asset-sheet-loading')
+  })
+
+  test('used-by empty, with a PDF preview', async ({ page }) => {
+    const { slug } = await aProjectWithFiles(page.request)
+    await page.goto(`/p/${slug}/media`)
+    await page.getByRole('button', { name: 'note.pdf' }).click()
+    const sheet = page.getByRole('dialog', { name: 'note.pdf' })
+    await expect(sheet.getByText('Not used by any document.')).toBeVisible()
+    // Before the box is measured, for the reason the loading state gives.
+    await settle(sheet)
+    await expectBoxToFit(page, sheet)
+    await shot(page, 'asset-sheet-empty')
+    await axeIsClean(page)
+  })
+
+  test('no preview, for a type the browser cannot draw', async ({ page }) => {
+    // A font, because it is the one type on the API's allow-list that is
+    // neither an image, a PDF nor a media file — so it is the only way to
+    // reach the sentence §9.3 gives everything else, and the only way to audit
+    // the colour it is written in. (That colour is not `muted-foreground`: the
+    // pairing measures 4.34:1 on this background and axe refuses it, which is
+    // why the same class is on the tile's extension label.)
+    const slug = await createProject(page.request, { slug: `font-${unique()}`, name: 'Font' })
+    const response = await page.request.post(`/api/v1/projects/${slug}/assets`, {
+      multipart: {
+        file: {
+          name: 'glyphs.woff2',
+          mimeType: 'application/octet-stream',
+          buffer: await readFile(path.join(FIXTURES, 'glyphs.woff2')),
+        },
+      },
+    })
+    expect(response.ok(), await response.text()).toBe(true)
+
+    await page.goto(`/p/${slug}/media`)
+    // The tile has no picture either: the icon and the extension, which is the
+    // other place the same colour is drawn.
+    await expect(page.getByRole('list', { name: 'Files' })).toContainText('WOFF2')
+    await page.getByRole('button', { name: 'glyphs.woff2' }).click()
+    const sheet = page.getByRole('dialog', { name: 'glyphs.woff2' })
+    await expect(sheet.getByText('No preview for this type.')).toBeVisible()
+    await settle(sheet)
+    await expectBoxToFit(page, sheet)
+    await shot(page, 'asset-sheet-no-preview')
+    await axeIsClean(page)
+  })
+
+  test('used-by error', async ({ page }) => {
+    const { slug } = await aProjectWithFiles(page.request)
+    await serverError(page, assetReferences(slug))
+    await page.goto(`/p/${slug}/media`)
+    await page.getByRole('button', { name: 'photo.jpg' }).click()
+    const sheet = page.getByRole('dialog', { name: 'photo.jpg' })
+    await expect(sheet.getByRole('alert')).toHaveText('Could not check where this file is used.')
+    await expect(sheet.getByRole('button', { name: 'Retry' })).toBeVisible()
+    await settle(sheet)
+    await expectBoxToFit(page, sheet)
+    await showUsedBy(sheet)
+    await shot(page, 'asset-sheet-error')
+    await axeIsClean(page)
+  })
+
+  test('populated, with the delete taken away and the refusal', async ({ page }) => {
+    const { slug } = await aProjectWithFiles(page.request)
+    await page.goto(`/p/${slug}/media`)
+    await page.getByRole('button', { name: 'photo.jpg' }).click()
+    const sheet = page.getByRole('dialog', { name: 'photo.jpg' })
+    await expect(sheet.getByRole('img', { name: 'Preview of photo.jpg' })).toBeVisible()
+    await expect(sheet.getByRole('link', { name: 'main · pages/home · en-US' })).toBeVisible()
+    await expect(sheet.getByRole('button', { name: 'Delete file' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    await settle(sheet)
+    await expectBoxToFit(page, sheet)
+    await shot(page, 'asset-sheet')
+    // And the other half of the panel, which is below the fold at both widths:
+    // the referrer as a link, and the delete the referrer takes away.
+    await showUsedBy(sheet)
+    await shot(page, 'asset-sheet-referrers')
+    await axeIsClean(page)
+
+    // Forced, because Playwright will not click an `aria-disabled` control —
+    // which is the point: it opens the reason rather than the question.
+    await sheet.getByRole('button', { name: 'Delete file' }).click({ force: true })
+    const refusal = page.getByRole('dialog', { name: 'Delete this file?' })
+    await expect(refusal.getByRole('alert')).toContainText('main · pages/home')
+    await settle(refusal)
+    await expectBoxToFit(page, refusal)
+    await shot(page, 'asset-delete-refused')
+    await axeIsClean(page)
+  })
+})
+
+// --- The asset picker -------------------------------------------------------
+
+test.describe('the asset picker', () => {
+  test('loading', async ({ page }) => {
+    const { slug } = await aProjectWithFiles(page.request)
+    await page.goto(`/p/${slug}/docs/pages/about`)
+    const picker = page.getByRole('dialog', { name: 'Choose an image' })
+    const loading = picker.getByRole('status', { name: 'Loading files' })
+    // Routed after the page is on screen: the dialog is what asks for the
+    // listing, and the editor around it should arrive the ordinary way.
+    await stall(page, assetsIn(slug), { ms: 3000, loading })
+    await page
+      .getByRole('group', { name: 'Cover' })
+      .getByRole('button', { name: 'Choose an image' })
+      .click()
+    await expect(loading).toBeVisible()
+    await expectBoxToFit(page, picker)
+    await shot(page, 'picker-loading')
+  })
+
+  test('empty', async ({ page }) => {
+    // A project with no files and a page whose schema wants one.
+    const slug = await createProject(page.request, { slug: `pick-${unique()}`, name: 'Pick' })
+    await putDocument(page.request, {
+      slug,
+      key: '_schemas/page',
+      type: 'json',
+      content: {
+        type: 'object',
+        properties: {
+          cover: { type: 'object', 'x-quillet': { widget: 'image', label: 'Cover' } },
+        },
+      },
+    })
+    await putDocument(page.request, {
+      slug,
+      key: 'pages/_index',
+      type: 'json',
+      content: { defaultSchema: 'page' },
+    })
+    await putDocument(page.request, { slug, key: 'pages/home', type: 'json', content: {} })
+    await page.goto(`/p/${slug}/docs/pages/home`)
+    await page
+      .getByRole('group', { name: 'Cover' })
+      .getByRole('button', { name: 'Choose an image' })
+      .click()
+    const picker = page.getByRole('dialog', { name: 'Choose an image' })
+    await expect(picker.getByText('No files in this project yet — upload one.')).toBeVisible()
+    await expect(picker.getByRole('button', { name: 'Upload' })).toBeFocused()
+    await expectBoxToFit(page, picker)
+    await shot(page, 'picker-empty')
+    await settle(picker)
+    await axeIsClean(page)
+  })
+
+  test('error', async ({ page }) => {
+    const { slug } = await aProjectWithFiles(page.request)
+    await page.goto(`/p/${slug}/docs/pages/about`)
+    await serverError(page, assetsIn(slug))
+    await page
+      .getByRole('group', { name: 'Cover' })
+      .getByRole('button', { name: 'Choose an image' })
+      .click()
+    const picker = page.getByRole('dialog', { name: 'Choose an image' })
+    await expect(picker.getByRole('alert')).toContainText(SERVER_ERROR.message)
+    await expect(picker.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await expectBoxToFit(page, picker)
+    await shot(page, 'picker-error')
+    await settle(picker)
+    await axeIsClean(page)
+  })
+
+  test('populated, with a highlighted option, and no match', async ({ page }) => {
+    const { slug } = await aProjectWithFiles(page.request)
+    await page.goto(`/p/${slug}/docs/pages/about`)
+    await page
+      .getByRole('group', { name: 'Cover' })
+      .getByRole('button', { name: 'Choose an image' })
+      .click()
+    const picker = page.getByRole('dialog', { name: 'Choose an image' })
+    await expect(picker.getByText('Showing PNG and JPEG files up to 10 MB.')).toBeVisible()
+    // Two images and not the PDF: `accept` went to the API as the filter.
+    await expect(picker.getByRole('option')).toHaveCount(2)
+    await picker.getByRole('listbox', { name: 'Files' }).focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(picker.getByRole('option').first()).toHaveAttribute('aria-selected', 'true')
+    await expectBoxToFit(page, picker)
+    await shot(page, 'picker-populated')
+    await settle(picker)
+    await axeIsClean(page)
+
+    await picker.getByRole('searchbox', { name: 'Search by name' }).fill('zzz')
+    await expect(picker.getByText('No files match')).toBeVisible()
+    await expectBoxToFit(page, picker)
+    await shot(page, 'picker-no-match')
+    await axeIsClean(page)
+  })
+})
+
+// --- The image field --------------------------------------------------------
+
+test.describe('the image field', () => {
+  test('empty, chosen, and not found', async ({ page }) => {
+    const { slug, embedded } = await aProjectWithFiles(page.request)
+    const cover = page.getByRole('group', { name: 'Cover' })
+
+    await page.goto(`/p/${slug}/docs/pages/about`)
+    await expect(cover.getByRole('button', { name: 'Choose an image' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'field-empty')
+    await axeIsClean(page)
+
+    await page.goto(`/p/${slug}/docs/pages/home`)
+    await expect(cover.getByText('photo.jpg')).toBeVisible()
+    await expect(cover.getByRole('button', { name: 'Change' })).toBeVisible()
+    await expect(cover.getByRole('button', { name: 'Clear' })).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'field-chosen')
+    await axeIsClean(page)
+
+    // Staged, like the loading and error states: the API's target check (§8.3)
+    // refuses a save that names a missing asset, so a document pointing at one
+    // cannot be written — the field meets a 404 only when the file was deleted
+    // after the save, which is what this answers.
+    await page.route(assetIs(slug, embedded), (route) =>
+      route.fulfill({
+        status: 404,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'not_found', message: 'No such asset.' }),
+      }),
+    )
+    await page.reload()
+    await expect(cover.getByText('This file was not found or is not an image.')).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'field-not-found')
+    await axeIsClean(page)
+  })
+
+  test('the field loading', async ({ page }) => {
+    const { slug, embedded } = await aProjectWithFiles(page.request)
+    const cover = page.getByRole('group', { name: 'Cover' })
+    // While the asset is on its way the field shows the id it holds and no
+    // thumbnail; nothing is claimed about a file not yet seen.
+    const held = cover.getByText(embedded)
+    await stall(page, assetIs(slug, embedded), { ms: 3000, loading: held })
+    await page.goto(`/p/${slug}/docs/pages/home`)
+    await expect(held).toBeVisible()
+    await expectFitsWhenNarrow(page)
+    await shot(page, 'field-loading')
+  })
 })

@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import {
   expect,
@@ -160,6 +161,33 @@ export async function addMember(
     data: { email, role },
   })
   expect(response.ok(), await detail(`member ${email}`, response)).toBe(true)
+}
+
+/**
+ * Uploads one file into a project, from `e2e/fixtures/`.
+ *
+ * Through the API rather than the browser for the reason every other seeder
+ * is: the chooser and the drop are what `media.spec.ts` is about, and a screen
+ * that needs a file on it should not have to upload one first.
+ */
+export async function uploadAsset(
+  request: APIRequestContext,
+  slug: string,
+  name: string,
+): Promise<string> {
+  const response = await request.post(`/api/v1/projects/${slug}/assets`, {
+    multipart: {
+      file: {
+        name,
+        // Declared as bytes: the API sniffs, and a fixture that announced its
+        // own type would be proving the declaration instead.
+        mimeType: 'application/octet-stream',
+        buffer: await readFile(path.resolve(import.meta.dirname, 'fixtures', name)),
+      },
+    },
+  })
+  expect(response.ok(), await detail(`upload ${name}`, response)).toBe(true)
+  return ((await response.json()) as { id: string }).id
 }
 
 export async function mintKey(
@@ -565,6 +593,12 @@ export const test = base.extend<object, { seed: Seed }>({
         kind: 'cli',
         scopes: ['content:read', 'content:write', 'content:publish'],
       })
+
+      // One file, so the Media page in the accessibility walk is the populated
+      // one: an empty state is furniture every screen in the dashboard shares,
+      // and the tiles, the usage line and the filter row are what this section
+      // added. Nothing writes to it, like everything else in this seed.
+      await uploadAsset(request, full, 'one.png')
 
       await use({ owner, editor, full, empty })
       await request.dispose()
