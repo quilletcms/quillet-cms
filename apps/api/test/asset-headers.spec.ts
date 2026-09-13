@@ -32,6 +32,11 @@ describe('asset response headers', () => {
     ['video/mp4', 'clip.mp4', `inline; filename="clip.mp4"; filename*=UTF-8''clip.mp4`],
     // Nothing survives the ASCII pass, so the fallback is a name rather than `filename=""`.
     ['image/png', '★', `inline; filename="file"; filename*=UTF-8''%E2%98%85`],
+    // And an empty name falls back in *both* spellings: `filename*=UTF-8''`
+    // names no file either, and a header that names nothing is worse than one
+    // that names the fallback twice.
+    ['image/png', '', `inline; filename="file"; filename*=UTF-8''file`],
+    ['image/png', '   ', `inline; filename="file"; filename*=UTF-8''file`],
   ])('dispositionFor(%s, %p)', (mime, name, expected) => {
     expect(dispositionFor(mime, name)).toBe(expected)
   })

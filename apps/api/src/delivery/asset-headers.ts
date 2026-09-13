@@ -27,6 +27,9 @@ const INLINE_FAMILIES = ['image/', 'video/', 'audio/']
 export const isInline = (mime: string): boolean =>
   mime === 'application/pdf' || INLINE_FAMILIES.some((family) => mime.startsWith(family))
 
+/** What a file is called when nothing it was called survives. */
+const FALLBACK_NAME = 'file'
+
 /**
  * Both spellings of the filename: an ASCII fallback and the RFC 8187 form every
  * current browser reads.
@@ -34,15 +37,18 @@ export const isInline = (mime: string): boolean =>
  * The fallback is stripped rather than escaped — a quote or a backslash in
  * `filename="…"` ends the parameter early, and what follows would be read as
  * another one — and falls back to a word when nothing ASCII is left, because
- * `filename=""` is a header that names no file at all.
+ * `filename=""` is a header that names no file at all. `filename*=UTF-8''`
+ * names no file either, so an empty name falls back in *both* spellings rather
+ * than in one.
  */
 export function dispositionFor(mime: string, name: string): string {
   const ascii =
     name
       .replace(/[^\x20-\x7e]/g, '')
       .replace(/["\\]/g, '')
-      .trim() || 'file'
-  return `${isInline(mime) ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`
+      .trim() || FALLBACK_NAME
+  const encoded = encodeURIComponent(name.trim()) || FALLBACK_NAME
+  return `${isInline(mime) ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encoded}`
 }
 
 /**
