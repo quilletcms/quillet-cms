@@ -585,6 +585,43 @@ describe('a project at its quota', () => {
   })
 })
 
+describe('a project whose row predates the asset counter', () => {
+  let harness: TestApp
+  let api: AssetsClient
+  let projectId: string
+  beforeAll(async () => {
+    harness = await withTestApp({ env: { ASSET_PROJECT_QUOTA_BYTES: '64kb' } })
+    const { cookie } = await registerAndLogin(harness.app)
+    const project = await createProject(harness.app, cookie)
+    projectId = project.id
+    api = assets(harness.app, cookie, project.slug)
+  })
+  afterAll(() => harness?.close())
+
+  /** A row as it stood before `assetBytes` existed: the field is simply absent. */
+  const forget = async () => {
+    const projects = harness.app.get<Model<ProjectDocument>>(getModelToken(Project.name))
+    await projects.updateOne({ _id: projectId }, { $unset: { assetBytes: '' } }).exec()
+  }
+
+  it('is held to the quota by its first upload rather than exempted from it', async () => {
+    await forget()
+    const res = await api.upload('noise.jpg').expect(409)
+    expect(res.body).toMatchObject({
+      error: 'quota_exceeded',
+      usedBytes: 0,
+      quotaBytes: 64 * 1024,
+    })
+    const list = await api.list().expect(200)
+    expect(list.body.items).toEqual([])
+  })
+
+  it('still takes a file that fits inside it', async () => {
+    await forget()
+    await api.upload('pixel.png').expect(201)
+  })
+})
+
 describe('the upload rate limit', () => {
   let harness: TestApp
   let api: AssetsClient

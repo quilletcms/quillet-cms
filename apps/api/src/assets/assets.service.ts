@@ -167,17 +167,19 @@ export class AssetsService {
       const existing = await this.assets.findOne({ projectId, sha256: stored.sha256 }).exec()
       if (existing) return { view: this.view(ctx, existing), created: false }
 
-      // 6. Quota, reserved atomically. A row written before the counter existed has no field yet.
+      // 6. Quota, reserved atomically (§5.2 step 6). A row written before the
+      // counter existed has no field yet, and counts as nought used — but it
+      // still has to carry the same test, or the very rows the arm is there
+      // for would be the ones that reserve any size at all and go a whole
+      // upload over a quota that may be smaller than it.
       const quota = settings.projectQuotaBytes
       if (quota > 0) {
+        const legacy = stored.size <= quota ? [{ assetBytes: { $exists: false } }] : []
         const reserved = await this.projects
           .findOneAndUpdate(
             {
               _id: projectId,
-              $or: [
-                { assetBytes: { $lte: quota - stored.size } },
-                { assetBytes: { $exists: false } },
-              ],
+              $or: [{ assetBytes: { $lte: quota - stored.size } }, ...legacy],
             },
             { $inc: { assetBytes: stored.size } },
           )
