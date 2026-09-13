@@ -611,7 +611,7 @@ export interface paths {
         };
         /**
          * Read a published document
-         * @description The requested locale’s content, with the project default filling any gap, and `_meta` recording the difference. Every `{ "$ref": … }` in the body is replaced by the document it names — `refs=` levels deep, each resolved into the same locale in its own right, `null` where the target is not published — and `_meta.refs` lists what was reached. Every answer carries a weak `ETag` taken from the resolved body, references included, so a conditional request costs a 304. A folder’s `_index` is not content and is never served here. A field marked `x-quillet.translatable: false` is shared across locales: every merge takes the default locale’s value there, and it is not listed in `_meta.fallbacks` — it is not untranslated, it is shared. Inside a list or a block list the flag is inert, because an array is merged whole.
+         * @description The requested locale’s content, with the project default filling any gap, and `_meta` recording the difference. Every `{ "$ref": … }` in the body is replaced by the document it names — `refs=` levels deep, each resolved into the same locale in its own right, `null` where the target is not published — and `_meta.refs` lists what was reached. Every answer carries a weak `ETag` taken from the resolved body, references included, so a conditional request costs a 304. A folder’s `_index` is not content and is never served here. A field marked `x-quillet.translatable: false` is shared across locales: every merge takes the default locale’s value there, and it is not listed in `_meta.fallbacks` — it is not untranslated, it is shared. Inside a list or a block list the flag is inert, because an array is merged whole. Every `{ "$asset": … }` — at any depth, whatever `refs=` says — becomes the asset’s `InlinedAsset` (`{ id, url, name, mime, size, width, height, alt, variants }`) or `null`, and `_meta.assets` lists each.
          */
         get: operations["delivery.content"];
         put?: never;
@@ -1125,6 +1125,13 @@ export interface components {
         ReferencesView: {
             usedBy: components["schemas"]["ReferenceUse"][];
         };
+        /** @description One asset pointer the answer met, and whether it resolved. */
+        ResolvedAssetReference: {
+            path: string;
+            id: string;
+            /** @enum {boolean} */
+            missing?: true;
+        };
         /** @description One published document, resolved into the locale asked for. */
         ResolvedDocument: {
             key: string;
@@ -1149,6 +1156,9 @@ export interface components {
             refs: components["schemas"]["ResolvedReference"][];
             /** @enum {boolean} */
             refsTruncated?: true;
+            assets: components["schemas"]["ResolvedAssetReference"][];
+            /** @enum {boolean} */
+            assetsTruncated?: true;
         };
         /** @description Either resolved — `resolvedLocale` and `version` describe the document inlined at `path` — or `missing: true`, meaning the slot holds `null`. */
         ResolvedReference: {

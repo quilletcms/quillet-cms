@@ -4738,7 +4738,7 @@
     },
     "/d/v1/{project}/{env}/content/{key}": {
       "get": {
-        "description": "The requested locale’s content, with the project default filling any gap, and `_meta` recording the difference. Every `{ \"$ref\": … }` in the body is replaced by the document it names — `refs=` levels deep, each resolved into the same locale in its own right, `null` where the target is not published — and `_meta.refs` lists what was reached. Every answer carries a weak `ETag` taken from the resolved body, references included, so a conditional request costs a 304. A folder’s `_index` is not content and is never served here. A field marked `x-quillet.translatable: false` is shared across locales: every merge takes the default locale’s value there, and it is not listed in `_meta.fallbacks` — it is not untranslated, it is shared. Inside a list or a block list the flag is inert, because an array is merged whole.",
+        "description": "The requested locale’s content, with the project default filling any gap, and `_meta` recording the difference. Every `{ \"$ref\": … }` in the body is replaced by the document it names — `refs=` levels deep, each resolved into the same locale in its own right, `null` where the target is not published — and `_meta.refs` lists what was reached. Every answer carries a weak `ETag` taken from the resolved body, references included, so a conditional request costs a 304. A folder’s `_index` is not content and is never served here. A field marked `x-quillet.translatable: false` is shared across locales: every merge takes the default locale’s value there, and it is not listed in `_meta.fallbacks` — it is not untranslated, it is shared. Inside a list or a block list the flag is inert, because an array is merged whole. Every `{ \"$asset\": … }` — at any depth, whatever `refs=` says — becomes the asset’s `InlinedAsset` (`{ id, url, name, mime, size, width, height, alt, variants }`) or `null`, and `_meta.assets` lists each.",
         "operationId": "delivery.content",
         "parameters": [
           {
@@ -6856,6 +6856,29 @@
         "additionalProperties": false,
         "description": "Every live document in the environment whose current version references this key, once per place it does. Capped at 200. A key that holds nothing still answers: the question is about the referrers, and a reference left dangling is exactly what somebody opens this to find."
       },
+      "ResolvedAssetReference": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "missing": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "id"
+        ],
+        "additionalProperties": false,
+        "description": "One asset pointer the answer met, and whether it resolved."
+      },
       "ResolvedDocument": {
         "type": "object",
         "properties": {
@@ -6927,6 +6950,18 @@
             "enum": [
               true
             ]
+          },
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResolvedAssetReference"
+            }
+          },
+          "assetsTruncated": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
           }
         },
         "required": [
@@ -6936,7 +6971,8 @@
           "version",
           "publishedAt",
           "contentHash",
-          "refs"
+          "refs",
+          "assets"
         ],
         "additionalProperties": false,
         "description": "Which locale the body came from, and which fields were filled in behind it. Nothing in the merged body itself says which is which."

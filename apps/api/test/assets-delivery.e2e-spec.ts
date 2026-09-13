@@ -13,13 +13,21 @@ import { Asset, type AssetDocument } from '../src/assets/schemas/asset.schema'
 import { ASSET_STORE, variantKey, type AssetStore } from '../src/assets/store/asset-store'
 import { VariantsService } from '../src/assets/variants.service'
 import { ConfigService } from '../src/config/config.module'
+import { DeliveryCacheService } from '../src/delivery/delivery-cache.service'
 import { JsonLogger } from '../src/common/logging/logger'
 import {
   assets,
+  basicAuth,
+  createKey,
   createProject,
+  delivery,
+  docs,
   FIXTURES,
   registerAndLogin,
   type AssetsClient,
+  type DeliveryClient,
+  type DeliveryContentQuery,
+  type DocumentsClient,
 } from './helpers/factory'
 import { withTestApp, type TestApp } from './setup'
 
@@ -903,3 +911,183 @@ async function keyOf(root: string, assetId: string): Promise<string> {
   }
   throw new Error(`no stored bytes for asset ${assetId} under ${root}`)
 }
+
+/**
+ * The other half of an asset pointer: what a public reader is handed where an
+ * author wrote `{ "$asset": … }`.
+ *
+ * Its own project and its own delivery key, because everything here is about a
+ * *published* body read through the public API — and its own harness, because
+ * the suites above spend theirs on bytes and this one has to publish, cache and
+ * invalidate around the same rows.
+ */
+describe('assets in content', () => {
+  let harness: TestApp
+  let app: INestApplication
+  /** The owner's management client for `main`, which seeds every fixture. */
+  let api: DocumentsClient
+  /** The owner's asset client for the project the documents live in. */
+  let media: AssetsClient
+  let d: DeliveryClient
+
+  beforeAll(async () => {
+    harness = await withTestApp()
+    app = harness.app
+    const { cookie } = await registerAndLogin(app)
+    const project = await createProject(app, cookie, {
+      defaultLocale: 'en-US',
+      locales: ['en-US', 'de-DE'],
+    })
+    const key = await createKey(app, cookie, project.slug, {
+      kind: 'delivery',
+      scopes: ['content:read'],
+      env: 'main',
+    })
+    api = docs(app, cookie, project.slug, 'main')
+    media = assets(app, cookie, project.slug)
+    d = delivery(app, project.slug, 'main', basicAuth(key.keyId, key.secret))
+  })
+  afterAll(() => harness?.close())
+
+  /** Saves and publishes one document, so a fixture is one line per locale. */
+  async function live(key: string, locale: string, content: unknown): Promise<void> {
+    await api.put(key, locale, { type: 'json', content }).expect(200)
+    await api.publish([{ key, locale }]).expect(200)
+  }
+
+  /** Long enough that two publishes land in different milliseconds. */
+  const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5))
+
+  const read = (key: string, params?: DeliveryContentQuery) => d.content(key, params)
+
+  it('inlines an asset at every depth, under refs=0 too, and lists it in _meta.assets', async () => {
+    const png = (await media.upload('wide.png', 'A wide blue field').expect(201)).body
+    await live('components/card', 'en-US', { image: { $asset: png.id } })
+    await live('pages/home', 'en-US', {
+      hero: { image: { $asset: png.id } },
+      card: { $ref: 'components/card' },
+      gallery: [{ $asset: png.id }],
+    })
+
+    const res = await read('pages/home').expect(200)
+    const inlined = {
+      id: png.id,
+      url: png.url,
+      name: 'wide.png',
+      mime: 'image/png',
+      size: png.size,
+      width: 2400,
+      height: 1350,
+      alt: 'A wide blue field',
+      variants: png.variants,
+    }
+    expect(res.body.content).toEqual({
+      hero: { image: inlined },
+      card: { image: inlined },
+      gallery: [inlined],
+    })
+    expect(res.body._meta.assets).toEqual([
+      { path: 'hero.image', id: png.id },
+      { path: 'card.image', id: png.id },
+      { path: 'gallery.0', id: png.id },
+    ])
+    expect(res.body._meta.refs).toEqual([
+      { path: 'card', key: 'components/card', resolvedLocale: 'en-US', version: 1 },
+    ])
+
+    // An asset is a leaf: there is no depth to bound, and a reader who asked
+    // for references to be left alone still cannot draw an image from an id.
+    const shallow = await read('pages/home', { refs: 0 }).expect(200)
+    expect(shallow.body.content.card).toEqual({ $ref: 'components/card' })
+    expect(shallow.body.content.hero.image).toEqual(inlined)
+    expect(shallow.body._meta.assets).toEqual([
+      { path: 'hero.image', id: png.id },
+      { path: 'gallery.0', id: png.id },
+    ])
+  })
+
+  it('answers null with missing: true for an id the project does not hold', async () => {
+    await live('pages/missing', 'en-US', { image: { $asset: 'zzzzzzzzzzzzzzzzzzzzzzzzzz' } })
+    const res = await read('pages/missing').expect(200)
+    expect(res.body.content).toEqual({ image: null })
+    expect(res.body._meta.assets).toEqual([
+      { path: 'image', id: 'zzzzzzzzzzzzzzzzzzzzzzzzzz', missing: true },
+    ])
+  })
+
+  /**
+   * An asset is project-scoped (§2), and that is a *bound* as well as a reach:
+   * another project's file is not this project's, whatever its id says.
+   */
+  it('does not resolve an asset belonging to another project', async () => {
+    const { cookie } = await registerAndLogin(app)
+    const elsewhere = await createProject(app, cookie)
+    const theirs = (await assets(app, cookie, elsewhere.slug).upload('photo.jpg').expect(201)).body
+
+    await live('pages/borrowed', 'en-US', { image: { $asset: theirs.id } })
+    const res = await read('pages/borrowed').expect(200)
+
+    expect(res.body.content).toEqual({ image: null })
+    expect(res.body._meta.assets).toEqual([{ path: 'image', id: theirs.id, missing: true }])
+    // Nothing of the other project's file leaks into the answer it refused.
+    expect(JSON.stringify(res.body)).not.toContain(elsewhere.slug)
+  })
+
+  it('moves the ETag and the alt when the asset is patched, without a publish', async () => {
+    const png = (await media.upload('pixel.png', 'Before').expect(201)).body
+    await live('components/logo', 'en-US', { image: { $asset: png.id } })
+    await live('pages/about', 'en-US', { logo: { $ref: 'components/logo' } })
+    const before = await read('pages/about').expect(200)
+    expect(before.body.content.logo.image.alt).toBe('Before')
+
+    await media.patch(png.id, { alt: 'After' }).expect(200)
+    const after = await read('pages/about').expect(200)
+    expect(after.headers.etag).not.toBe(before.headers.etag)
+    expect(after.body.content.logo.image.alt).toBe('After')
+    // The component itself, and a de-DE reader falling back, both see it.
+    expect((await read('components/logo').expect(200)).body.content.image.alt).toBe('After')
+    expect(
+      (await read('pages/about', { locale: 'de-DE' }).expect(200)).body.content.logo.image.alt,
+    ).toBe('After')
+  })
+
+  it('reports a deleted asset as missing on the next read, cached or pinned', async () => {
+    const gif = (await media.upload('still.gif').expect(201)).body
+    await live('pages/gone', 'en-US', { image: { $asset: gif.id } })
+    await read('pages/gone').expect(200)
+    const at = new Date().toISOString()
+    await tick()
+    // The guard reads the current version: drop the pointer from the draft, and
+    // the delete goes through while the version live at `at` still holds it.
+    await api.put('pages/gone', 'en-US', { type: 'json', content: {} }).expect(200)
+
+    const purged = jest.spyOn(app.get(DeliveryCacheService), 'invalidateAssetReferrers')
+    try {
+      await media.del(gif.id).expect(204)
+      // A delete raises the same `ASSET_CHANGED` a rename does, and the
+      // listener answers it the same way — awaited, so it has already run.
+      expect(purged).toHaveBeenCalledWith(expect.any(String), gif.id)
+    } finally {
+      purged.mockRestore()
+    }
+
+    const pinned = await read('pages/gone', { at }).expect(200)
+    expect(pinned.body.content).toEqual({ image: null })
+    expect(pinned.body._meta.assets).toEqual([{ path: 'image', id: gif.id, missing: true }])
+  })
+
+  it('stops at 500 distinct assets and says so', async () => {
+    const alphabet = 'abcdefghijklmnopqrstuvwxyz234567'
+    const ids = Array.from(
+      { length: 501 },
+      (_, n) => 'a'.repeat(24) + alphabet[Math.floor(n / 32)] + alphabet[n % 32],
+    )
+    await live('pages/many', 'en-US', { items: ids.map((id) => ({ $asset: id })) })
+    const res = await read('pages/many').expect(200)
+    expect(res.body._meta.assets).toHaveLength(500)
+    expect(res.body._meta.assetsTruncated).toBe(true)
+    // Past the cap the pointer is left exactly as the author wrote it.
+    expect(res.body.content.items[500]).toEqual({ $asset: ids[500] })
+    expect(res.body.content.items[0]).toBeNull()
+  })
+})

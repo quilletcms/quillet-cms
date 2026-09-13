@@ -1,6 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
+import { AssetUrls } from '../assets/asset-urls'
+import { collectAssetReferences } from '../assets/asset-references'
+import { AssetsService } from '../assets/assets.service'
+import { toInlinedAsset } from '../assets/views'
+import { ConfigService } from '../config/config.module'
 import { collectReferences, refusedReference } from '../schemas/references'
 import {
   newSchemaBatchCache,
@@ -14,22 +19,31 @@ import { folderDefaultsApplyTo, FoldersService } from './folders.service'
 import { parseKey, type ParsedKey } from './key.util'
 import { deepMergeWithFallbacks, NO_SHARED_PATHS, type SharedPaths } from './merge'
 import { PublishingService } from './publishing.service'
-import { MAX_INLINED_REFS, type ResolvedDocument, type ResolvedReference } from './resolved'
+import {
+  MAX_INLINED_ASSETS,
+  MAX_INLINED_REFS,
+  type ResolvedAssetReference,
+  type ResolvedDocument,
+  type ResolvedReference,
+} from './resolved'
 import type { DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
 import { effectiveSchemaOf } from './views'
 
 /**
- * The project and environment a resolution happens in, and the locale that
- * backs every other one.
+ * The project and environment a resolution happens in, the locale that backs
+ * every other one, and the slug an asset URL is built from.
  *
- * The same three facts `ContentScope` names, under the name delivery has
- * always called them: this surface holds no `ContentContext` — there is no
+ * The three facts `ContentScope` names, under the name delivery has always
+ * called them — this surface holds no `ContentContext`, because there is no
  * actor and no role on it, a public request carries a key and a locale and
- * nothing else, and a background cache warm has no request at all — and the
- * schema reads take the scope for exactly that reason.
+ * nothing else, and the schema reads take the scope for exactly that reason —
+ * plus the one thing only this surface needs. An `InlinedAsset` carries the
+ * public URL of its bytes, that URL names the project by *slug* (§4.3), and a
+ * scope carries ids: resolving the slug per answer would be a project read on
+ * every delivery request for a value the guard has already loaded.
  */
-export type ResolveContext = ContentScope
+export type ResolveContext = ContentScope & { projectSlug: string }
 
 /** Whole-document fallback: every field came from the other locale. */
 const WHOLE_DOCUMENT = '*'
@@ -134,6 +148,9 @@ export class ResolverService {
     private readonly publishing: PublishingService,
     private readonly folders: FoldersService,
     private readonly schemas: SchemasService,
+    private readonly assets: AssetsService,
+    private readonly urls: AssetUrls,
+    private readonly config: ConfigService,
   ) {}
 
   /**
@@ -168,11 +185,89 @@ export class ResolverService {
       folders: new Map(),
     }
     const resolved = await this.resolveIn(session, key, depth)
-    if (resolved === null || !session.budget.truncated) return resolved
+    if (resolved === null) return null
+    // After the references and on the root only, which is what makes one pass
+    // over one body answer for every depth at once.
+    const withAssets = await this.inlineAssets(ctx, resolved)
+    if (!session.budget.truncated) return withAssets
     // On the root only: a nested document is served as a body inside this one
     // and its `_meta` is thrown away, so the caller would never see the flag
     // if it were set where the budget actually ran out.
-    return { ...resolved, _meta: { ...resolved._meta, refsTruncated: true } }
+    return { ...withAssets, _meta: { ...withAssets._meta, refsTruncated: true } }
+  }
+
+  /**
+   * The fully inlined root body with every `{ "$asset" }` in it resolved (§6.2).
+   *
+   * One pass, over the root and after the references, which is what makes every
+   * depth and `refs=0` alike cost one walk and one query: an asset is a leaf,
+   * so there is no depth to bound it by, and a nested document's pointers are
+   * already sitting in this body by the time this runs. Nothing nested is ever
+   * asked about assets for that reason — `read` sets an empty list and the
+   * `_meta` of an inlined document is thrown away anyway.
+   *
+   * The ids are read in one `find`, and at most `MAX_INLINED_ASSETS` distinct
+   * ones: past that the pointers are left as written and `assetsTruncated` is
+   * set. The hash is recomputed over the result, which is what moves the page's
+   * weak `ETag` when an alt text changes (§6.5) — the same rule that makes a
+   * republished component move it.
+   *
+   * `projectId` and nothing else, because an asset belongs to a project while a
+   * document belongs to an environment (§2): a page in `staging` and a page in
+   * `main` name the same file, and there is only one row to find.
+   *
+   * Cloned before anything is written: a body with no references was never
+   * cloned by `inline`, and for a single-locale document it *is* the `content`
+   * of the hydrated version row this read loaded.
+   */
+  private async inlineAssets(
+    ctx: ResolveContext,
+    resolved: ResolvedDocument,
+  ): Promise<ResolvedDocument> {
+    const references = collectAssetReferences(resolved.content)
+    if (references.length === 0) return { ...resolved, _meta: { ...resolved._meta, assets: [] } }
+
+    // Distinct in walk order, through a set rather than a scan of what is
+    // already there: the list is as long as the body says, and this runs on a
+    // public route where the body was written by somebody else.
+    const seen = new Set<string>()
+    const distinct: string[] = []
+    for (const { id } of references) {
+      if (seen.has(id)) continue
+      seen.add(id)
+      distinct.push(id)
+    }
+    const resolvedIds = new Set(distinct.slice(0, MAX_INLINED_ASSETS))
+    const rows = await this.assets.byIds(ctx.projectId, [...resolvedIds])
+    const widths = this.config.get().assets.imageWidths
+    const byId = new Map(
+      rows.map((row) => [
+        row._id,
+        toInlinedAsset(row, this.urls.urlOf(ctx.projectSlug, row._id), widths),
+      ]),
+    )
+
+    let content = structuredClone(resolved.content)
+    const assets: ResolvedAssetReference[] = []
+    for (const { path, id } of references) {
+      // Past the cap: the pointer stays exactly as the author wrote it, goes
+      // unreported, and the root says so.
+      if (!resolvedIds.has(id)) continue
+      const inlined = byId.get(id) ?? null
+      assets.push(inlined ? { path, id } : { path, id, missing: true })
+      content = replaceAt(content, path, inlined)
+    }
+
+    const payload = { key: resolved.key, locale: resolved.locale, type: resolved.type, content }
+    return {
+      ...payload,
+      _meta: {
+        ...resolved._meta,
+        contentHash: contentHash(payload),
+        assets,
+        ...(distinct.length > MAX_INLINED_ASSETS ? { assetsTruncated: true as const } : {}),
+      },
+    }
   }
 
   /**
@@ -267,6 +362,10 @@ export class ResolverService {
         // component was republished has changed, and its ETag has to say so.
         contentHash: contentHash(payload),
         refs,
+        // Filled by `inlineAssets` on the root, which is the only body ever
+        // asked: a nested document is served as a value inside this one and its
+        // `_meta` is discarded, so an entry here would address nothing.
+        assets: [],
       },
     }
   }

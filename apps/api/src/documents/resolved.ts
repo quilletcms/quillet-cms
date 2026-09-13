@@ -37,6 +37,42 @@ export const MAX_REF_DEPTH = 5
 export const MAX_INLINED_REFS = 200
 
 /**
+ * How many distinct assets one answer inlines.
+ *
+ * The ceiling `MAX_INLINED_REFS` is for references, and for the same reason: a
+ * body is written by an author and nothing in it bounds how many pointers it
+ * holds, while the read behind them is one query whose result this holds in
+ * memory. Past it the pointers are left exactly as they were written and the
+ * root says so (§6.2) — half a gallery served as though it were the whole one
+ * would be worse than a gallery that says it is half.
+ *
+ * Counted per *distinct id*, not per pointer: a page that shows one logo in
+ * three hundred slots costs one row, and charging it three hundred would
+ * truncate an answer that never cost anything.
+ */
+export const MAX_INLINED_ASSETS = 500
+
+/**
+ * One `{ "$asset" }` the answer met, and what happened to it.
+ *
+ * The same shape as `ResolvedReference` and for the same reason: a client reads
+ * this as a list and branches on `missing`, which is `true` exactly when the
+ * slot holds `null` because the project has no asset by that id.
+ *
+ * A pointer past `MAX_INLINED_ASSETS` is *not* here, as a reference the depth
+ * stopped at is not in `refs`: nothing was decided about it, its `{ $asset }`
+ * object is still in the body, and reporting it would say the API had looked
+ * when it had not.
+ */
+export type ResolvedAssetReference = {
+  /** Dotted, and relative to the root document — `hero.image`, not `image`. */
+  path: string
+  id: string
+  /** Present, and `true`, exactly when the slot was filled with `null`. */
+  missing?: true
+}
+
+/**
  * One reference the answer reached, and what happened to it.
  *
  * Either resolved — `resolvedLocale` and `version` describe the document that
@@ -116,6 +152,23 @@ export type ResolvedMeta = {
    * found, so a client has one thing to check rather than a count to compare.
    */
   refsTruncated?: true
+  /**
+   * Every asset pointer in the body, in the order a walk of it meets them, with
+   * paths re-based onto the root as `refs` are.
+   *
+   * Every depth and whatever `refs=` said: an asset is a leaf, so there is no
+   * depth to bound it by, and the walk runs once over the body the caller is
+   * actually holding. Empty when the body holds none.
+   */
+  assets: ResolvedAssetReference[]
+  /**
+   * Present, and `true`, when more than `MAX_INLINED_ASSETS` distinct ids were
+   * met: the pointers past that point are still `{ $asset }` objects in the
+   * body and are not in `assets`. Absent on every answer that inlined
+   * everything it found, so a client has one thing to check rather than a count
+   * to compare.
+   */
+  assetsTruncated?: true
 }
 
 /**

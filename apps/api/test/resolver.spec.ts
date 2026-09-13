@@ -47,7 +47,12 @@ describe('locale fallback resolution', () => {
     })
     const envId = (await app.get(EnvironmentsService).byKey(project.id, 'main'))._id.toString()
     const api = docs(app, cookie, project.slug, 'main')
-    const ctx: ResolveContext = { projectId: project.id, envId, defaultLocale: 'en-US' }
+    const ctx: ResolveContext = {
+      projectId: project.id,
+      envId,
+      projectSlug: project.slug,
+      defaultLocale: 'en-US',
+    }
 
     return {
       api,

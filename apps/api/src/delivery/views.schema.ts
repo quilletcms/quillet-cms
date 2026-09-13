@@ -28,6 +28,24 @@ export const resolvedReferenceSchema = z
       'inlined at `path` — or `missing: true`, meaning the slot holds `null`.',
   })
 
+/**
+ * `ResolvedAssetReference`: one asset pointer the answer met, and whether it
+ * resolved.
+ *
+ * The same shape as `ResolvedReference`, and one object with an optional field
+ * rather than a `oneOf` of two, for the same reason: a client reads this as a
+ * list and branches on `missing`.
+ */
+export const resolvedAssetReferenceSchema = z
+  .strictObject({
+    /** Dotted, and relative to the *root* document — `hero.image`. */
+    path: z.string(),
+    id: z.string(),
+    /** Present, and `true`, exactly when the slot holds `null`: no asset by this id in the project. */
+    missing: z.literal(true).optional(),
+  })
+  .meta({ description: 'One asset pointer the answer met, and whether it resolved.' })
+
 /** `ResolvedMeta`: where the body a reader is holding actually came from. */
 export const resolvedMetaSchema = z
   .strictObject({
@@ -52,6 +70,18 @@ export const resolvedMetaSchema = z
      * and are not in `refs`.
      */
     refsTruncated: z.literal(true).optional(),
+    /**
+     * Every asset pointer in the body, in the order a walk of it meets them —
+     * at every depth and whatever `refs=` said, because an asset is a leaf.
+     * Empty when the body holds none.
+     */
+    assets: z.array(resolvedAssetReferenceSchema),
+    /**
+     * Present, and `true`, when more than 500 distinct ids were met: the
+     * pointers past that point are still `{ $asset }` objects in the body and
+     * are not in `assets`.
+     */
+    assetsTruncated: z.literal(true).optional(),
   })
   .meta({
     description:

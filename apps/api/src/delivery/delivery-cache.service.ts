@@ -163,6 +163,63 @@ export class DeliveryCacheService {
     const referrers = await this.referrerClosure(projectId, envId, key)
     if (referrers.length === 0) return
 
+    await this.purgeKeys(projectId, envId, referrers)
+  }
+
+  /**
+   * Forgets every document in the project that names the asset — in every
+   * environment — and every document that inlines one of those (§6.4).
+   *
+   * Wider than a publish's purge, and deliberately: an asset belongs to a
+   * *project* while a document belongs to an environment (§2), so a rename
+   * reaches `staging` and `main` alike and the query is keyed by the project
+   * alone. It is not wider than that: another project's page naming the same
+   * id is a different asset, and nothing here can address it.
+   *
+   * Grouped by environment because a cache key names one, and each group is
+   * then followed one hop further — a page holding a component holding the
+   * image — exactly as `invalidateReferrers` climbs, and by naming the keys
+   * rather than scanning for them.
+   *
+   * No generation bump: a listing carries no bodies and so carries no assets,
+   * and renaming a file changes no listing anywhere.
+   */
+  async invalidateAssetReferrers(projectId: string, assetId: string): Promise<void> {
+    const rows = await this.documents
+      .find({ projectId: new Types.ObjectId(projectId), assets: assetId, deletedAt: null })
+      .select({ envId: 1, key: 1 })
+      .lean<{ envId: Types.ObjectId; key: string }[]>()
+      .exec()
+    if (rows.length === 0) return
+
+    const byEnv = new Map<string, Set<string>>()
+    for (const row of rows) {
+      const env = String(row.envId)
+      byEnv.set(env, (byEnv.get(env) ?? new Set()).add(row.key))
+    }
+    for (const [envId, keys] of byEnv) {
+      const direct = [...keys]
+      // The second hop, deduplicated against the first so a page that both
+      // names the asset and references one of its holders is purged once.
+      const oneHop = (await this.referrersOf(projectId, envId, direct)).filter(
+        (key) => !keys.has(key),
+      )
+      await this.purgeKeys(projectId, envId, [...direct, ...oneHop])
+    }
+  }
+
+  /**
+   * Every content entry of `keys` — locales times depths — in chunked
+   * `UNLINK`s.
+   *
+   * Shared by both referrer purges, and the reason neither of them scans: a key
+   * owns one entry per locale per inline depth, all of which this can spell out
+   * from the project's locale set, so the whole purge is a couple of commands
+   * however many keys are in range.
+   */
+  private async purgeKeys(projectId: string, envId: string, referrers: string[]): Promise<void> {
+    if (referrers.length === 0) return
+
     // One read for the locale set, after the closure rather than before it:
     // most publishes are of a document nothing references, and those pay for
     // the `distinct` alone.

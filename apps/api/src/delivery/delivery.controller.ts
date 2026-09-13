@@ -98,7 +98,10 @@ export class DeliveryController {
       'A field marked `x-quillet.translatable: false` is shared across locales: every ' +
       'merge takes the default locale’s value there, and it is not listed in ' +
       '`_meta.fallbacks` — it is not untranslated, it is shared. Inside a list or a ' +
-      'block list the flag is inert, because an array is merged whole.',
+      'block list the flag is inert, because an array is merged whole. ' +
+      'Every `{ "$asset": … }` — at any depth, whatever `refs=` says — becomes the ' +
+      'asset’s `InlinedAsset` (`{ id, url, name, mime, size, width, height, alt, ' +
+      'variants }`) or `null`, and `_meta.assets` lists each.',
     auth: [KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: contentQuerySchema,
@@ -253,6 +256,9 @@ function contextOf(req: Request): DeliveryReadContext {
   return {
     projectId: project._id.toString(),
     envId: environment._id.toString(),
+    // The slug rather than the id: an asset URL names the project by slug
+    // (§4.3), and the guard has already loaded the row it comes from.
+    projectSlug: project.slug,
     defaultLocale: project.defaultLocale,
   }
 }

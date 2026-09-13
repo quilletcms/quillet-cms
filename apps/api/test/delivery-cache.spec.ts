@@ -238,6 +238,155 @@ describe('the delivery cache', () => {
     })
   })
 
+  /**
+   * An asset is project-scoped where a document is environment-scoped (§2), so
+   * the purge is wider than a publish's: every environment of the project, and
+   * one hop further for the pages that inline a component holding the asset.
+   */
+  describe('invalidating through assets', () => {
+    /** Its own project, so no other block's rows are in range, and a second to stay out of it. */
+    const projectId = new Types.ObjectId().toString()
+    const otherProjectId = new Types.ObjectId().toString()
+    const mainId = new Types.ObjectId().toString()
+    const stagingId = new Types.ObjectId().toString()
+    const LOCALES = ['en-US', 'de-DE']
+    /** A legal asset id; nothing here reads a row, only the field that names one. */
+    const ASSET = 'a'.repeat(26)
+    let documents: Model<DocumentDocument>
+
+    /** One live row in `envId` whose body holds `assets` and whose refs point at `refs`. */
+    async function holder(
+      envId: string,
+      key: string,
+      assets: string[],
+      refs: string[] = [],
+      options: { project?: string; deleted?: boolean } = {},
+    ): Promise<void> {
+      await documents.create({
+        projectId: new Types.ObjectId(options.project ?? projectId),
+        envId: new Types.ObjectId(envId),
+        key,
+        locale: 'en-US',
+        type: 'json',
+        assets,
+        refs,
+        createdBy: 'user:test',
+        deletedAt: options.deleted ? new Date() : null,
+      })
+    }
+
+    const warm = (envId: string, key: string, project = projectId) =>
+      redis.set(`q:c:${project}:${envId}:${key}:en-US:3`, 'x')
+    const cached = (envId: string, key: string, project = projectId) =>
+      redis.exists(`q:c:${project}:${envId}:${key}:en-US:3`)
+
+    beforeAll(async () => {
+      documents = harness.app.get(getModelToken(Document.name))
+      const projects: Model<ProjectDocument> = harness.app.get(getModelToken(Project.name))
+      await projects.create([
+        {
+          _id: new Types.ObjectId(projectId),
+          slug: `cache-assets-${projectId}`,
+          name: 'Cache assets',
+          defaultLocale: 'en-US',
+          locales: LOCALES,
+        },
+        {
+          _id: new Types.ObjectId(otherProjectId),
+          slug: `cache-assets-${otherProjectId}`,
+          name: 'Another project',
+          defaultLocale: 'en-US',
+          locales: LOCALES,
+        },
+      ])
+    })
+
+    it('forgets every document holding the asset, in every environment of the project', async () => {
+      await holder(mainId, 'pages/one', [ASSET])
+      await holder(stagingId, 'pages/two', [ASSET])
+      await holder(mainId, 'pages/other', [])
+      await Promise.all([
+        warm(mainId, 'pages/one'),
+        warm(stagingId, 'pages/two'),
+        warm(mainId, 'pages/other'),
+      ])
+
+      await cache.invalidateAssetReferrers(projectId, ASSET)
+
+      expect(await cached(mainId, 'pages/one')).toBe(0)
+      // A pointer in `staging` is a different document in a different
+      // environment, and the asset it names is the same file.
+      expect(await cached(stagingId, 'pages/two')).toBe(0)
+      expect(await cached(mainId, 'pages/other')).toBe(1)
+    })
+
+    it('climbs one hop to the pages that inline a component holding it', async () => {
+      await holder(mainId, 'hop/logo', [ASSET])
+      await holder(mainId, 'hop/page', [], ['hop/logo'])
+      await Promise.all([warm(mainId, 'hop/logo'), warm(mainId, 'hop/page')])
+
+      await cache.invalidateAssetReferrers(projectId, ASSET)
+
+      expect(await cached(mainId, 'hop/logo')).toBe(0)
+      // `hop/page` names no asset at all: it holds a copy of the component's
+      // body, and the alt text that moved is inside it.
+      expect(await cached(mainId, 'hop/page')).toBe(0)
+    })
+
+    it('never reaches across projects', async () => {
+      await holder(mainId, 'shared/page', [ASSET], [], { project: otherProjectId })
+      await warm(mainId, 'shared/page', otherProjectId)
+
+      await cache.invalidateAssetReferrers(projectId, ASSET)
+
+      expect(await cached(mainId, 'shared/page', otherProjectId)).toBe(1)
+    })
+
+    it('ignores a document that has been deleted', async () => {
+      await holder(mainId, 'dead/page', [ASSET], [], { deleted: true })
+      await warm(mainId, 'dead/page')
+      await cache.invalidateAssetReferrers(projectId, ASSET)
+      expect(await cached(mainId, 'dead/page')).toBe(1)
+    })
+
+    it('does nothing at all when no document holds the asset', async () => {
+      const unlink = jest.spyOn(redis, 'unlink')
+      try {
+        await cache.invalidateAssetReferrers(projectId, 'b'.repeat(26))
+        expect(unlink).not.toHaveBeenCalled()
+      } finally {
+        unlink.mockRestore()
+      }
+    })
+
+    it('names the keys it deletes instead of scanning for them', async () => {
+      await holder(mainId, 'named/holder', [ASSET])
+      const scan = jest.spyOn(redis, 'scan')
+      const unlink = jest.spyOn(redis, 'unlink')
+      try {
+        await cache.invalidateAssetReferrers(projectId, ASSET)
+        // A `SCAN` walks a keyspace holding every live session; the entries a
+        // referrer owns are one per locale per inline depth and can be named.
+        expect(scan).not.toHaveBeenCalled()
+        const deleted = unlink.mock.calls.flat()
+        expect(deleted).toContain(`q:c:${projectId}:${mainId}:named/holder:de-DE:5`)
+      } finally {
+        scan.mockRestore()
+        unlink.mockRestore()
+      }
+    })
+
+    it('leaves the listing generation alone', async () => {
+      // A listing carries no bodies and so carries no assets: renaming one
+      // changes no listing anywhere.
+      await holder(mainId, 'gen/page', [ASSET])
+      await cache.bumpGeneration(mainId)
+      const before = await cache.generation(mainId)
+      await cache.invalidateAssetReferrers(projectId, ASSET)
+      expect(await cache.generation(mainId)).toBe(before)
+    })
+  })
+
   describe('remember', () => {
     it('produces on a miss, stores the answer, and serves the next read from redis', async () => {
       const produce = jest.fn().mockResolvedValue({ key: 'landing/hero', n: 1 })

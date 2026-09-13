@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { OnEvent } from '@nestjs/event-emitter'
+import { ASSET_CHANGED, type AssetChangedEvent } from '../assets/assets.events'
 import {
   FOLDER_SETTINGS_CHANGED,
   type FolderSettingsChangedEvent,
@@ -46,6 +47,14 @@ import { DeliveryCacheService } from './delivery-cache.service'
  * is retired at once, and its keys have already been revoked, so what remains
  * is only the TTL's worth of entries a reader with a stale key could not reach
  * anyway.
+ *
+ * An asset changing is the fifth, and the second raised by something that is
+ * not a publish at all: what delivery inlines where a body holds a pointer is
+ * read from the asset row at request time (§6.2), so a rename or an alt fix
+ * changes what every page showing it answers — and a page holds no version of
+ * the asset to republish. It is also the only one that crosses environments,
+ * because an asset belongs to a project and the documents pointing at it do
+ * not.
  */
 @Injectable()
 export class DeliveryInvalidationListener {
@@ -87,6 +96,26 @@ export class DeliveryInvalidationListener {
       await this.cache.invalidateProject(event.projectId, event.envIds)
     } catch (err) {
       this.report(`project ${event.projectId}`, err)
+    }
+  }
+
+  @OnEvent(ASSET_CHANGED)
+  async onAssetChanged(event: AssetChangedEvent): Promise<void> {
+    try {
+      // A name or alt change reaches every page that embeds the asset, in every
+      // environment of the project, without a publish.
+      //
+      // Raised by a delete as well, where it is close to a no-op by
+      // construction: the delete guard refuses while any live document names
+      // the asset, so the query here has nothing left to find. What a delete
+      // can leave behind is a page whose *published* version still holds the
+      // pointer while its draft has dropped it — `assets[]` is the current
+      // version's, as `refs[]` is — and that entry is covered by the TTL and by
+      // the next publish of the page, exactly as the same case is for a
+      // reference.
+      await this.cache.invalidateAssetReferrers(event.projectId, event.assetId)
+    } catch (err) {
+      this.report(`asset ${event.assetId} in project ${event.projectId}`, err)
     }
   }
 
