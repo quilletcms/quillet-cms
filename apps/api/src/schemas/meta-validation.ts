@@ -5,8 +5,14 @@ import { COMPONENT_KEY } from './composition'
 import { SCHEMA_NAME_PATTERN } from './schema-key'
 import { bareRefsIn, forEachSchemaNode } from './schema-walk'
 import {
-  FILE_WIDGETS,
+  ACCEPT_IS_A_MIME_TYPE,
+  ACCEPT_NEEDS_ONE,
+  acceptAtMost,
+  isFileWidget,
   LANGUAGE_CHOICES,
+  MAX_ACCEPT_ENTRIES,
+  MAX_BYTES_AT_LEAST_ONE,
+  MAX_BYTES_IS_WHOLE,
   OBJECT_WIDGETS,
   REF_NEEDS_OBJECT,
   SCHEMA_FORMATS,
@@ -16,10 +22,20 @@ import {
 } from './x-quillet'
 
 // Re-exported so every sentence the gate can answer with is importable from
-// the gate: `WIDGET_CHOICES` and `LANGUAGE_CHOICES` are the zod messages of the
-// keyword's own enums, and a caller asserting on one should not have to know
-// which of the two files it was declared in.
-export { LANGUAGE_CHOICES, WIDGET_CHOICES }
+// the gate: these are the zod messages of the keyword's own shapes — the two
+// enums, and the two file settings §8.2 gives a grammar to — and a caller
+// asserting on one should not have to know which of the two files it was
+// declared in.
+export {
+  ACCEPT_IS_A_MIME_TYPE,
+  ACCEPT_NEEDS_ONE,
+  acceptAtMost,
+  LANGUAGE_CHOICES,
+  MAX_ACCEPT_ENTRIES,
+  MAX_BYTES_AT_LEAST_ONE,
+  MAX_BYTES_IS_WHOLE,
+  WIDGET_CHOICES,
+}
 
 /**
  * The largest schema we will store, serialised.
@@ -813,7 +829,7 @@ function checkXQuillet(
     at(fields, [...path, 'language'], LANGUAGE_NEEDS_CODE)
   }
   // The root included, and a group: neither is a field that holds a file.
-  const holdsAFile = keyword.widget !== undefined && FILE_WIDGETS.includes(keyword.widget)
+  const holdsAFile = keyword.widget !== undefined && isFileWidget(keyword.widget)
   if (keyword.accept !== undefined && !holdsAFile) {
     at(fields, [...path, 'accept'], fileSettingNeedsWidget('accept'))
   }

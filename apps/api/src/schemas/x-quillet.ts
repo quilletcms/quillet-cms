@@ -65,7 +65,21 @@ export const STRING_WIDGETS: readonly Widget[] = ['textarea', 'markdown', 'richt
  * about: a link holds a key or a URL, so a list of MIME types and a byte
  * budget would be settings for an upload that never happens.
  */
-export const FILE_WIDGETS: readonly Widget[] = ['image', 'video', 'file']
+export const FILE_WIDGETS = ['image', 'video', 'file'] as const satisfies readonly Widget[]
+
+/**
+ * One of the three, as a type of its own.
+ *
+ * Narrower than `Widget` because the asset checks are written per family: a
+ * function that takes one of these cannot be handed a `link` by mistake, and
+ * `satisfies` above is what keeps the list a subset of `WIDGETS` rather than a
+ * second spelling of part of it.
+ */
+export type FileWidget = (typeof FILE_WIDGETS)[number]
+
+/** Whether a widget names a slot whose value is a file in storage. */
+export const isFileWidget = (widget: Widget): widget is FileWidget =>
+  (FILE_WIDGETS as readonly Widget[]).includes(widget)
 
 /** The widgets that describe an object body: an asset, or a link. */
 export const OBJECT_WIDGETS: readonly Widget[] = [...FILE_WIDGETS, 'link']
@@ -94,6 +108,45 @@ export const CODE_LANGUAGES = [
 ] as const
 
 export type CodeLanguage = (typeof CODE_LANGUAGES)[number]
+
+/**
+ * What an `accept` entry may be: a full type, or a family.
+ *
+ * The same grammar `GET /assets?mime=` takes (file storage §5.3), and that is
+ * the point rather than a coincidence — the picker hands a property's `accept`
+ * list over to the listing as its filter, so a value one of them would refuse
+ * is a media library that opens empty with nothing to say why.
+ */
+export const ACCEPT_PATTERN = /^[a-z]+\/(\*|[a-z0-9.+-]+)$/
+
+/**
+ * How many types one `accept` may list.
+ *
+ * The listing's own bound on a repeated `mime=`, for the reason above: a
+ * twenty-first entry is a filter the picker cannot send.
+ */
+export const MAX_ACCEPT_ENTRIES = 20
+
+/** What an `accept` entry that is not a MIME type is told. */
+export const ACCEPT_IS_A_MIME_TYPE = 'Use a type like image/png, or a family like image/*.'
+
+/**
+ * What an empty `accept` is told.
+ *
+ * Refused rather than read as "anything": an empty list is a property that
+ * accepts nothing, which is a field nobody can fill, and an author who meant
+ * "any type the project allows" writes no `accept` at all.
+ */
+export const ACCEPT_NEEDS_ONE = 'List at least one type.'
+
+/** The same for a list past the bound. */
+export const acceptAtMost = (count: number): string => `List at most ${count} types.`
+
+/** What a `maxBytes` that is not a whole number of bytes is told. */
+export const MAX_BYTES_IS_WHOLE = 'Use a whole number of bytes.'
+
+/** What a `maxBytes` of zero or less is told — a cap no upload could meet. */
+export const MAX_BYTES_AT_LEAST_ONE = 'Use at least 1 byte.'
 
 /** What a `widget` outside the list is told. */
 export const WIDGET_CHOICES = `Choose one of: ${WIDGETS.join(', ')}.`
@@ -128,10 +181,20 @@ export const xQuilletSchema = z
     // Only `true` is meaningful: a component that is not a singleton simply
     // does not carry the key, and `false` would be a second way to say nothing.
     singleton: z.literal(true, 'Leave singleton out unless it is true.').optional(),
-    // From file storage §8.2, unchanged here and listed so `strict()` keeps
-    // accepting them.
-    accept: z.array(z.string()).optional(),
-    maxBytes: z.number().int().positive().optional(),
+    // File storage §8.2: the types a file field's asset may have, and the
+    // largest it may weigh. Spelled out rather than taken as any array of
+    // strings — `accept` is handed to the asset listing as a filter, so an
+    // entry that is not a MIME type is a picker that silently finds nothing.
+    accept: z
+      .array(z.string(ACCEPT_IS_A_MIME_TYPE).regex(ACCEPT_PATTERN, ACCEPT_IS_A_MIME_TYPE))
+      .min(1, ACCEPT_NEEDS_ONE)
+      .max(MAX_ACCEPT_ENTRIES, acceptAtMost(MAX_ACCEPT_ENTRIES))
+      .optional(),
+    maxBytes: z
+      .number(MAX_BYTES_IS_WHOLE)
+      .int(MAX_BYTES_IS_WHOLE)
+      .min(1, MAX_BYTES_AT_LEAST_ONE)
+      .optional(),
   })
   // Unknown keys are refused rather than stripped: an `x-quillet` the API has
   // never heard of is a hint the dashboard will silently not honour, and a typo
@@ -174,8 +237,13 @@ export const xQuilletKeyword: KeywordDefinition = {
       },
       preview: { type: 'string' },
       singleton: { const: true },
-      accept: { type: 'array', items: { type: 'string' } },
-      maxBytes: { type: 'integer', exclusiveMinimum: 0 },
+      accept: {
+        type: 'array',
+        minItems: 1,
+        maxItems: MAX_ACCEPT_ENTRIES,
+        items: { type: 'string', pattern: ACCEPT_PATTERN.source },
+      },
+      maxBytes: { type: 'integer', minimum: 1 },
     },
     additionalProperties: false,
   },

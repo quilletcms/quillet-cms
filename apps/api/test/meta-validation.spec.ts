@@ -24,6 +24,12 @@ import {
   WIDGET_CHOICES,
   WIDGET_NEEDS_OBJECT,
   fileSettingNeedsWidget,
+  ACCEPT_IS_A_MIME_TYPE,
+  ACCEPT_NEEDS_ONE,
+  acceptAtMost,
+  MAX_ACCEPT_ENTRIES,
+  MAX_BYTES_AT_LEAST_ONE,
+  MAX_BYTES_IS_WHOLE,
   unsupportedKeyword,
   listedTwice,
   missingFromOrder,
@@ -343,6 +349,44 @@ describe('the component settings', () => {
         properties: { headline: { type: 'string', 'x-quillet': { accept: ['a/b'] } } },
       }),
     ).toEqual({ 'content.properties.headline.x-quillet.accept': fileSettingNeedsWidget('accept') })
+  })
+
+  it('says what an `accept` entry and a `maxBytes` may be', () => {
+    // The MIME grammar the picker hands `GET /assets?mime=` straight over as
+    // its filter (file storage §5.3): a full type, or a family.
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: {
+          hero: {
+            type: 'object',
+            'x-quillet': { widget: 'image', accept: ['image/*', 'image/svg+xml'], maxBytes: 1 },
+          },
+        },
+      }),
+    ).toBeNull()
+
+    const at = (property: unknown): unknown =>
+      validateSchemaDocument({ type: 'object', properties: { p: property } })
+
+    expect(at({ type: 'object', 'x-quillet': { widget: 'file', accept: ['png'] } })).toEqual({
+      'content.properties.p.x-quillet.accept.0': ACCEPT_IS_A_MIME_TYPE,
+    })
+    expect(at({ type: 'object', 'x-quillet': { widget: 'file', accept: [] } })).toEqual({
+      'content.properties.p.x-quillet.accept': ACCEPT_NEEDS_ONE,
+    })
+    expect(
+      at({
+        type: 'object',
+        'x-quillet': { widget: 'file', accept: Array.from({ length: 21 }, () => 'image/png') },
+      }),
+    ).toEqual({ 'content.properties.p.x-quillet.accept': acceptAtMost(MAX_ACCEPT_ENTRIES) })
+    expect(at({ type: 'object', 'x-quillet': { widget: 'file', maxBytes: 0 } })).toEqual({
+      'content.properties.p.x-quillet.maxBytes': MAX_BYTES_AT_LEAST_ONE,
+    })
+    expect(at({ type: 'object', 'x-quillet': { widget: 'file', maxBytes: 1.5 } })).toEqual({
+      'content.properties.p.x-quillet.maxBytes': MAX_BYTES_IS_WHOLE,
+    })
   })
 
   it('names the formats it knows, and says what each one stores', () => {
