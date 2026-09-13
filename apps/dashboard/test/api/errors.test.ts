@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ApiError, inUseMessage, isApiError, toApiError } from '@/api/errors'
+import { ApiError, assetInUseMessage, inUseMessage, isApiError, toApiError } from '@/api/errors'
 import { copy } from '@/lib/copy'
 
 describe('toApiError', () => {
@@ -149,5 +149,48 @@ describe('inUseMessage', () => {
   it('is the plain message for a failure with no referrers', () => {
     expect(inUseMessage(new ApiError(500, 'internal', 'Broke.', {}))).toBe('Broke.')
     expect(inUseMessage(new Error('x'))).toBe(copy.somethingWentWrong)
+  })
+})
+
+describe('assetInUseMessage', () => {
+  it('keeps the environment a referrer lives in, when the envelope names one', async () => {
+    const response = new Response(
+      JSON.stringify({
+        error: 'in_use',
+        message: 'This file is used by documents; remove it from them first.',
+        usedBy: [
+          { env: 'main', key: 'landing/spring', locale: 'en' },
+          { env: 'staging', key: 'landing/spring', locale: 'en' },
+          { key: 'no/env', locale: 'en' },
+        ],
+      }),
+      { status: 409 },
+    )
+    const error = await toApiError(response)
+    expect(error.usedBy).toEqual([
+      { env: 'main', key: 'landing/spring', locale: 'en' },
+      { env: 'staging', key: 'landing/spring', locale: 'en' },
+      { key: 'no/env', locale: 'en' },
+    ])
+    expect(assetInUseMessage(error)).toBe(
+      'This file is used by documents; remove it from them first. main · landing/spring, staging · landing/spring, no/env.',
+    )
+  })
+
+  it('names five referrers and counts the rest', () => {
+    const usedBy = Array.from({ length: 7 }, (_, i) => ({
+      env: 'main',
+      key: `p/${i}`,
+      locale: 'en',
+    }))
+    const error = new ApiError(409, 'in_use', 'Used.', {}, usedBy)
+    expect(assetInUseMessage(error)).toBe(
+      'Used. main · p/0, main · p/1, main · p/2, main · p/3, main · p/4 and 2 more.',
+    )
+  })
+
+  it('is the plain message for a refusal that named nobody, and the fallback for a stray error', () => {
+    expect(assetInUseMessage(new ApiError(409, 'in_use', 'Used.', {}))).toBe('Used.')
+    expect(assetInUseMessage(new Error('x'))).toBe(copy.somethingWentWrong)
   })
 })

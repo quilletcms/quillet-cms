@@ -1,4 +1,4 @@
-import type { components } from '@/api/schema'
+import type { components, paths } from '@/api/schema'
 
 type Schemas = components['schemas']
 
@@ -22,6 +22,61 @@ export type ValidateResult = Schemas['ValidateResult']
 export type ReferencesView = Schemas['ReferencesView']
 export type ReferenceUse = Schemas['ReferenceUse']
 export type InUse = Schemas['InUse']
+export type AssetView = Schemas['AssetView']
+export type AssetPage =
+  paths['/api/v1/projects/{project}/assets']['get']['responses'][200]['content']['application/json']
+export type AssetReferences =
+  paths['/api/v1/projects/{project}/assets/{id}/references']['get']['responses'][200]['content']['application/json']
+
+/**
+ * What the double keeps per asset: the view, and the bytes it serves.
+ *
+ * `Uint8Array<ArrayBuffer>` rather than the default `ArrayBufferLike`, because
+ * these bytes are handed to a `Response` as a body and a view that might be
+ * over shared memory is not a `BufferSource`.
+ */
+export interface StoredAsset extends AssetView {
+  bytes: Uint8Array<ArrayBuffer>
+}
+
+/** A 1x1 transparent PNG, 67 bytes - the smallest real image `sharp` accepts. */
+export const pngBytes = Uint8Array.from(
+  atob(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  ),
+  (c) => c.charCodeAt(0),
+)
+
+/** A 2x2 PNG: different bytes, so a second upload is not a dedup of the first. */
+export const pngBytes2x2 = Uint8Array.from(
+  atob(
+    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR42mNk+M9Qz8DAwMAAAA0EAgF3O8QAAAAASUVORK5CYII=',
+  ),
+  (c) => c.charCodeAt(0),
+)
+
+/** The smallest PDF that is a PDF: a header, one empty page, a trailer. */
+export const pdfBytes = new TextEncoder().encode(
+  '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n',
+)
+
+/** An asset id as the API mints one: 26 characters of lower-case base32, from a seed. */
+export function assetId(seed: number): string {
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz234567'
+  let out = ''
+  let n = (seed * 2654435761) >>> 0
+  for (let i = 0; i < 26; i++) {
+    out += alphabet[(n + i * 7) % 32]
+    n = (Math.floor(n / 3) + i * 31) >>> 0
+  }
+  return out
+}
+
+/** The counter `storedAsset` mints ids and hashes from; reset with the fixtures. */
+let nextAsset = 100
+export function resetAssetCounter(): void {
+  nextAsset = 100
+}
 
 /**
  * One fixed instant, so a snapshot of a rendered date never depends on today —
@@ -326,6 +381,57 @@ export const fx = {
     name: 'Dana',
     role: 'editor',
   } satisfies MemberView,
+
+  pngBytes,
+  pngBytes2x2,
+  pdfBytes,
+
+  assetView(overrides: Partial<AssetView> = {}): AssetView {
+    const id = overrides.id ?? assetId(1)
+    return {
+      id,
+      name: 'dot.png',
+      mime: 'image/png',
+      size: pngBytes.length,
+      sha256: '',
+      width: 1,
+      height: 1,
+      animated: false,
+      alt: null,
+      url: `${window.location.origin}/d/v1/${fx.project.slug}/assets/${id}`,
+      variants: { widths: [], formats: ['webp', 'avif', 'jpeg', 'png'] },
+      createdBy: 'user:u1',
+      createdAt: NOW,
+      updatedAt: NOW,
+      ...overrides,
+    }
+  },
+
+  /**
+   * A stored asset with bytes and a fresh id per call, so a loop can seed
+   * many. The `sha256` is a stand-in until the first upload compares bytes:
+   * `crypto.subtle` is asynchronous and the seed is not, so the handler fills
+   * the real hash in the moment it computes one (see `handlers.ts`).
+   *
+   * The id is settled before the `url`, never after: a caller that pins one
+   * (the seeded `dot.png` does) would otherwise be served at an address that
+   * belongs to nothing, and the delivery route answers 404 for it.
+   */
+  storedAsset(overrides: Partial<StoredAsset> = {}): StoredAsset {
+    nextAsset += 1
+    const { bytes = pngBytes, ...rest } = overrides
+    const id = rest.id ?? assetId(nextAsset)
+    return {
+      ...fx.assetView({
+        sha256: `seed-${nextAsset}`,
+        size: bytes.length,
+        ...rest,
+        id,
+        url: rest.url ?? `${window.location.origin}/d/v1/${fx.project.slug}/assets/${id}`,
+      }),
+      bytes,
+    }
+  },
 
   /**
    * The body of `_schemas/hero`: a *simple* schema, so the form view has

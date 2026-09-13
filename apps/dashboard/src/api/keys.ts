@@ -31,6 +31,15 @@ export const qk = {
   schemas: (slug: string, env: string) => ['schemas', slug, env] as const,
   references: (slug: string, env: string, key: string, locale: string) =>
     ['references', slug, env, key, locale] as const,
+  /**
+   * A page of a project's files, by the filters that produced it: a search and
+   * a type are part of the key, so clearing one is a step back to a page
+   * already held rather than a refetch.
+   */
+  assets: (slug: string, filters: { q?: string; mime?: string[] }) =>
+    ['assets', slug, filters] as const,
+  asset: (slug: string, id: string) => ['asset', slug, id] as const,
+  assetReferences: (slug: string, id: string) => ['asset-references', slug, id] as const,
   keys: (slug: string) => ['keys', slug] as const,
   members: (slug: string) => ['members', slug] as const,
 }

@@ -187,6 +187,21 @@ export function inUseMessage(error: unknown): string {
 }
 
 /**
+ * The same refusal for a file, whose referrers live in more than one
+ * environment: each is named as `env · key`, once per document, five then a
+ * count — `nameKeys`'s rule with the environment in front, because
+ * "landing/spring" alone no longer says which page to open.
+ */
+export function assetInUseMessage(error: unknown): string {
+  if (!isApiError(error)) return copy.somethingWentWrong
+  if (error.usedBy.length === 0) return error.message
+  const places = [
+    ...new Set(error.usedBy.map((use) => (use.env ? `${use.env} · ${use.key}` : use.key))),
+  ]
+  return `${error.message} ${nameKeys(places)}.`
+}
+
+/**
  * Some of a list of keys, and a count of the rest.
  *
  * Five, then a count. A dialog that listed fifty keys would be a dialog nobody

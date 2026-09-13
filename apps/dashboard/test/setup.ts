@@ -4,6 +4,36 @@ import { cleanup } from '@testing-library/react'
 import { server } from './msw/server'
 import { resetFixtures } from './msw/state'
 
+// A multipart upload needs one realm, and this environment has two.
+//
+// `Request`, `fetch` and msw's interceptors are all undici here, while `File`,
+// `Blob` and `FormData` come from jsdom — and undici knows a `File` by a brand
+// rather than by its shape, so a jsdom one is at best a nameless `Blob` to it.
+// vitest bridges the two by copying a jsdom `FormData` into a Node one, but a
+// `File` crosses it as a `Blob`: the bytes survive and *the filename does not*,
+// which is the one part of an upload the API reads a name out of.
+//
+// So `File` and `FormData` are taken from Node, which is what the request
+// machinery already speaks — and `Blob` is deliberately left as jsdom's. That
+// is what walks the dashboard past the bridge rather than into it: the bridge
+// converts a value only when it is `instanceof Blob`, a Node `File` extends
+// Node's `Blob` and not jsdom's, so every part is copied across untouched and
+// arrives with its name and its bytes.
+//
+// `FormData` has no `node:` module to import it from, so it is read off what
+// an urlencoded `Response` parses into — the same constructor, reached through
+// the standard rather than through a transitive dependency.
+const { File: NodeFile } = await import('node:buffer')
+const NodeFormData = (
+  await new Response('a=1', {
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+  }).formData()
+).constructor
+Object.assign(globalThis as unknown as Record<string, unknown>, {
+  File: NodeFile,
+  FormData: NodeFormData,
+})
+
 // At the top level rather than in `beforeAll`: interception works by replacing
 // `globalThis.fetch`, and a module that reads that binding once — `openapi-fetch`
 // captures it when the client is built — would keep the unpatched one. Setup

@@ -1,5 +1,6 @@
 import { http, HttpResponse, type RequestHandler } from 'msw'
 import { decodeKey } from '@/api/encode'
+import { formatBytes } from '@/lib/format-bytes'
 import { INDEX_SEGMENT } from '@/lib/key'
 import {
   fx,
@@ -8,6 +9,9 @@ import {
   NOW,
   schemaBindingOf,
   SCHEMAS_PREFIX,
+  type AssetPage,
+  type AssetReferences,
+  type AssetView,
   type DocumentPage,
   type DocumentView,
   type EnvironmentView,
@@ -20,6 +24,7 @@ import {
   type PublishResult,
   type ReferencesView,
   type SchemasView,
+  type StoredAsset,
   type UserView,
   type ValidateResponse,
   type ValidateResult,
@@ -60,6 +65,35 @@ const DEFAULT_NOT_LISTED = 'Choose one of the project locales as the default.'
 const CHOOSE_FROM_LIST = 'Choose a locale from the list.'
 const HEAD_MOVED =
   'This document has changed since you opened it. Reload it and apply your change again.'
+const NO_SUCH_ASSET = 'No such asset.'
+const COULD_NOT_UPLOAD = 'Could not upload the file.'
+const COULD_NOT_LIST_ASSETS = 'Could not list the files.'
+const COULD_NOT_UPDATE_ASSET = 'Could not update the file.'
+const CHOOSE_A_FILE = 'Choose a file.'
+const ONE_FILE = 'Upload one file per request.'
+const NOT_RECOGNISED = 'This file type is not recognised.'
+const SVG_UNSAFE =
+  'This SVG contains scripts, event handlers or external references; remove them first.'
+const ASSET_IN_USE = 'This file is used by documents; remove it from them first.'
+const BAD_MIME = 'Use a type like image/png, or a family like image/*.'
+const RATE_LIMITED = 'Too many uploads; try again in a minute.'
+/** §5.2's default allow-list, verbatim. */
+const ALLOWLIST = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+  'image/svg+xml',
+  'application/pdf',
+  'video/mp4',
+  'video/webm',
+  'audio/mpeg',
+  'font/woff2',
+])
+const ASSET_ID = /^[a-z2-7]{26}$/
+const MIME_PARAM = /^[a-z]+\/(\*|[a-z0-9.+-]+)$/
+
 const BAD_IF_MATCH =
   'Send If-Match as W/"<contentHash>", quoting a contentHash this API gave you. ' +
   'Leave the header off to save over whatever is there.'
@@ -233,7 +267,9 @@ function viewOf(document: DocumentView): DocumentView {
  * read, so a test that lowers `state.role` lowers what every view reports.
  */
 function projectView(project: ProjectView): ProjectView {
-  return { ...project, role: state.role }
+  // `limits` is read back off the state rather than the row, so a test that
+  // lowers the cap lowers what the upload form pre-flights against too (§5.6).
+  return { ...project, role: state.role, limits: { assetMaxBytes: state.assetMaxBytes } }
 }
 
 /** A listing row: the API sends no bodies in a page of documents. */
@@ -1114,6 +1150,218 @@ export const handlers: RequestHandler[] = [
     state.members = state.members.filter((row) => row !== member)
     return new HttpResponse(null, { status: 204 })
   }),
+  // ── assets ────────────────────────────────────────────────────────────────
+  http.get('/api/v1/projects/:project/assets', ({ params, request }) => {
+    const denied = refuse(String(params.project), 'viewer')
+    if (denied) return denied
+    const query = new URL(request.url).searchParams
+    const limit = query.get('limit') ?? '50'
+    if (!/^[0-9]+$/.test(limit) || Number(limit) < 1 || Number(limit) > 100) {
+      return invalid({ limit: 'Ask for between 1 and 100 files.' }, COULD_NOT_LIST_ASSETS)
+    }
+    const mimes = query.getAll('mime')
+    if (mimes.length > 20 || mimes.some((m) => !MIME_PARAM.test(m))) {
+      return invalid({ mime: BAD_MIME }, COULD_NOT_LIST_ASSETS)
+    }
+    const q = (query.get('q') ?? '').slice(0, 100).toLowerCase()
+    const after = decodeAssetCursor(query.get('cursor'))
+    if (after === undefined) return invalid({ cursor: BAD_CURSOR }, COULD_NOT_LIST_ASSETS)
+
+    const rows = assetsNewestFirst()
+      .filter((asset) => matchesMime(asset.mime, mimes))
+      .filter((asset) => q === '' || asset.name.toLowerCase().includes(q))
+      .filter(
+        (asset) =>
+          after === null ||
+          asset.createdAt < after.createdAt ||
+          (asset.createdAt === after.createdAt && asset.id < after.id),
+      )
+    const items = rows.slice(0, Number(limit)).map(viewOfAsset)
+    const page: AssetPage = {
+      items,
+      nextCursor: rows.length > items.length ? encodeAssetCursor(items.at(-1)!) : null,
+      usage: { bytes: state.assetBytes, quotaBytes: state.quotaBytes },
+    }
+    return HttpResponse.json(page)
+  }),
+
+  http.post('/api/v1/projects/:project/assets', async ({ params, request }) => {
+    const denied = refuse(String(params.project), 'editor')
+    if (denied) return denied
+    // 1. The limiter, before the body is read (§5.2).
+    if (state.uploadsUntilRateLimited !== null) {
+      if (state.uploadsUntilRateLimited <= 0) {
+        return HttpResponse.json(
+          { error: 'rate_limited', message: RATE_LIMITED },
+          { status: 429, headers: { 'retry-after': '60' } },
+        )
+      }
+      state.uploadsUntilRateLimited -= 1
+    }
+    const parts = await parseMultipart(request)
+    const files = parts.filter((part) => part.name === 'file' && part.filename !== null)
+    if (files.length === 0) return invalid({ file: CHOOSE_A_FILE }, COULD_NOT_UPLOAD)
+    if (files.length > 1) return invalid({ [FORM_FIELD]: ONE_FILE }, COULD_NOT_UPLOAD)
+    const file = files[0]
+    const bytes = file.bytes
+    // 2. The cap.
+    if (bytes.length > state.assetMaxBytes) {
+      return HttpResponse.json(
+        {
+          error: 'payload_too_large',
+          message: `Files may be at most ${formatBytes(state.assetMaxBytes)}.`,
+        },
+        { status: 413 },
+      )
+    }
+    // 3. The sniff.
+    const mime = sniff(bytes)
+    if (mime === null) return invalid({ file: NOT_RECOGNISED }, COULD_NOT_UPLOAD)
+    if (!ALLOWLIST.has(mime)) {
+      return invalid({ file: `Files of type "${mime}" are not allowed.` }, COULD_NOT_UPLOAD)
+    }
+    if (mime === 'image/svg+xml' && svgIsUnsafe(new TextDecoder().decode(bytes))) {
+      return invalid({ file: SVG_UNSAFE }, COULD_NOT_UPLOAD)
+    }
+    // 4. Dedup — by hash, or by bytes for a seeded row whose hash is a stand-in.
+    const sha256 = await sha256Hex(bytes)
+    const existing = state.assets.find(
+      (asset) => asset.sha256 === sha256 || bytesEqual(asset.bytes, bytes),
+    )
+    if (existing) {
+      existing.sha256 = sha256
+      return HttpResponse.json(viewOfAsset(existing), { status: 200 })
+    }
+    // 5. The quota.
+    if (state.quotaBytes !== null && state.assetBytes + bytes.length > state.quotaBytes) {
+      return HttpResponse.json(
+        {
+          error: 'quota_exceeded',
+          message: `This project has used ${formatBytes(state.assetBytes)} of its ${formatBytes(state.quotaBytes)}; delete something first.`,
+          usedBytes: state.assetBytes,
+          quotaBytes: state.quotaBytes,
+        },
+        { status: 409 },
+      )
+    }
+    // 6. Store.
+    const altPart = parts.find((part) => part.name === 'alt' && part.filename === null)
+    const alt = altPart ? new TextDecoder().decode(altPart.bytes) : ''
+    const raster = mime.startsWith('image/') && mime !== 'image/svg+xml' && mime !== 'image/gif'
+    const stored = fx.storedAsset({
+      name: normaliseName(file.filename ?? '', mime),
+      mime,
+      size: bytes.length,
+      sha256,
+      ...dimensionsOf(mime, bytes),
+      animated: false,
+      alt: alt === '' ? null : alt.slice(0, 500),
+      variants: raster ? { widths: [], formats: ['webp', 'avif', 'jpeg', 'png'] } : null,
+      // Later than everything seeded, so a new upload lists first.
+      createdAt: new Date(Date.parse(NOW) + (state.assets.length + 1) * 60_000).toISOString(),
+      bytes,
+    })
+    state.assets.push(stored)
+    state.assetBytes += bytes.length
+    return HttpResponse.json(viewOfAsset(stored), { status: 201 })
+  }),
+
+  http.get('/api/v1/projects/:project/assets/:id/references', ({ params }) => {
+    const denied = refuse(String(params.project), 'viewer')
+    if (denied) return denied
+    const asset = findAsset(params.id)
+    if (!asset) return envelope(404, 'not_found', NO_SUCH_ASSET)
+    const view: AssetReferences = { usedBy: assetUses(asset.id) }
+    return HttpResponse.json(view)
+  }),
+
+  http.get('/api/v1/projects/:project/assets/:id', ({ params }) => {
+    const denied = refuse(String(params.project), 'viewer')
+    if (denied) return denied
+    const asset = findAsset(params.id)
+    return asset ? HttpResponse.json(viewOfAsset(asset)) : envelope(404, 'not_found', NO_SUCH_ASSET)
+  }),
+
+  http.patch('/api/v1/projects/:project/assets/:id', async ({ params, request }) => {
+    const denied = refuse(String(params.project), 'editor')
+    if (denied) return denied
+    const asset = findAsset(params.id)
+    if (!asset) return envelope(404, 'not_found', NO_SUCH_ASSET)
+    const body = (await request.json()) as { name?: unknown; alt?: unknown }
+    const fields: Record<string, string> = {}
+    for (const key of Object.keys(body)) {
+      if (key !== 'name' && key !== 'alt') fields[key] = `Unknown field \`${key}\`.`
+    }
+    if (body.name !== undefined) {
+      const name = typeof body.name === 'string' ? body.name.trim() : ''
+      if (name === '') fields.name = 'Enter a name.'
+      else if (name.length > 200) fields.name = 'Use at most 200 characters.'
+    }
+    if (
+      body.alt !== undefined &&
+      body.alt !== null &&
+      (typeof body.alt !== 'string' || body.alt.length > 500)
+    ) {
+      fields.alt = 'Use at most 500 characters.'
+    }
+    if (Object.keys(fields).length > 0) return invalid(fields, COULD_NOT_UPDATE_ASSET)
+    if (typeof body.name === 'string') asset.name = normaliseName(body.name, asset.mime)
+    if (body.alt !== undefined) asset.alt = body.alt as string | null
+    asset.updatedAt = NOW
+    return HttpResponse.json(viewOfAsset(asset))
+  }),
+
+  http.delete('/api/v1/projects/:project/assets/:id', ({ params }) => {
+    const denied = refuse(String(params.project), 'editor')
+    if (denied) return denied
+    const asset = findAsset(params.id)
+    if (!asset) return envelope(404, 'not_found', NO_SUCH_ASSET)
+    const uses = assetUses(asset.id)
+    if (uses.length > 0) {
+      // Once per document, first fifty, sorted by env then key (§5.4).
+      const seen = new Set<string>()
+      const usedBy: { env: string; key: string; locale: string }[] = []
+      for (const { env, key, locale } of uses) {
+        const at = `${env}|${key}|${locale}`
+        if (seen.has(at) || usedBy.length >= MAX_USED_BY) continue
+        seen.add(at)
+        usedBy.push({ env, key, locale })
+      }
+      return HttpResponse.json({ error: 'in_use', message: ASSET_IN_USE, usedBy }, { status: 409 })
+    }
+    state.assets = state.assets.filter((row) => row !== asset)
+    state.assetBytes -= asset.size
+    return new HttpResponse(null, { status: 204 })
+  }),
+
+  // ── delivery: the bytes, public and immutable (§6.1) ──────────────────────
+  http.get('/d/v1/:project/assets/:id', ({ params, request }) => {
+    const id = String(params.id)
+    const asset = ASSET_ID.test(id) ? findAsset(id) : undefined
+    if (!asset) {
+      return HttpResponse.json(
+        { error: 'not_found', message: NO_SUCH_ASSET },
+        { status: 404, headers: { 'cache-control': 'no-store' } },
+      )
+    }
+    const query = new URL(request.url).searchParams
+    const w = query.get('w')
+    const f = query.get('f')
+    const variant = asset.variants && (w || f) ? `-w${w ?? asset.width}-${f ?? 'jpeg'}` : ''
+    const headers = {
+      'content-type': asset.mime === 'image/svg+xml' ? 'image/svg+xml; charset=utf-8' : asset.mime,
+      'content-length': String(asset.bytes.length),
+      'content-disposition': `inline; filename="${asset.name}"`,
+      etag: `"${asset.sha256}${variant}"`,
+      'cache-control': 'public, max-age=31536000, immutable',
+      'accept-ranges': 'bytes',
+      'x-content-type-options': 'nosniff',
+    }
+    if (request.headers.get('if-none-match') === headers.etag) {
+      return new HttpResponse(null, { status: 304, headers })
+    }
+    return new HttpResponse(asset.bytes, { headers })
+  }),
 ]
 
 /** One instant for a whole batch, as `PublishingService` uses one `now`. */
@@ -1587,4 +1835,219 @@ function matchesEtag(header: string | null, etag: string): boolean {
     .split(',')
     .map((tag) => tag.trim())
     .some((tag) => tag === '*' || tag === etag)
+}
+
+// ── the asset double ────────────────────────────────────────────────────────
+//
+// The shape of §5, not the implementation. Deliberately smaller than the API,
+// and a test that needs more belongs against it:
+//  - the sniff knows PNG, JPEG, GIF, WebP, PDF, WOFF2, a renamed executable
+//    (`MZ`) and the SVG opening-tag rule; anything else is "not recognised";
+//  - dimensions are read for PNG and GIF only; JPEG and WebP report `null`;
+//  - no megapixel bound, no `animated: true`, no name normalisation beyond
+//    the basename, control characters, whitespace and the 200-character cap;
+//  - a variant is never resized: `?w=` on the delivery route answers the
+//    original's bytes under the variant's ETag;
+//  - every referrer is in `main`: the double holds one map of documents.
+
+/** One part of a multipart body: its field name, its filename, and its bytes. */
+interface Part {
+  name: string
+  /** `null` for a plain text part — `alt` — rather than a file. */
+  filename: string | null
+  /** Backed by a plain `ArrayBuffer`, so a part can be a request's body. */
+  bytes: Uint8Array<ArrayBuffer>
+}
+
+/**
+ * The multipart body, split by hand rather than by `request.formData()`.
+ *
+ * undici's own parser asserts every part is a `USVString` or *its own* `File`,
+ * and the one jsdom builds in a test is a different realm's — so the assertion
+ * fails inside msw's handler lookup and the upload answers 500 before any of
+ * §5.2 has run. Twelve lines here, over a body the tests write themselves, is
+ * cheaper than teaching two realms about each other.
+ *
+ * Decoded as latin1 to find the boundaries: one character per byte, so an
+ * index into the text is an index into the bytes and a part's body is sliced
+ * out of the original array without ever being re-encoded. The headers are
+ * decoded again as UTF-8, because a filename may not be ASCII.
+ */
+async function parseMultipart(request: Request): Promise<Part[]> {
+  const found = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(request.headers.get('content-type') ?? '')
+  if (!found) return []
+  const marker = `--${(found[1] ?? found[2]).trim()}`
+  const bytes = new Uint8Array(await request.arrayBuffer())
+  const text = new TextDecoder('latin1').decode(bytes)
+  const parts: Part[] = []
+  let at = text.indexOf(marker)
+  while (at !== -1) {
+    const start = at + marker.length
+    // `--` straight after the boundary is the closing one: nothing follows it.
+    if (text.startsWith('--', start)) break
+    const next = text.indexOf(marker, start)
+    // The CRLF before the next boundary belongs to the boundary, not the body.
+    const end = next === -1 ? text.length : next - 2
+    const blank = text.indexOf('\r\n\r\n', start)
+    if (blank === -1 || blank > end) break
+    const headers = new TextDecoder().decode(bytes.slice(start, blank))
+    const disposition = /name="([^"]*)"(?:;\s*filename="([^"]*)")?/i.exec(headers)
+    if (disposition) {
+      parts.push({
+        name: disposition[1],
+        filename: disposition[2] ?? null,
+        bytes: bytes.slice(blank + 4, end),
+      })
+    }
+    at = next
+  }
+  return parts
+}
+
+/** What the bytes are, whatever the part said — `null` for no signature at all. */
+function sniff(bytes: Uint8Array): string | null {
+  const at = (offset: number, ...expected: number[]) =>
+    expected.every((byte, i) => bytes[offset + i] === byte)
+  if (at(0, 0x89, 0x50, 0x4e, 0x47)) return 'image/png'
+  if (at(0, 0xff, 0xd8, 0xff)) return 'image/jpeg'
+  if (at(0, 0x47, 0x49, 0x46, 0x38)) return 'image/gif'
+  if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return 'image/webp'
+  if (at(0, 0x25, 0x50, 0x44, 0x46)) return 'application/pdf'
+  if (at(0, 0x4d, 0x5a)) return 'application/x-msdownload'
+  if (at(0, 0x77, 0x4f, 0x46, 0x32)) return 'font/woff2'
+  // SVG has no magic number: after any BOM, XML declaration, comments and a
+  // DOCTYPE, the text must open with an `<svg` element (§5.2).
+  const text = new TextDecoder().decode(bytes.slice(0, 4100))
+  const opening = text
+    .replace(/^\uFEFF/, '')
+    .replace(/<\?xml[^>]*>|<!--[\s\S]*?-->|<!DOCTYPE[^>]*>/g, '')
+    .trimStart()
+  return opening.startsWith('<svg') ? 'image/svg+xml' : null
+}
+
+/** The conservative scanner of §7.5, over the whole decoded text. */
+function svgIsUnsafe(text: string): boolean {
+  return [
+    /<script/i,
+    /\son[a-z]+\s*=/i,
+    /javascript:/i,
+    /<foreignObject/i,
+    /<!ENTITY/i,
+    /\s(href|xlink:href)\s*=\s*["'](?!#|data:image\/)/i,
+  ].some((rule) => rule.test(text))
+}
+
+/** PNG and GIF carry their size in a fixed place; anything else is unmeasured here. */
+function dimensionsOf(
+  mime: string,
+  bytes: Uint8Array,
+): { width: number | null; height: number | null } {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  if (mime === 'image/png' && bytes.length >= 24) {
+    return { width: view.getUint32(16), height: view.getUint32(20) }
+  }
+  if (mime === 'image/gif' && bytes.length >= 10) {
+    return { width: view.getUint16(6, true), height: view.getUint16(8, true) }
+  }
+  return { width: null, height: null }
+}
+
+async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((byte, i) => byte === b[i])
+}
+
+/** §3.1's normalisation: NFC, basename, no control characters, collapsed whitespace, 200 chars. */
+function normaliseName(raw: string, mime: string): string {
+  const base = raw.normalize('NFC').split(/[/\\]/).pop() ?? ''
+  const cleaned = base
+    // `\p{Cc}` as `normalisedNameOrNull` spells it, so the two agree on what
+    // survives rather than on two hand-written ranges.
+    .replace(/\p{Cc}/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 200)
+  return cleaned || `upload.${(mime.split('/')[1] ?? 'bin').replace(/\+.*$/, '')}`
+}
+
+/** `createdAt|id`, base64url — opaque on the wire, as the API's cursors are. */
+function encodeAssetCursor(asset: AssetView): string {
+  return btoa(`${asset.createdAt}|${asset.id}`)
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '')
+}
+
+/** `null` for no cursor, `undefined` for one this API never issued. */
+function decodeAssetCursor(
+  raw: string | null,
+): { createdAt: string; id: string } | null | undefined {
+  if (raw === null || raw === '') return null
+  try {
+    const [createdAt, id] = atob(raw.replace(/-/g, '+').replace(/_/g, '/')).split('|')
+    return createdAt && id && ASSET_ID.test(id) ? { createdAt, id } : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function matchesMime(mime: string, filters: string[]): boolean {
+  if (filters.length === 0) return true
+  return filters.some((f) => (f.endsWith('/*') ? mime.startsWith(f.slice(0, -1)) : mime === f))
+}
+
+/** Newest first, then id descending — the listing's keyset. */
+function assetsNewestFirst(): StoredAsset[] {
+  return [...state.assets].sort((a, b) =>
+    a.createdAt !== b.createdAt ? (a.createdAt < b.createdAt ? 1 : -1) : a.id < b.id ? 1 : -1,
+  )
+}
+
+/** The row as the API serves it: everything but the bytes it is stored with. */
+function viewOfAsset(asset: StoredAsset): AssetView {
+  const view: Omit<StoredAsset, 'bytes'> & { bytes?: Uint8Array<ArrayBuffer> } = { ...asset }
+  delete view.bytes
+  return view
+}
+
+/** Every `{ "$asset": id }` in a body with its dotted path — `collectReferences` for files. */
+function collectAssets(content: unknown): { path: string; id: string }[] {
+  const found: { path: string; id: string }[] = []
+  const walk = (node: unknown, path: string[]): void => {
+    if (Array.isArray(node)) {
+      node.forEach((item, index) => walk(item, [...path, String(index)]))
+      return
+    }
+    if (node === null || typeof node !== 'object') return
+    const keys = Object.keys(node)
+    const value = (node as { $asset?: unknown }).$asset
+    if (keys.length === 1 && keys[0] === '$asset' && typeof value === 'string') {
+      found.push({ path: path.join('.'), id: value })
+      return
+    }
+    for (const [name, child] of Object.entries(node)) walk(child, [...path, name])
+  }
+  walk(content, [])
+  return found
+}
+
+/** Where an asset is used: every json document but a schema, in `main`. */
+function assetUses(id: string): AssetReferences['usedBy'] {
+  const uses: AssetReferences['usedBy'] = []
+  for (const document of rowsInKeyOrder()) {
+    if (document.type !== 'json' || document.key.startsWith(SCHEMAS_PREFIX)) continue
+    for (const found of collectAssets(document.content)) {
+      if (found.id !== id || uses.length >= MAX_REFERENCES) continue
+      uses.push({ env: 'main', key: document.key, locale: document.locale, path: found.path })
+    }
+  }
+  return uses
+}
+
+function findAsset(id: unknown): StoredAsset | undefined {
+  return state.assets.find((row) => row.id === String(id))
 }

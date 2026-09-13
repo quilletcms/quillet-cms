@@ -1,11 +1,15 @@
 import {
+  assetId,
   folderDefaults,
   fx,
+  pdfBytes,
+  resetAssetCounter,
   type DocumentView,
   type EnvironmentView,
   type KeyView,
   type MemberView,
   type ProjectView,
+  type StoredAsset,
   type UserView,
   type VersionView,
 } from './fixtures'
@@ -59,6 +63,16 @@ export type HandlerState = {
    * a handler reads it — see the note there for why it cannot live here alone.
    */
   folderDefaults: Map<string, string>
+  /** Every asset of the project; the handlers sort newest first. */
+  assets: StoredAsset[]
+  /** The project's `assetBytes` counter, kept in step by upload and delete. */
+  assetBytes: number
+  /** `ASSET_PROJECT_QUOTA_BYTES`; `null` is unlimited. */
+  quotaBytes: number | null
+  /** `ASSET_MAX_BYTES`, echoed as `ProjectView.limits.assetMaxBytes`. */
+  assetMaxBytes: number
+  /** Uploads left before the limiter answers 429; `null` never limits. */
+  uploadsUntilRateLimited: number | null
 }
 
 /** The folders that hand their json documents a schema, in the seeded world. */
@@ -89,6 +103,23 @@ function seed(): HandlerState {
   // under `landing/` inherits, so the folders have to have their say first.
   folderDefaults.clear()
   for (const [prefix, name] of FOLDER_DEFAULTS) folderDefaults.set(prefix, name)
+
+  // Ids and stand-in hashes start from the same place every time, so a test
+  // that names an asset by its id names the same one on every run.
+  resetAssetCounter()
+  const assets: StoredAsset[] = [
+    // A 1x1 PNG and a PDF: one thing with a picture and one without.
+    fx.storedAsset({ id: assetId(1), name: 'dot.png' }),
+    fx.storedAsset({
+      name: 'note.pdf',
+      mime: 'application/pdf',
+      width: null,
+      height: null,
+      variants: null,
+      bytes: pdfBytes,
+      createdAt: '2026-09-09T00:00:00.000Z',
+    }),
+  ]
 
   const documents: DocumentView[] = [
     fx.documentView(),
@@ -167,6 +198,11 @@ function seed(): HandlerState {
     // The map itself, not a copy: `fx.documentView` reads that object, and two
     // of them would let a test arrange a folder default the fixtures never see.
     folderDefaults,
+    assets,
+    assetBytes: assets.reduce((sum, asset) => sum + asset.size, 0),
+    quotaBytes: 5 * 1024 ** 3,
+    assetMaxBytes: 26214400,
+    uploadsUntilRateLimited: null,
   }
 }
 
