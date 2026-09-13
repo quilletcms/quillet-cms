@@ -192,6 +192,66 @@ test.describe('writing a new component', () => {
   })
 })
 
+test.describe('what a row can be done to', () => {
+  test('an instance is seeded from the component and opens as a form', async ({ page }) => {
+    const slug = await aProjectWithOneComponent(page.request)
+    await page.goto(`/p/${slug}/components`)
+    await page.getByRole('button', { name: 'Actions for hero' }).click()
+    await page.getByRole('menuitem', { name: 'New instance' }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'New instance of hero' })
+    // Pre-filled from the component's own name, slugified.
+    await expect(dialog.getByLabel('Key')).toHaveValue('hero')
+    await dialog.getByLabel('Key').fill('first-hero')
+    await dialog.getByLabel('Title').fill('First hero')
+    await dialog.getByRole('button', { name: 'Create instance' }).click()
+
+    await expect(page).toHaveURL(new RegExp(`/p/${slug}/docs/first-hero`))
+    // The document has a component in force, so the editor opens on its form
+    // rather than on the text — which is the point of seeding it at all.
+    await expect(page.getByRole('textbox', { name: 'title', exact: true })).toBeVisible()
+  })
+
+  test('a copy is a draft of its own, and says so before it is made', async ({ page }) => {
+    const slug = await aProjectWithOneComponent(page.request)
+    await page.goto(`/p/${slug}/components`)
+    await page.getByRole('button', { name: 'Actions for hero' }).click()
+    await page.getByRole('menuitem', { name: 'Duplicate' }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'Duplicate hero' })
+    await expect(dialog.getByLabel('Name')).toHaveValue('hero-copy')
+    await expect(dialog).toContainText('The copy has no published version and no instances.')
+    await dialog.getByRole('button', { name: 'Duplicate component' }).click()
+
+    await expect(page).toHaveURL(new RegExp(`/p/${slug}/components/hero-copy`))
+  })
+
+  test('a component with an instance says so instead of offering a delete', async ({ page }) => {
+    const slug = await aProjectWithHeroInForce(page.request)
+    await page.goto(`/p/${slug}/components`)
+    await page.getByRole('button', { name: 'Actions for Hero' }).click()
+
+    const remove = page.getByRole('menuitem', { name: 'Delete' })
+    // Reachable and explaining itself, rather than a control that cannot be
+    // reached and never says why it is there.
+    await expect(remove).toHaveAttribute('aria-disabled', 'true')
+    await expect(page.getByRole('menu')).toContainText('Used by 1 instance')
+  })
+
+  test('an unused component is deleted after the confirmation names it', async ({ page }) => {
+    const slug = await aProjectWithOneComponent(page.request)
+    await page.goto(`/p/${slug}/components`)
+    await page.getByRole('button', { name: 'Actions for hero' }).click()
+    await page.getByRole('menuitem', { name: 'Delete' }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'Delete this component?' })
+    await expect(dialog).toContainText('_schemas/hero')
+    await dialog.getByRole('button', { name: 'Delete component' }).click()
+
+    await expect(page.getByText('No components yet')).toBeVisible()
+  })
+})
+
 /**
  * The one accessibility check that belongs beside this screen rather than in
  * `a11y.spec.ts`: what a sheet and a dialog do to a page is not visible on the

@@ -86,6 +86,7 @@ function ComponentsPage() {
           urlEnv={urlEnv}
           items={items}
           onOpenInstances={setInstances}
+          onFailure={setFailure}
         />
       )}
 

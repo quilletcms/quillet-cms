@@ -14,7 +14,7 @@ import {
 } from '@/components/ui/sheet'
 import { cn } from 'cn'
 import { folderOf } from '@/lib/key'
-import { instanceLabel } from '@/lib/component-names'
+import { instanceLabel } from '@/lib/components'
 import { documentPath } from '@/lib/tree'
 import type { components } from '@/api/schema'
 

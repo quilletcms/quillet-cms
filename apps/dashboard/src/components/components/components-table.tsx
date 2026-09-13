@@ -1,21 +1,31 @@
-import { useMemo } from 'react'
-import { Link } from '@tanstack/react-router'
+import { useMemo, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { EllipsisVertical } from 'lucide-react'
-import { useAllDocuments } from '@/api/hooks/documents'
+import { errorMessage, isApiError } from '@/api/errors'
+import { documentQuery, useAllDocuments, usePutDocument } from '@/api/hooks/documents'
+import { qk } from '@/api/keys'
+import { useDocumentSchema } from '@/components/editor/use-document-schema'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { componentLabel } from '@/lib/component-names'
-import { singletonKeyOf, SINGLETONS_SEGMENT } from '@/lib/key'
+import { componentLabel, deletionBlockedBy } from '@/lib/components'
+import { SCHEMAS_SEGMENT, singletonKeyOf, SINGLETONS_SEGMENT } from '@/lib/key'
+import { seedFor } from '@/lib/schema-seed'
 import { componentPath, documentPath } from '@/lib/tree'
+import { DeleteComponent } from './delete-component'
+import { DuplicateDialog } from './duplicate-dialog'
+import { NewInstanceDialog } from './new-instance-dialog'
 import type { components } from '@/api/schema'
 
 type SchemaSummary = components['schemas']['SchemaSummary']
 type ProjectView = components['schemas']['ProjectView']
+type DocumentView = components['schemas']['DocumentView']
 
 interface ComponentsTableProps {
   project: ProjectView
@@ -26,6 +36,8 @@ interface ComponentsTableProps {
   items: SchemaSummary[]
   /** Opens the one Instances sheet the page holds, on this component. */
   onOpenInstances: (instances: { name: string; label: string }) => void
+  /** Where a failure that is about the page rather than a field goes (§9.2). */
+  onFailure: (message: string | null) => void
 }
 
 /**
@@ -75,8 +87,13 @@ export function ComponentsTable({
   urlEnv,
   items,
   onOpenInstances,
+  onFailure,
 }: ComponentsTableProps) {
   const singletons = useSingletonInstances(project.slug, env)
+  // Whichever component bodies happen to be in the cache, for the one delete
+  // reason the listing cannot answer on its own (§6.5). Never fetched for it:
+  // a reference is a courtesy and the API's 409 is the rule.
+  const bodies = useCachedBodies(project.slug, env, project.defaultLocale, items)
 
   return (
     <div className="overflow-x-auto rounded-xl border">
@@ -158,7 +175,17 @@ export function ComponentsTable({
                   />
                 </td>
                 <td className="px-4 py-2 text-right align-top">
-                  <RowActions project={project} urlEnv={urlEnv} item={item} label={label} />
+                  <RowActions
+                    project={project}
+                    env={env}
+                    urlEnv={urlEnv}
+                    item={item}
+                    items={items}
+                    label={label}
+                    bodies={bodies}
+                    singletonExists={singletons.keys.has(singletonKeyOf(item.name))}
+                    onFailure={onFailure}
+                  />
                 </td>
               </tr>
             )
@@ -243,28 +270,211 @@ function InstancesCell({
 }
 
 /**
+ * Whichever component bodies are already in the cache, by name.
+ *
+ * Read rather than fetched, and that is the whole point: the one delete reason
+ * the listing cannot answer — a `x-quillet.ref` pointing at this component —
+ * lives inside another component's body, and fetching every body to draw a
+ * table would be a request per row for a courtesy the API already enforces.
+ */
+function useCachedBodies(
+  slug: string,
+  env: string,
+  locale: string,
+  items: SchemaSummary[],
+): Record<string, unknown> {
+  const client = useQueryClient()
+  return Object.fromEntries(
+    items.map((item) => [
+      item.name,
+      client.getQueryData<DocumentView>(
+        qk.document(slug, env, `${SCHEMAS_SEGMENT}/${item.name}`, locale),
+      )?.content,
+    ]),
+  )
+}
+
+interface RowActionsProps extends CellProps {
+  env: string
+  items: SchemaSummary[]
+  label: string
+  bodies: Record<string, unknown>
+  /** Whether this singleton's one instance is already there (§6.6). */
+  singletonExists: boolean
+  onFailure: (message: string | null) => void
+}
+
+/**
  * The actions one component has (§6.1), named after it: a column of identical
  * ellipses is a column nobody reading with a screen reader can tell apart.
  *
  * Versions is not here yet, and deliberately: §6.7 opens it with `?versions=`
  * on the builder's own route, and a menu item carrying a search parameter no
  * route reads is a menu item that does nothing. It lands with that route.
+ *
+ * The dialogs are rendered beside the menu rather than inside it: a menu closes
+ * on select and takes its children with it.
  */
-function RowActions({ project, urlEnv, item, label }: CellProps & { label: string }) {
+function RowActions({
+  project,
+  env,
+  urlEnv,
+  item,
+  items,
+  label,
+  bodies,
+  singletonExists,
+  onFailure,
+}: RowActionsProps) {
+  const client = useQueryClient()
+  const navigate = useNavigate()
+  const put = usePutDocument(project.slug, env)
+  const [creating, setCreating] = useState(false)
+  const [duplicating, setDuplicating] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+
+  // The component's own draft and everything it reaches, for the one instance
+  // a singleton has — asked for only once somebody opens this menu, because a
+  // table of twenty rows would otherwise be twenty closures fetched on render.
+  const [reaching, setReaching] = useState(false)
+  const { schemas } = useDocumentSchema({
+    slug: project.slug,
+    env,
+    locale: project.defaultLocale,
+    name: item.name,
+    enabled: reaching && item.singleton,
+  })
+
+  const blockedBy = deletionBlockedBy(item, items, bodies)
+  // `aria-disabled` rather than `disabled`, the trade the tree's row menu
+  // makes: a control that cannot be reached can never say why it is there
+  // (§9.4). The reason is also drawn inside the open menu, because an
+  // `aria-description` is not something a sighted keyboard user can read.
+  const refused = {
+    'aria-disabled': blockedBy !== null || undefined,
+    'aria-description': blockedBy ?? undefined,
+    className: blockedBy === null ? undefined : 'opacity-50',
+  }
+
+  /**
+   * A singleton's one instance, created on the first open (§6.6).
+   *
+   * No dialog, because there is nothing to ask: the key is fixed, the folder is
+   * fixed, and a title is something the editor can set. The read comes first
+   * and the write only if it 404s — `PUT` is an upsert, so an unconditional one
+   * would blank the settings of a site that already has them.
+   */
+  async function openSingleton(): Promise<void> {
+    const key = singletonKeyOf(item.name)
+    onFailure(null)
+    try {
+      const existing = await client
+        .fetchQuery(documentQuery(project.slug, env, key, project.defaultLocale))
+        .catch((error: unknown) => {
+          if (isApiError(error) && error.status === 404) return null
+          throw error
+        })
+      if (existing === null) {
+        await put.mutateAsync({
+          key,
+          locale: project.defaultLocale,
+          // No `schema`: a singleton is bound to its component by its key, and
+          // the API refuses one here — "A singleton is bound to its component."
+          body: {
+            type: 'json',
+            content: seedFor(schemas[item.name], schemas),
+            message: 'Created',
+          },
+        })
+      }
+    } catch (error) {
+      onFailure(errorMessage(error))
+      return
+    }
+    void navigate({
+      to: documentPath(project.slug, key),
+      search: { env: urlEnv, locale: project.defaultLocale, prefix: `${SINGLETONS_SEGMENT}/` },
+    })
+  }
+
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label={`Actions for ${label}`}>
-          <EllipsisVertical aria-hidden="true" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-44">
-        <DropdownMenuItem asChild>
-          <Link to={componentPath(project.slug, item.name)} search={{ env: urlEnv }}>
-            Open
-          </Link>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu onOpenChange={(open) => open && setReaching(true)}>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" aria-label={`Actions for ${label}`}>
+            <EllipsisVertical aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-44">
+          <DropdownMenuItem asChild>
+            <Link to={componentPath(project.slug, item.name)} search={{ env: urlEnv }}>
+              Open
+            </Link>
+          </DropdownMenuItem>
+          {item.singleton ? (
+            <DropdownMenuItem
+              // Held until the component has arrived: an instance created
+              // before it would be created empty and refused, which is the
+              // thing the seed exists to stop. An existing one is only opened,
+              // so it never waits.
+              disabled={!singletonExists && schemas[item.name] === undefined}
+              onSelect={() => void openSingleton()}
+            >
+              Open instance
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem onSelect={() => setCreating(true)}>New instance</DropdownMenuItem>
+          )}
+          <DropdownMenuItem onSelect={() => setDuplicating(true)}>Duplicate</DropdownMenuItem>
+          <DropdownMenuItem
+            variant="destructive"
+            onSelect={(event) => {
+              // A refusal explains itself rather than doing nothing: the item
+              // stays reachable, and picking it is how the reason is read.
+              if (blockedBy !== null) {
+                event.preventDefault()
+                return
+              }
+              setDeleting(true)
+            }}
+            {...refused}
+          >
+            Delete
+          </DropdownMenuItem>
+          {blockedBy === null ? null : (
+            <DropdownMenuLabel className="max-w-56 text-xs font-normal text-wrap text-muted-foreground">
+              {blockedBy}
+            </DropdownMenuLabel>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <NewInstanceDialog
+        project={project}
+        env={env}
+        urlEnv={urlEnv}
+        item={item}
+        open={creating}
+        onOpenChange={setCreating}
+      />
+      <DuplicateDialog
+        project={project}
+        env={env}
+        urlEnv={urlEnv}
+        item={item}
+        names={items.map((other) => other.name)}
+        open={duplicating}
+        onOpenChange={setDuplicating}
+      />
+      <DeleteComponent
+        slug={project.slug}
+        env={env}
+        locale={project.defaultLocale}
+        item={item}
+        open={deleting}
+        onOpenChange={setDeleting}
+        blockedBy={blockedBy}
+      />
+    </>
   )
 }

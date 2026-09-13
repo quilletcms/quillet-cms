@@ -64,7 +64,7 @@ export function useDocumentSeed({ slug, env, locale, key, enabled }: Options): {
 }
 
 /** `a/b/` → `['a/b/', 'a/', '']`: the folder, its ancestors, and the root last. */
-function ancestorsOf(folder: string): string[] {
+export function ancestorsOf(folder: string): string[] {
   const chain: string[] = []
   let at = folder
   while (at !== '') {

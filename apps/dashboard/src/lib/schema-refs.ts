@@ -69,3 +69,23 @@ function walkSchema(node: unknown, visit: (node: Record<string, unknown>) => voi
     walkSchema(value, visit)
   }
 }
+
+/**
+ * Every component this one points *at* by `x-quillet.ref`, direct only.
+ *
+ * Beside `bareRefNames` because they are two halves of one question — what
+ * this schema reaches — and the delete guard needs both: an embed makes the
+ * target structurally necessary, a reference makes it a live target, and either
+ * is a reason a component is in use (§8.5). `*` is not a name and is skipped:
+ * a property that takes any component at all keeps none of them alive.
+ */
+export function refTargetsIn(schema: unknown): string[] {
+  const names: string[] = []
+  walkSchema(schema, (node) => {
+    const x = node['x-quillet']
+    if (!isObject(x)) return
+    const ref = x.ref
+    if (typeof ref === 'string' && ref !== '*' && !names.includes(ref)) names.push(ref)
+  })
+  return names
+}
