@@ -354,7 +354,15 @@ function RowActions({
   const refused = {
     'aria-disabled': blockedBy !== null || undefined,
     'aria-description': blockedBy ?? undefined,
-    className: blockedBy === null ? undefined : 'opacity-50',
+    // A colour that passes rather than a dimmed one that does not, which is
+    // the trade the tree's row menu already made. `aria-disabled` is not
+    // `disabled`, so axe does not exempt this item — and it reports clean
+    // anyway, because `opacity` on the element defeats its contrast
+    // computation entirely. Measured in Chrome, settled: the half opacity this
+    // carried was **2.59:1** on the destructive red, which starts at 4.77:1
+    // and has the least of any token to give. The muted token is 4.74:1 here,
+    // and beside items at 19.8:1 it is plainly the one that cannot be picked.
+    className: blockedBy === null ? undefined : 'text-muted-foreground',
   }
 
   /**
@@ -446,7 +454,10 @@ function RowActions({
             </Link>
           </DropdownMenuItem>
           <DropdownMenuItem
-            variant="destructive"
+            // Not destructive while it is refused: the item cannot destroy
+            // anything, and the destructive variant's own colour rule would
+            // outrank the muted one above it.
+            variant={blockedBy === null ? 'destructive' : undefined}
             onSelect={(event) => {
               // A refusal explains itself rather than doing nothing: the item
               // stays reachable, and picking it is how the reason is read.

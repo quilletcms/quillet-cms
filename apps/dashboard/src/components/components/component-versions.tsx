@@ -364,11 +364,13 @@ function VersionRow({
             type="button"
             size="xs"
             // Secondary rather than the dimmed primary the rest of the
-            // dashboard uses for this: `aria-disabled:opacity-70` over
-            // `--primary` measures **4.08:1** in Chrome — under AA for 12 px
-            // text, and axe says nothing because it takes an unavailable
-            // control at its word. The grey says "not now" at 18:1 instead,
-            // and the sentence above the list says why.
+            // dashboard uses for this. The 4.08:1 this comment used to claim
+            // for `aria-disabled:opacity-70` over `--primary` was wrong —
+            // measured from the painted pixels it is **6.79:1**, because CSS
+            // applies `opacity` to the element as a group rather than to its
+            // text and its own background separately. The grey is kept anyway:
+            // at 18:1 it says "not now" without asking anybody to read a dimmed
+            // label, and the sentence above the list says why.
             variant={unavailable ? 'secondary' : 'default'}
             // `aria-disabled` and not `disabled`: a control that cannot be
             // reached cannot explain itself, and the reason is the whole point

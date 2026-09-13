@@ -34,11 +34,17 @@ export function DeleteAsset({ slug, asset, referrers, onDeleted }: DeleteAssetPr
     <ConfirmDialog
       trigger={
         <Button
-          variant="destructive"
+          // Grey rather than a dimmed red while it is refused, which is the
+          // trade the version list already made for the same reason. White on
+          // `--destructive` at half opacity measured **2.57:1** in Chrome,
+          // settled, and 70% — the opacity the rest of the dashboard dims
+          // with — does not rescue this pair either. axe reports neither,
+          // because `opacity` on the element defeats its computation. The grey
+          // says "not now" well above AA, and the dialog says why.
+          variant={referrers.blocked ? 'secondary' : 'destructive'}
           size="sm"
           aria-disabled={referrers.blocked || undefined}
           aria-description={referrers.reason ?? undefined}
-          className={referrers.blocked ? 'opacity-50' : undefined}
         >
           Delete file
         </Button>

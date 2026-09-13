@@ -165,7 +165,14 @@ function KeyRow({ slug, apiKey }: { slug: string; apiKey: KeyView }) {
       </td>
       <td className="px-4 py-2 text-right">
         {revoked ? (
-          <Badge variant="destructive">Revoked</Badge>
+          // The destructive *variant* is a tinted background — `--destructive`
+          // on `--destructive/10` measures **3.97:1** in Chrome, settled,
+          // under the 4.5:1 twelve-pixel text owes anybody. The same red on
+          // this panel's own ground is 4.77:1, which is the pairing the
+          // instances sheet already switched to for exactly this reason.
+          <Badge variant="outline" className="border-destructive/40 text-destructive">
+            Revoked
+          </Badge>
         ) : (
           <ConfirmDialog
             trigger={

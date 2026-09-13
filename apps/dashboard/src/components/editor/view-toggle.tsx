@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { Ban } from 'lucide-react'
 import { cn } from 'cn'
 import { VIEWS } from './use-view-choice'
 import type { View } from './use-view-choice'
@@ -77,12 +78,18 @@ export function ViewToggle({ view, onChange, unavailable, panelIds }: ViewToggle
               onClick={() => {
                 if (!blocked && tab.value !== view) onChange(tab.value)
               }}
+              // Not dimmed, and the same trade the builder's own tablist makes.
+              // `text-muted-foreground` is 4.74:1 on this ground; half opacity
+              // on top of it measured **1.98:1** in Chrome, and axe reports
+              // clean because `opacity` on the element defeats its
+              // computation entirely. The icon is the second carrier instead
+              // (§9.4) — the thing colour alone was never allowed to be.
               className={cn(
-                'rounded-md px-3 py-1 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                'flex items-center gap-1.5 rounded-md px-3 py-1 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                 selected ? 'bg-secondary text-secondary-foreground' : 'text-muted-foreground',
-                blocked && 'opacity-50',
               )}
             >
+              {blocked ? <Ban aria-hidden="true" className="size-3.5" /> : null}
               {tab.label}
             </button>
           )
