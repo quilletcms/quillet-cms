@@ -7,6 +7,23 @@ export type JsonLogLevel = 'debug' | 'info' | 'warn' | 'error'
 /** Ascending severity: a line is written only at or above the configured level. */
 const SEVERITY: Record<JsonLogLevel, number> = { debug: 10, info: 20, warn: 30, error: 40 }
 
+/**
+ * Contexts Nest logs from while wiring itself up. Every line they produce is a
+ * statement about the framework rather than about this API — a module
+ * initialised, a controller found, a route mapped — and there are about a
+ * hundred of them on a cold start. They are written at `debug`, so `LOG_LEVEL=
+ * debug` still prints the whole route table when someone is working out why a
+ * request went somewhere unexpected, and an ordinary start says one line
+ * instead.
+ */
+const FRAMEWORK_CONTEXTS = new Set([
+  'InstanceLoader',
+  'NestApplication',
+  'NestFactory',
+  'RouterExplorer',
+  'RoutesResolver',
+])
+
 /** Just enough of a writable stream to take a line; `process.stdout` satisfies it. */
 export type LogSink = { write(chunk: string): unknown }
 
@@ -33,7 +50,9 @@ export class JsonLogger implements LoggerService {
   }
 
   log(message: unknown, ...params: unknown[]) {
-    this.write('info', message, params)
+    // Only the framework's own wiring is demoted; a `log()` from this codebase
+    // means what it says.
+    this.write(FRAMEWORK_CONTEXTS.has(contextOf(params) ?? '') ? 'debug' : 'info', message, params)
   }
 
   warn(message: unknown, ...params: unknown[]) {
@@ -63,7 +82,7 @@ export class JsonLogger implements LoggerService {
     // `log(message, context)`, so the context is the last string either way and
     // a stack is only present when there is more than one trailing argument.
     const strings = params.filter((p): p is string => typeof p === 'string')
-    const context = strings.length > 0 ? strings[strings.length - 1] : null
+    const context = contextOf(params)
     const described = describe(message)
     // An Error carries its own stack, which points at where it was thrown
     // rather than where it was logged, so it wins over a passed-in one.
@@ -83,6 +102,16 @@ export class JsonLogger implements LoggerService {
       }) + '\n',
     )
   }
+}
+
+/**
+ * The context a line was logged from, which Nest passes as the last string
+ * argument of every call — `error(message, stack, context)` and
+ * `log(message, context)` alike.
+ */
+function contextOf(params: unknown[]): string | null {
+  const strings = params.filter((p): p is string => typeof p === 'string')
+  return strings.length > 0 ? strings[strings.length - 1]! : null
 }
 
 type Described = { message: string; name?: string; stack?: string }
