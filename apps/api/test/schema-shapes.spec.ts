@@ -253,4 +253,56 @@ describe('the gate and the walk describe complementary sets of shapes', () => {
       )
     },
   )
+  /**
+   * The three keywords that say "this property *is* its value", each of which
+   * once ended the walk at its own node.
+   *
+   * Ending it there was the hole: ajv goes on applying a `properties`,
+   * `prefixItems`, `items` or `oneOf` written beside one of them, so a rich
+   * text field under such a node was stored, published and served with its
+   * `<script>` intact — and the shared-field refusal, the link and reference
+   * checks and the group check all went quiet at the same time. The gate tests
+   * a node's keywords one at a time and cannot see a *pair*, which is why the
+   * agreement has to be a property of the walk.
+   */
+  const STOPS: Record<string, Record<string, unknown>> = {
+    'x-quillet.widget': { type: 'object', 'x-quillet': { widget: 'video' } },
+    'x-quillet.ref': { type: 'object', 'x-quillet': { ref: 'cta' } },
+    $ref: { type: 'object', $ref: 'cta' },
+  }
+
+  /** The same descent keywords, each carrying one field only it can produce. */
+  const DESCENTS: Record<string, { use: Record<string, unknown>; below: string }> = {
+    properties: { use: { properties: { deep: { type: 'string' } } }, below: 'f.deep' },
+    prefixItems: { use: { prefixItems: [{ type: 'string' }] }, below: 'f.0' },
+    items: { use: { items: { type: 'string' } }, below: 'f.*' },
+    oneOf: { use: { oneOf: [{ $ref: 'other' }] }, below: 'f.only' },
+  }
+
+  const PAIRS = Object.keys(STOPS).flatMap((stop) =>
+    Object.keys(DESCENTS).map((descent) => [stop, descent] as const),
+  )
+
+  it.each(PAIRS)(
+    'walks a `%s` node that also carries `%s`, because ajv applies both',
+    async (stop, descent) => {
+      const CTA: Record<string, unknown> = {
+        type: 'object',
+        properties: { label: { type: 'string' } },
+      }
+      const OTHER: Record<string, unknown> = {
+        type: 'object',
+        properties: { only: { type: 'string' } },
+      }
+      const { paths } = await descendSchema(
+        { type: 'object', properties: { f: { ...STOPS[stop], ...DESCENTS[descent].use } } },
+        async (name) => (name === 'cta' ? CTA : name === 'other' ? OTHER : null),
+      )
+      // The field *the descent keyword itself* puts below `f`, rather than any
+      // path below it: a node the walk stops at while ajv keeps going is a
+      // field no gate can see, and the stop keyword's own target must not
+      // stand in for it.
+      expect(paths.map((entry) => entry.path)).toContain(DESCENTS[descent].below)
+    },
+  )
 })

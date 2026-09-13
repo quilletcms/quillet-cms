@@ -336,3 +336,141 @@ describe('sharedPathsOf', () => {
     expect(sharedPathsOf(paths)).toEqual(['specs.weight', 'specs.depth'])
   })
 })
+
+describe('a node that stops the walk and keeps going for ajv', () => {
+  /**
+   * A widget, an `x-quillet.ref` and a bare `$ref` each say "the property *is*
+   * the value" — but none of them stops ajv, which applies a sibling
+   * `properties`, `prefixItems`, `items` or `oneOf` at the same node anyway.
+   * A walk that stopped there reported one leaf and left every field below it
+   * outside the sanitiser, the shared-field rule, the link and reference
+   * checks and the group check. So the descent goes through the siblings too:
+   * wherever ajv would apply a keyword, the walk has to have been there first.
+   */
+  it('walks the fields under an object widget, and keeps the widget itself', async () => {
+    expect(
+      await pathsOf({
+        type: 'object',
+        properties: {
+          clip: {
+            type: 'object',
+            'x-quillet': { widget: 'video' },
+            properties: { caption: { type: 'string', 'x-quillet': { widget: 'richtext' } } },
+          },
+        },
+      }),
+    ).toEqual([
+      { path: 'clip', widget: 'video', translatable: true },
+      { path: 'clip.caption', widget: 'richtext', translatable: true },
+    ])
+  })
+
+  it('walks the fields under a typed reference', async () => {
+    expect(
+      await pathsOf({
+        type: 'object',
+        properties: {
+          rel: {
+            type: 'object',
+            'x-quillet': { ref: 'target' },
+            properties: {
+              $ref: { type: 'string' },
+              caption: { type: 'string', 'x-quillet': { widget: 'richtext' } },
+            },
+          },
+        },
+      }),
+    ).toEqual([
+      { path: 'rel', ref: 'target', translatable: true },
+      { path: 'rel.$ref', translatable: true },
+      { path: 'rel.caption', widget: 'richtext', translatable: true },
+    ])
+  })
+
+  it('walks the fields beside a bare `$ref`, as well as the component it names', async () => {
+    expect(
+      await pathsOf({
+        type: 'object',
+        properties: {
+          emb: {
+            type: 'object',
+            $ref: 'cta',
+            properties: { caption: { type: 'string', 'x-quillet': { widget: 'richtext' } } },
+          },
+        },
+      }),
+    ).toEqual([
+      { path: 'emb.caption', widget: 'richtext', translatable: true },
+      { path: 'emb.label', translatable: true },
+      { path: 'emb.link', widget: 'link', translatable: true },
+      { path: 'emb.prose', widget: 'richtext', translatable: true },
+    ])
+  })
+
+  it('walks an array beside a widget, by index and by wildcard', async () => {
+    expect(
+      await pathsOf({
+        type: 'object',
+        properties: {
+          slots: {
+            type: 'object',
+            'x-quillet': { widget: 'image' },
+            prefixItems: [{ type: 'string', 'x-quillet': { widget: 'richtext' } }],
+            items: { type: 'string', 'x-quillet': { widget: 'richtext' } },
+          },
+        },
+      }),
+    ).toEqual([
+      { path: 'slots', widget: 'image', translatable: true },
+      { path: 'slots.*', widget: 'richtext', translatable: true },
+      { path: 'slots.0', widget: 'richtext', translatable: true },
+    ])
+  })
+
+  it('keeps the shared flag reaching a field below a stop keyword', async () => {
+    const paths = await propertyPathsOf(
+      {
+        type: 'object',
+        properties: {
+          clip: {
+            type: 'object',
+            'x-quillet': { widget: 'video' },
+            properties: { sku: { type: 'string', 'x-quillet': { translatable: false } } },
+          },
+        },
+      },
+      resolve,
+    )
+    expect(sharedPathsOf(paths)).toEqual(['clip.sku'])
+  })
+
+  it('reports the object below a stop keyword as a group, so `_component` is refused there', async () => {
+    const { groups } = await descendSchema(
+      {
+        type: 'object',
+        properties: {
+          clip: {
+            type: 'object',
+            'x-quillet': { widget: 'video' },
+            properties: { caption: { type: 'string' } },
+          },
+        },
+      },
+      resolve,
+    )
+    expect(groups).toEqual([{ path: 'clip' }])
+  })
+
+  it('does not report a bare `$ref`’s own node as a group: the component root is there', async () => {
+    const { groups } = await descendSchema(
+      {
+        type: 'object',
+        properties: {
+          emb: { type: 'object', $ref: 'cta', properties: { caption: { type: 'string' } } },
+        },
+      },
+      resolve,
+    )
+    expect(groups).toEqual([])
+  })
+})

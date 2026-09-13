@@ -38,8 +38,15 @@ export type BranchCondition = { at: string; name: string }
  * every shape that could put a field below such a stop
  * (`UNWALKABLE_KEYWORDS`, `OPEN_PROPERTIES`, `BAD_REF`). The two lists are
  * complements by construction, and `schema-shapes.spec.ts` is where that is
- * asserted keyword by keyword — the descent's own code below is the authority,
- * and this list is what a reader and that test compare it against.
+ * asserted — the descent's own code below is the authority, and this list is
+ * what a reader and that test compare it against.
+ *
+ * Keyword by keyword is not enough, and that table has a second axis for it:
+ * a node carries as many keywords as its author wrote, ajv applies all of
+ * them, and a walk that stopped at one of them because it *also* declared a
+ * widget, an `x-quillet.ref` or a `$ref` left every field below it outside
+ * every gate on the write path. So each of these is walked wherever it
+ * appears, whatever else appears beside it.
  */
 export const WALKED_KEYWORDS = ['properties', 'prefixItems', 'items', 'oneOf', '$ref'] as const
 
@@ -137,6 +144,12 @@ export type SchemaResolver = (name: string) => Promise<Record<string, unknown> |
  * A leaf is any node the descent does not go below, and it gets an entry: the
  * shared-field question is asked of every path, not only of the ones with a
  * widget.
+ *
+ * A widget, an `x-quillet.ref` and a bare `$ref` each report the node they sit
+ * on — the property *is* the value there — and then the walk carries on
+ * through whatever applicator is written beside them, because that is what
+ * ajv does with it. A node that halted the walk while ajv kept going was how a
+ * `<script>` reached delivery for the third time on this branch.
  */
 export async function descendSchema(
   schema: unknown,
@@ -155,7 +168,10 @@ export async function descendSchema(
     component: true,
     branches: [],
   })
-  return { paths: found, groups }
+  // Deduplicated: a node may now be reached as both a `$ref`'s target and the
+  // owner of a sibling `properties`, and the same object named twice is only
+  // misleading to read.
+  return { paths: found, groups: distinct(groups) }
 }
 
 /** Everything a schema says about the values a body may hold, as patterns. */
@@ -373,8 +389,11 @@ async function descend(node: unknown, path: string[], at: Descent): Promise<void
   const widget = typeof keyword.widget === 'string' ? (keyword.widget as Widget) : null
   // A reference and a widget are both pointers: the property *is* the value,
   // and whatever else the author wrote about the object describes the thing
-  // pointed at rather than the body.
-  if (ref !== null || widget !== null) {
+  // pointed at rather than the body. So the node gets an entry of its own —
+  // and the walk carries on through whatever else is written here, because
+  // that is what ajv does with it.
+  const pointerLike = ref !== null || widget !== null
+  if (pointerLike) {
     at.found.push({
       path: path.join('.'),
       ...(ref !== null ? { ref } : {}),
@@ -382,42 +401,54 @@ async function descend(node: unknown, path: string[], at: Descent): Promise<void
       translatable,
       ...(at.branches.length > 0 ? { branches: at.branches } : {}),
     })
-    return
   }
+
+  // Everything below is an *applicator*, and 2020-12 applies every one a node
+  // carries: a `properties` written beside a widget, a reference or a `$ref`
+  // describes a body ajv still validates, so it describes a body this walk has
+  // to have visited. A stop here with a descent keyword beside it was how a
+  // `<script>` reached delivery — the field was below the stop, `richtextPaths`
+  // was empty at that subtree, and the shared-field refusal, the link and
+  // reference checks and the group check went quiet with the sanitiser.
+  let descended = false
 
   const named = schema.$ref
+  // `#` is how a recursive schema spells its own root, and that root is the
+  // node the compiler injected `_component` into; a bare name loads another
+  // component, whose root carries the same injection. Either way the node is
+  // *not* a group, even when it writes fields of its own beside the `$ref`.
+  const namesComponent =
+    typeof named === 'string' && (named === '#' || SCHEMA_NAME_PATTERN.test(named))
   if (typeof named === 'string' && named.startsWith('#')) {
-    if (at.pointers.has(named)) return
-    await descend(resolvePointer(at.root, named), path, {
-      ...here,
-      pointers: new Set([...at.pointers, named]),
-      // `#` is how a recursive schema spells its own root, and that root is
-      // the node the compiler injected `_component` into.
-      component: named === '#',
-    })
-    return
-  }
-  if (typeof named === 'string' && SCHEMA_NAME_PATTERN.test(named)) {
-    if (at.names.has(named)) return
-    const other = await at.resolve(named)
-    // A new root, and no pointers: a `#/$defs/…` inside the schema just
-    // loaded points into *that* one.
-    await descend(other, path, {
-      ...here,
-      root: other,
-      names: new Set([...at.names, named]),
-      pointers: new Set(),
-      component: true,
-    })
-    return
+    if (!at.pointers.has(named)) {
+      await descend(resolvePointer(at.root, named), path, {
+        ...here,
+        pointers: new Set([...at.pointers, named]),
+        component: named === '#',
+      })
+    }
+    descended = true
+  } else if (typeof named === 'string' && SCHEMA_NAME_PATTERN.test(named)) {
+    if (!at.names.has(named)) {
+      const other = await at.resolve(named)
+      // A new root, and no pointers: a `#/$defs/…` inside the schema just
+      // loaded points into *that* one.
+      await descend(other, path, {
+        ...here,
+        root: other,
+        names: new Set([...at.names, named]),
+        pointers: new Set(),
+        component: true,
+      })
+    }
+    descended = true
   }
 
-  let descended = false
   const properties = schema.properties
   if (properties !== null && typeof properties === 'object' && !Array.isArray(properties)) {
     // An object with fields that no `$ref` named and that is not the body's
     // own root: the one place `_component` is nobody's.
-    if (!at.component && path.length > 0) {
+    if (!at.component && !namesComponent && path.length > 0) {
       at.groups.push({
         path: path.join('.'),
         ...(at.branches.length > 0 ? { branches: at.branches } : {}),
@@ -466,8 +497,9 @@ async function descend(node: unknown, path: string[], at: Descent): Promise<void
   }
 
   // A leaf: a string, a number, a boolean, or a node the descent has no rule
-  // for. The root itself is not one — there is no path to report it under.
-  if (!descended && path.length > 0) {
+  // for. The root itself is not one — there is no path to report it under, and
+  // neither is a node that already reported itself as a widget or a reference.
+  if (!descended && !pointerLike && path.length > 0) {
     at.found.push({
       path: path.join('.'),
       translatable,

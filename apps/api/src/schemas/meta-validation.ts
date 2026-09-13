@@ -169,8 +169,9 @@ export const WIDGET_NEEDS_OBJECT = 'An image, video, file or link property must 
  * agreement. `schema-paths`'s descent is the *only* thing that finds a rich
  * text field, a link, a typed reference or a group: it goes through
  * `properties`, `prefixItems`, `items`, a `oneOf` of components and a bare
- * `$ref`, and it stops at anything else. Stopping is safe only if nothing can
- * be *below* the stop — and every keyword here puts something below it. A
+ * `$ref` — wherever they appear and whatever else appears beside them — and it
+ * stops at anything else. Stopping is safe only if nothing can be *below* the
+ * stop — and every keyword here puts something below it. A
  * `richtext` field under an `anyOf` was saved, published and served with its
  * `<script>` intact for exactly that reason: no gate could see the field, so
  * the sanitiser had no path to rewrite (an orchestrator ruling — close the

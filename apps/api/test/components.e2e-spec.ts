@@ -2814,4 +2814,168 @@ describe('component settings, end to end', () => {
       expect(res.body.usedBy).toEqual([{ key: '_schemas/hero', locale: 'en-US' }])
     })
   })
+
+  describe('a stop keyword with a sibling the compiler still applies', () => {
+    // Three shapes whose node says "this property *is* its value" — an object
+    // widget, an `x-quillet.ref`, a bare `$ref` — and which write a sibling
+    // `properties` beside it. ajv applies the sibling; the walk used to stop
+    // at the node, so a rich text field under one of them was saved, published
+    // and served with its `<script>` intact, and the §5 refusal, the link and
+    // reference checks and the group check all went quiet with it.
+    const CARD = {
+      type: 'object',
+      title: 'Card',
+      additionalProperties: false,
+      properties: {
+        // A — an object widget with fields under it.
+        clip: {
+          type: 'object',
+          'x-quillet': { widget: 'video' },
+          additionalProperties: false,
+          properties: {
+            caption: { type: 'string', 'x-quillet': { widget: 'richtext' } },
+            sku: { type: 'string', 'x-quillet': { translatable: false } },
+            more: { type: 'object', 'x-quillet': { widget: 'link' } },
+            // Open, so ajv accepts a stray `_component` and the group rule is
+            // the only thing that can refuse it.
+            specs: { type: 'object', properties: { weight: { type: 'string' } } },
+          },
+        },
+        // B — a typed reference with fields under it.
+        rel: {
+          type: 'object',
+          'x-quillet': { ref: 'target' },
+          additionalProperties: false,
+          properties: {
+            $ref: { type: 'string' },
+            caption: { type: 'string', 'x-quillet': { widget: 'richtext' } },
+          },
+        },
+        // C — a bare `$ref` with a sibling map. ajv needs the `type` here or
+        // `strictTypes` refuses the compile, which is the only thing that ever
+        // stopped this variant.
+        emb: {
+          type: 'object',
+          $ref: 'inner',
+          properties: { caption: { type: 'string', 'x-quillet': { widget: 'richtext' } } },
+        },
+      },
+    }
+
+    const INNER = {
+      type: 'object',
+      title: 'Inner',
+      properties: { note: { type: 'string' } },
+    }
+
+    const TARGET = {
+      type: 'object',
+      title: 'Target',
+      properties: { name: { type: 'string' } },
+      additionalProperties: false,
+    }
+
+    const DIRTY = '<p onclick="steal()">Hi<script>steal()</script></p>'
+    const CLEAN = '<p>Hi</p>'
+
+    async function cards(): Promise<Fixture> {
+      const it = await fixture()
+      await it.api.put('_schemas/target', 'en-US', { type: 'json', content: TARGET }).expect(200)
+      await it.api.put('_schemas/inner', 'en-US', { type: 'json', content: INNER }).expect(200)
+      await it.api.put('_schemas/card', 'en-US', { type: 'json', content: CARD }).expect(200)
+      return it
+    }
+
+    it('sanitises rich text under all three, on save and through delivery', async () => {
+      const { api, d } = await cards()
+      const res = await api
+        .put('cards/a', 'en-US', {
+          type: 'json',
+          schema: 'card',
+          content: {
+            clip: { caption: DIRTY },
+            rel: { $ref: 't/one', caption: DIRTY },
+            emb: { caption: DIRTY },
+          },
+        })
+        .expect(200)
+      expect(res.body.content).toEqual({
+        clip: { caption: CLEAN },
+        rel: { $ref: 't/one', caption: CLEAN },
+        emb: { caption: CLEAN },
+      })
+
+      await api
+        .publish([
+          { key: '_schemas/target' },
+          { key: '_schemas/inner' },
+          { key: '_schemas/card' },
+          { key: 'cards/a' },
+        ])
+        .expect(200)
+      const served = await d.content('cards/a').expect(200)
+      expect(served.body.content).toEqual({
+        clip: { caption: CLEAN },
+        rel: { $ref: 't/one', caption: CLEAN },
+        emb: { caption: CLEAN },
+      })
+    })
+
+    it('refuses a shared field below a stop keyword, which §5 promises', async () => {
+      const { api } = await cards()
+      await api
+        .put('cards/b', 'en-US', {
+          type: 'json',
+          schema: 'card',
+          content: { clip: { sku: 'A-1' } },
+        })
+        .expect(200)
+      const res = await api
+        .put('cards/b', 'de-DE', { type: 'json', content: { clip: { sku: 'B-2' } } })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'content.clip.sku': 'This field is shared across locales; edit it in `en-US`.',
+      })
+    })
+
+    it('checks a link below a stop keyword, and puts its target in refs', async () => {
+      const { api, cookie, slug } = await cards()
+      await api.put('support/contact', 'en-US', { type: 'json', content: { x: 1 } }).expect(200)
+      const bad = await api
+        .put('cards/c', 'en-US', {
+          type: 'json',
+          schema: 'card',
+          content: { clip: { more: { label: 'Go', href: 'javascript:steal()' } } },
+        })
+        .expect(422)
+      expect(Object.keys(bad.body.fields)).toEqual(['content.clip.more'])
+
+      await api
+        .put('cards/c', 'en-US', {
+          type: 'json',
+          schema: 'card',
+          content: { clip: { more: { label: 'Contact', ref: 'support/contact' } } },
+        })
+        .expect(200)
+      const used = await request(app.getHttpServer())
+        .get(`/api/v1/projects/${slug}/envs/main/references/support/contact`)
+        .set('Cookie', cookie)
+        .expect(200)
+      expect(used.body.usedBy).toEqual([
+        expect.objectContaining({ key: 'cards/c', locale: 'en-US', path: 'clip.more' }),
+      ])
+    })
+
+    it('refuses a stray `_component` on the group below a stop keyword', async () => {
+      const { api } = await cards()
+      const res = await api
+        .put('cards/d', 'en-US', {
+          type: 'json',
+          schema: 'card',
+          content: { clip: { specs: { _component: 'card' } } },
+        })
+        .expect(422)
+      expect(Object.keys(res.body.fields)).toEqual(['content.clip.specs._component'])
+    })
+  })
 })
