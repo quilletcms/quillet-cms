@@ -99,6 +99,11 @@ describe('the detail sheet', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'brand.woff2' }))
     const font = await screen.findByRole('dialog', { name: 'brand.woff2' })
     expect(within(font).getByText('No preview for this type.')).toBeInTheDocument()
+    // The alt text is still editable — the API takes one on any asset and
+    // delivery inlines it — but a WOFF2 is not asked to "describe the image".
+    expect(within(font).getByLabelText('Alt text')).toHaveAccessibleDescription(
+      'Describes the file to someone who cannot see it. Leave it empty for a decorative image.',
+    )
   })
 
   it('saves the name and the alt text, with Save enabled only while something changed', async () => {

@@ -8,15 +8,26 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 
 /**
- * What the alt text is for, said where it is written.
+ * What the alt text is for, said where it is written (spec §9.3).
  *
  * Alt text is an accessibility feature, and a field labelled "Alt text" with
  * nothing under it is a field most people fill in with the filename. The
  * second sentence is the half that is usually missing: leaving it empty is a
  * decision a decorative image is entitled to, not a box left unticked.
+ *
+ * The first sentence varies by family and the second does not. The spec words
+ * this field for an image, which is what alt text is mostly for — but the API
+ * takes an `alt` on *any* asset and delivery inlines it on any inlined object,
+ * so the field is drawn for a PDF and a font too, and asking somebody to
+ * "describe the image" for a `font/woff2` is the screen telling them to do
+ * something meaningless. Keeping the field rather than hiding it for
+ * non-images is the other half of that: an `alt` already stored on one would
+ * otherwise be uneditable and unclearable from the only screen that edits it.
  */
-const ALT_HELP =
-  'Describes the image to someone who cannot see it. Leave it empty for a decorative image.'
+function altHelp(mime: string): string {
+  const what = mime.startsWith('image/') ? 'image' : 'file'
+  return `Describes the ${what} to someone who cannot see it. Leave it empty for a decorative image.`
+}
 
 /** The API's own bounds, refused here first so the sentence arrives without a round trip. */
 const schema = z.object({
@@ -59,7 +70,7 @@ export function AssetDetailsForm({ slug, asset }: { slug: string; asset: AssetVi
       <Field control={form.control} name="name" label="Name">
         {(field) => <Input {...field} aria-required="true" />}
       </Field>
-      <Field control={form.control} name="alt" label="Alt text" help={ALT_HELP}>
+      <Field control={form.control} name="alt" label="Alt text" help={altHelp(asset.mime)}>
         {(field) => <Textarea {...field} rows={3} />}
       </Field>
       <div>
