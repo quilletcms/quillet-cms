@@ -2867,6 +2867,98 @@ describe('component settings, end to end', () => {
     })
   })
 
+  describe('a decision never rests on a bounded scan', () => {
+    /**
+     * `MAX_SCANNED` bounds the scan behind the component listing and the
+     * validate action, which report *examples*. It used to bound the two
+     * refusals as well — the flag-on instance count and the delete guard's
+     * inherited half — so past the bound both of them read zero and said yes.
+     * No race, no unusual body: 2 000 json documents is a small CMS.
+     */
+    const BEYOND = 2100
+
+    /** `count` bare json rows in key order, straight through the model. */
+    async function fill(projectId: string, envId: string, count: number): Promise<void> {
+      const documents = app.get<Model<DocumentDocument>>(getModelToken(DocumentSchemaClass.name))
+      await documents.insertMany(
+        Array.from({ length: count }, (_, index) => ({
+          projectId: new Types.ObjectId(projectId),
+          envId: new Types.ObjectId(envId),
+          key: `bulk/${String(index).padStart(5, '0')}`,
+          locale: 'en-US',
+          type: 'json',
+          createdBy: 'user:000000000000000000000000',
+        })),
+      )
+    }
+
+    const PLAIN = {
+      type: 'object',
+      title: 'Settings',
+      properties: { t: { type: 'string' } },
+      additionalProperties: false,
+    }
+
+    it('refuses the singleton flag for an instance past the scan bound', async () => {
+      const { api, projectId, envId } = await fixture()
+      await api.put('_schemas/settings', 'en-US', { type: 'json', content: PLAIN }).expect(200)
+      // Sorts after every filler key, so a truncated scan cannot see it.
+      await api
+        .put('zzz/real', 'en-US', { type: 'json', schema: 'settings', content: { t: 'en' } })
+        .expect(200)
+      await fill(projectId, envId, BEYOND)
+
+      const res = await api
+        .put('_schemas/settings', 'en-US', {
+          type: 'json',
+          content: { ...PLAIN, 'x-quillet': { singleton: true } },
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'content.x-quillet.singleton':
+          'Delete the other instances first: 1 document uses this component.',
+      })
+    })
+
+    it('refuses the delete of a component a folder past the bound still binds', async () => {
+      const { api, projectId, envId } = await fixture()
+      await api.put('_schemas/hero', 'en-US', { type: 'json', content: PLAIN }).expect(200)
+      await api
+        .put('zzz/_index', 'en-US', { type: 'json', content: { defaultSchema: 'hero' } })
+        .expect(200)
+      // Unbound on the row, bound by the folder — and past the bound.
+      await api.put('zzz/real', 'en-US', { type: 'json', content: { t: 'en' } }).expect(200)
+      await fill(projectId, envId, BEYOND)
+
+      const res = await api.del('_schemas/hero', 'en-US').expect(409)
+      expect(res.body).toMatchObject({ error: 'in_use', message: 'This component is in use.' })
+      expect(res.body.usedBy).toEqual([{ key: 'zzz/real', locale: 'en-US' }])
+    })
+
+    it('counts a translation bound by its key, past the bound, exactly once', async () => {
+      const { api, projectId, envId } = await fixture()
+      await api.put('_schemas/settings', 'en-US', { type: 'json', content: PLAIN }).expect(200)
+      await api
+        .put('zzz/real', 'en-US', { type: 'json', schema: 'settings', content: { t: 'en' } })
+        .expect(200)
+      // No `schema:` on the wire: bound by the key, which is the default
+      // locale's row above.
+      await api.put('zzz/real', 'de-DE', { type: 'json', content: { t: 'de' } }).expect(200)
+      await fill(projectId, envId, BEYOND)
+
+      const res = await api
+        .put('_schemas/settings', 'en-US', {
+          type: 'json',
+          content: { ...PLAIN, 'x-quillet': { singleton: true } },
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'content.x-quillet.singleton':
+          'Delete the other instances first: 2 documents use this component.',
+      })
+    })
+  })
+
   describe('a stop keyword with a sibling the compiler still applies', () => {
     // Three shapes whose node says "this property *is* its value" — an object
     // widget, an `x-quillet.ref`, a bare `$ref` — and which write a sibling

@@ -5,7 +5,14 @@ import type { IdLike } from '../common/id'
 import { isSchemaKey } from '../schemas/schema-key'
 import { isSingletonKey } from '../schemas/singletons'
 import { parseFolderSettings, type FolderSettings } from './folder-settings'
-import { INDEX_KEY, INDEX_SEGMENT, ancestorFoldersOf, parseKey, type ParsedKey } from './key.util'
+import {
+  INDEX_KEY,
+  INDEX_SEGMENT,
+  ancestorFoldersOf,
+  indexFolderOf,
+  parseKey,
+  type ParsedKey,
+} from './key.util'
 import { Document, type DocumentDocument } from './schemas/document.schema'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 
@@ -143,6 +150,71 @@ export class FoldersService {
       }
     }
     return naming
+  }
+
+  /**
+   * Every folder in the environment whose `_index` names a `defaultSchema`,
+   * as a slash-terminated prefix mapped to the component it binds.
+   *
+   * The whole tree rather than the folders naming one component, because
+   * "which component does a key inherit" is decided by the *deepest* ancestor
+   * that names any — so a folder naming something else is what stops a folder
+   * above it from binding the keys below.
+   *
+   * Unbounded, and that is the point: it feeds a refusal, and a refusal decided
+   * from a truncated read says yes where it meant no. It reads one row per
+   * folder — `_index` documents in the default locale, which is where every
+   * folder setting is read from (`effectiveSettingsFor`) — so the set is the
+   * shape of the content tree rather than of the content.
+   */
+  async defaultSchemasByFolder(
+    projectId: IdLike,
+    envId: IdLike,
+    defaultLocale: string,
+    session?: ClientSession | null,
+  ): Promise<Map<string, string>> {
+    const indexes = await this.documents
+      .find({
+        projectId: new Types.ObjectId(projectId),
+        envId: new Types.ObjectId(envId),
+        key: INDEX_KEY,
+        locale: defaultLocale,
+        deletedAt: null,
+      })
+      .select({ key: 1, currentVersionId: 1 })
+      .sort({ key: 1 })
+      .session(session ?? null)
+      .lean<{ key: string; currentVersionId?: Types.ObjectId | null }[]>()
+      .exec()
+
+    const versionIds = indexes
+      .map((row) => row.currentVersionId)
+      .filter((id): id is Types.ObjectId => id !== null && id !== undefined)
+    if (versionIds.length === 0) return new Map()
+
+    const versions = await this.versions
+      .find({ _id: { $in: versionIds } })
+      .select({ content: 1 })
+      .session(session ?? null)
+      .lean<{ _id: Types.ObjectId; content?: unknown }[]>()
+      .exec()
+    const contentByVersion = new Map(versions.map((v) => [String(v._id), v.content]))
+
+    const byFolder = new Map<string, string>()
+    for (const row of indexes) {
+      const folder = indexFolderOf(row.key)
+      if (folder === null) continue
+      // The reserved folders bind nothing whatever their `_index` says, which
+      // is the same `folderDefaultsApplyTo` rule every other reader applies.
+      if (!folderDefaultsApplyTo(row.key)) continue
+      const content = row.currentVersionId
+        ? contentByVersion.get(String(row.currentVersionId))
+        : undefined
+      if (content === undefined) continue
+      const name = parseFolderSettings(content).defaultSchema
+      if (typeof name === 'string') byFolder.set(folder, name)
+    }
+    return byFolder
   }
 
   /**

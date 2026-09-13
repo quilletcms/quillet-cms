@@ -1,9 +1,10 @@
-import type { ClientSession, Model, Types } from 'mongoose'
+import { type ClientSession, type Model, type QueryFilter, type Types } from 'mongoose'
 import { forEachSchemaNode } from '../schemas/schema-walk'
 import { referenceNameOf } from '../schemas/references'
-import { NO_SINGLETONS, singletonNameOf } from '../schemas/singletons'
+import { NO_SINGLETONS, singletonKeyOf, singletonNameOf } from '../schemas/singletons'
 import type { SchemasService } from '../schemas/schemas.service'
 import { scopeOf, type ContentContext, type ContentScope } from './context'
+import { INDEX_KEY } from './key.util'
 import type { FoldersService } from './folders.service'
 import type { DocumentDocument } from './schemas/document.schema'
 import { effectiveSchemaOf } from './views'
@@ -28,14 +29,20 @@ export type BoundRow = {
 }
 
 /**
- * How many json documents the scan behind the listing and the guards may read.
+ * How many json documents the scan behind the *listing* may read.
  *
- * A folder-inherited binding cannot be expressed as a query — `defaultSchema`
+ * A folder-inherited binding cannot be expressed as one query — `defaultSchema`
  * lives in an `_index` body and the nearest ancestor that names one wins — so
- * the inherited half of every "what uses this component" answer is a scan that
- * resolves each key's folder settings and keeps what matches. This bounds what
- * one of them costs; it is four times the number of documents a report could
- * ever name.
+ * the listing's and the validate action's "what uses this component" answer is
+ * a scan that resolves each key's folder settings and keeps what matches. This
+ * bounds what one of them costs; it is four times the number of documents a
+ * report could ever name.
+ *
+ * Reports only. No *decision* rests on it any more: the refusals — the
+ * singleton flag's instance count and the component delete guard — ask
+ * `countBoundTo` instead, which counts database-side and exactly. A count that
+ * stops at two thousand reported zero past the bound and said yes, which is
+ * two live instances of a singleton in four ordinary calls with no race at all.
  */
 export const MAX_SCANNED = 2000
 
@@ -129,6 +136,159 @@ export async function boundTo(
   return names === undefined
     ? bound
     : bound.filter((row) => row.effectiveSchema !== null && names.includes(row.effectiveSchema))
+}
+
+/** One document a component is in force for: what a refusal names it by. */
+export type BoundReferrer = { key: string; locale: string }
+
+/** An exact count of what a component binds, and a few of them by name. */
+export type BoundCount = { count: number; examples: BoundReferrer[] }
+
+/** Everything a caller may narrow an exact count with. */
+export type CountOptions = {
+  /** Keys the question is not about — a component's own singleton key. */
+  exclude?: readonly string[]
+  /** Rows the same call is about to delete, which are not a reason to refuse. */
+  going?: readonly BoundReferrer[]
+  /** Whether `_singletons/<name>` itself counts as bound to `<name>`. */
+  singletonKey?: boolean
+  /** How many rows to name. `0` asks for the count alone. */
+  examples?: number
+}
+
+/** `key` starts with this folder prefix. `''` is the project root. */
+function under(prefix: string): RegExp {
+  return new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`)
+}
+
+/**
+ * How many live json documents these components are in force for — exactly,
+ * counted by the database, with the first few named.
+ *
+ * The scan `boundTo` makes is a *report*: it stops at `MAX_SCANNED` rows and
+ * every answer past that is missing. A refusal decided from it says yes where
+ * it meant no — turn the singleton flag on with an instance at a later-sorting
+ * key and there are two live instances of a singleton, with no race at all —
+ * so the two refusals ask this instead, and a decision never rests on a
+ * bounded read again.
+ *
+ * Exact means writing out the four ways a row is bound, as `effectiveSchemaOf`
+ * resolves them, and letting one `$or` decide: the row's own `schemaName`; the
+ * reserved `_singletons/<name>` key; the key's binding, which is the default
+ * locale's row; and the folder's `defaultSchema`, which is the deepest
+ * ancestor `_index` that names one. `$or` is also what keeps the count honest —
+ * a row reachable two ways is one document.
+ *
+ * The two reads above the count are over *folders* and over *bound keys*, both
+ * of which are the shape of the content tree rather than of the content, and
+ * the folder half is skipped whole when no folder names any of these names —
+ * which is every ordinary environment.
+ */
+export async function countBoundTo(
+  deps: BoundDeps,
+  session: ClientSession | null,
+  ctx: ContentContext,
+  names: string[],
+  options: CountOptions = {},
+): Promise<BoundCount> {
+  if (names.length === 0) return { count: 0, examples: [] }
+  const defaultLocale = ctx.project.defaultLocale
+  const scope = {
+    projectId: ctx.project._id,
+    envId: ctx.environment._id,
+    deletedAt: null,
+    // Only a json document has a body a schema could describe.
+    type: 'json',
+  }
+
+  // The row says so itself.
+  const clauses: QueryFilter<DocumentDocument>[] = [{ schemaName: { $in: names } }]
+
+  // The reserved key says so: `_singletons/<name>` is the one instance of
+  // `<name>` whatever its row carries (§6.6).
+  if (options.singletonKey) clauses.push({ key: { $in: names.map(singletonKeyOf) } })
+
+  // The *key* says so: a translation that names nothing of its own is bound by
+  // the default locale's row. Those keys are the ones the first clause already
+  // found in the default locale, so this asks the database for them by name.
+  const namedKeys = await deps.documents
+    .distinct('key', { ...scope, locale: defaultLocale, schemaName: { $in: names } })
+    .session(session)
+    .exec()
+  if (namedKeys.length > 0) {
+    clauses.push({ key: { $in: namedKeys }, locale: { $ne: defaultLocale }, schemaName: null })
+  }
+
+  // The folder says so. `defaultSchema` lives in an `_index` body, so the
+  // folders come back as prefixes and the query is written in terms of them:
+  // under a folder that names one of these, and not under a deeper folder that
+  // names anything — the deepest ancestor to name a default is the one that
+  // wins, exactly as `effectiveSettingsFor` resolves it.
+  const byFolder = await deps.folders.defaultSchemasByFolder(
+    ctx.project._id,
+    ctx.environment._id,
+    defaultLocale,
+    session,
+  )
+  const naming = [...byFolder].filter(([, name]) => names.includes(name)).map(([folder]) => folder)
+  if (naming.length > 0) {
+    const folders = [...byFolder.keys()]
+    const inherits = naming.map((folder) => ({
+      $and: [
+        { key: under(folder) },
+        ...folders
+          .filter((other) => other.length > folder.length && other.startsWith(folder))
+          .map((other) => ({ key: { $not: under(other) } })),
+      ],
+    }))
+    // And nothing nearer already binds the key: a row that names its own
+    // schema is the first clause's, and a translation whose default-locale row
+    // names one is the third's — either way the folder is not what binds it.
+    const keyBound = await deps.documents
+      .distinct('key', {
+        ...scope,
+        locale: defaultLocale,
+        schemaName: { $ne: null },
+        $or: inherits,
+      })
+      .session(session)
+      .exec()
+    clauses.push({
+      $and: [
+        { schemaName: null },
+        // An `_index` *is* the settings that carry the default, and the
+        // reserved folders bind by their key or by nothing: the three keys
+        // `effectiveSettingsFor` nulls `defaultSchema` for.
+        { key: { $not: INDEX_KEY } },
+        { key: { $not: /^_schemas\// } },
+        { key: { $not: /^_singletons\// } },
+        ...(keyBound.length > 0 ? [{ key: { $nin: keyBound } }] : []),
+        { $or: inherits },
+      ],
+    })
+  }
+
+  const filter: QueryFilter<DocumentDocument> = {
+    ...scope,
+    ...(options.exclude?.length ? { key: { $nin: [...options.exclude] } } : {}),
+    ...(options.going?.length
+      ? { $nor: options.going.map((row) => ({ key: row.key, locale: row.locale })) }
+      : {}),
+    $or: clauses,
+  }
+
+  const count = await deps.documents.countDocuments(filter).session(session).exec()
+  const wanted = options.examples ?? 0
+  if (count === 0 || wanted === 0) return { count, examples: [] }
+  const examples = await deps.documents
+    .find(filter)
+    .select({ key: 1, locale: 1 })
+    .sort({ key: 1, locale: 1 })
+    .limit(wanted)
+    .session(session)
+    .lean<BoundReferrer[]>()
+    .exec()
+  return { count, examples: examples.map((row) => ({ key: row.key, locale: row.locale })) }
 }
 
 /**

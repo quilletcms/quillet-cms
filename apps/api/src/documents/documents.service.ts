@@ -65,7 +65,7 @@ import {
   type SchemaBatchCache,
 } from '../schemas/schemas.service'
 import { defaultLocaleBodies, mergedBody, type LocaleBases, type ResolvedBody } from './bases'
-import { boundTo, referencesAnyOf, type BoundDeps } from './bound'
+import { countBoundTo, referencesAnyOf, type BoundDeps } from './bound'
 import { contentHash } from './content-hash'
 import { documentFilter, scopeOf, type ContentContext } from './context'
 import { parseFolderSettings } from './folder-settings'
@@ -1152,11 +1152,12 @@ export class DocumentsService {
       if (composition) throw new FieldValidationException(composition, COULD_NOT_SAVE)
       // §6.6: "exactly one" has to be an API rule or it is a suggestion, and
       // the moment the flag goes on is the only moment anybody is holding the
-      // component. Counted by the same bounded scan the listing uses, so the
-      // number in the message is the number the library row shows.
+      // component. Counted exactly, by the database: the listing's bounded scan
+      // is a report and may under-count, and this is a decision — one that read
+      // zero past the bound and let a second live instance be created.
       //
       // Reading in the session does *not* settle this one, and it is the only
-      // refusal on this path where that is true: this scan and a concurrent
+      // refusal on this path where that is true: this count and a concurrent
       // save of an instance elsewhere touch different documents, so neither
       // transaction conflicts with the other and both commit — flag on, plus an
       // instance outside `_singletons/`. A unique index cannot close it either,
@@ -1473,18 +1474,24 @@ export class DocumentsService {
    * How many json documents this component is in force for, outside its own
    * singleton key.
    *
-   * The bounded scan the listing and the validate action share (§8.3), because
-   * a folder-inherited binding lives in an `_index` body and cannot be
-   * expressed as a query — and because the count in the refusal has to be the
-   * count the library row shows or the two would argue.
+   * Exact, and counted by the database (`countBoundTo`). It used to be the
+   * bounded scan the listing and the validate action share (§8.3), on the
+   * argument that the number in the refusal should be the number the library
+   * row shows — but the two questions are not the same question. The listing
+   * *reports*, and a report that stops at `MAX_SCANNED` says so; this one
+   * *decides*, and a decision that stops there reads zero past the bound and
+   * lets a second live instance of a singleton be created in four ordinary
+   * calls, with no race at all.
    */
   private async instancesElsewhere(
     session: ClientSession,
     ctx: ContentContext,
     name: string,
   ): Promise<number> {
-    const bound = await boundTo(this.boundDeps, session, ctx, [name])
-    return bound.filter((row) => row.key !== singletonKeyOf(name)).length
+    const bound = await countBoundTo(this.boundDeps, session, ctx, [name], {
+      exclude: [singletonKeyOf(name)],
+    })
+    return bound.count
   }
 
   /** What the shared scan needs, in the one place this service assembles it. */
@@ -1502,10 +1509,16 @@ export class DocumentsService {
    * and left every instance naming a schema the environment no longer had
    * (§8.5).
    *
-   * Three reads, covering the four ways to be bound, and all bounded: one
-   * indexed query for the row's own name and the reserved key together, the
-   * bounded scan for the inherited half, and one read of the environment's
-   * schema bodies for the schema-to-schema half.
+   * Two reads, covering the four ways to be bound: one exact `countBoundTo`,
+   * which answers the row's own name, the reserved key, the key's binding and
+   * the folder default together and names the first `MAX_USED_BY` of them; and
+   * one read of the environment's schema bodies for the schema-to-schema half.
+   * The count is *exact* on purpose — this decides a refusal, and the bounded
+   * scan it used to ask reported zero past `MAX_SCANNED`, so a component with a
+   * folder-inherited instance at a later-sorting key was deletable.
+   *
+   * `any` rather than `usedBy.length`, because the two are not the same number:
+   * a refusal names the first fifty and counts all of them.
    *
    * `going` is what the same call is about to remove, as `assertKeysFree`'s is:
    * a push that deletes a section of a site deletes the pages and the
@@ -1517,12 +1530,11 @@ export class DocumentsService {
     ctx: ContentContext,
     names: string[],
     going: { key: string; locale: string }[] = [],
-  ): Promise<InUseReferrer[]> {
-    if (names.length === 0) return []
+  ): Promise<{ any: boolean; usedBy: InUseReferrer[] }> {
+    if (names.length === 0) return { any: false, usedBy: [] }
     const leaving = new Set(going.map((target) => identityOf(target.key, target.locale)))
-    // A set rather than a scan of what is already there: the three reads below
-    // find the same document by different routes, and this runs over a scan of
-    // up to `MAX_SCANNED` rows inside the transaction that is about to write.
+    // A set rather than a scan of what is already there: the two reads below
+    // can find the same document by different routes.
     const seen = new Set<string>()
     const found: InUseReferrer[] = []
     const add = (key: string, locale: string): void => {
@@ -1532,47 +1544,39 @@ export class DocumentsService {
       found.push({ key, locale })
     }
 
-    // Bound by the row, and by the reserved key: one query, because
-    // `_singletons/<name>` is a key and `schemaName` is a field.
-    const direct = await this.documents
-      .find({
-        projectId: ctx.project._id,
-        envId: ctx.environment._id,
-        deletedAt: null,
-        type: 'json',
-        $or: [{ schemaName: { $in: names } }, { key: { $in: names.map(singletonKeyOf) } }],
-      })
-      .select({ key: 1, locale: 1 })
-      .sort({ key: 1, locale: 1 })
-      .limit(MAX_USED_BY)
-      .session(session)
-      .lean<InUseReferrer[]>()
-      .exec()
-    for (const row of direct) add(row.key, row.locale)
-
-    // Bound by a folder, which is a value in another document's body — and by
-    // the key of a translation whose own row names nothing, which is the same
-    // scan's business (`effectiveSchemaOf`).
-    const inherited = await boundTo(this.boundDeps, session, ctx, names)
-    for (const row of inherited) add(row.key, row.locale)
+    // Bound by the row, by the reserved key, by the key's default-locale row or
+    // by a folder — one exact count, with the first fifty named.
+    const bound = await countBoundTo(this.boundDeps, session, ctx, names, {
+      singletonKey: true,
+      going,
+      examples: MAX_USED_BY,
+    })
+    for (const row of bound.examples) add(row.key, row.locale)
 
     // Bound by another component, which is a schema naming this one.
     const bodies = await this.schemas.bodiesIn(scopeOf(ctx), 'current', { session })
     const graph = embedGraphOf(bodies)
+    let embedded = false
     for (const [other, body] of bodies) {
       if (names.includes(other)) continue
       const embeds = (graph.get(other) ?? []).some((edge) => names.includes(edge.name))
       const references = referencesAnyOf(body, names)
-      if (embeds || references) add(SCHEMAS_PREFIX + other, ctx.project.defaultLocale)
+      if (!embeds && !references) continue
+      const key = SCHEMAS_PREFIX + other
+      if (!leaving.has(identityOf(key, ctx.project.defaultLocale))) embedded = true
+      add(key, ctx.project.defaultLocale)
     }
 
     // By key and then by locale, which is the order every other listing of
-    // documents answers in: the three reads above find the same key in
-    // different ways, so without it the order would be an artefact of which
-    // read happened to see a row first.
-    return found
-      .sort((a, b) => (a.key === b.key ? (a.locale < b.locale ? -1 : 1) : a.key < b.key ? -1 : 1))
-      .slice(0, MAX_USED_BY)
+    // documents answers in: the reads above find the same key in different
+    // ways, so without it the order would be an artefact of which read happened
+    // to see a row first.
+    return {
+      any: bound.count > 0 || embedded,
+      usedBy: found
+        .sort((a, b) => (a.key === b.key ? (a.locale < b.locale ? -1 : 1) : a.key < b.key ? -1 : 1))
+        .slice(0, MAX_USED_BY),
+    }
   }
 
   /** The component half of the same refusal, for whatever keys are going. */
@@ -1585,8 +1589,8 @@ export class DocumentsService {
     const names = keys
       .map((key) => schemaNameOf(key))
       .filter((name): name is string => name !== null)
-    const usedBy = await this.componentDependants(session, ctx, names, going)
-    if (usedBy.length > 0) throw new InUseException(usedBy, COMPONENT_IN_USE)
+    const { any, usedBy } = await this.componentDependants(session, ctx, names, going)
+    if (any) throw new InUseException(usedBy, COMPONENT_IN_USE)
   }
 
   /**
