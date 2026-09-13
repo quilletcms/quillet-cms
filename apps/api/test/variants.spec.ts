@@ -69,6 +69,14 @@ describe('variant parameters', () => {
     // query nobody sent, and it must never answer the original.
     [{ w: ['320', '640'] }, 'w', 'Use one of: 320, 640, 960, 1280, 1920, 2560.'],
     [{ f: ['webp', 'avif'] }, 'f', 'Use one of: webp, avif, jpeg, png.'],
+    // `Number()` reads all of these as 640. Same bytes, same key — but each is
+    // a distinct URL a CDN caches separately, and the allow-list is what is
+    // supposed to bound how many of those there can be.
+    [{ w: '0x280' }, 'w', 'Use one of: 320, 640, 960, 1280, 1920, 2560.'],
+    [{ w: '6.4e2' }, 'w', 'Use one of: 320, 640, 960, 1280, 1920, 2560.'],
+    [{ w: '640.0' }, 'w', 'Use one of: 320, 640, 960, 1280, 1920, 2560.'],
+    [{ w: ' 640' }, 'w', 'Use one of: 320, 640, 960, 1280, 1920, 2560.'],
+    [{ w: '+640' }, 'w', 'Use one of: 320, 640, 960, 1280, 1920, 2560.'],
   ])('refuses %p on %s', (query, field, message) => {
     expect(() => parseVariantQuery(query, WIDTHS)).toThrow(FieldValidationException)
     try {

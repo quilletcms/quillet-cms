@@ -31,6 +31,16 @@ export const variantQuerySchema = z.object({
     }),
 })
 
+/**
+ * A width, written the one way a width is written.
+ *
+ * `Number()` alone accepts `0x280`, `6.4e2`, `640.0` and ` 640` as 640. The
+ * bytes would be identical and the cache key the same, but each is a distinct
+ * URL a CDN stores separately — and the allow-list is precisely what is
+ * supposed to bound how many of those can exist for one asset.
+ */
+const WHOLE_NUMBER = /^\d+$/
+
 /** What a caller asked for, before the image itself has a say (§7.1). */
 export type VariantRequest = { width: number | null; format: VariantFormat | null }
 
@@ -74,7 +84,7 @@ export function parseVariantQuery(raw: unknown, widths: number[]): VariantReques
     fields.w = badWidth
   } else if (askedWidth !== undefined && askedWidth !== '') {
     const asked = Number(askedWidth)
-    if (!widths.includes(asked)) fields.w = badWidth
+    if (!WHOLE_NUMBER.test(askedWidth) || !widths.includes(asked)) fields.w = badWidth
     else width = asked
   }
 
