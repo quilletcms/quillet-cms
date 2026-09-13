@@ -78,6 +78,23 @@ export function assertAssetKey(key: string): void {
   })
 }
 
+/**
+ * The same grammar as a question rather than a refusal.
+ *
+ * For a value that is *checked* rather than *used* — `ASSET_S3_PREFIX`, which
+ * is prepended to every key an adapter addresses and so has to satisfy exactly
+ * what the keys do. The alternative was a second, looser pattern in the config
+ * schema, which is how `../escape` became an accepted prefix.
+ */
+export function isAssetKey(key: string): boolean {
+  try {
+    assertAssetKey(key)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** `{projectId}/{assetId}/` — one prefix per asset, the project first (§4.2). */
 export const assetPrefix = (projectId: string, assetId: string): string =>
   `${projectId}/${assetId}/`

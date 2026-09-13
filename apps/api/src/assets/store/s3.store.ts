@@ -90,11 +90,18 @@ export class S3AssetStore implements AssetStore {
    * The shared grammar is checked here rather than trusted: a bucket takes
    * almost any byte sequence as a key, so `p/../escape` would be stored under
    * that name instead of being refused as it is on disk, and the two backends
-   * would disagree about what this API can address.
+   * would disagree about what this API can address. It is checked on the
+   * *joined* key as well, because `ASSET_S3_PREFIX` is addressed by this
+   * adapter exactly as a key is.
    */
   private keyOf(key: string): string {
     assertAssetKey(key)
-    return this.config.prefix ? `${this.config.prefix}/${key}` : key
+    const scoped = this.config.prefix ? `${this.config.prefix}/${key}` : key
+    // The joined key too, and not only the caller's half: the prefix is
+    // configuration, and one grammar for everything an adapter addresses means
+    // there is no second way in even if the schema that validates it changes.
+    assertAssetKey(scoped)
+    return scoped
   }
 
   /**

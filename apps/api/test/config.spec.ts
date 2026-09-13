@@ -152,6 +152,33 @@ describe('parseConfig', () => {
     })
   })
 
+  /**
+   * The prefix is prepended to every key an adapter addresses, so it has to
+   * satisfy the same grammar the keys do. It only refused a leading slash and
+   * whitespace, which let `../escape` through — deployment-configured rather
+   * than request-driven, but the point of one shared grammar is that there is
+   * no second way in.
+   */
+  it('holds ASSET_S3_PREFIX to the one asset-key grammar', () => {
+    for (const prefix of ['../escape', 'a/../b', './here', 'a//b', 'has space', 'holds"quote']) {
+      expect(() => parseConfig({ ...valid, ASSET_S3_PREFIX: prefix })).toThrow(/ASSET_S3_PREFIX/)
+    }
+    expect(parseConfig({ ...valid, ASSET_S3_PREFIX: '' }).assets.s3).toBeNull()
+    for (const prefix of ['cms', 'cms/assets', 'cms-1_2.3']) {
+      expect(() =>
+        parseConfig({
+          ...valid,
+          ASSET_BACKEND: 's3',
+          ASSET_S3_ENDPOINT: 'http://localhost:9000',
+          ASSET_S3_BUCKET: 'b',
+          ASSET_S3_ACCESS_KEY_ID: 'k',
+          ASSET_S3_SECRET_ACCESS_KEY: 's',
+          ASSET_S3_PREFIX: prefix,
+        }),
+      ).not.toThrow()
+    }
+  })
+
   it('parses byte sizes, widths and the allow-list, and refuses what it cannot read', () => {
     const parsed = parseConfig({
       ...valid,

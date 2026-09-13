@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isAssetKey } from '../assets/store/asset-store'
 import {
   AUTH_RATE_LIMIT_DEFAULT,
   AUTH_RATE_LIMIT_WINDOW_MS_DEFAULT,
@@ -126,10 +127,17 @@ const shape = z.object({
   ASSET_S3_ACCESS_KEY_ID: z.string().min(1).optional(),
   ASSET_S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
   ASSET_S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('false'),
+  // Held to the *asset key* grammar, not a looser one of its own: it is
+  // prepended to every key an adapter addresses, and a second pattern here is
+  // how `../escape` became an accepted prefix while the keys under it were
+  // refused.
   ASSET_S3_PREFIX: z
     .string()
-    .regex(/^(?!\/)[^\s]*$/, 'no leading slash')
-    .default(''),
+    .default('')
+    .refine(
+      (prefix) => prefix === '' || isAssetKey(prefix),
+      'letters, digits, `.`, `_`, `-` and `/` only, with no leading slash and no empty, `.` or `..` segment',
+    ),
   // A CDN in front of `/d/v1/*/assets/*`. No trailing slash, because every URL
   // this API hands out is built by concatenating a path onto it.
   ASSET_PUBLIC_URL: z
