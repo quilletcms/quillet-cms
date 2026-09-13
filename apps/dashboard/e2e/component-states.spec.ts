@@ -589,7 +589,8 @@ test.describe('the media page', () => {
     await expect(list.getByRole('button', { name: 'photo.jpg' })).toHaveAccessibleDescription(
       /2400 × 1350$/,
     )
-    await expect(page.getByTestId('media-usage')).toHaveText(/of 5 GB used$/)
+    // The quota this suite runs with (`api.env`), not the default one.
+    await expect(page.getByTestId('media-usage')).toHaveText(/of 1 MB used$/)
     await expectFitsWhenNarrow(page)
     await shot(page, 'media-grid')
     await axeIsClean(page)

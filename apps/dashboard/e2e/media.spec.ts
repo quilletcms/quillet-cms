@@ -215,6 +215,49 @@ test('uploads, describes, embeds, is refused a delete, and deletes', async ({ pa
   expect((await request.get(chosenUrl)).status()).toBe(404)
 })
 
+test('a project that has filled its quota is refused under the file', async ({ page }) => {
+  // The 409 `quota_exceeded`, against the real API rather than the double.
+  // It was unit-only because the default quota is 5 GB and no test can fill
+  // one; `api.env` sets 1 MB for the suite, which every other project here
+  // stays fifty times under.
+  const slug = await createProject(page.request, { slug: `quota-${unique()}`, name: 'Quota' })
+  await page.goto(`/p/${slug}/media`)
+
+  // Padded PDFs, because the type is sniffed from the header and the padding
+  // never reaches `sharp`. Different fill bytes, or the second would be a
+  // dedup — a 200 and "Already in this project" — rather than an upload.
+  const pdf = await readFile(fixture('note.pdf'))
+  const padded = (fill: number, bytes: number) => ({
+    name: `big-${fill}.pdf`,
+    mimeType: 'application/pdf',
+    buffer: Buffer.concat([pdf, Buffer.alloc(bytes, fill)]),
+  })
+
+  const first = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Upload files' }).click()
+  await (await first).setFiles(padded(0x20, 700_000))
+  await expect(
+    page.getByRole('listitem', { name: 'big-32.pdf' }).getByText('Uploaded'),
+  ).toBeVisible()
+
+  const second = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Upload files' }).click()
+  await (await second).setFiles(padded(0x41, 700_000))
+  // The API's own sentence, under the file it is about — a 409 carries no
+  // `fields`, so the envelope's `message` is what the row shows (§9.2).
+  await expect(page.getByRole('listitem', { name: 'big-65.pdf' }).getByRole('alert')).toHaveText(
+    /^This project has used .+ of its 1 MB; delete something first\.$/,
+  )
+  // Not retryable: the same bytes will not fit any more than they just did.
+  await expect(
+    page.getByRole('listitem', { name: 'big-65.pdf' }).getByRole('button', { name: /^Retry/ }),
+  ).toHaveCount(0)
+  // The one that did go up is untouched, and the counter never moved for the
+  // one that did not (§5.2 step 6 reverses it).
+  await expect(page.getByRole('list', { name: 'Files' }).getByRole('listitem')).toHaveCount(1)
+  await expect(page.getByTestId('media-usage')).toHaveText(/of 1 MB used$/)
+})
+
 test('the JSON view inserts a pointer at the cursor', async ({ page }) => {
   const slug = await aProjectWithAPage(page.request)
   await page.goto(`/p/${slug}/media`)
