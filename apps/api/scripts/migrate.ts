@@ -42,12 +42,20 @@ export async function syncEveryIndex(connection: Connection): Promise<IndexSyncR
 }
 
 /**
- * Environments whose key the delivery API now reserves.
+ * Environments whose key the delivery API now reserves, and the one route each
+ * of them loses.
  *
- * Not renamed — that is a decision for the project's owner, and renaming one
- * would break every delivery URL that names it — but named in the job's
- * output, because their content is unreachable until they are: under
- * `/d/v1/{project}/assets/…` the bytes route answers, not the environment.
+ * The collision is narrower than it looks: the bytes route's `@Get(':id')`
+ * matches exactly one segment, so all it takes from `DeliveryController` is
+ * `/d/v1/{project}/assets/list`. `/d/v1/{project}/assets/content/{key}` — and
+ * any deeper key — still reaches the environment, so its *content* is not
+ * unreachable and the job must not say it is.
+ *
+ * Nor is it renamed here. That is a decision for the project's owner, and the
+ * API has no rename either: an operator who wants the key back can only delete
+ * the environment (losing its documents) and recreate it under another name,
+ * which is why the job reports rather than acts. The route is named so the
+ * operator can see exactly what a caller would have to move.
  *
  * Read straight off the connection's models rather than through a service:
  * this runs in an application context with no HTTP surface, and a migration
@@ -56,7 +64,7 @@ export async function syncEveryIndex(connection: Connection): Promise<IndexSyncR
  */
 export async function warnReservedEnvironments(
   connection: Connection,
-): Promise<{ project: string; key: string }[]> {
+): Promise<{ project: string; key: string; shadows: string }[]> {
   const environments = await connection.models.Environment.find({
     key: { $in: RESERVED_ENVIRONMENT_KEYS },
   })
@@ -73,10 +81,10 @@ export async function warnReservedEnvironments(
   const slugOf = new Map(projects.map((project) => [String(project._id), project.slug]))
   // The id where a project has gone missing: an orphaned environment is still
   // worth reporting, and an operator can find it by that.
-  return environments.map((environment) => ({
-    project: slugOf.get(String(environment.projectId)) ?? String(environment.projectId),
-    key: environment.key,
-  }))
+  return environments.map((environment) => {
+    const project = slugOf.get(String(environment.projectId)) ?? String(environment.projectId)
+    return { project, key: environment.key, shadows: `/d/v1/${project}/assets/list` }
+  })
 }
 
 /**
@@ -109,9 +117,10 @@ async function migrate(): Promise<void> {
       process.stdout.write(`${JSON.stringify({ event: 'index.synced', ...report })}\n`)
     }
     // On stdout with everything else, and not a failure: the deployment is
-    // correct, one environment in it is merely unreachable until somebody
-    // renames it. A job that exited non-zero here would stop a rollout over
-    // data it is not allowed to change.
+    // correct, and one environment in it has lost a single delivery route to
+    // the bytes route. A job that exited non-zero here would stop a rollout
+    // over data it is not allowed to change — and cannot change, since the API
+    // has no rename.
     for (const shadowed of await warnReservedEnvironments(connection)) {
       process.stdout.write(`${JSON.stringify({ event: 'environment.reserved', ...shadowed })}\n`)
     }

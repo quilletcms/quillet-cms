@@ -135,15 +135,18 @@ describe('the index migration', () => {
   })
 
   /**
-   * An environment the delivery API now shadows.
+   * An environment the delivery API now shadows — and *only* the one route it
+   * really shadows.
    *
-   * Not renamed — that is the project owner's decision, and renaming one would
-   * break every delivery URL pointing at it — but named in the job's output,
-   * because until it is renamed `d/v1/{project}/assets/…` belongs to the bytes
-   * route and its content is unreachable. A row written before the key was
-   * reserved is the only way one can exist: the API refuses it now.
+   * `@Get(':id')` on the bytes route matches exactly one segment, so what it
+   * takes from `DeliveryController` is `/d/v1/{project}/assets/list` and
+   * nothing else: `/d/v1/{project}/assets/content/{key}`, at any depth, still
+   * reaches the environment. The job names that route rather than claiming the
+   * environment's content is unreachable, which it is not. A row written
+   * before the key was reserved is the only way one can exist: the API refuses
+   * it now, and offers no rename.
    */
-  it('warns about an environment named assets, per project', async () => {
+  it('warns about an environment named assets, naming the route it shadows', async () => {
     const { cookie } = await registerAndLogin(harness.app)
     const project = await createProject(harness.app, cookie)
     const environments = harness.app.get<Model<EnvironmentDocument>>(
@@ -157,7 +160,7 @@ describe('the index migration', () => {
     })
 
     expect(await warnReservedEnvironments(connection)).toEqual([
-      { project: project.slug, key: 'assets' },
+      { project: project.slug, key: 'assets', shadows: `/d/v1/${project.slug}/assets/list` },
     ])
 
     await environments.deleteMany({ key: 'assets' }).exec()
