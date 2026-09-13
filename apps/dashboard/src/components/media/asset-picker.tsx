@@ -218,9 +218,19 @@ function PickerBody({
    * has told somebody to go and upload a file that is already there.
    */
   const constrained = pinned || widget !== 'file' || maxBytes !== undefined
-  const filtered = searched || constrained
+  /**
+   * Whether the project holds no file at all, which is a different fact from
+   * this listing being empty.
+   *
+   * `usage.bytes` is the project's own total and rides on every page of every
+   * listing, whatever filter asked for it — so telling an empty project apart
+   * from a listing a filter emptied costs nothing, and the dialog can say the
+   * true one of the two rather than guessing. Without it, a field that pins
+   * `image/*` could never reach "No files in this project yet" at all.
+   */
+  const projectEmpty = (assets.usage?.bytes ?? 0) === 0
   /** The project holds nothing at all — not "nothing matches". */
-  const bare = empty && !filtered
+  const bare = empty && !searched && (!constrained || projectEmpty)
   // The one state whose action is the whole point: an empty project needs an
   // upload, so that button takes focus rather than a search box with nothing
   // to search.

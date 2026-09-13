@@ -211,6 +211,7 @@ describe('the asset picker', () => {
 
     server.resetHandlers()
     state.assets = []
+    state.assetBytes = 0
     const third = renderPicker()
     expect(
       await screen.findByText('No files in this project yet — upload one.'),
@@ -336,8 +337,9 @@ describe('the asset picker', () => {
     ).toBeInTheDocument()
   })
 
-  it('still says "no files yet" where nothing but the project could have emptied it', async () => {
+  it('still says "no files yet" for an empty project, whatever the field pins', async () => {
     state.assets = []
+    state.assetBytes = 0
     // A picker with no `accept`, no `maxBytes` and the widget that pins no
     // family: the listing it asked for is the whole project, so an empty
     // answer *is* an empty project and the upload is the only thing to offer.
@@ -350,13 +352,17 @@ describe('the asset picker', () => {
     expect(within(first).queryByRole('searchbox', { name: 'Search by name' })).toBeNull()
     plain.unmount()
 
-    // Through a field with limits, the same empty project is a listing the
-    // dialog never saw all of — so it says the one thing that is true either
-    // way rather than guessing which it is.
-    renderPicker({ widget: 'file', accept: ['video/mp4'], maxBytes: 10 })
+    // And through a field that pins everything it can: the listing is not the
+    // whole project, but `usage.bytes` on the page it just read is, so the
+    // dialog knows this really is an empty project rather than guessing.
+    renderPicker({ widget: 'image', accept: ['image/png'], maxBytes: 10 })
     const second = await screen.findByRole('dialog')
-    expect(await within(second).findByText('No files match')).toBeInTheDocument()
-    expect(within(second).queryByText('No files in this project yet — upload one.')).toBeNull()
+    expect(
+      await within(second).findByText('No files in this project yet — upload one.'),
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(within(second).getByRole('button', { name: 'Upload' })).toHaveFocus(),
+    )
   })
 
   it('offers the next page from the empty state rather than under it', async () => {
@@ -369,6 +375,7 @@ describe('the asset picker', () => {
         createdAt: `2026-09-${String(i + 1).padStart(2, '0')}T00:00:00.000Z`,
       }),
     )
+    state.assetBytes = state.assets.reduce((sum, asset) => sum + asset.size, 0)
     renderPicker({ widget: 'file', maxBytes: 1 })
     const dialog = await screen.findByRole('dialog')
     const heading = await within(dialog).findByText('No files match')
