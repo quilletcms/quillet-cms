@@ -121,6 +121,17 @@ out(
     .withExif({ IFD0: { Make: 'Quillet Test Camera', Copyright: 'strip me' } })
     .toBuffer(),
 )
+// The same animation again, tagged "rotate 90°". `sharp` cannot rotate a
+// multi-page image at all — the strip pass throws on this one — so §7.3's pass
+// has to stand aside and leave the bytes alone. `withMetadata` is the spelling
+// that writes the orientation tag, as it is for `rotated.jpg`.
+out(
+  'animated-rotated.webp',
+  await sharp(gif([0, 1], true), { animated: true })
+    .webp({ quality: 90 })
+    .withMetadata({ orientation: 6 })
+    .toBuffer(),
+)
 
 out(
   'sample.pdf',
