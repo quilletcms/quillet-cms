@@ -65,6 +65,16 @@ describe('the SVG scanner', () => {
     // Text content is displayed, never interpreted, so the references in it
     // are left alone: decoding them would refuse a drawing of a code snippet.
     ['markup shown as text', '<svg><text>&lt;script&gt;alert(1)&lt;/script&gt;</text></svg>'],
+    // The known bound of the *raw* pass, pinned here because it has been
+    // described wrongly before. The raw pass is structure-blind — it reads the
+    // bytes, not the document — but what that costs is narrower than it sounds:
+    // an attribute rule wants whitespace in front of the attribute name, and
+    // drawn text almost never supplies it. So an href written as text is
+    // accepted whether it points inside the file or outside it, same-origin or
+    // not. What the blindness really costs is the two cases below the refusals
+    // list, and those are the ones a reader should be shown.
+    ['an href drawn as text', '<svg><text>href="/docs"</text></svg>'],
+    ['a remote href drawn as text', '<svg><text>href="https://evil.example/x"</text></svg>'],
     ['an ampersand in an attribute value', '<svg><desc>x</desc><rect id="a&amp;b"/></svg>'],
     // A stray quote in drawn text, in a comment, in a processing instruction
     // or in a CDATA section is ordinary content. It must not change how
@@ -605,6 +615,17 @@ describe('the SVG scanner', () => {
       '<svg><style>.a:before{content:"<b"}</style><style>&#64;import "https://evil.example/x.css";</style></svg>',
       'external reference',
     ],
+    // The other half of the raw pass being structure-blind, and the half that
+    // actually costs something: a drawing of an at-rule and a drawing of a
+    // start tag are refused although a browser paints both. Pinned as refusals
+    // rather than left to a description, because the description that was
+    // carried forward used an `href` example that this scanner accepts.
+    [
+      'an at-rule drawn as text',
+      '<svg><text>@import url(https://example.test/x.css)</text></svg>',
+      'external reference',
+    ],
+    ['a start tag drawn as text', '<svg><text><script></text></svg>', 'script'],
   ])('refuses %s', (_, text, rule) => {
     expect(scanSvg(text)).toBe(rule)
   })
