@@ -98,10 +98,15 @@ function MediaPage() {
   }
 
   return (
+    // `min-h-full` so the target is the screen and not just the tiles: a
+    // project with three files draws a grid a fifth of the way down the page,
+    // and a drop into the room under it has to land somewhere. 100% of the
+    // scrolling `main`'s content box, which is exactly what fits inside its
+    // padding — so it never adds a scrollbar of its own.
     <DropZone
       onFiles={queue.add}
       data-testid="media-drop-target"
-      className="mx-auto flex w-full max-w-6xl flex-col gap-6"
+      className="mx-auto flex min-h-full w-full max-w-6xl flex-col gap-6"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>

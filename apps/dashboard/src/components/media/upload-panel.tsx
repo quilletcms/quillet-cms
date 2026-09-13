@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import type { UploadRow, UploadStatus } from './use-upload-queue'
 
@@ -96,7 +97,17 @@ export function UploadPanel({ rows, summary, onDismiss, onRetry }: UploadPanelPr
                 className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
               >
                 <div
-                  className="h-full rounded-full bg-primary transition-[width] duration-200"
+                  className={cn(
+                    'h-full rounded-full transition-[width] duration-200',
+                    // A finished bar is a full-width rule at full strength, and
+                    // a panel of ten of them reads as ten emphatic lines with
+                    // the one row that still needs somebody lost among them.
+                    // What is moving keeps the weight; what is done recedes to
+                    // its word.
+                    row.status === 'done' || row.status === 'duplicate'
+                      ? 'bg-primary/25'
+                      : 'bg-primary',
+                  )}
                   style={{ width: `${row.progress}%` }}
                 />
               </div>
