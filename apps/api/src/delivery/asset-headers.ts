@@ -31,6 +31,23 @@ export const isInline = (mime: string): boolean =>
 const FALLBACK_NAME = 'file'
 
 /**
+ * RFC 8187's ext-value: `attr-char` and percent escapes, and nothing else.
+ *
+ * `encodeURIComponent` is close but not the same set — it leaves `'`, `(`, `)`
+ * and `*` unescaped, and none of the four is an `attr-char`. `'` is the
+ * damaging one, because it is the delimiter the ext-value itself is built from:
+ * a strict parser reading `filename*=UTF-8''it's.png` takes the name as `it`
+ * and reads what follows as some other parameter. Escaping more than the
+ * grammar demands is always legal, so the four are percent-encoded afterwards
+ * rather than the whole encoder being rewritten.
+ */
+const extValue = (name: string): string =>
+  encodeURIComponent(name).replace(
+    /['()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  )
+
+/**
  * Both spellings of the filename: an ASCII fallback and the RFC 8187 form every
  * current browser reads.
  *
@@ -47,7 +64,7 @@ export function dispositionFor(mime: string, name: string): string {
       .replace(/[^\x20-\x7e]/g, '')
       .replace(/["\\]/g, '')
       .trim() || FALLBACK_NAME
-  const encoded = encodeURIComponent(name.trim()) || FALLBACK_NAME
+  const encoded = extValue(name.trim()) || FALLBACK_NAME
   return `${isInline(mime) ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encoded}`
 }
 

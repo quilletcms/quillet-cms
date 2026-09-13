@@ -37,6 +37,22 @@ describe('asset response headers', () => {
     // that names the fallback twice.
     ['image/png', '', `inline; filename="file"; filename*=UTF-8''file`],
     ['image/png', '   ', `inline; filename="file"; filename*=UTF-8''file`],
+    // RFC 8187's ext-value may hold `attr-char` and percent escapes and nothing
+    // else. `'` is the damaging one: it is the delimiter, so a strict parser
+    // reading `filename*=UTF-8''it's.png` takes the name as `it` and whatever
+    // follows as another parameter. `*`, `(` and `)` are not `attr-char`s
+    // either, and `encodeURIComponent` leaves all four alone.
+    [
+      'image/png',
+      "it's (a) *star*.png",
+      `inline; filename="it's (a) *star*.png"; filename*=UTF-8''it%27s%20%28a%29%20%2Astar%2A.png`,
+    ],
+    // `!`, `-`, `.`, `_` and `~` *are* `attr-char`s, so they stay as they are.
+    [
+      'image/png',
+      'a!b-c.d_e~f.png',
+      `inline; filename="a!b-c.d_e~f.png"; filename*=UTF-8''a!b-c.d_e~f.png`,
+    ],
   ])('dispositionFor(%s, %p)', (mime, name, expected) => {
     expect(dispositionFor(mime, name)).toBe(expected)
   })
