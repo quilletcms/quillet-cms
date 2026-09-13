@@ -333,7 +333,7 @@ export class DocumentsService {
     // barred from a `dashboard`-only folder could still learn, key by key,
     // which documents that folder holds.
     const checked = await assertMayWrite(this.folders, ctx, parsed)
-    const deleted = await this.removeInSession(null, ctx, parsed, wanted, checked, true)
+    const deleted = await this.removeOnce(ctx, parsed, wanted, checked)
     if (!deleted) throw new NotFoundException(NO_SUCH_DOCUMENT)
 
     // The same event a publish raises, and for the same reason: a document
@@ -432,19 +432,18 @@ export class DocumentsService {
    *
    * A schema binds a *key* (§11), and the place that fact is stored is the
    * default locale's row: a translation that names nothing of its own resolves
-   * through it. Soft-deleting that row therefore unbound every translation of
-   * the key with no refusal and no trace — a body sanitised a moment earlier
-   * was stored raw on its next save, delivered raw, no longer validated, no
-   * longer reference-checked and no longer counted by the delete guard, so the
-   * component became deletable underneath a live instance of it.
+   * through it. What keeps that true across this delete is that the binding is
+   * read from the row whether or not it is soft-deleted
+   * (`defaultLocaleSchemas`) — this stamp does not carry it, and nothing
+   * depends on it having run.
    *
-   * So the binding moves onto the rows that are staying, which leaves every one
-   * of them bound to exactly what it was bound to a moment before and is the
-   * same fact written in a place the delete does not remove. Before the delete
-   * rather than after it, and in the caller's session where there is one: a
-   * stamp that lands without the delete is a no-op — each row names what it
-   * already resolved to — where a delete that lands without the stamp is the
-   * defect.
+   * It runs because an explicit binding on each row is cheaper to reason about
+   * than one inherited from a row that is no longer listed: every one of them
+   * ends up naming exactly what it resolved to a moment before. Before the
+   * delete rather than after it, and in the caller's session, which both
+   * callers now hold: the stamp and the delete are one decision, and a stamp
+   * that committed without its delete would rebind rows nothing asked to
+   * rebind.
    *
    * Past `MAX_REBOUND` rows it refuses instead. Fail closed: leaving some rows
    * stamped and others unbound is the one outcome worse than either.
@@ -1771,6 +1770,40 @@ export class DocumentsService {
       }
     }
     return heads
+  }
+
+  /**
+   * The transactional part of a single delete.
+   *
+   * A delete is two writes, and they are one decision: the key's binding is
+   * stamped onto the translations that resolve through this row, and then the
+   * row is marked deleted (`rebindTranslations`). Held apart, a write landing
+   * between them was never stamped — and a stamp that commits without its
+   * delete rebinds rows nothing asked to rebind. `sync/bulk` reaches
+   * `removeInSession` inside the push's own transaction; this is the other
+   * route to it, and it holds one for the same reason.
+   *
+   * `withTransaction` rather than a manual start/commit/abort, exactly as
+   * `writeOnce` does: it retries the whole callback on the transient errors a
+   * replica set can raise mid-election. The callback assigns rather than
+   * appends, so a retry answers about the run that committed.
+   */
+  private async removeOnce(
+    ctx: ContentContext,
+    parsed: ParsedKey,
+    locale: string,
+    checked: EffectiveFolderSettings,
+  ): Promise<boolean> {
+    const session = await this.connection.startSession()
+    try {
+      let deleted = false
+      await session.withTransaction(async () => {
+        deleted = await this.removeInSession(session, ctx, parsed, locale, checked, true)
+      })
+      return deleted
+    } finally {
+      await session.endSession()
+    }
   }
 
   /** One attempt at the transactional part of a single write. */

@@ -1284,6 +1284,35 @@ describe('component settings, end to end', () => {
       expect(served.body.content).toEqual({ body: '<p>Hallo</p>' })
     })
 
+    it('rebinds and deletes in one transaction, or does neither', async () => {
+      const { api } = await notes()
+      await api
+        .put('notes/one', 'de-DE', { type: 'json', content: { body: '<p>Hallo</p>' } })
+        .expect(200)
+
+      // The delete stamps the key's binding onto its translations and then
+      // marks the row deleted. Two writes, one decision: a stamp that lands
+      // without its delete would rebind rows nothing asked to rebind, and —
+      // when the single route held no session — a write landing between them
+      // was never stamped at all.
+      const documents = app.get<Model<DocumentDocument>>(getModelToken(DocumentSchemaClass.name))
+      const save = jest
+        .spyOn(documents.prototype as unknown as { save: () => Promise<unknown> }, 'save')
+        .mockRejectedValueOnce(new Error('the delete could not be written'))
+      try {
+        await api.del('notes/one', 'en-US').expect(500)
+      } finally {
+        save.mockRestore()
+      }
+
+      // Neither half is in the database: the row is still there, and still the
+      // only place the key's binding is written down.
+      expect((await api.get('notes/one', 'en-US').expect(200)).body.schema).toBe('note')
+      const translation = await api.get('notes/one', 'de-DE').expect(200)
+      expect(translation.body.schema).toBeNull()
+      expect(translation.body.schemaSource).toBe('key')
+    })
+
     it('binds a translation written after the binding row was deleted', async () => {
       const { api, d } = await fixture(['en-US', 'de-DE', 'fr-FR'])
       const dirty = '<p onclick="steal()">Hallo<script>steal()</script></p>'
