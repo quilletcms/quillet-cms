@@ -1,9 +1,11 @@
 import { useRef, type ReactNode } from 'react'
+import { useDocumentTitle } from '@/lib/use-document-title'
 import { Sidebar } from './sidebar'
 import { CONTENT_ID, SkipLink } from './skip-link'
 import { ShellSlotsProvider } from './slots'
 import { TopBar } from './top-bar'
 import { useRouteFocus } from './use-route-focus'
+import { useShellSlots } from './use-shell-slots'
 import type { components } from '@/api/schema'
 
 type ProjectView = components['schemas']['ProjectView']
@@ -38,6 +40,7 @@ export function AppShell({ project, environments, env, children }: AppShellProps
 
   return (
     <ShellSlotsProvider>
+      <ShellDocumentTitle project={project} />
       {/* The one row is `minmax(0, 1fr)` rather than the implicit `auto`: an
           auto row grows to its content, and a Details column taller than the
           window then stretched the whole shell past it — the page scrolled,
@@ -61,4 +64,22 @@ export function AppShell({ project, environments, env, children }: AppShellProps
       </div>
     </ShellSlotsProvider>
   )
+}
+
+/**
+ * Names the tab after the page, from the breadcrumb the page already set.
+ *
+ * A component rather than a call in `AppShell` because the trail lives in the
+ * context `AppShell` itself provides, and a provider cannot read its own
+ * value. It renders nothing; it exists to be inside.
+ *
+ * The last crumb and the project, in that order: "landing/hero · Handbook".
+ * A whole trail would put the part that differs between two open documents
+ * last, which is the part a tab has no room for.
+ */
+function ShellDocumentTitle({ project }: { project: ProjectView }) {
+  const { trail } = useShellSlots()
+  const page = trail.at(-1)?.label
+  useDocumentTitle(page ? `${page} · ${project.name}` : project.name)
+  return null
 }

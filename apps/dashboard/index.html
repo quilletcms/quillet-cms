@@ -4,6 +4,61 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Quillet</title>
+    <meta
+      name="description"
+      content="Quillet CMS — write, translate and publish structured content."
+    />
+
+    <!--
+      Three icons for three readerships. `favicon.svg` is what every current
+      browser takes, and it is the mark itself rather than a picture of it, so
+      it is sharp on any display. `favicon.ico` carries 16, 32 and 48 pixel
+      renderings for everything older and for the address bar's own cache.
+      `apple-touch-icon.png` is full-bleed because iOS rounds its own corners,
+      and a tile with corners inside that mask would look like a sticker.
+
+      All of them are written by `scripts/make-icons.ts` from the numbers in
+      `src/components/brand/mark.ts`; none of them is hand-drawn.
+    -->
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <!-- What the browser paints around the page: its own chrome on mobile, and
+         the canvas behind the document before the stylesheet has loaded. The
+         two values are `--background` in each theme. -->
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
+
+    <!--
+      The theme, before the first paint.
+
+      React decides everything else about this page, and it decides it after the
+      bundle has parsed — which for a person who chose the dark theme is a white
+      flash on every reload. This runs from the markup instead, so `html.dark`
+      is already set when the stylesheet arrives.
+
+      Deliberately duplicated: `src/lib/theme.ts` owns the same key and the same
+      rule for the running application. There is no module system yet at this
+      point in the document, and a second request for four lines would cost more
+      than the flash it prevents. The storage key is spelled in both places.
+    -->
+    <script>
+      try {
+        var choice = localStorage.getItem('quillet.theme')
+        if (
+          choice === 'dark' ||
+          (choice !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+        ) {
+          document.documentElement.classList.add('dark')
+        }
+      } catch (error) {
+        // Storage can be denied outright — a blocked third-party context, or
+        // Safari in private browsing. The system preference is then the only
+        // answer available, and it is the right default anyway.
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -607,6 +607,33 @@ body; each document row in the tree has a menu (⋮, or Shift+F10) offering
 the current page; the first Tab on any project page is **Skip to content**, and
 following a section link moves focus to what arrived.
 
+**What the dashboard looks like.** The mark is a nib on a rounded tile, and it
+is one shape rather than a folder of them: `apps/dashboard/src/components/brand/mark.ts`
+holds the geometry, `logo.tsx` draws it on screen from the palette's `--brand`
+tokens, and `npm run icons -w apps/dashboard` draws the same numbers into
+`public/` as `favicon.svg`, a three-size `favicon.ico`, a full-bleed
+`apple-touch-icon.png` and the two PNGs `site.webmanifest` names. The generator
+writes those five files and nothing runs it automatically; regenerate and
+commit when the mark moves. The logo sits at the head of the sidebar, on the
+projects list, over both auth forms and on the chrome-less status pages, which
+are the only screens in the dashboard with nothing else on them to say what
+failed to open. `public/` also holds a `robots.txt` that disallows everything:
+the dashboard is behind a session, so a crawler following a project link would
+only ever collect sign-in pages — and a real file there is what stops the SPA
+fallback from answering that address with HTML.
+
+The palette's dark half — every token, every `dark:` variant — is now reachable:
+the foot of the sidebar and the projects list carry a **Theme** control offering
+Light, Dark and System, System being the default and a live subscription to
+`prefers-color-scheme` rather than a reading taken once. The choice is kept in
+`localStorage` under `quillet.theme`, `system` being stored as the absence of a
+value, and `index.html` reads it in a script before the bundle so a dark theme
+never starts with a white flash. Both themes are axe-clean on every screen.
+
+And the browser tab is named after the page rather than after the product:
+"landing/hero · Handbook · Quillet" for an open document, "Projects · Quillet"
+for the list, the product alone for a route that never became a page.
+
 ## Components
 
 A **component** is a reusable shape of content — a hero, a call to action, a page

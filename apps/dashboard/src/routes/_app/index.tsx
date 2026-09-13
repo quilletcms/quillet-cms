@@ -1,12 +1,15 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useMe } from '@/api/hooks/auth'
 import { useProjects } from '@/api/hooks/projects'
+import { QuilletLogo } from '@/components/brand/logo'
 import { SignOutButton } from '@/components/sign-out-button'
+import { ThemeToggle } from '@/components/theme-toggle'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
 import { Button } from '@/components/ui/button'
 import { copy } from '@/lib/copy'
+import { useDocumentTitle } from '@/lib/use-document-title'
 
 export const Route = createFileRoute('/_app/')({
   component: ProjectsPage,
@@ -16,31 +19,39 @@ export const Route = createFileRoute('/_app/')({
  * The way in to everything else, and the one signed-in page outside the project
  * shell — there is no project yet to draw a sidebar for, so the session lives
  * in this page's own header instead.
+ *
+ * Two rows rather than one: the logo and the session are about the application,
+ * the heading and New project are about the list underneath. Putting them on
+ * one line made "Projects" compete with the product's own name for the same
+ * corner, and left the only way to create one floating in a row of its own.
  */
 function ProjectsPage() {
   const projects = useProjects()
   const me = useMe()
   const hasProjects = projects.data && projects.data.length > 0
+  useDocumentTitle('Projects')
 
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-6 p-6">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="font-heading text-2xl font-semibold">Projects</h1>
-        <div className="flex items-center gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
+        <QuilletLogo />
+        <div className="flex items-center gap-2">
           <span className="truncate text-sm text-muted-foreground">{me.data?.email}</span>
+          <ThemeToggle />
           <SignOutButton />
         </div>
       </header>
 
-      {/* Only once there is a list to add to: an empty screen offers the same
-          action in the middle of it, and two of them is one too many. */}
-      {hasProjects ? (
-        <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="font-heading text-2xl font-semibold">Projects</h1>
+        {/* Only once there is a list to add to: an empty screen offers the same
+            action in the middle of it, and two of them is one too many. */}
+        {hasProjects ? (
           <Button asChild>
             <Link to="/projects/new">New project</Link>
           </Button>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
 
       <ProjectList projects={projects} />
     </main>
