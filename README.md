@@ -1284,7 +1284,7 @@ The suite is eleven files:
 | `media.spec.ts`            | A real JPEG through the chooser and a PNG by drop, the same bytes recognised as one file, an executable and an oversize file refused under their rows, alt text saved, the URL copied and fetched as a WebP variant, the image placed in a page from the form, named under Used by, refused a delete until the page lets go, then deleted with its URL gone.                                                                                                                                 |
 | `component-states.spec.ts` | Every screen the schemas and references work added — the Components library, both editor views, the New component dialog, the picker, Used by, the refusal — and the Media page, the detail sheet, the asset picker and the image field, in each state each has, at both widths, fitting 1024 px and axe-clean in every state but the wait.                                                                                                                                                  |
 | `followup-states.spec.ts`  | The states the v1 follow-ups added — the role refusals on Keys and Members, a save refused above the editor, the conflict's reload and the edit it offers back, a translation's inherited problem, the unknown-locale state, a schema closure cut off at its bound, a history of more than one page — photographed at both widths and axe-clean.                                                                                                                                             |
-| `project-settings.spec.ts` | The locale picker searched from the keyboard on both project forms, a locale the API will not let go refused under its field, an environment deleted with its counts named first and the keys it revoked shown as revoked — each photographed in its states at both widths and audited.                                                                                                                                                                                                      |
+| `project-settings.spec.ts` | The locale picker searched from the keyboard on both project forms, a locale the API will not let go refused under its field, an environment deleted with its counts named first and a count that failed retried inside the dialog — each photographed in its states at both widths and audited. It does not open Keys afterwards, so the **Revoked** badge is a state no spec in this suite renders.                                                                                        |
 
 Every populated screen is also measured: at 1024 px it must not scroll
 sideways, inside the project shell it must not scroll as a whole (only the
@@ -1300,6 +1300,19 @@ from the media library and a link, translate it, publish both locales, take
 **Download types** and see `Cta`, `Hero` and a `sections` list of the two of
 them in the file, read the page back from delivery in each locale, and try to
 delete the `hero` component — which is refused, naming what uses it.
+
+Do it at 1280 and again at 1024, because three of the things it settles are
+things no assertion in the suite can reach. **A drag lands where the insertion
+line promised**: the line is a two-pixel border drawn on the row a drop would
+land beside, and whether the row it names is the row the field arrives at is a
+question about a real pointer. **Five levels of nesting is still a form
+somebody can fill in at 1024 px**: the page's block list, a Hero block, its
+embedded CTA, that CTA's link and the address inside it — the innermost box is
+220 px wide there against 476 px at 1280, and nothing but looking at it says
+whether that is a field or a slot. **Pasted rich text comes back cleaned rather
+than stored**: paste a paragraph out of a word processor, save, and read what
+the editor holds afterwards — it should be the body the API sanitised and
+answered with, not the markup that was typed.
 
 Screenshots land in `apps/dashboard/screenshots/`, named
 `<screen>-<state>-<width>.png`. They are gitignored on purpose: they are what a
