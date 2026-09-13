@@ -1,5 +1,5 @@
 import { SCHEMA_NAME_PATTERN } from './schema-key'
-import type { Widget } from './x-quillet'
+import { isFileWidget, type Widget } from './x-quillet'
 
 /** What a pattern puts where a body has an array index. */
 export const WILDCARD = '*'
@@ -62,6 +62,23 @@ export type SchemaPath = {
   ref?: string
   /** The widget this property declares, if any. */
   widget?: Widget
+  /**
+   * The types the asset in this slot may have, where the property declares a
+   * file widget and an `accept` (file storage §8.2).
+   *
+   * Carried by the walk rather than read off the node a second time, for the
+   * reason the widget is: "where does a body hold an asset" and "what may that
+   * asset be" are one question asked of one node, and a second reader would
+   * eventually answer the first at a path the first reader never found.
+   *
+   * Absent on anything but a file widget, whatever the node says. The gate
+   * refuses the two keys elsewhere (`fileSettingNeedsWidget`), so a node that
+   * still carries one was stored before that rule — and an `accept` nothing
+   * enforces is better than one enforced on a link.
+   */
+  accept?: string[]
+  /** The same for `maxBytes`. */
+  maxBytes?: number
   /** `false` only where the property, or a group above it, says so (§5). */
   translatable: boolean
   /**
@@ -379,7 +396,13 @@ async function descend(node: unknown, path: string[], at: Descent): Promise<void
   const raw = schema['x-quillet']
   const keyword =
     raw !== null && typeof raw === 'object' && !Array.isArray(raw)
-      ? (raw as { ref?: unknown; widget?: unknown; translatable?: unknown })
+      ? (raw as {
+          ref?: unknown
+          widget?: unknown
+          translatable?: unknown
+          accept?: unknown
+          maxBytes?: unknown
+        })
       : {}
   const translatable = keyword.translatable === false ? false : at.translatable
   // Below this node nothing is a component root until a `$ref` says so.
@@ -394,10 +417,20 @@ async function descend(node: unknown, path: string[], at: Descent): Promise<void
   // that is what ajv does with it.
   const pointerLike = ref !== null || widget !== null
   if (pointerLike) {
+    const holdsAFile = widget !== null && isFileWidget(widget)
+    const accept =
+      holdsAFile &&
+      Array.isArray(keyword.accept) &&
+      keyword.accept.every((a) => typeof a === 'string')
+        ? (keyword.accept as string[])
+        : null
+    const maxBytes = holdsAFile && typeof keyword.maxBytes === 'number' ? keyword.maxBytes : null
     at.found.push({
       path: path.join('.'),
       ...(ref !== null ? { ref } : {}),
       ...(widget !== null ? { widget } : {}),
+      ...(accept !== null ? { accept } : {}),
+      ...(maxBytes !== null ? { maxBytes } : {}),
       translatable,
       ...(at.branches.length > 0 ? { branches: at.branches } : {}),
     })

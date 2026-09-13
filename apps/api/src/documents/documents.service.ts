@@ -32,6 +32,19 @@ import {
   typeNameOf,
   unbindsDocument,
 } from '../schemas/schema-key'
+import {
+  assetIdsOf,
+  assetPropertyAt,
+  assetRefusal,
+  collectAssetReferences,
+  noAsset,
+  NOT_AN_ASSET_ID,
+  SCHEMA_HOLDS_NO_ASSET,
+  type AssetProperty,
+  type AssetReference,
+} from '../assets/asset-references'
+import { isAssetId } from '../assets/asset-id'
+import { AssetsService } from '../assets/assets.service'
 import { embedGraphOf, strayComponentsAt } from '../schemas/composition'
 import { linkRefsOf, validateLinks } from '../schemas/links'
 import { previewOf } from '../schemas/preview'
@@ -273,6 +286,10 @@ export class DocumentsService {
     private readonly versions: Model<DocumentVersionDocument>,
     private readonly folders: FoldersService,
     private readonly schemas: SchemasService,
+    // For the target checks only: `AssetsModule` never imports this one, so the
+    // dependency runs one way and the asset half of a save reads asset rows
+    // through the service that owns them rather than a model of its own.
+    private readonly assets: AssetsService,
     private readonly events: EventEmitter2,
   ) {}
 
@@ -676,6 +693,17 @@ export class DocumentsService {
       cache: batch,
     })
 
+    // After the references and before the hash, for the same reasons: a pointer
+    // is checked against the property the schema marked, and a body refused for
+    // either reason costs no version. References first because a `$ref` refusal
+    // needs nothing read to be certain of, while an asset's target check is the
+    // one that costs a query.
+    const assets = await this.assertAssets(session, ctx, input, {
+      definesSchema,
+      effectiveSchema,
+      cache: batch,
+    })
+
     const hash = contentHash(input.content)
     // The latest version *is* the current one: versions are only appended,
     // and every append below moves `currentVersionId` with it.
@@ -752,6 +780,9 @@ export class DocumentsService {
     // Derived from the body rather than from the request: `refs` is what this
     // version points at, so it moves with the content and with nothing else.
     document.refs = refs
+    // The same, read the same way (§3.2): the ids this version points at, so a
+    // delete is guarded and a Used by panel is answerable without a scan.
+    document.assets = assets
     // Derived from the same body and from the schema version this write was
     // validated against (§8.3). A known bound, stated in the route
     // description: changing a component's preview field relabels an instance on
@@ -1418,6 +1449,95 @@ export class DocumentsService {
     // `refs[]`, so the delete guard and the references route cover it, and
     // `collectReferences` never sees it because it is not a `{ "$ref": … }`.
     return refKeysOf([...references, ...linked])
+  }
+
+  /**
+   * The asset pointers in a body: refused where they can never resolve, checked
+   * where the schema says what they must hold, and returned for `assets[]`
+   * (§8.1, §8.3).
+   *
+   * Every pointer is extracted whether or not the schema marks its slot. An
+   * unmarked one is still what delivery inlines and still what a deletion is
+   * guarded by — the permissive rule an unmarked `$ref` gets — so the return
+   * value is the whole body's ids and only the marked slots are checked.
+   *
+   * Two refusals come before anything is read, because neither needs a lookup
+   * to be certain of: an id outside the grammar can never name a row whatever
+   * the schema says, and a schema document holds rules rather than content, so a
+   * `{ "$asset" }` in one is a pointer nothing would ever inline. Both are
+   * reported per path and the first per path wins, as the reference refusals are.
+   *
+   * Scope, which is the one thing here that is not the reference rule: an asset
+   * belongs to a *project* (§2) while a document belongs to an environment, so
+   * the rows are read by `projectId` alone. A document in `staging` may point at
+   * the same logo as one in `main`, and neither save reads the other's
+   * environment — there is only one asset to find.
+   *
+   * The *schema* is read in the session, as everything else on this path is: a
+   * push may carry `_schemas/page` and a document bound to it in one batch, and
+   * a read outside the transaction would find no schema and check nothing —
+   * worse, it would leave that answer in the batch cache for the validator to
+   * find. The *asset rows* are read outside it, because nothing in this
+   * transaction writes one: an upload is its own request and has committed.
+   */
+  private async assertAssets(
+    session: ClientSession,
+    ctx: ContentContext,
+    input: UpsertInput,
+    binding: WriteBinding,
+  ): Promise<string[]> {
+    if (input.type !== 'json') return []
+    const references = collectAssetReferences(input.content)
+    if (references.length === 0) return []
+
+    const refused: FieldErrors = {}
+    for (const reference of references) {
+      const at = referenceField(reference.path)
+      if (binding.definesSchema !== null) refused[at] ??= SCHEMA_HOLDS_NO_ASSET
+      else if (!isAssetId(reference.id)) refused[at] ??= NOT_AN_ASSET_ID
+    }
+    if (Object.keys(refused).length > 0) {
+      throw new FieldValidationException(refused, COULD_NOT_SAVE)
+    }
+
+    if (binding.effectiveSchema !== null) {
+      const properties = await this.schemas.assetProperties(
+        ctx,
+        binding.effectiveSchema,
+        'current',
+        { session, cache: binding.cache },
+      )
+      const typed = references
+        .map((reference) => ({
+          ...reference,
+          mark: assetPropertyAt(properties, reference.path, input.content),
+        }))
+        .filter(
+          (reference): reference is AssetReference & { mark: AssetProperty } =>
+            reference.mark !== null,
+        )
+      if (typed.length > 0) {
+        // One query for the whole body, as the reference targets are read.
+        const rows = await this.assets.byIds(ctx.project._id, [
+          ...new Set(typed.map((reference) => reference.id)),
+        ])
+        const byId = new Map(rows.map((row) => [row._id, row]))
+        const fields: FieldErrors = {}
+        for (const { path, id, mark } of typed) {
+          const at = referenceField(path)
+          const asset = byId.get(id)
+          // One sentence per path, the first one found winning, as the
+          // reference refusals are reported: an author holding five mistakes is
+          // holding them in five inputs.
+          const reason = asset ? assetRefusal(mark, asset) : noAsset(id)
+          if (reason !== null) fields[at] ??= reason
+        }
+        if (Object.keys(fields).length > 0) {
+          throw new FieldValidationException(fields, COULD_NOT_SAVE)
+        }
+      }
+    }
+    return assetIdsOf(references)
   }
 
   /**

@@ -1,6 +1,7 @@
 import { Module, type OnApplicationBootstrap } from '@nestjs/common'
 import { InjectModel, MongooseModule } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
+import { AssetsModule } from '../assets/assets.module'
 import { AuthModule } from '../auth/auth.module'
 import { KeysModule } from '../keys/keys.module'
 import { ProjectsModule } from '../projects/projects.module'
@@ -28,9 +29,11 @@ import { Document, DocumentSchema, type DocumentDocument } from './schemas/docum
  *
  * It imports `ProjectsModule` for the guard that resolves `:project` and the
  * service that resolves `:env`, and `AuthModule` and `KeysModule` for the guard
- * that decides who is asking. Nothing imports it back for *writes* —
- * `ProjectsModule` reads the document model only to refuse removing a locale
- * in use — so the dependency stays one-way in every path that changes content.
+ * that decides who is asking, and `AssetsModule` for the asset a body points
+ * at. Nothing imports it back for *writes* — `ProjectsModule` reads the
+ * document model only to refuse removing a locale in use, and `AssetsModule`
+ * registers the model rather than importing this one — so the dependency stays
+ * one-way in every path that changes content.
  */
 @Module({
   imports: [
@@ -43,6 +46,11 @@ import { Document, DocumentSchema, type DocumentDocument } from './schemas/docum
     // The write path asks it which schema names an environment already holds,
     // and what each of them compiles to.
     SchemasModule,
+    // For `AssetsService.byIds`: a save checks every `{ "$asset" }` the schema
+    // marked against the row it names. One way round — `AssetsModule` registers
+    // the `Document` model itself for its own delete guard rather than importing
+    // this module — so there is no cycle and no `forwardRef`.
+    AssetsModule,
     MongooseModule.forFeature([
       { name: Document.name, schema: DocumentSchema },
       { name: DocumentVersion.name, schema: DocumentVersionSchema },

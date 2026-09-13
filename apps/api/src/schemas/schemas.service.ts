@@ -3,6 +3,7 @@ import { OnEvent } from '@nestjs/event-emitter'
 import { InjectModel } from '@nestjs/mongoose'
 import type { ValidateFunction } from 'ajv'
 import { Types, type ClientSession, type Model } from 'mongoose'
+import { assetPropertiesIn, type AssetProperty } from '../assets/asset-references'
 import type { FieldErrors } from '../common/errors/field-error'
 import {
   documentFilterIn,
@@ -554,6 +555,23 @@ export class SchemasService {
     options: SchemaReadOptions = {},
   ): Promise<ReferenceProperty[]> {
     return referencePropertiesIn((await this.describe(scopeOf(ctx), name, mode, options)).paths)
+  }
+
+  /**
+   * Where a schema says a body carries an asset, and what each may hold.
+   *
+   * The twin of `referenceProperties`, off the same descent: "is this property
+   * a reference" and "is this property an image" are asked of the same nodes on
+   * the same save, and the two must agree about which paths a body can be
+   * addressed by (file storage §8.3).
+   */
+  async assetProperties(
+    ctx: ContentContext,
+    name: string,
+    mode: SchemaMode,
+    options: SchemaReadOptions = {},
+  ): Promise<AssetProperty[]> {
+    return assetPropertiesIn((await this.describe(scopeOf(ctx), name, mode, options)).paths)
   }
 
   /**

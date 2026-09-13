@@ -896,24 +896,55 @@ curl -s "$API/projects/handbook/assets/dtvjcecnm6oavf6hxet3z5klky/references" -u
 `…/references` answers where an asset is used, and a delete of one that _is_
 used is refused with 409 `in_use` rather than leaving a page pointing at
 nothing — the same bargain documents already make with `$ref`. Both read the
-list of assets each document records, which is filled by the document write
-path in the slice below; until that lands, every asset reads as unused and no
-delete is refused.
+list of assets each document records, which the document write path fills on
+every save:
+
+```bash
+curl -s -X PUT "$API/projects/handbook/envs/main/documents/pages/home?locale=en-US" -u "$CLI" \
+  -H 'Content-Type: application/json' \
+  -d '{"type":"json","content":{"hero":{"$asset":"dtvjcecnm6oavf6hxet3z5klky"}}}' >/dev/null
+
+curl -s "$API/projects/handbook/assets/dtvjcecnm6oavf6hxet3z5klky/references" -u "$CLI"
+# {"usedBy":[{"env":"main","key":"pages/home","locale":"en-US","path":"hero"}]}
+
+curl -s -X DELETE "$API/projects/handbook/assets/dtvjcecnm6oavf6hxet3z5klky" -u "$CLI"
+# {"error":"in_use","message":"This file is used by documents; remove it from them first.",
+#  "usedBy":[{"env":"main","key":"pages/home","locale":"en-US"}]}
+```
+
+Both questions are asked of the **project**, not of one environment: an asset is
+project-scoped and the documents that point at it are not, so a pointer in
+`staging` keeps the file alive for `main` and the `env` of each referrer is
+named in the answer. An id outside the grammar is refused wherever it appears —
+422 `content.<path>`: "Not an asset id." — and a schema document may hold none
+at all: "A schema cannot hold an asset."
+
+Where the schema **marks** the slot, the save checks what it points at, one
+sentence per way it can be wrong:
+
+```bash
+curl -s -X PUT "$API/projects/handbook/envs/main/documents/pages/home?locale=en-US" -u "$CLI" \
+  -H 'Content-Type: application/json' \
+  -d '{"type":"json","schema":"page","content":{"hero":{"$asset":"<the pdf>"}}}'
+# {"error":"validation_failed","message":"This document could not be saved.",
+#  "fields":{"content.hero":"\"handbook.pdf\" is not an image."}}
+```
+
+`No asset "…".` for one this project does not hold, `is not an image` / `is not a
+video` for the family a widget insists on, `is not one of: image/png,
+image/svg+xml.` for an `accept`, and `is 30 MB; this field allows at most 10 MB.`
+for a `maxBytes`. A pointer in a slot the schema never marked — or in a document
+with no schema — is extracted and guarded but not checked, the same permissive
+rule an unmarked `$ref` gets.
 
 ### Not in this slice
 
-- **Assets inside documents.** A `{ "$asset": "<id>" }` pointer in a JSON body
-  is saved and read back verbatim today; what is still to come is the write
-  path recording it (which is what makes `…/references` and the `in_use`
-  refusal answer), the delivery API inlining the asset object where the pointer
-  stood, `_meta.assets`, and the cache invalidation that moves a page's content
-  `ETag` when the asset it shows is renamed or deleted.
-- **The checks an asset slot's settings imply** — the 422 a PDF in an image slot
-  earns. The keys themselves are already here: the component section above
-  declares the `image`, `video` and `file` widgets with their `accept` and
-  `maxBytes`, and meta-validation refuses those two on a field that holds no
-  file. What is still to come is enforcing them against a body, which needs the
-  same write path the bullet above waits on.
+- **Assets on delivery.** A `{ "$asset": "<id>" }` pointer is extracted,
+  guarded and checked on save, and it is read back verbatim by the delivery API
+  today. What is still to come is delivery inlining the asset object where the
+  pointer stood, listing what it resolved in `_meta.assets`, and the cache
+  invalidation that moves a page's content `ETag` when the asset it shows is
+  renamed or deleted.
 - **The dashboard's Media page**, its upload queue, the asset sheet and the
   picker: the sibling dashboard slice.
 - **Private assets, folders and tags, and video transcoding.** Every asset URL

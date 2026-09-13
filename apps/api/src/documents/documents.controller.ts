@@ -265,6 +265,22 @@ export class DocumentsController {
       'after a push converges. A link field holds `{ label?, href }` or `{ label?, ref }`, ' +
       'exactly one of the two; a `ref` names a live json document, joins `refs[]` and is ' +
       'served exactly as written. ' +
+      'A `{ "$asset": "<id>" }` pointer is extracted into the document’s `assets[]` ' +
+      'exactly as a `$ref` is: distinct and sorted, never settable, empty for a schema ' +
+      'document. That list is what an asset’s `…/references` reads and what refuses its ' +
+      'deletion with 409 `in_use`, and both are asked of the **project** rather than of ' +
+      'one environment — an asset is project-scoped and the documents pointing at it are ' +
+      'not, so a pointer in `staging` keeps the file alive for `main` and each referrer ' +
+      'is named with its `env`. An id outside the grammar is 422 `content.<path>`: "Not ' +
+      'an asset id.", wherever it sits, because it can never resolve; a pointer inside a ' +
+      'schema document is "A schema cannot hold an asset." Where the schema marks the ' +
+      'slot — `x-quillet.widget` `image`, `video` or `file` — the target is checked, one ' +
+      'sentence per way it can be wrong: `No asset "…".`, `"logo.pdf" is not an image.` ' +
+      'or `is not a video.` for the family a widget insists on, `"logo.pdf" is not one ' +
+      'of: image/png, image/svg+xml.` for an `accept`, and `"hero.png" is 30 MB; this ' +
+      'field allows at most 10 MB.` for a `maxBytes`. A pointer in a slot the schema ' +
+      'never marked, or in a document with no schema, is extracted and guarded but not ' +
+      'checked — the permissive rule an unmarked `$ref` gets. ' +
       'Which is why a schema document — a body under `_schemas/` — is refused when it ' +
       'uses a shape those rules cannot be applied through: `anyOf`, `allOf`, `not`, ' +
       '`if`/`then`/`else`, `contains`, `dependentSchemas`, `dependentRequired`, ' +
