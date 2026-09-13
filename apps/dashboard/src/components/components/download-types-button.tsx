@@ -40,7 +40,10 @@ export function DownloadTypesButton({ slug, env, onFailure }: DownloadTypesButto
   }
 
   return (
-    <DropdownMenu>
+    // Not modal: a modal menu puts `aria-hidden` over everything behind it,
+    // focusable controls and all, which is a whole page going quiet for a
+    // two-item menu (axe `aria-hidden-focus`, found with the menu open).
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <Button variant="outline" size="sm" disabled={download.isPending}>
           <Download aria-hidden="true" />

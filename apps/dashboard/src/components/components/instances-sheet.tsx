@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
+import { CircleAlert } from 'lucide-react'
 import { useValidateSchema, type SchemaMode } from '@/api/hooks/schemas'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
@@ -236,7 +237,17 @@ function Instance({
         <p className="truncate font-mono text-xs text-muted-foreground">{result.key}</p>
         <p className="text-xs text-muted-foreground">{result.locale}</p>
       </div>
-      <Badge variant={result.valid ? 'secondary' : 'destructive'} className="shrink-0">
+      {/* The destructive *variant* is a tinted background — `--destructive` on
+          `--destructive/10` measures 4.0:1 (axe, this sheet at 1280 and 1024),
+          under the 4.5:1 twelve-pixel text owes anybody. The same red on the
+          sheet's own ground measures 4.77:1, which is the pairing every
+          `FieldError` in the dashboard already uses, so the tint goes and an
+          outline takes its place. The word is the verdict either way (§9.4). */}
+      <Badge
+        variant={result.valid ? 'secondary' : 'outline'}
+        className={cn('shrink-0', !result.valid && 'border-destructive/40 text-destructive')}
+      >
+        {result.valid ? null : <CircleAlert aria-hidden="true" />}
         {result.valid ? 'Valid' : problems === 1 ? '1 problem' : `${problems} problems`}
       </Badge>
     </li>

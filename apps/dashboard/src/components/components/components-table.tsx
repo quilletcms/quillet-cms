@@ -399,7 +399,12 @@ function RowActions({
 
   return (
     <>
-      <DropdownMenu onOpenChange={(open) => open && setReaching(true)}>
+      {/* Not modal: a modal menu hides the rest of the page from assistive
+          technology while it is open — `aria-hidden` over everything behind
+          it, focusable controls and all — which for a dialog is the point and
+          for a five-item menu on one row is the whole screen going quiet. The
+          tree's row menu makes the same trade for the same reason. */}
+      <DropdownMenu modal={false} onOpenChange={(open) => open && setReaching(true)}>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon" aria-label={`Actions for ${label}`}>
             <EllipsisVertical aria-hidden="true" />
