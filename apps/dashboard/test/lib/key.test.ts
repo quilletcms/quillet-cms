@@ -3,9 +3,11 @@ import {
   folderOf,
   isIndexKey,
   isSchemaKey,
+  isSingletonKey,
   isValidKey,
   isValidPrefix,
   KEY_MESSAGE,
+  singletonKeyOf,
 } from '@/lib/key'
 
 describe('isValidKey', () => {
@@ -119,5 +121,26 @@ describe('isSchemaKey', () => {
     expect(isSchemaKey('docs/_schemas/hero')).toBe(false)
     expect(isSchemaKey('landing/hero')).toBe(false)
     expect(isSchemaKey('')).toBe(false)
+  })
+})
+
+describe('the singleton folder', () => {
+  it('accepts a key one segment deep and nothing deeper', () => {
+    expect(isValidKey('_singletons/settings')).toBe(true)
+    expect(isSingletonKey('_singletons/settings')).toBe(true)
+    // The folder itself is a place, not a document; and a singleton is one
+    // document, so there is nowhere under it for a second one to be.
+    expect(isValidKey('_singletons')).toBe(false)
+    expect(isValidKey('_singletons/site/settings')).toBe(false)
+    expect(isSingletonKey('landing/hero')).toBe(false)
+    expect(singletonKeyOf('settings')).toBe('_singletons/settings')
+  })
+
+  it('is a folder a listing may be filtered by, unlike a key', () => {
+    expect(isValidPrefix('_singletons/')).toBe(true)
+  })
+
+  it('is reserved at the top and nowhere else', () => {
+    expect(isValidKey('docs/_singletons/settings')).toBe(false)
   })
 })

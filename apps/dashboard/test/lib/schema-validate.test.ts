@@ -386,3 +386,63 @@ describe('the schemas a schema names', () => {
     expect(bareRefNames('hero')).toEqual([])
   })
 })
+
+/**
+ * §4.2: the API adds `properties._component: { const: '<own name>' }` to every
+ * schema it compiles, so a block body carrying the name validates and a
+ * `oneOf` over components is decidable. The stored body does not have the
+ * property, so a browser compiling the raw one refused every block the form
+ * writes — two verdicts about one document, and the wrong one arriving first.
+ */
+describe('_component on a compiled component', () => {
+  const hero = {
+    type: 'object',
+    properties: { headline: { type: 'string' } },
+    required: ['headline'],
+    additionalProperties: false,
+  }
+  const cta = {
+    type: 'object',
+    properties: { headline: { type: 'string' } },
+    required: ['headline'],
+    additionalProperties: false,
+  }
+  const page = {
+    type: 'object',
+    properties: {
+      sections: { type: 'array', items: { oneOf: [{ $ref: 'hero' }, { $ref: 'cta' }] } },
+    },
+    additionalProperties: false,
+  }
+
+  it('accepts a block that names the component it is being checked against', () => {
+    expect(
+      schemaProblems(page, { sections: [{ _component: 'hero', headline: 'Hi' }] }, { hero, cta }),
+    ).toEqual([])
+  })
+
+  it('refuses a block naming a component the list does not allow', () => {
+    expect(
+      schemaProblems(page, { sections: [{ _component: 'nope', headline: 'Hi' }] }, { hero, cta }),
+    ).not.toEqual([])
+  })
+
+  it('decides a oneOf between two components of the same shape', () => {
+    // Without the discriminant both branches match and `oneOf` refuses the
+    // body for matching more than one — a block nobody could ever write.
+    expect(schemaProblems(page, { sections: [{ headline: 'Hi' }] }, { hero, cta })).not.toEqual([])
+    expect(
+      schemaProblems(page, { sections: [{ _component: 'cta', headline: 'Hi' }] }, { hero, cta }),
+    ).toEqual([])
+  })
+
+  it('leaves a closed component closed to everything else', () => {
+    expect(
+      schemaProblems(
+        page,
+        { sections: [{ _component: 'hero', headline: 'Hi', extra: 1 }] },
+        { hero, cta },
+      ),
+    ).not.toEqual([])
+  })
+})

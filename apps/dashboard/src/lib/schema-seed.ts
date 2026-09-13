@@ -47,6 +47,10 @@ function seed(schema: unknown, refs: Record<string, unknown>, seen: Set<unknown>
     }
   }
 
+  // The field's own default before the emptiest value of its type (§3.6): a
+  // component that says what a field starts with is a component whose new
+  // instances should start there.
+  if ('default' in schema) return structuredClone(schema.default)
   if ('const' in schema) return schema.const
   if (Array.isArray(schema.enum) && schema.enum.length > 0) return schema.enum[0]
 
@@ -71,6 +75,14 @@ function seed(schema: unknown, refs: Record<string, unknown>, seen: Set<unknown>
           if (typeof name !== 'string') continue
           const value = seed(properties[name], refs, seen)
           if (value !== undefined) body[name] = value
+        }
+        // Every optional property that declares a default, too (§3.6). A
+        // default is what the component says the field starts with, and a seed
+        // that only honoured it for required fields would leave a new instance
+        // half-defaulted — the two halves of one decision made differently.
+        for (const [name, property] of Object.entries(properties)) {
+          if (name in body || !isObject(property) || !('default' in property)) continue
+          body[name] = structuredClone(property.default)
         }
         return body
       } finally {

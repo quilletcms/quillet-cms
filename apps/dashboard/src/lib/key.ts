@@ -32,6 +32,18 @@ export const INDEX_SEGMENT = '_index'
  */
 export const SCHEMAS_SEGMENT = '_schemas'
 
+/**
+ * The reserved top-level folder that holds each singleton component's one
+ * instance (§6.6).
+ *
+ * Unlike `_schemas`, it is *content*: delivery serves `_singletons/settings`
+ * and lists the folder like any other, which is how a site reads its settings.
+ * What it shares with `_schemas` is the grammar hole — a segment may not start
+ * with an underscore, so both have to be named — and, unlike `_schemas`, a key
+ * under it is exactly one segment deep, because a singleton is one document.
+ */
+export const SINGLETONS_SEGMENT = '_singletons'
+
 /** Keys become file paths in the CLI's working copy; the API stops at 512. */
 const MAX_LENGTH = 512
 
@@ -77,6 +89,10 @@ export function isValidKey(key: string): boolean {
 
   const segments = key.split('/')
   if (segments.length > MAX_DEPTH) return false
+  // A singleton is one document, so its folder is exactly one deep: the
+  // grammar below would otherwise accept `_singletons/site/settings` as a
+  // nested key, and the API has no such place to put it.
+  if (segments[0] === SINGLETONS_SEGMENT && segments.length !== 2) return false
 
   return segments.every((segment, index) =>
     isValidSegment(segment, index, index === segments.length - 1),
@@ -95,6 +111,7 @@ export function isValidKey(key: string): boolean {
 function isValidSegment(segment: string, index: number, last: boolean): boolean {
   if (segment === INDEX_SEGMENT) return last
   if (segment === SCHEMAS_SEGMENT) return index === 0 && !last
+  if (segment === SINGLETONS_SEGMENT) return index === 0 && !last
   return SEGMENT.test(segment)
 }
 
@@ -124,6 +141,23 @@ export function isIndexKey(key: string): boolean {
 export function isSchemaKey(key: string): boolean {
   const segments = key.split('/')
   return segments[0] === SCHEMAS_SEGMENT && segments.length > 1 && isValidKey(key)
+}
+
+/**
+ * Whether this key holds the one instance of a singleton component.
+ *
+ * The reserved folder comes first, and exactly one segment follows it: the key
+ * *is* the binding (§8.6), so `_singletons/settings` is `settings`'s instance
+ * and there is nowhere deeper for a second one to be.
+ */
+export function isSingletonKey(key: string): boolean {
+  const segments = key.split('/')
+  return segments[0] === SINGLETONS_SEGMENT && segments.length === 2 && isValidKey(key)
+}
+
+/** Where the one instance of the singleton component `name` lives. */
+export function singletonKeyOf(name: string): string {
+  return `${SINGLETONS_SEGMENT}/${name}`
 }
 
 /**

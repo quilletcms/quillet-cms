@@ -202,7 +202,10 @@ export function compileSchema(schema: unknown, refs: Record<string, unknown> = {
     root.$id = ROOT_URI
     const validator = new Validator(root, '2020-12', false)
     for (const [name, body] of Object.entries(refs)) {
-      validator.addSchema(registrable(isObject(body) ? body : {}), uriOf(name))
+      validator.addSchema(
+        withComponentConst(registrable(isObject(body) ? body : {}), name),
+        uriOf(name),
+      )
     }
     // Everything still unaccounted for, as "anything". A reference the caller
     // did not supply — never fetched, fetched and missing, or named by a schema
@@ -316,6 +319,28 @@ function registrable(schema: Record<string, unknown>): Schema {
   const copy = structuredClone(schema)
   stripIds(copy)
   return copy as Schema
+}
+
+/**
+ * `_component`, added to the compiled copy exactly as the API adds it (§4.2).
+ *
+ * The API injects `properties._component: { const: '<own name>' }` when it
+ * compiles, so a stored block body carrying the name validates and `oneOf`
+ * becomes decidable. The stored schema does not have the property, so a
+ * browser compiling the raw body would refuse every block the form writes —
+ * two verdicts about one document, and the wrong one arriving first.
+ *
+ * Optional, and `const` rather than `enum`: an item that says `hero` matches
+ * `hero` and nothing else, which is what tells a `cta` and a `button` of the
+ * same shape apart. `additionalProperties: false` is unaffected, because the
+ * property is in `properties`.
+ */
+function withComponentConst(schema: Schema, name: string): Schema {
+  if (!isObject(schema) || schema.type !== 'object' || !isObject(schema.properties)) return schema
+  return {
+    ...schema,
+    properties: { ...schema.properties, _component: { const: name } },
+  } as Schema
 }
 
 /** `$id`, everywhere below a schema. */

@@ -97,4 +97,50 @@ describe('seedFor', () => {
     expect(seedFor(undefined)).toEqual({})
     expect(seedFor(null)).toEqual({})
   })
+
+  it('takes a default before the emptiest value, and seeds an optional field that has one', () => {
+    expect(
+      seedFor({
+        type: 'object',
+        properties: {
+          size: { type: 'string', enum: ['s', 'm'], default: 'm' },
+          count: { type: 'integer', default: 3 },
+          tone: { type: 'string' },
+        },
+        required: ['size', 'tone'],
+      }),
+    ).toEqual({ size: 'm', tone: '', count: 3 })
+  })
+
+  it('copies a default rather than sharing it with the schema', () => {
+    // The schema is a document body out of the query cache; a seeded array the
+    // editor then pushed into would be pushing into the component.
+    const schema = {
+      type: 'object',
+      properties: { tags: { type: 'array', items: { type: 'string' }, default: ['a'] } },
+      required: ['tags'],
+    }
+    const seeded = seedFor(schema) as { tags: string[] }
+    seeded.tags.push('b')
+    expect(schema.properties.tags.default).toEqual(['a'])
+  })
+
+  it('seeds a required embedded component from the component it names', () => {
+    expect(
+      seedFor(
+        { type: 'object', properties: { cta: { $ref: 'cta' } }, required: ['cta'] },
+        { cta: { type: 'object', properties: { label: { type: 'string' } }, required: ['label'] } },
+      ),
+    ).toEqual({ cta: { label: '' } })
+  })
+
+  it('seeds a required block list as an empty array', () => {
+    expect(
+      seedFor({
+        type: 'object',
+        properties: { sections: { type: 'array', items: { oneOf: [{ $ref: 'hero' }] } } },
+        required: ['sections'],
+      }),
+    ).toEqual({ sections: [] })
+  })
 })
