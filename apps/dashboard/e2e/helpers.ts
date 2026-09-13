@@ -199,6 +199,73 @@ export async function mintKey(
   expect(response.ok(), await detail('mint key', response)).toBe(true)
 }
 
+/** A delivery key, as the one request that ever carries a secret answers it. */
+export interface DeliveryKey {
+  keyId: string
+  secret: string
+}
+
+/**
+ * Mints a delivery key and keeps the secret, which `mintKey` deliberately drops.
+ *
+ * Two helpers rather than one with a return value nobody reads: every existing
+ * caller wants a key in the listing and nothing else, and the two specs that
+ * read a document back the way a website would want the one thing the API says
+ * exactly once.
+ */
+export async function createDeliveryKey(
+  request: APIRequestContext,
+  slug: string,
+  env = 'main',
+): Promise<DeliveryKey> {
+  const response = await request.post(`/api/v1/projects/${slug}/keys`, {
+    data: { name: 'Website', kind: 'delivery', scopes: ['content:read'], env },
+  })
+  expect(response.ok(), await detail('mint delivery key', response)).toBe(true)
+  const minted = (await response.json()) as DeliveryKey
+  return { keyId: minted.keyId, secret: minted.secret }
+}
+
+/** What `/d/v1` answers for one document, in the shape an assertion reads. */
+export interface Delivered {
+  key: string
+  locale: string
+  content: Record<string, unknown>
+  _meta: {
+    resolvedLocale: string
+    fallbackLocale: string | null
+    fallbacks: string[]
+    refs: { path: string; key: string }[]
+    assets: { path: string; id: string }[]
+  }
+}
+
+/**
+ * One published document, read the way a website reads it.
+ *
+ * Against the API's own origin rather than through Vite's proxy, because that
+ * is the address a site is given — and `flow.spec.ts` has read it that way
+ * since the day the delivery API landed. Basic auth over the key's two halves,
+ * which is the whole of the delivery protocol.
+ */
+export async function readDelivery(
+  request: APIRequestContext,
+  key: DeliveryKey,
+  slug: string,
+  documentKey: string,
+  locale?: string,
+  env = 'main',
+): Promise<Delivered> {
+  const query = locale === undefined ? '' : `?locale=${locale}`
+  const credentials = Buffer.from(`${key.keyId}:${key.secret}`).toString('base64')
+  const response = await request.get(
+    `http://localhost:3000/d/v1/${slug}/${env}/content/${documentKey}${query}`,
+    { headers: { authorization: `Basic ${credentials}` } },
+  )
+  expect(response.status(), await detail(`deliver ${documentKey}`, response)).toBe(200)
+  return (await response.json()) as Delivered
+}
+
 /**
  * A screenshot, named for the screen, its state and the width it was taken at —
  * which is what the Playwright project is called, so the two can never disagree.
@@ -382,6 +449,24 @@ export async function typeIntoEditor(page: Page, text: string): Promise<void> {
 }
 
 /**
+ * The same, for the builder's JSON tab, which names its editor differently.
+ *
+ * A second function rather than a parameter on the one above, because the two
+ * are about two different things — a document's body and a component's schema —
+ * and the name of the control is the only place that difference is visible.
+ */
+export async function typeIntoComponent(page: Page, text: string): Promise<void> {
+  const editor = page.getByRole('textbox', { name: 'Component' })
+  await editor.click()
+  await page.keyboard.press('ControlOrMeta+a')
+  // Deleted first: with a selection in hand, typing `{` *wraps* the selection
+  // rather than replacing it, which is CodeMirror's bracket-closing being
+  // helpful at exactly the wrong moment.
+  await page.keyboard.press('Delete')
+  await page.keyboard.type(text)
+}
+
+/**
  * Presses Tab until `matches` says the right thing has focus, and answers with
  * how many presses it took.
  *
@@ -445,6 +530,47 @@ export async function openRowMenu(page: Page, name: string): Promise<Locator> {
   const menu = page.getByRole('menu')
   await expect(menu).toBeVisible()
   return menu
+}
+
+/**
+ * Opens a component in the builder and waits for the field list.
+ *
+ * The list rather than the heading: the builder's own panel waits for the
+ * environment's component listing before it draws anything (the pickers need
+ * it to say what a field may point at), and a heading is on screen a round
+ * trip before any of it.
+ */
+export async function openComponent(page: Page, slug: string, name: string): Promise<void> {
+  await page.goto(`/p/${slug}/components/${name}`)
+  await expect(page.getByRole('list', { name: 'Fields' })).toBeVisible()
+}
+
+/**
+ * One row of the builder's field list, by the field's name.
+ *
+ * The row names itself `<name>, <type>` (`builder/field-row.tsx`), so the
+ * anchor is what tells `label` from `labelled` and from a row whose *type* is
+ * the word being matched.
+ */
+export function fieldRow(page: Page, name: string): Locator {
+  return page.getByRole('listitem', { name: new RegExp(`^${name}, `) })
+}
+
+/**
+ * Appends a block of the named kind to a block list and waits for its fieldset.
+ *
+ * The count first, because a block names itself "Hero, block 2 of 3" — the
+ * total moves as the list grows, so the only stable half of the name is the
+ * position, and the position is whatever was there plus one.
+ */
+export async function addBlock(page: Page, kind: string): Promise<Locator> {
+  const blocks = page.getByRole('group', { name: /, block \d+ of \d+$/ })
+  const before = await blocks.count()
+  await page.getByRole('button', { name: 'Add block' }).click()
+  await page.getByRole('menuitem', { name: kind, exact: true }).click()
+  const block = page.getByRole('group', { name: new RegExp(`^${kind}, block ${before + 1} of `) })
+  await expect(block).toBeVisible()
+  return block
 }
 
 /** The two projects and two people every state and accessibility test reads. */
