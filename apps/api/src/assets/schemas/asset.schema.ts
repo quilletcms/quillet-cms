@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose'
-import { Types, type HydratedDocument } from 'mongoose'
+import { SchemaTypes, Types, type HydratedDocument } from 'mongoose'
 
 /**
  * One immutable binary of a project, and the words around it.
@@ -14,7 +14,13 @@ export class Asset {
   @Prop({ type: String, required: true })
   _id!: string
 
-  @Prop({ type: Types.ObjectId, required: true })
+  /**
+   * `SchemaTypes.ObjectId`, the schema *path*, and never `Types.ObjectId`, the
+   * BSON class — Mongoose stores the latter loosely and then casts nothing, so
+   * a filter built from the string id this API hands out and takes back
+   * silently matched no row at all and reported that as an empty result.
+   */
+  @Prop({ type: SchemaTypes.ObjectId, required: true })
   projectId!: Types.ObjectId
 
   /** The display name and the dashboard's label. Mutable (§5.4), not versioned. */

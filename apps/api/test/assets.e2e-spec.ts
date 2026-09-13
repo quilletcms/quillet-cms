@@ -146,10 +146,28 @@ describe('the asset management api', () => {
       const second = await api.upload('pixel.png', 'ignored').expect(200)
       expect(second.body).toEqual(first.body)
       const rows = app.get<Model<AssetDocument>>(getModelToken(Asset.name))
-      // Cast here rather than handing over the string the API answered:
-      // Mongoose 9 does not cast one to an ObjectId for `countDocuments`, so
-      // the string quietly matches nothing.
       expect(await rows.countDocuments({ projectId: new Types.ObjectId(projectId) })).toBe(1)
+    })
+
+    /**
+     * `projectId` has to be a declared `ObjectId` *path*, not the BSON class as
+     * a prop type — which Mongoose stores loosely and then never casts.
+     *
+     * Every id this API hands out and takes back is a string, so a filter built
+     * from one silently matched nothing: the query ran, found no row, and
+     * reported that as an empty result rather than as the mistake it was. The
+     * component-builder branch found the same defect across twelve fields.
+     */
+    it('casts a string project id, so a filter built from the wire matches', async () => {
+      const { api, projectId } = await fixture()
+      const uploaded = await api.upload('pixel.png').expect(201)
+      const rows = app.get<Model<AssetDocument>>(getModelToken(Asset.name))
+      expect(await rows.countDocuments({ projectId })).toBe(1)
+      expect(await rows.findOne({ _id: uploaded.body.id, projectId }).exec()).not.toBeNull()
+      // And the two spellings are one and the same query.
+      expect(await rows.countDocuments({ projectId: new Types.ObjectId(projectId) })).toBe(
+        await rows.countDocuments({ projectId }),
+      )
     })
 
     it('records the orientation a viewer sees and strips EXIF from the stored bytes', async () => {
