@@ -368,7 +368,8 @@ curl -s -i "http://localhost:3000/d/v1/handbook/main/content/landing/spring" -u 
 #             "hero":{"headline":"Spring sale","blurb":"Everything in the shop, 20% off until April."}},
 #  "_meta":{"resolvedLocale":"en-US","fallbackLocale":null,"fallbacks":[],"version":1,"publishedAt":"...",
 #           "contentHash":"62903f5ebebb587df2236b89832948693f323894b0bbb80eb0d4988b2c02ea11",
-#           "refs":[{"path":"hero","key":"components/heroes/spring-sale","resolvedLocale":"en-US","version":1}]}}
+#           "refs":[{"path":"hero","key":"components/heroes/spring-sale","resolvedLocale":"en-US","version":1}],
+#           "assets":[]}}
 ```
 
 `?refs=` chooses how deep to follow, 0 to 5, 3 by default; `refs=0` leaves every
@@ -394,7 +395,8 @@ curl -s -i "http://localhost:3000/d/v1/handbook/main/content/landing/spring" -u 
 #  "content":{"title":"Spring at Quillet",
 #             "hero":{"headline":"Spring sale, extended","blurb":"Everything in the shop, 20% off until May."}},
 #  "_meta":{ ... ,"version":1,"contentHash":"5a8fe4ab...",
-#           "refs":[{"path":"hero","key":"components/heroes/spring-sale","resolvedLocale":"en-US","version":2}]}}
+#           "refs":[{"path":"hero","key":"components/heroes/spring-sale","resolvedLocale":"en-US","version":2}],
+#           "assets":[]}}
 ```
 
 `_meta.version` is still 1 — that is the page's own version, and the page did not
@@ -937,14 +939,46 @@ for a `maxBytes`. A pointer in a slot the schema never marked — or in a docume
 with no schema — is extracted and guarded but not checked, the same permissive
 rule an unmarked `$ref` gets.
 
+**8. See it on a page.** Publish a document that points at it, then read that
+document through the public delivery API: where the pointer stood, the asset
+itself.
+
+```bash
+curl -s -X POST "$API/projects/handbook/envs/main/publish" -u "$CLI" \
+  -H 'Content-Type: application/json' \
+  -d '{"documents":[{"key":"pages/home","locale":"en-US"}]}' >/dev/null
+
+curl -s "http://localhost:3000/d/v1/handbook/main/content/pages/home" -u "$DELIVERY"
+# {"key":"pages/home","locale":"en-US","type":"json",
+#  "content":{"hero":{"id":"dtvjcecnm6oavf6hxet3z5klky",
+#                     "url":"http://localhost:3000/d/v1/handbook/assets/dtvjcecnm6oavf6hxet3z5klky",
+#                     "name":"hero.png","mime":"image/png","size":45571,"width":2400,"height":1350,
+#                     "alt":"A workbench at first light",
+#                     "variants":{"widths":[320,640,960,1280,1920],
+#                                 "formats":["webp","avif","jpeg","png"]}}},
+#  "_meta":{ ... "refs":[],"assets":[{"path":"hero","id":"dtvjcecnm6oavf6hxet3z5klky"}]}}
+```
+
+`_meta.assets` names every pointer the answer met, in walk order and re-based
+onto the root exactly as `_meta.refs` is. An id the project does not hold is
+`null` in the body, with `"missing":true` on its entry. Assets are inlined at
+every depth and **whatever `refs=` says**, `refs=0` included: an asset is a leaf,
+there is no depth to bound, and a reader who asked for references to be left
+alone still cannot draw an image from an id. At most 500 distinct ids per
+answer; past that the pointers are left exactly as written and
+`_meta.assetsTruncated` says so.
+
+What is inlined is read from the asset row at request time, so the rename in
+step 5 reaches every page showing the file without a publish: the change retires
+the cached answer of every document in the project that names the asset — in
+every environment, because an asset is project-scoped — and of the documents
+that inline _those_, and it moves each page's content `ETag`, so a conditional
+request notices. A `?at=` read is pinned to a version of the _document_ and
+never to a version of the asset: alt text is not versioned, and an asset deleted
+since is reported missing rather than served as a URL that 404s.
+
 ### Not in this slice
 
-- **Assets on delivery.** A `{ "$asset": "<id>" }` pointer is extracted,
-  guarded and checked on save, and it is read back verbatim by the delivery API
-  today. What is still to come is delivery inlining the asset object where the
-  pointer stood, listing what it resolved in `_meta.assets`, and the cache
-  invalidation that moves a page's content `ETag` when the asset it shows is
-  renamed or deleted.
 - **The dashboard's Media page**, its upload queue, the asset sheet and the
   picker: the sibling dashboard slice.
 - **Private assets, folders and tags, and video transcoding.** Every asset URL
