@@ -444,7 +444,7 @@ Both routes — the button and a drop — feed one queue, shown as a panel pinne
 
 - A file over the cap is refused **before** the request with "Files may be at most 25 MB." (the cap arrives on `ProjectView.limits.assetMaxBytes`, added for this — one number, so the dashboard never hard-codes it).
 - A server refusal lands under the file, from `fields.file`, from a 413's `message`, or from a 409 `quota_exceeded`'s `message`; a 429 says "Too many uploads at once; try again in a minute." with a "Retry" on the row. Rows are removed with "Dismiss"; a finished row says "Uploaded" and, for a dedup, "Already in this project" — and either way the grid refreshes with the asset on top.
-- The panel is a polite live region announcing "3 of 5 uploaded" as rows finish; a refusal is `role="alert"` on the row.
+- The panel is a polite live region announcing "3 of 5 uploaded" as rows finish — with ", 2 failed" after it while any row has been refused, because a refusal never reaches the numerator and a count of successes alone reads as a count of files still going up; a refusal is `role="alert"` on the row.
 
 ### 9.3 Detail sheet
 

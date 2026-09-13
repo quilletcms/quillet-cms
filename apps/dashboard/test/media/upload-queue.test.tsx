@@ -286,6 +286,16 @@ describe('the upload queue', () => {
     expect(peak).toBe(2)
   })
 
+  it('counts the refusals it is waiting on for ever, rather than only the successes', async () => {
+    // The live region is the one thing a screen-reader user hears. "1 of 5
+    // uploaded" is where a drop with four refusals sits for ever, and it never
+    // says the four are refusals — so it reads as four files still going up.
+    const { input } = await openMedia()
+    await userEvent.upload(input, [uniquePng('good.png', 1), exe('bad-1.png'), exe('bad-2.png')])
+    const status = await screen.findByRole('status', { name: 'Upload progress' })
+    await waitFor(() => expect(status).toHaveTextContent('1 of 3 uploaded, 2 failed'))
+  })
+
   it('leaves the files that went up alone when two of their siblings are refused', async () => {
     const { input } = await openMedia()
     const good = Array.from({ length: 8 }, (_, i) => uniquePng(`good-${i}.png`, i))

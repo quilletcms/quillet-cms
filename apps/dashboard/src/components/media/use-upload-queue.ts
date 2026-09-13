@@ -260,8 +260,24 @@ export function useUploadQueue({ slug, onUploaded, accept, maxBytes, widget }: O
     }
   }, [])
 
+  /**
+   * What the live region says (spec §9.2), including the rows that will never
+   * reach the numerator.
+   *
+   * "3 of 5 uploaded" is the spec's sentence and stays the first half of it.
+   * On its own it was a count of successes read as a count of progress: a
+   * rate-limited row alone in the panel said "0 of 1 uploaded" with a Retry
+   * beside it, and a drop of five with four refusals sat at "1 of 5 uploaded"
+   * for ever — which, to somebody who only hears this line, is four files
+   * still going up. The refusals are named rather than taken out of the
+   * denominator: five files were dropped, and five is what happened.
+   */
   const finished = rows.filter((row) => row.status === 'done' || row.status === 'duplicate').length
-  const summary = rows.length === 0 ? '' : `${finished} of ${rows.length} uploaded`
+  const failed = rows.filter((row) => row.status === 'failed').length
+  const summary =
+    rows.length === 0
+      ? ''
+      : `${finished} of ${rows.length} uploaded${failed === 0 ? '' : `, ${failed} failed`}`
 
   return { rows, add, dismiss, retry, summary }
 }
