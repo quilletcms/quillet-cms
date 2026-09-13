@@ -37,19 +37,29 @@ export interface Placement {
  * the list is the deepest slot the schema can name, which is what a caller that
  * has no content — a listing, a test about the schema alone — asks for.
  */
-function slotsOf(fields: FieldSpec[], content: unknown, prefix = ''): string[] {
+function slotsOf(
+  fields: FieldSpec[],
+  content: unknown,
+  hidden: ReadonlySet<string>,
+  prefix = '',
+): string[] {
   const paths: string[] = []
   const held = isObject(content) ? content : undefined
   for (const field of fields) {
     const path = prefix === '' ? field.name : `${prefix}.${field.name}`
     const value = held?.[field.name]
+    // A field the form is not drawing has no control to put a problem under,
+    // so it is not a slot: the problem goes to the list below the editor
+    // instead, where it can at least be read (§5).
+    if (hidden.has(path)) continue
     paths.push(path)
-    for (const sub of childrenOf(field)) paths.push(...slotsOf([sub], value, path))
+    for (const sub of childrenOf(field)) paths.push(...slotsOf([sub], value, hidden, path))
     if (field.kind !== 'blocks' || !Array.isArray(value)) continue
     value.forEach((item, index) => {
       const block = blockFor(field.blocks, item)
       if (block === undefined) return
-      paths.push(...slotsOf(block.fields, item, `${path}.${index}`))
+      // Never hidden inside a list, as the form draws it (§5).
+      paths.push(...slotsOf(block.fields, item, NOTHING_HIDDEN, `${path}.${index}`))
     })
   }
   // Longest first, so `hero.title` is tried before `hero` and the message lands
@@ -70,13 +80,18 @@ function blockFor(blocks: BlockSpec[], item: unknown): BlockSpec | undefined {
   return blocks.find((block) => block.component === item[COMPONENT_KEY])
 }
 
+/** Everything is drawn: the default locale, and every form with no schema. */
+const NOTHING_HIDDEN: ReadonlySet<string> = new Set()
+
 export function placeProblems(
   fields: FieldSpec[],
   problems: Problem[],
   /** The body the fields are drawn against; only a block list needs it. */
   content?: unknown,
+  /** The paths the form is not drawing — a shared field on a translation. */
+  hidden: ReadonlySet<string> = NOTHING_HIDDEN,
 ): Placement {
-  const slots = slotsOf(fields, content)
+  const slots = slotsOf(fields, content, hidden)
   const byField = new Map<string, string>()
   const unplaced: Problem[] = []
 

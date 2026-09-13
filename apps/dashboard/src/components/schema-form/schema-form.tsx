@@ -10,6 +10,7 @@ import { isObject } from '@/lib/json-schema-problems'
 import { placeProblems } from '@/lib/schema-form/field-problems'
 import { BlockListField } from './block-list-field'
 import { LeafField } from './leaf-field'
+import { SharedNote } from './shared-note'
 import type { ComponentSpec, FieldSpec, GroupSpec } from '@/lib/schema-form/simple-schema'
 import type { Problem } from '@/lib/json-schema-problems'
 
@@ -53,6 +54,13 @@ export interface FormContext {
   documentKey: string
   /** What to say under the control at this dotted path, if anything. */
   errorAt: (path: string) => string | undefined
+  /** The dotted paths this component shares across locales (§5). */
+  sharedPaths: ReadonlySet<string>
+  /**
+   * Whether a shared path is drawn at all — false in the default locale, where
+   * a shared field is an ordinary field, and true on every translation.
+   */
+  hideShared: boolean
 }
 
 interface SchemaFormProps {
@@ -61,6 +69,10 @@ interface SchemaFormProps {
   defaultLocale: string
   documentKey: string
   fields: FieldSpec[]
+  /** Which locale is being edited, which is what decides a shared field's fate. */
+  locale: string
+  /** The dotted paths the component shares across locales (§5). */
+  sharedPaths: ReadonlySet<string>
   /** The body as JSON — the draft's parse, never a copy the form keeps. */
   value: unknown
   /** The body as it should now be; the draft is the one that re-serialises it. */
@@ -85,6 +97,8 @@ export function SchemaForm({
   defaultLocale,
   documentKey,
   fields,
+  locale,
+  sharedPaths,
   value,
   onChange,
   problems,
@@ -96,9 +110,10 @@ export function SchemaForm({
   // The body goes in too, because a block list's slots are a fact about what it
   // is holding: a problem at `sections.1.label` can only find the box the
   // second block drew by looking at which component that block says it is.
+  const hideShared = locale !== defaultLocale
   const placed = useMemo(
-    () => placeProblems(fields, problems, content),
-    [fields, problems, content],
+    () => placeProblems(fields, problems, content, hideShared ? sharedPaths : undefined),
+    [fields, problems, content, hideShared, sharedPaths],
   )
   const context = useMemo<FormContext>(
     () => ({
@@ -107,8 +122,12 @@ export function SchemaForm({
       defaultLocale,
       documentKey,
       errorAt: (path) => placed.byField.get(path),
+      sharedPaths,
+      // The default locale is where a shared field *is* edited, so it is drawn
+      // there like any other; everywhere else it belongs to another locale.
+      hideShared,
     }),
-    [slug, env, defaultLocale, documentKey, placed],
+    [slug, env, defaultLocale, documentKey, placed, sharedPaths, hideShared],
   )
 
   return (
@@ -138,18 +157,30 @@ interface FieldsProps {
  * levels up.
  */
 export function Fields({ fields, content, at, onChange, context }: FieldsProps) {
+  const pathOf = (name: string) => (at === '' ? name : `${at}.${name}`)
+  // A shared field exists in the default locale only, so on a translation there
+  // is no control and no inherited row for it: it is not untranslated, it is
+  // somebody else's field (§5).
+  const drawn = context.hideShared
+    ? fields.filter((field) => !context.sharedPaths.has(pathOf(field.name)))
+    : fields
+
   return (
     <>
-      {fields.map((field) => (
+      {drawn.map((field) => (
         <FieldNode
           key={field.name}
           spec={field}
           value={content[field.name]}
-          at={at === '' ? field.name : `${at}.${field.name}`}
+          at={pathOf(field.name)}
           onChange={(next) => onChange(withProperty(content, field.name, next))}
           context={context}
         />
       ))}
+      {/* Once, where the fields would have been, rather than per field: a
+          component with six shared fields would otherwise say the same sentence
+          six times, and a group holding nothing else collapses to it. */}
+      {drawn.length < fields.length ? <SharedNote /> : null}
     </>
   )
 }
@@ -191,17 +222,34 @@ function FieldNode({ spec, value, at, onChange, context }: FieldNodeProps) {
     )
   }
 
-  return (
+  // A default is the value the field *starts* with, so a body that does not
+  // hold the property shows it — and says that it is not saved, because it is
+  // not: delivery serves a body as stored and applies no defaults (§3.6). A
+  // form that showed the default silently would be a form that lied about what
+  // the site will render, and one that wrote it in would be a form that edited
+  // the document by being looked at.
+  const fallback = 'default' in spec ? spec.default : undefined
+  const showingDefault = value === undefined && fallback !== undefined
+
+  const control = (
     <LeafField
       slug={context.slug}
       env={context.env}
       defaultLocale={context.defaultLocale}
       documentKey={context.documentKey}
       spec={spec}
-      value={value}
+      value={showingDefault ? fallback : value}
       error={context.errorAt(at)}
       onChange={onChange}
     />
+  )
+
+  if (!showingDefault) return control
+  return (
+    <div className="grid gap-1">
+      {control}
+      <p className="text-xs text-muted-foreground">Not saved yet</p>
+    </div>
   )
 }
 

@@ -23,6 +23,17 @@ import type { Problem } from './json-schema-problems'
 export type MergeResult = { merged: unknown; fallbacks: string[] }
 
 /**
+ * The paths a schema marks `translatable: false`, dotted and root-relative.
+ *
+ * A set rather than a list because the merge asks about one path per key it
+ * walks, and a set is the only shape that makes that free.
+ */
+export type SharedPaths = ReadonlySet<string>
+
+/** No schema in force, or nothing shared: the same answer, allocated once. */
+export const NO_SHARED_PATHS: SharedPaths = new Set()
+
+/**
  * Whether `value` is a JSON object, as opposed to an array, a null or a scalar.
  *
  * Arrays are excluded on purpose: merging them element by element would make a
@@ -55,7 +66,35 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
  * Neither argument is written to: one is the query cache's copy of the default
  * locale and the other is the draft.
  */
-export function deepMergeWithFallbacks(base: unknown, override: unknown, path = ''): MergeResult {
+export function deepMergeWithFallbacks(
+  base: unknown,
+  override: unknown,
+  path = '',
+  /**
+   * The paths the base wins at whatever the override holds (§5).
+   *
+   * A field marked `translatable: false` exists in the default locale only: a
+   * save in another locale is refused for holding one, and a body stored
+   * before the flag was set still has to resolve to the base. Not reported in
+   * `fallbacks` — it is not untranslated, it is shared, and a translator's
+   * "still in English" list must not fill up with fields they cannot edit.
+   *
+   * Every path in the set is a leaf or a pointer — a `link`, an `image`, a
+   * reference — so a shared field inside an object the base does not hold at
+   * all is the one case the base cannot win: there is no base object to take
+   * it from, and the override's is kept whole as it always is.
+   */
+  shared: SharedPaths = NO_SHARED_PATHS,
+): MergeResult {
+  // At a shared path the base is the answer and there is nothing to report.
+  // Checked before the two-objects test, because a shared path's value is not
+  // always a scalar: a `link`, an `image` and an `x-quillet.ref` are each *one*
+  // path whose value is an object, and merging into one of those would produce
+  // a link with the base's `href` and the translation's `label`. (A shared
+  // group is not this case — the descent names its leaves rather than the
+  // object, so each of them is decided on its own.)
+  if (path !== '' && shared.has(path)) return { merged: base, fallbacks: [] }
+
   // Two things that are not both objects have nothing to merge: the override
   // wins outright.
   if (!isPlainObject(base) || !isPlainObject(override)) {
@@ -78,7 +117,13 @@ export function deepMergeWithFallbacks(base: unknown, override: unknown, path = 
       Object.hasOwn(base, key) ? base[key] : undefined,
       Object.hasOwn(override, key) ? override[key] : undefined,
       childPath,
+      shared,
     )
+    // A shared key the base does not hold is absent rather than `undefined`:
+    // the base is the whole answer there, and an `undefined` value would
+    // serialise the key away anyway while making the object's shape depend on
+    // which locale was asked for.
+    if (shared.has(childPath) && !Object.hasOwn(base, key)) continue
     // `defineProperty` rather than `merged[key] = …`, for exactly one key:
     // `__proto__`. A plain assignment goes through `Object.prototype`'s
     // accessor, so a literal `"__proto__"` field — which `JSON.parse` accepts

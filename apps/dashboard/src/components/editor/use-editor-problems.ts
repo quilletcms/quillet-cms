@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { isObject } from '@/lib/json-schema-problems'
 import { isIndexKey, isSchemaKey } from '@/lib/key'
 import { attributeInherited, deepMergeWithFallbacks } from '@/lib/merge'
+import { sharedPathsOf } from '@/lib/shared-paths'
 import { placeProblems } from '@/lib/schema-form/field-problems'
 import { analyseSchema, type Analysis, type FieldSpec } from '@/lib/schema-form/simple-schema'
 import { mergeProblems, type Problem } from '@/lib/json-schema-problems'
@@ -58,6 +59,15 @@ export interface EditorProblems {
   unplaced: Problem[]
   /** What a form over this schema holds, or `null` where no form can be drawn. */
   fields: FieldSpec[] | null
+  /**
+   * The dotted paths this component shares across locales (§5).
+   *
+   * Read off the same closure the validation and the drawing already use, so
+   * there is one answer rather than three: the merge takes the base's value
+   * there, the form draws no control for one on a translation, and the
+   * inherited panel leaves it off the list.
+   */
+  sharedPaths: ReadonlySet<string>
   analysis: Analysis | null
   /**
    * Nothing to show a toggle for: either there is no schema, or the bound one
@@ -139,6 +149,20 @@ export function useEditorProblems({
     [validator, checked, schemaName, schemas],
   )
 
+  // The schema this document answers to, as bodies rather than as a verdict:
+  // which of its paths are shared is a fact the merge below needs before it can
+  // say what a reader would be served.
+  // Whether this screen is drawing a translation, which is the one place a
+  // shared field has no control: the same condition `SchemaForm` hides by, so
+  // the two cannot disagree about which fields exist here.
+  const hidesShared = doc.locale !== defaultLocale
+  const schemaBody = schemaName === null ? undefined : schemas[schemaName]
+  const sharedPaths = useMemo(
+    () =>
+      checked && isObject(schemaBody) ? sharedPathsOf(schemaBody, schemas) : new Set<string>(),
+    [checked, schemaBody, schemas],
+  )
+
   // From the parsed draft rather than the text: while the text is not JSON
   // there is no body to check, and the parse error the editor already shows is
   // the only thing worth saying about it.
@@ -156,14 +180,24 @@ export function useEditorProblems({
   const clientProblems = useMemo(() => {
     if (validator === null || compiled === null || !valid || defaultUnknown) return []
     if (!inherits) return validator.validate(compiled, content)
-    const resolved = deepMergeWithFallbacks(defaultContent, content)
+    const resolved = deepMergeWithFallbacks(defaultContent, content, '', sharedPaths)
     return attributeInherited(
       validator.validate(compiled, resolved.merged),
       content,
       resolved.fallbacks,
       defaultLocale,
     )
-  }, [validator, compiled, valid, content, defaultUnknown, inherits, defaultContent, defaultLocale])
+  }, [
+    validator,
+    compiled,
+    valid,
+    content,
+    defaultUnknown,
+    inherits,
+    defaultContent,
+    defaultLocale,
+    sharedPaths,
+  ])
   const problems = useMemo(
     () => mergeProblems(clientProblems, serverProblems),
     [clientProblems, serverProblems],
@@ -176,7 +210,6 @@ export function useEditorProblems({
   //
   // From the same bodies the validation above uses, which is the point — the
   // closure is fetched once and both the checking and the drawing read it.
-  const schemaBody = schemaName === null ? undefined : schemas[schemaName]
   const analysis = useMemo(
     () => (checked && isObject(schemaBody) ? analyseSchema(schemaBody, schemas) : null),
     [checked, schemaBody, schemas],
@@ -198,9 +231,16 @@ export function useEditorProblems({
   // The body goes in with the fields: a problem about one block of a list is
   // placed against the component that block says it is, so it is not reported
   // as having nowhere to sit while the form is showing it under a control.
+  // The same placement the form makes, including which fields it is not
+  // drawing: a refusal about a shared field on a translation has no control to
+  // sit under, so it belongs in the list below the editor rather than nowhere
+  // at all (§5).
   const unplaced = useMemo(
-    () => (fields === null ? problems : placeProblems(fields, problems, content).unplaced),
-    [fields, problems, content],
+    () =>
+      fields === null
+        ? problems
+        : placeProblems(fields, problems, content, hidesShared ? sharedPaths : undefined).unplaced,
+    [fields, problems, content, hidesShared, sharedPaths],
   )
 
   return {
@@ -208,6 +248,7 @@ export function useEditorProblems({
     problems,
     unplaced,
     fields,
+    sharedPaths,
     analysis,
     undecided,
     loading,

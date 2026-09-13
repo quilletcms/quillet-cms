@@ -10,6 +10,11 @@ interface InheritedPanelProps {
   defaultLocale: string
   /** The default locale's content, which is what the fields are inherited from. */
   defaultContent: unknown
+  /**
+   * The paths the component shares across locales (§5), which are not
+   * inherited: they are edited in the default locale and nowhere else.
+   */
+  sharedPaths: ReadonlySet<string>
   /** The draft as a shape: the last text that parsed, from the draft itself. */
   content: unknown
   /** Whether the draft parses *now*; `content` is a keystroke stale when it does not. */
@@ -39,11 +44,15 @@ export function InheritedPanel({
   locale,
   defaultLocale,
   defaultContent,
+  sharedPaths,
   content,
   valid,
   onApply,
 }: InheritedPanelProps) {
-  const paths = useMemo(() => fallbackPaths(defaultContent, content), [defaultContent, content])
+  const paths = useMemo(
+    () => fallbackPaths(defaultContent, content, sharedPaths),
+    [defaultContent, content, sharedPaths],
+  )
 
   const heading =
     paths.length === 0

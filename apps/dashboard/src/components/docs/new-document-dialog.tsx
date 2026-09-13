@@ -3,7 +3,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { Controller, useWatch } from 'react-hook-form'
 import { Plus } from 'lucide-react'
 import { z } from 'zod'
-import { pathLedMessage } from '@/api/errors'
+import { ApiError, pathLedMessage } from '@/api/errors'
 import { usePutDocument, type DocumentType } from '@/api/hooks/documents'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
@@ -35,6 +35,7 @@ import {
   KEY_TAKEN_MESSAGE,
   KEYS_UNCHECKED_MESSAGE,
 } from '@/lib/key'
+import { singletonRefusal } from '@/lib/components'
 import { documentPath, type DocumentSearch } from '@/lib/tree'
 import { TakenKeysNotice } from './taken-keys-notice'
 import { useDocumentSeed } from './use-document-seed'
@@ -44,6 +45,10 @@ import type { components } from '@/api/schema'
 type ProjectView = components['schemas']['ProjectView']
 
 /** The three kinds of document, named the way a person would ask for them. */
+/** The status and the sentence a refusal this dialog makes itself carries. */
+const UNPROCESSABLE = 422
+const COULD_NOT_CREATE = 'Could not create the document.'
+
 const TYPES: { value: DocumentType; label: string }[] = [
   { value: 'json', label: 'Structured' },
   { value: 'md', label: 'Markdown' },
@@ -178,6 +183,14 @@ function NewDocumentForm({
         ]),
       ),
     mutate: async ({ key, type, locale }) => {
+      // Before the request: the folder in force binds a singleton, so no key
+      // inside it is one the API will take, and its own sentence names the key
+      // that would work.
+      if (seed.singleton !== null) {
+        throw new ApiError(UNPROCESSABLE, 'validation_failed', COULD_NOT_CREATE, {
+          key: singletonRefusal(seed.singleton),
+        })
+      }
       await put.mutateAsync({
         key,
         locale,

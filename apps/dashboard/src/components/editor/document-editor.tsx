@@ -130,6 +130,7 @@ export function DocumentEditor({
     problems,
     unplaced,
     fields,
+    sharedPaths,
     analysis,
     undecided,
     loading,
@@ -449,6 +450,8 @@ export function DocumentEditor({
                     defaultLocale={defaultLocale}
                     documentKey={doc.key}
                     fields={fields}
+                    locale={doc.locale}
+                    sharedPaths={sharedPaths}
                     value={draft.content}
                     problems={problems}
                     // Back through the draft, which is the one place a document
@@ -515,6 +518,7 @@ export function DocumentEditor({
               locale={doc.locale}
               defaultLocale={defaultLocale}
               defaultContent={defaultContent}
+              sharedPaths={sharedPaths}
               content={draft.content}
               valid={draft.valid}
               onApply={draft.applyJson}

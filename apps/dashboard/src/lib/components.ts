@@ -1,5 +1,7 @@
-import { SINGLETONS_SEGMENT } from './key'
+import { isObject } from './json-schema-problems'
+import { SINGLETONS_SEGMENT, singletonKeyOf } from './key'
 import { refTargetsIn } from './schema-refs'
+import { extensionOf } from './schema-form/field-spec'
 import type { components } from '@/api/schema'
 
 type SchemaSummary = components['schemas']['SchemaSummary']
@@ -121,4 +123,26 @@ export function deletionBlockedBy(
   )
   if (referrer !== undefined) return `Referenced by ${componentLabel(referrer)}`
   return null
+}
+
+/**
+ * Whether a component body declares itself a singleton (§6.6).
+ *
+ * Read off the body rather than off `SchemaSummary.singleton` because the two
+ * callers that need it have a body and no summary: the seed a new document
+ * starts from, and the builder's own draft.
+ */
+export function isSingletonSchema(body: unknown): boolean {
+  return isObject(body) && extensionOf(body).singleton === true
+}
+
+/**
+ * A singleton has one instance, and it is not here (§6.6).
+ *
+ * Said before the request, because the refusal is about the *folder* somebody
+ * chose rather than about anything they typed — and it is the API's own
+ * sentence, which names the key the one instance does belong at.
+ */
+export function singletonRefusal(component: string): string {
+  return `\`${component}\` is a singleton; its one instance is \`${singletonKeyOf(component)}\`.`
 }

@@ -140,6 +140,50 @@ describe('deepMergeWithFallbacks', () => {
     const { fallbacks } = deepMergeWithFallbacks({ a: 1 }, {}, 'hero.inner')
     expect(fallbacks).toEqual(['hero.inner.a'])
   })
+
+  /**
+   * The paths a component shares across locales (§5), which the API's own
+   * merge has had since the component-builder work: the base wins there
+   * whatever the translation holds, and the path is deliberately not reported
+   * as inherited — it is not untranslated, it is somebody else's field.
+   */
+  describe('a shared path', () => {
+    it('takes the base’s value even where the override holds one', () => {
+      const { merged, fallbacks } = deepMergeWithFallbacks(
+        { title: 'Hello', sku: 'A1' },
+        { title: 'Hallo', sku: 'B2' },
+        '',
+        new Set(['sku']),
+      )
+      expect(merged).toEqual({ title: 'Hallo', sku: 'A1' })
+      // Not "inherited": a translator cannot edit it, and a row offering to
+      // start translating it would be an invitation the API refuses.
+      expect(fallbacks).toEqual([])
+    })
+
+    it('leaves the key off entirely where the base does not hold it', () => {
+      const { merged } = deepMergeWithFallbacks(
+        { title: 'Hello' },
+        { title: 'Hallo', sku: 'B2' },
+        '',
+        new Set(['sku']),
+      )
+      expect(Object.hasOwn(merged as object, 'sku')).toBe(false)
+    })
+
+    it('is whole rather than merged into, because one path may be an object', () => {
+      // A link, an image and a reference are each *one* shared path whose value
+      // is an object: merging into one would produce a link with the base's
+      // href and the translation's label.
+      const { merged } = deepMergeWithFallbacks(
+        { cta: { href: 'https://a.test', label: 'Go' } },
+        { cta: { label: 'Los' } },
+        '',
+        new Set(['cta']),
+      )
+      expect(merged).toEqual({ cta: { href: 'https://a.test', label: 'Go' } })
+    })
+  })
 })
 
 describe('isPlainObject', () => {

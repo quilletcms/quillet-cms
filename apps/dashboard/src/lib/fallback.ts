@@ -1,4 +1,4 @@
-import { deepMergeWithFallbacks } from './merge'
+import { deepMergeWithFallbacks, NO_SHARED_PATHS, type SharedPaths } from './merge'
 
 /**
  * Which fields a locale is only borrowing from the project's default.
@@ -16,8 +16,18 @@ import { deepMergeWithFallbacks } from './merge'
  * cannot disagree about what "inherited" means — absent, never `null` or
  * `''`; arrays whole; an object present on both sides recursed into, so
  * `hero: {}` yields `hero.sub` while a wholly absent `hero` yields `hero`.
+ *
+ * Which is also why the shared paths go in: a field the component shares
+ * across locales is not untranslated, it is somebody else's field, and a
+ * "start the translation" button beside one would be an invitation to write in
+ * a locale the API refuses to store it in (§5). The merge already leaves those
+ * out of `fallbacks`; all this has to do is tell it which they are.
  */
 
-export function fallbackPaths(base: unknown, override: unknown): string[] {
-  return deepMergeWithFallbacks(base, override).fallbacks
+export function fallbackPaths(
+  base: unknown,
+  override: unknown,
+  shared: SharedPaths = NO_SHARED_PATHS,
+): string[] {
+  return deepMergeWithFallbacks(base, override, '', shared).fallbacks
 }

@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { useFolderMetas } from '@/api/hooks/documents'
 import { useDocumentSchema } from '@/components/editor/use-document-schema'
 import { folderOf } from '@/lib/key'
+import { isSingletonSchema } from '@/lib/components'
 import { seedFor } from '@/lib/schema-seed'
 
 interface Options {
@@ -35,6 +36,14 @@ interface Options {
 export function useDocumentSeed({ slug, env, locale, key, enabled }: Options): {
   content: object
   ready: boolean
+  /**
+   * The component in force where it is a singleton, and `null` otherwise.
+   *
+   * A singleton has exactly one instance and it lives at a key of its own, so a
+   * folder bound to one is a folder no new document belongs in (§6.6). The
+   * dialog says so rather than sending a request the API refuses.
+   */
+  singleton: string | null
 } {
   const folders = useMemo(() => ancestorsOf(folderOf(key)), [key])
   const metas = useFolderMetas(slug, env, enabled ? folders : [], locale)
@@ -60,7 +69,11 @@ export function useDocumentSeed({ slug, env, locale, key, enabled }: Options): {
     [schema, schemas],
   )
 
-  return { content, ready: !enabled || (foldersSettled && schemaSettled) }
+  return {
+    content,
+    ready: !enabled || (foldersSettled && schemaSettled),
+    singleton: name !== null && isSingletonSchema(schema) ? name : null,
+  }
 }
 
 /** `a/b/` → `['a/b/', 'a/', '']`: the folder, its ancestors, and the root last. */

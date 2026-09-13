@@ -6,6 +6,7 @@ import { renderWithProviders } from '../render'
 import { state } from '../msw/state'
 import { SchemaForm } from '@/components/schema-form/schema-form'
 import { analyseSchema } from '@/lib/schema-form/simple-schema'
+import { sharedPathsOf } from '@/lib/shared-paths'
 import type { Problem } from '@/lib/json-schema-problems'
 
 /** A schema with one property of every kind a form can draw. */
@@ -43,6 +44,8 @@ function renderForm(
   content: Content = {},
   problems: Problem[] = [],
   refs: Record<string, unknown> = {},
+  /** Which locale is being edited, for a test about a shared field (§5). */
+  locale = 'en-US',
 ) {
   const analysis = analyseSchema(schema, refs)
   if (analysis.simple !== true) throw new Error('not a simple schema')
@@ -59,6 +62,8 @@ function renderForm(
         defaultLocale="en-US"
         documentKey="pages/home"
         fields={fields}
+        locale={locale}
+        sharedPaths={sharedPathsOf(schema, refs)}
         value={value}
         onChange={setValue}
         problems={problems}

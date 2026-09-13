@@ -230,3 +230,30 @@ describe('creating a document', () => {
     expect(screen.getByRole('dialog')).toContainElement(banner)
   })
 })
+
+describe('a folder whose component is a singleton', () => {
+  /** `landing/` bound to `settings`, which has one instance and it is not here. */
+  beforeEach(() => {
+    const index = fx.documentView({
+      key: 'landing/_index',
+      title: null,
+      content: { defaultSchema: 'settings' },
+    })
+    state.documents.set(documentId(index.key, index.locale), index)
+  })
+
+  it('refuses a new document there, under the key, with the API’s own sentence', async () => {
+    const { key } = await openReadyDialog('/p/acme/docs?prefix=landing%2F')
+
+    await userEvent.type(key, 'winter')
+    await userEvent.click(screen.getByRole('button', { name: 'Create document' }))
+
+    // Said before the request, because the refusal is about the *folder*
+    // somebody chose rather than about anything they typed — and the sentence
+    // is the API's, which names the key the one instance does belong at.
+    await waitFor(() => expect(key).toHaveAttribute('aria-invalid', 'true'))
+    expect(
+      document.getElementById(key.getAttribute('aria-describedby')!.split(' ').pop()!),
+    ).toHaveTextContent('`settings` is a singleton; its one instance is `_singletons/settings`.')
+  })
+})
