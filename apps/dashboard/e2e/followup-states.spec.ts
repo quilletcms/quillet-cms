@@ -299,21 +299,43 @@ test.describe('the editor', () => {
   })
 
   test('a closure cut off at its bound', async ({ page }) => {
-    // Thirty-three schemas in a chain, bound at the first: the closure keeps
-    // thirty-two of them and notices the one past the bound.
-    const slug = await createProject(page.request, { slug: `chain-${unique()}`, name: 'Chain' })
-    const last = 32
-    for (let at = 0; at <= last; at += 1) {
+    // Thirty-three schemas, bound at the root that names them all: the closure
+    // keeps thirty-two and notices the ones past the bound.
+    //
+    // A FAN-OUT rather than a chain. The bound this test exists to prove is
+    // `MAX_SCHEMAS = 32` in `use-document-schema.ts` — a *count* of schemas in
+    // one closure, not a depth — and the fixture used to reach it by chaining
+    // `s0 → s1 → … → s32`. The API has since grown `MAX_EMBED_DEPTH = 5`
+    // (`schemas/composition.ts`), so the sixth link of that chain is refused
+    // on save and the fixture could no longer be built: both widths of this
+    // test failed in seeding, before a browser was involved, with
+    // `Embedding \`s6\` here would nest components 6 levels deep`.
+    //
+    // Thirty-three siblings hanging off one root are two levels deep, which
+    // the API accepts, and they are thirty-three names in one closure, which
+    // is what the dashboard's bound is about. The leaves go first so the root
+    // is measured against schemas that already exist.
+    const slug = await createProject(page.request, { slug: `fanout-${unique()}`, name: 'Fan-out' })
+    const leaves = 33
+    for (let at = 1; at <= leaves; at += 1) {
       await putDocument(page.request, {
         slug,
         key: `_schemas/s${at}`,
         type: 'json',
-        content: {
-          type: 'object',
-          properties: at === last ? {} : { next: { $ref: `s${at + 1}` } },
-        },
+        content: { type: 'object', properties: {} },
       })
     }
+    await putDocument(page.request, {
+      slug,
+      key: '_schemas/s0',
+      type: 'json',
+      content: {
+        type: 'object',
+        properties: Object.fromEntries(
+          Array.from({ length: leaves }, (_, i) => [`f${i + 1}`, { $ref: `s${i + 1}` }]),
+        ),
+      },
+    })
     await bindLandingSchema(page.request, slug, 's0')
     await putDocument(page.request, { slug, key: 'landing/hero', type: 'json', content: {} })
 
