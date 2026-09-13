@@ -1961,6 +1961,29 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((byte, i) => byte === b[i])
 }
 
+/**
+ * The extension a nameless upload is named with, as `asset-name.ts` writes it.
+ *
+ * Copied rather than derived from the type, because the type is not where the
+ * spelling lives: `image/jpeg` is written `.jpg` and `audio/mpeg` is written
+ * `.mp3`, and a double that split the type on `/` would agree with the API on
+ * every other entry and disagree on those two. A type with no entry gets no
+ * extension at all, as the API's table does.
+ */
+const EXTENSIONS: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/gif': '.gif',
+  'image/webp': '.webp',
+  'image/avif': '.avif',
+  'image/svg+xml': '.svg',
+  'application/pdf': '.pdf',
+  'video/mp4': '.mp4',
+  'video/webm': '.webm',
+  'audio/mpeg': '.mp3',
+  'font/woff2': '.woff2',
+}
+
 /** §3.1's normalisation: NFC, basename, no control characters, collapsed whitespace, 200 chars. */
 function normaliseName(raw: string, mime: string): string {
   const base = raw.normalize('NFC').split(/[/\\]/).pop() ?? ''
@@ -1971,7 +1994,7 @@ function normaliseName(raw: string, mime: string): string {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 200)
-  return cleaned || `upload.${(mime.split('/')[1] ?? 'bin').replace(/\+.*$/, '')}`
+  return cleaned || `upload${EXTENSIONS[mime] ?? ''}`
 }
 
 /** `createdAt|id`, base64url — opaque on the wire, as the API's cursors are. */
