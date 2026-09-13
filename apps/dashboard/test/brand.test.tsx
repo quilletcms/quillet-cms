@@ -23,7 +23,9 @@ describe('the logo', () => {
     const favicon = readFileSync(join(import.meta.dirname, '..', 'public', 'favicon.svg'), 'utf8')
 
     // The path is built from `mark.ts` in both places, so this is the assertion
-    // that the generated file was regenerated after the shape last moved.
+    // that the generated file was regenerated after the shape last moved. It is
+    // what lets `npm run icons` stay out of the build: a mark that changed
+    // without being redrawn fails here rather than shipping as a stale icon.
     const drawn = svg.querySelector('path')!.getAttribute('d')!
     expect(favicon).toContain(drawn)
   })

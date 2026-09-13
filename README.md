@@ -608,19 +608,30 @@ the current page; the first Tab on any project page is **Skip to content**, and
 following a section link moves focus to what arrived.
 
 **What the dashboard looks like.** The mark is a nib on a rounded tile, and it
-is one shape rather than a folder of them: `apps/dashboard/src/components/brand/mark.ts`
-holds the geometry, `logo.tsx` draws it on screen from the palette's `--brand`
-tokens, and `npm run icons -w apps/dashboard` draws the same numbers into
-`public/` as `favicon.svg`, a three-size `favicon.ico`, a full-bleed
-`apple-touch-icon.png` and the two PNGs `site.webmanifest` names. The generator
-writes those five files and nothing runs it automatically; regenerate and
-commit when the mark moves. The logo sits at the head of the sidebar, on the
-projects list, over both auth forms and on the chrome-less status pages, which
-are the only screens in the dashboard with nothing else on them to say what
-failed to open. `public/` also holds a `robots.txt` that disallows everything:
-the dashboard is behind a session, so a crawler following a project link would
-only ever collect sign-in pages — and a real file there is what stops the SPA
-fallback from answering that address with HTML.
+is one shape rather than a folder of them:
+`apps/dashboard/src/components/brand/mark.ts` holds the geometry and
+`logo.tsx` draws it on screen from the palette's `--brand` tokens. It sits at
+the head of the sidebar, on the projects list, over both auth forms and on the
+chrome-less status pages — the only screens in the dashboard with nothing else
+on them to say what failed to open.
+
+The files a browser asks for are committed, and there is nothing to run to get
+them: `apps/dashboard/public/` holds `favicon.svg`, a three-size `favicon.ico`,
+a full-bleed `apple-touch-icon.png` and the two PNGs `site.webmanifest` names,
+and Vite copies the folder to the root of `dist` on every build. It also holds
+a `robots.txt` that disallows everything, because the dashboard is behind a
+session and a crawler following a project link would only ever collect sign-in
+pages — and a real file there is what stops the SPA fallback answering that
+address with HTML.
+
+`npm run icons -w apps/dashboard` is how those five images are _redrawn_, from
+the same constants the screen uses, so the tab and the sidebar cannot drift. It
+is the one thing to remember after changing the mark, and deliberately not a
+build step: it rasterises five files that change about as often as the company
+name, and paying for that on every `npm run build` would put a rasteriser on
+the deploy path to no end. Forgetting it is caught rather than shipped —
+`test/brand.test.tsx` fails when the path the component draws is not the path
+in the committed `favicon.svg`.
 
 The palette's dark half — every token, every `dark:` variant — is now reachable:
 the foot of the sidebar and the projects list carry a **Theme** control offering

@@ -4,10 +4,17 @@
  *
  *     node --experimental-strip-types scripts/make-icons.ts
  *
- * Run it when the mark changes, and commit what it writes. It is a build step
- * nothing runs automatically on purpose: the output is five small files that
+ * Its output is committed, so nothing has to run this to have a favicon — Vite
+ * copies `public/` to the root of `dist` and the files are simply there. Run it
+ * when the mark changes, and commit what it writes.
+ *
+ * Not wired into `npm run build` on purpose: it redraws five small files that
  * change about as often as the company name, and a rasteriser on the critical
- * path of every `npm run build` would be paid for daily to be used once.
+ * path of every build would be paid for daily to be used once. Forgetting to
+ * run it is caught instead — `test/brand.test.tsx` compares the path the
+ * component draws against the path in the committed `favicon.svg`, and both
+ * come from `mark.ts`, so a shape that moved without being regenerated fails
+ * the suite rather than shipping as a stale icon.
  *
  * It draws the shapes itself rather than rasterising the SVG. The mark is a
  * rounded rectangle, two circles, a capsule and a disc — every one of them a
