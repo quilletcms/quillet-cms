@@ -282,7 +282,7 @@ export class AssetDeliveryController {
       res.status(416).end()
       return
     }
-    await this.stream(res, asset.storageKey, asset.size, range, withBody)
+    await this.stream(res, asset.storageKey, range, withBody)
   }
 
   /**
@@ -331,21 +331,27 @@ export class AssetDeliveryController {
   private async stream(
     res: Response,
     key: string,
-    size: number,
     range: { start: number; end: number } | null,
     withBody: boolean,
   ): Promise<void> {
-    if (range) {
-      res.status(206)
-      res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${size}`)
-      res.setHeader('Content-Length', String(range.end - range.start + 1))
-    } else {
-      res.setHeader('Content-Length', String(size))
-    }
-    // Before the store is opened at all: a `HEAD` that fetched a body would
-    // hold a pooled connection open for bytes nobody is going to read.
+    // A `HEAD` asks the store for a header rather than a body: it opens
+    // nothing and holds no pooled connection, and it is what lets `HEAD` agree
+    // with `GET` about a row whose bytes are gone — which used to answer 200
+    // with a full header set and a year of `immutable` caching where `GET`
+    // answered 404 and `no-store`.
     if (!withBody) {
-      res.end()
+      let found: { size: number } | null
+      try {
+        found = await this.store.head(key)
+      } catch (err) {
+        this.retract(res)
+        throw this.unservable(key, err)
+      }
+      if (!found) {
+        this.retract(res)
+        throw new NotFoundException(NOT_FOUND)
+      }
+      if (this.measure(res, found.size, range)) res.end()
       return
     }
 
@@ -362,7 +368,49 @@ export class AssetDeliveryController {
       this.retract(res)
       throw new NotFoundException(NOT_FOUND)
     }
+    // `object.range` is what the adapter actually served, which is `null` when
+    // it ignored the range and handed back the whole object.
+    if (!this.measure(res, object.size, object.range)) {
+      object.stream.destroy()
+      return
+    }
     await this.send(res, object.stream, key)
+  }
+
+  /**
+   * `Content-Length` and `Content-Range` from the *object's* size.
+   *
+   * The row's `size` describes the bytes that were stored; the store knows what
+   * is there now. In precisely the §12 "restore from two different moments"
+   * case this route already reasons about, a row whose bytes are present but a
+   * different length promised N bytes and delivered M — a hung or truncated
+   * transfer rather than an honest answer — while the adapter had the real size
+   * in hand and it was being discarded.
+   *
+   * Answers `false` when it has already sent a 416 instead: bytes shorter than
+   * the range names are unsatisfiable against what is actually there, and a 206
+   * promising bytes that do not exist is the worse of the two answers.
+   */
+  private measure(
+    res: Response,
+    size: number,
+    range: { start: number; end: number } | null,
+  ): boolean {
+    if (!range) {
+      res.setHeader('Content-Length', String(size))
+      return true
+    }
+    const end = Math.min(range.end, size - 1)
+    if (range.start > end) {
+      this.retract(res)
+      res.setHeader('Content-Range', `bytes */${size}`)
+      res.status(416).end()
+      return false
+    }
+    res.status(206)
+    res.setHeader('Content-Range', `bytes ${range.start}-${end}/${size}`)
+    res.setHeader('Content-Length', String(end - range.start + 1))
+    return true
   }
 
   /**

@@ -660,6 +660,72 @@ describe('when an asset’s bytes cannot be served', () => {
   })
 
   /**
+   * `HEAD` used to return before the store was opened at all, so a row whose
+   * bytes are gone answered 200 with a full header set and a year of
+   * `immutable` caching where `GET` answered 404 and `no-store`. One `head` —
+   * which opens no body and holds no pooled connection — is what lets the two
+   * agree.
+   */
+  it('answers HEAD on a row whose bytes are missing exactly as GET does', async () => {
+    const bytes = await sharp({
+      create: { width: 6, height: 6, channels: 3, background: '#884422' },
+    })
+      .png()
+      .toBuffer()
+    const asset = (await fx.media.upload([bytes, 'vanished.png']).expect(201)).body as Uploaded
+    await rm(await keyOf(root, asset.id))
+
+    const res = await request(app.getHttpServer())
+      .head(`/d/v1/${fx.slug}/assets/${asset.id}`)
+      .expect(404)
+    expect(res.headers['cache-control']).toBe('no-store')
+    expect(res.headers.etag).not.toBe(`"${asset.sha256}"`)
+    expect(res.headers['content-disposition']).toBeUndefined()
+  })
+
+  /**
+   * §12's restore-from-two-moments case in its other shape: the row is there
+   * and so are bytes, but they are not the same length. `Content-Length` taken
+   * from the row promised N and delivered M — a hung or truncated transfer
+   * rather than an honest answer — while the store knew the real size all
+   * along.
+   */
+  it('measures the answer by the bytes it has, not by what the row claims', async () => {
+    const bytes = await sharp({
+      create: { width: 10, height: 10, channels: 3, background: '#335577' },
+    })
+      .png()
+      .toBuffer()
+    const asset = (await fx.media.upload([bytes, 'drifted.png']).expect(201)).body as Uploaded
+    const key = await keyOf(root, asset.id)
+    const shorter = Buffer.from('short')
+    await writeFile(key, shorter)
+
+    const res = await bytesOf(asset.id).expect(200)
+    expect(res.headers['content-length']).toBe(String(shorter.length))
+    expect(Number(res.headers['content-length'])).not.toBe(asset.size)
+    expect(Buffer.from(res.body).equals(shorter)).toBe(true)
+
+    // A range the row says is satisfiable and the bytes no longer are is a 416
+    // against the real size, never a 206 promising bytes that are not there.
+    // (A range past the *row's* size is still refused up front, from the row —
+    // that decision is deliberately made before the store is asked anything.)
+    const ranged = await bytesOf(asset.id).set('Range', 'bytes=50-60').expect(416)
+    expect(ranged.headers['content-range']).toBe(`bytes */${shorter.length}`)
+    expect(ranged.headers['cache-control']).toBe('no-store')
+
+    // One that still names something is clamped to what is there.
+    const part = await bytesOf(asset.id).set('Range', 'bytes=2-99').expect(206)
+    expect(part.headers['content-range']).toBe(`bytes 2-${shorter.length - 1}/${shorter.length}`)
+    expect(part.headers['content-length']).toBe(String(shorter.length - 2))
+
+    const head = await request(app.getHttpServer())
+      .head(`/d/v1/${fx.slug}/assets/${asset.id}`)
+      .expect(200)
+    expect(head.headers['content-length']).toBe(String(shorter.length))
+  })
+
+  /**
    * The same row, asked for as a variant, has to answer the same thing.
    *
    * A missing original is not a transient outage: telling a public caller to
