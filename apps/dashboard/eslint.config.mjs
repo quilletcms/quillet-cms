@@ -27,6 +27,30 @@ export default [
               message:
                 'Loaded on demand: use `useLazyModule(() => import(…))`, or the light helpers in `json-schema-problems.ts` and `schema-refs.ts`.',
             },
+            {
+              // TipTap carries ProseMirror and each CodeMirror language carries
+              // its own Lezer grammar. A component with one rich text field must
+              // not put either into the documents route's chunk, so they are
+              // reached through `React.lazy` or `useLazyModule` and a static
+              // import anywhere under `src/` is an error rather than a note.
+              //
+              // Every language grammar, with two exempted rather than two
+              // listed, so a language added later is covered by default.
+              // `lang-json` and `lang-markdown` are exempt because their only
+              // importers — `json-editor.tsx` and `markdown-editor.tsx` — *are*
+              // the boundary: `document-body.tsx` reaches both through
+              // `React.lazy`, so each grammar is already in a chunk of its own
+              // and banning the import would ban the thing the guard exists to
+              // produce.
+              group: [
+                '@tiptap/*',
+                '@codemirror/lang-*',
+                '!@codemirror/lang-json',
+                '!@codemirror/lang-markdown',
+              ],
+              message:
+                'Loaded on demand behind the editor boundary: import it inside a `lazy()` or `useLazyModule(() => import(…))` callback.',
+            },
           ],
         },
       ],
