@@ -344,9 +344,12 @@ export class DocumentsController {
       'folder’s `defaultSchema` or by being its singleton, or another component that ' +
       'embeds or references it; `usedBy` names the ' +
       'first 50, sorted by key then locale. ' +
-      'Deleting the default locale’s row of a key writes that key’s component onto its ' +
-      'remaining translations first, so none of them is left bound to nothing; a key ' +
-      'with more than 100 of them is refused with 409 `in_use` instead. ' +
+      'Deleting the default locale’s row of a key does not unbind the key: its component ' +
+      'is read from that row whether or not the row is deleted, so every translation ' +
+      'stays bound to it, including one written after the delete. The remaining ' +
+      'translations are given that component explicitly as well, in the same ' +
+      'transaction; a key with more than 100 of them is refused with 409 `in_use` ' +
+      'instead. ' +
       'The folder’s `syncSource` is decided before the document is looked for, so an ' +
       'actor the folder refuses hears the same 403 whether or not the key exists: the ' +
       '404 is not an existence oracle for a folder the caller may not read.',

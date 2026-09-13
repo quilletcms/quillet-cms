@@ -104,9 +104,11 @@ export class SyncController {
       '`schema:` is bound by the default locale’s row — sanitised, validated and ' +
       'reference-checked against it, on save and on publish alike — and a folder’s ' +
       '`defaultSchema` fills the gap only where no row for the key names one. ' +
-      'Deleting that row writes the key’s component onto its remaining translations ' +
-      'first, so none of them is left bound to nothing; a key with more than 100 of ' +
-      'them refuses the batch with 409 `in_use` instead. ' +
+      'Deleting that row does not unbind the key: its component is read from that row ' +
+      'whether or not the row is deleted, so every translation stays bound to it, ' +
+      'including one written after the delete. The remaining translations are given ' +
+      'that component explicitly as well, in the same transaction; a key with more ' +
+      'than 100 of them refuses the batch with 409 `in_use` instead. ' +
       'A field marked `x-quillet.translatable: false` is shared across locales: it ' +
       'exists in the default locale only, and a body for another locale that holds ' +
       'one is refused at that path rather than having it dropped — so a push never ' +
