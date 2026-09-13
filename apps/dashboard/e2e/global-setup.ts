@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { mkdir, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { MongoClient } from 'mongodb'
 
@@ -60,7 +61,7 @@ function redacted(uri: string): string {
  * `mongodb` is mongoose's own driver, already in the tree because `apps/api`
  * depends on it. Nothing new is installed to run one command.
  */
-export default async function dropTheDatabase(): Promise<void> {
+export async function dropTheDatabase(): Promise<void> {
   const uri = readApiEnv().MONGO_URI
   if (!uri) throw new Error(`No MONGO_URI in ${API_ENV}`)
 
@@ -85,4 +86,48 @@ export default async function dropTheDatabase(): Promise<void> {
   } finally {
     await client.close()
   }
+}
+
+/** The only directory this suite is allowed to empty. */
+const E2E_ASSETS = 'e2e-assets'
+
+/**
+ * Empties the asset root before the first test runs, for the reason the
+ * database is dropped: a run starts from nothing and keeps what it made.
+ *
+ * Guarded the same way. `rm -rf` on a path from a file a developer edits is
+ * the one thing in this suite that could take a directory nobody meant, so the
+ * name is checked before anything is removed — and a root that is unset is
+ * left alone, because the API then uses its own default under `apps/api/data/`
+ * and that is not this suite's to clear.
+ *
+ * Emptied and then *put back*, which is not a nicety: Playwright starts the
+ * web servers before this runs, so by now the API has already created the root
+ * and memoised where it really is. A root that simply went missing would make
+ * the next upload fail its containment check — the walk up from the key finds
+ * nothing until it reaches a directory that is not under the root at all — and
+ * every file test would 500 on an API that is working perfectly.
+ */
+export async function emptyTheAssetRoot(): Promise<void> {
+  const root = readApiEnv().ASSET_DISK_ROOT
+  if (!root) return
+  const resolved = path.resolve(import.meta.dirname, '../../api', root)
+  if (!path.basename(resolved).includes(E2E_ASSETS)) {
+    throw new Error(
+      `Refusing to empty \`${resolved}\`: ASSET_DISK_ROOT in ${API_ENV} must name a ` +
+        `directory called for \`${E2E_ASSETS}\`.`,
+    )
+  }
+  await rm(resolved, { recursive: true, force: true })
+  await mkdir(resolved, { recursive: true })
+}
+
+/**
+ * Everything a run starts from nothing: the database and the uploaded files,
+ * which are two halves of one state — an asset row whose bytes are missing is
+ * a 404 nobody could explain.
+ */
+export default async function globalSetup(): Promise<void> {
+  await dropTheDatabase()
+  await emptyTheAssetRoot()
 }

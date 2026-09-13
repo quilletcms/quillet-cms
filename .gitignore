@@ -18,6 +18,8 @@ apps/dashboard/screenshots/
 apps/dashboard/test-results/
 apps/dashboard/playwright-report/
 apps/dashboard/blob-report/
+# What the suite uploads: `ASSET_DISK_ROOT` in `e2e/api.env`, emptied per run.
+.e2e-assets/
 
 # Helm subchart tarballs: fetched by `helm dependency build`, pinned by Chart.lock.
 charts/quillet/charts/
