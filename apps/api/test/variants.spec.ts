@@ -21,11 +21,49 @@ describe('variant parameters', () => {
     expect(parseVariantQuery({ w: '', f: '' }, WIDTHS)).toEqual({ width: null, format: null })
   })
 
+  /**
+   * The damaging shape the review reproduced: a valid `w` beside a repeated
+   * `f` used to discard *both* and answer the 2400-pixel original under the
+   * original's strong ETag with a year of `immutable` caching. A `srcset`
+   * template that appends `&f=webp` to a URL already carrying one shipped the
+   * full-size original to a phone, and a CDN held it for twelve months.
+   */
+  it('refuses an unreadable field rather than discarding the valid one beside it', () => {
+    expect(() => parseVariantQuery({ w: '320', f: ['webp', 'avif'] }, WIDTHS)).toThrow(
+      FieldValidationException,
+    )
+    try {
+      parseVariantQuery({ w: ['320', '640'], f: 'gif' }, WIDTHS)
+    } catch (err) {
+      // Both fields at once: a caller fixing the URL should not have to ask twice.
+      expect((err as FieldValidationException).getResponse()).toMatchObject({
+        fields: {
+          w: 'Use one of: 320, 640, 960, 1280, 1920, 2560.',
+          f: 'Use one of: webp, avif, jpeg, png.',
+        },
+      })
+    }
+  })
+
+  /** A name the route does not read is not a variant anybody asked for. */
+  it('leaves an unknown parameter name alone', () => {
+    expect(parseVariantQuery({ 'w[]': '640' }, WIDTHS)).toEqual({ width: null, format: null })
+    expect(parseVariantQuery({ W: '640', F: 'webp' }, WIDTHS)).toEqual({
+      width: null,
+      format: null,
+    })
+  })
+
   it.each([
     [{ w: '999' }, 'w', 'Use one of: 320, 640, 960, 1280, 1920, 2560.'],
     [{ w: '640.5' }, 'w', 'Use one of: 320, 640, 960, 1280, 1920, 2560.'],
     [{ f: 'gif' }, 'f', 'Use one of: webp, avif, jpeg, png.'],
     [{ f: 'JPEG' }, 'f', 'Use one of: webp, avif, jpeg, png.'],
+    // Express 5's `simple` parser gives a repeated field an array. It is the
+    // field, given twice, so §7.1 refuses it on that field — it is never a
+    // query nobody sent, and it must never answer the original.
+    [{ w: ['320', '640'] }, 'w', 'Use one of: 320, 640, 960, 1280, 1920, 2560.'],
+    [{ f: ['webp', 'avif'] }, 'f', 'Use one of: webp, avif, jpeg, png.'],
   ])('refuses %p on %s', (query, field, message) => {
     expect(() => parseVariantQuery(query, WIDTHS)).toThrow(FieldValidationException)
     try {

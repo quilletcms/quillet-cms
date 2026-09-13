@@ -286,6 +286,34 @@ describe('delivering asset bytes', () => {
       expect(res.headers['cache-control']).toBe('no-store')
     })
 
+    /**
+     * A repeated parameter on the wire, which Express 5 parses to an array.
+     *
+     * The one answer it must never get is the original: that used to go out
+     * under the *original's* strong ETag with a year of `immutable` caching, so
+     * a `srcset` template that appended `&f=webp` to a URL already carrying one
+     * shipped the full-size original to a phone and a CDN held it for twelve
+     * months.
+     */
+    it('refuses a repeated w or f rather than answering the original', async () => {
+      let res = await bytesOf(fx.slug, wide.id, '?w=320&w=640').expect(422)
+      expect(res.body.fields).toEqual({ w: 'Use one of: 320, 640, 960, 1280, 1920, 2560.' })
+      expect(res.headers['cache-control']).toBe('no-store')
+      // Express's own weak tag over the envelope may stand; the asset's must not.
+      expect(res.headers.etag).not.toBe(`"${wide.sha256}"`)
+      expect(res.headers['content-disposition']).toBeUndefined()
+
+      // The valid half is not thrown away with the unreadable one.
+      res = await bytesOf(fx.slug, wide.id, '?w=320&f=webp&f=avif').expect(422)
+      expect(res.body.fields).toEqual({ f: 'Use one of: webp, avif, jpeg, png.' })
+      expect(res.headers.etag).not.toBe(`"${wide.sha256}"`)
+
+      // A name this route does not read is still "no variant asked for".
+      res = await bytesOf(fx.slug, wide.id, '?w[]=640&W=320').expect(200)
+      expect(res.headers.etag).toBe(`"${wide.sha256}"`)
+      expect(res.headers['content-type']).toBe('image/png')
+    })
+
     it('ignores w and f on an animated GIF, an SVG and a non-image, and ignores Range on a variant', async () => {
       let res = await bytesOf(fx.slug, gif.id, '?w=320&f=webp').expect(200)
       expect(res.headers['content-type']).toBe('image/gif')

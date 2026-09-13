@@ -44,22 +44,49 @@ export type VariantRequest = { width: number | null; format: VariantFormat | nul
  * because rounding would answer a question nobody asked with a body a `srcset`
  * then caches under the wrong URL.
  *
+ * Each field is read off the raw query and judged on its own, rather than
+ * handed to a schema whose failure discards the whole object. Express 5's
+ * `simple` parser gives `?w=320&w=640` an *array*, and parsing the object as a
+ * unit meant one unreadable field threw away the valid one beside it: the
+ * request then looked like "no variant asked for" and was answered with the
+ * full-size original, under the original's strong `ETag`, cached `immutable`
+ * for a year. A repeated field is the field, given twice — §7.1's "anything
+ * else is 422 on that field" covers it, and a silent fall-back to the original
+ * is the one answer it must never get.
+ *
+ * An unknown *name* (`?w[]=`, `?W=`) is left alone: that really is a query this
+ * route does not read.
+ *
  * The message names every width, so the person reading it can fix the URL
  * without going to look for the configuration.
  */
 export function parseVariantQuery(raw: unknown, widths: number[]): VariantRequest {
-  const parsed = variantQuerySchema.safeParse(raw)
-  const data = parsed.success ? parsed.data : {}
-  const w = data.w === undefined || data.w === '' ? null : Number(data.w)
-  if (w !== null && !widths.includes(w)) {
-    throw new FieldValidationException({ w: `Use one of: ${widths.join(', ')}.` }, COULD_NOT_READ)
+  const query: Record<string, unknown> =
+    typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
+  const badWidth = `Use one of: ${widths.join(', ')}.`
+  const badFormat = `Use one of: ${VARIANT_FORMATS.join(', ')}.`
+  // Both fields at once, so a caller fixing the URL is not sent back twice.
+  const fields: Record<string, string> = {}
+
+  let width: number | null = null
+  const askedWidth = query.w
+  if (askedWidth !== undefined && typeof askedWidth !== 'string') {
+    fields.w = badWidth
+  } else if (askedWidth !== undefined && askedWidth !== '') {
+    const asked = Number(askedWidth)
+    if (!widths.includes(asked)) fields.w = badWidth
+    else width = asked
   }
-  const f = data.f === undefined || data.f === '' ? null : data.f
-  if (f !== null && !(VARIANT_FORMATS as readonly string[]).includes(f)) {
-    throw new FieldValidationException(
-      { f: `Use one of: ${VARIANT_FORMATS.join(', ')}.` },
-      COULD_NOT_READ,
-    )
+
+  let format: VariantFormat | null = null
+  const askedFormat = query.f
+  if (askedFormat !== undefined && typeof askedFormat !== 'string') {
+    fields.f = badFormat
+  } else if (askedFormat !== undefined && askedFormat !== '') {
+    if (!(VARIANT_FORMATS as readonly string[]).includes(askedFormat)) fields.f = badFormat
+    else format = askedFormat as VariantFormat
   }
-  return { width: w, format: f as VariantFormat | null }
+
+  if (Object.keys(fields).length > 0) throw new FieldValidationException(fields, COULD_NOT_READ)
+  return { width, format }
 }
