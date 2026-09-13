@@ -3,6 +3,7 @@ import { createFileRoute, getRouteApi } from '@tanstack/react-router'
 import { Upload } from 'lucide-react'
 import { useAssets, type AssetView } from '@/api/hooks/assets'
 import { AssetGrid, TILE_COLUMNS, type AssetListProps } from '@/components/media/asset-grid'
+import { AssetSheet } from '@/components/media/asset-sheet'
 import { AssetTable } from '@/components/media/asset-table'
 import { DropZone } from '@/components/media/drop-zone'
 import { LayoutToggle } from '@/components/media/layout-toggle'
@@ -52,7 +53,12 @@ export function noMatchDescription(q: string, type: TypeFilter): string {
  * never moves somebody between environments.
  */
 function MediaPage() {
-  const { project } = shell.useLoaderData()
+  const { project, environments } = shell.useLoaderData()
+  // The project's default, not the switcher's: this page is project-scoped,
+  // and a Used-by link is to the environment the reference is actually in —
+  // which is the one environment a link never has to spell out.
+  const defaultEnv =
+    environments.find((environment) => environment.isDefault)?.key ?? environments[0]?.key ?? ''
   const [layout, setLayout] = useLayoutChoice(project.slug)
   const [q, setQ] = useState('')
   const [type, setType] = useState<TypeFilter>('all')
@@ -64,9 +70,10 @@ function MediaPage() {
     ...(deferredQ ? { q: deferredQ } : {}),
     ...(mime ? { mime: [mime] } : {}),
   })
-  // Task 4 opens the detail sheet on this; until then it is state the tile
-  // writes and nothing reads.
-  const [, setOpen] = useState<AssetView | null>(null)
+  // The file whose sheet is open, held as the whole view the tile already has:
+  // the sheet draws from it at once and the fetch behind it only matters if
+  // somebody else has changed the file since.
+  const [open, setOpen] = useState<AssetView | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   // No `onUploaded`: `useUploadAsset` already invalidates `['assets', slug]`,
@@ -244,6 +251,15 @@ function MediaPage() {
       ) : (
         <AssetTable {...listProps} />
       )}
+
+      <AssetSheet
+        slug={project.slug}
+        asset={open}
+        defaultEnv={defaultEnv}
+        onOpenChange={(next) => {
+          if (!next) setOpen(null)
+        }}
+      />
     </DropZone>
   )
 }
