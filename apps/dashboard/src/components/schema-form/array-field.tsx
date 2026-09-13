@@ -122,7 +122,7 @@ export function ArrayField({ spec, value, onChange, error }: ArrayFieldProps) {
   }
 
   return (
-    <FieldLayout label={spec.label} help={spec.help} error={error}>
+    <FieldLayout label={spec.label} help={spec.help} error={error} required={spec.required}>
       {(wiring) => (
         <div className="flex flex-col gap-2">
           {items.length > 0 ? (

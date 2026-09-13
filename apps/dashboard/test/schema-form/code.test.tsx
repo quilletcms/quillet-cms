@@ -6,8 +6,8 @@ import { fx, hash } from '../msw/fixtures'
 import { renderRoute } from '../render'
 import { documentId, state } from '../msw/state'
 import { CodeField } from '@/components/schema-form/code-field'
-import { LANGUAGE_LOADERS, LANGUAGE_NAMES } from '@/lib/code-languages'
-import { CODE_LANGUAGES, type CodeLanguage } from '@/lib/schema-form/field-spec'
+import { LANGUAGE_LOADERS } from '@/lib/code-languages'
+import { CODE_LANGUAGES, LANGUAGE_NAMES, type CodeLanguage } from '@/lib/schema-form/field-spec'
 import type { Extension } from '@codemirror/state'
 
 const SPRING = `/p/${fx.project.slug}/docs/landing/spring?locale=en-US`

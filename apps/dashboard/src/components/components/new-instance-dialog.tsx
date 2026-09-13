@@ -187,7 +187,15 @@ function NewInstanceForm({
 
   // What the folder would hand this document anyway, so the binding is written
   // down only where it says something the folder does not.
-  const folderDefault = useFolderDefault(project.slug, env, project.defaultLocale, prefix)
+  //
+  // Read off the *whole key* rather than off the select, because the Key box
+  // takes a path: the API's document listing leaves an `_index` out, so a
+  // folder that holds nothing but its own settings row — the folder somebody
+  // just made to put the first instance in — is in no derived list of folders
+  // anywhere in this dashboard, and typing the path is how it is reached. A
+  // folder default read off the select would then be the root's, and the
+  // binding would be written down where the folder already says it.
+  const folderDefault = useFolderDefault(project.slug, env, project.defaultLocale, folderOf(full))
   const binding = bindingFor(item.name, folderDefault)
 
   // The component's own draft and everything it reaches, so a required
@@ -206,7 +214,7 @@ function NewInstanceForm({
   // half of the address.
   const keyHelp =
     full === prefix
-      ? 'The last part of the key; the folder is the rest of it.'
+      ? 'The last part of the key, or a path of its own; the folder is the rest of it.'
       : `The document will be ${full}.`
 
   return (

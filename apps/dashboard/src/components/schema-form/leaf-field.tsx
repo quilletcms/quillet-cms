@@ -113,7 +113,7 @@ export function LeafField({
   }
 
   return (
-    <FieldLayout label={spec.label} help={spec.help} error={error}>
+    <FieldLayout label={spec.label} help={spec.help} error={error} required={spec.required}>
       {(wiring) =>
         spec.kind === 'boolean' ? (
           // Wrapped, because a vertical `Field` stretches every direct child to
@@ -191,10 +191,11 @@ function StringControl({ spec, value, onChange, wiring }: StringControlProps) {
   // longer has — and the schema says "missing" rather than "too short".
   const write = (next: string) => onChange(next === '' ? undefined : next)
 
-  // Said on the control rather than drawn beside the label: every other form in
-  // the dashboard marks a required field the same way, which is not at all
-  // (`metadata-form.tsx` has one), and inventing a visible convention here
-  // would make the generated form the odd one out.
+  // On the control as well as beside the label. `aria-required` is what a
+  // screen reader is told; the badge `FieldLayout` draws is what everybody
+  // else reads, and it is the badge the builder already puts on the same field
+  // — a form generated from a schema marking its required fields nowhere left
+  // two screens describing one rule differently.
   const required = spec.required || undefined
 
   if (spec.enum !== undefined) {

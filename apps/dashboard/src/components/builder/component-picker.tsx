@@ -64,7 +64,12 @@ export function ComponentTarget({ purpose, value, onChange, error, library, self
     <FieldLayout label="Target" error={error}>
       {(wiring) => (
         <Select
-          value={value === ANY_VALUE ? ANY_VALUE : value === '' ? undefined : CHOSEN(value)}
+          // `''` rather than `undefined` for "nothing chosen yet": Radix shows
+          // the placeholder for both, and `undefined` makes the select
+          // *uncontrolled* until the first pick — which React reports on the
+          // console as an uncontrolled-to-controlled change, once per pick,
+          // every time anybody chose a target.
+          value={value === ANY_VALUE ? ANY_VALUE : value === '' ? '' : CHOSEN(value)}
           onValueChange={(chosen) => onChange(chosen === ANY_VALUE ? ANY_VALUE : chosen.slice(2))}
         >
           <TargetTrigger wiring={wiring} />
@@ -157,7 +162,11 @@ export function BlockPicker({ value, onChange, error, library, self }: BlocksPro
           ) : null}
           {full || choices.length === 0 ? null : (
             <Select
-              value={undefined}
+              // Controlled at `''` throughout, for the reason the Target
+              // select carries: this one never holds a value — the chips above
+              // are the answer — so it stays on its placeholder rather than
+              // being an uncontrolled select that might one day not be.
+              value=""
               onValueChange={(chosen) => onChange([...value, chosen.slice(2)])}
             >
               <SelectTrigger

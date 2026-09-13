@@ -89,7 +89,10 @@ describe('a singleton in the editor', () => {
     await renderRoute(`/p/${fx.project.slug}/docs/landing/spring?locale=en-US`)
 
     await userEvent.click(await screen.findByRole('combobox', { name: 'Schema' }))
-    await userEvent.click(await screen.findByRole('option', { name: 'settings' }))
+    // By its title, which is what every other screen calls it: this select
+    // binds a document to a component and was the one control still naming one
+    // by its key.
+    await userEvent.click(await screen.findByRole('option', { name: 'Settings' }))
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(

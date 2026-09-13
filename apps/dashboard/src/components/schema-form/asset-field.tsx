@@ -64,7 +64,7 @@ export function AssetField({ slug, spec, value, onChange, error }: AssetFieldPro
         : `This file was not found or is not ${WIDGET_NOUN[spec.media]}.`
 
   return (
-    <FieldLayout label={spec.label} help={spec.help} error={error}>
+    <FieldLayout label={spec.label} help={spec.help} error={error} required={spec.required}>
       {(wiring) => (
         <div
           // A group rather than a control: there is no one element that holds

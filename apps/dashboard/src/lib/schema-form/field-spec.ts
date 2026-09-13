@@ -54,6 +54,31 @@ export const CODE_LANGUAGES = [
 ] as const
 export type CodeLanguage = (typeof CODE_LANGUAGES)[number]
 
+/**
+ * What each language is called on screen, which is the language a person reads.
+ *
+ * Beside the list itself rather than beside the CodeMirror loaders, because
+ * both the editor's label and the *builder's* Language select need it and the
+ * builder has no business importing thirteen grammar loaders to spell
+ * "JavaScript". The builder's select used to list the raw keys — `javascript`,
+ * `jsx`, `yaml` — while the form beside it said "JavaScript".
+ */
+export const LANGUAGE_NAMES: Record<CodeLanguage, string> = {
+  plain: 'Plain text',
+  javascript: 'JavaScript',
+  typescript: 'TypeScript',
+  jsx: 'JSX',
+  tsx: 'TSX',
+  json: 'JSON',
+  html: 'HTML',
+  css: 'CSS',
+  markdown: 'Markdown',
+  yaml: 'YAML',
+  python: 'Python',
+  sql: 'SQL',
+  shell: 'Shell',
+}
+
 /** The three kinds that fit in one control — and so in one chip of a list. */
 export type PrimitiveSpec =
   | {

@@ -30,20 +30,3 @@ export const LANGUAGE_LOADERS: Record<CodeLanguage, (() => Promise<Extension>) |
   python: async () => (await import('@codemirror/lang-python')).python(),
   sql: async () => (await import('@codemirror/lang-sql')).sql(),
 }
-
-/** What the label beside the editor says, which is the language a person reads. */
-export const LANGUAGE_NAMES: Record<CodeLanguage, string> = {
-  plain: 'Plain text',
-  javascript: 'JavaScript',
-  typescript: 'TypeScript',
-  jsx: 'JSX',
-  tsx: 'TSX',
-  json: 'JSON',
-  html: 'HTML',
-  css: 'CSS',
-  markdown: 'Markdown',
-  yaml: 'YAML',
-  python: 'Python',
-  sql: 'SQL',
-  shell: 'Shell',
-}

@@ -80,6 +80,9 @@ describe('a form generated from a simple schema', () => {
   it('draws a control for every kind the schema can hold', async () => {
     renderForm(EVERYTHING)
 
+    // The name is the field's own and nothing else: the required marker is
+    // beside the label rather than inside it, and `aria-required` is what a
+    // screen reader is told.
     expect(screen.getByRole('textbox', { name: 'title' })).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'Summary' }).tagName).toBe('TEXTAREA')
     expect(screen.getByRole('combobox', { name: 'tone' })).toBeInTheDocument()
@@ -378,5 +381,25 @@ describe('a block list', () => {
     expect(screen.getByRole('group', { name: 'sections' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Add block' })).toBeInTheDocument()
     expect(screen.queryByText('Edit this field in the JSON view.')).toBeNull()
+  })
+})
+
+/**
+ * The builder badges a required field on its own row, and the form generated
+ * from that same schema marked it nowhere — so the way to find out which
+ * fields a page required was to be refused. The same badge, so the word and
+ * its colour are the ones already read.
+ */
+describe('required fields in the generated form', () => {
+  it('marks them, without taking the label’s name away', () => {
+    renderForm(EVERYTHING)
+
+    const title = screen.getByRole('textbox', { name: 'title' })
+    expect(title).toHaveAttribute('aria-required', 'true')
+    expect(screen.getAllByText('Required')).not.toHaveLength(0)
+
+    // Optional fields say nothing: one badge, for the one required field.
+    expect(screen.getAllByText('Required')).toHaveLength(1)
+    expect(screen.getByRole('spinbutton', { name: 'weight' })).not.toHaveAttribute('aria-required')
   })
 })

@@ -6,6 +6,7 @@ import {
   type FieldValues,
   type Path,
 } from 'react-hook-form'
+import { Badge } from '@/components/ui/badge'
 import { Field as FieldRoot, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 
 /**
@@ -96,6 +97,17 @@ interface FieldLayoutProps {
   help?: string
   /** What is wrong with the value, from wherever this form's verdicts come. */
   error?: string
+  /**
+   * Whether a body without this field is refused, drawn beside the label.
+   *
+   * Only where a caller says so, and the generated form is the caller that
+   * does: the builder badges a required field on its own row, so a form
+   * generated from that same schema marking it nowhere left the two screens
+   * describing one rule differently — and somebody filling in a page found out
+   * which fields were required by being refused. The same badge, so the word
+   * and its colour are the ones they have already read.
+   */
+  required?: boolean
   children: (wiring: FieldWiring) => ReactNode
 }
 
@@ -111,7 +123,7 @@ interface FieldLayoutProps {
  * accessibility contract, to the letter — so that contract lives here, in one
  * place, and `Field` above is a react-hook-form adapter for it.
  */
-export function FieldLayout({ label, help, error, children }: FieldLayoutProps) {
+export function FieldLayout({ label, help, error, required, children }: FieldLayoutProps) {
   const id = useId()
   const helpId = `${id}-help`
   const errorId = `${id}-error`
@@ -125,7 +137,23 @@ export function FieldLayout({ label, help, error, children }: FieldLayoutProps) 
 
   return (
     <FieldRoot data-invalid={invalid ? 'true' : undefined}>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      {/* The marker is beside the label and not inside it. The accessible
+          name of this control is the field's label and nothing else — a box
+          announced as "title Required" is named something the schema does not
+          call it — and a `<label>` carrying the word would say it to every
+          reader of the label's text as well. `aria-required` on the control is
+          what a screen reader is told; this is the badge the builder already
+          puts on the same field, for everybody else. */}
+      {required ? (
+        <div className="flex items-center gap-2">
+          <FieldLabel htmlFor={id}>{label}</FieldLabel>
+          <Badge aria-hidden="true" variant="secondary" className="font-normal">
+            Required
+          </Badge>
+        </div>
+      ) : (
+        <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      )}
       {help ? <FieldDescription id={helpId}>{help}</FieldDescription> : null}
       {children({
         id,

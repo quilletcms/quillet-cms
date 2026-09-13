@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, GripVertical, Plus, X } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import {
@@ -154,7 +155,18 @@ export function BlockListField({ spec, value, onChange, error, renderBlock }: Bl
 
   return (
     <FieldSet className="rounded-lg border p-4" data-invalid={error ? 'true' : undefined}>
-      <FieldLegend variant="label">{spec.label}</FieldLegend>
+      {/* Inside the legend, because a `<legend>` has to be the fieldset's first
+          child for the group to be named by it at all — and `aria-hidden`, so
+          the name stays the field's own: a group announced as "sections
+          Required" is named something the schema does not call it. */}
+      <FieldLegend variant="label">
+        {spec.label}
+        {spec.required ? (
+          <Badge aria-hidden="true" variant="secondary" className="ml-2 font-normal">
+            Required
+          </Badge>
+        ) : null}
+      </FieldLegend>
       {spec.help ? <FieldDescription>{spec.help}</FieldDescription> : null}
       {error ? <FieldError>{error}</FieldError> : null}
 

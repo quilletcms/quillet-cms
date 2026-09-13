@@ -47,7 +47,7 @@ export function RefField({
   const key = typeof held[REF] === 'string' ? held[REF] : ''
 
   return (
-    <FieldLayout label={spec.label} help={spec.help} error={error}>
+    <FieldLayout label={spec.label} help={spec.help} error={error} required={spec.required}>
       {(wiring) => (
         <RefPicker
           slug={slug}

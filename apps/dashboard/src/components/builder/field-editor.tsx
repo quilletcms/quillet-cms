@@ -29,7 +29,7 @@ import {
   type TypeGroup,
 } from '@/lib/schema-builder'
 import { BlockPicker, ComponentTarget, NO_BLOCKS } from './component-picker'
-import type { CodeLanguage } from '@/lib/schema-form/field-spec'
+import { LANGUAGE_NAMES, type CodeLanguage } from '@/lib/schema-form/field-spec'
 import { DefaultControl } from './default-control'
 import {
   BLOCKS_TRANSLATE_WHOLE,
@@ -375,9 +375,12 @@ function Constraints({ field, base, problems, library, self, set }: ConstraintPr
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
+                  {/* What it is called, not the key it is stored under: the
+                      form beside this one says "JavaScript" over the same
+                      field, and this select said `javascript`. */}
                   {CODE_LANGUAGES.map((language) => (
                     <SelectItem key={language} value={language}>
-                      {language}
+                      {LANGUAGE_NAMES[language]}
                     </SelectItem>
                   ))}
                 </SelectContent>

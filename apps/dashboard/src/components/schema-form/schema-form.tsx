@@ -1,4 +1,5 @@
 import { useId, useMemo } from 'react'
+import { Badge } from '@/components/ui/badge'
 import {
   FieldDescription,
   FieldError,
@@ -291,7 +292,18 @@ function NestedFieldSet({ spec, at, value, onChange, context }: NestedFieldSetPr
       className="rounded-lg border p-4"
       data-invalid={error ? 'true' : undefined}
     >
-      <FieldLegend variant="label">{spec.label}</FieldLegend>
+      {/* Inside the legend, because a `<legend>` has to be the fieldset's first
+          child for the group to be named by it at all — and `aria-hidden`, so
+          the name stays the field's own: a group announced as "sections
+          Required" is named something the schema does not call it. */}
+      <FieldLegend variant="label">
+        {spec.label}
+        {spec.required ? (
+          <Badge aria-hidden="true" variant="secondary" className="ml-2 font-normal">
+            Required
+          </Badge>
+        ) : null}
+      </FieldLegend>
       {spec.help ? <FieldDescription id={helpId}>{spec.help}</FieldDescription> : null}
       {error ? <FieldError id={errorId}>{error}</FieldError> : null}
       <Fields

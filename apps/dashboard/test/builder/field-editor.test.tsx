@@ -162,7 +162,11 @@ describe('a field’s settings', () => {
 
     expect(screen.getAllByRole('option')).toHaveLength(CODE_LANGUAGES.length)
     expect(CODE_LANGUAGES).toHaveLength(13)
-    expect(screen.getByRole('option', { name: 'shell' })).toBeInTheDocument()
+    // Named, not keyed: the form beside this one says "Shell" over the same
+    // field, and this select used to say `shell`.
+    expect(screen.getByRole('option', { name: 'Shell' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'JavaScript' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'javascript' })).toBeNull()
   })
 
   it('refuses a minimum above the maximum, on the minimum', async () => {

@@ -33,6 +33,15 @@ interface HistorySheetProps {
    */
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /**
+   * What this list is called here, for a screen that already has a word for it.
+   *
+   * A component's history is **Versions** everywhere the builder says it — the
+   * library's row action, the builder's own sheet — and pressing View in that
+   * sheet used to land on a screen whose top bar called the same list History.
+   * One list, two names, two screens apart.
+   */
+  label?: string
 }
 
 /**
@@ -54,6 +63,7 @@ export function HistorySheet({
   viewing,
   open: controlledOpen,
   onOpenChange,
+  label = 'History',
 }: HistorySheetProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const navigate = useNavigate()
@@ -70,12 +80,12 @@ export function HistorySheet({
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
         <Button variant="outline" size="sm">
-          History
+          {label}
         </Button>
       </SheetTrigger>
       <SheetContent side="right" className="gap-0 overflow-y-auto">
         <SheetHeader>
-          <SheetTitle>History</SheetTitle>
+          <SheetTitle>{label}</SheetTitle>
           <SheetDescription>
             {documentKey} ({locale})
           </SheetDescription>

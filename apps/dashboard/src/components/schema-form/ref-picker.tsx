@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react'
 import { cn } from 'cn'
-import { X } from 'lucide-react'
+import { ChevronsUpDown, X } from 'lucide-react'
 import { useAllDocuments } from '@/api/hooks/documents'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -221,40 +221,56 @@ export function RefPicker({
   return (
     <div className="relative flex flex-col gap-1">
       <div className="flex items-center gap-1">
-        <Input
-          {...wiring}
-          role="combobox"
-          // Extended rather than replaced: the help and the error the field
-          // layout wired up still apply, and the hint below is the third thing
-          // said about this control — the only one that explains why the box is
-          // holding a key instead of a document's name.
-          aria-describedby={describedBy}
-          aria-expanded={expanded}
-          // Only while the list is there to be controlled: it is rendered for
-          // an open popup with matches in it, and an IDREF pointing at nothing
-          // is a promise to a screen reader that cannot be kept.
-          aria-controls={expanded ? listId : undefined}
-          aria-autocomplete="list"
-          aria-activedescendant={expanded && at !== null ? optionId(at) : undefined}
-          aria-required={required || undefined}
-          autoComplete="off"
-          spellCheck={false}
-          value={text}
-          onChange={(event) => {
-            setTyped(event.target.value)
-            setOpen(true)
-            // Typing is aiming: the best match is the one Enter should take.
-            setActive(0)
-          }}
-          onFocus={() => setOpen(true)}
-          // And on a click too: after Escape the box still has focus, and a
-          // person clicking the thing they just closed means to open it again.
-          onClick={() => setOpen(true)}
-          // A click on an option would otherwise blur the box first and close
-          // the list out from under the pointer — see `onMouseDown` below.
-          onBlur={close}
-          onKeyDown={onKeyDown}
-        />
+        {/* A box that says what it is. With nothing chosen this was a bare
+            input: no placeholder, no icon, no chevron — nothing on screen to
+            say a list would open, so the one control that points a document at
+            another read as a text field somebody was expected to know the key
+            for. The chevron is decorative and cannot be clicked: the input
+            already opens the list on focus and on click, and a second target
+            in the tab order would be a control the combobox pattern does not
+            have. */}
+        <div className="relative flex-1">
+          <Input
+            {...wiring}
+            className="w-full pr-8"
+            placeholder="Search by title or key"
+            role="combobox"
+            // Extended rather than replaced: the help and the error the field
+            // layout wired up still apply, and the hint below is the third thing
+            // said about this control — the only one that explains why the box is
+            // holding a key instead of a document's name.
+            aria-describedby={describedBy}
+            aria-expanded={expanded}
+            // Only while the list is there to be controlled: it is rendered for
+            // an open popup with matches in it, and an IDREF pointing at nothing
+            // is a promise to a screen reader that cannot be kept.
+            aria-controls={expanded ? listId : undefined}
+            aria-autocomplete="list"
+            aria-activedescendant={expanded && at !== null ? optionId(at) : undefined}
+            aria-required={required || undefined}
+            autoComplete="off"
+            spellCheck={false}
+            value={text}
+            onChange={(event) => {
+              setTyped(event.target.value)
+              setOpen(true)
+              // Typing is aiming: the best match is the one Enter should take.
+              setActive(0)
+            }}
+            onFocus={() => setOpen(true)}
+            // And on a click too: after Escape the box still has focus, and a
+            // person clicking the thing they just closed means to open it again.
+            onClick={() => setOpen(true)}
+            // A click on an option would otherwise blur the box first and close
+            // the list out from under the pointer — see `onMouseDown` below.
+            onBlur={close}
+            onKeyDown={onKeyDown}
+          />
+          <ChevronsUpDown
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+        </div>
         {value === '' ? null : (
           <Button
             type="button"

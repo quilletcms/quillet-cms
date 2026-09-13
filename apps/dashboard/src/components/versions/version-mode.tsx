@@ -22,6 +22,14 @@ interface VersionModeProps {
   version: number
   /** Re-reads the document, so a restore lands before the editor returns. */
   refetch: () => Promise<{ data?: DocumentView }>
+  /**
+   * What the list of past versions is called on this screen.
+   *
+   * The builder calls it **Versions** — its own sheet, and the library row that
+   * links here — so a component's past version must not arrive under a top bar
+   * that calls the same list History.
+   */
+  historyLabel?: string
 }
 
 /**
@@ -37,7 +45,7 @@ interface VersionModeProps {
  * the screen that shows the text of a past version, so the list it picks from
  * has to be the one that carries it.
  */
-export function VersionMode({ slug, env, doc, version, refetch }: VersionModeProps) {
+export function VersionMode({ slug, env, doc, version, refetch, historyLabel }: VersionModeProps) {
   const navigate = useNavigate()
   const versions = useVersions(slug, env, doc.key, doc.locale, { bodies: true })
   const put = usePutDocument(slug, env)
@@ -111,6 +119,7 @@ export function VersionMode({ slug, env, doc, version, refetch }: VersionModePro
           documentKey={doc.key}
           locale={doc.locale}
           viewing={version}
+          label={historyLabel}
         />
       </TopBarActions>
 

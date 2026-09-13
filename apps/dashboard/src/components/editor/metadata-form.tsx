@@ -244,10 +244,23 @@ export function MetadataForm({
   const names = schemas.data?.items.map((item) => item.name) ?? []
   // Sorted only where the fallback is used: the API answers in name order, and
   // a name it did not list would otherwise jump the fence to the end.
-  const options =
+  const listed =
     document.schema !== null && !names.includes(document.schema)
       ? [...names, document.schema].sort()
       : names
+  /**
+   * What each option says, which is the component's title (§8.3).
+   *
+   * This select binds a document to a component, and it was the one control in
+   * the dashboard still naming one by its key: the library, every picker and
+   * every dialog say "Hero" while this said `hero`. The name stays in the
+   * value, because the value *is* the name the API stores. A name the listing
+   * does not carry — the document's own binding to a component that has since
+   * gone — keeps the name as its label, which is all anything knows about it.
+   */
+  const titles = new Map(schemas.data?.items.map((item) => [item.name, componentLabel(item)]))
+  const options = listed.map((name) => ({ name, label: titles.get(name) ?? name }))
+  const titleOf = (name: string | null) => (name === null ? '' : (titles.get(name) ?? name))
 
   // What the singleton's sentence calls its component, or `null` while it has
   // no business saying: the title arrives with the listing, so a sentence said
@@ -407,16 +420,16 @@ export function MetadataForm({
                     with no folder promised that may not exist. */}
                 <SelectItem value={INHERIT}>
                   {document.schemaSource === 'folder'
-                    ? `Inherited from folder: ${document.effectiveSchema}`
+                    ? `Inherited from folder: ${titleOf(document.effectiveSchema)}`
                     : document.schemaSource === 'key'
-                      ? `Inherited from ${defaultLocale}: ${document.effectiveSchema}`
+                      ? `Inherited from ${defaultLocale}: ${titleOf(document.effectiveSchema)}`
                       : document.schemaSource === 'document'
                         ? 'Inherit from folder'
                         : 'None'}
                 </SelectItem>
-                {options.map((name) => (
-                  <SelectItem key={name} value={name}>
-                    {name}
+                {options.map((option) => (
+                  <SelectItem key={option.name} value={option.name}>
+                    {option.label}
                   </SelectItem>
                 ))}
               </SelectContent>

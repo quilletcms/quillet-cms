@@ -308,6 +308,17 @@ describe('the reference picker', () => {
     expect(within(screen.getByRole('listbox')).getAllByRole('option').length).toBeGreaterThan(0)
   })
 
+  it('says what it is while it holds nothing', async () => {
+    // It used to be a bare box: no placeholder, no icon, no chevron — the one
+    // control that points a document at another, reading as a text field
+    // somebody was expected to know the key for.
+    renderField(spec(), {})
+
+    const input = screen.getByRole('combobox', { name: 'Target' })
+    expect(input).toHaveAttribute('placeholder', 'Search by title or key')
+    expect(input).toHaveValue('')
+  })
+
   it('says the list could not be loaded, and still holds its value', async () => {
     server.use(
       http.get(LIST, () =>

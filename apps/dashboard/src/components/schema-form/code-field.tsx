@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { LoadingState } from '@/components/states/loading-state'
-import { LANGUAGE_LOADERS, LANGUAGE_NAMES } from '@/lib/code-languages'
+import { LANGUAGE_LOADERS } from '@/lib/code-languages'
+import { LANGUAGE_NAMES } from '@/lib/schema-form/field-spec'
 import type { Extension } from '@codemirror/state'
 import type { FieldWiring } from '@/components/form/field'
 import type { CodeLanguage } from '@/lib/schema-form/field-spec'
