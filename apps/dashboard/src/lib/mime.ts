@@ -64,11 +64,38 @@ function listWords(words: string[]): string {
 }
 
 /**
+ * The widgets whose value is a file in storage.
+ *
+ * Three, the same three the API's own `FILE_WIDGETS` has: `image` and `file`
+ * arrived with file storage (§8.2) and `video` with the component builder
+ * (that design's §8.1). One name for the set, so the picker, the field, the
+ * upload queue and `simple-schema` cannot each know a different number of
+ * them — which is exactly how a `video` property came to disable a whole form.
+ */
+export const FILE_WIDGETS = ['image', 'video', 'file'] as const
+
+export type FileWidget = (typeof FILE_WIDGETS)[number]
+
+/** The family a widget pins on its own, for the two that pin one. */
+export const WIDGET_FAMILY: Record<FileWidget, string | undefined> = {
+  image: 'image/',
+  video: 'video/',
+  file: undefined,
+}
+
+/** What the dialog and the field call a file of this widget's family. */
+export const WIDGET_NOUN: Record<FileWidget, string> = {
+  image: 'an image',
+  video: 'a video',
+  file: 'a file',
+}
+
+/**
  * The sentence under the picker's search box (spec §9.4): what the dialog is
  * showing, because the schema — not the person — decided the filter.
  */
 export function describeAccept(
-  widget: 'image' | 'file',
+  widget: FileWidget,
   accept: string[] | undefined,
   maxBytes: number | undefined,
 ): string {
@@ -76,7 +103,9 @@ export function describeAccept(
     accept === undefined || accept.length === 0
       ? widget === 'image'
         ? 'image files'
-        : 'every file in this project'
+        : widget === 'video'
+          ? 'video files'
+          : 'every file in this project'
       : `${listWords(accept.map(typeWord))} files`
   const cap = maxBytes === undefined ? '' : ` up to ${formatBytes(maxBytes)}`
   return `Showing ${what}${cap}.`

@@ -3,6 +3,7 @@ import { isApiError } from '@/api/errors'
 import { useAssetMaxBytes, useUploadAsset, type AssetView } from '@/api/hooks/assets'
 import { copy } from '@/lib/copy'
 import { formatBytes } from '@/lib/format-bytes'
+import { WIDGET_FAMILY, WIDGET_NOUN, type FileWidget } from '@/lib/mime'
 
 /** How many files go up at once (spec §9.2): enough to fill a connection, few enough never to trip the limiter. */
 const CONCURRENCY = 2
@@ -80,7 +81,7 @@ function matches(type: string, pattern: string): boolean {
 function fieldRefusal(
   file: File,
   name: string,
-  widget: 'image' | 'file' | undefined,
+  widget: FileWidget | undefined,
   accept: string[] | undefined,
   maxBytes: number | undefined,
 ): string | null {
@@ -90,8 +91,14 @@ function fieldRefusal(
     if (pinned && !accept.some((type) => matches(declared, type))) {
       return `"${name}" is not one of: ${accept.join(', ')}.`
     }
-    if (!pinned && widget === 'image' && !declared.startsWith('image/')) {
-      return `"${name}" is not an image.`
+    if (!pinned && widget !== undefined) {
+      // The family the widget pins, where it pins one: `image` and `video`
+      // both do, and the API words those two refusals from one rule (§8.3),
+      // so this words them from one too.
+      const family = WIDGET_FAMILY[widget]
+      if (family !== undefined && !declared.startsWith(family)) {
+        return `"${name}" is not ${WIDGET_NOUN[widget]}.`
+      }
     }
   }
   if (maxBytes !== undefined && file.size > maxBytes) {
@@ -111,7 +118,7 @@ interface Options {
   /** The field's own size bound (§8.2), which is never the deployment's cap. */
   maxBytes?: number
   /** Which widget is asking, for the sentence when a type is refused with no `accept`. */
-  widget?: 'image' | 'file'
+  widget?: FileWidget
 }
 
 /**

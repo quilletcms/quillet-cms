@@ -271,6 +271,25 @@ describe('the asset picker', () => {
     expect(seen).toHaveLength(before)
   })
 
+  it('titles itself for a video, sends video/* and hides the Type select', async () => {
+    const seen = watchListings()
+    renderPicker({ widget: 'video' })
+    const dialog = await screen.findByRole('dialog', { name: 'Choose a video' })
+    expect(within(dialog).getByText('Showing video files.')).toBeInTheDocument()
+    await waitFor(() => expect(seen.at(-1)).toContain('mime=video%2F*'))
+    // The widget pins the family, so a second control that cannot widen it is
+    // not drawn — the rule the image widget already keeps.
+    expect(within(dialog).queryByRole('combobox', { name: 'Type' })).toBeNull()
+
+    // And the pre-flight refuses the wrong family in the API's own sentence
+    // (§8.3), which words `video` exactly as it words `image`.
+    drop(within(dialog).getByTestId('picker-drop-target'), [
+      new File([fx.pngBytes2x2], 'dot.png', { type: 'image/png' }),
+    ])
+    const row = await within(dialog).findByRole('listitem', { name: 'dot.png' })
+    expect(within(row).getByRole('alert')).toHaveTextContent('"dot.png" is not a video.')
+  })
+
   it("says the field's own limits emptied it, not the project (§9.4)", async () => {
     // A project holding two files, opened through a field that takes neither:
     // the dialog used to say "No files in this project yet — upload one." and

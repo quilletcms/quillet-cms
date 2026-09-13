@@ -140,6 +140,49 @@ describe('the kinds a form can edit', () => {
     })
   })
 
+  it('takes the third file widget the API ships, so one property cannot take the form away', () => {
+    // `FILE_WIDGETS` in the API is `image`, `video`, `file`. A `video` the
+    // form did not know fell past the asset branch into the object branch and
+    // threw `NotSimple` for the WHOLE schema: one property nobody had filled
+    // in yet disabled the Form tab and took every unrelated field with it.
+    expect(
+      fieldOf({
+        type: 'object',
+        'x-quillet': { widget: 'video', accept: ['video/mp4'], maxBytes: 52428800 },
+      }),
+    ).toEqual({
+      kind: 'asset',
+      name: 'it',
+      label: 'it',
+      required: false,
+      widget: 'video',
+      accept: ['video/mp4'],
+      maxBytes: 52428800,
+    })
+    // And the schema around it stays simple, which is the half that mattered.
+    const analysis = analyseSchema({
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        clip: { type: 'object', 'x-quillet': { widget: 'video' } },
+      },
+    })
+    expect(analysis.simple).toBe(true)
+    expect(analysis.simple === true && analysis.fields.map((field) => field.kind)).toEqual([
+      'string',
+      'asset',
+    ])
+  })
+
+  it('refuses a video widget on anything but an object, as the API does', () => {
+    expect(reasonFor(withProperty({ type: 'string', 'x-quillet': { widget: 'video' } }))).toBe(
+      REASONS.unsupported,
+    )
+    expect(
+      reasonFor(withProperty({ type: 'object', 'x-quillet': { ref: 'hero', widget: 'video' } })),
+    ).toBe(REASONS.unsupported)
+  })
+
   it('lets an image sit inside a one-level object', () => {
     const field = fieldOf({
       type: 'object',

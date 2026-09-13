@@ -9,6 +9,7 @@ import { AssetThumb } from '@/components/media/asset-tile'
 import { Button } from '@/components/ui/button'
 import { formatBytes } from '@/lib/format-bytes'
 import { isObject } from '@/lib/json-schema-problems'
+import { WIDGET_FAMILY, WIDGET_NOUN } from '@/lib/mime'
 import type { LeafSpec } from '@/lib/schema-form/simple-schema'
 
 /** What a file property holds: the id of the asset it points at. */
@@ -43,20 +44,24 @@ export function AssetField({ slug, spec, value, onChange, error }: AssetFieldPro
   const hintId = useId()
   const [open, setOpen] = useState(false)
   const asset = useAsset(slug, id, { enabled: id !== '' })
-  const image = spec.widget === 'image'
-  const chooseLabel = image ? 'Choose an image' : 'Choose a file'
+  // The family the widget insists on, where it insists on one: `image` and
+  // `video` both do and `file` takes any type, which is the same three-way
+  // split the API's own target check makes (§8.3).
+  const family = WIDGET_FAMILY[spec.widget]
+  const chooseLabel = `Choose ${WIDGET_NOUN[spec.widget]}`
 
   const notFound = asset.isError && isApiError(asset.error) && asset.error.status === 404
-  const wrongType = image && asset.data !== undefined && !asset.data.mime.startsWith('image/')
+  const wrongType =
+    family !== undefined && asset.data !== undefined && !asset.data.mime.startsWith(family)
   // Only while the server has not said something better. Its sentence replaces
   // this one rather than joining it — two ways of saying one refusal read as
   // two refusals.
   const hint =
     error !== undefined || !(notFound || wrongType)
       ? null
-      : image
-        ? 'This file was not found or is not an image.'
-        : 'This file was not found.'
+      : family === undefined
+        ? 'This file was not found.'
+        : `This file was not found or is not ${WIDGET_NOUN[spec.widget]}.`
 
   return (
     <FieldLayout label={spec.label} help={spec.help} error={error}>

@@ -1,4 +1,5 @@
 import { isObject } from '../json-schema-problems'
+import { FILE_WIDGETS, type FileWidget } from '../mime'
 import { bareRefNames } from '../schema-refs'
 
 /**
@@ -122,8 +123,9 @@ export type LeafSpec = Named &
     /** A pointer at another document: `x-quillet.ref`, `'*'` for any of them. */
     | { kind: 'ref'; target: string }
     /** A file of the project's, chosen by the picker: `x-quillet.widget:
-     * image | file`, with the bounds the schema set on it (design §8.2). */
-    | { kind: 'asset'; widget: 'image' | 'file'; accept?: string[]; maxBytes?: number }
+     * image | video | file`, with the bounds the schema set on it (file
+     * storage §8.2, widened by the component builder's §8.1). */
+    | { kind: 'asset'; widget: FileWidget; accept?: string[]; maxBytes?: number }
   )
 
 /** One level of nesting and no more, which is a `<fieldset>` and its legend. */
@@ -314,7 +316,7 @@ function readPrimitive(schema: Record<string, unknown>): PrimitiveSpec {
   // which is the one failure mode the whole rule exists to prevent.
   if ('enum' in schema && schema.type !== 'string') throw new NotSimple(REASONS.unsupported)
   if (schema.type === 'string') {
-    // `image` and `file` describe a property that holds `{ "$asset": id }`,
+    // The file widgets describe a property that holds `{ "$asset": id }`,
     // which is an object. The API says the same thing with its reworded
     // REF_NEEDS_OBJECT, and a text box drawn here would accept exactly what
     // the server then refuses on every save.
@@ -401,10 +403,19 @@ function refOf(schema: Record<string, unknown>): string | undefined {
   return typeof ref === 'string' ? ref : undefined
 }
 
-/** Which of the two file widgets a property asked for, if either (§8.2). */
-function assetWidgetOf(schema: Record<string, unknown>): 'image' | 'file' | undefined {
+/**
+ * Which of the file widgets a property asked for, if any.
+ *
+ * All three of them — the API's `FILE_WIDGETS` is `image`, `video`, `file`,
+ * and a widget this did not recognise was not merely a field left undrawn: it
+ * fell past the asset branch into the object branch, hit `deepObject` or
+ * `unsupported`, and threw `NotSimple` for the *whole* schema. One property
+ * nobody had filled in yet therefore disabled the Form tab and took every
+ * unrelated field with it.
+ */
+function assetWidgetOf(schema: Record<string, unknown>): FileWidget | undefined {
   const widget = extension(schema).widget
-  return widget === 'image' || widget === 'file' ? widget : undefined
+  return FILE_WIDGETS.includes(widget as FileWidget) ? (widget as FileWidget) : undefined
 }
 
 function widgetOf(schema: Record<string, unknown>): 'textarea' | 'markdown' | undefined {

@@ -103,6 +103,25 @@ describe('the image/file field', () => {
     expect(screen.getByRole('group', { name: 'Attachment' })).toBeInTheDocument()
   })
 
+  it('draws the third widget as its own field rather than refusing the form', async () => {
+    // The API's `FILE_WIDGETS` is image, video, file. A `video` property used
+    // to fall past the asset branch and throw for the whole schema.
+    renderField(spec({ widget: 'video', label: 'Clip' }))
+    const group = screen.getByRole('group', { name: 'Clip' })
+    await userEvent.click(within(group).getByRole('button', { name: 'Choose a video' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Choose a video' })
+    expect(within(dialog).getByText('Showing video files.')).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('says "not a video" for a video widget, in the API\'s own family sentence', async () => {
+    renderField(spec({ widget: 'video', label: 'Clip' }), { $asset: state.assets[1].id })
+    expect(
+      await screen.findByText('This file was not found or is not a video.'),
+    ).toBeInTheDocument()
+  })
+
   it("puts the server's sentence under the field, in place of the guess", async () => {
     renderField(spec(), { $asset: state.assets[1].id }, '"note.pdf" is not an image.')
     const group = screen.getByRole('group', { name: 'Cover' })

@@ -15,7 +15,14 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
-import { describeAccept, TYPE_FILTERS, type TypeFilter } from '@/lib/mime'
+import {
+  describeAccept,
+  TYPE_FILTERS,
+  WIDGET_FAMILY,
+  WIDGET_NOUN,
+  type FileWidget,
+  type TypeFilter,
+} from '@/lib/mime'
 import { AssetGridSkeleton, LoadMore, TILE_COLUMNS } from './asset-grid'
 import { assetMeta, fieldLimitDescription, noMatchDescription } from './asset-meta'
 import { AssetThumb, TILE_FRAME } from './asset-tile'
@@ -33,7 +40,7 @@ export interface AssetPickerProps {
   slug: string
   open: boolean
   onOpenChange: (open: boolean) => void
-  widget: 'image' | 'file'
+  widget: FileWidget
   /** The field's `accept` (§8.2), sent as the listing's repeated `mime`. */
   accept?: string[]
   /** The field's `maxBytes` (§8.2), applied to each page as it arrives. */
@@ -160,10 +167,13 @@ function PickerBody({
   // person's the one that cannot widen the schema's.
   const pinned = accept !== undefined && accept.length > 0
   const chosenFamily = TYPE_FILTERS.find((filter) => filter.value === type)?.mime
+  // The widget's own family where it has one — `image/*`, `video/*` — so a
+  // dialog opened for a clip never fetches a tile it would refuse (§9.4).
+  const family = WIDGET_FAMILY[widget]
   const mime = pinned
     ? accept
-    : widget === 'image'
-      ? ['image/*']
+    : family !== undefined
+      ? [`${family}*`]
       : chosenFamily
         ? [chosenFamily]
         : undefined
@@ -256,7 +266,7 @@ function PickerBody({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{widget === 'image' ? 'Choose an image' : 'Choose a file'}</DialogTitle>
+        <DialogTitle>{`Choose ${WIDGET_NOUN[widget]}`}</DialogTitle>
         <DialogDescription>{describeAccept(widget, accept, maxBytes)}</DialogDescription>
       </DialogHeader>
 
@@ -283,7 +293,7 @@ function PickerBody({
             />
           </div>
         )}
-        {bare || pinned || widget === 'image' ? null : (
+        {bare || pinned || family !== undefined ? null : (
           <div className="flex flex-col gap-1">
             <label htmlFor={`${baseId}-type`} className="text-xs font-medium text-muted-foreground">
               Type
@@ -321,7 +331,7 @@ function PickerBody({
           hidden
           aria-hidden="true"
           tabIndex={-1}
-          accept={accept?.join(',') ?? (widget === 'image' ? 'image/*' : undefined)}
+          accept={accept?.join(',') ?? (family === undefined ? undefined : `${family}*`)}
           onChange={(event) => {
             queue.add(Array.from(event.target.files ?? []))
             // So the same file can be picked twice in a row — a refused one is
