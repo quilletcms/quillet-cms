@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import type { Model, QueryFilter, Types } from 'mongoose'
 import { linkRefsOf } from '../schemas/links'
-import { defaultLocaleSchemas } from './bases'
+import { defaultLocaleBindings } from './bases'
 import { collectReferences } from '../schemas/references'
 import { newSchemaBatchCache, SchemasService } from '../schemas/schemas.service'
 import { documentFilter, scopeOf, type ContentContext } from './context'
@@ -22,6 +22,7 @@ import { DocumentVersion, type DocumentVersionDocument } from './schemas/documen
 import { Document, type DocumentDocument } from './schemas/document.schema'
 import {
   effectiveSchemaOf,
+  NO_KEY_BINDING,
   toDocumentView,
   toVersionView,
   withContent,
@@ -120,7 +121,7 @@ export class DocumentsQueryService {
       // The key's binding, which a translation that names none of its own is
       // measured against everywhere else. Costs nothing for the default
       // locale's own read, or for a row that names its schema.
-      defaultLocaleSchemas(this.documents, scopeOf(ctx), [document]),
+      defaultLocaleBindings(this.documents, scopeOf(ctx), [document]),
     ])
     const byId = new Map(versions.map((version) => [String(version._id), version]))
     const current = document.currentVersionId
@@ -135,7 +136,7 @@ export class DocumentsQueryService {
           : null,
         folderSearchable: effective.searchable,
         folderDefaultSchema: effective.defaultSchema,
-        defaultLocaleSchema: bound.get(parsed.key) ?? null,
+        keyBinding: bound.get(parsed.key) ?? NO_KEY_BINDING,
       }),
       current?.content,
     )
@@ -277,7 +278,7 @@ export class DocumentsQueryService {
     // schema of its own, and a referrer with no binding has no link paths to
     // read — so without this a link written in a translation is missing from
     // this answer while the save that wrote it checked the very same link.
-    const bound = await defaultLocaleSchemas(this.documents, scopeOf(ctx), rows)
+    const bound = await defaultLocaleBindings(this.documents, scopeOf(ctx), rows)
 
     const usedBy: ReferencesView['usedBy'] = []
     for (const row of rows) {
@@ -290,7 +291,7 @@ export class DocumentsQueryService {
           boundSchema: row.boundSchema ?? null,
         },
         settings.get(row.key)?.defaultSchema ?? null,
-        bound.get(row.key) ?? null,
+        bound.get(row.key) ?? NO_KEY_BINDING,
       )
       // A link is a pointer the schema marked rather than a `{ "$ref": … }` in
       // the body (§8.4), so the places one document points at another are the
@@ -397,7 +398,7 @@ export class DocumentsQueryService {
       ),
       // One query for the whole page, and none for a page of the default
       // locale or of rows that name their own schema.
-      defaultLocaleSchemas(this.documents, scopeOf(ctx), page),
+      defaultLocaleBindings(this.documents, scopeOf(ctx), page),
     ])
     const versionById = new Map(versions.map((version) => [String(version._id), version]))
 
@@ -411,7 +412,7 @@ export class DocumentsQueryService {
           : null,
         folderSearchable: settings.get(row.key)?.searchable ?? true,
         folderDefaultSchema: settings.get(row.key)?.defaultSchema ?? null,
-        defaultLocaleSchema: bound.get(row.key) ?? null,
+        keyBinding: bound.get(row.key) ?? NO_KEY_BINDING,
       }),
     )
     const last = page[page.length - 1]

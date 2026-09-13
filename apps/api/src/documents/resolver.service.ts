@@ -28,7 +28,7 @@ import {
 } from './resolved'
 import type { DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
-import { effectiveSchemaOf } from './views'
+import { effectiveSchemaOf, type KeyBinding } from './views'
 
 /**
  * The project and environment a resolution happens in, the locale that backs
@@ -325,7 +325,10 @@ export class ResolverService {
     // which is every document in the default locale, and so most of them.
     const shared =
       requested !== null && fallback !== null && requested.type === MERGEABLE_TYPE
-        ? await this.sharedFor(session, key, requested, fallback.schemaName)
+        ? await this.sharedFor(session, key, requested, {
+            schemaName: fallback.schemaName,
+            boundSchema: fallback.boundSchema,
+          })
         : NO_SHARED_PATHS
     const resolution = this.decide(ctx, key, locale, requested, fallback, shared)
     if (!resolution) return null
@@ -544,12 +547,12 @@ export class ResolverService {
     session: InlineSession,
     key: string,
     row: RowFacts,
-    defaultLocaleSchema: string | null,
+    keyBinding: KeyBinding,
   ): Promise<SharedPaths> {
     const memoised = session.shared.get(key)
     if (memoised) return memoised
 
-    const pending = this.readShared(session, key, row, defaultLocaleSchema)
+    const pending = this.readShared(session, key, row, keyBinding)
     session.shared.set(key, pending)
     return pending
   }
@@ -559,18 +562,17 @@ export class ResolverService {
     session: InlineSession,
     key: string,
     row: RowFacts,
-    defaultLocaleSchema: string | null,
+    keyBinding: KeyBinding,
   ): Promise<SharedPaths> {
     const { ctx } = session
+    // The folder is still read wherever neither row *names* one: it outranks
+    // both stamps, so a key bound only by a stamp has to ask it before either
+    // of them can answer.
     const folderDefault =
-      (row.schemaName ?? defaultLocaleSchema) === null
+      (row.schemaName ?? keyBinding.schemaName) === null
         ? await this.folderDefaultFor(session, key)
         : null
-    const { effectiveSchema } = effectiveSchemaOf(
-      { ...row, key },
-      folderDefault,
-      defaultLocaleSchema,
-    )
+    const { effectiveSchema } = effectiveSchemaOf({ ...row, key }, folderDefault, keyBinding)
     if (effectiveSchema === null) return NO_SHARED_PATHS
     return this.schemas.sharedPaths(ctx, effectiveSchema, 'published', { cache: session.cache })
   }

@@ -5,7 +5,7 @@ import { AppModule } from '../src/app.module'
 import { parseFolderSettings } from '../src/documents/folder-settings'
 import { folderDefaultsApplyTo } from '../src/documents/folders.service'
 import { ancestorFolders, INDEX_KEY, INDEX_SEGMENT } from '../src/documents/key.util'
-import { effectiveSchemaOf } from '../src/documents/views'
+import { effectiveSchemaOf, NO_KEY_BINDING, type KeyBinding } from '../src/documents/views'
 import { RESERVED_ENVIRONMENT_KEYS } from '../src/environments/environments.controller'
 
 /** What one model's reconciliation did, as one line of the job's output. */
@@ -165,7 +165,7 @@ async function backfillEnvironment(
 ): Promise<number> {
   const scope = { projectId, envId, type: 'json' }
   // Every json row of the environment, including the soft-deleted ones at the
-  // default locale: such a row goes on binding its key (`defaultLocaleSchemas`),
+  // default locale: such a row goes on binding its key (`defaultLocaleBindings`),
   // so leaving it out would under-stamp its translations.
   const rows = await connection.models.Document.find(scope)
     .select({ key: 1, locale: 1, schemaName: 1, boundSchema: 1, currentVersionId: 1, deletedAt: 1 })
@@ -206,11 +206,19 @@ async function backfillEnvironment(
     if (name !== undefined) defaultOf.set(row.key.slice(0, -INDEX_SEGMENT.length), name)
   }
 
-  // The key's own binding: the default locale's row, deleted or not.
-  const boundByKey = new Map(
+  // The key's own binding: the default locale's row, deleted or not, and both
+  // halves of it — what binds a key is that row's *effective* schema, so a row
+  // that arrives already stamped binds its translations by that stamp
+  // (`KeyBinding`). The stamps this pass is about to write are not in it, which
+  // costs nothing: a translation resolving through a row this pass stamps
+  // reaches the same answer down the same route the row itself did.
+  const boundByKey = new Map<string, KeyBinding>(
     rows
       .filter((row) => row.locale === defaultLocale)
-      .map((row) => [row.key, row.schemaName ?? null]),
+      .map((row) => [
+        row.key,
+        { schemaName: row.schemaName ?? null, boundSchema: row.boundSchema ?? null },
+      ]),
   )
 
   /** The deepest ancestor `_index` naming a default, as the reader resolves it. */
@@ -239,7 +247,7 @@ async function backfillEnvironment(
     const { effectiveSchema } = effectiveSchemaOf(
       { key: row.key, type: 'json', schemaName: row.schemaName ?? null, boundSchema: null },
       folderDefaultFor(row.key),
-      boundByKey.get(row.key) ?? null,
+      boundByKey.get(row.key) ?? NO_KEY_BINDING,
     )
     if (effectiveSchema === null) continue
     byName.set(effectiveSchema, [...(byName.get(effectiveSchema) ?? []), row._id])

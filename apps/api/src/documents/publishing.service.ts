@@ -35,7 +35,7 @@ import { PUBLISH_CHANGED, type PublishChangedEvent } from './publishing.events'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
 import { assertMayWriteAll } from './sync-source'
-import { effectiveSchemaOf } from './views'
+import { effectiveSchemaOf, NO_KEY_BINDING, type KeyBinding } from './views'
 
 /** One document a caller asked to publish. `locale` defaults to the project's. */
 export type PublishTarget = { key: string; locale?: string }
@@ -563,6 +563,13 @@ export class PublishingService {
       // default-locale entry first, for the reason `alsoPublishing` exists — a
       // page and its translation published together are one decision.
       const inBatch = batchByIdentity.get(identityOf(document.key, ctx.project.defaultLocale))
+      // Both halves of that row, never its `schemaName` alone: a default-locale
+      // row bound only by the component its own body was written under binds
+      // its translations to that component too, and reading half of it
+      // published a translation raw that the row beside it had sanitised.
+      const keyBinding: KeyBinding = inBatch
+        ? { schemaName: inBatch.schemaName ?? null, boundSchema: inBatch.boundSchema ?? null }
+        : (bases.get(document.key)?.binding ?? NO_KEY_BINDING)
       const { effectiveSchema } = effectiveSchemaOf(
         {
           key: document.key,
@@ -571,7 +578,7 @@ export class PublishingService {
           boundSchema: document.boundSchema ?? null,
         },
         settings.get(document.key)?.defaultSchema ?? null,
-        inBatch?.schemaName ?? bases.get(document.key)?.schemaName ?? null,
+        keyBinding,
       )
       if (effectiveSchema === null) continue
 

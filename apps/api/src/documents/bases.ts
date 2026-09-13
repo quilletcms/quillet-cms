@@ -3,26 +3,31 @@ import type { ContentContext, ContentScope } from './context'
 import { deepMergeWithFallbacks, NO_SHARED_PATHS, type SharedPaths } from './merge'
 import type { DocumentVersionDocument } from './schemas/document-version.schema'
 import type { DocumentDocument } from './schemas/document.schema'
+import type { KeyBinding } from './views'
 
 /**
  * The default locale's row for one key: the body behind the pointer asked
  * for, and the schema that row binds the key to.
  *
  * Both come off one query, and both are about the *key* rather than about one
- * locale. `content` is what a translation merges over; `schemaName` is what it
- * is bound by when its own row names nothing, which is every translation the
- * CLI writes (`effectiveSchemaOf`).
+ * locale. `content` is what a translation merges over; `binding` is what it is
+ * bound by when its own row names nothing, which is every translation the CLI
+ * writes (`effectiveSchemaOf`).
+ *
+ * `binding` is both halves of that row, never its `schemaName` alone: what
+ * binds the key is the row's *effective* schema, and a row bound only by its
+ * stamp is bound (`KeyBinding`).
  *
  * The two halves do not agree about a *deleted* row, which is why `live` is
  * here. A soft-deleted default locale has no body for anything to merge over —
  * it is not there any more — but it is still where the key's binding is
- * written down, and `defaultLocaleSchemas` says why that half goes on being
+ * written down, and `defaultLocaleBindings` says why that half goes on being
  * read.
  */
 export type LocaleBase = {
   /** `undefined` where the row holds nothing at the pointer asked for. */
   content: unknown
-  schemaName: string | null
+  binding: KeyBinding
   /** Whether the row is still there, rather than soft-deleted. */
   live: boolean
 }
@@ -107,21 +112,31 @@ export async function defaultLocaleBodies(
       projectId: ctx.project._id,
       envId: ctx.environment._id,
       // Deleted rows included, and sorted out below: the *binding* half of this
-      // read survives a delete (`defaultLocaleSchemas`), and the body half does
-      // not. One query for both, rather than a second one for the rarer half.
+      // read survives a delete (`defaultLocaleBindings`), and the body half
+      // does not. One query for both, rather than a second one for the rarer
+      // half.
       type: 'json',
       key: { $in: [...new Set(keys)] },
       locale: ctx.project.defaultLocale,
     })
-    // `schemaName` too: the binding is the key's, and the row that decides it
-    // is exactly this one (`effectiveSchemaOf`). It comes off the query the
-    // merge already issues rather than a second read per translation.
-    .select({ key: 1, schemaName: 1, deletedAt: 1, currentVersionId: 1, publishedVersionId: 1 })
+    // The binding too, both halves of it: the binding is the key's, and the row
+    // that decides it is exactly this one (`effectiveSchemaOf`). It comes off
+    // the query the merge already issues rather than a second read per
+    // translation.
+    .select({
+      key: 1,
+      schemaName: 1,
+      boundSchema: 1,
+      deletedAt: 1,
+      currentVersionId: 1,
+      publishedVersionId: 1,
+    })
     .session(session ?? null)
     .lean<
       {
         key: string
         schemaName?: string | null
+        boundSchema?: string | null
         deletedAt?: Date | null
         currentVersionId?: IdOrNull
         publishedVersionId?: IdOrNull
@@ -156,7 +171,7 @@ export async function defaultLocaleBodies(
     // stronger statement: this environment has no default locale for the key.
     bases.set(row.key, {
       content: id ? contentById.get(String(id)) : undefined,
-      schemaName: row.schemaName ?? null,
+      binding: { schemaName: row.schemaName ?? null, boundSchema: row.boundSchema ?? null },
       live: isLive(row),
     })
   }
@@ -185,11 +200,23 @@ export type BindableRow = {
 }
 
 /**
- * The schema each key is bound to by its *default locale's* row.
+ * What each key is bound by: its *default locale's* row, both halves of it.
  *
  * The read half of "a schema binds a key, not a locale": every surface that
  * reports or enforces a binding needs this, and `effectiveSchemaOf` takes it
  * between the row's own name and the folder's default.
+ *
+ * **Both halves, because the key's binding is that row's *effective* schema**
+ * and a row is bound five ways. This reader returned the stored `schemaName`
+ * alone, so a key whose default-locale row was bound only by the stamp on it —
+ * five ordinary calls away: bind a document through its folder, delete it,
+ * delete the emptied folder's `_index`, save the document again — reported
+ * bound for itself and unbound for every translation of it. The next
+ * translation save then stored its body raw, published it raw, and the public
+ * delivery API served an `onclick` and a `<script>` while the default locale
+ * beside it was sanitised correctly. Returning the pair is what makes the two
+ * answers one answer; `effectiveSchemaOf` reads the stamp half after the folder
+ * default, never before it, so a rebind still moves translations.
  *
  * One query for a whole page, and none at all for a page that cannot need one.
  * The rows themselves say which keys are in question — a json row, in another
@@ -198,9 +225,10 @@ export type BindableRow = {
  * md pages, or of rows that all name their own) never leaves the caller's
  * existing queries behind.
  *
- * A key absent from the result has no default-locale json row to be bound by;
- * so does one whose row names nothing. Both mean the same to
- * `effectiveSchemaOf`, which then falls through to the folder's default.
+ * A key absent from the result has no default-locale json row to be bound by,
+ * and a caller reads `NO_KEY_BINDING` for it; a key whose row says nothing at
+ * either half means the same thing to `effectiveSchemaOf`, which then falls
+ * through to the folder's default.
  *
  * **A soft-deleted row still binds, and this is where that is decided.** A
  * binding is a property of the KEY (§11) and the default locale's row is the
@@ -214,12 +242,12 @@ export type BindableRow = {
  * it whether or not it is there, and the stamp is the cheaper copy of a fact
  * that no longer depends on it.
  */
-export async function defaultLocaleSchemas(
+export async function defaultLocaleBindings(
   documents: Model<DocumentDocument>,
   scope: ContentScope,
   rows: readonly BindableRow[],
   session?: ClientSession | null,
-): Promise<Map<string, string | null>> {
+): Promise<Map<string, KeyBinding>> {
   const wanted = new Set(
     rows
       .filter(
@@ -230,7 +258,7 @@ export async function defaultLocaleSchemas(
       )
       .map((row) => row.key),
   )
-  if (wanted.size === 0) return new Map()
+  if (wanted.size === 0) return new Map<string, KeyBinding>()
 
   const found = await documents
     .find({
@@ -242,11 +270,16 @@ export async function defaultLocaleSchemas(
       locale: scope.defaultLocale,
       key: { $in: [...wanted] },
     })
-    .select({ key: 1, schemaName: 1 })
+    .select({ key: 1, schemaName: 1, boundSchema: 1 })
     .session(session ?? null)
-    .lean<{ key: string; schemaName?: string | null }[]>()
+    .lean<{ key: string; schemaName?: string | null; boundSchema?: string | null }[]>()
     .exec()
-  return new Map(found.map((row) => [row.key, row.schemaName ?? null]))
+  return new Map(
+    found.map((row) => [
+      row.key,
+      { schemaName: row.schemaName ?? null, boundSchema: row.boundSchema ?? null },
+    ]),
+  )
 }
 
 /**

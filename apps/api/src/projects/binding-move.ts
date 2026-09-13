@@ -29,7 +29,7 @@ type Sighting = { before: Binding; after: Binding }
  *
  * **Why this exists.** Every binding in this API is read from a row at the
  * project's *default locale*: a key's from its default-locale row
- * (`defaultLocaleSchemas`), a folder's from the default-locale `_index`
+ * (`defaultLocaleBindings`), a folder's from the default-locale `_index`
  * (`effectiveSettingsFor`), a component from `_schemas/<name>`, which may only
  * exist in the default locale at all. So `PATCH /api/v1/projects/{slug}` with a
  * new `defaultLocale` moved every one of them at once, touching no document —
@@ -52,7 +52,7 @@ type Sighting = { before: Binding; after: Binding }
  *
  * **Soft-deleted rows are read for the key's binding** and not for the other
  * two, because that is exactly how the readers themselves treat them:
- * `defaultLocaleSchemas` deliberately leaves `deletedAt` out — a binding is a
+ * `defaultLocaleBindings` deliberately leaves `deletedAt` out — a binding is a
  * property of the key and the row is soft-deleted so the key can come back —
  * while `defaultSchemasByFolder` and the component readers filter on it.
  *

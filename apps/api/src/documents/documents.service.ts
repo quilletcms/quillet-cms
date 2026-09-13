@@ -111,7 +111,14 @@ import { PUBLISH_CHANGED, type PublishChangedEvent } from './publishing.events'
 import { DocumentVersion, type DocumentVersionDocument } from './schemas/document-version.schema'
 import { Document, type DocumentDocument } from './schemas/document.schema'
 import { assertMayWrite } from './sync-source'
-import { effectiveSchemaOf, toDocumentView, withContent, type DocumentView } from './views'
+import {
+  effectiveSchemaOf,
+  NO_KEY_BINDING,
+  toDocumentView,
+  withContent,
+  type DocumentView,
+  type KeyBinding,
+} from './views'
 
 /** What a `PUT` asks for, once the controller has parsed the body. */
 export type UpsertInput = {
@@ -454,7 +461,7 @@ export class DocumentsService {
    * default locale's row: a translation that names nothing of its own resolves
    * through it. What keeps that true across this delete is that the binding is
    * read from the row whether or not it is soft-deleted
-   * (`defaultLocaleSchemas`) — this stamp does not carry it, and nothing
+   * (`defaultLocaleBindings`) — this stamp does not carry it, and nothing
    * depends on it having run.
    *
    * It runs because an explicit binding on each row is cheaper to reason about
@@ -634,6 +641,15 @@ export class DocumentsService {
         ? (bases ?? (await this.currentBases(session, ctx, [parsed.key])))
         : undefined
 
+    // What that row binds the key to, both halves of it: what binds a key is
+    // the default locale's row's *effective* schema, and a row bound only by
+    // the component its own body was written under is bound. Reading its
+    // `schemaName` alone left every translation of such a key bound to nothing
+    // — stored raw, published raw and delivered with its `<script>` intact,
+    // while the default locale beside it reported the component and was
+    // sanitised correctly (`KeyBinding`).
+    const keyBinding: KeyBinding = base?.get(parsed.key)?.binding ?? NO_KEY_BINDING
+
     // What the row will hold once this write lands: `schema` absent leaves
     // whatever is there, which is what `applyMetadata` does further down.
     const nextSchemaName =
@@ -650,10 +666,10 @@ export class DocumentsService {
         boundSchema: document?.boundSchema ?? null,
       },
       effective.defaultSchema,
-      base?.get(parsed.key)?.schemaName ?? null,
+      keyBinding,
     )
 
-    // The same answer with the stamp taken out: what the four *documented*
+    // The same answer with both stamps taken out: what the four *documented*
     // inheritance routes say on their own.
     //
     // The refusals below are decided on this rather than on the answer above,
@@ -666,7 +682,12 @@ export class DocumentsService {
     const { effectiveSchema: inheritedSchema } = effectiveSchemaOf(
       { key: parsed.key, type: input.type, schemaName: nextSchemaName, boundSchema: null },
       effective.defaultSchema,
-      base?.get(parsed.key)?.schemaName ?? null,
+      // The key's stamp goes with the row's own: both are stamps, and the
+      // refusal below is the guard they are the layer *under*. Left in, a
+      // translation of a stamp-bound key could never be saved with
+      // `schema: null` on the wire — which is a no-op on a row that names
+      // nothing, and is what the dashboard sends.
+      { schemaName: keyBinding.schemaName, boundSchema: null },
     )
 
     // Against the binding this write will actually have, rather than against
@@ -858,7 +879,14 @@ export class DocumentsService {
     if (bases && locale === ctx.project.defaultLocale) {
       bases.set(parsed.key, {
         content: input.content,
-        schemaName: document.schemaName ?? null,
+        binding: {
+          schemaName: document.schemaName ?? null,
+          // The stamp this write has just put down, so a translation later in
+          // the same push is bound by whatever bound the row beside it —
+          // including the stamp, which is the only thing binding a key whose
+          // row names nothing and whose folder names nothing.
+          boundSchema: document.boundSchema ?? null,
+        },
         live: true,
       })
     }
@@ -884,7 +912,7 @@ export class DocumentsService {
           folderDefaultSchema: effective.defaultSchema,
           // Off the row this write already read for the merge: the answer the
           // view reports is the one this save was measured against.
-          defaultLocaleSchema: base?.get(parsed.key)?.schemaName ?? null,
+          keyBinding,
         }),
         current?.content,
       ),
@@ -1139,7 +1167,9 @@ export class DocumentsService {
         boundSchema: null,
       },
       effective.defaultSchema,
-      base?.get(parsed.key)?.schemaName ?? null,
+      // Neither stamp on this side either: both are stamps, and this guard is
+      // the thing they are the layer under.
+      { schemaName: base?.get(parsed.key)?.binding.schemaName ?? null, boundSchema: null },
     )
     if (before === null) return
     throw new FieldValidationException({ schema: unbindsDocument(before) }, COULD_NOT_SAVE)
@@ -1715,7 +1745,7 @@ export class DocumentsService {
       })
       // Deleted rows too, sorted out below: a deleted row is not a document a
       // reference may point at, but it is still where its key's binding is
-      // written down (`defaultLocaleSchemas`).
+      // written down (`defaultLocaleBindings`).
       .select({ key: 1, locale: 1, type: 1, schemaName: 1, boundSchema: 1, deletedAt: 1 })
       .session(session)
       .lean<
@@ -1739,10 +1769,13 @@ export class DocumentsService {
     // whatever the chosen one says: a schema binds a key, not a locale, and the
     // row that wins above is the one whose translation names nothing. Off the
     // query already made, which asked for both locales.
-    const boundByKey = new Map(
+    const boundByKey = new Map<string, KeyBinding>(
       rows
         .filter((row) => row.locale === defaultLocale)
-        .map((row) => [row.key, row.schemaName ?? null]),
+        .map((row) => [
+          row.key,
+          { schemaName: row.schemaName ?? null, boundSchema: row.boundSchema ?? null },
+        ]),
     )
     // The target's *own* binding, resolved the way its own view reports it —
     // a component in a folder whose `_index` names `hero` is a hero, even
@@ -1777,7 +1810,7 @@ export class DocumentsService {
           boundSchema: target.boundSchema ?? null,
         },
         settings.get(target.key)?.defaultSchema ?? null,
-        boundByKey.get(target.key) ?? null,
+        boundByKey.get(target.key) ?? NO_KEY_BINDING,
       )
       if (effectiveSchema !== reference.ref) {
         fields[at] ??= notOfSchema(reference.key, reference.ref)

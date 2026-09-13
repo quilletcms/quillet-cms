@@ -3,8 +3,8 @@ import { InjectModel } from '@nestjs/mongoose'
 import { Types, type Model, type QueryFilter } from 'mongoose'
 import { parseFolderSettings, type FolderSettings } from '../documents/folder-settings'
 import { FoldersService } from '../documents/folders.service'
-import { defaultLocaleSchemas } from '../documents/bases'
-import { effectiveSchemaOf } from '../documents/views'
+import { defaultLocaleBindings } from '../documents/bases'
+import { effectiveSchemaOf, NO_KEY_BINDING } from '../documents/views'
 import { ABOVE_EVERY_KEY, indexFolderOf, INDEX_KEY } from '../documents/key.util'
 import type { ResolveContext } from '../documents/resolver.service'
 import {
@@ -143,8 +143,9 @@ export class DeliveryQueryService {
         : null,
       // The key's binding, one query for the page: an item collapsed to its
       // translation names no schema of its own, and reporting `null` there
-      // would disagree with every surface that measures the body.
-      defaultLocaleSchemas(
+      // would disagree with every surface that measures the body. Both halves
+      // of that row, because a row bound by its stamp alone binds its key.
+      defaultLocaleBindings(
         this.documents,
         ctx,
         items.map((entry) => entry.row),
@@ -157,7 +158,7 @@ export class DeliveryQueryService {
         effectiveSchemaOf(
           { ...entry.row, boundSchema: entry.row.boundSchema ?? null },
           settings?.get(entry.row.key)?.defaultSchema ?? null,
-          bound.get(entry.row.key) ?? null,
+          bound.get(entry.row.key) ?? NO_KEY_BINDING,
         ).effectiveSchema,
       ]),
     )

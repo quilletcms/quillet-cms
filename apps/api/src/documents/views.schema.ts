@@ -69,7 +69,12 @@ export const documentViewSchema = z
       'component still carries `x-quillet.singleton`, since the key is the binding and ' +
       'the flag decides how many instances there may be. A translation ' +
       'written without `schema:` reads as `key`, so a translator is told the binding ' +
-      'lives on another row rather than on the one in front of them.',
+      'lives on another row rather than on the one in front of them. Under all four ' +
+      'sits the component a stored body was written under, recorded on the row on every ' +
+      'save and read only where all four say nothing, so a document that had a binding ' +
+      'can never end up with none: the default locale’s row is read that way too, which ' +
+      'is what keeps a key bound for its translations as well as for itself, and such ' +
+      'an answer reads as `key` on a translation and `document` on the row itself.',
   })
 
 /** `DocumentPage`: one page of a listing, and where to resume. */

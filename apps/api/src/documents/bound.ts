@@ -2,12 +2,12 @@ import { type ClientSession, type Model, type QueryFilter, type Types } from 'mo
 import { forEachSchemaNode } from '../schemas/schema-walk'
 import { referenceNameOf } from '../schemas/references'
 import { singletonKeyOf } from '../schemas/singletons'
-import { defaultLocaleSchemas } from './bases'
+import { defaultLocaleBindings } from './bases'
 import { scopeOf, type ContentContext } from './context'
 import { INDEX_KEY } from './key.util'
 import type { FoldersService } from './folders.service'
 import type { DocumentDocument } from './schemas/document.schema'
-import { effectiveSchemaOf } from './views'
+import { effectiveSchemaOf, NO_KEY_BINDING, type KeyBinding } from './views'
 
 /** What the scan needs: the rows and the folder tree. */
 export type BoundDeps = {
@@ -106,22 +106,27 @@ export async function boundTo(
   // The binding is the key's rather than one locale's: a translation saved
   // without a `schema:` of its own is bound by the default locale's row, so
   // this scan has to find it there too or it would report a document as bound
-  // to nothing that a save measures against the schema. The rows are already
-  // here — every locale of every json key, in key order — so it costs no query.
-  const boundByKey = new Map(
+  // to nothing that a save measures against the schema. Both halves of that
+  // row, because what binds the key is its *effective* schema and a row bound
+  // by its stamp alone is bound (`KeyBinding`). The rows are already here —
+  // every locale of every json key, in key order — so it costs no query.
+  const boundByKey = new Map<string, KeyBinding>(
     rows
       .filter((row) => row.locale === ctx.project.defaultLocale)
-      .map((row) => [row.key, row.schemaName ?? null]),
+      .map((row) => [
+        row.key,
+        { schemaName: row.schemaName ?? null, boundSchema: row.boundSchema ?? null },
+      ]),
   )
 
   // The keys whose default-locale row the scan did not meet: soft-deleted, so
   // outside it by filter, or past `MAX_SCANNED`. Such a row still binds its key
-  // (`defaultLocaleSchemas`), and without this the listing would report a
+  // (`defaultLocaleBindings`), and without this the listing would report a
   // translation as bound to nothing while its next save is measured against the
   // component — the two readers of one rule disagreeing about the same row.
-  // `defaultLocaleSchemas` narrows to the rows that could need it and issues no
+  // `defaultLocaleBindings` narrows to the rows that could need it and issues no
   // query at all when none does, which is every ordinary environment.
-  const elsewhere = await defaultLocaleSchemas(
+  const elsewhere = await defaultLocaleBindings(
     deps.documents,
     scopeOf(ctx),
     rows.filter((row) => !boundByKey.has(row.key)),
@@ -138,7 +143,7 @@ export async function boundTo(
         boundSchema: row.boundSchema ?? null,
       },
       settings.get(row.key)?.defaultSchema ?? null,
-      boundByKey.get(row.key) ?? elsewhere.get(row.key) ?? null,
+      boundByKey.get(row.key) ?? elsewhere.get(row.key) ?? NO_KEY_BINDING,
     ).effectiveSchema,
   }))
   return names === undefined
@@ -200,6 +205,12 @@ function under(prefix: string): RegExp {
  * deepest ancestor `_index` that names one; and the row's own `boundSchema` —
  * the component its stored body was written under. `$or` is also what keeps the
  * count honest — a row reachable two ways is one document.
+ *
+ * The third of those takes **two** clauses, because the key's binding is the
+ * default locale's row's *effective* schema rather than its stored name: one
+ * for a row that names a schema, one for a row bound only by its stamp. A guard
+ * that wrote the first alone counted the stamp-bound row and missed every
+ * translation resolving through it.
  *
  * The stamp is the fifth because `effectiveSchemaOf` made it one. It reads the
  * stamp where the other four say nothing, so a row carrying it alone *is* bound:
@@ -275,12 +286,23 @@ export async function countBoundTo(
     })
   }
 
+  // Read before the two key clauses below rather than beside its own, because
+  // the second of them has to know which keys a folder default already binds.
+  // `defaultSchema` lives in an `_index` body, so the folders come back as
+  // prefixes and every clause written from them is written in terms of those.
+  const byFolder = await deps.folders.defaultSchemasByFolder(
+    ctx.project._id,
+    ctx.environment._id,
+    defaultLocale,
+    session,
+  )
+
   // The *key* says so: a translation that names nothing of its own is bound by
   // the default locale's row. Those keys are the ones the first clause already
   // found in the default locale, so this asks the database for them by name.
   //
   // `bindingScope`, not `scope`: a soft-deleted default-locale row goes on
-  // binding its key (`defaultLocaleSchemas`), so its live translations are
+  // binding its key (`defaultLocaleBindings`), so its live translations are
   // still instances of the component and still a reason to refuse a delete.
   // The rows *counted* are live either way — this only decides which of them
   // are bound.
@@ -295,17 +317,53 @@ export async function countBoundTo(
     clauses.push({ key: { $in: namedKeys }, locale: { $ne: defaultLocale }, schemaName: null })
   }
 
-  // The folder says so. `defaultSchema` lives in an `_index` body, so the
-  // folders come back as prefixes and the query is written in terms of them:
-  // under a folder that names one of these, and not under a deeper folder that
-  // names anything — the deepest ancestor to name a default is the one that
-  // wins, exactly as `effectiveSettingsFor` resolves it.
-  const byFolder = await deps.folders.defaultSchemasByFolder(
-    ctx.project._id,
-    ctx.environment._id,
-    defaultLocale,
-    session,
-  )
+  // The key says so *by its stamp*: a default-locale row bound only by the
+  // component its own body was written under binds its translations to that
+  // component too, because what binds a key is that row's effective schema
+  // (`effectiveSchemaOf`). Without this clause the guard counted a stamp-bound
+  // row and not the translations resolving through it — the same rule with two
+  // readers, one rung up.
+  //
+  // It is not the stamp clause above under another name: that one counts a row
+  // carrying the stamp, and this counts rows carrying *nothing*, bound only
+  // through the row beside them. The rows it reaches that the stamp clause does
+  // not are the ones this very defect wrote — a translation saved while its key
+  // reported unbound has no stamp of its own to be found by.
+  //
+  // Narrowed exactly as the reader resolves it, so the count stays exact rather
+  // than merely closed: the three reserved key shapes are never bound by a
+  // stamp, a default-locale row that names a schema is the clause above, and a
+  // key under *any* folder that names a default resolves through that folder
+  // instead — the stamp is read after the folder default, never before it.
+  const stampedKeys =
+    only === undefined
+      ? await deps.documents
+          .distinct('key', {
+            ...bindingScope,
+            locale: defaultLocale,
+            schemaName: null,
+            boundSchema: { $in: names },
+            $and: [
+              { key: { $not: INDEX_KEY } },
+              { key: { $not: /^_schemas\// } },
+              { key: { $not: /^_singletons\// } },
+              ...[...byFolder.keys()].map((folder) => ({ key: { $not: under(folder) } })),
+            ],
+          })
+          .session(session)
+          .exec()
+      : []
+  if (stampedKeys.length > 0) {
+    clauses.push({
+      key: { $in: stampedKeys },
+      locale: { $ne: defaultLocale },
+      schemaName: null,
+    })
+  }
+
+  // The folder says so: under a folder that names one of these, and not under a
+  // deeper folder that names anything — the deepest ancestor to name a default
+  // is the one that wins, exactly as `effectiveSettingsFor` resolves it.
   const naming = [...byFolder]
     .filter(([folder, name]) => names.includes(name) && (only === undefined || folder === only))
     .map(([folder]) => folder)

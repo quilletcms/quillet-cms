@@ -32,6 +32,39 @@ export type SchemaBinding = {
 }
 
 /**
+ * What a **key** is bound by: both halves of its default-locale row.
+ *
+ * A binding is a property of the key (§11) and the default locale's row is the
+ * one place it is written down — so what binds the key is that row's *effective*
+ * schema, not the `schemaName` it happens to store. A row is bound five ways and
+ * only one of them is `schemaName`; reading that half alone is what made a key
+ * whose default-locale row was bound **only by its stamp** report bound for
+ * itself and unbound for every translation of it. One key, two answers, and the
+ * second one is a body stored raw, published raw and delivered with its
+ * `<script>` intact while the row beside it is sanitised correctly.
+ *
+ * A pair rather than two parameters, so a reader cannot pass the half it knows
+ * about and silently leave out the half it does not: that is the shape of every
+ * defect this branch has had.
+ */
+export type KeyBinding = {
+  /** The default locale's row's own `schema`. */
+  schemaName: string | null
+  /** The component that row's stored body was written under. */
+  boundSchema: string | null
+}
+
+/**
+ * A key with no default-locale row to be bound by, said out loud.
+ *
+ * What a caller passes when it is resolving the default locale's own row —
+ * where the row in hand *is* the key's binding and reading it twice would only
+ * mislabel its `schemaSource` — and what a listing passes for a key whose
+ * default-locale row it did not find.
+ */
+export const NO_KEY_BINDING: KeyBinding = { schemaName: null, boundSchema: null }
+
+/**
  * The schema in force for a document, and where it came from.
  *
  * The one place the rule lives, in this order of authority: a key under
@@ -63,32 +96,42 @@ export type SchemaBinding = {
  * one: the row carries no mark, and `_singletons/settings` has to report
  * `settings` on every surface that draws it.
  *
- * `defaultLocaleSchema` is what makes a binding a property of the key rather
- * than of one locale. `schema:` is sent on the save that establishes a
- * document and left off every translation of it — that is what the CLI writes
+ * `key` — the default locale's row — is what makes a binding a property of the
+ * key rather than of one locale. `schema:` is sent on the save that establishes
+ * a document and left off every translation of it — that is what the CLI writes
  * and what the dashboard sends — so a translation read on its own is bound to
  * nothing, and a body bound to nothing is never sanitised, validated or
- * reference-checked. Left `null` by a caller that does not know the default
- * locale's row, which is every listing: those report a binding rather than
- * enforce one.
+ * reference-checked. `NO_KEY_BINDING` is what the default locale's own row
+ * passes, where the row in hand is already the answer.
+ *
+ * **Both halves of that row**, because what binds the key is the row's
+ * *effective* schema and the row is bound five ways. Reading only its
+ * `schemaName` left every translation of a key whose default-locale row was
+ * bound by its stamp alone bound to nothing — stored raw, published raw,
+ * delivered with its `<script>` — while the row beside it reported the
+ * component and was sanitised correctly. That is the eighth route of one shape
+ * on this branch: one rule with two readers, and only one of them taught.
  *
  * `schemaSource` distinguishes the four: `singleton` is the key itself,
  * `document` is this row's own name, `key` is the default locale's row,
  * `folder` is an ancestor's `defaultSchema`. The four are the four places to go
  * and change it, which is the question a reader is really asking.
  *
- * `boundSchema` is the **floor** under all four, never a fifth answer above
- * them: the component this row's stored body was written under, stamped on
- * every save, consulted only where the four say nothing. Put above them it
- * would freeze a binding in place — a key whose default-locale row was rebound
- * would keep its translations on the old component, and a translation is
- * validated as its own fields merged over the default locale's body, so the two
- * halves of one key measured against two components is a translation nobody can
- * save. Put underneath them it changes no answer that inheritance has, and
- * makes it impossible for a row that *had* a binding to end up with none —
- * which is the whole of the invariant, and the only thing the stamp is for. A
- * row supplying its own binding that way reports `document`, because the row is
- * where it is written down.
+ * The two stamps are the **floor** under all four, never a fifth answer above
+ * them: the component a stored body was written under, recorded on every save,
+ * consulted only where the four say nothing. Put above them either one would
+ * freeze a binding in place — a key whose default-locale row was rebound would
+ * keep its translations on the old component, and a translation is validated as
+ * its own fields merged over the default locale's body, so the two halves of one
+ * key measured against two components is a translation nobody can save. Put
+ * underneath them they change no answer that inheritance has, and make it
+ * impossible for a row that *had* a binding to end up with none — which is the
+ * whole of the invariant, and the only thing a stamp is for. **The key's stamp
+ * is read before the row's own**, for the same reason `key` sits above
+ * `document` nowhere else: the two locales of a key have to be measured against
+ * one component, and the key's is the one both of them can see. A row supplying
+ * its own binding that way reports `document`, because the row is where it is
+ * written down; the key's reports `key`, for the same reason.
  */
 export function effectiveSchemaOf(
   document: {
@@ -103,7 +146,12 @@ export function effectiveSchemaOf(
     boundSchema: string | null
   },
   folderDefaultSchema: string | null,
-  defaultLocaleSchema: string | null = null,
+  /**
+   * Required, and a pair, for the same reason `boundSchema` above is: a caller
+   * that knows the default locale's row has to hand over all of what that row
+   * says, and one that does not passes `NO_KEY_BINDING` and says so.
+   */
+  key: KeyBinding,
 ): SchemaBinding {
   if (document.type === 'json') {
     const name = singletonNameOf(document.key)
@@ -113,13 +161,16 @@ export function effectiveSchemaOf(
   // existed carries no `schemaName` at all, and a view may never serve
   // `undefined`.
   const own = document.schemaName ?? null
-  const schema = own ?? defaultLocaleSchema ?? null
-  const stamp = document.boundSchema ?? null
+  const schema = own ?? key.schemaName ?? null
   // A folder's `defaultSchema` binds its json documents only: there is no body
   // to check in an md or text page, so one inherits nothing.
   const inherited = document.type === 'json' ? (schema ?? folderDefaultSchema) : null
-  const effectiveSchema =
-    inherited ?? (document.type === 'json' && !isIndexOrSchemaKey(document.key) ? stamp : null)
+  // Neither stamp is read for the two keys that never carry a binding of their
+  // own, and neither is read at all for a document with no body to check.
+  const stampable = document.type === 'json' && !isIndexOrSchemaKey(document.key)
+  const keyStamp = stampable ? (key.boundSchema ?? null) : null
+  const ownStamp = stampable ? (document.boundSchema ?? null) : null
+  const effectiveSchema = inherited ?? keyStamp ?? ownStamp
   return {
     effectiveSchema,
     schemaSource:
@@ -129,9 +180,14 @@ export function effectiveSchemaOf(
           ? 'document'
           : schema !== null
             ? 'key'
-            : folderDefaultSchema !== null
+            : // `inherited` rather than `folderDefaultSchema`: the folder is
+              // what supplied the answer exactly when it survived the two
+              // narrowings above, which is what `inherited` being non-null says.
+              inherited !== null
               ? 'folder'
-              : 'document',
+              : keyStamp !== null
+                ? 'key'
+                : 'document',
   }
 }
 
@@ -236,16 +292,16 @@ export type DocumentViewParts = {
   /** The folder's `defaultSchema`, used only when the document names none. */
   folderDefaultSchema: string | null
   /**
-   * The schema the *default locale's* row names for this key, or `null`.
+   * What the *default locale's* row binds this key to, both halves of it.
    *
    * A binding belongs to the key rather than to one locale
    * (`effectiveSchemaOf`), and a view that left this out would report
    * `effectiveSchema: null` for a translation every enforcing surface measures
    * against a schema — which is also what the dashboard renders its form from.
-   * `null` for the default locale's own view, where the row above *is* the
-   * answer.
+   * `NO_KEY_BINDING` for the default locale's own view, where the row above
+   * *is* the answer.
    */
-  defaultLocaleSchema: string | null
+  keyBinding: KeyBinding
 }
 
 /**
@@ -266,7 +322,7 @@ export function toDocumentView(row: DocumentRow, parts: DocumentViewParts): Docu
       boundSchema: row.boundSchema ?? null,
     },
     parts.folderDefaultSchema,
-    parts.defaultLocaleSchema,
+    parts.keyBinding,
   )
 
   return {
