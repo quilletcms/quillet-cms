@@ -261,8 +261,12 @@ function isNameChar(code: number): boolean {
   )
 }
 
-/** A span of the document a browser interprets, and whether CSS is what interprets it. */
-type Region = { start: number; end: number; css: boolean }
+/**
+ * A span of the document a browser interprets, whether CSS is what interprets
+ * it, and whether it is an element's body rather than an attribute value —
+ * which is what decides whether the span has a text content to reconstruct.
+ */
+type Region = { start: number; end: number; css: boolean; body: boolean }
 
 /**
  * The index just past `terminator`, or `-1` when the document never writes it.
@@ -306,11 +310,54 @@ function endOfDeclaration(text: string, from: number): number {
 }
 
 /**
- * Where a style element's body ends: the first `</style>` that is not inside a
- * CDATA section, in any namespace prefix. An unterminated body runs to the end
- * of the file, which is the widest reading and so the strict one.
+ * The index just past a tag that starts at `from`, or `-1` when what starts
+ * there is not a tag after all.
+ *
+ * A `>` inside an attribute value does not end a tag, which is what lets
+ * `<d a="</style>"/>` sit inside a stylesheet without closing it. A quote only
+ * opens a value when it follows the `=`, and a `<` cannot appear in a tag at
+ * all — so one here means the `<` this started from was never markup, and
+ * saying so keeps a stylesheet that merely writes `content:"<b"` from
+ * swallowing its own end tag.
  */
-function findStyleEnd(text: string, from: number): number {
+function endOfTag(text: string, from: number): number {
+  let index = from + 1
+  let afterEquals = false
+  while (index < text.length) {
+    const code = text.charCodeAt(index)
+    if (afterEquals && (code === Char.quote || code === Char.apostrophe)) {
+      const quoted = endOf(text, text[index], index + 1)
+      if (quoted < 0) return -1
+      index = quoted
+      afterEquals = false
+      continue
+    }
+    if (code === Char.less) return -1
+    if (code === Char.greater) return index + 1
+    if (code === Char.equals) afterEquals = true
+    else if (!isSpace(code)) afterEquals = false
+    index += 1
+  }
+  return -1
+}
+
+/**
+ * Where a style element's body ends: the end tag that closes the start tag it
+ * was opened with. An unterminated body runs to the end of the file, which is
+ * the widest reading and so the strict one.
+ *
+ * Four kinds of `</style>` do **not** end it, because they do not end it for a
+ * parser either — and a region that stops early is a region whose remainder is
+ * never decoded, which is the whole of the stylesheet the browser goes on to
+ * load. One inside a CDATA section, a comment or a processing instruction is
+ * character data; one inside a child element's attribute value is part of that
+ * tag. And in XML an end tag closes a start tag only when the names match, so
+ * `</stylE>` and `</:style>` close nothing: they make the document ill-formed,
+ * and here they leave the region running to the real end tag instead of
+ * truncating it there. The start tag itself is still recognised case-blind,
+ * which is the lenient direction on the side where leniency is safe.
+ */
+function findStyleEnd(text: string, from: number, name: string): number {
   let index = from
   while (index < text.length) {
     const less = text.indexOf('<', index)
@@ -320,14 +367,92 @@ function findStyleEnd(text: string, from: number): number {
       index = cdata < 0 ? text.length : cdata
       continue
     }
+    if (text.startsWith('<!--', less)) {
+      const comment = endOf(text, '-->', less + 4)
+      index = comment < 0 ? text.length : comment
+      continue
+    }
+    if (text.startsWith('<?', less)) {
+      const instruction = endOf(text, '?>', less + 2)
+      index = instruction < 0 ? text.length : instruction
+      continue
+    }
     if (text.startsWith('</', less)) {
-      let after = less + 2
-      while (after < text.length && isNameChar(text.charCodeAt(after))) after += 1
-      if (localName(text.slice(less + 2, after)) === 'style') return less
+      const after = less + 2 + name.length
+      if (
+        text.startsWith(name, less + 2) &&
+        (text.charCodeAt(after) === Char.greater || isSpace(text.charCodeAt(after)))
+      )
+        return less
+      index = less + 2
+      continue
+    }
+    // A child element's start tag, whose attribute values are part of the tag
+    // and not of the stylesheet — a `</style>` written in one closes nothing.
+    if (isNameStart(text.charCodeAt(less + 1))) {
+      const tag = endOfTag(text, less)
+      index = tag < 0 ? less + 1 : tag
+      continue
     }
     index = less + 1
   }
   return text.length
+}
+
+/**
+ * A style element's body as the browser reads it: its text content, with the
+ * markup that is not text taken back out. `null` when the body holds no markup
+ * at all and the raw slice therefore already is its own text content — which is
+ * every real export, so the common file pays nothing for this.
+ *
+ * A browser does not run the CSS tokeniser over the bytes between the tags. It
+ * builds the element's text content first — CDATA payloads merged in as text,
+ * comments and processing instructions dropped, a child element's tags dropped
+ * and its text kept — and tokenises *that*. So `@<![CDATA[]]>import`,
+ * `@<!---->import`, `@<?p?>import` and `@<desc/>import` are all the at-rule
+ * `@import` to a browser and none of them is the literal `@import` in the file.
+ * Matching the reconstruction rather than the slice is the only thing that
+ * closes that family, and it closes all of it at once, because it stops
+ * guessing at the bytes and models what the parser does with them.
+ *
+ * Reconstruction is for matching only. The stored asset is served byte for
+ * byte; nothing here is ever written back.
+ */
+function textContentOf(body: string): string | null {
+  let less = body.indexOf('<')
+  if (less < 0) return null
+  const parts: string[] = []
+  let index = 0
+  while (less >= 0) {
+    parts.push(body.slice(index, less))
+    if (body.startsWith('<![CDATA[', less)) {
+      const close = body.indexOf(']]>', less + 9)
+      // An unterminated section is text to the end, the widest reading again.
+      if (close < 0) return parts.join('') + body.slice(less + 9)
+      parts.push(body.slice(less + 9, close))
+      index = close + 3
+    } else if (body.startsWith('<!--', less)) {
+      const close = endOf(body, '-->', less + 4)
+      index = close < 0 ? less + 4 : close
+    } else if (body.startsWith('<?', less)) {
+      const close = endOf(body, '?>', less + 2)
+      index = close < 0 ? less + 2 : close
+    } else if (body.startsWith('<!', less)) {
+      const close = endOfDeclaration(body, less + 2)
+      index = close < 0 ? less + 2 : close
+    } else {
+      const cursor = less + (body.charCodeAt(less + 1) === Char.slash ? 2 : 1)
+      const close = isNameStart(body.charCodeAt(cursor)) ? endOfTag(body, less) : -1
+      // A `<` that opens nothing is one character of text, as everywhere else.
+      if (close < 0) {
+        parts.push('<')
+        index = less + 1
+      } else index = close
+    }
+    less = body.indexOf('<', index)
+  }
+  parts.push(body.slice(index))
+  return parts.join('')
 }
 
 /**
@@ -451,15 +576,20 @@ function interpretedRegions(text: string): Region[] {
         cursor = end
       }
       if (valueEnd > valueStart)
-        regions.push({ start: valueStart, end: valueEnd, css: isCssValued(attribute) })
+        regions.push({
+          start: valueStart,
+          end: valueEnd,
+          css: isCssValued(attribute),
+          body: false,
+        })
     }
 
     // A style element's body is a stylesheet, under whatever prefix the file
     // binds to the SVG namespace — every rule above already takes the prefix,
     // and the region it applies to has to take it too.
     if (!closing && !selfClosing && localName(name) === 'style') {
-      const bodyEnd = findStyleEnd(text, cursor)
-      if (bodyEnd > cursor) regions.push({ start: cursor, end: bodyEnd, css: true })
+      const bodyEnd = findStyleEnd(text, cursor, name)
+      if (bodyEnd > cursor) regions.push({ start: cursor, end: bodyEnd, css: true, body: true })
       index = bodyEnd
       continue
     }
@@ -490,10 +620,19 @@ function interpretedRegions(text: string): Region[] {
  * CSS escapes are then decoded once and only once, which is what a browser
  * does: `\\69 mport` is a literal backslash followed by text, not `@import`,
  * and a second pass would invent a reference that is not there.
+ *
+ * A style element's body comes back twice: rewritten in place, as every region
+ * does, and again as the element's reconstructed text content. The second copy
+ * is what the browser's CSS tokeniser actually receives, and it is built in the
+ * browser's order — references first, because the XML parser decodes them
+ * before the tree exists; then the markup taken out; then the CSS escapes,
+ * because only now is there a stylesheet for them to belong to. Doing the
+ * escapes last is not tidiness: `\\7<![CDATA[]]>5 rl(` is `url(` to a browser
+ * and would be a lone U+0007 to any pass that decoded before it rejoined.
  */
-function normalise(text: string): { text: string; settled: boolean } {
+function normalise(text: string): { text: string; contents: string[]; settled: boolean } {
   const regions = interpretedRegions(text)
-  if (regions.length === 0) return { text, settled: true }
+  if (regions.length === 0) return { text, contents: [], settled: true }
 
   const values = regions.map((region) => text.slice(region.start, region.end))
   let touched = false
@@ -513,14 +652,25 @@ function normalise(text: string): { text: string; settled: boolean } {
     }
     touched = true
   }
+  const contents: string[] = []
   for (let at = 0; at < values.length; at += 1) {
+    if (regions[at].body) {
+      const content = textContentOf(values[at])
+      // Only when the markup came out: a body that is already its own text
+      // content is matched by the rewritten document and needs no second copy.
+      if (content !== null && content !== values[at]) {
+        contents.push(content)
+        const spelled = decodeCssEscapes(content)
+        if (spelled !== content) contents.push(spelled)
+      }
+    }
     if (!regions[at].css) continue
     const next = decodeCssEscapes(values[at])
     if (next === values[at]) continue
     values[at] = next
     touched = true
   }
-  if (!touched) return { text, settled }
+  if (!touched) return { text, contents, settled }
 
   let rewritten = ''
   let cursor = 0
@@ -528,7 +678,7 @@ function normalise(text: string): { text: string; settled: boolean } {
     rewritten += text.slice(cursor, regions[at].start) + values[at]
     cursor = regions[at].end
   }
-  return { text: rewritten + text.slice(cursor), settled }
+  return { text: rewritten + text.slice(cursor), contents, settled }
 }
 
 function firstRule(text: string): string | null {
@@ -536,14 +686,31 @@ function firstRule(text: string): string | null {
   return null
 }
 
-/** The name of the first rule the text trips, or `null` when it trips none. */
+/**
+ * The name of the first rule the text trips, or `null` when it trips none.
+ *
+ * The text is UTF-8, and this file assumes it: a UTF-16 document is NUL-
+ * interleaved, so no rule and no region here would find anything in one. What
+ * guarantees the assumption is one layer earlier and in another file —
+ * `looksLikeSvg` in `sniff.ts` cannot match `<\0s\0v\0g`, so a UTF-16 upload is
+ * refused as an unrecognised type and never reaches the scanner. The two are
+ * edited independently; loosening that recogniser without teaching this file
+ * about UTF-16 would open a hole here.
+ */
 export function scanSvg(text: string): string | null {
   const written = firstRule(text)
   if (written !== null) return written
-  const { text: decoded, settled } = normalise(text)
+  const { text: decoded, contents, settled } = normalise(text)
   if (decoded !== text) {
     const spelled = firstRule(decoded)
     if (spelled !== null) return spelled
+  }
+  // The style bodies as their elements' text content — the stylesheet the
+  // browser is handed, which the bytes between the tags are only one spelling
+  // of. Last, so that a file trips its plainest rule first.
+  for (const content of contents) {
+    const rebuilt = firstRule(content)
+    if (rebuilt !== null) return rebuilt
   }
   return settled ? null : 'nested encoding'
 }

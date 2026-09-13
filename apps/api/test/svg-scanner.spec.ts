@@ -106,6 +106,17 @@ describe('the SVG scanner', () => {
       'a typographic content escape beside a quote in drawn text',
       '<svg><text>a " b</text><style>.a:after{content:"\\201C"}.b:after{content:"\\A"}</style></svg>',
     ],
+    // Reconstructing a style body's text content must not invent a rule out of
+    // two halves that spell nothing once they are rejoined.
+    [
+      'an XML comment inside a style body',
+      '<svg><style><!-- hidden from a pre-CSS browser -->.a{fill:url(#grad)}</style></svg>',
+    ],
+    [
+      'a CDATA section and a comment in one style body',
+      '<svg><style><!-- c --><![CDATA[.a:before{content:"\\e901"}]]>.b{fill:red}</style></svg>',
+    ],
+    ['a child element in a style body', '<svg><style><desc>notes</desc>.a{fill:red}</style></svg>'],
   ])('accepts %s', (_, text) => {
     expect(scanSvg(text)).toBeNull()
   })
@@ -463,6 +474,137 @@ describe('the SVG scanner', () => {
       '<svg><rect style="abc><style>@\\69 mport "https://evil.example/x.css";</style></svg>',
       'external reference',
     ],
+    // A `</style>` written inside a comment or a processing instruction is
+    // character data, not an end tag. A region that believed it was stopped
+    // there, and everything after it — the whole stylesheet the browser
+    // actually loads — was never decoded.
+    [
+      'an import behind a closing tag written inside a comment',
+      '<svg><style><!-- </style> -->&#64;import "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'an escaped import behind a closing tag written inside a comment',
+      '<svg><style><!-- </style> -->@\\69 mport "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'an import behind a closing tag written inside a processing instruction',
+      '<svg><style><?x </style> ?>&#64;import "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'a paint server behind a closing tag written inside a comment',
+      '<svg><rect width="20" height="20"/><style><!-- </style> -->rect{fill:&#117;rl(https://evil.example/x.svg#p)}</style></svg>',
+      'external reference',
+    ],
+    [
+      'a webfont behind a closing tag written inside a comment',
+      '<svg><style><!-- </style> -->@font-face{font-family:f;src:&#117;rl(https://evil.example/x.woff)}</style><text font-family="f">a</text></svg>',
+      'external reference',
+    ],
+    // An end tag closes a start tag only when the names match, so neither of
+    // these ends the body either — they make the document ill-formed and leave
+    // the rest of it a stylesheet.
+    [
+      'an import behind a closing tag whose case does not match',
+      '<svg><style>a{}</stylE>&#64;import "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'an import behind a closing tag with a leading colon',
+      '<svg><style>a{}</:style>&#64;import "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    // The browser tokenises the element's text content, so markup written
+    // through the middle of a CSS token is not in the token at all — it is
+    // dropped, and the two halves are handed over joined.
+    [
+      'an import split by an empty CDATA section',
+      '<svg><style>@<![CDATA[]]>import "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'an import split by an empty comment',
+      '<svg><style>@<!---->import "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'an import split by a processing instruction',
+      '<svg><style>@<?p?>import "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'an import split by a child element',
+      '<svg><style>@<desc/>import "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'an at-sign wrapped in a CDATA section',
+      '<svg><style><![CDATA[@]]>import "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'a reference-spelled import behind a CDATA-wrapped at-sign',
+      '<svg><style><![CDATA[@]]>&#105;mport "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'an import split twice',
+      '<svg><style>@<![CDATA[]]>im<![CDATA[]]>port "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'a url( split by a CDATA section',
+      '<svg><rect width="20" height="20"/><style>rect{fill:ur<![CDATA[l(]]>https://evil.example/x.svg#p)}</style></svg>',
+      'external reference',
+    ],
+    [
+      'a url( split by a comment',
+      '<svg><rect width="20" height="20"/><style>rect{fill:url<!---->(https://evil.example/x.svg#p)}</style></svg>',
+      'external reference',
+    ],
+    [
+      'a webfont url( split by a CDATA section',
+      '<svg><style>@font-face{font-family:f;src:url<![CDATA[]]>(https://evil.example/x.woff)}</style><text font-family="f">a</text></svg>',
+      'external reference',
+    ],
+    [
+      'a split import in a prefixed style element',
+      '<svg xmlns="http://www.w3.org/2000/svg" xmlns:sv="http://www.w3.org/2000/svg"><sv:style>@<![CDATA[]]>import "https://evil.example/x.css";</sv:style></svg>',
+      'external reference',
+    ],
+    // The escape is rejoined before it is decoded, which is the browser's
+    // order: text content first, CSS tokeniser second.
+    [
+      'a CSS escape split by a CDATA section',
+      '<svg><style>@\\6<![CDATA[]]>9 mport "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'an import split by a child element with text in it',
+      '<svg><style>@<desc></desc>import "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    // A `</style>` inside a child element's attribute value belongs to the tag,
+    // not to the stylesheet, so it closes nothing — the same truncation as the
+    // comment, spelled with a tag instead.
+    [
+      'an import behind a closing tag written in a child attribute',
+      '<svg><style><d a="</style>"/>&#64;import "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'an escaped import behind a closing tag written in a child attribute',
+      '<svg><style><d a=\'</style>\'/>@\\69 mport "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    // A stylesheet may write a `<` of its own; it must keep its end tag.
+    [
+      'an import after a stylesheet that writes a less-than in a string',
+      '<svg><style>.a:before{content:"<b"}</style><style>&#64;import "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
   ])('refuses %s', (_, text, rule) => {
     expect(scanSvg(text)).toBe(rule)
   })
@@ -484,6 +626,24 @@ describe('the SVG scanner', () => {
   // walks the document once by index, so size costs time and nothing else.
   it('answers on a style body larger than a regex engine could hold', () => {
     const big = '<svg><style>' + '.a{fill:#36c}'.repeat(700_000) + '</style></svg>'
+    const started = Date.now()
+    expect(scanSvg(big)).toBeNull()
+    expect(Date.now() - started).toBeLessThan(4000)
+  })
+
+  // Reconstructing a style body's text content is a second walk of the same
+  // bytes, not a second parse. A body built end to end out of splitters — and
+  // one built out of `<` that open nothing at all, where the walk has the least
+  // to skip and the most to decide — cost one more linear pass and no more.
+  it('answers on a style body split into pieces from end to end', () => {
+    const big = '<svg><style>' + '<![CDATA[a]]>b'.repeat(500_000) + '</style></svg>'
+    const started = Date.now()
+    expect(scanSvg(big)).toBeNull()
+    expect(Date.now() - started).toBeLessThan(4000)
+  })
+
+  it('answers on a style body full of markup that opens nothing', () => {
+    const big = '<svg><style>' + '<d '.repeat(2_000_000) + '</style></svg>'
     const started = Date.now()
     expect(scanSvg(big)).toBeNull()
     expect(Date.now() - started).toBeLessThan(4000)
