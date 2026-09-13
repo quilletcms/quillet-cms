@@ -24,6 +24,20 @@ describe('the SVG scanner', () => {
       'inline styles',
       '<svg xmlns="http://www.w3.org/2000/svg"><style>.a{fill:red}</style><rect class="a"/></svg>',
     ],
+    ['whitespace around the equals', '<svg><use href = "#a"/></svg>'],
+    ['whitespace before the equals', '<svg><use href ="#a"/></svg>'],
+    ['whitespace after the equals', '<svg><use href= "#a"/></svg>'],
+    ['a local paint server', '<svg><rect fill="url(#grad)"/></svg>'],
+    ['a quoted local paint server', "<svg><style>rect{fill:url('#grad')}</style></svg>"],
+    ['a spaced local paint server', '<svg><style>rect{fill:url( #grad )}</style></svg>'],
+    [
+      'an inline data image in a stylesheet',
+      '<svg><style>rect{fill:url(data:image/png;base64,iVBORw0KGgo=)}</style></svg>',
+    ],
+    [
+      'an animation of something that is not a handler',
+      '<svg><animate attributeName="x" to="1"/></svg>',
+    ],
   ])('accepts %s', (_, text) => {
     expect(scanSvg(text)).toBeNull()
   })
@@ -54,6 +68,46 @@ describe('the SVG scanner', () => {
       'an entity declaration',
       '<!DOCTYPE svg [<!ENTITY a "aaaa">]><svg>&a;</svg>',
       'entity declaration',
+    ],
+    [
+      'a handler installed by SMIL',
+      '<svg><set attributeName="onload" to="alert(1)"/></svg>',
+      'event handler',
+    ],
+    [
+      'a handler animated into place',
+      '<svg><animate attributeName="onbegin" to="alert(1)"/></svg>',
+      'event handler',
+    ],
+    [
+      'an unquoted SMIL handler',
+      '<svg><set attributeName = onmouseover to="alert(1)"/></svg>',
+      'event handler',
+    ],
+    [
+      'a handler element',
+      '<svg><handler type="text/javascript">alert(1)</handler></svg>',
+      'handler',
+    ],
+    [
+      'a stylesheet import',
+      '<svg><style>@import url(https://evil.example/x.css);</style></svg>',
+      'external reference',
+    ],
+    [
+      'a stylesheet import with no url()',
+      '<svg><style>@import "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'an external paint server',
+      '<svg><style>rect{fill:url(https://evil.example/x.svg#p)}</style></svg>',
+      'external reference',
+    ],
+    [
+      'an external paint server in an attribute',
+      '<svg><rect fill="url(https://evil.example/x.svg#p)"/></svg>',
+      'external reference',
     ],
   ])('refuses %s', (_, text, rule) => {
     expect(scanSvg(text)).toBe(rule)

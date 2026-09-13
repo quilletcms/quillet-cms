@@ -133,13 +133,31 @@ export class AssetsService {
           throw new FieldValidationException({ file: UNREADABLE_IMAGE }, COULD_NOT_UPLOAD)
         }
         ;({ width, height, animated } = probe)
-        if (isStrippable(mime) && !animated) {
-          const stripped = await stripRaster(file.path, mime)
-          temps.push(stripped)
-          stored = {
-            path: stripped,
-            size: (await stat(stripped)).size,
-            sha256: await sha256Of(stripped),
+        // Animated ones included: §7.3 names animated GIFs, SVGs and non-images
+        // as the three things stored byte for byte, and an animated WebP or
+        // AVIF is none of them — skipping the pass kept exactly the metadata
+        // the pass exists to remove.
+        if (isStrippable(mime)) {
+          // `probeImage` only reads a header, which parses on a file whose
+          // pixels do not; the strip pass is the first thing to decode, and a
+          // truncated or corrupt photo throws out of `sharp` there. That is an
+          // everyday upload rather than an attack, and §5.2 step 4 words the
+          // answer — so it is caught here rather than reported as `internal`.
+          let stripped: string | null
+          try {
+            stripped = await stripRaster(file.path, mime, animated)
+          } catch {
+            throw new FieldValidationException({ file: UNREADABLE_IMAGE }, COULD_NOT_UPLOAD)
+          }
+          // `null` is a pass that could not have kept the frames; the original
+          // stands rather than an animation flattened to its first one.
+          if (stripped !== null) {
+            temps.push(stripped)
+            stored = {
+              path: stripped,
+              size: (await stat(stripped)).size,
+              sha256: await sha256Of(stripped),
+            }
           }
         }
       }
@@ -149,17 +167,19 @@ export class AssetsService {
       const existing = await this.assets.findOne({ projectId, sha256: stored.sha256 }).exec()
       if (existing) return { view: this.view(ctx, existing), created: false }
 
-      // 6. Quota, reserved atomically. A row written before the counter existed has no field yet.
+      // 6. Quota, reserved atomically (§5.2 step 6). A row written before the
+      // counter existed has no field yet, and counts as nought used — but it
+      // still has to carry the same test, or the very rows the arm is there
+      // for would be the ones that reserve any size at all and go a whole
+      // upload over a quota that may be smaller than it.
       const quota = settings.projectQuotaBytes
       if (quota > 0) {
+        const legacy = stored.size <= quota ? [{ assetBytes: { $exists: false } }] : []
         const reserved = await this.projects
           .findOneAndUpdate(
             {
               _id: projectId,
-              $or: [
-                { assetBytes: { $lte: quota - stored.size } },
-                { assetBytes: { $exists: false } },
-              ],
+              $or: [{ assetBytes: { $lte: quota - stored.size } }, ...legacy],
             },
             { $inc: { assetBytes: stored.size } },
           )

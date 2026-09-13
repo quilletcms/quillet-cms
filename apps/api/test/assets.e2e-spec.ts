@@ -2,6 +2,8 @@ import type { INestApplication } from '@nestjs/common'
 import { getModelToken } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
 import { readFileSync } from 'node:fs'
+import { request as httpRequest } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import request from 'supertest'
@@ -22,6 +24,71 @@ import {
 import { withTestApp, type TestApp } from './setup'
 
 type Fixture = { api: AssetsClient; cookie: string[]; slug: string; projectId: string }
+
+type RawAnswer = { status: number; body: unknown }
+
+/**
+ * One request, with exactly these bytes as its body.
+ *
+ * supertest builds its multipart with `form-data`, which always closes the
+ * envelope and always declares a matching `Content-Length` — so a body that
+ * ends early, and a body that keeps arriving after the cap, can only be posted
+ * by writing the socket by hand. `chunks` are written with a gap between them
+ * so the server has a chance to answer mid-body, and a write that fails
+ * because it already did is not a failure of the test. `end: false` never
+ * finishes the body, so an answer can only have come from the headers.
+ *
+ * The socket is destroyed on the way out whatever happened: a request left
+ * open outlives the test and `app.close()` waits for it.
+ */
+function postRaw(
+  app: INestApplication,
+  path: string,
+  headers: Record<string, string>,
+  body: Buffer | Buffer[],
+  end = true,
+): Promise<RawAnswer> {
+  const { port } = app.getHttpServer().address() as AddressInfo
+  const chunks = Array.isArray(body) ? body : [body]
+  return new Promise<RawAnswer>((resolve, reject) => {
+    const req = httpRequest({ host: '127.0.0.1', port, path, method: 'POST', headers }, (res) => {
+      const received: Buffer[] = []
+      res.on('data', (chunk: Buffer) => received.push(chunk))
+      res.on('end', () => {
+        const text = Buffer.concat(received).toString('utf8')
+        settle(() =>
+          resolve({ status: res.statusCode ?? 0, body: text === '' ? null : JSON.parse(text) }),
+        )
+      })
+    })
+    const deadline = setTimeout(
+      () => settle(() => reject(new Error('postRaw: no answer in 5s'))),
+      5000,
+    )
+    let over = false
+    const settle = (finish: () => void): void => {
+      if (over) return
+      over = true
+      clearTimeout(deadline)
+      req.destroy()
+      finish()
+    }
+    req.on('error', (err) => {
+      // The server may well have written its refusal and gone; that is the
+      // point of these tests, not an error in them.
+      if (!over) settle(() => reject(err))
+    })
+    const write = (index: number): void => {
+      if (over) return
+      if (index === chunks.length) {
+        if (end) req.end()
+        return
+      }
+      req.write(chunks[index], () => setTimeout(() => write(index + 1), 1))
+    }
+    write(0)
+  })
+}
 
 describe('the asset management api', () => {
   let harness: TestApp
@@ -144,6 +211,7 @@ describe('the asset management api', () => {
         width: 1,
         height: 1,
       })
+      expect(animated.body.size).toBe(readFileSync(join(FIXTURES, 'animated.gif')).length)
       const still = await api.upload('still.gif').expect(201)
       expect(still.body).toMatchObject({
         mime: 'image/gif',
@@ -151,6 +219,25 @@ describe('the asset management api', () => {
         variants: { widths: [], formats: ['webp', 'avif', 'jpeg', 'png'] },
       })
       expect(still.body.size).toBe(readFileSync(join(FIXTURES, 'still.gif')).length)
+    })
+
+    it('strips an animated WebP without flattening it', async () => {
+      const { api } = await fixture()
+      const source = readFileSync(join(FIXTURES, 'animated.webp'))
+      // The fixture is only worth anything if it arrives carrying something.
+      expect((await sharp(source).metadata()).exif).toBeDefined()
+
+      const res = await api.upload('animated.webp').expect(201)
+      expect(res.body).toMatchObject({ mime: 'image/webp', animated: true, variants: null })
+      expect(res.body.size).not.toBe(source.length)
+
+      const rows = app.get<Model<AssetDocument>>(getModelToken(Asset.name))
+      const row = await rows.findById(res.body.id).lean().exec()
+      const stored = await app.get<AssetStore>(ASSET_STORE).get(row!.storageKey)
+      const meta = await sharp(await drain(stored!.stream), { animated: true }).metadata()
+      expect(meta.pages).toBe(2)
+      expect(meta.exif).toBeUndefined()
+      expect(meta.xmp).toBeUndefined()
     })
 
     it('takes a PDF with no dimensions', async () => {
@@ -163,6 +250,18 @@ describe('the asset management api', () => {
         animated: false,
         variants: null,
       })
+    })
+
+    it('refuses a raster it cannot decode, header and all', async () => {
+      const { api } = await fixture()
+      const res = await api.upload('truncated.jpg').expect(422)
+      expect(res.body.fields).toEqual({ file: 'This image could not be read.' })
+    })
+
+    it('refuses an image over fifty megapixels by the sentence that names them', async () => {
+      const { api } = await fixture()
+      const res = await api.upload('huge.png').expect(422)
+      expect(res.body.fields).toEqual({ file: 'Images may be at most 50 megapixels.' })
     })
 
     it('refuses no file, two files, a long alt and a non-multipart body', async () => {
@@ -369,10 +468,14 @@ describe('the asset management api', () => {
 describe('an upload over the cap', () => {
   let harness: TestApp
   let api: AssetsClient
+  let cookie: string[]
+  let slug: string
   beforeAll(async () => {
     harness = await withTestApp({ env: { ASSET_MAX_BYTES: '64kb' } })
-    const { cookie } = await registerAndLogin(harness.app)
+    const session = await registerAndLogin(harness.app)
+    cookie = session.cookie
     const project = await createProject(harness.app, cookie)
+    slug = project.slug
     api = assets(harness.app, cookie, project.slug)
   })
   afterAll(() => harness?.close())
@@ -390,6 +493,66 @@ describe('an upload over the cap', () => {
 
   it('still takes a file under it', async () => {
     await api.upload('pixel.png').expect(201)
+  })
+
+  it('bounds the whole request, not one part: many parts each under the cap', async () => {
+    const BOUNDARY = 'quillet-many-parts'
+    const part = (index: number) =>
+      Buffer.concat([
+        Buffer.from(
+          `--${BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="p${index}.bin"\r\n` +
+            'Content-Type: application/octet-stream\r\n\r\n',
+        ),
+        Buffer.alloc(32 * 1024, 0x7a),
+        Buffer.from('\r\n'),
+      ])
+    // Ten parts of 32 KB: every one of them under the 64 KB cap, 320 KB together.
+    const chunks = [
+      ...Array.from({ length: 10 }, (_, index) => part(index)),
+      Buffer.from(`--${BOUNDARY}--\r\n`),
+    ]
+    const res = await postRaw(
+      harness.app,
+      `/api/v1/projects/${slug}/assets`,
+      {
+        cookie: cookie.join('; '),
+        'content-type': `multipart/form-data; boundary=${BOUNDARY}`,
+        'transfer-encoding': 'chunked',
+      },
+      chunks,
+    )
+    expect(res.status).toBe(413)
+    expect(res.body).toEqual({
+      error: 'payload_too_large',
+      message: 'Files may be at most 64 KB.',
+    })
+    const list = await api.list().expect(200)
+    expect(list.body.items).toHaveLength(1)
+  })
+
+  it('refuses a declared length over the cap before a byte of the body is read', async () => {
+    const BOUNDARY = 'quillet-declared'
+    const opening = Buffer.from(
+      `--${BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="big.bin"\r\n` +
+        'Content-Type: application/octet-stream\r\n\r\n',
+    )
+    // The body is never finished: an answer can only have come from the header.
+    const res = await postRaw(
+      harness.app,
+      `/api/v1/projects/${slug}/assets`,
+      {
+        cookie: cookie.join('; '),
+        'content-type': `multipart/form-data; boundary=${BOUNDARY}`,
+        'content-length': String(64 * 1024 * 1024),
+      },
+      [opening],
+      false,
+    )
+    expect(res.status).toBe(413)
+    expect(res.body).toEqual({
+      error: 'payload_too_large',
+      message: 'Files may be at most 64 KB.',
+    })
   })
 })
 
@@ -422,6 +585,43 @@ describe('a project at its quota', () => {
   })
 })
 
+describe('a project whose row predates the asset counter', () => {
+  let harness: TestApp
+  let api: AssetsClient
+  let projectId: string
+  beforeAll(async () => {
+    harness = await withTestApp({ env: { ASSET_PROJECT_QUOTA_BYTES: '64kb' } })
+    const { cookie } = await registerAndLogin(harness.app)
+    const project = await createProject(harness.app, cookie)
+    projectId = project.id
+    api = assets(harness.app, cookie, project.slug)
+  })
+  afterAll(() => harness?.close())
+
+  /** A row as it stood before `assetBytes` existed: the field is simply absent. */
+  const forget = async () => {
+    const projects = harness.app.get<Model<ProjectDocument>>(getModelToken(Project.name))
+    await projects.updateOne({ _id: projectId }, { $unset: { assetBytes: '' } }).exec()
+  }
+
+  it('is held to the quota by its first upload rather than exempted from it', async () => {
+    await forget()
+    const res = await api.upload('noise.jpg').expect(409)
+    expect(res.body).toMatchObject({
+      error: 'quota_exceeded',
+      usedBytes: 0,
+      quotaBytes: 64 * 1024,
+    })
+    const list = await api.list().expect(200)
+    expect(list.body.items).toEqual([])
+  })
+
+  it('still takes a file that fits inside it', async () => {
+    await forget()
+    await api.upload('pixel.png').expect(201)
+  })
+})
+
 describe('the upload rate limit', () => {
   let harness: TestApp
   let api: AssetsClient
@@ -443,5 +643,53 @@ describe('the upload rate limit', () => {
     expect(res.headers['retry-after']).toBe('60')
     const list = await api.list().expect(200)
     expect(list.body.items).toHaveLength(1)
+  })
+})
+
+describe('a multipart body that ends early', () => {
+  let harness: TestApp
+  let app: INestApplication
+  let cookie: string[]
+  let slug: string
+
+  beforeAll(async () => {
+    harness = await withTestApp()
+    app = harness.app
+    const session = await registerAndLogin(app)
+    cookie = session.cookie
+    const project = await createProject(app, cookie)
+    slug = project.slug
+  })
+  afterAll(() => harness?.close())
+
+  const BOUNDARY = 'quillet-cut-short'
+  const opening = Buffer.from(
+    `--${BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="pixel.png"\r\n` +
+      'Content-Type: image/png\r\n\r\n',
+  )
+  const png = () => readFileSync(join(FIXTURES, 'pixel.png'))
+
+  it.each([
+    [
+      'the closing boundary never arrives',
+      () => Buffer.concat([opening, png(), Buffer.from('\r\n')]),
+    ],
+    ['the body is cut mid-part', () => Buffer.concat([opening, png().subarray(0, 20)])],
+  ])('answers 422 on _form when %s', async (_, make) => {
+    const res = await postRaw(
+      app,
+      `/api/v1/projects/${slug}/assets`,
+      {
+        cookie: cookie.join('; '),
+        'content-type': `multipart/form-data; boundary=${BOUNDARY}`,
+        'content-length': String(make().length),
+      },
+      make(),
+    )
+    expect(res.status).toBe(422)
+    expect(res.body).toMatchObject({
+      error: 'validation_failed',
+      fields: { _form: 'This upload could not be read; send it again.' },
+    })
   })
 })
