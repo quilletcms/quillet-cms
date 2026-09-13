@@ -104,7 +104,7 @@ describe('component settings, end to end', () => {
   })
 
   /**
-   * A fresh owner, project, `main` environment and delivery key.
+   * A fresh owner, project, default environment and delivery key.
    *
    * `locales` is the project's, default locale first — a third one is what
    * lets a test write a translation the key has never held before.
@@ -118,16 +118,16 @@ describe('component settings, end to end', () => {
     const key = await createKey(app, cookie, project.slug, {
       kind: 'delivery',
       scopes: ['content:read'],
-      env: 'main',
+      env: 'prod',
     })
     return {
-      api: docs(app, cookie, project.slug, 'main'),
-      cli: sync(app, cookie, project.slug, 'main'),
-      d: delivery(app, project.slug, 'main', basicAuth(key.keyId, key.secret)),
+      api: docs(app, cookie, project.slug, 'prod'),
+      cli: sync(app, cookie, project.slug, 'prod'),
+      d: delivery(app, project.slug, 'prod', basicAuth(key.keyId, key.secret)),
       cookie,
       slug: project.slug,
       projectId: project.id,
-      envId: (await app.get(EnvironmentsService).byKey(project.id, 'main'))._id.toString(),
+      envId: (await app.get(EnvironmentsService).byKey(project.id, 'prod'))._id.toString(),
     }
   }
 
@@ -596,7 +596,7 @@ describe('component settings, end to end', () => {
         .expect(200)
 
       const report = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${slug}/envs/main/schemas/page/validate?mode=published`)
+        .post(`/api/v1/projects/${slug}/envs/prod/schemas/page/validate?mode=published`)
         .set('Cookie', cookie)
         .expect(200)
       expect(report.body.results).toEqual([
@@ -747,7 +747,7 @@ describe('component settings, end to end', () => {
         .expect(200)
 
       const used = await request(app.getHttpServer())
-        .get(`/api/v1/projects/${slug}/envs/main/references/support/contact`)
+        .get(`/api/v1/projects/${slug}/envs/prod/references/support/contact`)
         .set('Cookie', cookie)
         .expect(200)
       expect(used.body.usedBy).toEqual([
@@ -1600,7 +1600,7 @@ describe('component settings, end to end', () => {
       // A link is a pointer the *schema* marks, so the referrer's binding is
       // what finds it — and a translation's binding is its key's.
       const res = await request(app.getHttpServer())
-        .get(`/api/v1/projects/${slug}/envs/main/references/support/contact`)
+        .get(`/api/v1/projects/${slug}/envs/prod/references/support/contact`)
         .set('Cookie', cookie)
         .expect(200)
       expect(res.body.usedBy).toEqual([
@@ -1831,7 +1831,7 @@ describe('component settings, end to end', () => {
         .expect(200)
 
       const report = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${slug}/envs/main/schemas/product/validate`)
+        .post(`/api/v1/projects/${slug}/envs/prod/schemas/product/validate`)
         .set('Cookie', cookie)
         .expect(200)
       expect(report.body.results).toEqual(
@@ -2043,7 +2043,7 @@ describe('component settings, end to end', () => {
       ])
 
       const report = await request(app.getHttpServer())
-        .post(`/api/v1/projects/${slug}/envs/main/schemas/hero/validate`)
+        .post(`/api/v1/projects/${slug}/envs/prod/schemas/hero/validate`)
         .set('Cookie', cookie)
         .expect(200)
       expect(report.body.results).toEqual([
@@ -2076,7 +2076,7 @@ describe('component settings, end to end', () => {
         })
         .expect(200)
       const used = await request(app.getHttpServer())
-        .get(`/api/v1/projects/${slug}/envs/main/references/blocks/a`)
+        .get(`/api/v1/projects/${slug}/envs/prod/references/blocks/a`)
         .set('Cookie', cookie)
         .expect(200)
       expect(used.body.usedBy).toEqual([
@@ -2185,7 +2185,7 @@ describe('component settings, end to end', () => {
         .expect(200)
 
       const res = await request(app.getHttpServer())
-        .get(`/api/v1/projects/${slug}/envs/main/schemas`)
+        .get(`/api/v1/projects/${slug}/envs/prod/schemas`)
         .set('Cookie', cookie)
         .expect(200)
       expect(res.body.items).toEqual([
@@ -2230,7 +2230,7 @@ describe('component settings, end to end', () => {
         })
         .expect(200)
       const res = await request(app.getHttpServer())
-        .get(`/api/v1/projects/${slug}/envs/main/schemas`)
+        .get(`/api/v1/projects/${slug}/envs/prod/schemas`)
         .set('Cookie', cookie)
         .expect(200)
       expect(res.body.items).toEqual([
@@ -3529,8 +3529,8 @@ describe('component settings, end to end', () => {
       // would have to move: the component, the folder settings.
       expect(res.body.usedBy).toEqual(
         expect.arrayContaining([
-          { env: 'main', key: '_schemas/note' },
-          { env: 'main', key: 'pages/_index' },
+          { env: 'prod', key: '_schemas/note' },
+          { env: 'prod', key: 'pages/_index' },
         ]),
       )
 
@@ -3560,8 +3560,8 @@ describe('component settings, end to end', () => {
       const res = await moveDefault(it_, 'de-DE').expect(409)
       expect(res.body.usedBy).toEqual(
         expect.arrayContaining([
-          { env: 'main', key: '_schemas/note' },
-          { env: 'main', key: 'blog/p' },
+          { env: 'prod', key: '_schemas/note' },
+          { env: 'prod', key: 'blog/p' },
         ]),
       )
     })
@@ -3578,7 +3578,7 @@ describe('component settings, end to end', () => {
       await it_.api.put('_schemas/note', 'en-US', { type: 'json', content: NOTE }).expect(200)
 
       const res = await moveDefault(it_, 'de-DE').expect(409)
-      expect(res.body.usedBy).toEqual([{ env: 'main', key: '_schemas/note' }])
+      expect(res.body.usedBy).toEqual([{ env: 'prod', key: '_schemas/note' }])
 
       // Still readable, and still savable against.
       const listed = await it_.api.list()
@@ -3924,7 +3924,7 @@ describe('component settings, end to end', () => {
         })
         .expect(200)
       const used = await request(app.getHttpServer())
-        .get(`/api/v1/projects/${slug}/envs/main/references/support/contact`)
+        .get(`/api/v1/projects/${slug}/envs/prod/references/support/contact`)
         .set('Cookie', cookie)
         .expect(200)
       expect(used.body.usedBy).toEqual([

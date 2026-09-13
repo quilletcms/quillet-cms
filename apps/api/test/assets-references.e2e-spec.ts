@@ -39,7 +39,7 @@ const PAGE = {
 
 type Fixture = {
   media: AssetsClient
-  main: DocumentsClient
+  prod: DocumentsClient
   staging: DocumentsClient
   cli: SyncClient
   cookie: string[]
@@ -65,13 +65,13 @@ describe('assets in documents', () => {
       .set('Cookie', cookie)
       .send({ key: 'staging', name: 'Staging' })
       .expect(201)
-    const main = docs(app, cookie, project.slug, 'main')
-    await main.put('_schemas/page', 'en-US', { type: 'json', content: PAGE }).expect(200)
+    const prod = docs(app, cookie, project.slug, 'prod')
+    await prod.put('_schemas/page', 'en-US', { type: 'json', content: PAGE }).expect(200)
     return {
       media: assets(app, cookie, project.slug),
-      main,
+      prod,
       staging: docs(app, cookie, project.slug, 'staging'),
-      cli: sync(app, cookie, project.slug, 'main'),
+      cli: sync(app, cookie, project.slug, 'prod'),
       cookie,
       slug: project.slug,
       projectId: project.id,
@@ -81,7 +81,7 @@ describe('assets in documents', () => {
   it('extracts assets[] on save and lists every place, with the environment', async () => {
     const it = await fixture()
     const png = (await it.media.upload('pixel.png').expect(201)).body
-    await it.main
+    await it.prod
       .put('landing/spring', 'en-US', {
         type: 'json',
         content: { hero: { $asset: png.id }, gallery: [{ $asset: png.id }] },
@@ -102,13 +102,13 @@ describe('assets in documents', () => {
     const res = await it.media.references(png.id).expect(200)
     expect(res.body).toEqual({
       usedBy: [
-        { env: 'main', key: 'landing/spring', locale: 'en-US', path: 'gallery.0' },
-        { env: 'main', key: 'landing/spring', locale: 'en-US', path: 'hero' },
+        { env: 'prod', key: 'landing/spring', locale: 'en-US', path: 'gallery.0' },
+        { env: 'prod', key: 'landing/spring', locale: 'en-US', path: 'hero' },
         { env: 'staging', key: 'landing/spring', locale: 'de-DE', path: 'hero' },
       ],
     })
 
-    await it.main
+    await it.prod
       .put('landing/spring', 'en-US', { type: 'json', content: {}, schema: 'page' })
       .expect(200)
     expect((await it.media.references(png.id).expect(200)).body.usedBy).toHaveLength(1)
@@ -120,7 +120,7 @@ describe('assets in documents', () => {
     await it.staging
       .put('about/team', 'en-US', { type: 'json', content: { photo: { $asset: png.id } } })
       .expect(200)
-    await it.main
+    await it.prod
       .put('landing/home', 'en-US', {
         type: 'json',
         content: { hero: { $asset: png.id } },
@@ -133,12 +133,12 @@ describe('assets in documents', () => {
       error: 'in_use',
       message: 'This file is used by documents; remove it from them first.',
       usedBy: [
-        { env: 'main', key: 'landing/home', locale: 'en-US' },
+        { env: 'prod', key: 'landing/home', locale: 'en-US' },
         { env: 'staging', key: 'about/team', locale: 'en-US' },
       ],
     })
 
-    await it.main
+    await it.prod
       .put('landing/home', 'en-US', { type: 'json', content: {}, schema: 'page' })
       .expect(200)
     await it.media.del(png.id).expect(409)
@@ -153,7 +153,7 @@ describe('assets in documents', () => {
     const jpg = (await it.media.upload('photo.jpg').expect(201)).body
     const missing = 'zzzzzzzzzzzzzzzzzzzzzzzzzz'
 
-    const res = await it.main
+    const res = await it.prod
       .put('landing/bad', 'en-US', {
         type: 'json',
         schema: 'page',
@@ -176,7 +176,7 @@ describe('assets in documents', () => {
       'content.gallery.0': '"sample.pdf" is not an image.',
     })
     // An accepted body: the right types in the right slots.
-    await it.main
+    await it.prod
       .put('landing/good', 'en-US', {
         type: 'json',
         schema: 'page',
@@ -191,12 +191,12 @@ describe('assets in documents', () => {
 
   it('refuses an id the grammar rejects wherever it is, and an asset inside a schema', async () => {
     const it = await fixture()
-    let res = await it.main
+    let res = await it.prod
       .put('free/a', 'en-US', { type: 'json', content: { pic: { $asset: 'not-an-id' } } })
       .expect(422)
     expect(res.body.fields).toEqual({ 'content.pic': 'Not an asset id.' })
     const png = (await it.media.upload('pixel.png').expect(201)).body
-    res = await it.main
+    res = await it.prod
       .put('_schemas/holder', 'en-US', {
         type: 'json',
         content: {
@@ -212,7 +212,7 @@ describe('assets in documents', () => {
   it('extracts and guards an asset the schema never marked, without checking it', async () => {
     const it = await fixture()
     const pdf = (await it.media.upload('sample.pdf').expect(201)).body
-    await it.main
+    await it.prod
       .put('landing/loose', 'en-US', {
         type: 'json',
         schema: 'page',
@@ -243,7 +243,7 @@ describe('assets in documents', () => {
       })
       .expect(422)
     expect(res.body.fields).toEqual({ 'documents.1.content.hero': '"sample.pdf" is not an image.' })
-    await it.main.get('landing/ok', 'en-US').expect(404)
+    await it.prod.get('landing/ok', 'en-US').expect(404)
   })
 
   it('checks against a schema the same push is writing', async () => {

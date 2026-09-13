@@ -3,7 +3,6 @@ import type { Request } from 'express'
 import { z } from 'zod'
 import { ActorGuard } from '../auth/guards/actor.guard'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
-import { BAD_SLUG, SLUG_PATTERN } from '../common/slug'
 import { EnvironmentParamGuard, environmentOf } from '../documents/environment-param'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
 import { view, viewArray } from '../openapi/components'
@@ -11,6 +10,7 @@ import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { ProjectRoleGuard, projectOf } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
 import { EnvironmentDeletionService } from './environment-deletion.service'
+import { environmentKey, environmentName } from './environment-key'
 import { EnvironmentsService } from './environments.service'
 import {
   toEnvironmentDetailView,
@@ -21,41 +21,15 @@ import {
 } from './views'
 
 /**
- * Keys the delivery API has taken for itself.
+ * The key and the name, from the one module that defines them.
  *
- * `assets` would put `GET /d/v1/acme/assets/list` in two controllers at once:
- * the delivery controller is `d/v1/:project/:env/…` and the public bytes route
- * is `d/v1/:project/assets/:id` (§3.4). Registration order decides which of
- * them Express hands it to, and an environment nobody can read is a worse
- * answer than a key nobody can create. Beside `SLUG_PATTERN`, where the key is
- * parsed, so the two rules are read together.
+ * `POST /projects` writes environments too, and a rule that lived here would
+ * be a rule that route had to copy — so a key this one refuses is a key that
+ * one refuses, by construction rather than by review.
  */
-export const RESERVED_ENVIRONMENT_KEYS: readonly string[] = ['assets']
-
-export const reservedEnvironmentKey = (key: string): string => `"${key}" is reserved.`
-
 const createEnvironmentSchema = z.object({
-  key: z
-    .string('Enter a key.')
-    .trim()
-    .toLowerCase()
-    .min(2, 'Use at least 2 characters.')
-    .max(64, 'Use at most 64 characters.')
-    .regex(SLUG_PATTERN, BAD_SLUG)
-    // After the lower-casing, so `Assets` is refused too. `superRefine` rather
-    // than `refine`: zod 4 takes a message, not a function of the value, and a
-    // `refine` whose message could not name the key would fall back to the
-    // schema's own error — `Enter a key.` for a key that was very much entered.
-    .superRefine((key, ctx) => {
-      if (RESERVED_ENVIRONMENT_KEYS.includes(key)) {
-        ctx.addIssue({ code: 'custom', message: reservedEnvironmentKey(key) })
-      }
-    }),
-  name: z
-    .string('Enter a name.')
-    .trim()
-    .min(1, 'Enter a name.')
-    .max(200, 'Use at most 200 characters.'),
+  key: environmentKey,
+  name: environmentName,
 })
 
 @Controller('api/v1/projects/:project/environments')
@@ -170,7 +144,8 @@ export class EnvironmentsController {
       'stays in the key list with a `revokedAt` and, its environment being gone, ' +
       '`env: null` and `envDeleted: true` — which is what tells it apart from a key ' +
       'that was never bound to an environment. After the commit every cached delivery answer for the environment ' +
-      'is retired. `main` cannot be deleted: 422 on `env`. The counts say what went: ' +
+      'is retired. The project’s default environment cannot be deleted: 422 on `env`. ' +
+      'The counts say what went: ' +
       '`documents` is every row removed — deleted-but-recoverable ones and folder ' +
       '`_index` metadata included — so it may exceed what `GET …/environments/{env}` ' +
       'counted.',

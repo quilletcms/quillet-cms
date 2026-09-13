@@ -221,7 +221,7 @@ describe('the boundSchema back-fill', () => {
   async function seeded(): Promise<{ envId: Types.ObjectId }> {
     const { cookie } = await registerAndLogin(harness.app)
     const project = await createProject(harness.app, cookie, { locales: ['en-US', 'de-DE'] })
-    const api = docs(harness.app, cookie, project.slug, 'main')
+    const api = docs(harness.app, cookie, project.slug, 'prod')
     const NOTE = {
       type: 'object',
       properties: { body: { type: 'string' } },
@@ -242,7 +242,7 @@ describe('the boundSchema back-fill', () => {
     // Bound to nothing at all, which must stay that way.
     await api.put('loose/x', 'en-US', { type: 'json', content: { anything: 1 } }).expect(200)
 
-    const envId = (await harness.app.get(EnvironmentsService).byKey(project.id, 'main'))
+    const envId = (await harness.app.get(EnvironmentsService).byKey(project.id, 'prod'))
       ._id as Types.ObjectId
 
     // The state of every row stored before the field existed.

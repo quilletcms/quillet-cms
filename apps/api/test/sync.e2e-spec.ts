@@ -108,12 +108,12 @@ describe('cli synchronisation', () => {
     await harness?.close()
   })
 
-  /** A fresh owner, project and `main` environment. */
+  /** A fresh owner, project and default environment. */
   async function fixture(locales: string[] = ['en-US', 'de-DE']): Promise<Fixture> {
     const { cookie } = await registerAndLogin(app)
     const project = await createProject(app, cookie, { defaultLocale: locales[0], locales })
-    const envId = (await app.get(EnvironmentsService).byKey(project.id, 'main'))._id.toString()
-    const api = docs(app, cookie, project.slug, 'main')
+    const envId = (await app.get(EnvironmentsService).byKey(project.id, 'prod'))._id.toString()
+    const api = docs(app, cookie, project.slug, 'prod')
 
     return {
       cookie,
@@ -121,8 +121,8 @@ describe('cli synchronisation', () => {
       projectId: project.id,
       envId,
       api,
-      cli: sync(app, cookie, project.slug, 'main'),
-      as: (auth) => sync(app, auth, project.slug, 'main'),
+      cli: sync(app, cookie, project.slug, 'prod'),
+      as: (auth) => sync(app, auth, project.slug, 'prod'),
       key: async (...scopes) => {
         const minted = await createKey(app, cookie, project.slug, { name: 'CLI', scopes })
         return basicAuth(minted.keyId, minted.secret)
@@ -1210,7 +1210,7 @@ describe('cli synchronisation', () => {
 
     it('answers a stranger the same way every other content route does', async () => {
       const stranger = await registerAndLogin(app)
-      await sync(app, stranger.cookie, fx.slug, 'main')
+      await sync(app, stranger.cookie, fx.slug, 'prod')
         .diff({ scope: [{ prefix: '' }], documents: [] })
         .expect(404)
     })

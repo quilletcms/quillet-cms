@@ -933,7 +933,7 @@ async function keyOf(root: string, assetId: string): Promise<string> {
 describe('assets in content', () => {
   let harness: TestApp
   let app: INestApplication
-  /** The owner's management client for `main`, which seeds every fixture. */
+  /** The owner's management client for `prod`, which seeds every fixture. */
   let api: DocumentsClient
   /** The owner's asset client for the project the documents live in. */
   let media: AssetsClient
@@ -950,11 +950,11 @@ describe('assets in content', () => {
     const key = await createKey(app, cookie, project.slug, {
       kind: 'delivery',
       scopes: ['content:read'],
-      env: 'main',
+      env: 'prod',
     })
-    api = docs(app, cookie, project.slug, 'main')
+    api = docs(app, cookie, project.slug, 'prod')
     media = assets(app, cookie, project.slug)
-    d = delivery(app, project.slug, 'main', basicAuth(key.keyId, key.secret))
+    d = delivery(app, project.slug, 'prod', basicAuth(key.keyId, key.secret))
   })
   afterAll(() => harness?.close())
 

@@ -3,14 +3,24 @@ import { InjectModel } from '@nestjs/mongoose'
 import { Types, type ClientSession, type Model } from 'mongoose'
 import { FieldValidationException } from '../common/errors/field-error'
 import { isDuplicateKeyOn } from '../db/duplicate-key'
+import { environmentNameFor } from './environment-key'
 import {
   DEFAULT_ENVIRONMENT_KEY,
   Environment,
   type EnvironmentDocument,
 } from './schemas/environment.schema'
 
-/** The display name the automatically created `main` environment carries. */
-const DEFAULT_ENVIRONMENT_NAME = 'Main'
+/** One environment a project is being created with. */
+export type EnvironmentSpec = { key: string; name?: string }
+
+/**
+ * What a project gets when its creator named no environments at all.
+ *
+ * Unnamed, so it is named by the same rule as any other unnamed environment —
+ * `Prod`, from `prod`. A conventional long name here would be the one
+ * exception to that rule, and an exception is a second rule to explain.
+ */
+export const DEFAULT_ENVIRONMENTS: readonly EnvironmentSpec[] = [{ key: DEFAULT_ENVIRONMENT_KEY }]
 
 const COULD_NOT_CREATE = 'Could not create the environment.'
 
@@ -25,7 +35,7 @@ export class EnvironmentsService {
    *
    * Throws rather than returning `null` because every caller would otherwise
    * write the same `if` — and an unknown environment key is a 404 in all of
-   * them, never a silent fall back to `main`.
+   * them, never a silent fall back to the default.
    */
   async byKey(projectId: string, key: string): Promise<EnvironmentDocument> {
     const found = Types.ObjectId.isValid(projectId)
@@ -46,26 +56,42 @@ export class EnvironmentsService {
   }
 
   /**
-   * The `main` every project starts with. Takes the session so it commits with
-   * the project itself: a project whose only environment is missing could not
-   * hold content at all.
+   * The environments a project starts with, in the order they were asked for.
+   *
+   * Takes the session so they commit with the project itself: a project whose
+   * environments are missing could not hold content at all, and one that got
+   * half of them would be a project somebody has to repair by hand.
+   *
+   * `defaultKey` is the one that carries `isDefault`, and it is decided here
+   * because this is the only moment it can be: `create` below deliberately
+   * refuses to make a default, since moving one would have to say what happens
+   * to everything already published against the old one.
+   *
+   * A name is optional per environment and derived from the key when it is
+   * missing, so a caller listing three keys does not have to invent three
+   * display names to get started.
    */
-  async createDefault(
+  async createAll(
     projectId: Types.ObjectId,
+    specs: readonly EnvironmentSpec[],
+    defaultKey: string,
     session?: ClientSession,
-  ): Promise<EnvironmentDocument> {
-    const [created] = await this.environments.create(
-      [
-        {
-          projectId,
-          key: DEFAULT_ENVIRONMENT_KEY,
-          name: DEFAULT_ENVIRONMENT_NAME,
-          isDefault: true,
-        },
-      ],
-      { session },
+  ): Promise<EnvironmentDocument[]> {
+    return this.environments.create(
+      specs.map((spec) => ({
+        projectId,
+        key: spec.key,
+        name: spec.name ?? environmentNameFor(spec.key),
+        isDefault: spec.key === defaultKey,
+      })),
+      // `ordered` is not optional here: Mongoose refuses `create()` with a
+      // session and more than one document without it, because the default
+      // inserts them in parallel and a transaction's operations have to run one
+      // at a time on their session. Ordered is also what this wants — the
+      // environments are created in the order they were asked for, which is the
+      // order the list comes back in when nothing distinguishes two of them.
+      { session, ordered: true },
     )
-    return created
   }
 
   /**

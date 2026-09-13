@@ -61,14 +61,14 @@ describe('environment deletion', () => {
     stagingId = created.body.id
 
     // Two documents in staging, one of them saved twice, one published; one
-    // document in main that must survive.
+    // document in prod that must survive.
     const staging = docs(ctx.app, cookie, project.slug, 'staging')
     await staging.put('landing/hero', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
     await staging.put('landing/hero', 'en-US', { type: 'json', content: { v: 2 } }).expect(200)
     await staging.put('docs/intro', 'en-US', { type: 'md', content: '# Intro' }).expect(200)
     await staging.publish([{ key: 'landing/hero', locale: 'en-US' }]).expect(200)
-    const main = docs(ctx.app, cookie, project.slug, 'main')
-    await main.put('landing/hero', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
+    const prod = docs(ctx.app, cookie, project.slug, 'prod')
+    await prod.put('landing/hero', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
 
     // Folder metadata, which neither the management listing nor the count
     // calls a document — and which the deletion still has to remove.
@@ -115,12 +115,12 @@ describe('environment deletion', () => {
       documents: 2,
       keys: 2,
     })
-    // The project-wide key belongs to no environment, so main counts none.
-    const main = await http()
-      .get(`/api/v1/projects/${project.slug}/environments/main`)
+    // The project-wide key belongs to no environment, so prod counts none.
+    const prod = await http()
+      .get(`/api/v1/projects/${project.slug}/environments/prod`)
       .set('Cookie', cookie)
       .expect(200)
-    expect(main.body).toMatchObject({ key: 'main', documents: 1, keys: 0 })
+    expect(prod.body).toMatchObject({ key: 'prod', documents: 1, keys: 0 })
 
     // A key may read it, like the list; an unknown key is a 404.
     await http()
@@ -144,21 +144,21 @@ describe('environment deletion', () => {
       .set('Authorization', bound)
       .expect(200)
     const res = await http()
-      .get(`/api/v1/projects/${project.slug}/environments/main`)
+      .get(`/api/v1/projects/${project.slug}/environments/prod`)
       .set('Authorization', bound)
       .expect(403)
     expect(res.body).toEqual({ error: 'forbidden', message: KEY_BOUND_TO_OTHER_ENV })
   })
 
-  it('refuses to delete main, on the env field', async () => {
+  it('refuses to delete the default environment, on the env field', async () => {
     const res = await http()
-      .delete(`/api/v1/projects/${project.slug}/environments/main`)
+      .delete(`/api/v1/projects/${project.slug}/environments/prod`)
       .set('Cookie', cookie)
       .expect(422)
     expect(res.body).toEqual({
       error: 'validation_failed',
       message: 'Could not delete the environment.',
-      fields: { env: 'The main environment cannot be deleted.' },
+      fields: { env: 'The default environment cannot be deleted.' },
     })
   })
 
@@ -242,7 +242,7 @@ describe('environment deletion', () => {
       .get(`/api/v1/projects/${project.slug}/environments`)
       .set('Cookie', cookie)
       .expect(200)
-    expect(list.body.map((env: { key: string }) => env.key)).toEqual(['main'])
+    expect(list.body.map((env: { key: string }) => env.key)).toEqual(['prod'])
     await http()
       .get(`/api/v1/projects/${project.slug}/environments/staging`)
       .set('Cookie', cookie)
@@ -251,10 +251,10 @@ describe('environment deletion', () => {
     // Main's content is untouched — its history as well as its listing, which
     // is the half an over-broad `deleteMany` scope would take while leaving
     // the rows that make the listing look right.
-    const main = docs(ctx.app, cookie, project.slug, 'main')
-    const listed = await main.list().expect(200)
+    const prod = docs(ctx.app, cookie, project.slug, 'prod')
+    const listed = await prod.list().expect(200)
     expect(listed.body.items.map((item: { key: string }) => item.key)).toEqual(['landing/hero'])
-    const history = await main.versions('landing/hero', 'en-US').expect(200)
+    const history = await prod.versions('landing/hero', 'en-US').expect(200)
     expect(history.body.items).toHaveLength(1)
 
     // The bound keys are revoked and, their environment being gone, unnamed —

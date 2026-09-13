@@ -50,7 +50,7 @@ async function axeIsClean(page: Page): Promise<void> {
 }
 
 const documentAt = (slug: string, key: string) =>
-  pathIs(`/api/v1/projects/${slug}/envs/main/documents/${key}`)
+  pathIs(`/api/v1/projects/${slug}/envs/prod/documents/${key}`)
 
 /** One required string, so a form can be drawn and a field can go missing. */
 const PAGE = {

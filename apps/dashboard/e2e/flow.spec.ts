@@ -56,9 +56,22 @@ test('a person registers, publishes a document, and a delivery key reads it back
   await locales.fill('German (Germany)')
   await page.getByRole('option', { name: /· de-DE$/ }).click()
   await page.getByLabel('Default locale').selectOption('en-US')
+
+  // A second environment, chosen on the form rather than added afterwards.
+  // `prod` is already there — it is what the form starts with, and what a
+  // project gets when nobody says otherwise.
+  await page.getByLabel('Environment key').fill('staging')
+  await page.getByRole('button', { name: 'Add' }).click()
+  await expect(page.getByRole('button', { name: 'Remove Staging' })).toBeVisible()
   await page.getByRole('button', { name: 'Create project' }).click()
 
   await expect(page).toHaveURL(new RegExp(`/p/${slug}/docs$`))
+
+  // Both environments exist, `prod` is the one the project opened in, and the
+  // switcher offers the other — which is the whole of what the form promised.
+  const environments = page.getByRole('combobox', { name: 'Environment' })
+  await expect(environments).toHaveValue('prod')
+  await expect(environments.locator('option')).toHaveText(['Prod', 'Staging'])
 
   // --- An empty document tree ---------------------------------------------
   await expect(page.getByText('No documents yet')).toBeVisible()
@@ -161,7 +174,7 @@ test('a person registers, publishes a document, and a delivery key reads it back
   // --- Read it back the way a site would -----------------------------------
   const credentials = Buffer.from(`${keyId}:${secret}`).toString('base64')
   const delivered = await request.get(
-    `http://localhost:3000/d/v1/${slug}/main/content/landing/hero?locale=de-DE`,
+    `http://localhost:3000/d/v1/${slug}/prod/content/landing/hero?locale=de-DE`,
     { headers: { authorization: `Basic ${credentials}` } },
   )
   expect(delivered.status(), await delivered.text()).toBe(200)

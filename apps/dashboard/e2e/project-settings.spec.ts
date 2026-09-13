@@ -204,13 +204,13 @@ test.describe('deleting an environment', () => {
     await dialog.getByRole('button', { name: 'Delete environment' }).click()
     await expect(dialog).toHaveCount(0)
     await expect(page.getByRole('main').getByText('Staging', { exact: true })).toHaveCount(0)
-    await expect(page).toHaveURL(/env=main/)
+    await expect(page).toHaveURL(/env=prod/)
     await expect(page.getByRole('combobox', { name: 'Environment' })).toHaveText('Main')
     await expectFitsWhenNarrow(page)
     await shot(page, 'settings-environments-after-delete')
 
     const environments = await page.request.get(`/api/v1/projects/${slug}/environments`)
-    expect((await environments.json()).map((env: { key: string }) => env.key)).toEqual(['main'])
+    expect((await environments.json()).map((env: { key: string }) => env.key)).toEqual(['prod'])
   })
 
   test('a count that failed is retried inside the dialog', async ({ page }) => {
@@ -234,7 +234,10 @@ test.describe('deleting an environment', () => {
     await expect(dialog.getByRole('button', { name: 'Delete environment' })).toBeEnabled()
   })
 
-  test('main has no Delete, and an editor sees none at all', async ({ page, seed }) => {
+  test('the default environment has no Delete, and an editor sees none at all', async ({
+    page,
+    seed,
+  }) => {
     await page.goto(`/p/${seed.full}/settings/environments`)
     await expect(page.getByRole('button', { name: 'Delete Staging' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Delete Main' })).toHaveCount(0)

@@ -172,7 +172,7 @@ test('uploads, describes, embeds, is refused a delete, and deletes', async ({ pa
   await page.goto(`/p/${slug}/media`)
   await page.getByRole('list', { name: 'Files' }).getByRole('button', { name: chosen }).click()
   const open = page.getByRole('dialog', { name: chosen })
-  await expect(open.getByRole('link', { name: 'main · pages/home · en-US' })).toBeVisible()
+  await expect(open.getByRole('link', { name: 'prod · pages/home · en-US' })).toBeVisible()
   // The property the pointer sits in, as the API reports it: a path with no
   // `content.` in front of it.
   await expect(open.getByText('cover', { exact: true })).toBeVisible()
@@ -182,7 +182,7 @@ test('uploads, describes, embeds, is refused a delete, and deletes', async ({ pa
   await remove.click({ force: true })
   const refusal = page.getByRole('dialog', { name: 'Delete this file?' })
   await expect(refusal.getByRole('alert')).toContainText(
-    'This file is used by documents; remove it from them first. main · pages/home.',
+    'This file is used by documents; remove it from them first. prod · pages/home.',
   )
   await expect(refusal.getByRole('button', { name: 'Delete file' })).toBeDisabled()
   await page.keyboard.press('Escape')
