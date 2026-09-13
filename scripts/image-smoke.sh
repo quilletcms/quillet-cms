@@ -55,11 +55,11 @@ COOKIE=$(curl -si -X POST "http://localhost:$PORT/api/v1/auth/login" -H 'content
   -d "{\"email\":\"$EMAIL\",\"password\":\"$PASS\"}" | grep -i '^set-cookie:' | sed 's/^[Ss]et-[Cc]ookie: //; s/;.*//')
 SLUG="smoke-$(date +%s)"
 curl -sf -X POST "http://localhost:$PORT/api/v1/projects" -H 'content-type: application/json' -H "cookie: $COOKIE" \
-  -d "{\"slug\":\"$SLUG\",\"name\":\"Smoke\",\"defaultLocale\":\"en\",\"locales\":[\"en\"]}" >/dev/null
-curl -sf -X PUT "http://localhost:$PORT/api/v1/projects/$SLUG/envs/main/documents/landing/hero?locale=en" \
+  -d "{\"slug\":\"$SLUG\",\"name\":\"Smoke\",\"defaultLocale\":\"en-US\",\"locales\":[\"en-US\"]}" >/dev/null
+curl -sf -X PUT "http://localhost:$PORT/api/v1/projects/$SLUG/envs/main/documents/landing/hero?locale=en-US" \
   -H 'content-type: application/json' -H "cookie: $COOKIE" -d '{"type":"json","content":{"title":"Hello"}}' >/dev/null
 curl -sf -X POST "http://localhost:$PORT/api/v1/projects/$SLUG/envs/main/publish" -H 'content-type: application/json' \
-  -H "cookie: $COOKIE" -d '{"documents":[{"key":"landing/hero","locale":"en"}]}' >/dev/null
+  -H "cookie: $COOKIE" -d '{"documents":[{"key":"landing/hero","locale":"en-US"}]}' >/dev/null
 KEY=$(curl -sf -X POST "http://localhost:$PORT/api/v1/projects/$SLUG/keys" -H 'content-type: application/json' -H "cookie: $COOKIE" \
   -d '{"name":"smoke","kind":"delivery","scopes":["content:read"],"env":"main"}')
 KEY_ID=$(printf '%s' "$KEY" | sed -n 's/.*"keyId":"\([^"]*\)".*/\1/p'); SECRET=$(printf '%s' "$KEY" | sed -n 's/.*"secret":"\([^"]*\)".*/\1/p')
