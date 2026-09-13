@@ -91,7 +91,7 @@ export class TypesController {
       'in PascalCase, a `Ref<T>` for the reference properties, and a `Schemas` map from ' +
       'each schema’s name to its type. Every component is one named interface, and an ' +
       'embedded component is that interface by name. Each one leads with ' +
-      '`_component?: "<name>"`, from the `const` the API compiles the schema with. A block ' +
+      "`_component?: '<name>'`, from the `const` the API compiles the schema with. A block " +
       'list naming two or more components requires that marker on every block, so that ' +
       'one is typed as an intersection per member — ' +
       "`((Hero & {_component: 'hero'}) | (Cta & {_component: 'cta'}))[]` — which a site " +
