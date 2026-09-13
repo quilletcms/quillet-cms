@@ -64,6 +64,11 @@ async function framesOf(path: string): Promise<number> {
   return (await sharp(path, { limitInputPixels: false, animated: true }).metadata()).pages ?? 1
 }
 
+/** The EXIF orientation the file declares; 1 when it declares none. */
+async function orientationOf(path: string): Promise<number> {
+  return (await sharp(path, { limitInputPixels: false }).metadata()).orientation ?? 1
+}
+
 /**
  * One pass: orientation applied, every metadata block gone, the same format
  * back (§7.3). Writes beside the input and returns the new path; the caller
@@ -76,12 +81,24 @@ async function framesOf(path: string): Promise<number> {
  * could not write back what it was given: this build's AVIF encoder writes a
  * single page whatever it reads, and a flattened animation is a worse asset
  * than one carrying an EXIF block. The caller then keeps the original bytes.
+ * `null` is also the answer when the pass cannot run at all — see the
+ * orientation guard below — and never a throw the caller would read as an
+ * image it could not decode.
  */
 export async function stripRaster(
   path: string,
   mime: string,
   animated = false,
 ): Promise<string | null> {
+  // `sharp` refuses `.rotate()` on a multi-page pipeline outright — "Rotate is
+  // not supported for multi-page images" — and only the axis-swapping tags
+  // (5–8) ask it to. There is nothing to fall back to: the whole pass is one
+  // rotate-and-re-encode, and the frames matter more than the metadata block,
+  // exactly as they do for the AVIF case below. So the original stands. It is
+  // the same answer as `null` further down and for the same reason; what it
+  // must not be is a refusal, which is what the throw became once the caller
+  // started catching a `sharp` error as an image it could not read.
+  if (animated && (await orientationOf(path)) >= 5) return null
   const out = join(tmpdir(), `quillet-strip-${randomBytes(8).toString('hex')}`)
   const image = sharp(path, { limitInputPixels: MAX_PIXELS, animated }).rotate()
   switch (mime) {

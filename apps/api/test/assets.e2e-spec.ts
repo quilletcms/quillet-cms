@@ -240,6 +240,24 @@ describe('the asset management api', () => {
       expect(meta.xmp).toBeUndefined()
     })
 
+    it('keeps an animated WebP the pass cannot rotate, rather than refusing it', async () => {
+      const { api } = await fixture()
+      const source = readFileSync(join(FIXTURES, 'animated-rotated.webp'))
+      // Worth nothing unless the fixture carries the tag the pass chokes on.
+      expect((await sharp(source).metadata()).orientation).toBe(6)
+
+      const res = await api.upload('animated-rotated.webp').expect(201)
+      expect(res.body).toMatchObject({ mime: 'image/webp', animated: true, variants: null })
+      // `sharp` cannot rotate a multi-page image, so the original stands: the
+      // stored bytes are the uploaded bytes, tag and all.
+      expect(res.body.size).toBe(source.length)
+
+      const rows = app.get<Model<AssetDocument>>(getModelToken(Asset.name))
+      const row = await rows.findById(res.body.id).lean().exec()
+      const stored = await app.get<AssetStore>(ASSET_STORE).get(row!.storageKey)
+      expect(await drain(stored!.stream)).toEqual(source)
+    })
+
     it('takes a PDF with no dimensions', async () => {
       const { api } = await fixture()
       const res = await api.upload('sample.pdf').expect(201)
