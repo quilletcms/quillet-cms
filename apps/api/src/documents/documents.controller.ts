@@ -144,7 +144,6 @@ export class DocumentsController {
       '`singleton`; a `schema` on it is refused, and creating the component’s instance ' +
       'anywhere else is too. Unlike `_schemas/`, the folder is served and listed by ' +
       'delivery.',
-
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     query: listQuerySchema,
@@ -180,7 +179,6 @@ export class DocumentsController {
       '`singleton`; a `schema` on it is refused, and creating the component’s instance ' +
       'anywhere else is too. Unlike `_schemas/`, the folder is served and listed by ' +
       'delivery.',
-
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: localeQuerySchema,
@@ -278,7 +276,6 @@ export class DocumentsController {
       'documents are instances of it or an `_index` defaults to it, so neither value is ' +
       'ever left contradicting the other. Unlike `_schemas/`, the folder is served and ' +
       'listed by delivery.',
-
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: localeQuerySchema,
@@ -390,7 +387,6 @@ export class DocumentsController {
       'derived on every save from the schema version the save was measured against: ' +
       'changing a component’s preview field relabels an instance on its next save, not ' +
       'on the change. The dashboard labels an instance `preview ?? title ?? key`.',
-
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: localeQuerySchema,

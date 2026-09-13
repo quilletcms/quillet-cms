@@ -227,10 +227,12 @@ export class SchemaValidationService {
           // a document title that disagrees is one a code-first push wrote.
           title: rootTitleOf(body) ?? row?.title ?? null,
           fields: fieldCountOf(body),
-          // Deduplicated and sorted, because this is a label ("Embeds cta,
-          // link") and a courtesy check before a delete: a component embedded
-          // at two paths is embedded once as far as either is concerned.
-          embeds: [...new Set((graph.get(name) ?? []).map((edge) => edge.name))].sort(),
+          // Sorted, because this is a label ("Embeds cta, link") and a
+          // courtesy check before a delete. Already one edge per target —
+          // `embedGraphOf` keeps the first path that names each — so a
+          // component embedded at two paths is one entry here without a second
+          // pass to make it so.
+          embeds: (graph.get(name) ?? []).map((edge) => edge.name).sort(),
           singleton: isSingletonSchema(body),
         }
       }),
