@@ -574,6 +574,15 @@ test.describe('the media page', () => {
     await page.goto(`/p/${seed.full}/media`)
     await expect(page.getByRole('alert')).toContainText(SERVER_ERROR.message)
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+    // Nothing that cannot act on a listing which never arrived: a search box,
+    // a Type and a layout here would be three controls that change nothing,
+    // and an Upload whose result the page has no way to show. The usage line
+    // is already suppressed, and the rest of the row goes with it.
+    await expect(page.getByRole('searchbox', { name: 'Search by name' })).toHaveCount(0)
+    await expect(page.getByRole('combobox', { name: 'Type' })).toHaveCount(0)
+    await expect(page.getByRole('radiogroup', { name: 'Layout' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Upload files' })).toHaveCount(0)
+    await expect(page.getByTestId('media-usage')).toHaveCount(0)
     await expectFitsWhenNarrow(page)
     await shot(page, 'media-error')
     await axeIsClean(page)
@@ -816,6 +825,56 @@ test.describe('the asset picker', () => {
     await expect(picker.getByRole('button', { name: 'Upload' })).toBeFocused()
     await expectBoxToFit(page, picker)
     await shot(page, 'picker-empty')
+    await settle(picker)
+    await axeIsClean(page)
+  })
+
+  test('emptied by the field, in a project that holds files', async ({ page }) => {
+    // The state `picker-empty` cannot reach: a project with three files, opened
+    // through a field that takes none of them. It used to read "No files in
+    // this project yet — upload one." three lines under its own "Showing MP4
+    // files.", with the search box taken away as well.
+    const { slug } = await aProjectWithFiles(page.request)
+    await putDocument(page.request, {
+      slug,
+      key: '_schemas/clip',
+      type: 'json',
+      content: {
+        type: 'object',
+        properties: {
+          clip: {
+            type: 'object',
+            'x-quillet': { widget: 'video', label: 'Clip', accept: ['video/mp4'] },
+          },
+        },
+      },
+    })
+    // Bound through a folder of its own: `pages/` already defaults to `page`.
+    await putDocument(page.request, {
+      slug,
+      key: 'clips/_index',
+      type: 'json',
+      content: { defaultSchema: 'clip' },
+    })
+    await putDocument(page.request, { slug, key: 'clips/one', type: 'json', content: {} })
+    await page.goto(`/p/${slug}/docs/clips/one`)
+    // The third file widget draws its own field rather than taking the form:
+    // an unrecognised one threw for the whole schema and disabled the tab.
+    await expect(page.getByRole('tab', { name: 'Form' })).not.toHaveAttribute('aria-disabled')
+    await page
+      .getByRole('group', { name: 'Clip' })
+      .getByRole('button', { name: 'Choose a video' })
+      .click()
+    const picker = page.getByRole('dialog', { name: 'Choose a video' })
+    await expect(picker.getByText('Showing MP4 files.')).toBeVisible()
+    await expect(picker.getByText('No files match')).toBeVisible()
+    await expect(
+      picker.getByText('Nothing in this project matches the type this field takes, shown above.'),
+    ).toBeVisible()
+    // The way out of a filter is the filter, so the search box stays.
+    await expect(picker.getByRole('searchbox', { name: 'Search by name' })).toBeVisible()
+    await expectBoxToFit(page, picker)
+    await shot(page, 'picker-limited')
     await settle(picker)
     await axeIsClean(page)
   })
