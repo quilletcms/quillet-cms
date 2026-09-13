@@ -204,7 +204,11 @@ export function ComponentBuilder({
               name={name}
               typedName={draft.name}
               onNameChange={draft.setName}
-              taken={library.map((item) => item.name)}
+              // Every *other* name, not every name: a component's own name is
+              // in the library because it is in the library, and telling it
+              // that its name is taken is a refusal nobody can act on — the
+              // box is disabled.
+              taken={library.flatMap((item) => (item.name === name ? [] : [item.name]))}
               problems={draft.problems}
             />
             <section className="flex flex-col gap-2">

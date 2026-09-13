@@ -27,6 +27,19 @@ describe('a component’s own settings', () => {
     ).toBeInTheDocument()
   })
 
+  it('does not tell an existing component its own name is taken', async () => {
+    // Its name is in the library because it *is* in the library: the box is
+    // disabled, there is nothing to fix, and a refusal under it is the screen
+    // shouting about a component that is perfectly fine.
+    give('hero', HERO)
+    await renderRoute(builderPath('hero'))
+
+    expect(await screen.findByLabelText('Name')).toBeValid()
+    expect(
+      screen.queryByText('A component with this name already exists in this environment.'),
+    ).not.toBeInTheDocument()
+  })
+
   it('offers only the text fields as a preview, None first', async () => {
     give('hero', HERO)
     const user = userEvent.setup()
