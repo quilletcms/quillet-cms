@@ -115,7 +115,11 @@ export function PublishControls({
         ref={publishButton}
         size="sm"
         aria-disabled={blocked !== null || undefined}
-        className="aria-disabled:opacity-50"
+        // 70 rather than 50, for the reason Save carries: `aria-disabled` is
+        // not `disabled`, so axe does not exempt this button, and at half
+        // opacity the primary pair measures 3.32:1. At 70% it is 6.39:1 and
+        // still plainly dimmed.
+        className="aria-disabled:opacity-70"
         title={blocked ?? undefined}
         // Only while it applies: a description that says "Save first" over an
         // enabled button is a rule nobody is being held to.

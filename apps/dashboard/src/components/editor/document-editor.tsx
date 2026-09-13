@@ -224,7 +224,12 @@ export function DocumentEditor({
           form={METADATA_FORM}
           size="sm"
           aria-disabled={!canSave || undefined}
-          className="aria-disabled:opacity-50"
+          // 70 rather than 50: `aria-disabled` is not `disabled`, so axe does
+          // not exempt this button, and at half opacity the primary pair
+          // measures 3.32:1 — #fcfcfc on #8b8b8b at 12.8 px, a live
+          // `color-contrast` violation whenever there is nothing to save. At
+          // 70% it is 6.39:1 and still plainly dimmed.
+          className="aria-disabled:opacity-70"
           onClick={(event) => {
             if (!canSave) event.preventDefault()
           }}
