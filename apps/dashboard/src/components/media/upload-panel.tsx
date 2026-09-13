@@ -1,0 +1,109 @@
+import { useId } from 'react'
+import { Button } from '@/components/ui/button'
+import type { UploadRow, UploadStatus } from './use-upload-queue'
+
+interface UploadPanelProps {
+  rows: UploadRow[]
+  summary: string
+  onDismiss: (id: string) => void
+  onRetry: (id: string) => void
+}
+
+/**
+ * What a row says about itself (spec §9.2).
+ *
+ * A failed row is not here: its sentence is the API's own, under the file, and
+ * a state word beside it would only say less than the sentence already does.
+ */
+const STATE: Record<Exclude<UploadStatus, 'failed'>, string> = {
+  queued: 'Waiting',
+  uploading: 'Uploading',
+  done: 'Uploaded',
+  duplicate: 'Already in this project',
+}
+
+/**
+ * The queue, pinned above the grid: one row per file, a bar, and its state.
+ *
+ * The count is the live region and the rows are not, for the reason the
+ * schema problems list gives: "3 of 5 uploaded" is what changes and what is
+ * worth hearing; a bar moving from 41 to 42 per cent is not. A refusal is
+ * `role="alert"` on its own row, so it interrupts once and stays where the
+ * file is (spec §9.2, §9.4).
+ *
+ * Both buttons are named by their file. Ten rows mean ten "Dismiss" and up to
+ * ten "Retry", and a list of identically named buttons is a list nobody can
+ * navigate by name — the visible word stays the short one either way.
+ */
+export function UploadPanel({ rows, summary, onDismiss, onRetry }: UploadPanelProps) {
+  const headingId = useId()
+  if (rows.length === 0) return null
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-3 rounded-xl border p-4">
+      <div className="flex items-center justify-between gap-3">
+        <h2 id={headingId} className="text-sm font-medium">
+          Uploads
+        </h2>
+        <p
+          role="status"
+          aria-live="polite"
+          aria-label="Upload progress"
+          className="text-xs text-muted-foreground tabular-nums"
+        >
+          {summary}
+        </p>
+      </div>
+      <ul className="flex flex-col gap-3">
+        {rows.map((row) => (
+          <li key={row.id} aria-label={row.name} className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate text-sm" title={row.name}>
+                {row.name}
+              </span>
+              {row.status === 'failed' ? null : (
+                <span className="shrink-0 text-xs text-muted-foreground">{STATE[row.status]}</span>
+              )}
+              {row.retryable ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  aria-label={`Retry ${row.name}`}
+                  onClick={() => onRetry(row.id)}
+                >
+                  Retry
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={`Dismiss ${row.name}`}
+                onClick={() => onDismiss(row.id)}
+              >
+                Dismiss
+              </Button>
+            </div>
+            {row.status === 'failed' ? (
+              <p role="alert" className="text-sm text-destructive">
+                {row.message}
+              </p>
+            ) : (
+              <div
+                role="progressbar"
+                aria-label={`Uploading ${row.name}`}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={row.progress}
+                className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+              >
+                <div
+                  className="h-full rounded-full bg-primary transition-[width] duration-200"
+                  style={{ width: `${row.progress}%` }}
+                />
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}

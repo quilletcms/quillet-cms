@@ -4,8 +4,11 @@ import { Upload } from 'lucide-react'
 import { useAssets, type AssetView } from '@/api/hooks/assets'
 import { AssetGrid, TILE_COLUMNS, type AssetListProps } from '@/components/media/asset-grid'
 import { AssetTable } from '@/components/media/asset-table'
+import { DropZone } from '@/components/media/drop-zone'
 import { LayoutToggle } from '@/components/media/layout-toggle'
+import { UploadPanel } from '@/components/media/upload-panel'
 import { useLayoutChoice } from '@/components/media/use-layout-choice'
+import { useUploadQueue } from '@/components/media/use-upload-queue'
 import { useBreadcrumb } from '@/components/shell/use-shell-slots'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
@@ -66,6 +69,12 @@ function MediaPage() {
   const [, setOpen] = useState<AssetView | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  // No `onUploaded`: `useUploadAsset` already invalidates `['assets', slug]`,
+  // so a finished upload refreshes the listing on its own with the asset first,
+  // because the API orders by upload time. A dedup's asset keeps its original
+  // place — the listing is a keyset on `createdAt` and the record is unchanged
+  // — and its row is what says so.
+  const queue = useUploadQueue({ slug: project.slug })
 
   useBreadcrumb([{ label: 'Media' }])
 
@@ -89,7 +98,11 @@ function MediaPage() {
   }
 
   return (
-    <div data-testid="media-drop-target" className="mx-auto flex w-full max-w-6xl flex-col gap-6">
+    <DropZone
+      onFiles={queue.add}
+      data-testid="media-drop-target"
+      className="mx-auto flex w-full max-w-6xl flex-col gap-6"
+    >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="font-heading text-2xl font-semibold">Media</h1>
@@ -155,16 +168,33 @@ function MediaPage() {
         </div>
       )}
 
-      {/* Wired by the upload task; `multiple` because a folder of files is the
-          ordinary case. Hidden rather than `sr-only`: the button above is the
-          control, and a second tab stop would be the same thing twice. */}
+      {/* `multiple` because a folder of files is the ordinary case. Hidden
+          rather than `sr-only`: the button above is the control, and a second
+          tab stop would be the same thing twice. */}
       <input
         ref={fileInput}
         data-testid="media-file-input"
         type="file"
         multiple
         hidden
+        aria-hidden="true"
         tabIndex={-1}
+        onChange={(event) => {
+          queue.add(Array.from(event.target.files ?? []))
+          // So the same file can be chosen twice in a row: a `change` only
+          // fires when the value changes, and a refused file is exactly the
+          // one somebody fixes and picks again.
+          event.target.value = ''
+        }}
+      />
+
+      {/* Above the grid and below the filters: the queue is about what is
+          arriving, and what is arriving belongs in front of what is here. */}
+      <UploadPanel
+        rows={queue.rows}
+        summary={queue.summary}
+        onDismiss={queue.dismiss}
+        onRetry={queue.retry}
       />
 
       {assets.isPending ? (
@@ -209,6 +239,6 @@ function MediaPage() {
       ) : (
         <AssetTable {...listProps} />
       )}
-    </div>
+    </DropZone>
   )
 }

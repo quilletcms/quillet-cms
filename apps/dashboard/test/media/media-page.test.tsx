@@ -257,11 +257,21 @@ describe('the media page', () => {
     // The realm patch in `test/setup.ts` is what makes this work at all: a
     // file picked in a test has to arrive with its name *and* its bytes, or
     // every upload test downstream passes while sending nothing.
+    //
+    // Read off the `change` the page reads, rather than off the input after
+    // it: the queue clears the value there so the same file can be picked
+    // twice running, and this listener is on the input itself, so it has the
+    // selection before React's delegated one at the root does.
+    let chosen: File[] = []
+    input.addEventListener('change', () => {
+      chosen = [...(input.files ?? [])]
+    })
     await userEvent.upload(input, [
       new File([fx.pngBytes], 'one.png', { type: 'image/png' }),
       new File([fx.pngBytes2x2], 'two.png', { type: 'image/png' }),
     ])
-    expect([...(input.files ?? [])].map((file) => file.name)).toEqual(['one.png', 'two.png'])
-    expect((await input.files![0].arrayBuffer()).byteLength).toBe(fx.pngBytes.length)
+    expect(chosen.map((file) => file.name)).toEqual(['one.png', 'two.png'])
+    expect((await chosen[0].arrayBuffer()).byteLength).toBe(fx.pngBytes.length)
+    expect(input.value).toBe('')
   })
 })

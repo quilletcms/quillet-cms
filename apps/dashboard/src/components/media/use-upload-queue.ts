@@ -1,0 +1,222 @@
+import { useEffect, useRef, useState } from 'react'
+import { isApiError } from '@/api/errors'
+import { useAssetMaxBytes, useUploadAsset, type AssetView } from '@/api/hooks/assets'
+import { copy } from '@/lib/copy'
+import { formatBytes } from '@/lib/format-bytes'
+
+/** How many files go up at once (spec §9.2): enough to fill a connection, few enough never to trip the limiter. */
+const CONCURRENCY = 2
+
+export type UploadStatus = 'queued' | 'uploading' | 'done' | 'duplicate' | 'failed'
+
+export interface UploadRow {
+  id: string
+  file: File
+  /** What the panel calls it — `rowName`'s answer, never an empty string. */
+  name: string
+  status: UploadStatus
+  /** 0–100, what the bar shows. */
+  progress: number
+  /** Why it failed, under the file — or `null`. */
+  message: string | null
+  /** Whether trying the same file again could go differently. */
+  retryable: boolean
+}
+
+/** What a 429 says: the API's envelope names the window, this names the fix. */
+export const TOO_MANY = 'Too many uploads at once; try again in a minute.'
+
+/**
+ * What a row is called when its file is not.
+ *
+ * A file can reach a drop target with nothing usable for a name — empty, or
+ * whitespace and control characters that §3.1 cleans away to nothing — and the
+ * API is what names it on the way in (`upload.jpg`). That name does not exist
+ * yet while the row is waiting, and a blank row label is a row a screen reader
+ * cannot announce and a Dismiss button cannot be told apart by, so the panel
+ * says this until the grid says the real one.
+ */
+export const UNNAMED = 'Unnamed file'
+
+/**
+ * What the panel calls a file: its own name as §3.1 will leave it.
+ *
+ * The cleaning half of the API's normalisation and no more — the panel is
+ * showing a name, not minting one, so the extension a nameless upload ends up
+ * with stays the API's business. What it buys is that a row never shows
+ * characters the stored name will not have, and never shows nothing at all.
+ */
+export function rowName(file: File): string {
+  return (
+    file.name
+      .replace(/\p{Cc}/gu, '')
+      .replace(/\s+/g, ' ')
+      .trim() || UNNAMED
+  )
+}
+
+/** What a file over the cap is refused with, before any request (spec §9.2). */
+export function overCapMessage(maxBytes: number): string {
+  return `Files may be at most ${formatBytes(maxBytes)}.`
+}
+
+let nextRow = 0
+
+interface Options {
+  slug: string
+  /** Every file that landed — new or already here — as it lands. */
+  onUploaded?: (asset: AssetView, existed: boolean) => void
+}
+
+/**
+ * One queue for both ways in (spec §9.2): the button and a drop both `add`,
+ * and the rows are what the panel draws.
+ *
+ * Two at a time, by a scheduler that runs at the three moments a slot can
+ * change hands — a file added, a row retried, a request settled — rather than
+ * from an effect watching the rows. The rows are held in a ref and mirrored
+ * into state for rendering, so the scheduler reads what has already happened
+ * instead of what the last render saw: a row is marked `uploading` in the same
+ * breath as its request opens, which is what makes "two at a time" a fact
+ * rather than a race against React's next commit.
+ *
+ * The pre-flight cap refuses a file before a byte is sent, in the sentence the
+ * API would have used, so the one number the deployment set is honoured on
+ * both ends. Everything else is the server's verdict, placed under the file it
+ * is about — `fields.file` for a 422, the envelope's `message` for a 413 or a
+ * 409, because on an upload there is only one thing a refusal can be about.
+ *
+ * Every row on the wire owns an `AbortController`, so Dismiss and leaving the
+ * page both stop the request rather than letting a file nobody is waiting for
+ * go on uploading itself.
+ */
+export function useUploadQueue({ slug, onUploaded }: Options) {
+  const [rows, setRows] = useState<UploadRow[]>([])
+  // The same rows, readable without waiting for a render. Every write goes
+  // through `commit`, so the two never disagree.
+  const queue = useRef<UploadRow[]>([])
+  // Only `mutateAsync`, which the observer binds once: the mutation object
+  // itself is a new value on every render and nothing here wants one.
+  const { mutateAsync } = useUploadAsset(slug)
+  const maxBytes = useAssetMaxBytes(slug)
+  const inFlight = useRef(0)
+  /** The controller of every row on the wire, by row id. */
+  const open = useRef(new Map<string, AbortController>())
+  // The latest callback, so a row that finishes long after it was queued
+  // calls the caller's current one rather than the one it started under.
+  const onUploadedRef = useRef(onUploaded)
+  useEffect(() => {
+    onUploadedRef.current = onUploaded
+  })
+
+  function commit(next: UploadRow[]) {
+    queue.current = next
+    setRows(next)
+  }
+
+  function patch(id: string, change: Partial<UploadRow>) {
+    commit(queue.current.map((row) => (row.id === id ? { ...row, ...change } : row)))
+  }
+
+  /** As many queued rows as there are free slots, oldest first. */
+  function pump() {
+    for (const row of [...queue.current]) {
+      if (inFlight.current >= CONCURRENCY) break
+      if (row.status === 'queued') send(row)
+    }
+  }
+
+  function send(row: UploadRow) {
+    const controller = new AbortController()
+    open.current.set(row.id, controller)
+    inFlight.current += 1
+    patch(row.id, { status: 'uploading' })
+    mutateAsync({
+      file: row.file,
+      signal: controller.signal,
+      onProgress: (loaded, total) =>
+        patch(row.id, { progress: total > 0 ? Math.round((loaded / total) * 100) : 0 }),
+    }).then(
+      ({ asset, existed }) => {
+        release(row.id)
+        patch(row.id, { status: existed ? 'duplicate' : 'done', progress: 100 })
+        onUploadedRef.current?.(asset, existed)
+        pump()
+      },
+      (error: unknown) => {
+        release(row.id)
+        // An abort is this queue's own doing — the row is already gone, or the
+        // page is — and never something to report under a file.
+        if (!controller.signal.aborted) patch(row.id, { status: 'failed', ...refusal(error) })
+        pump()
+      },
+    )
+  }
+
+  /** The slot back, and the controller nobody can cancel through any more. */
+  function release(id: string) {
+    open.current.delete(id)
+    inFlight.current -= 1
+  }
+
+  function add(files: File[]) {
+    const fresh: UploadRow[] = files.map((file) => {
+      const tooBig = maxBytes !== undefined && file.size > maxBytes
+      return {
+        id: `u${(nextRow += 1)}`,
+        file,
+        name: rowName(file),
+        status: tooBig ? 'failed' : 'queued',
+        progress: 0,
+        message: tooBig ? overCapMessage(maxBytes) : null,
+        retryable: false,
+      }
+    })
+    commit([...queue.current, ...fresh])
+    pump()
+  }
+
+  function dismiss(id: string) {
+    // Before the row goes: a request nobody is waiting for is bandwidth taken
+    // from the rows still going up, and a quota spent on a file somebody has
+    // just said they did not want.
+    open.current.get(id)?.abort()
+    commit(queue.current.filter((row) => row.id !== id))
+  }
+
+  function retry(id: string) {
+    patch(id, { status: 'queued', progress: 0, message: null, retryable: false })
+    pump()
+  }
+
+  // Whatever is still going up when the page goes away goes with it.
+  useEffect(() => {
+    const requests = open.current
+    return () => {
+      for (const controller of requests.values()) controller.abort()
+      requests.clear()
+    }
+  }, [])
+
+  const finished = rows.filter((row) => row.status === 'done' || row.status === 'duplicate').length
+  const summary = rows.length === 0 ? '' : `${finished} of ${rows.length} uploaded`
+
+  return { rows, add, dismiss, retry, summary }
+}
+
+/** The sentence for a failed row, and whether a Retry is worth offering. */
+function refusal(error: unknown): { message: string; retryable: boolean } {
+  if (!isApiError(error)) {
+    // A dropped connection: the same file can go up once it is back.
+    return { message: copy.somethingWentWrong, retryable: true }
+  }
+  if (error.status === 429) return { message: TOO_MANY, retryable: true }
+  // The limiter fails closed on a Redis it cannot reach — 503, "Please try
+  // again shortly." — and every other 5xx is the same shape of answer: the
+  // bytes were never the problem, so the one useful offer is to send them
+  // again.
+  if (error.status >= 500) return { message: error.message, retryable: true }
+  // A 422 about the file, or a 413 / 409 that has no field because there is
+  // only one thing it can be about. Retrying the same bytes changes nothing.
+  return { message: error.fields.file ?? error.fields._form ?? error.message, retryable: false }
+}
