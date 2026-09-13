@@ -139,4 +139,35 @@ describe('saving a component', () => {
     const sheet = await screen.findByRole('dialog', { name: 'History' })
     expect(within(sheet).getByText('_schemas/hero (en-US)')).toBeInTheDocument()
   })
+
+  it('opens the history over an unsaved draft without arguing about it', async () => {
+    // The sheet is opened by a search parameter (§6.7), so opening it is a
+    // navigation — but not one that leaves: nothing is unmounted and nothing
+    // is discarded, and the guard is about what leaving would cost.
+    give('hero', HERO)
+    const user = userEvent.setup()
+    await renderRoute(builderPath('hero'))
+    await user.type(await screen.findByLabelText('Title'), '!')
+
+    await user.click(screen.getByRole('button', { name: 'History' }))
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(screen.queryByText('Leave without saving?')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Title')).toHaveValue('Hero!')
+  })
+
+  it('still guards the draft on the way to a past version', async () => {
+    // `?version=` is the other half of the same address, and it *does* replace
+    // the builder — so the guard has everything to say about it.
+    give('hero', HERO)
+    const user = userEvent.setup()
+    await renderRoute(builderPath('hero'))
+    await user.type(await screen.findByLabelText('Title'), '!')
+
+    await user.click(screen.getByRole('button', { name: 'History' }))
+    const sheet = await screen.findByRole('dialog')
+    await user.click(within(sheet).getAllByRole('button', { name: 'View' })[0])
+
+    expect(await screen.findByText('Leave without saving?')).toBeInTheDocument()
+  })
 })

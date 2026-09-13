@@ -1,5 +1,5 @@
-import { useRef } from 'react'
-import { useBlocker } from '@tanstack/react-router'
+import { useCallback, useRef } from 'react'
+import { useBlocker, type ShouldBlockFn } from '@tanstack/react-router'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 
 /**
@@ -9,6 +9,17 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
  * inline arrow would tear the blocker down and rebuild it on every keystroke.
  */
 const ALWAYS = () => true
+
+/**
+ * Whether a navigation is *away*, which is the only kind this guard is about.
+ *
+ * A search parameter can be a view of the screen rather than a way off it: the
+ * builder opens its Versions sheet with `?versions=` (§6.7), which mounts
+ * nothing, unmounts nothing and discards nothing — and a "Leave without
+ * saving?" over it was the screen arguing with a person who was not leaving,
+ * and whose work was still there afterwards either way.
+ */
+type Keeps = (search: Record<string, unknown>) => boolean
 
 /** Which half of the document has the unsaved edit — or both. */
 export type Unsaved = 'content' | 'metadata' | 'both'
@@ -42,13 +53,31 @@ export function UnsavedGuard({
   dirty,
   what,
   target,
+  keepsDraft,
 }: {
   dirty: boolean
   /** Which half is dirty; only read while `dirty` is true. */
   what: Unsaved
   target: string
+  /**
+   * Given the search parameters a navigation is heading for on *this* route,
+   * whether the draft stays on screen. Left out, every navigation is a way
+   * out — which is the truth for a screen whose address carries no views of
+   * itself. Must be stable; see `ALWAYS`.
+   */
+  keepsDraft?: Keeps
 }) {
-  const blocker = useBlocker({ shouldBlockFn: ALWAYS, withResolver: true, disabled: !dirty })
+  const shouldBlock = useCallback<ShouldBlockFn>(
+    ({ current, next }) =>
+      next.pathname !== current.pathname ||
+      !(keepsDraft?.(next.search as Record<string, unknown>) ?? false),
+    [keepsDraft],
+  )
+  const blocker = useBlocker({
+    shouldBlockFn: keepsDraft === undefined ? ALWAYS : shouldBlock,
+    withResolver: true,
+    disabled: !dirty,
+  })
   // Confirming closes the dialog, and closing is otherwise how the person says
   // "no, stay". Without this the same close would both proceed and reset.
   const leaving = useRef(false)

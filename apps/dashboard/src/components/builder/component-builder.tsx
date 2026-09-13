@@ -19,6 +19,16 @@ import { JsonTab } from './json-tab'
 import { BUILDER_PANELS, BUILDER_TABS, useBuilderDraft, type BuilderTab } from './use-builder-draft'
 import type { components } from '@/api/schema'
 
+/**
+ * Which of this route's addresses still have the draft on them.
+ *
+ * `?versions=` opens a sheet over the builder and `?env=` is the environment
+ * the links carry; `?version=` is the one that replaces the whole screen with
+ * a past version, and that is leaving. Module-level so the blocker is not torn
+ * down and rebuilt on every keystroke (`unsaved-guard.tsx`).
+ */
+const KEEPS_DRAFT = (search: Record<string, unknown>) => search.version === undefined
+
 type DocumentView = components['schemas']['DocumentView']
 type EnvironmentView = components['schemas']['EnvironmentView']
 type ProjectView = components['schemas']['ProjectView']
@@ -128,6 +138,7 @@ export function ComponentBuilder({
         dirty={draft.dirty}
         what="content"
         target={name === null ? 'this new component' : `${SCHEMAS_SEGMENT}/${name}`}
+        keepsDraft={KEEPS_DRAFT}
       />
 
       <header className="flex flex-wrap items-baseline gap-x-3">
