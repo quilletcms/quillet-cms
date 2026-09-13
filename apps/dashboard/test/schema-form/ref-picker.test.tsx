@@ -158,6 +158,7 @@ describe('the reference picker', () => {
     // with `_index` merely *in* it is content like any other.
     expect(options.map((option) => option.textContent)).toEqual([
       'Herolanding/hero',
+      'Springlanding/spring',
       'Old indexnotes/old_index',
       'Spring promopromos/spring',
       'promos/summerpromos/summer',

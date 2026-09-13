@@ -5,6 +5,7 @@ import {
   schemasQuery,
   typesUrl,
   useDownloadTypes,
+  useComponent,
   useSchemas,
   useValidateSchema,
 } from '@/api/hooks/schemas'
@@ -44,6 +45,29 @@ describe('the schema handlers', () => {
         embeds: [],
         singleton: false,
       },
+      // The one component with a field for every §8 rule: it embeds `hero` and
+      // `cta`, and `landing/spring` is an instance of it in both locales — one
+      // by its own row, one by the key that row binds.
+      {
+        name: 'page',
+        version: 1,
+        publishedVersion: null,
+        documents: 2,
+        title: 'Page',
+        fields: 5,
+        embeds: ['cta', 'hero'],
+        singleton: false,
+      },
+      {
+        name: 'settings',
+        version: 1,
+        publishedVersion: null,
+        documents: 0,
+        title: 'Settings',
+        fields: 1,
+        embeds: [],
+        singleton: true,
+      },
     ])
   })
 
@@ -60,7 +84,7 @@ describe('the schema handlers', () => {
     // `_schemas/hero` and `landing/_index` are json documents under a folder
     // with a default, and neither has a body a schema describes.
     const { data } = await api.GET(SCHEMAS, { params: { path: acme } })
-    expect(data?.items.reduce((total, item) => total + item.documents, 0)).toBe(2)
+    expect(data?.items.reduce((total, item) => total + item.documents, 0)).toBe(4)
   })
 
   it('validates every document the schema is in force for, in key order', async () => {
@@ -299,7 +323,12 @@ describe('the schema hooks', () => {
 
     const { result, queryClient } = renderHookWithProviders(() => useSchemas('acme', 'main'))
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(result.current.data?.items.map((item) => item.name)).toEqual(['cta', 'hero'])
+    expect(result.current.data?.items.map((item) => item.name)).toEqual([
+      'cta',
+      'hero',
+      'page',
+      'settings',
+    ])
     expect(queryClient.getQueryData(qk.schemas('acme', 'main'))).toBe(result.current.data)
   })
 
@@ -387,5 +416,35 @@ describe('downloading the types', () => {
     await expect(
       act(() => result.current.mutateAsync({ slug: 'acme', env: 'main' })),
     ).rejects.toMatchObject({ status: 401, name: 'ApiError' })
+  })
+})
+
+describe('useComponent', () => {
+  it('finds one component in the environment’s listing', async () => {
+    const { result } = renderHookWithProviders(() => useComponent('acme', 'main', 'page'))
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(result.current.summary).toMatchObject({
+      name: 'page',
+      title: 'Page',
+      fields: 5,
+      embeds: ['cta', 'hero'],
+      singleton: false,
+    })
+  })
+
+  it('says nothing for a name this environment does not hold, once there is an answer', async () => {
+    // `undefined` while it loads and `undefined` after: the query's own flags
+    // are what tell "not found" from "not yet", which is why they come through.
+    const { result } = renderHookWithProviders(() => useComponent('acme', 'main', 'nope'))
+    expect(result.current.summary).toBeUndefined()
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(result.current.summary).toBeUndefined()
+  })
+})
+
+describe('qk.instances', () => {
+  it('is its own key, so invalidating a listing does not drop it', () => {
+    expect(qk.instances('acme', 'main', 'page')).toEqual(['instances', 'acme', 'main', 'page'])
+    expect(qk.instances('acme', 'main', 'page')).not.toEqual(qk.schemas('acme', 'main'))
   })
 })

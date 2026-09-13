@@ -9,6 +9,8 @@ import {
   NOW,
   schemaBindingOf,
   SCHEMAS_PREFIX,
+  singletonNameOf,
+  SINGLETONS_PREFIX,
   type AssetPage,
   type AssetReferences,
   type AssetView,
@@ -33,6 +35,8 @@ import {
   withoutBodies,
 } from './fixtures'
 import { attributeInherited, deepMergeWithFallbacks } from '@/lib/merge'
+import { bareRefNames } from '@/lib/schema-refs'
+import { sharedPathsOf } from '@/lib/shared-paths'
 import { documentId, state, type DocumentId, type Role } from './state'
 
 /** The one password `POST /auth/login` accepts. */
@@ -50,6 +54,12 @@ const NO_SUCH_ENVIRONMENT = 'No such environment.'
 const COULD_NOT_DELETE_ENVIRONMENT = 'Could not delete the environment.'
 const MAIN_CANNOT_BE_DELETED = 'The main environment cannot be deleted.'
 const NO_SUCH_SCHEMA = 'No such schema.'
+const COMPONENT_IN_USE = 'This component is in use.'
+const SINGLETON_IS_BOUND = 'A singleton is bound to its component.'
+const LINK_NEEDS_ONE = 'A link needs either `href` or `ref`.'
+const LINK_SCHEME = 'Use an http, https, mailto or tel address.'
+/** The schemes a link's `href` may use (§8.4), and the ones a link may keep. */
+const LINK_SCHEMES = ['http:', 'https:', 'mailto:', 'tel:']
 const COULD_NOT_VALIDATE = 'Could not validate the documents.'
 const COULD_NOT_LIST_REFERENCES = 'Could not list the references.'
 const IN_USE = 'This document is referenced by other documents; remove those references first.'
@@ -886,6 +896,12 @@ export const handlers: RequestHandler[] = [
       )
     }
 
+    // Where the instance is, before anything about what is in it: a second
+    // instance of a singleton, a `schema` on the key that *is* a binding, and a
+    // key under `_singletons/` naming no singleton component (§6.6).
+    const singleton = refuseSingleton(key, locale, body, existing)
+    if (singleton) return invalid(singleton, COULD_NOT_SAVE)
+
     // Before the body is measured, as `assertStaysBound` runs before the
     // validation it would otherwise be measured *by*: a save that takes a
     // binding away from a document that has one is refused whatever the body
@@ -898,6 +914,19 @@ export const handlers: RequestHandler[] = [
     // dashboard's New instance sends), and one that never had a binding.
     const unbound = unbinds(key, locale, body, existing)
     if (unbound) return invalid({ schema: unbindsDocument(unbound) }, COULD_NOT_SAVE)
+
+    // A field marked shared exists in the default locale only, and a
+    // translation that carries one is refused at that path rather than having
+    // it dropped — so a push never silently loses what a file says (§5).
+    const shared = refuseShared(key, locale, body, existing)
+    if (shared) return invalid(shared, COULD_NOT_SAVE)
+
+    // Rich text is sanitised before the body is validated or hashed (§8.2), so
+    // the answer carries the stored body, `maxLength` is measured after, and a
+    // pull after a push converges. The request's own object is rewritten
+    // because everything below — the measure, the hash, the preview, the stored
+    // row — has to be looking at what was *stored* rather than at what arrived.
+    body.content = sanitiseRichtext(rulesFor(key, locale, body, existing), body.content)
 
     // The body against the schema in force, resolved the way a reader will get
     // it: a translation is measured over the default locale's current draft,
@@ -974,6 +1003,18 @@ export const handlers: RequestHandler[] = [
     // is refused with the referrers named. By key rather than by key and
     // locale — a reference carries no locale, so every translation of the
     // referrer is broken by the deletion of any translation of the target.
+    // A component is refused for a different reason and with a different
+    // sentence from a document: a `$ref` in a body is a *reference*, and what
+    // keeps a component alive is everything bound to it (§8.5).
+    const component = schemaNameOf(key)
+    if (component !== null) {
+      const boundTo = componentReferrersOf(component)
+      if (boundTo.length > 0) {
+        const refusal: InUse = { error: 'in_use', message: COMPONENT_IN_USE, usedBy: boundTo }
+        return HttpResponse.json(refusal, { status: 409 })
+      }
+    }
+
     const usedBy = referrersOf(key)
     if (usedBy.length > 0) {
       const body: InUse = { error: 'in_use', message: IN_USE, usedBy }
@@ -1531,8 +1572,18 @@ async function publish(slug: string, request: Request, live: boolean): Promise<R
 //    The bodies are an index signature rather than the schema's own properties,
 //    because nothing in the dashboard reads the file — it downloads it.
 //
+// What it *does* answer, because each of these is a sentence a screen reads:
+// `_component` on a block list and the humanised failure without it, the rich
+// text allow-list applied before the hash, the shared-field refusal, the three
+// singleton refusals, the bound-component 409 with its own message, and the
+// link shape and its schemes.
+//
 // The rest of the gaps, so that a screen test never mistakes silence here for a
 // rule the API does not have either:
+//
+//  - Depth, cycles, `default` meta-validation and `order` completeness are not
+//    mirrored: the builder refuses all four client-side before a save, and the
+//    API is the authority. A test that needs one belongs against the API.
 //
 //  - A `PUT` takes `schema` on any document — a schema document, an `_index`, an
 //    md page, a name this environment has never held. The API answers 422 on all
@@ -1779,9 +1830,365 @@ function checkAgainst(schema: unknown, content: unknown): Record<string, string>
     const type = typeof property?.type === 'string' ? property.type : null
     if (type !== null && !isOfType(value, type)) {
       fields[`content.${name}`] = `Must be ${article(type)}.`
+      continue
     }
+    // The three shapes whose rules live somewhere other than this node: a
+    // block list decides which component each item is under (§4.2), an
+    // embedded component's body is measured against that component's own rules
+    // (§4.1), and a link is checked after the shape, where the API checks it
+    // (§8.4). Everything else nested still reports nothing, as the note at the
+    // top of this section says.
+    Object.assign(fields, checkProperty(property, value, name))
   }
   return fields
+}
+
+/**
+ * What a property whose rules are not on this node refuses, by full path.
+ *
+ * Returned rather than mutated in, so a caller can see exactly which paths one
+ * property contributed — which is what lets the block branch below file a
+ * message under `content.sections.0` rather than under `content.sections`.
+ */
+function checkProperty(property: unknown, value: unknown, path: string): Record<string, string> {
+  const rules = rootOf(property)
+  const x = rootOf(rules['x-quillet'])
+
+  if (x.widget === 'link') return checkLink(value, path)
+
+  if (typeof rules.$ref === 'string') {
+    const target = schemaDocumentOf(rules.$ref)
+    return target ? beneath(checkAgainst(target.content, value), path) : {}
+  }
+
+  const items = rootOf(rules.items)
+  if (rules.type === 'array' && Array.isArray(items.oneOf) && Array.isArray(value)) {
+    return checkBlocks(items.oneOf, value, path)
+  }
+  return {}
+}
+
+/**
+ * A block list: which component each item is, and whether it holds up under it.
+ *
+ * `_component` is what makes the `oneOf` decidable — two components of the same
+ * shape are told apart by nothing else — so an item that names none of the
+ * allowed ones is refused at its own index. An item that leaves it out is
+ * accepted only where exactly one of them takes it: more than one and the
+ * answer would be a guess, none and it is a body no component describes.
+ */
+function checkBlocks(oneOf: unknown[], items: unknown[], path: string): Record<string, string> {
+  const allowed = oneOf.flatMap((entry) =>
+    isPlainObject(entry) && typeof entry.$ref === 'string' ? [entry.$ref] : [],
+  )
+  const sentence = `Must be one of: ${allowed.join(', ')} — say which with \`_component\`.`
+  const fields: Record<string, string> = {}
+  items.forEach((item, index) => {
+    const at = `${path}.${index}`
+    if (!isPlainObject(item)) {
+      fields[`content.${at}`] = 'Must be an object.'
+      return
+    }
+    const named = item._component
+    if (typeof named === 'string') {
+      if (!allowed.includes(named)) {
+        fields[`content.${at}`] = sentence
+        return
+      }
+      const target = schemaDocumentOf(named)
+      if (target)
+        Object.assign(fields, beneath(checkAgainst(target.content, withoutComponent(item)), at))
+      return
+    }
+    const fits = allowed.filter((name) => {
+      const target = schemaDocumentOf(name)
+      return target ? Object.keys(checkAgainst(target.content, item)).length === 0 : false
+    })
+    if (fits.length !== 1) fields[`content.${at}`] = sentence
+  })
+  return fields
+}
+
+/** The block's own body: the discriminant is the list's, not the component's. */
+function withoutComponent(item: Record<string, unknown>): Record<string, unknown> {
+  const body = { ...item }
+  delete body._component
+  return body
+}
+
+/** A link holds `{ label?, href }` or `{ label?, ref }`, exactly one (§8.4). */
+function checkLink(value: unknown, path: string): Record<string, string> {
+  if (!isPlainObject(value)) return {}
+  const hasHref = typeof value.href === 'string'
+  const hasRef = typeof value.ref === 'string'
+  if (hasHref === hasRef) return { [`content.${path}`]: LINK_NEEDS_ONE }
+  if (hasHref && !LINK_SCHEMES.some((scheme) => String(value.href).startsWith(scheme))) {
+    return { [`content.${path}`]: LINK_SCHEME }
+  }
+  return {}
+}
+
+/** The same messages, re-filed under the path the value actually sits at. */
+function beneath(fields: Record<string, string>, path: string): Record<string, string> {
+  const moved: Record<string, string> = {}
+  for (const [field, message] of Object.entries(fields)) {
+    moved[field === 'content' ? `content.${path}` : `content.${path}.${field.slice(8)}`] = message
+  }
+  return moved
+}
+
+// ── the component rules (§4.2, §5, §6.6, §8.2, §8.4, §8.5) ──────────────────
+
+/** The body of the component in force for a write, or `null` for none. */
+function rulesFor(
+  key: string,
+  locale: string,
+  body: PutBody,
+  existing: DocumentView | undefined,
+): unknown {
+  const type = body.type ?? existing?.type ?? 'json'
+  const schema = body.schema !== undefined ? body.schema : (existing?.schema ?? null)
+  const { effectiveSchema } = schemaBindingOf({ key, locale, type, schema })
+  if (effectiveSchema === null) return null
+  return schemaDocumentOf(effectiveSchema)?.content ?? null
+}
+
+/**
+ * Why a singleton's rules refuse this write, or `null`.
+ *
+ * Three refusals, all of them about *where* the instance is rather than about
+ * the body: exactly one instance, at the reserved key, bound by that key.
+ * Answered before anything about the body, as the API answers them — a second
+ * instance is refused whether or not its content would have validated.
+ */
+function refuseSingleton(
+  key: string,
+  locale: string,
+  body: PutBody,
+  existing: DocumentView | undefined,
+): Record<string, string> | null {
+  const named = singletonNameOf(key)
+  if (named !== null) {
+    // The key is the binding, flag or no flag, so a `schema` on it can only
+    // disagree with it.
+    if (body.schema !== undefined) return { schema: SINGLETON_IS_BOUND }
+    const component = schemaDocumentOf(named)
+    if (!component || !isSingletonSchema(component.content)) {
+      return { key: `\`${key}\` needs a singleton component called \`${named}\`.` }
+    }
+    return null
+  }
+  const type = body.type ?? existing?.type ?? 'json'
+  const schema = body.schema !== undefined ? body.schema : (existing?.schema ?? null)
+  const { effectiveSchema, schemaSource } = schemaBindingOf({ key, locale, type, schema })
+  if (effectiveSchema === null) return null
+  const component = schemaDocumentOf(effectiveSchema)
+  if (!component || !isSingletonSchema(component.content)) return null
+  const sentence = `\`${effectiveSchema}\` is a singleton; its one instance is \`${SINGLETONS_PREFIX}${effectiveSchema}\`.`
+  // On the field the caller can actually change. A binding inherited from a
+  // folder has no `schema` in this request to point at, so the sentence lands
+  // on the body it would have measured.
+  return schemaSource === 'document' ? { schema: sentence } : { content: sentence }
+}
+
+/**
+ * The shared paths a translation is not allowed to carry (§5).
+ *
+ * Refused at the path rather than dropped, so a push never silently loses what
+ * a file says. Only outside the default locale: that is where the value lives.
+ */
+function refuseShared(
+  key: string,
+  locale: string,
+  body: PutBody,
+  existing: DocumentView | undefined,
+): Record<string, string> | null {
+  if (locale === fx.project.defaultLocale) return null
+  const rules = rulesFor(key, locale, body, existing)
+  if (rules === null) return null
+  const fields: Record<string, string> = {}
+  for (const path of sharedPathsOf(rules, schemaClosure())) {
+    if (valueAt(body.content, path) === undefined) continue
+    fields[`content.${path}`] =
+      `This field is shared across locales; edit it in \`${fx.project.defaultLocale}\`.`
+  }
+  return Object.keys(fields).length === 0 ? null : fields
+}
+
+/** Every schema body this environment holds, by name — a walk's closure. */
+function schemaClosure(): Record<string, unknown> {
+  const closure: Record<string, unknown> = {}
+  for (const name of schemaNames()) closure[name] = schemaDocumentOf(name)?.content
+  return closure
+}
+
+/** The value at a dotted path in a body, or `undefined`. */
+function valueAt(content: unknown, path: string): unknown {
+  let node: unknown = content
+  for (const segment of path.split('.')) {
+    if (!isPlainObject(node)) return undefined
+    node = node[segment]
+  }
+  return node
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * The body with every rich text field sanitised, exactly as a save stores it.
+ *
+ * Before validation and before the hash, so the answer carries what was stored
+ * and a pull after a push converges. Idempotent by construction: the output
+ * holds only tags from the allow-list, so passing it through again changes
+ * nothing.
+ */
+function sanitiseRichtext(rules: unknown, content: unknown): unknown {
+  const paths = richtextPathsOf(rules)
+  if (paths.length === 0 || !isPlainObject(content)) return content
+  const body = { ...content }
+  for (const path of paths) {
+    const value = body[path]
+    if (typeof value === 'string') body[path] = sanitiseHtml(value)
+  }
+  return body
+}
+
+/** The root properties a component marks `widget: richtext`. */
+function richtextPathsOf(rules: unknown): string[] {
+  const properties = rootOf(rootOf(rules).properties)
+  return Object.entries(properties)
+    .filter(([, property]) => rootOf(rootOf(property)['x-quillet']).widget === 'richtext')
+    .map(([name]) => name)
+}
+
+/** §8.2's allow-list, spelled as the API spells it. */
+const RICHTEXT_TAGS = new Set([
+  'p',
+  'br',
+  'strong',
+  'em',
+  'u',
+  's',
+  'a',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'ul',
+  'ol',
+  'li',
+  'blockquote',
+  'pre',
+  'code',
+  'hr',
+])
+
+/** The tags whose *text* goes with them rather than being kept. */
+const RICHTEXT_DROPPED_WHOLE = new Set(['script', 'style'])
+
+/**
+ * The allow-list of §8.2, applied by one pass over the string.
+ *
+ * A tag on the list keeps its name and, for a link, `href` and `title`; every
+ * other tag is dropped and its text kept, which is what makes the result HTML
+ * a reader still recognises rather than an empty box. `script` and `style` go
+ * whole, because their text is not text.
+ */
+function sanitiseHtml(html: string): string {
+  let out = ''
+  let at = 0
+  let skipUntil: string | null = null
+  while (at < html.length) {
+    const open = html.indexOf('<', at)
+    if (open === -1) {
+      if (skipUntil === null) out += html.slice(at)
+      break
+    }
+    if (skipUntil === null) out += html.slice(at, open)
+    const close = html.indexOf('>', open)
+    if (close === -1) break
+    const raw = html.slice(open + 1, close).trim()
+    const closing = raw.startsWith('/')
+    const name = (closing ? raw.slice(1) : raw).split(/[\s/>]/)[0].toLowerCase()
+    at = close + 1
+    if (skipUntil !== null) {
+      if (closing && name === skipUntil) skipUntil = null
+      continue
+    }
+    if (RICHTEXT_DROPPED_WHOLE.has(name)) {
+      if (!closing) skipUntil = name
+      continue
+    }
+    if (!RICHTEXT_TAGS.has(name)) continue
+    if (closing) {
+      out += `</${name}>`
+      continue
+    }
+    out += name === 'a' ? `<a${linkAttributes(raw)}>` : `<${name}>`
+  }
+  return out
+}
+
+/** `href` and `title` off an `<a>`, with the schemes §8.2 allows and no others. */
+function linkAttributes(raw: string): string {
+  let kept = ''
+  for (const [, name, value] of raw.matchAll(/([a-zA-Z-]+)\s*=\s*"([^"]*)"/g)) {
+    const attribute = name.toLowerCase()
+    if (attribute === 'title') kept += ` title="${value}"`
+    if (attribute === 'href' && LINK_SCHEMES.some((scheme) => value.startsWith(scheme))) {
+      kept += ` href="${value}"`
+    }
+  }
+  return kept
+}
+
+/**
+ * The live things bound to a component, as a 409 names them (§8.5).
+ *
+ * Every route in one list, because the refusal is one question: a json document
+ * the component is in force for — by its own row, by its key's default-locale
+ * row, or by a folder's default — and every other component that embeds or
+ * references it. Sorted by key then locale, first fifty.
+ */
+function componentReferrersOf(name: string): InUse['usedBy'] {
+  const usedBy: InUse['usedBy'] = []
+  for (const document of rowsInKeyOrder()) {
+    if (usedBy.length >= MAX_USED_BY) break
+    if (document.type !== 'json') continue
+    if (document.key === SCHEMAS_PREFIX + name) continue
+    if (document.key.startsWith(SCHEMAS_PREFIX)) {
+      if (namesComponent(document.content, name)) {
+        usedBy.push({ key: document.key, locale: document.locale })
+      }
+      continue
+    }
+    if (viewOf(document).effectiveSchema === name) {
+      usedBy.push({ key: document.key, locale: document.locale })
+    }
+  }
+  return usedBy
+}
+
+/** Whether a schema body embeds or references the component `name`. */
+function namesComponent(schema: unknown, name: string): boolean {
+  if (bareRefNames(schema).includes(name)) return true
+  let found = false
+  const walk = (node: unknown): void => {
+    if (found) return
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item)
+      return
+    }
+    if (!isPlainObject(node)) return
+    if (rootOf(node['x-quillet']).ref === name) found = true
+    for (const value of Object.values(node)) walk(value)
+  }
+  walk(schema)
+  return found
 }
 
 /** As many failing paths as one answer names, as the API caps it. */

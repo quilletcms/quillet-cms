@@ -75,8 +75,8 @@ describe('the document tree', () => {
     // nothing about their order and so sort after everything that does.
     expect(items().map((item) => item.textContent)).toEqual([
       'Documentation2',
-      '_schemas2',
-      'landing1',
+      '_schemas4',
+      'landing2',
       'notes2',
     ])
     // Every top-level key lives in a folder, so nothing is a document here.
@@ -135,7 +135,9 @@ describe('the document tree', () => {
     await renderRoute('/p/acme/docs?prefix=landing%2F')
     const hero = await screen.findByRole('treeitem', { name: /hero/ })
     expect(hero).toHaveTextContent('de-DE · en-US')
-    expect(items()).toHaveLength(1)
+    // Two rows for two keys — `hero` and `spring` — and not four for four
+    // documents: a key is one row however many locales it is written in.
+    expect(items()).toHaveLength(2)
   })
 
   it('follows nextCursor until the listing is exhausted', async () => {
@@ -205,7 +207,10 @@ describe('the document tree', () => {
   it('still hides the settings document in its own folder', async () => {
     await renderRoute('/p/acme/docs?prefix=landing%2F')
     expect(await screen.findByRole('treeitem', { name: 'hero' })).toBeInTheDocument()
-    expect(items()).toHaveLength(1)
+    // `landing/` holds `hero`, `spring` and its own `_index`; the settings are
+    // the one of the three that is never a row.
+    expect(items()).toHaveLength(2)
+    expect(screen.queryByRole('treeitem', { name: '_index' })).toBeNull()
   })
 
   // Not a folder: no trailing slash and a leading one — and three values the
@@ -219,8 +224,8 @@ describe('the document tree', () => {
       expect(await screen.findByRole('treeitem', { name: /Documentation/ })).toBeInTheDocument()
       expect(items().map((item) => item.textContent)).toEqual([
         'Documentation2',
-        '_schemas2',
-        'landing1',
+        '_schemas4',
+        'landing2',
         'notes2',
       ])
       expect(screen.queryByRole('alert')).toBeNull()
@@ -683,8 +688,18 @@ describe('the references the tree does not ask about', () => {
 })
 
 describe('where focus goes when a row is gone', () => {
-  /** A second document beside `landing/hero`, so the level has a neighbour. */
+  /**
+   * Exactly two rows in `landing/`: `hero` and a neighbour.
+   *
+   * The seed's `landing/spring` is taken out rather than worked around,
+   * because "the last row" has to be unambiguous for the two tests below to
+   * mean what they say — and it is written in two locales, so deleting one of
+   * its rows would leave the key on screen and there would be no gone row for
+   * focus to leave at all.
+   */
   beforeEach(() => {
+    state.documents.delete(documentId('landing/spring', 'en-US'))
+    state.documents.delete(documentId('landing/spring', 'de-DE'))
     seed(fx.documentView({ key: 'landing/promo', title: 'Promo', content: { a: 1 } }))
   })
 

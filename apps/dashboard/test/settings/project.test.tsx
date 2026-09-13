@@ -166,7 +166,7 @@ describe('/settings (the project itself)', () => {
 
     await waitFor(() =>
       expect(screen.getByRole('combobox', { name: 'Locales' })).toHaveAccessibleDescription(
-        /Remove the 1 document in de-DE first\. Among them: landing\/hero\./,
+        /Remove the 2 documents in de-DE first\. Among them: landing\/hero, landing\/spring\./,
       ),
     )
     expect(screen.queryByTestId('form-banner')).toBeNull()
@@ -214,6 +214,7 @@ describe('/settings (the project itself)', () => {
 
   it('lets a locale go once nothing is written in it', async () => {
     state.documents.delete(documentId('landing/hero', 'de-DE'))
+    state.documents.delete(documentId('landing/spring', 'de-DE'))
     await renderRoute('/p/acme/settings')
     await userEvent.click(await screen.findByRole('button', { name: 'Remove German (Germany)' }))
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))

@@ -221,6 +221,25 @@ export function assetInUseMessage(error: unknown): string {
 }
 
 /**
+ * Why a component cannot be deleted, with the things using it named.
+ *
+ * The API's own sentence first — `This component is in use.` — because that is
+ * the rule; then the referrers, because "in use" with nothing named is a
+ * refusal somebody cannot act on. Five, then a count: the dialog is a
+ * paragraph, and a list of fifty keys in one is a list nobody reads.
+ *
+ * Each referrer carries its locale, unlike `inUseMessage`'s: a component binds
+ * a key, so `landing/spring` appears once per translation that is bound to it,
+ * and collapsing them would name a document without saying which row to open.
+ */
+export function componentInUseMessage(error: unknown): string {
+  if (!isApiError(error)) return 'Could not delete this component.'
+  if (error.usedBy.length === 0) return error.message
+  const places = error.usedBy.map((use) => (use.locale ? `${use.key} (${use.locale})` : use.key))
+  return `${error.message} ${nameKeys(places)}.`
+}
+
+/**
  * Some of a list of keys, and a count of the rest.
  *
  * Five, then a count. A dialog that listed fifty keys would be a dialog nobody

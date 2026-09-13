@@ -36,7 +36,7 @@ describe('the environment detail handlers', () => {
     const { data } = await api.GET(ENVIRONMENT, {
       params: { path: { project: 'acme', env: 'main' } },
     })
-    expect(data).toMatchObject({ key: 'main', isDefault: true, documents: 7, keys: 0 })
+    expect(data).toMatchObject({ key: 'main', isDefault: true, documents: 11, keys: 0 })
   })
 
   it('counts a second environment’s documents from what the state says it has', async () => {

@@ -170,6 +170,33 @@ function seed(): HandlerState {
     // A draft nobody has published: `published` mode has nothing to say about
     // it, and the types file does not describe it.
     fx.documentView({ key: '_schemas/cta', title: null, content: structuredClone(fx.ctaSchema) }),
+    // The component every §8 rule has a field for, and the singleton whose one
+    // instance the seed deliberately does not create.
+    fx.documentView({ key: '_schemas/page', title: null, content: structuredClone(fx.pageSchema) }),
+    fx.documentView({
+      key: '_schemas/settings',
+      title: null,
+      content: structuredClone(fx.settingsSchema),
+    }),
+    // Bound to `page` by its own row, inside a folder that defaults to `hero`:
+    // the one key in the seed whose translation is bound by neither its own row
+    // nor its folder, which is what makes `schemaSource: 'key'` reachable.
+    fx.documentView({
+      key: 'landing/spring',
+      title: 'Spring',
+      schema: 'page',
+      content: { title: 'Spring sale' },
+      // Derived on every save from the component's preview field; stated here
+      // because the seed writes rows rather than saving them.
+      preview: 'Spring sale',
+    }),
+    fx.documentView({
+      key: 'landing/spring',
+      locale: 'de-DE',
+      title: 'Frühling',
+      content: { title: 'Frühlingsangebot' },
+      preview: 'Frühlingsangebot',
+    }),
     // Two keys with `_index` *in* them that are not a folder's settings: a
     // listing or a tree that matched the substring rather than the final
     // segment would hide both. Spelled as keys the API accepts — a segment may

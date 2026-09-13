@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { ApiError, assetInUseMessage, inUseMessage, isApiError, toApiError } from '@/api/errors'
+import {
+  ApiError,
+  assetInUseMessage,
+  componentInUseMessage,
+  inUseMessage,
+  isApiError,
+  toApiError,
+} from '@/api/errors'
 import { copy } from '@/lib/copy'
 
 describe('toApiError', () => {
@@ -192,5 +199,39 @@ describe('assetInUseMessage', () => {
   it('is the plain message for a refusal that named nobody, and the fallback for a stray error', () => {
     expect(assetInUseMessage(new ApiError(409, 'in_use', 'Used.', {}))).toBe('Used.')
     expect(assetInUseMessage(new Error('x'))).toBe(copy.somethingWentWrong)
+  })
+})
+
+describe('componentInUseMessage', () => {
+  const refusal = (usedBy: { key: string; locale: string }[]) =>
+    new ApiError(409, 'in_use', 'This component is in use.', {}, usedBy)
+
+  it('names each row, with the locale, after the API’s own sentence', () => {
+    // With the locale, unlike a document's: a component binds a *key*, so one
+    // document appears once per translation bound to it, and collapsing them
+    // would name a page without saying which row to open.
+    expect(
+      componentInUseMessage(
+        refusal([
+          { key: 'landing/spring', locale: 'en-US' },
+          { key: 'landing/spring', locale: 'de-DE' },
+        ]),
+      ),
+    ).toBe('This component is in use. landing/spring (en-US), landing/spring (de-DE).')
+  })
+
+  it('names five and counts the rest, because a dialog is a paragraph', () => {
+    const usedBy = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((key) => ({ key, locale: 'en-US' }))
+    expect(componentInUseMessage(refusal(usedBy))).toBe(
+      'This component is in use. a (en-US), b (en-US), c (en-US), d (en-US), e (en-US) and 2 more.',
+    )
+  })
+
+  it('says only the rule where the refusal named nothing', () => {
+    expect(componentInUseMessage(refusal([]))).toBe('This component is in use.')
+  })
+
+  it('has something to say about a failure that is not an API refusal', () => {
+    expect(componentInUseMessage(new Error('offline'))).toBe('Could not delete this component.')
   })
 })

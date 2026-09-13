@@ -36,6 +36,25 @@ export const schemasQuery = (slug: string, env: string) =>
 
 export const useSchemas = (slug: string, env: string) => useQuery(schemasQuery(slug, env))
 
+/**
+ * One component's summary out of the environment's list, or `undefined`.
+ *
+ * Off the list rather than from a route of its own, because there is no such
+ * route: the summary — the title, the field count, what it embeds, whether it
+ * is a singleton — is what `GET …/schemas` answers, and a library page and a
+ * builder open on the same cache entry. `undefined` is "this environment has
+ * no component called that", which every state of the query below has to be
+ * told apart from: the loading and error flags come through unchanged so a
+ * caller can say "not found" only once there is an answer to say it about.
+ */
+export function useComponent(slug: string, env: string, name: string) {
+  const schemas = useSchemas(slug, env)
+  return {
+    ...schemas,
+    summary: schemas.data?.items.find((item) => item.name === name),
+  }
+}
+
 /** Which schema to check, and against which version of it and of the bodies. */
 export interface ValidateArgs {
   name: string

@@ -230,7 +230,7 @@ describe('document handlers', () => {
     const { data } = await api.GET('/api/v1/projects/{project}/envs/{env}/documents', {
       params: { path: acme, query: { prefix: 'landing/', locale: 'en-US' } },
     })
-    expect(data?.items.map((item) => item.key)).toEqual(['landing/hero'])
+    expect(data?.items.map((item) => item.key)).toEqual(['landing/hero', 'landing/spring'])
     expect(data?.items[0]).not.toHaveProperty('content')
     expect(data?.nextCursor).toBeNull()
   })
@@ -264,9 +264,12 @@ describe('document handlers', () => {
     expect(all?.items.map((item) => item.key)).toEqual([
       '_schemas/cta',
       '_schemas/hero',
+      '_schemas/page',
+      '_schemas/settings',
       'alpha/first',
       'docs/intro',
       'landing/hero',
+      'landing/spring',
       'notes/old_index',
       'notes/re_indexing',
       'zeta/last',
@@ -354,7 +357,7 @@ describe('document handlers', () => {
         params: { path: acme, query: { locale: 'en-US', limit: '' } },
       })
     ).data!
-    expect(empty.items).toHaveLength(6)
+    expect(empty.items).toHaveLength(9)
     expect(empty.nextCursor).toBeNull()
     for (const limit of ['+1', '1.0', '1e0', ' 1']) {
       const spelled = (
@@ -652,6 +655,267 @@ describe('a binding the default locale’s row supplies', () => {
     // Deleting the row a binding is read from does not unbind the key: the
     // translation was written under `cta` and is still measured against it.
     expect(data).toMatchObject({ effectiveSchema: 'cta', schemaSource: 'key' })
+  })
+})
+
+/**
+ * The component rules of §4.2, §5, §6.6, §8.2, §8.4 and §8.5, as the double
+ * answers them — so a screen below is tested against the API's own sentences
+ * rather than against a double that says yes to everything.
+ */
+describe('the component contract', () => {
+  const path = '/api/v1/projects/{project}/envs/{env}/documents/{key}' as const
+  const at = (key: string, locale = 'en-US') => ({ path: { ...acme, key }, query: { locale } })
+  const fieldsOf = async (call: Promise<unknown>): Promise<Record<string, string>> => {
+    await expect(call).rejects.toMatchObject({ status: 422, code: 'validation_failed' })
+    return call.then(
+      () => ({}),
+      (err: unknown) => (isApiError(err) ? err.fields : {}),
+    )
+  }
+  const spring = (content: Record<string, unknown>, locale = 'en-US') =>
+    api.PUT(path, { params: at('landing/spring', locale), body: { type: 'json', content } })
+
+  describe('a block list', () => {
+    it('takes a block that says which component it is', async () => {
+      const { data } = await spring({
+        title: 'Spring sale',
+        sections: [{ _component: 'hero', title: 'Hi' }],
+      })
+      expect(data?.version).toBe(2)
+      // Stored as it was sent: the discriminant is the body's, and the
+      // compiled copy is where the API adds one.
+      expect(data?.content).toEqual({
+        title: 'Spring sale',
+        sections: [{ _component: 'hero', title: 'Hi' }],
+      })
+    })
+
+    it('refuses a block naming a component the list does not allow', async () => {
+      const fields = await fieldsOf(
+        spring({ title: 'Spring sale', sections: [{ _component: 'nope', title: 'Hi' }] }),
+      )
+      expect(fields['content.sections.0']).toBe(
+        'Must be one of: hero, cta — say which with `_component`.',
+      )
+    })
+
+    it('measures a named block against that component’s own rules', async () => {
+      const fields = await fieldsOf(
+        spring({ title: 'Spring sale', sections: [{ _component: 'cta', title: 'Hi' }] }),
+      )
+      // `cta` wants `label` and closes itself against `title`.
+      expect(fields).toEqual({
+        'content.sections.0.label': 'Missing `label`.',
+        'content.sections.0.title': 'Unknown field `title`.',
+      })
+    })
+
+    it('takes a block with no _component where exactly one component fits it', async () => {
+      const { data } = await spring({ title: 'Spring sale', sections: [{ title: 'Hi' }] })
+      expect(data?.version).toBe(2)
+    })
+
+    it('refuses one that fits none of them, at its own index', async () => {
+      const fields = await fieldsOf(spring({ title: 'Spring sale', sections: [{}, {}] }))
+      expect(fields['content.sections.0']).toBe(
+        'Must be one of: hero, cta — say which with `_component`.',
+      )
+      expect(fields['content.sections.1']).toBeDefined()
+    })
+  })
+
+  describe('rich text', () => {
+    it('sanitises on save and echoes what it stored', async () => {
+      const { data } = await spring({
+        title: 'Spring sale',
+        body: '<p onclick="x()">Hi<script>evil()</script></p>',
+      })
+      expect((data?.content as { body: string }).body).toBe('<p>Hi</p>')
+    })
+
+    it('keeps a link’s href and title, and drops a scheme that is not allowed', async () => {
+      const { data } = await spring({
+        title: 'Spring sale',
+        body:
+          '<p><a href="https://example.com" title="Home" target="_blank">Home</a>' +
+          '<a href="javascript:alert(1)">Bad</a></p>',
+      })
+      expect((data?.content as { body: string }).body).toBe(
+        '<p><a href="https://example.com" title="Home">Home</a><a>Bad</a></p>',
+      )
+    })
+
+    it('is idempotent, so a pull after a push converges', async () => {
+      const once = (
+        await spring({ title: 'Spring sale', body: '<div><b>Hi</b><p>There</p></div>' })
+      ).data as { content: { body: string } }
+      const twice = (await spring({ title: 'Spring sale', body: once.content.body })).data as {
+        content: { body: string }
+      }
+      expect(twice.content.body).toBe(once.content.body)
+    })
+
+    it('stores the sanitised body, so the hash is of what is served', async () => {
+      await spring({ title: 'Spring sale', body: '<p onclick="x()">Hi</p>' })
+      const { data } = await api.GET(path, { params: at('landing/spring') })
+      expect((data?.content as { body: string }).body).toBe('<p>Hi</p>')
+    })
+  })
+
+  describe('a field shared across locales', () => {
+    it('refuses one in a translation, at its own path', async () => {
+      const fields = await fieldsOf(spring({ sku: 'A1' }, 'de-DE'))
+      expect(fields['content.sku']).toBe('This field is shared across locales; edit it in `en-US`.')
+    })
+
+    it('takes the same field in the default locale, which is where it lives', async () => {
+      const { data } = await spring({ title: 'Spring sale', sku: 'A1' })
+      expect(data?.version).toBe(2)
+    })
+  })
+
+  describe('a link', () => {
+    it('refuses one with neither href nor ref', async () => {
+      const fields = await fieldsOf(spring({ title: 'Spring sale', link: { label: 'x' } }))
+      expect(fields['content.link']).toBe('A link needs either `href` or `ref`.')
+    })
+
+    it('refuses one with both', async () => {
+      const fields = await fieldsOf(
+        spring({ title: 'Spring sale', link: { href: 'https://x.test', ref: 'landing/hero' } }),
+      )
+      expect(fields['content.link']).toBe('A link needs either `href` or `ref`.')
+    })
+
+    it('refuses a scheme delivery would not serve', async () => {
+      const fields = await fieldsOf(
+        spring({ title: 'Spring sale', link: { href: 'ftp://example.test' } }),
+      )
+      expect(fields['content.link']).toBe('Use an http, https, mailto or tel address.')
+    })
+
+    it('takes either of the two shapes', async () => {
+      expect(
+        (await spring({ title: 'Spring sale', link: { href: 'mailto:a@b.test' } })).data,
+      ).toBeDefined()
+      expect(
+        (await spring({ title: 'Spring sale', link: { ref: 'landing/hero' } })).data,
+      ).toBeDefined()
+    })
+  })
+
+  describe('a singleton', () => {
+    it('binds its reserved key, whatever the folder says', async () => {
+      const { data } = await api.PUT(path, {
+        params: at('_singletons/settings'),
+        body: { type: 'json', content: { siteName: 'Acme' } },
+      })
+      expect(data).toMatchObject({ effectiveSchema: 'settings', schemaSource: 'singleton' })
+    })
+
+    it('refuses a schema on that key, because the key is the binding', async () => {
+      const fields = await fieldsOf(
+        api.PUT(path, {
+          params: at('_singletons/settings'),
+          body: { type: 'json', content: { siteName: 'Acme' }, schema: 'settings' },
+        }),
+      )
+      expect(fields.schema).toBe('A singleton is bound to its component.')
+    })
+
+    it('refuses a reserved key naming no singleton component', async () => {
+      const fields = await fieldsOf(
+        api.PUT(path, {
+          params: at('_singletons/hero'),
+          body: { type: 'json', content: { title: 'Hi' } },
+        }),
+      )
+      expect(fields.key).toBe('`_singletons/hero` needs a singleton component called `hero`.')
+    })
+
+    it('refuses a second instance bound by its own row, under schema', async () => {
+      const fields = await fieldsOf(
+        api.PUT(path, {
+          params: at('site/settings'),
+          body: { type: 'json', content: { siteName: 'Acme' }, schema: 'settings' },
+        }),
+      )
+      expect(fields.schema).toBe(
+        '`settings` is a singleton; its one instance is `_singletons/settings`.',
+      )
+    })
+
+    it('puts the same sentence on content where a folder supplied the binding', async () => {
+      // No `schema` in the request to point at, so the message lands on the
+      // body it would have measured.
+      state.folderDefaults.set('brand/', 'settings')
+      const fields = await fieldsOf(
+        api.PUT(path, {
+          params: at('brand/anything'),
+          body: { type: 'json', content: { siteName: 'Acme' } },
+        }),
+      )
+      expect(fields.content).toBe(
+        '`settings` is a singleton; its one instance is `_singletons/settings`.',
+      )
+    })
+  })
+
+  describe('deleting a component', () => {
+    const del = (name: string) => api.DELETE(path, { params: at(`_schemas/${name}`) })
+
+    it('refuses while a document is bound to it, and names the rows', async () => {
+      await expect(del('page')).rejects.toMatchObject({
+        status: 409,
+        code: 'in_use',
+        message: 'This component is in use.',
+        usedBy: [
+          { key: 'landing/spring', locale: 'de-DE' },
+          { key: 'landing/spring', locale: 'en-US' },
+        ],
+      })
+    })
+
+    it('refuses while another component embeds it', async () => {
+      // `page`'s block list names `cta`; nothing is an instance of it.
+      await expect(del('cta')).rejects.toMatchObject({
+        status: 409,
+        usedBy: [{ key: '_schemas/page', locale: 'en-US' }],
+      })
+    })
+
+    it('counts an instance and an embedding in one list', async () => {
+      await expect(del('hero')).rejects.toMatchObject({
+        status: 409,
+        usedBy: [
+          { key: '_schemas/page', locale: 'en-US' },
+          { key: 'landing/hero', locale: 'de-DE' },
+          { key: 'landing/hero', locale: 'en-US' },
+        ],
+      })
+    })
+
+    it('lets a component nothing is bound to go', async () => {
+      const { response } = await del('settings')
+      expect(response.status).toBe(204)
+    })
+  })
+
+  describe('the label an instance carries', () => {
+    it('comes from the component’s preview field, on every save', async () => {
+      const { data } = await spring({ title: 'Summer sale' })
+      expect(data?.preview).toBe('Summer sale')
+    })
+
+    it('is null where the body has nothing at that field', async () => {
+      const { data } = await api.PUT(path, {
+        params: at('landing/hero'),
+        body: { type: 'json', content: { title: 'Hello' } },
+      })
+      // `hero` names no preview field.
+      expect(data?.preview).toBeNull()
+    })
   })
 })
 

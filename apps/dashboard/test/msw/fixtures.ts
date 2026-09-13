@@ -119,6 +119,23 @@ export const SCHEMAS_PREFIX = '_schemas/'
 export const INDEX_KEY = /(^|\/)_index$/
 
 /**
+ * The reserved top-level folder that holds each singleton's one instance.
+ *
+ * Unlike `_schemas/`, it is content: delivery serves and lists it, and a
+ * document under it is an ordinary json body. What is not ordinary is its
+ * binding — the *key* is the binding (§8.6) — which is why it is named here
+ * rather than being left to the folder rules.
+ */
+export const SINGLETONS_PREFIX = '_singletons/'
+
+/** The component whose instance this key is, or `null` for any other key. */
+export function singletonNameOf(key: string): string | null {
+  if (!key.startsWith(SINGLETONS_PREFIX)) return null
+  const name = key.slice(SINGLETONS_PREFIX.length)
+  return name !== '' && !name.includes('/') ? name : null
+}
+
+/**
  * Whether this key holds a rule rather than content.
  *
  * The two the API treats alike wherever a schema is concerned: a folder's
@@ -209,6 +226,13 @@ export function schemaBindingOf(
 ): Pick<DocumentView, 'effectiveSchema' | 'schemaSource'> {
   if (document.type !== 'json' || isReservedKey(document.key)) {
     return { effectiveSchema: null, schemaSource: null }
+  }
+  // The key *is* the binding, whatever the row or the folder says and whether
+  // or not the component still carries the flag (§8.6) — so it needs no read of
+  // the environment, and outranks all three routes below it.
+  const singleton = singletonNameOf(document.key)
+  if (singleton !== null) {
+    return { effectiveSchema: singleton, schemaSource: 'singleton' }
   }
   if (document.schema !== null && document.schema !== undefined) {
     return { effectiveSchema: document.schema, schemaSource: 'document' }
@@ -499,5 +523,50 @@ export const fx = {
     },
     required: ['label'],
     additionalProperties: false,
+  },
+
+  /**
+   * The body of `_schemas/page`: the component every §8 rule has a field for.
+   *
+   * One of each, on purpose, because the double's job is to answer the API's
+   * sentences and each of these is a different one: `sku` is shared across
+   * locales (§5), `body` is sanitised on save (§8.2), `link` is the exactly-one
+   * shape (§8.4), `sections` is a block list decided by `_component` (§4.2),
+   * and `preview` is what labels an instance (§8.3). It embeds `hero` and
+   * `cta`, which is what makes deleting either of them a 409.
+   */
+  pageSchema: {
+    type: 'object',
+    title: 'Page',
+    properties: {
+      title: { type: 'string' },
+      sku: { type: 'string', 'x-quillet': { translatable: false } },
+      body: { type: 'string', 'x-quillet': { widget: 'richtext' } },
+      link: { type: 'object', 'x-quillet': { widget: 'link' } },
+      sections: {
+        type: 'array',
+        items: { oneOf: [{ $ref: 'hero' }, { $ref: 'cta' }] },
+        maxItems: 20,
+      },
+    },
+    required: ['title'],
+    additionalProperties: false,
+    'x-quillet': { preview: 'title', order: ['title', 'sku', 'body', 'link', 'sections'] },
+  },
+
+  /**
+   * The body of `_schemas/settings`: a singleton, whose one instance lives at
+   * `_singletons/settings` (§6.6).
+   *
+   * The seed does *not* create that instance, so "not created yet" is a state a
+   * test can reach without taking one away first.
+   */
+  settingsSchema: {
+    type: 'object',
+    title: 'Settings',
+    properties: { siteName: { type: 'string' } },
+    required: ['siteName'],
+    additionalProperties: false,
+    'x-quillet': { preview: 'siteName', order: ['siteName'], singleton: true },
   },
 }

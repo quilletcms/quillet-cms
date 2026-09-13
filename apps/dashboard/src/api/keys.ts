@@ -29,6 +29,14 @@ export const qk = {
   versions: (slug: string, env: string, key: string, locale: string) =>
     ['versions', slug, env, key, locale] as const,
   schemas: (slug: string, env: string) => ['schemas', slug, env] as const,
+  /**
+   * The documents one component is in force for — the Instances sheet.
+   *
+   * Its own key rather than a filter on `documents`: instances are found by
+   * the binding rather than by a prefix, so the listing this holds is not a
+   * page of any `documents` key and invalidating one must not drop the other.
+   */
+  instances: (slug: string, env: string, name: string) => ['instances', slug, env, name] as const,
   references: (slug: string, env: string, key: string, locale: string) =>
     ['references', slug, env, key, locale] as const,
   /**
