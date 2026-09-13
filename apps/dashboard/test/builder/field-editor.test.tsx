@@ -349,3 +349,95 @@ describe('a field’s settings', () => {
     expect(await screen.findByText('$defs.thing — Unknown keyword `$defs`.')).toBeInTheDocument()
   })
 })
+
+/**
+ * The asymmetry §3.4 never meant: *removing* a named field is confirmed with a
+ * costed sentence (`field-row.tsx`), while *retyping* the same field discarded
+ * everything it held on one mis-click, in silence, with no undo anywhere in the
+ * builder. A Group's fifty sub-fields and a Block list's twenty components went
+ * the same way, from a control in the same row as the one that asks.
+ *
+ * The carry rule itself is right — §3.4 says what a type change keeps — so what
+ * is fixed here is that it now has to be agreed to.
+ */
+describe('retyping a field that holds something', () => {
+  it('asks before discarding a group’s sub-fields, and keeps them on cancel', async () => {
+    const { user, row } = await openField('headline')
+    await choose(user, within(row), 'Type', 'Group')
+    await user.click(within(row).getByRole('button', { name: 'Add field' }))
+    await user.type(within(row).getAllByLabelText('Name').at(-1)!, 'city')
+
+    // The first of them: the sub-field has a Type select of its own.
+    const outerType = () => within(row).getAllByRole('combobox', { name: 'Type' })[0]
+    await user.click(outerType())
+    await user.click(screen.getByRole('option', { name: 'Text' }))
+
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Change the type of `headline`?',
+    })
+    expect(
+      within(dialog).getByText(
+        '1 sub-field is discarded. A type change keeps the name, label, help, Required and Translatable, and nothing else.',
+      ),
+    ).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(outerType()).toHaveTextContent('Group')
+    expect(within(row).getByRole('button', { name: 'Remove city' })).toBeInTheDocument()
+
+    await user.click(outerType())
+    await user.click(screen.getByRole('option', { name: 'Text' }))
+    await user.click(
+      within(
+        await screen.findByRole('dialog', { name: 'Change the type of `headline`?' }),
+      ).getByRole('button', { name: 'Change type' }),
+    )
+    expect(within(row).getByRole('combobox', { name: 'Type' })).toHaveTextContent('Text')
+  })
+
+  it('asks before discarding a block list’s components', async () => {
+    const { user, row } = await openField('headline')
+    await choose(user, within(row), 'Type', 'Block list')
+    await choose(user, within(row), 'Allowed components', 'cta')
+
+    await user.click(within(row).getByRole('combobox', { name: 'Type' }))
+    await user.click(screen.getByRole('option', { name: 'Text' }))
+
+    expect(
+      within(
+        await screen.findByRole('dialog', { name: 'Change the type of `headline`?' }),
+      ).getByText(
+        '1 allowed component is discarded. A type change keeps the name, label, help, Required and Translatable, and nothing else.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('asks before discarding a select’s options', async () => {
+    const { user, row } = await openField('headline')
+    await choose(user, within(row), 'Type', 'Select')
+    await user.type(within(row).getByLabelText('Options'), 'a')
+    await user.click(within(row).getByRole('button', { name: 'Add option' }))
+    await user.type(within(row).getByLabelText('Options'), 'b')
+    await user.click(within(row).getByRole('button', { name: 'Add option' }))
+
+    await user.click(within(row).getByRole('combobox', { name: 'Type' }))
+    await user.click(screen.getByRole('option', { name: 'Text' }))
+
+    expect(
+      within(
+        await screen.findByRole('dialog', { name: 'Change the type of `headline`?' }),
+      ).getByText(
+        '2 options are discarded. A type change keeps the name, label, help, Required and Translatable, and nothing else.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('asks nothing when there is nothing to discard', async () => {
+    const { user, row } = await openField('headline')
+
+    await choose(user, within(row), 'Type', 'Number')
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(within(row).getByRole('combobox', { name: 'Type' })).toHaveTextContent('Number')
+  })
+})

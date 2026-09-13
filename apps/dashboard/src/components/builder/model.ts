@@ -85,6 +85,35 @@ export function removalWarning(instances: number | null): string {
 }
 
 /**
+ * What a type change is about to throw away, or `null` (§3.4).
+ *
+ * The carry rule is right — a fresh field plus the five facts is the better
+ * construction, and §3.4 defines it — but §3.4 never said the change had to be
+ * unconfirmed, and removing the same field has always been confirmed with a
+ * costed sentence. Retyping a Group discarded fifty sub-fields and retyping a
+ * Block list discarded twenty allowed components on one mis-click, in silence,
+ * from a control in the same row as the one that asks.
+ *
+ * Only the three that are lists of content somebody typed or chose. A bound,
+ * an accept list or a target is one setting, visible in the row, and a dialog
+ * per setting would be a dialog nobody reads.
+ */
+const RETYPE_TAIL =
+  'A type change keeps the name, label, help, Required and Translatable, and nothing else.'
+
+export function retypeWarning(field: BuilderField): string | null {
+  const plural = (count: number, one: string, many: string) =>
+    `${count} ${count === 1 ? one : many} ${count === 1 ? 'is' : 'are'} discarded. ${RETYPE_TAIL}`
+  if (field.type === 'group' && field.fields.length > 0)
+    return plural(field.fields.length, 'sub-field', 'sub-fields')
+  if (field.type === 'blocks' && field.blocks.length > 0)
+    return plural(field.blocks.length, 'allowed component', 'allowed components')
+  if (field.type === 'select' && field.options.length > 0)
+    return plural(field.options.length, 'option', 'options')
+  return null
+}
+
+/**
  * Whether this field's emission is a `type: "string"`, which is the API's own
  * rule for a preview (`checkPreview` in `apps/api/src/schemas/meta-validation.ts`).
  *

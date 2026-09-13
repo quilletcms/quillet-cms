@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { FieldLayout } from '@/components/form/field'
 import { Checkbox } from '@/components/ui/checkbox'
 import { FieldDescription } from '@/components/ui/field'
@@ -36,6 +38,7 @@ import {
   defaultProblem,
   optionsProblem,
   retype,
+  retypeWarning,
   type BuilderProblems,
 } from './model'
 import { OptionList } from './option-list'
@@ -113,6 +116,18 @@ export function FieldEditor({
   const validate = useLazyModule(loadValidate)
   const set = (patch: Partial<BuilderField>) => onChange({ ...field, ...patch })
   const bare = field.type === 'component'
+  /**
+   * A type change waiting to be agreed to, or `null`.
+   *
+   * Held rather than applied because the select fires on the pick and there is
+   * no undo anywhere in the builder: a Group's sub-fields, a Block list's
+   * allowed components and a Select's options are gone the moment `retype`
+   * runs, and removing the same field has always cost a dialog (§3.3).
+   */
+  const [changingTo, setChangingTo] = useState<BuilderType | null>(null)
+  const discards = retypeWarning(field)
+  /** The name in the question, for a row whose Name box is still empty. */
+  const named = field.name === '' ? 'This field' : field.name
 
   return (
     <div className="flex flex-col gap-4 border-t pt-4">
@@ -179,7 +194,11 @@ export function FieldEditor({
         {(wiring) => (
           <Select
             value={field.type}
-            onValueChange={(chosen) => onChange(retype(field, chosen as BuilderType))}
+            onValueChange={(chosen) => {
+              const next = chosen as BuilderType
+              if (discards === null) onChange(retype(field, next))
+              else setChangingTo(next)
+            }}
           >
             <SelectTrigger
               id={wiring.id}
@@ -265,6 +284,27 @@ export function FieldEditor({
           error={problems.at(`${base}.default`) ?? defaultProblem(field, validate) ?? undefined}
         />
       ) : null}
+
+      {/* The same dialog a removal opens, with what this costs instead. The
+          select is already back on the current type while this is open,
+          because it is controlled — cancelling is therefore nothing at all. */}
+      <ConfirmDialog
+        open={changingTo !== null}
+        onOpenChange={(open) => {
+          if (!open) setChangingTo(null)
+        }}
+        title={
+          field.name === '' ? 'Change this field’s type?' : `Change the type of \`${field.name}\`?`
+        }
+        target={named}
+        description={discards ?? undefined}
+        confirmLabel="Change type"
+        destructive
+        onConfirm={() => {
+          if (changingTo !== null) onChange(retype(field, changingTo))
+          setChangingTo(null)
+        }}
+      />
     </div>
   )
 }
