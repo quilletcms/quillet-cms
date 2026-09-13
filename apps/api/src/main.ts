@@ -5,6 +5,7 @@ import { AppModule } from './app.module'
 import { configureApp } from './app.setup'
 import { installSignalHandlers } from './app/lifecycle'
 import { JsonLogger } from './common/logging/logger'
+import { hasDashboardBuild } from './dashboard/dashboard.config'
 import { parseConfig } from './config/config.schema'
 import { buildOpenApiDocument } from './openapi'
 
@@ -16,8 +17,9 @@ async function bootstrap() {
   // every offending variable, rather than half-start and fail on first request.
   const config = parseConfig(process.env)
   // Replaces Nest's own logger, so even the framework's boot lines are JSON.
+  const logger = new JsonLogger({ level: config.logLevel })
   const app = await NestFactory.create(AppModule, {
-    logger: new JsonLogger({ level: config.logLevel }),
+    logger,
     // Replaced by `JsonBodyMiddleware`, which is sized from `JSON_BODY_LIMIT`
     // and reports a body it cannot read through this API's exception filter
     // rather than through Express's default error page.
@@ -44,6 +46,17 @@ async function bootstrap() {
   app.enableShutdownHooks([ShutdownSignal.SIGHUP, ShutdownSignal.SIGQUIT])
 
   await app.listen(config.port)
+
+  // The one line an ordinary start prints. Nest's own boot lines say a hundred
+  // things about the framework and nothing about this deployment, so they are
+  // written at `debug`; this says what someone actually needs to know — where
+  // the API is, where an asset's bytes go, and whether there is a dashboard to
+  // serve at `/` or only the API.
+  logger.log(
+    `Listening on ${config.baseUrl} — assets on ${config.assets.backend}, ` +
+      `${hasDashboardBuild(config.dashboardDist) ? 'serving the dashboard' : 'API only, no dashboard build'}`,
+    'Quillet',
+  )
 }
 
 void bootstrap()
