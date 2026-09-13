@@ -15,6 +15,7 @@ import type { Request, Response } from 'express'
 import type { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { isAssetId } from '../assets/asset-id'
+import { deliveredFilename } from '../assets/asset-name'
 import { AssetsService } from '../assets/assets.service'
 import type { AssetDocument } from '../assets/schemas/asset.schema'
 import {
@@ -226,9 +227,13 @@ export class AssetDeliveryController {
     res.setHeader('Cache-Control', ASSET_CACHE_CONTROL)
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Content-Type', variant ? mime : contentTypeOf(asset.mime))
+    // The upload's own filename, never the editable `name` (§6.1): this answer
+    // is `immutable` for a year under a tag that is the sha256 of the bytes, so
+    // a rename could never reach a cache that already holds it.
+    const filename = deliveredFilename(asset)
     res.setHeader(
       'Content-Disposition',
-      dispositionFor(mime, variant ? nameForVariant(asset.name, variant.format) : asset.name),
+      dispositionFor(mime, variant ? nameForVariant(filename, variant.format) : filename),
     )
     // A variant is small and never ranged (§6.1), so it does not advertise
     // what it will not honour. An SVG never becomes a variant, so its CSP is

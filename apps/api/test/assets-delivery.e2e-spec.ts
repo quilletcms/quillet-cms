@@ -177,6 +177,45 @@ describe('delivering asset bytes', () => {
     expect(vector.headers.etag).toBe(`"${svg.sha256}"`)
   })
 
+  /**
+   * §6.1's ruling: the delivered filename is the one the upload arrived under,
+   * and it never moves.
+   *
+   * `name` is mutable (§5.4) while the `ETag` is the sha256 of the bytes and
+   * cannot move on a rename — so serving `name` inside a year of `immutable`
+   * meant every cache kept the old download filename for up to twelve months,
+   * and a client that did revalidate was told 304 by an unchanged tag. Neither
+   * half of that may bend: the tag must stay the bytes (§6.5, and it is the
+   * dedup key) and the year is what makes a public asset route cheap. So the
+   * delivered filename stops being the mutable one.
+   */
+  it('serves the upload’s own filename, which a rename does not move', async () => {
+    const bytes = await sharp({
+      create: { width: 8, height: 8, channels: 3, background: '#abcdef' },
+    })
+      .png()
+      .toBuffer()
+    const asset = (await fx.media.upload([bytes, 'original-name.png']).expect(201)).body as Uploaded
+    expect((await bytesOf(fx.slug, asset.id).expect(200)).headers['content-disposition']).toBe(
+      `inline; filename="original-name.png"; filename*=UTF-8''original-name.png`,
+    )
+
+    const renamed = await fx.media.patch(asset.id, { name: 'Hero shot.png' }).expect(200)
+    expect(renamed.body.name).toBe('Hero shot.png')
+
+    const after = await bytesOf(fx.slug, asset.id).expect(200)
+    expect(after.headers['content-disposition']).toBe(
+      `inline; filename="original-name.png"; filename*=UTF-8''original-name.png`,
+    )
+    // The tag is the bytes, and the bytes did not change.
+    expect(after.headers.etag).toBe(`"${asset.sha256}"`)
+    // A variant downloads under the same immutable name, re-extensioned.
+    const variant = await bytesOf(fx.slug, asset.id, '?f=webp').expect(200)
+    expect(variant.headers['content-disposition']).toBe(
+      `inline; filename="original-name.webp"; filename*=UTF-8''original-name.webp`,
+    )
+  })
+
   it('downloads what it does not render inline', async () => {
     const res = await bytesOf(fx.slug, font.id).expect(200)
     expect(res.headers['content-disposition']).toMatch(/^attachment; filename="brand\.woff2"/)

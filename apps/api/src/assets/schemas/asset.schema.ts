@@ -17,8 +17,25 @@ export class Asset {
   @Prop({ type: Types.ObjectId, required: true })
   projectId!: Types.ObjectId
 
+  /** The display name and the dashboard's label. Mutable (§5.4), not versioned. */
   @Prop({ required: true })
   name!: string
+
+  /**
+   * The filename this upload arrived under, normalised (§3.1) and never changed.
+   *
+   * What `Content-Disposition` serves (§6.1), separately from `name`, because
+   * the bytes URL is `immutable` for a year while `name` is editable: a rename
+   * cannot move the strong `ETag` — that is the sha256 of the bytes, and the
+   * dedup key — so a cache would have gone on handing out the old filename for
+   * twelve months and a client that revalidated would have been told 304. An
+   * immutable answer may only carry immutable fields.
+   *
+   * `null` on a row written before this field existed; delivery falls back to
+   * `name` for those, which is what they were being served anyway.
+   */
+  @Prop({ type: String, default: null })
+  filename!: string | null
 
   /** What the bytes *are*, as sniffed — never what the client declared. */
   @Prop({ required: true })

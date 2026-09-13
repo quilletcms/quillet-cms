@@ -43,3 +43,15 @@ export function normaliseAssetName(raw: string | undefined, mime: string): strin
     .trim()
   return cleaned === '' ? `upload${extensionFor(mime)}` : cleaned
 }
+
+/**
+ * The name the bytes are *delivered* under (§6.1).
+ *
+ * The upload's own filename, which never changes, and `name` only for a row
+ * written before that was recorded. Never `name` otherwise: the bytes URL is
+ * `immutable` for a year and its `ETag` is the sha256 of the bytes, so a
+ * mutable field inside that answer is one no cache and no revalidation can
+ * ever correct.
+ */
+export const deliveredFilename = (asset: { filename?: string | null; name: string }): string =>
+  asset.filename ?? asset.name

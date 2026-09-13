@@ -1,4 +1,4 @@
-import { extensionFor, normaliseAssetName } from '../src/assets/asset-name'
+import { deliveredFilename, extensionFor, normaliseAssetName } from '../src/assets/asset-name'
 
 describe('asset names', () => {
   it.each([
@@ -29,5 +29,26 @@ describe('asset names', () => {
     ['application/x-thing', ''],
   ])('extensionFor(%s) is %p', (mime, ext) => {
     expect(extensionFor(mime)).toBe(ext)
+  })
+})
+
+/**
+ * Which of the two names the bytes go out under (§6.1).
+ *
+ * `name` is editable and the delivery answer is `immutable` for a year under a
+ * tag that is the sha256 of the bytes — so a rename can never reach a cache
+ * that already holds the URL, and the mutable field has no business inside
+ * that answer.
+ */
+describe('deliveredFilename', () => {
+  it('serves the upload’s own filename, whatever the display name became', () => {
+    expect(deliveredFilename({ filename: 'hero.jpg', name: 'Spring campaign hero' })).toBe(
+      'hero.jpg',
+    )
+  })
+
+  it('falls back to the display name for a row written before the field existed', () => {
+    expect(deliveredFilename({ filename: null, name: 'hero.jpg' })).toBe('hero.jpg')
+    expect(deliveredFilename({ name: 'hero.jpg' })).toBe('hero.jpg')
   })
 })

@@ -203,10 +203,15 @@ export class AssetsService {
       const key = originalKey(projectId.toString(), id)
       try {
         await this.put(key, { path: stored.path, size: stored.size, mime })
+        const name = normaliseAssetName(file.filename, mime)
         const created = await this.assets.create({
           _id: id,
           projectId,
-          name: normaliseAssetName(file.filename, mime),
+          name,
+          // The same string, kept apart from the moment it is written: `name`
+          // is editable and this is not, and it is this one that delivery puts
+          // in `Content-Disposition` (§6.1).
+          filename: name,
           mime,
           size: stored.size,
           sha256: stored.sha256,

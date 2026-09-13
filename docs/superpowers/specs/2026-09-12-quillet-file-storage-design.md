@@ -30,7 +30,8 @@ storageKey, createdBy, createdAt, updatedAt
 ```
 
 - `_id` is the **asset id**: 16 random bytes, base32-encoded lower-case without padding — `^[a-z2-7]{26}$`. Random rather than derived from the hash so that a URL says nothing about the file, and 26 characters of that alphabet so it can never spell `list` or `content` (§6.1) or look like an ObjectId. The same string is `id` on the wire.
-- `name` — the display name and download filename, normalised on upload (§10): NFC, path components stripped (`basename` over both `/` and `\`), control characters removed, whitespace collapsed, at most 200 characters, and `upload` plus the type's extension when nothing is left.
+- `name` — the display name, normalised on upload (§10): NFC, path components stripped (`basename` over both `/` and `\`), control characters removed, whitespace collapsed, at most 200 characters, and `upload` plus the type's extension when nothing is left. Mutable (§5.4); it is the dashboard's label, and it is *not* what the bytes are delivered under.
+- `filename` — the filename the upload arrived under, normalised by the same rule and then **never changed**. This is what `Content-Disposition` serves (§6.1). It is a field of its own because the bytes URL is `immutable` for a year under an `ETag` that is the sha256 of the bytes: a rename cannot move that tag, so a mutable filename inside that answer is one no cache and no revalidation could ever correct. `null` on a row written before the field existed, and delivery falls back to `name` for those.
 - `mime` — what the bytes *are*, as sniffed (§5.2), never what the client declared.
 - `size` in bytes; `sha256` lower-case hex of the bytes.
 - `width`, `height` — pixels, for `image/*` only, `null` otherwise. Orientation-corrected: a portrait photo whose EXIF says "rotate 90°" records the dimensions a viewer sees.
@@ -257,7 +258,7 @@ Headers on a 200:
 ```
 Content-Type: image/jpeg                          the sniffed type; image/svg+xml; charset=utf-8 for SVG
 Content-Length: 482113
-Content-Disposition: inline; filename="hero.jpg"; filename*=UTF-8''hero.jpg
+Content-Disposition: inline; filename="hero.jpg"; filename*=UTF-8''hero.jpg   the UPLOAD's filename, never the editable name
 ETag: "9f2c…"                                     strong; the sha256 of the bytes served (§6.5)
 Cache-Control: public, max-age=31536000, immutable
 Accept-Ranges: bytes
@@ -265,7 +266,7 @@ X-Content-Type-Options: nosniff
 Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox     SVG only
 ```
 
-`inline` for `image/*`, `application/pdf`, `video/*` and `audio/*`; `attachment` for everything else, so a font or an unknown future type is downloaded rather than rendered. No `Vary`: nothing about the answer depends on a header, and that is deliberate — the `Vary: Authorization` of content responses exists because a key selects an environment, and here nothing selects anything. `If-None-Match` answers 304 with the same `ETag` and `Cache-Control`. A single `Range` is honoured on the original with 206 and `Content-Range` (video seeks on it); an unsatisfiable one is 416, and like every other failure on this route it carries none of the headers above — no `ETag`, no `Content-Type`, no `Content-Disposition`, and `Cache-Control: no-store` in place of the year, because a 416 is storable once an explicit `public, max-age` says so and there is no `Vary` to keep a shared cache from answering it to everyone; variants are small and ignore `Range`.
+`inline` for `image/*`, `application/pdf`, `video/*` and `audio/*`; `attachment` for everything else, so a font or an unknown future type is downloaded rather than rendered. The filename in it is `filename` (§3.1) — the name the upload arrived under — and **not** `name`, which is editable: this answer is `immutable` for a year and its `ETag` is the sha256 of the bytes, so a rename can move neither, and a cache that already holds the URL would go on handing out the old filename for twelve months while a client that revalidated was told 304. A variant downloads under the same filename with the format's extension (`hero.webp`). `name` stays the dashboard's label; a renamed asset downloads under its original filename, which is what every object store does anyway. No `Vary`: nothing about the answer depends on a header, and that is deliberate — the `Vary: Authorization` of content responses exists because a key selects an environment, and here nothing selects anything. `If-None-Match` answers 304 with the same `ETag` and `Cache-Control`. A single `Range` is honoured on the original with 206 and `Content-Range` (video seeks on it); an unsatisfiable one is 416, and like every other failure on this route it carries none of the headers above — no `ETag`, no `Content-Type`, no `Content-Disposition`, and `Cache-Control: no-store` in place of the year, because a 416 is storable once an explicit `public, max-age` says so and there is no `Vary` to keep a shared cache from answering it to everyone; variants are small and ignore `Range`.
 
 The `id` is parsed before anything is looked up: a segment that does not match `^[a-z2-7]{26}$` is a 404, never a query. The reserved environment key (§3.4) is the other half of what keeps this route and `d/v1/:project/:env` apart.
 
