@@ -329,12 +329,70 @@ describe('delivering asset bytes', () => {
       await rm(path, { force: true })
     })
 
-    it('generates anyway when the lock holder never delivers', async () => {
-      await harness.redis.set(`q:av:${photo.id}:320.jpeg`, '1', 'EX', 30, 'NX')
+    it('takes over a lock whose holder is gone, rather than transforming beside it', async () => {
+      // A replica that died mid-transform leaves its lock to expire. The next
+      // reader takes it over and makes the variant, so a stuck lock costs the
+      // URL its TTL and never its availability.
+      await harness.redis.set(`q:av:${photo.id}:320.jpeg`, '1', 'EX', 1, 'NX')
       const res = await bytesOf(fx.slug, photo.id, '?w=320&f=jpeg').expect(200)
       expect((await sharp(Buffer.from(res.body)).metadata()).width).toBe(320)
       await harness.redis.del(`q:av:${photo.id}:320.jpeg`)
     }, 15_000)
+
+    /**
+     * §7.2's promise, on the wire: one transform at a time per variant across
+     * every replica. A reader that waits out its budget on a lock somebody else
+     * still holds is refused deliberately — the answer a stampede would have
+     * given is a second decode of the same image, which is what the lock is
+     * there to prevent.
+     */
+    it('refuses rather than transforming beside the replica holding the lock', async () => {
+      const service = app.get(VariantsService) as unknown as { waitMs: number }
+      const budget = service.waitMs
+      service.waitMs = 500
+      await harness.redis.set(`q:av:${photo.id}:640.webp`, '1', 'EX', 30, 'NX')
+      try {
+        const res = await bytesOf(fx.slug, photo.id, '?w=640&f=webp').expect(503)
+        expect(res.body).toEqual({
+          error: 'unavailable',
+          message: 'Too many images are being processed; try again shortly.',
+        })
+        expect(res.headers['retry-after']).toBe('2')
+        expect(res.headers['cache-control']).toBe('no-store')
+        // And nothing was written: the waiter never reached `sharp`.
+        expect(
+          await store().head(variantKey(await projectOf(photo.id), photo.id, 640, 'webp')),
+        ).toBeNull()
+      } finally {
+        service.waitMs = budget
+        await harness.redis.del(`q:av:${photo.id}:640.webp`)
+      }
+    }, 15_000)
+
+    /**
+     * Two cold readers of one URL in one process: the review reproduced 32
+     * simultaneous identical transforms from this shape. One of them makes the
+     * variant and both get the same bytes under the same tag.
+     */
+    it('costs one transform when two cold readers arrive together', async () => {
+      const bytes = await sharp({
+        create: { width: 300, height: 200, channels: 3, background: '#4488cc' },
+      })
+        .png()
+        .toBuffer()
+      const cold = (await fx.media.upload([bytes, 'together.png']).expect(201)).body as Uploaded
+      const key = variantKey(await projectOf(cold.id), cold.id, cold.width!, 'avif')
+      expect(await store().head(key)).toBeNull()
+      const [a, b] = await Promise.all([
+        bytesOf(fx.slug, cold.id, '?w=320&f=avif'),
+        bytesOf(fx.slug, cold.id, '?w=320&f=avif'),
+      ])
+      expect(a.status).toBe(200)
+      expect(b.status).toBe(200)
+      expect(a.headers.etag).toBe(`"${cold.sha256}-w300-avif"`)
+      expect(b.headers.etag).toBe(a.headers.etag)
+      expect(Buffer.from(b.body).equals(Buffer.from(a.body))).toBe(true)
+    }, 30_000)
 
     it('answers 503 with Retry-After when the transform queue is full', async () => {
       const variants = app.get(VariantsService) as unknown as { pending: number }

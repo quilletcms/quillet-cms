@@ -72,9 +72,20 @@ export function decideVariant(asset: Source, request: VariantRequest): Variant |
   }
 }
 
-/** How long a winner holds the lock, and how long a loser waits for its file. */
+/** How long a winner holds the lock. */
 const LOCK_TTL_SECONDS = 30
-const WAIT_MS = 5_000
+
+/**
+ * How long a loser keeps trying before it takes the 503 instead.
+ *
+ * Above the worst transform this route can be asked for, and below the lock's
+ * own TTL. A 49.9-megapixel source — §7.6's ceiling — encodes to AVIF in about
+ * 7.5 s on an idle machine, so the five seconds this used to wait expired
+ * *during* exactly the transforms the lock exists for: every reader of one cold
+ * large photo gave up together and decoded it again. Below `LOCK_TTL_SECONDS`
+ * so a waiter never outlives the lock it is waiting on.
+ */
+const WAIT_MS = 20_000
 const POLL_MS = 250
 
 @Injectable()
@@ -91,6 +102,10 @@ export class VariantsService {
   static readonly MAX_PENDING = 32
   private readonly logger = new Logger(VariantsService.name)
   private pending = 0
+  // Fields rather than the constants directly, so a test can drive the waiting
+  // loop without sitting through twenty real seconds of it.
+  private waitMs = WAIT_MS
+  private pollMs = POLL_MS
 
   constructor(
     @Inject(ASSET_STORE) private readonly store: AssetStore,
@@ -105,11 +120,15 @@ export class VariantsService {
    * The variant's bytes: from the store if any replica has made it, else made
    * here under a cross-replica lock and stored before it is answered (§7.2).
    *
-   * The lock is an optimisation, not a correctness rule — the write is
-   * idempotent and every replica would produce the same bytes — so a loser that
-   * waits out its five seconds generates the variant itself rather than
-   * failing. What the lock buys is that a cold URL hit by a hundred readers at
-   * once costs one transform instead of a hundred.
+   * One transform at a time per variant, across every replica — a correctness
+   * rule and not an optimisation, because this route is public, keyless and the
+   * most expensive thing the process does. A loser never falls through to
+   * transforming beside the winner: it polls for the winner's file and
+   * *re-attempts the lock* on every turn, so a winner that died, failed or let
+   * its lock expire is replaced by exactly one waiter rather than by all of
+   * them at once. A waiter that runs out of budget is refused with the busy
+   * 503, which is an answer a caller can retry — a second decode of the same
+   * image is not.
    */
   async serve(asset: Stored, variant: Variant): Promise<{ stream: Readable; size: number }> {
     const projectId = String(asset.projectId)
@@ -118,12 +137,30 @@ export class VariantsService {
     if (found) return found
 
     const lock = `q:av:${asset._id}:${variant.width}.${variant.format}`
-    const won = (await this.redis.set(lock, '1', 'EX', LOCK_TTL_SECONDS, 'NX')) === 'OK'
-    if (!won) {
-      for (let waited = 0; waited < WAIT_MS; waited += POLL_MS) {
-        await new Promise((resolve) => setTimeout(resolve, POLL_MS))
+    const deadline = Date.now() + this.waitMs
+    let waited = false
+    let held = await this.acquire(lock)
+    while (!held) {
+      waited = true
+      await new Promise((resolve) => setTimeout(resolve, this.pollMs))
+      // `head` rather than `get`, so a poll that finds nothing costs the store
+      // a header and not a body.
+      if (await this.present(key)) {
         const ready = await this.fromStore(key)
         if (ready) return ready
+      }
+      held = await this.acquire(lock)
+      if (!held && Date.now() >= deadline) throw new TransformBusyException()
+    }
+    // Only for a waiter, and only under the lock: the winner may have written
+    // the file and released between this caller's last look and its own
+    // acquisition, and transforming again would answer a question already
+    // answered. A caller that won on its first attempt looked a moment ago.
+    if (waited) {
+      const ready = await this.fromStore(key)
+      if (ready) {
+        await this.release(lock)
+        return ready
       }
     }
     try {
@@ -131,8 +168,27 @@ export class VariantsService {
     } finally {
       // Released whatever happened, a refusal included: a lock held for its
       // full thirty seconds after a failure would make every other replica
-      // wait five of them for a file that is never coming.
-      if (won) await this.redis.del(lock).catch(() => undefined)
+      // wait out its budget for a file that is never coming.
+      await this.release(lock)
+    }
+  }
+
+  /** `SET … NX`: whether this caller is the one that transforms. */
+  private async acquire(lock: string): Promise<boolean> {
+    return (await this.redis.set(lock, '1', 'EX', LOCK_TTL_SECONDS, 'NX')) === 'OK'
+  }
+
+  private async release(lock: string): Promise<void> {
+    await this.redis.del(lock).catch(() => undefined)
+  }
+
+  /** Whether the winner's file has landed yet, without opening it. */
+  private async present(key: string): Promise<boolean> {
+    try {
+      return (await this.store.head(key)) !== null
+    } catch (err) {
+      this.report(key, err)
+      throw new StorageUnavailableException()
     }
   }
 

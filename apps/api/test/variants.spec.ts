@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common'
 import type Redis from 'ioredis'
+import { Readable } from 'node:stream'
 import { StorageUnavailableException } from '../src/common/errors/storage-unavailable'
 import { TransformBusyException } from '../src/common/errors/transform-busy'
 import { FieldValidationException } from '../src/common/errors/field-error'
@@ -155,5 +156,104 @@ describe('the transform queue', () => {
     )
     expect(slotsOf(service)).toBe(VariantsService.MAX_PENDING)
     expect(lock.at(-1)).toBe('del q:av:aaaaaaaaaaaaaaaaaaaaaaaaaa:320.webp')
+  })
+})
+
+/**
+ * §7.2's actual promise: *one* transform at a time per variant, across every
+ * replica.
+ *
+ * The lock is not an optimisation. This route is public, unauthenticated and
+ * the most expensive thing the process does, so a waiter that gives up and
+ * transforms anyway turns one decode into as many as there are readers — and
+ * the images it happens to costs the most on (a 50-megapixel AVIF takes longer
+ * than any wait worth making a reader sit through) are exactly the ones the
+ * lock exists for. A loser therefore re-attempts the lock on every turn and
+ * takes a deliberate 503 when it runs out of budget; it never transforms beside
+ * the winner.
+ */
+describe('one transform at a time per variant', () => {
+  const SOURCE = {
+    _id: 'bbbbbbbbbbbbbbbbbbbbbbbbbb',
+    projectId: 'p1',
+    mime: 'image/png',
+  } as unknown as Parameters<VariantsService['serve']>[0]
+
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+  /**
+   * A real `SET NX` and a store that only holds what a transform wrote, with
+   * `generate` itself replaced by a stopwatch: what is under test is the
+   * waiting in `serve`, not `sharp`.
+   */
+  function harness(options: { transformMs: number; waitMs: number; failFirst?: boolean }) {
+    const held = new Map<string, string>()
+    const written = new Set<string>()
+    const counts = { transforms: 0, running: 0, peak: 0 }
+    const store = {
+      head: async (key: string) => (written.has(key) ? { size: 1 } : null),
+      get: async (key: string) =>
+        written.has(key) ? { stream: Readable.from(['x']), size: 1, range: null } : null,
+    } as unknown as AssetStore
+    const redis = {
+      set: async (key: string, value: string) => {
+        if (held.has(key)) return null
+        held.set(key, value)
+        return 'OK'
+      },
+      del: async (key: string) => (held.delete(key) ? 1 : 0),
+      eval: async (_script: string, _keys: number, key: string, token: string) => {
+        if (held.get(key) === token) held.delete(key)
+        return 1
+      },
+    } as unknown as Redis
+    const service = new VariantsService(store, redis)
+    const knobs = service as unknown as { waitMs: number; pollMs: number }
+    knobs.waitMs = options.waitMs
+    knobs.pollMs = 25
+    jest
+      .spyOn(service as unknown as { generate: unknown }, 'generate')
+      .mockImplementation(async (...args: unknown[]) => {
+        const key = args[3] as string
+        counts.transforms += 1
+        counts.running += 1
+        counts.peak = Math.max(counts.peak, counts.running)
+        await sleep(options.transformMs)
+        counts.running -= 1
+        if (options.failFirst && counts.transforms === 1) throw new StorageUnavailableException()
+        written.add(key)
+        return { stream: Readable.from(['x']), size: 1 }
+      })
+    return { service, counts }
+  }
+
+  it('lets exactly one caller transform when the winner outlasts every waiter’s budget', async () => {
+    // The measured case: a large AVIF takes longer than a reader will wait, so
+    // every loser's wait expires while the winner is still working.
+    const { service, counts } = harness({ transformMs: 400, waitMs: 120 })
+    const results = await Promise.allSettled(
+      Array.from({ length: 10 }, () => service.serve(SOURCE, { width: 320, format: 'avif' })),
+    )
+    expect(counts.transforms).toBe(1)
+    expect(counts.peak).toBe(1)
+    // The nine that ran out of budget are refused deliberately, not served a
+    // second decode of the same image.
+    const refused = results.filter(
+      (r) => r.status === 'rejected' && r.reason instanceof TransformBusyException,
+    )
+    expect(refused).toHaveLength(9)
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+  })
+
+  it('hands the lock to one waiter when the winner releases without a file', async () => {
+    // A winner whose transform failed releases its lock at once. Exactly one
+    // waiter takes it over; the others get the file that waiter wrote.
+    const { service, counts } = harness({ transformMs: 60, waitMs: 5_000, failFirst: true })
+    const results = await Promise.allSettled(
+      Array.from({ length: 4 }, () => service.serve(SOURCE, { width: 640, format: 'webp' })),
+    )
+    expect(counts.peak).toBe(1)
+    expect(counts.transforms).toBe(2)
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(3)
   })
 })
