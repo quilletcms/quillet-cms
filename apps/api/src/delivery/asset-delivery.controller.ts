@@ -346,9 +346,7 @@ export class AssetDeliveryController {
       made = await this.variants.serve(asset, variant)
     } catch (err) {
       this.retract(res)
-      // How long to wait before asking again, when the queue is what refused.
-      if (err instanceof TransformBusyException) res.setHeader('Retry-After', '2')
-      throw err
+      throw this.retryable(res, err)
     }
     res.setHeader('Content-Length', String(made.size))
     // A `HEAD` gets the length the transform produced and none of its bytes.
@@ -387,7 +385,7 @@ export class AssetDeliveryController {
         found = await this.store.head(key)
       } catch (err) {
         this.retract(res)
-        throw this.unservable(key, err)
+        throw this.retryable(res, this.unservable(key, err))
       }
       if (!found) {
         this.retract(res)
@@ -402,7 +400,7 @@ export class AssetDeliveryController {
       object = await this.store.get(key, range ?? undefined)
     } catch (err) {
       this.retract(res)
-      throw this.unservable(key, err)
+      throw this.retryable(res, this.unservable(key, err))
     }
     // A row whose bytes are missing — a restore from two different moments
     // (§12) — is a 404 the next request notices.
@@ -483,6 +481,23 @@ export class AssetDeliveryController {
       // A reader closing a tab is the common case, not an incident.
       if (!isClientGone(err)) this.report(key, err)
     }
+  }
+
+  /**
+   * How long to wait before asking again, when the answer is one worth
+   * repeating.
+   *
+   * Both 503s on this route mean "come back shortly", and §7.2 pairs that word
+   * with a number for the transform queue's. The store's said it in prose
+   * alone, leaving the caller — an `<img>` behind a CDN, with no key and no
+   * SDK — to invent an interval. A 404 and the 500 for a refused key get none:
+   * neither is transient.
+   */
+  private retryable<T>(res: Response, error: T): T {
+    if (error instanceof TransformBusyException || error instanceof StorageUnavailableException) {
+      res.setHeader('Retry-After', '2')
+    }
+    return error
   }
 
   /**

@@ -726,6 +726,34 @@ describe('when an asset’s bytes cannot be served', () => {
   })
 
   /**
+   * A store that is down is a 503 the caller may retry, and §7.2 pairs that
+   * word with a number: the transform queue's 503 says `Retry-After: 2`, and
+   * "try again shortly" in prose alone left this one's caller to guess.
+   */
+  it('says how long to wait when the store is the thing that is down', async () => {
+    const bytes = await sharp({
+      create: { width: 5, height: 5, channels: 3, background: '#112233' },
+    })
+      .png()
+      .toBuffer()
+    const asset = (await fx.media.upload([bytes, 'unreachable.png']).expect(201)).body as Uploaded
+    const store = app.get<AssetStore>(ASSET_STORE)
+    const spy = jest.spyOn(store, 'get').mockRejectedValue(new Error('the bucket went away'))
+    try {
+      const res = await bytesOf(asset.id).expect(503)
+      expect(res.body).toEqual({
+        error: 'unavailable',
+        message: 'Storage is unavailable; try again shortly.',
+      })
+      expect(res.headers['retry-after']).toBe('2')
+      expect(res.headers['cache-control']).toBe('no-store')
+      expect(res.headers.etag).not.toBe(`"${asset.sha256}"`)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  /**
    * The same row, asked for as a variant, has to answer the same thing.
    *
    * A missing original is not a transient outage: telling a public caller to
