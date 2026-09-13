@@ -64,9 +64,16 @@ describe('cors on the delivery api', () => {
   })
 
   /**
-   * The headers a caching SDK reads. A cross-origin response exposes only a
-   * short safelist by default, so without this the `ETag` a conditional request
-   * needs is invisible to the very client that would send it back.
+   * The headers a caching SDK reads, and the ones the bytes route's own
+   * answers are made of.
+   *
+   * A cross-origin response exposes only a short safelist by default, so
+   * without this the `ETag` a conditional request needs is invisible to the
+   * very client that would send it back. `Content-Range`, `Accept-Ranges` and
+   * `Content-Disposition` are not on that safelist either — `Range` itself is,
+   * for a single range, so no preflight is involved — which meant a
+   * cross-origin `fetch` that sent a `Range` got a 206 whose `Content-Range`
+   * it could not read.
    *
    * Asserted on a request the guard turns away, because the middleware runs
    * before the guard and the headers must be there either way — and this suite
@@ -79,7 +86,9 @@ describe('cors on the delivery api', () => {
 
     expect(res.status).toBeGreaterThanOrEqual(400)
     expect(res.headers['access-control-allow-origin']).toBe('*')
-    expect(res.headers['access-control-expose-headers']).toBe('ETag,Cache-Control,X-Request-Id')
+    expect(res.headers['access-control-expose-headers']).toBe(
+      'ETag,Cache-Control,X-Request-Id,Accept-Ranges,Content-Range,Content-Disposition',
+    )
   })
 
   it('sends no cors headers on the management api', async () => {

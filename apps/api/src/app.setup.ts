@@ -15,8 +15,18 @@ const DELIVERY_CORS: cors.CorsOptions = {
   allowedHeaders: ['Authorization', 'If-None-Match', 'Content-Type'],
   // A cross-origin response otherwise exposes only a short safelist, and
   // without `ETag` the SDK cannot send the `If-None-Match` that makes the
-  // second read cost a 304.
-  exposedHeaders: ['ETag', 'Cache-Control', 'X-Request-Id'],
+  // second read cost a 304. The last three are the bytes route's (§6.1):
+  // `Range` is safelisted for a single range, so a cross-origin `fetch` may
+  // send one with no preflight — and used to get back a 206 whose
+  // `Content-Range` it was not allowed to read.
+  exposedHeaders: [
+    'ETag',
+    'Cache-Control',
+    'X-Request-Id',
+    'Accept-Ranges',
+    'Content-Range',
+    'Content-Disposition',
+  ],
   // Ten minutes of not re-asking. The policy above changes with a deploy, not
   // with a request.
   maxAge: 600,

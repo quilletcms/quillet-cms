@@ -251,7 +251,7 @@ GET  /d/v1/{project}/assets/{id}?w=640&f=webp     a variant (§7)
 HEAD the same
 ```
 
-Its own controller, `AssetDeliveryController`, mounted at `d/v1/:project/assets` and registered **before** `DeliveryController` in the module, with no key guard and no delivery rate limit: an image tag sends no `Authorization`, and a public, immutable URL is what a CDN in front is for. `{project}` is the slug; an unknown project or asset is 404 `not_found` with `Cache-Control: no-store`. Under `/d/v1`, so the wildcard CORS policy already applies — a `<canvas>` or a `fetch` from any origin may read it.
+Its own controller, `AssetDeliveryController`, mounted at `d/v1/:project/assets` and registered **before** `DeliveryController` in the module, with no key guard and no delivery rate limit: an image tag sends no `Authorization`, and a public, immutable URL is what a CDN in front is for. `{project}` is the slug; an unknown project or asset is 404 `not_found` with `Cache-Control: no-store`. Under `/d/v1`, so the wildcard CORS policy already applies — a `<canvas>` or a `fetch` from any origin may read it, and that policy exposes `Accept-Ranges`, `Content-Range` and `Content-Disposition` alongside `ETag`: none of them is CORS-safelisted, while `Range` is (for a single range), so a cross-origin `fetch` could send a range and then not be allowed to read the header describing what came back.
 
 Headers on a 200:
 
