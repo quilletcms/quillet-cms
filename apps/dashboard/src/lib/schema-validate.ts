@@ -233,6 +233,123 @@ export function compileSchema(schema: unknown, refs: Record<string, unknown> = {
  * problem about the schema, and the server remains the authority on what it
  * will accept.
  */
+/**
+ * Where in the schema a `oneOf` branch begins: `…/oneOf/1`.
+ *
+ * The innermost one, because a block list inside a block list nests them and
+ * the branch a unit belongs to is the last one its location passes through.
+ */
+const BRANCH = /^(.*\/oneOf\/\d+)(?:\/|$)/
+
+/** The keyword that says a block is not the component this branch is about. */
+const DISCRIMINANT = /\/properties\/_component\/const$/
+
+/** Whether `inner` is at `outer` or inside it, for either kind of pointer. */
+const at = (inner: string, outer: string) => inner === outer || inner.startsWith(`${outer}/`)
+
+/**
+ * A block's problems, and not the problems of the components it is not (§4.2).
+ *
+ * `oneOf` reports *every* branch it tried, so a half-filled Hero block in a
+ * list that also allows CTA drew, verbatim: "Unknown field `sections`. Invalid
+ * value. Missing `label`. Missing `link`." — the CTA branch's required fields
+ * on a Hero block, plus a sentence saying the field being filled in does not
+ * exist. It stayed until the block was valid, which is the whole time somebody
+ * is filling one in.
+ *
+ * `_component` already says which branch the block is, and the compiled copy
+ * carries it as a `const`, so a branch that failed *that* is a branch this
+ * block was never being measured against. Its units go, and what is left is
+ * the one branch's own complaints.
+ *
+ * Only when some branch agrees. A block naming a component the list does not
+ * allow fails the discriminant everywhere, and dropping every branch would
+ * leave a body refused with nothing said about it — so that one keeps all of
+ * them, and `oneOf`'s own sentence survives to be reported.
+ *
+ * The verdict is untouched: this decides what is *said*, never what is valid.
+ */
+function withoutOtherBranches(errors: OutputUnit[]): OutputUnit[] {
+  const dropped: { root: string; branch: string; block: string }[] = []
+
+  for (const unit of errors) {
+    if (unit.keyword !== 'oneOf') continue
+    const root = unit.keywordLocation
+    const block = unit.instanceLocation
+    const tried = new Set<string>()
+    const wrong = new Set<string>()
+    for (const other of errors) {
+      if (!other.keywordLocation.startsWith(`${root}/`)) continue
+      if (!at(other.instanceLocation, block)) continue
+      const branch = BRANCH.exec(other.keywordLocation)?.[1]
+      if (branch === undefined || !branch.startsWith(`${root}/`)) continue
+      tried.add(branch)
+      if (other.keyword === 'const' && DISCRIMINANT.test(other.keywordLocation)) wrong.add(branch)
+    }
+    if (wrong.size === 0 || wrong.size >= tried.size) continue
+    for (const branch of wrong) dropped.push({ root, branch, block })
+  }
+
+  if (dropped.length === 0) return errors
+  return errors.filter(
+    (unit) =>
+      !dropped.some(
+        ({ branch, block }) =>
+          unit.keywordLocation.startsWith(`${branch}/`) && at(unit.instanceLocation, block),
+      ),
+  )
+}
+
+/**
+ * The "unknown field" this validator invents about fields the schema declares.
+ *
+ * `@cfworker/json-schema` runs `additionalProperties` over a property that has
+ * *already* failed its own `properties` subschema, so any wrong value inside a
+ * closed component produces a second unit saying the property is not allowed at
+ * all — and `Unknown field \`title\`.` under the box somebody is typing in is
+ * the editor telling them the field they are filling in does not exist. ajv,
+ * which is what the API answers with, says no such thing; the two are supposed
+ * to read the same.
+ *
+ * Told apart without walking the schema: a property the schema declares is one
+ * some *other* unit reached through `properties/<name>`, and a property it does
+ * not declare has no such subschema for anything to have reached. The boolean
+ * `false` units the same keyword spawns go with it — they are the "no
+ * additional properties" schema failing, and their own location carries nothing
+ * that says which keyword sent them.
+ */
+function withoutInventedUnknowns(errors: OutputUnit[]): OutputUnit[] {
+  const declared = (holder: string, property: string): boolean => {
+    const path = holder === '#' ? `#/${property}` : `${holder}/${property}`
+    return errors.some(
+      (unit) =>
+        unit.keywordLocation.includes(`/properties/${property}/`) &&
+        at(unit.instanceLocation, path),
+    )
+  }
+
+  const kept = errors.filter((unit) => {
+    if (unit.keyword !== 'additionalProperties' && unit.keyword !== 'unevaluatedProperties') {
+      return true
+    }
+    return !declared(unit.instanceLocation, propertyIn(unit.error))
+  })
+
+  // A `false` unit is this library's way of reporting the `false` schema
+  // `additionalProperties` resolved to. Without the keyword that sent it — and
+  // its location is the instance's, so it does not carry one — it says only
+  // "Invalid value." about a field nothing is wrong with.
+  return kept.filter((unit) => {
+    if (unit.keyword !== 'false' || unit.keywordLocation !== unit.instanceLocation) return true
+    return kept.some(
+      (other) =>
+        (other.keyword === 'additionalProperties' || other.keyword === 'unevaluatedProperties') &&
+        `${other.instanceLocation === '#' ? '#' : other.instanceLocation}/${propertyIn(other.error)}` ===
+          unit.instanceLocation,
+    )
+  })
+}
+
 export function validate({ validator, schema }: CompiledSchema, content: unknown): Problem[] {
   if (validator === null || schema === null) return []
 
@@ -247,7 +364,7 @@ export function validate({ validator, schema }: CompiledSchema, content: unknown
 
   const problems: Problem[] = []
   const seen = new Set<string>()
-  for (const unit of withoutRollups(errors)) {
+  for (const unit of withoutRollups(withoutInventedUnknowns(withoutOtherBranches(errors)))) {
     const path = fieldOf(unit)
     // First message per path wins, exactly as `fieldsFrom` does it on the
     // server: the specific error always precedes the wrapper that repeats it.

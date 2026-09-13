@@ -446,3 +446,89 @@ describe('_component on a compiled component', () => {
     ).not.toEqual([])
   })
 })
+
+/**
+ * The block list's `oneOf` says which branch a block is, and only that branch's
+ * complaints belong to it.
+ *
+ * A half-filled Hero block used to draw, verbatim: "Unknown field `sections`.
+ * Invalid value. Missing `label`. Missing `link`." — the *CTA* branch's fields
+ * on a Hero block, plus a sentence saying the field being filled in does not
+ * exist. It stayed until the block was valid, which is the whole time somebody
+ * is filling one in.
+ */
+describe('a block’s problems are its own branch’s', () => {
+  const hero = {
+    type: 'object',
+    properties: { headline: { type: 'string' }, sections: { type: 'string' } },
+    required: ['headline'],
+    additionalProperties: false,
+  }
+  const cta = {
+    type: 'object',
+    properties: { label: { type: 'string' }, link: { type: 'string' } },
+    required: ['label', 'link'],
+    additionalProperties: false,
+  }
+  const page = {
+    type: 'object',
+    properties: {
+      blocks: { type: 'array', items: { oneOf: [{ $ref: 'hero' }, { $ref: 'cta' }] } },
+    },
+    additionalProperties: false,
+  }
+
+  it('says nothing about the fields of a component the block is not', () => {
+    const problems = schemaProblems(
+      page,
+      { blocks: [{ _component: 'hero', sections: 'x' }] },
+      {
+        hero,
+        cta,
+      },
+    )
+    const said = problems.map((problem) => problem.message)
+
+    // Hero requires `headline` and the block has not got one: that is the
+    // whole of what is wrong with it.
+    expect(said).toEqual(['Missing `headline`.'])
+    expect(said.join(' ')).not.toContain('label')
+    expect(said.join(' ')).not.toContain('link')
+    expect(said.join(' ')).not.toContain('Unknown field')
+  })
+
+  it('still refuses a block naming a component the list does not allow', () => {
+    expect(
+      schemaProblems(page, { blocks: [{ _component: 'nope', headline: 'Hi' }] }, { hero, cta }),
+    ).not.toEqual([])
+  })
+})
+
+/**
+ * The validator this dashboard runs in the browser reports
+ * `additionalProperties` over a property that has *already* failed its own
+ * subschema, so any wrong value inside a closed component used to draw
+ * "Unknown field `x`." beside the box somebody was typing in — the editor
+ * telling them the field they are filling in does not exist. ajv, which is
+ * what the API answers with, says no such thing, and the two are supposed to
+ * read the same sentence.
+ */
+describe('a declared field is never reported as unknown', () => {
+  const closed = {
+    type: 'object',
+    properties: { title: { type: 'string' }, count: { type: 'number' } },
+    additionalProperties: false,
+  }
+
+  it('says what is wrong with the value and not that the field does not exist', () => {
+    expect(schemaProblems(closed, { title: 7 })).toEqual([
+      { path: 'content.title', message: 'Must be a string.' },
+    ])
+  })
+
+  it('still says so about a field the schema really does not have', () => {
+    expect(schemaProblems(closed, { title: 'Hi', nope: 1 })).toEqual([
+      { path: 'content.nope', message: 'Unknown field `nope`.' },
+    ])
+  })
+})
