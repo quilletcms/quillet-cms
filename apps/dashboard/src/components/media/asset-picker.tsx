@@ -433,10 +433,7 @@ function PickerBody({
                   <span aria-hidden="true" className="truncate text-sm font-medium">
                     {asset.name}
                   </span>
-                  <span
-                    aria-hidden="true"
-                    className="truncate text-xs text-muted-foreground tabular-nums"
-                  >
+                  <span aria-hidden="true" className="truncate text-xs text-on-muted tabular-nums">
                     {assetMeta(asset)}
                   </span>
                 </li>

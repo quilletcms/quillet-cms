@@ -12,8 +12,10 @@ const badgeVariants = cva(
         secondary: 'bg-secondary text-secondary-foreground [a]:hover:bg-secondary/80',
         destructive:
           'bg-destructive/10 text-destructive focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:focus-visible:ring-destructive/40 [a]:hover:bg-destructive/20',
-        outline: 'border-border text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground',
-        ghost: 'hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50',
+        // Both hovers tint themselves `bg-muted` and then recolour the text,
+        // so the colour they land on is text on a muted surface (styles.css).
+        outline: 'border-border text-foreground [a]:hover:bg-muted [a]:hover:text-on-muted',
+        ghost: 'hover:bg-muted hover:text-on-muted dark:hover:bg-muted/50',
         link: 'text-primary underline-offset-4 hover:underline',
       },
     },

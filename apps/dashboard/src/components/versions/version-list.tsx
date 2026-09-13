@@ -60,14 +60,16 @@ export function VersionList({ versions, me, onView, viewing }: VersionListProps)
               <time
                 dateTime={version.createdAt}
                 title={version.createdAt}
-                className="ml-auto text-xs text-muted-foreground"
+                // The row being viewed is `bg-muted`, so both secondary lines
+                // in it are text on a muted surface (styles.css).
+                className="ml-auto text-xs text-on-muted"
               >
                 {relativeTime(version.createdAt)}
               </time>
             </div>
 
             <div className="flex items-start gap-2">
-              <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+              <p className="min-w-0 flex-1 text-xs text-on-muted">
                 <span>{author(version.createdBy, me)}</span>
                 {version.message === null ? null : (
                   <span className="mt-0.5 block text-foreground">{version.message}</span>

@@ -28,6 +28,7 @@
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
   --color-muted: var(--muted);
+  --color-on-muted: var(--on-muted);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
@@ -114,6 +115,35 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+}
+
+/**
+ * Text on a muted surface.
+ *
+ * `--muted-foreground` on `--muted` is #737373 on #f5f5f5 — **4.35:1**,
+ * measured on the running dashboard, which is under the 4.5:1 body text owes
+ * anybody. It is a pairing of two global tokens rather than a mistake in any
+ * one component, which is why three separate components each found it and each
+ * fixed it locally before this token existed. Every place that draws text on
+ * `--muted` — including a `bg-muted/40` or `/50` tint, which land at **4.58:1**
+ * and **4.54:1** and clear the bar by four hundredths — uses `text-on-muted`
+ * instead, so the next palette tweak moves one number rather than eight.
+ *
+ * The value is `--foreground` at 70%, which is what the three hand-fixes had
+ * already converged on: **7.34:1** on `--muted`, and more than that on the
+ * lighter `--card` and `--background`, so it is safe wherever it is used.
+ * Alpha rather than a flattened colour on purpose — `--foreground` and
+ * `--muted` invert together, so the same declaration is correct in both
+ * themes, where a baked-in grey would be right in one and wrong in the other.
+ *
+ * Not the whole of `--muted-foreground`: on `--background` and `--card` that
+ * token measures 4.74:1 and passes, and darkening it globally would repaint
+ * every secondary line in the dashboard to fix a pairing only some of them are
+ * in.
+ */
+:root,
+.dark {
+  --on-muted: color-mix(in oklab, var(--foreground) 70%, transparent);
 }
 
 @layer base {

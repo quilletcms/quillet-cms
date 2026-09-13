@@ -59,7 +59,9 @@ function SettingsLayout() {
       <h1 className="font-heading text-2xl font-semibold">Settings</h1>
 
       <nav aria-label="Settings sections">
-        <ul className="inline-flex w-fit flex-wrap items-center gap-1 rounded-lg bg-muted p-[3px] text-muted-foreground">
+        {/* The strip itself is `bg-muted`, so whatever inherits its colour is
+            text on a muted surface (styles.css). */}
+        <ul className="inline-flex w-fit flex-wrap items-center gap-1 rounded-lg bg-muted p-[3px] text-on-muted">
           <li>
             <Link
               to="/p/$project/settings"

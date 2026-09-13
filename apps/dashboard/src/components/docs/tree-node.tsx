@@ -108,7 +108,9 @@ export const FolderRow = memo(function FolderRow({
       >
         <Folder aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <span className="truncate">{label}</span>
-        <span className="ml-auto shrink-0 text-xs text-muted-foreground">{folder.count}</span>
+        {/* A row tints itself `bg-muted` on hover, so its count is text on a
+            muted surface for as long as somebody is pointing at it. */}
+        <span className="ml-auto shrink-0 text-xs text-on-muted">{folder.count}</span>
       </Link>
     </Row>
   )
@@ -191,7 +193,7 @@ export const DocumentRow = memo(function DocumentRow({
           <FileText aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         )}
         <span className="truncate">{name}</span>
-        <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+        <span className="ml-auto shrink-0 text-xs text-on-muted">
           {document.locales.join(' · ')}
         </span>
       </Link>

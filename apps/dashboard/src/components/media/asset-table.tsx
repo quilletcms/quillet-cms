@@ -18,7 +18,10 @@ export function AssetTable({ assets, onOpen, busy, ...paging }: AssetListProps) 
       >
         <table aria-busy={busy || undefined} className="w-full text-left text-sm">
           <caption className="sr-only">Files</caption>
-          <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
+          {/* The header is tinted and the rows tint on hover, so every muted
+              line in this table is on a muted surface: `text-on-muted`
+              throughout (styles.css carries the measurement). */}
+          <thead className="border-b bg-muted/40 text-xs text-on-muted">
             <tr>
               <th scope="col" className="px-4 py-2 font-medium">
                 Name
@@ -49,16 +52,14 @@ export function AssetTable({ assets, onOpen, busy, ...paging }: AssetListProps) 
                     {asset.name}
                   </button>
                 </td>
-                <td className="px-4 py-2 text-muted-foreground">{extensionOf(asset)}</td>
-                <td className="px-4 py-2 text-muted-foreground tabular-nums">
-                  {formatBytes(asset.size)}
-                </td>
-                <td className="px-4 py-2 text-muted-foreground tabular-nums">
+                <td className="px-4 py-2 text-on-muted">{extensionOf(asset)}</td>
+                <td className="px-4 py-2 text-on-muted tabular-nums">{formatBytes(asset.size)}</td>
+                <td className="px-4 py-2 text-on-muted tabular-nums">
                   {asset.width !== null && asset.height !== null
                     ? `${asset.width} × ${asset.height}`
                     : '—'}
                 </td>
-                <td className="px-4 py-2 whitespace-nowrap text-muted-foreground">
+                <td className="px-4 py-2 whitespace-nowrap text-on-muted">
                   <time dateTime={asset.createdAt} title={asset.createdAt}>
                     {relativeTime(asset.createdAt)}
                   </time>

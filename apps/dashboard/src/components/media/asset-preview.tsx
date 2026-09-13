@@ -57,11 +57,9 @@ export function AssetPreview({ asset }: { asset: AssetView }) {
       <div className="size-16">
         <AssetThumb asset={asset} />
       </div>
-      {/* `text-foreground/70` rather than `text-muted-foreground`, for the
-          reason the tile's extension label carries the same class: muted on
-          muted measures 4.34:1, which axe refuses and a person reads with
-          effort. */}
-      <p className="text-sm text-foreground/70">No preview for this type.</p>
+      {/* On `bg-muted`, so the token rather than `text-muted-foreground` —
+          the same pairing, and the same measurement, as the tile's label. */}
+      <p className="text-sm text-on-muted">No preview for this type.</p>
     </div>
   )
 }

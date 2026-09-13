@@ -38,11 +38,12 @@ export function AssetThumb({ asset, className }: { asset: AssetView; className?:
       aria-hidden="true"
       className={cn('flex size-full flex-col items-center justify-center gap-1', className)}
     >
-      {/* `text-foreground/70` rather than `text-muted-foreground`: muted on
-          muted is 4.34:1, which axe refuses at this size and a person reads
-          with effort. */}
+      {/* `text-on-muted` rather than `text-muted-foreground`: this sits on
+          `bg-muted`, where that pairing measures 4.35:1. The token carries the
+          measurement (styles.css). The icon keeps `foreground/60` — 5.11:1,
+          and a glyph owes 3:1 rather than 4.5:1 anyway. */}
       <Icon className="size-8 text-foreground/60" />
-      <span className="text-xs font-medium text-foreground/70">{extensionOf(asset)}</span>
+      <span className="text-xs font-medium text-on-muted">{extensionOf(asset)}</span>
     </div>
   )
 }
@@ -85,7 +86,9 @@ export function AssetTile({ asset, onOpen }: AssetTileProps) {
       <span id={`${id}-name`} className="truncate text-sm font-medium">
         {asset.name}
       </span>
-      <span id={`${id}-meta`} className="truncate text-xs text-muted-foreground tabular-nums">
+      {/* The tile tints itself `bg-muted/50` on hover, so this line is on a
+          muted surface for as long as a pointer is on the file it describes. */}
+      <span id={`${id}-meta`} className="truncate text-xs text-on-muted tabular-nums">
         {assetMeta(asset)}
       </span>
     </button>
