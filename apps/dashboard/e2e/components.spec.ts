@@ -200,7 +200,10 @@ test.describe('writing a new component', () => {
     await name.fill('hero')
     await expect(page.getByText('A component with this name already exists')).toBeVisible()
     await expect(save).toHaveAttribute('aria-disabled', 'true')
-    await save.click()
+    // Forced, because `aria-disabled` is not `disabled`: the button is
+    // reachable and explains itself (§9.4), and what has to hold is that
+    // pressing it does nothing at all.
+    await save.click({ force: true })
     await expect(page).toHaveURL(new RegExp(`/p/${slug}/components/new`))
     const kept = await page.request.get(
       `/api/v1/projects/${slug}/envs/main/documents/_schemas%2Fhero?locale=en-US`,
