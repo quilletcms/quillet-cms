@@ -217,6 +217,13 @@ export class DocumentsController {
       '`schema:` is bound by the default locale’s row — sanitised, validated and ' +
       'reference-checked against it, on save and on publish alike — and a folder’s ' +
       '`defaultSchema` fills the gap only where no row for the key names one. ' +
+      '`schema: null` clears this row’s own binding, and is refused with 422 on `schema` ' +
+      'where nothing else is left to bind the document: a write always carries a body, ' +
+      'and an unbound body is stored and served exactly as it was sent, so unbinding ' +
+      'and supplying content in one call is one request from sanitised to raw on the ' +
+      'delivery API. It stays legal wherever nothing is unbound by it — a document the ' +
+      'folder’s default still binds, and one that never had a binding. Delete the ' +
+      'document to write a body without one. ' +
       'A field marked `x-quillet.translatable: false` is shared across locales: it ' +
       'exists in the default locale only, and a body for another locale that holds ' +
       'one is refused at that path rather than having it dropped — so a push never ' +

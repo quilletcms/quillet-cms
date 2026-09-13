@@ -30,6 +30,7 @@ import {
   schemaWillNotCompile,
   typeNameKeyOf,
   typeNameOf,
+  unbindsDocument,
 } from '../schemas/schema-key'
 import { embedGraphOf, strayComponentsAt } from '../schemas/composition'
 import { linkRefsOf, validateLinks } from '../schemas/links'
@@ -634,6 +635,10 @@ export class DocumentsService {
     // the one the body is about to be measured by.
     this.assertOnlyInstance(parsed, input, effectiveSchema, singletons)
 
+    // And against the binding it has *now*: a write may not take the last one
+    // away and supply a body in the same call.
+    this.assertStaysBound(parsed, document, effective, base, singletons, effectiveSchema)
+
     // Before the body is validated and before it is hashed (§8.2): the stored
     // body *is* the sanitised one, so `maxLength` is measured on what will be
     // served, `contentHash` is taken over it, and the answer the editor
@@ -1001,6 +1006,51 @@ export class DocumentsService {
       { [named ? 'schema' : 'content']: singletonLivesAt(effectiveSchema) },
       COULD_NOT_SAVE,
     )
+  }
+
+  /**
+   * Refuses a write that would leave a bound document bound to nothing.
+   *
+   * The invariant `boundByFolder` states, on this side of it: no operation may
+   * leave a document whose stored body was written under a binding without that
+   * binding. There it is a folder's `_index` going; here it is a `schema: null`
+   * on the row itself — the only way one write can take a binding away, since
+   * every other route (the folder's default, the key's default-locale row, the
+   * reserved singleton key) is written down somewhere this request is not.
+   *
+   * And a write always carries a body, so this *is* the "unbind and supply
+   * content in one call" case: the body would be stored exactly as it was sent,
+   * published and delivered that way, one request after the same body was
+   * sanitised. Refused rather than sanitised against the outgoing component,
+   * which would be a rule nobody could state.
+   *
+   * Measured as the binding *before* against the binding *after*, both through
+   * `effectiveSchemaOf`, so a `schema: null` that unbinds nothing is untouched:
+   * a document the folder's default still binds — the dashboard's New instance
+   * sends exactly that (§6.4) — and one that never had a binding to lose. A
+   * document that does not exist yet has no stored body written under anything,
+   * and a soft-deleted one is not served, so neither is a violation and neither
+   * is refused; the latter is also what makes the sentence's advice true, since
+   * deleting has to leave the key writable again.
+   */
+  private assertStaysBound(
+    parsed: ParsedKey,
+    document: DocumentDocument | null,
+    effective: EffectiveFolderSettings,
+    base: LocaleBases | undefined,
+    singletons: ReadonlySet<string>,
+    effectiveSchema: string | null,
+  ): void {
+    if (effectiveSchema !== null) return
+    if (document === null || document.deletedAt !== null) return
+    const { effectiveSchema: before } = effectiveSchemaOf(
+      { key: parsed.key, type: document.type, schemaName: document.schemaName ?? null },
+      effective.defaultSchema,
+      base?.get(parsed.key)?.schemaName ?? null,
+      singletons,
+    )
+    if (before === null) return
+    throw new FieldValidationException({ schema: unbindsDocument(before) }, COULD_NOT_SAVE)
   }
 
   /**

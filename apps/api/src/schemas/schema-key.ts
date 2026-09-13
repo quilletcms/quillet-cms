@@ -108,6 +108,22 @@ export const SCHEMA_HAS_NO_SCHEMA = 'A schema document has no schema.'
 export const noSuchSchema = (name: string): string => `This project has no schema named "${name}".`
 
 /**
+ * What a save that would take a document's last binding away is told.
+ *
+ * The invariant (§8.5): no operation may leave a document whose stored body was
+ * written under a binding without that binding. A write always carries a body,
+ * so `schema: null` on a document nothing else binds is one call from
+ * bound-and-sanitised to raw-on-delivery — the body it carries is stored
+ * exactly as it was sent, published and served that way.
+ *
+ * Deleting is the way out, and the sentence says so: it is a thing the caller
+ * can actually do, and it takes the stored body with it rather than leaving one
+ * behind that nothing measures any more.
+ */
+export const unbindsDocument = (name: string): string =>
+  `This document is bound to \`${name}\`; delete it to write a body without one.`
+
+/**
  * What a schema that ajv will not build is told, on the schema itself.
  *
  * ajv's own words, and the one place they are shown: §7 says an untrusted

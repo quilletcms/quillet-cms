@@ -3077,6 +3077,50 @@ describe('component settings, end to end', () => {
         .expect(200)
       await api.get('zzz/_index', 'en-US').expect(404)
     })
+
+    it('refuses a save that unbinds a bound document', async () => {
+      const { api, d } = await fixture()
+      await api.put('_schemas/note', 'en-US', { type: 'json', content: NOTE }).expect(200)
+      await api
+        .put('notes/one', 'en-US', { type: 'json', schema: 'note', content: { body: DIRTY } })
+        .expect(200)
+
+      // One call from bound-and-sanitised to raw-on-delivery: the binding goes
+      // and the body arrives in the same request, so the body is stored exactly
+      // as it was sent.
+      const res = await api
+        .put('notes/one', 'en-US', { type: 'json', schema: null, content: { body: DIRTY } })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        schema: 'This document is bound to `note`; delete it to write a body without one.',
+      })
+
+      // Nothing was written: the stored body is still the sanitised one.
+      const stored = await api.get('notes/one', 'en-US').expect(200)
+      expect(stored.body.content).toEqual({ body: '<p>Hallo</p>' })
+      expect(stored.body.effectiveSchema).toBe('note')
+      await api.publish([{ key: '_schemas/note' }, { key: 'notes/one' }]).expect(200)
+      expect((await d.content('notes/one').expect(200)).body.content).toEqual({
+        body: '<p>Hallo</p>',
+      })
+    })
+
+    it('allows `schema: null` where the document stays bound, or never was', async () => {
+      const { api } = await folderBound()
+      // The dashboard's New instance sends `schema: null` where the folder's
+      // default *is* the component, so the instance inherits it (§6.4). Nothing
+      // is unbound by that, so nothing refuses it.
+      const inherited = await api
+        .put('zzz/q', 'en-US', { type: 'json', schema: null, content: { body: DIRTY } })
+        .expect(200)
+      expect(inherited.body.content).toEqual({ body: '<p>Hallo</p>' })
+      expect(inherited.body.schemaSource).toBe('folder')
+
+      // And a document that never had a binding has none to lose.
+      await api
+        .put('notes/plain', 'en-US', { type: 'json', schema: null, content: { body: DIRTY } })
+        .expect(200)
+    })
   })
 
   describe('a decision never rests on a bounded scan', () => {
