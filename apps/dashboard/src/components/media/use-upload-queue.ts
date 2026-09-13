@@ -60,12 +60,58 @@ export function overCapMessage(maxBytes: number): string {
   return `Files may be at most ${formatBytes(maxBytes)}.`
 }
 
+/** Whether a declared type answers one entry of an `accept` list: `image/*` or `image/png`. */
+function matches(type: string, pattern: string): boolean {
+  return pattern.endsWith('/*') ? type.startsWith(pattern.slice(0, -1)) : type === pattern
+}
+
+/**
+ * What the field itself would refuse, in the API's own sentences (§8.3).
+ *
+ * The picker checks this before a byte goes up, so nobody uploads a file into
+ * a project only to be told by the next save that the field cannot hold it —
+ * and the wording is the server's, so the two answers never read as two
+ * different problems.
+ *
+ * The file's declared type is a courtesy: a browser guesses it from the
+ * extension, and the server's sniff is what actually decides. An unnamed type
+ * is therefore let through rather than refused on a guess nobody made.
+ */
+function fieldRefusal(
+  file: File,
+  name: string,
+  widget: 'image' | 'file' | undefined,
+  accept: string[] | undefined,
+  maxBytes: number | undefined,
+): string | null {
+  const declared = file.type
+  const pinned = accept !== undefined && accept.length > 0
+  if (declared !== '') {
+    if (pinned && !accept.some((type) => matches(declared, type))) {
+      return `"${name}" is not one of: ${accept.join(', ')}.`
+    }
+    if (!pinned && widget === 'image' && !declared.startsWith('image/')) {
+      return `"${name}" is not an image.`
+    }
+  }
+  if (maxBytes !== undefined && file.size > maxBytes) {
+    return `"${name}" is ${formatBytes(file.size)}; this field allows at most ${formatBytes(maxBytes)}.`
+  }
+  return null
+}
+
 let nextRow = 0
 
 interface Options {
   slug: string
   /** Every file that landed — new or already here — as it lands. */
   onUploaded?: (asset: AssetView, existed: boolean) => void
+  /** The field's own type list (§8.2), checked against the declared type before sending. */
+  accept?: string[]
+  /** The field's own size bound (§8.2), which is never the deployment's cap. */
+  maxBytes?: number
+  /** Which widget is asking, for the sentence when a type is refused with no `accept`. */
+  widget?: 'image' | 'file'
 }
 
 /**
@@ -80,9 +126,11 @@ interface Options {
  * breath as its request opens, which is what makes "two at a time" a fact
  * rather than a race against React's next commit.
  *
- * The pre-flight cap refuses a file before a byte is sent, in the sentence the
- * API would have used, so the one number the deployment set is honoured on
- * both ends. Everything else is the server's verdict, placed under the file it
+ * The pre-flight refusals happen before a byte is sent, in the sentences the
+ * API would have used: the deployment's cap, so the one number it set is
+ * honoured on both ends, and — where the picker was opened by a field — that
+ * field's own `accept` and `maxBytes` (§8.3), so nobody spends the project's
+ * quota on a file the next save would refuse. Everything else is the server's verdict, placed under the file it
  * is about — `fields.file` for a 422, the envelope's `message` for a 413 or a
  * 409, because on an upload there is only one thing a refusal can be about.
  *
@@ -90,7 +138,7 @@ interface Options {
  * page both stop the request rather than letting a file nobody is waiting for
  * go on uploading itself.
  */
-export function useUploadQueue({ slug, onUploaded }: Options) {
+export function useUploadQueue({ slug, onUploaded, accept, maxBytes, widget }: Options) {
   const [rows, setRows] = useState<UploadRow[]>([])
   // The same rows, readable without waiting for a render. Every write goes
   // through `commit`, so the two never disagree.
@@ -98,7 +146,7 @@ export function useUploadQueue({ slug, onUploaded }: Options) {
   // Only `mutateAsync`, which the observer binds once: the mutation object
   // itself is a new value on every render and nothing here wants one.
   const { mutateAsync } = useUploadAsset(slug)
-  const maxBytes = useAssetMaxBytes(slug)
+  const cap = useAssetMaxBytes(slug)
   const inFlight = useRef(0)
   /** The controller of every row on the wire, by row id. */
   const open = useRef(new Map<string, AbortController>())
@@ -161,14 +209,21 @@ export function useUploadQueue({ slug, onUploaded }: Options) {
 
   function add(files: File[]) {
     const fresh: UploadRow[] = files.map((file) => {
-      const tooBig = maxBytes !== undefined && file.size > maxBytes
+      const name = rowName(file)
+      // The deployment's cap first: it is the one refusal that is true of the
+      // whole project, so a file over it is over it whichever field asked.
+      const message =
+        cap !== undefined && file.size > cap
+          ? overCapMessage(cap)
+          : fieldRefusal(file, name, widget, accept, maxBytes)
       return {
         id: `u${(nextRow += 1)}`,
         file,
-        name: rowName(file),
-        status: tooBig ? 'failed' : 'queued',
+        name,
+        status: message === null ? 'queued' : 'failed',
         progress: 0,
-        message: tooBig ? overCapMessage(maxBytes) : null,
+        message,
+        // Nothing about the same bytes changes on a second try.
         retryable: false,
       }
     })

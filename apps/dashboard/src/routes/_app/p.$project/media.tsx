@@ -2,7 +2,8 @@ import { useDeferredValue, useRef, useState } from 'react'
 import { createFileRoute, getRouteApi } from '@tanstack/react-router'
 import { Upload } from 'lucide-react'
 import { useAssets, type AssetView } from '@/api/hooks/assets'
-import { AssetGrid, TILE_COLUMNS, type AssetListProps } from '@/components/media/asset-grid'
+import { AssetGrid, AssetGridSkeleton, type AssetListProps } from '@/components/media/asset-grid'
+import { noMatchDescription } from '@/components/media/asset-meta'
 import { AssetSheet } from '@/components/media/asset-sheet'
 import { AssetTable } from '@/components/media/asset-table'
 import { DropZone } from '@/components/media/drop-zone'
@@ -29,21 +30,11 @@ export const Route = createFileRoute('/_app/p/$project/media')({
 /** The API caps `q` at 100 characters; sending more is a 422 about nothing. */
 const MAX_QUERY = 100
 
-/** As many placeholder tiles as a first page fills at 1280 px. */
-const SKELETON_TILES = 12
-
 /** `1.2 GB of 5 GB used`, or `1.2 GB used` where nothing bounds it (spec §9.1). */
 export function usageLine(usage: { bytes: number; quotaBytes: number | null }): string {
   return usage.quotaBytes === null
     ? `${formatBytes(usage.bytes)} used`
     : `${formatBytes(usage.bytes)} of ${formatBytes(usage.quotaBytes)} used`
-}
-
-/** What the filter-empty state says, given which filters are set. */
-export function noMatchDescription(q: string, type: TypeFilter): string {
-  const called = q ? ` called “${q}”` : ''
-  const ofType = type === 'all' ? '' : ' of that type'
-  return `Nothing here is${called}${ofType}.`
 }
 
 /**
@@ -210,17 +201,7 @@ function MediaPage() {
       />
 
       {assets.isPending ? (
-        <div
-          role="status"
-          aria-live="polite"
-          aria-busy="true"
-          aria-label="Loading files"
-          className={TILE_COLUMNS}
-        >
-          {Array.from({ length: SKELETON_TILES }, (_, i) => (
-            <Skeleton key={i} className="aspect-[4/3] w-full" />
-          ))}
-        </div>
+        <AssetGridSkeleton label="Loading files" />
       ) : assets.isError ? (
         <ErrorState error={assets.error} onRetry={assets.refetch} />
       ) : empty && filtered ? (

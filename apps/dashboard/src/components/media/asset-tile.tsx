@@ -47,11 +47,17 @@ export function AssetThumb({ asset, className }: { asset: AssetView; className?:
   )
 }
 
+/**
+ * The frame one file is drawn in, wherever it is drawn: the grid's button and
+ * the picker's option. The same card either way, so a file does not change
+ * shape between the page somebody browses and the dialog they choose from.
+ */
+export const TILE_FRAME =
+  'flex w-full flex-col gap-1.5 rounded-xl border bg-card p-2 transition-colors'
+
 interface AssetTileProps {
   asset: AssetView
   onOpen: (asset: AssetView) => void
-  /** For the picker, where a tile is an option rather than a button. */
-  selected?: boolean
 }
 
 /**
@@ -60,7 +66,7 @@ interface AssetTileProps {
  * screen reader hears "hero.jpg, button, 471 KB · 2400 × 1350" and not the
  * three run together as one name.
  */
-export function AssetTile({ asset, onOpen, selected = false }: AssetTileProps) {
+export function AssetTile({ asset, onOpen }: AssetTileProps) {
   const id = useId()
   return (
     <button
@@ -69,8 +75,8 @@ export function AssetTile({ asset, onOpen, selected = false }: AssetTileProps) {
       aria-describedby={`${id}-meta`}
       onClick={() => onOpen(asset)}
       className={cn(
-        'flex w-full flex-col gap-1.5 rounded-xl border bg-card p-2 text-left outline-none transition-colors hover:border-ring/40 hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50',
-        selected && 'ring-3 ring-ring',
+        TILE_FRAME,
+        'text-left outline-none hover:border-ring/40 hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50',
       )}
     >
       <div className="aspect-[4/3] w-full overflow-hidden rounded-lg bg-muted">

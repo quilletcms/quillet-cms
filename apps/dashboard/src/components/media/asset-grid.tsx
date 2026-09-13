@@ -1,5 +1,6 @@
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { AssetTile } from './asset-tile'
 import type { AssetView } from '@/api/hooks/assets'
 
@@ -20,6 +21,39 @@ export interface AssetListProps {
 
 /** How wide one tile may get before another fits beside it. */
 export const TILE_COLUMNS = 'grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3'
+
+/** As many placeholder tiles as a first page fills at 1280 px. */
+const SKELETON_TILES = 12
+
+/**
+ * The wait, drawn as the shape of what is coming (spec §9.1): tiles in the
+ * real grid, under the real header.
+ *
+ * `aria-busy` on a polite region, so somebody listening hears that the page is
+ * working rather than that it is empty. Shared by the Media page and the
+ * picker, which wait for the same listing and should not wait differently.
+ */
+export function AssetGridSkeleton({
+  label,
+  count = SKELETON_TILES,
+}: {
+  label: string
+  count?: number
+}) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      aria-label={label}
+      className={TILE_COLUMNS}
+    >
+      {Array.from({ length: count }, (_, i) => (
+        <Skeleton key={i} className="aspect-[4/3] w-full" />
+      ))}
+    </div>
+  )
+}
 
 /** The next page, while there is one — a button, so a person asks for it. */
 export function LoadMore({

@@ -1,0 +1,376 @@
+import { useDeferredValue, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { cn } from 'cn'
+import { Upload } from 'lucide-react'
+import { useAssets, type AssetView } from '@/api/hooks/assets'
+import { EmptyState } from '@/components/states/empty-state'
+import { ErrorState } from '@/components/states/error-state'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { NativeSelect } from '@/components/ui/native-select'
+import { describeAccept, TYPE_FILTERS, type TypeFilter } from '@/lib/mime'
+import { AssetGridSkeleton, LoadMore, TILE_COLUMNS } from './asset-grid'
+import { assetMeta, noMatchDescription } from './asset-meta'
+import { AssetThumb, TILE_FRAME } from './asset-tile'
+import { DropZone } from './drop-zone'
+import { UploadPanel } from './upload-panel'
+import { useUploadQueue } from './use-upload-queue'
+
+/** The API caps `q` at 100 characters; sending more is a 422 about nothing. */
+const MAX_QUERY = 100
+
+/** As many tiles as the dialog shows without becoming a page of its own. */
+const SKELETON_TILES = 8
+
+export interface AssetPickerProps {
+  slug: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  widget: 'image' | 'file'
+  /** The field's `accept` (§8.2), sent as the listing's repeated `mime`. */
+  accept?: string[]
+  /** The field's `maxBytes` (§8.2), applied to each page as it arrives. */
+  maxBytes?: number
+  onChoose: (asset: AssetView) => void
+}
+
+/**
+ * One dialog for both callers (spec §9.4): the form field and the JSON view.
+ *
+ * Everything the dialog is made of lives in `PickerBody`, which Radix mounts
+ * when the dialog opens and unmounts when it closes. That is not a detail: a
+ * form may hold a dozen of these, and a picker that listed the project's files
+ * from its own render would cost a round trip per field on every screen that
+ * has one — the rule the tree's references query already lives by (dashboard
+ * rulings R18). It is also what makes a reopened dialog a fresh one, rather
+ * than the last search and the last highlight left where somebody abandoned
+ * them.
+ */
+export function AssetPicker({ open, onOpenChange, ...rest }: AssetPickerProps) {
+  /**
+   * Whatever had focus when the dialog opened, so it can have it back.
+   *
+   * Radix hands a closing dialog's focus to its `DialogTrigger`, and this
+   * dialog has none: it is opened by a button in a form field or by one in the
+   * editor's toolbar, neither of which is the trigger primitive. Left alone,
+   * that path prevents the focus scope's own restore and then focuses
+   * `null` — so Escape drops somebody out of the form and onto `<body>`, which
+   * is a lost place in a page they were half-way through editing.
+   *
+   * Read in `onOpenAutoFocus`, which the focus scope dispatches *before* it
+   * moves focus into the dialog, so what it reads is still the opener.
+   */
+  const opener = useRef<HTMLElement | null>(null)
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {/* The frame already caps its own height and sticks its header and
+          footer to the body's edges; here the body itself must not scroll,
+          because the search box and the Upload button have to stay in reach
+          while somebody scrolls a hundred files. So the list is the one thing
+          that scrolls. */}
+      <DialogContent
+        className="sm:max-w-3xl"
+        bodyClassName="flex flex-col overflow-hidden"
+        onOpenAutoFocus={() => {
+          const focused = document.activeElement
+          opener.current = focused instanceof HTMLElement ? focused : null
+        }}
+        onCloseAutoFocus={(event) => {
+          // Ours rather than Radix's: the handler after this one focuses a
+          // trigger that does not exist. Skipped for an opener that has since
+          // left the page, where the browser's own answer is the better one.
+          if (!opener.current?.isConnected) return
+          event.preventDefault()
+          opener.current.focus()
+        }}
+      >
+        <PickerBody onOpenChange={onOpenChange} {...rest} />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/**
+ * The files, as a listbox of tiles.
+ *
+ * A `listbox` rather than a grid of buttons, because a choice among many is
+ * what a listbox is for: one tab stop, arrows to move, Enter to take, and a
+ * "Choose" for the pointer that highlighted an option by clicking it. The list
+ * itself holds focus and names the active option through
+ * `aria-activedescendant`, so the highlight and the announcement are one thing
+ * — the same pattern the reference picker's combobox uses, for the same
+ * reason.
+ *
+ * Nothing is highlighted until somebody moves to it. An opened dialog whose
+ * first file is already armed is one Enter away from choosing a file nobody
+ * looked at, which is the mistake the reference picker's manual selection
+ * avoids too.
+ *
+ * `accept` goes to the API as the listing's `mime` filter, so tiles of the
+ * wrong type are never fetched; `maxBytes` is a client-side filter on each
+ * page, which is why a page can come back short and "Load more" is offered
+ * whenever the API says there is another one.
+ */
+function PickerBody({
+  slug,
+  onOpenChange,
+  widget,
+  accept,
+  maxBytes,
+  onChoose,
+}: Omit<AssetPickerProps, 'open'>) {
+  const baseId = useId()
+  const listId = `${baseId}-files`
+  const [q, setQ] = useState('')
+  const [type, setType] = useState<TypeFilter>('all')
+  // Deferred rather than debounced, as the Media page's box is: the box stays
+  // responsive and the listing follows a beat behind.
+  const deferredQ = useDeferredValue(q.trim().slice(0, MAX_QUERY))
+  // The schema's list wins over the Type select, which is why the select is
+  // not drawn at all when there is one: two filters for one thing, with the
+  // person's the one that cannot widen the schema's.
+  const pinned = accept !== undefined && accept.length > 0
+  const chosenFamily = TYPE_FILTERS.find((filter) => filter.value === type)?.mime
+  const mime = pinned
+    ? accept
+    : widget === 'image'
+      ? ['image/*']
+      : chosenFamily
+        ? [chosenFamily]
+        : undefined
+  const assets = useAssets(slug, {
+    ...(deferredQ ? { q: deferredQ } : {}),
+    ...(mime ? { mime } : {}),
+  })
+  const items =
+    maxBytes === undefined ? assets.items : assets.items.filter((asset) => asset.size <= maxBytes)
+
+  /**
+   * Which file the keyboard is on, by its id rather than its place.
+   *
+   * The listing keeps the previous page while a narrower one is in flight and
+   * `maxBytes` takes files out of each page as it lands, so the option at a
+   * given index is not the option that was there a keystroke ago. An index
+   * would move the highlight to a neighbour without anybody touching it, and
+   * "Choose" would then write a file nobody picked. A highlight whose file has
+   * gone simply goes with it.
+   */
+  const [active, setActive] = useState<string | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const uploadButton = useRef<HTMLButtonElement>(null)
+  const queue = useUploadQueue({
+    slug,
+    widget,
+    accept,
+    maxBytes,
+    onUploaded: (asset) => setActive(asset.id),
+  })
+
+  const empty = assets.isSuccess && items.length === 0
+  const filtered = deferredQ !== '' || type !== 'all'
+  // The one state whose action is the whole point: an empty project needs an
+  // upload, so that button takes focus rather than a search box with nothing
+  // to search.
+  useEffect(() => {
+    if (empty && !filtered) uploadButton.current?.focus()
+  }, [empty, filtered])
+
+  const at = active === null ? -1 : items.findIndex((asset) => asset.id === active)
+  const optionId = (index: number) => `${listId}-${index}`
+
+  function choose(index: number) {
+    const asset = items[index]
+    if (asset === undefined) return
+    onChoose(asset)
+    // The dialog closes itself, so neither caller has to remember to: a picker
+    // left open over the field it just wrote is a second choice waiting to be
+    // made by accident.
+    onOpenChange(false)
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLUListElement>) {
+    if (items.length === 0) return
+    const last = items.length - 1
+    const moves: Record<string, number> = {
+      ArrowRight: at < 0 ? 0 : Math.min(last, at + 1),
+      ArrowDown: at < 0 ? 0 : Math.min(last, at + 1),
+      ArrowLeft: at < 0 ? last : Math.max(0, at - 1),
+      ArrowUp: at < 0 ? last : Math.max(0, at - 1),
+      Home: 0,
+      End: last,
+    }
+    if (event.key in moves) {
+      event.preventDefault()
+      setActive(items[moves[event.key]].id)
+      return
+    }
+    if (event.key === 'Enter' && at >= 0) {
+      event.preventDefault()
+      choose(at)
+    }
+  }
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{widget === 'image' ? 'Choose an image' : 'Choose a file'}</DialogTitle>
+        <DialogDescription>{describeAccept(widget, accept, maxBytes)}</DialogDescription>
+      </DialogHeader>
+
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex min-w-48 flex-1 flex-col gap-1">
+          <label htmlFor={`${baseId}-search`} className="text-xs font-medium text-muted-foreground">
+            Search by name
+          </label>
+          <Input
+            id={`${baseId}-search`}
+            type="search"
+            value={q}
+            onChange={(event) => setQ(event.target.value)}
+            maxLength={MAX_QUERY}
+          />
+        </div>
+        {pinned || widget === 'image' ? null : (
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${baseId}-type`} className="text-xs font-medium text-muted-foreground">
+              Type
+            </label>
+            <NativeSelect
+              id={`${baseId}-type`}
+              value={type}
+              onChange={(event) => setType(event.target.value as TypeFilter)}
+            >
+              {TYPE_FILTERS.map((filter) => (
+                <option key={filter.value} value={filter.value}>
+                  {filter.label}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+        )}
+        <Button ref={uploadButton} variant="outline" onClick={() => fileInput.current?.click()}>
+          <Upload aria-hidden="true" />
+          Upload
+        </Button>
+        {/* One file, not `multiple`: the dialog is here to answer one field.
+            Hidden rather than `sr-only`, because the button beside it is the
+            control and a second tab stop would be the same thing twice. */}
+        <input
+          ref={fileInput}
+          type="file"
+          hidden
+          aria-hidden="true"
+          tabIndex={-1}
+          accept={accept?.join(',') ?? (widget === 'image' ? 'image/*' : undefined)}
+          onChange={(event) => {
+            queue.add(Array.from(event.target.files ?? []))
+            // So the same file can be picked twice in a row — a refused one is
+            // exactly the file somebody fixes and picks again.
+            event.target.value = ''
+          }}
+        />
+      </div>
+
+      <UploadPanel
+        rows={queue.rows}
+        summary={queue.summary}
+        onDismiss={queue.dismiss}
+        onRetry={queue.retry}
+      />
+
+      <DropZone
+        onFiles={queue.add}
+        data-testid="picker-drop-target"
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto"
+      >
+        {assets.isPending ? (
+          <AssetGridSkeleton label="Loading files" count={SKELETON_TILES} />
+        ) : assets.isError ? (
+          <ErrorState error={assets.error} onRetry={assets.refetch} />
+        ) : empty ? (
+          <EmptyState
+            title={filtered ? 'No files match' : 'No files in this project yet — upload one.'}
+            description={
+              filtered
+                ? noMatchDescription(deferredQ, pinned || widget === 'image' ? 'all' : type)
+                : 'Every uploaded file is public to anyone with its link.'
+            }
+          />
+        ) : (
+          <ul
+            id={listId}
+            role="listbox"
+            aria-label="Files"
+            tabIndex={0}
+            // The files are the last filter's while the next one is in flight,
+            // faded and busy rather than thrown away for a skeleton — the same
+            // trade the grid makes, and the reason the highlight is held by id.
+            aria-busy={assets.isNarrowing || undefined}
+            aria-activedescendant={at >= 0 ? optionId(at) : undefined}
+            onKeyDown={onKeyDown}
+            className={cn(
+              TILE_COLUMNS,
+              'rounded-lg p-1 transition-opacity outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+              assets.isNarrowing && 'opacity-60',
+            )}
+          >
+            {items.map((asset, index) => (
+              <li
+                key={asset.id}
+                id={optionId(index)}
+                role="option"
+                // Named by the file and nothing else: the name and the meta
+                // below are the same words drawn, so a screen reader hears the
+                // file once rather than twice.
+                aria-label={asset.name}
+                aria-selected={index === at}
+                onClick={() => setActive(asset.id)}
+                onDoubleClick={() => choose(index)}
+                className={cn(
+                  TILE_FRAME,
+                  'cursor-default',
+                  index === at ? 'ring-3 ring-ring' : 'hover:border-ring/40',
+                )}
+              >
+                <div className="aspect-[4/3] w-full overflow-hidden rounded-lg bg-muted">
+                  <AssetThumb asset={asset} />
+                </div>
+                <span aria-hidden="true" className="truncate text-sm font-medium">
+                  {asset.name}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="truncate text-xs text-muted-foreground tabular-nums"
+                >
+                  {assetMeta(asset)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <LoadMore
+          hasNextPage={assets.hasNextPage}
+          isFetchingNextPage={assets.isFetchingNextPage}
+          onLoadMore={assets.fetchNextPage}
+        />
+      </DropZone>
+
+      <DialogFooter>
+        <Button variant="outline" onClick={() => onOpenChange(false)}>
+          Cancel
+        </Button>
+        <Button disabled={at < 0} onClick={() => choose(at)}>
+          Choose
+        </Button>
+      </DialogFooter>
+    </>
+  )
+}
