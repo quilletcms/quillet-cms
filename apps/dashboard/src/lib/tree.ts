@@ -125,3 +125,15 @@ export interface DocumentSearch {
 export function documentPath(slug: string, key: string): string {
   return `/p/${slug}/docs/${encodeKey(key)}`
 }
+
+/**
+ * Where a component is built, without its search.
+ *
+ * A string rather than a typed `to` for the same reason `documentPath` is: the
+ * builder route is Task 3's to add, and `to` is checked against the route tree.
+ * The router accepts a fully built path and still navigates client-side, so
+ * these links keep working the moment that route lands.
+ */
+export function componentPath(slug: string, name: string): string {
+  return `/p/${slug}/components/${encodeURIComponent(name)}`
+}

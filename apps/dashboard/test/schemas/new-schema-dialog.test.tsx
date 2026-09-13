@@ -4,9 +4,20 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { forEachDiagnostic } from '@codemirror/lint'
 import { EditorView } from '@codemirror/view'
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from '@tanstack/react-router'
+import { useSchemas } from '@/api/hooks/schemas'
+import { NewSchemaDialog } from '@/components/schemas/new-schema-dialog'
+import { fx } from '../msw/fixtures'
 import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
-import { renderRoute } from '../render'
+import { renderWithProviders } from '../render'
 
 const PUT = '/api/v1/projects/:project/envs/:env/documents/*'
 const COULD_NOT_SAVE = 'Could not save the document.'
@@ -27,11 +38,55 @@ function retype(text: string) {
   })
 }
 
-/** The page, with the dialog open and its editor mounted. */
+/**
+ * The dialog on a router of its own, with the environment's schema names read
+ * the way its page read them.
+ *
+ * The Schemas page it used to hang off is the Components library now (§6.1),
+ * and the library's New component asks for a name alone (§3.1) — so this
+ * dialog has no screen until its editor half becomes the builder's JSON tab.
+ * A harness rather than a rewrite of what is asserted below: every claim here
+ * is about the dialog, and none of them was about the page it opened from.
+ *
+ * The trigger is drawn only once the names have arrived, so "a name the
+ * environment already holds" is still checked against the API's own list
+ * rather than against a list written into this file.
+ */
+function Harness() {
+  const schemas = useSchemas(fx.project.slug, fx.environments[0].key)
+  return (
+    <>
+      {schemas.isSuccess ? (
+        <NewSchemaDialog
+          project={fx.project}
+          env={fx.environments[0].key}
+          urlEnv={undefined}
+          names={schemas.data.items.map((item) => item.name)}
+        />
+      ) : null}
+      <Outlet />
+    </>
+  )
+}
+
+function renderHarness() {
+  const root = createRootRoute({ component: Harness })
+  const routeTree = root.addChildren([
+    createRoute({ getParentRoute: () => root, path: '/', component: () => null }),
+    // Wherever the dialog navigates to, so the address it lands on is real.
+    createRoute({ getParentRoute: () => root, path: '$', component: () => null }),
+  ])
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  return { router, ...renderWithProviders(<RouterProvider router={router} />) }
+}
+
+/** The dialog open and its editor mounted. */
 async function openDialog() {
-  const rendered = await renderRoute('/p/acme/schemas')
-  await screen.findByRole('table', { name: 'Schemas' })
-  await userEvent.click(screen.getByRole('button', { name: 'New schema' }))
+  const rendered = renderHarness()
+  await userEvent.click(await screen.findByRole('button', { name: 'New schema' }))
   const dialog = await screen.findByRole('dialog', { name: 'New schema' })
   await within(dialog).findByRole('textbox', { name: 'Schema' })
   return { ...rendered, dialog }

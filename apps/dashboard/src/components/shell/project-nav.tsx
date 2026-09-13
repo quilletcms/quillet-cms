@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { Braces, FileText, Image, Settings } from 'lucide-react'
+import { Boxes, FileText, Image, Settings } from 'lucide-react'
 import type { components } from '@/api/schema'
 
 type EnvironmentView = components['schemas']['EnvironmentView']
@@ -10,7 +10,7 @@ const SECTION =
 
 /**
  * The four things a project is: its content, the files that content embeds,
- * the shapes that content has to take, and everything about the project that is
+ * the components it is built from, and everything about the project that is
  * neither (spec §9.1).
  *
  * In the sidebar rather than the top bar because it is where you *are*, not
@@ -26,7 +26,7 @@ const SECTION =
  *
  * Documents matches on the prefix and the others do not have to: `/docs` is
  * the parent of every open document, so it stays current while one is open,
- * and none of `/media`, `/schemas` or `/settings` is a prefix of another
+ * and none of `/media`, `/components` or `/settings` is a prefix of another
  * section. One `aria-current` at a time, which is the whole contract of a
  * navigation (spec §9.4).
  */
@@ -50,9 +50,9 @@ export function ProjectNav({ slug, env }: { slug: string; env: EnvironmentView }
           </Link>
         </li>
         <li>
-          <Link to="/p/$project/schemas" params={params} search={search} className={SECTION}>
-            <Braces aria-hidden="true" className="size-4 shrink-0" />
-            Schemas
+          <Link to="/p/$project/components" params={params} search={search} className={SECTION}>
+            <Boxes aria-hidden="true" className="size-4 shrink-0" />
+            Components
           </Link>
         </li>
         <li>

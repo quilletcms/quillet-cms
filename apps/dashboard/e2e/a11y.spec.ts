@@ -88,8 +88,8 @@ const SCREENS: Screen[] = [
     signedIn: true,
   },
   {
-    path: (seed) => `/p/${seed.full}/schemas`,
-    ready: (page) => page.getByRole('table', { name: 'Schemas' }),
+    path: (seed) => `/p/${seed.full}/components`,
+    ready: (page) => page.getByRole('table', { name: 'Components' }),
     signedIn: true,
   },
   {
@@ -289,9 +289,9 @@ test.describe('signed in', () => {
     await expect(page.getByRole('tree', { name: 'Documents' })).toBeVisible()
 
     const sections = page.getByRole('navigation', { name: 'Project sections' })
-    await sections.getByRole('link', { name: 'Schemas' }).focus()
+    await sections.getByRole('link', { name: 'Components' }).focus()
     await page.keyboard.press('Enter')
-    await expect(page.getByRole('table', { name: 'Schemas' })).toBeVisible()
+    await expect(page.getByRole('table', { name: 'Components' })).toBeVisible()
     await expect(page.getByRole('main')).toBeFocused()
     await expect(page.getByRole('link', { name: 'Skip to content' })).not.toBeFocused()
 

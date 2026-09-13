@@ -6,6 +6,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 
@@ -48,6 +49,13 @@ export function DownloadTypesButton({ slug, env, onFailure }: DownloadTypesButto
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        {/* Where the file goes, said where somebody about to download it is
+            looking: the generated types have a place in the repository now
+            (§7.1), and a download with no such sentence is a file people put
+            wherever. */}
+        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+          Saved as quillet/types.d.ts in your repository.
+        </DropdownMenuLabel>
         <DropdownMenuItem onSelect={() => start(false)}>Download published types</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => start(true)}>Download draft types</DropdownMenuItem>
       </DropdownMenuContent>

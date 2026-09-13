@@ -505,7 +505,7 @@ export const test = base.extend<object, { seed: Seed }>({
       })
       await publishDocuments(request, full, [{ key: 'landing/hero', locale: 'en-US' }])
 
-      // A schema, published once and edited since: the Schemas page needs a
+      // A component, published once and edited since: the library needs a
       // row with a live version *and* a draft above it. Permissive on purpose
       // — it describes `landing/hero` as it already is, so a spec that binds
       // the folder to it (`bindLandingSchema` in `seeders.ts`) does not make

@@ -271,8 +271,8 @@ describe('landmarks and focus', () => {
   it('moves focus to the content on a route change', async () => {
     await renderRoute('/p/acme/docs')
     const nav = screen.getByRole('navigation', { name: 'Project sections' })
-    await userEvent.click(within(nav).getByRole('link', { name: 'Schemas' }))
-    await screen.findByRole('heading', { name: 'Schemas' })
+    await userEvent.click(within(nav).getByRole('link', { name: 'Components' }))
+    await screen.findByRole('heading', { name: 'Components' })
     await waitFor(() => expect(screen.getByRole('main')).toHaveFocus())
   })
 

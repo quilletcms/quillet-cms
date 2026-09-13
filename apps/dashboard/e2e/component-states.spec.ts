@@ -56,7 +56,7 @@ test.beforeEach(async ({ page, seed }) => {
 /** The fixtures the file states are photographed with — real bytes, sniffed. */
 const FIXTURES = path.resolve(import.meta.dirname, 'fixtures')
 
-const schemasIn = (slug: string) => pathIs(`/api/v1/projects/${slug}/envs/main/schemas`)
+const componentsIn = (slug: string) => pathIs(`/api/v1/projects/${slug}/envs/main/schemas`)
 const referencesTo = (slug: string, key: string) =>
   pathIs(`/api/v1/projects/${slug}/envs/main/references/${key}`)
 const assetsIn = (slug: string) => pathIs(`/api/v1/projects/${slug}/assets`)
@@ -169,86 +169,89 @@ async function aProjectWithEverything(request: APIRequestContext): Promise<strin
   return slug
 }
 
-// --- The Schemas page -------------------------------------------------------
+// --- The Components library -------------------------------------------------
 
-test.describe('the schemas page', () => {
+test.describe('the components library', () => {
   test('loading', async ({ page, seed }) => {
-    const loading = page.getByRole('status', { name: 'Loading schemas' })
-    await stall(page, schemasIn(seed.full), { loading })
-    await page.goto(`/p/${seed.full}/schemas`)
+    const loading = page.getByRole('status', { name: 'Loading components' })
+    await stall(page, componentsIn(seed.full), { loading })
+    await page.goto(`/p/${seed.full}/components`)
     await expect(loading).toBeVisible()
     await expectFitsWhenNarrow(page)
-    await shot(page, 'schemas-loading')
+    await shot(page, 'components-loading')
   })
 
   test('empty', async ({ page, seed }) => {
-    // A project nobody has written a schema in, which is the only way this
+    // A project nobody has written a component in, which is the only way this
     // screen is really empty.
-    await page.goto(`/p/${seed.empty}/schemas`)
-    await expect(page.getByText('No schemas yet')).toBeVisible()
+    await page.goto(`/p/${seed.empty}/components`)
+    await expect(page.getByText('No components yet')).toBeVisible()
     // The empty state carries the action that ends it, and is the only place
     // offering it while there is nothing to list.
-    await expect(page.getByRole('button', { name: 'New schema' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'New component' })).toBeVisible()
     await expectFitsWhenNarrow(page)
-    await shot(page, 'schemas-empty')
+    await shot(page, 'components-empty')
     await axeIsClean(page)
   })
 
   test('error', async ({ page, seed }) => {
-    await serverError(page, schemasIn(seed.full))
-    await page.goto(`/p/${seed.full}/schemas`)
+    await serverError(page, componentsIn(seed.full))
+    await page.goto(`/p/${seed.full}/components`)
     const alert = page.getByRole('alert')
     await expect(alert).toContainText(SERVER_ERROR.message)
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
     await expectFitsWhenNarrow(page)
-    await shot(page, 'schemas-error')
+    await shot(page, 'components-error')
     await axeIsClean(page)
   })
 
   test('populated', async ({ page, seed }) => {
-    await page.goto(`/p/${seed.full}/schemas`)
-    const table = page.getByRole('table', { name: 'Schemas' })
+    await page.goto(`/p/${seed.full}/components`)
+    const table = page.getByRole('table', { name: 'Components' })
 
-    // Published once and edited since: a draft over a live version.
+    // Published once and edited since: a draft over a live version, which is
+    // the one column that is a sentence rather than a number.
     const hero = table.getByRole('row', { name: /^hero/ })
     await expect(hero.getByRole('link', { name: 'hero' })).toBeVisible()
+    await expect(hero).toContainText('3 fields')
     await expect(hero).toContainText('v2')
-    await expect(hero).toContainText('v1')
+    await expect(hero).toContainText('v1 · draft ahead')
 
     // And one nobody has published, which says so rather than showing a dash.
     await expect(table.getByRole('row', { name: /^cta/ })).toContainText('Not published')
 
     await expectFitsWhenNarrow(page)
-    await shot(page, 'schemas-populated')
+    await shot(page, 'components-populated')
     await axeIsClean(page)
   })
 })
 
-// --- The New schema dialog --------------------------------------------------
+// --- The New component dialog -----------------------------------------------
 
-test('the new-schema dialog, as it opens and with its problems listed', async ({ page, seed }) => {
-  await page.goto(`/p/${seed.full}/schemas`)
-  await page.getByRole('button', { name: 'New schema' }).click()
+test('the new-component dialog, as it opens and with its refusal under the box', async ({
+  page,
+  seed,
+}) => {
+  await page.goto(`/p/${seed.full}/components`)
+  await page.getByRole('button', { name: 'New component' }).click()
 
-  const dialog = page.getByRole('dialog', { name: 'New schema' })
-  const editor = dialog.getByRole('textbox', { name: 'Schema' })
-  await expect(editor).toContainText('"additionalProperties": false')
+  const dialog = page.getByRole('dialog', { name: 'New component' })
+  await expect(dialog).toContainText('_schemas/<name>')
   // The page can fit while what is drawn over it does not, so the dialog is
   // measured on its own — at both widths, because a dialog has a width of its
   // own rather than the sidebar-and-content split the page check is about.
   await expectBoxToFit(page, dialog)
-  await shot(page, 'schemas-new')
+  await shot(page, 'components-new')
   await settle(dialog)
   await axeIsClean(page)
 
-  // And with the meta-validation on screen, which is the half of this dialog
-  // drawn in the destructive colour and the only half worth auditing twice.
-  await editor.click()
-  await page.keyboard.press('ControlOrMeta+a')
-  await page.keyboard.type('{"type": "object", "properties": {"a": {"type": "strng"}}}')
-  await expect(dialog.getByLabel('Problems')).toBeVisible()
+  // And with the refusal on screen, which is the half of this dialog drawn in
+  // the destructive colour and the only half worth auditing twice.
+  await dialog.getByLabel('Name').fill('Hero')
+  await dialog.getByRole('button', { name: 'Create component' }).click()
+  await expect(dialog).toContainText('Use lowercase letters, digits and dashes')
   await expectBoxToFit(page, dialog)
-  await shot(page, 'schemas-new-invalid')
+  await shot(page, 'components-new-invalid')
   await axeIsClean(page)
 })
 

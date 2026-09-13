@@ -282,7 +282,7 @@ test.describe('the editor', () => {
     await page
       .getByRole('navigation', { name: 'Project sections' })
       .getByRole('link', {
-        name: 'Schemas',
+        name: 'Components',
       })
       .click()
     const dialog = page.getByRole('dialog', { name: 'Leave without saving?' })
