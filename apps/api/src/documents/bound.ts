@@ -167,7 +167,10 @@ export type CountOptions = {
    * What `boundByFolder` asks with, and the only narrowing that changes which
    * clauses are written: a row bound by its own `schema`, by its key or by a
    * deeper folder is not bound by this one, so removing this folder's default
-   * leaves it exactly where it was.
+   * leaves it exactly where it was. The stamp drops out too, for the opposite
+   * reason — a row this folder binds carries this folder's name as its stamp,
+   * so counting it would answer "yes" about every row the folder has ever
+   * bound and no `_index` could ever go.
    */
   folder?: string
   /** How many rows to name. `0` asks for the count alone. */
@@ -190,12 +193,23 @@ function under(prefix: string): RegExp {
  * so the two refusals ask this instead, and a decision never rests on a
  * bounded read again.
  *
- * Exact means writing out the four ways a row is bound, as `effectiveSchemaOf`
- * resolves them, and letting one `$or` decide: the row's own `schemaName`; the
- * reserved `_singletons/<name>` key; the key's binding, which is the default
- * locale's row; and the folder's `defaultSchema`, which is the deepest
- * ancestor `_index` that names one. `$or` is also what keeps the count honest —
- * a row reachable two ways is one document.
+ * Exact means writing out the **five** ways a row is bound, as
+ * `effectiveSchemaOf` resolves them, and letting one `$or` decide: the row's
+ * own `schemaName`; the reserved `_singletons/<name>` key; the key's binding,
+ * which is the default locale's row; the folder's `defaultSchema`, which is the
+ * deepest ancestor `_index` that names one; and the row's own `boundSchema` —
+ * the component its stored body was written under. `$or` is also what keeps the
+ * count honest — a row reachable two ways is one document.
+ *
+ * The stamp is the fifth because `effectiveSchemaOf` made it one. It reads the
+ * stamp where the other four say nothing, so a row carrying it alone *is* bound:
+ * its body is sanitised on the way in and validated on the way out, and deleting
+ * the component underneath it leaves it naming one the environment no longer
+ * has — permanently, since the stamp survives a delete and every route to
+ * saving that row again is then a 422. A clause is all it needs: a delete guard
+ * asks whether *any* binding exists, not which of the five it is, so it wants no
+ * negation of the other four. Leaving it out was this branch's recurring defect
+ * — one rule with two readers, and only one of them taught — for the fifth time.
  *
  * The two reads above the count are over *folders* and over *bound keys*, both
  * of which are the shape of the content tree rather than of the content, and
@@ -221,9 +235,9 @@ export async function countBoundTo(
   }
   const scope = { ...bindingScope, deletedAt: null }
 
-  // Narrowed to one folder's own default, the first three routes are the ones
-  // that say this folder is *not* what binds the row — so the question is the
-  // folder clause alone.
+  // Narrowed to one folder's own default, the question is the folder clause
+  // alone: three of the other four say this folder is *not* what binds the row,
+  // and the stamp is left out for the opposite reason — see below.
   const only = options.folder
 
   // The row says so itself.
@@ -234,6 +248,31 @@ export async function countBoundTo(
   // `<name>` whatever its row carries (§6.6).
   if (only === undefined && options.singletonKey) {
     clauses.push({ key: { $in: names.map(singletonKeyOf) } })
+  }
+
+  // The *stamp* says so: the component this row's stored body was written
+  // under, which `effectiveSchemaOf` reads where the other four say nothing.
+  //
+  // Excluded by the three keys it is never read for there — an `_index` *is*
+  // the settings that carry a default, a `_schemas/<name>` *is* the component,
+  // and a `_singletons/<name>` is bound by its key whatever it carries — so the
+  // reader that binds and the reader that guards name the same rows.
+  //
+  // Not in the folder-narrowed mode, and not because a stamp is a *nearer*
+  // binding the way the other three are: a folder-bound row carries the
+  // folder's own name as its stamp, so counting it there would make every
+  // folder's `_index` undeletable for ever, over rows the folder is still what
+  // binds. `boundByFolder` asks what this folder's default binds; that is the
+  // folder clause and nothing else.
+  if (only === undefined) {
+    clauses.push({
+      $and: [
+        { boundSchema: { $in: names } },
+        { key: { $not: INDEX_KEY } },
+        { key: { $not: /^_schemas\// } },
+        { key: { $not: /^_singletons\// } },
+      ],
+    })
   }
 
   // The *key* says so: a translation that names nothing of its own is bound by

@@ -3383,6 +3383,105 @@ describe('component settings, end to end', () => {
       const schema = await it_.api.get('_schemas/note', 'en-US').expect(200)
       expect(schema.body.effectiveSchema).toBeNull()
     })
+
+    /**
+     * The stamp is a **fifth** way to be bound, so the guard has to count it.
+     *
+     * Five ordinary calls, no race: bind a document through its folder, delete
+     * the document, delete the now-empty folder's `_index`, and save the
+     * document again. It comes back bound by its stamp alone — and while
+     * `effectiveSchemaOf` said so, `countBoundTo` still counted the four it
+     * always counted, so the component delete answered 204 about a row that
+     * was bound to it. The row was then unsavable by every route the API
+     * offers: a save, a `schema: null`, a delete-and-recreate and a type
+     * change all 422, because the stamp survives all four and names a
+     * component the environment no longer has.
+     *
+     * Two readers of one rule, for the fifth time on this branch. The
+     * assertions below are the two readers being asked the same question.
+     */
+    it('counts a row bound by its stamp alone, so the component cannot go', async () => {
+      const it_ = await fixture()
+      await it_.api.put('_schemas/note', 'en-US', { type: 'json', content: NOTE }).expect(200)
+      await it_.api
+        .put('zzz/_index', 'en-US', { type: 'json', content: { defaultSchema: 'note' } })
+        .expect(200)
+      await it_.api.put('zzz/p', 'en-US', { type: 'json', content: { body: DIRTY } }).expect(200)
+
+      // Nothing live is bound any more, so both deletes are allowed — and then
+      // the key comes back, with only its stamp to bind it.
+      await it_.api.del('zzz/p', 'en-US').expect(204)
+      await it_.api.del('zzz/_index', 'en-US').expect(204)
+      const revived = await it_.api
+        .put('zzz/p', 'en-US', { type: 'json', content: { body: DIRTY } })
+        .expect(200)
+      expect(revived.body.schema).toBeNull()
+      expect(revived.body.effectiveSchema).toBe('note')
+      expect(revived.body.schemaSource).toBe('document')
+      // Bound means sanitised: this is a real instance of the component.
+      expect(revived.body.content).toEqual({ body: '<p>Hallo</p>' })
+
+      const refused = await it_.api.del('_schemas/note', 'en-US').expect(409)
+      expect(refused.body).toMatchObject({
+        error: 'in_use',
+        message: 'This component is in use.',
+        usedBy: [{ key: 'zzz/p', locale: 'en-US' }],
+      })
+
+      // Which is what the refusal is for: the row goes on being savable.
+      const again = await it_.api
+        .put('zzz/p', 'en-US', { type: 'json', content: { body: DIRTY } })
+        .expect(200)
+      expect(again.body.content).toEqual({ body: '<p>Hallo</p>' })
+    })
+
+    /**
+     * The same clause, on the other refusal that shares the count: turning the
+     * singleton flag on asks `countBoundTo` how many instances are elsewhere,
+     * and a stamp-bound row is an instance like any other. Without it the flag
+     * goes on over a live second instance, which is the one thing the flag
+     * promises cannot happen.
+     */
+    it('counts a stamp-bound row as an instance when the flag goes on', async () => {
+      const it_ = await fixture()
+      await it_.api.put('_schemas/note', 'en-US', { type: 'json', content: NOTE }).expect(200)
+      await it_.api
+        .put('zzz/_index', 'en-US', { type: 'json', content: { defaultSchema: 'note' } })
+        .expect(200)
+      await it_.api.put('zzz/p', 'en-US', { type: 'json', content: { body: DIRTY } }).expect(200)
+      await it_.api.del('zzz/p', 'en-US').expect(204)
+      await it_.api.del('zzz/_index', 'en-US').expect(204)
+      await it_.api.put('zzz/p', 'en-US', { type: 'json', content: { body: DIRTY } }).expect(200)
+
+      const res = await it_.api
+        .put('_schemas/note', 'en-US', {
+          type: 'json',
+          content: { ...NOTE, 'x-quillet': { singleton: true } },
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({
+        'content.x-quillet.singleton':
+          'Delete the other instances first: 1 document uses this component.',
+      })
+    })
+
+    /**
+     * And the narrowed count is left alone. `boundByFolder` asks which rows
+     * *this folder's own* `defaultSchema` binds — the rows deleting its
+     * `_index` would leave bound to nothing — and a row's stamp is not the
+     * folder's doing. Counting it there would make every folder's `_index`
+     * undeletable for ever, since every row it ever bound carries the stamp.
+     */
+    it('still lets an emptied folder’s `_index` go', async () => {
+      const it_ = await fixture()
+      await it_.api.put('_schemas/note', 'en-US', { type: 'json', content: NOTE }).expect(200)
+      await it_.api
+        .put('zzz/_index', 'en-US', { type: 'json', content: { defaultSchema: 'note' } })
+        .expect(200)
+      await it_.api.put('zzz/p', 'en-US', { type: 'json', content: { body: DIRTY } }).expect(200)
+      await it_.api.del('zzz/p', 'en-US').expect(204)
+      await it_.api.del('zzz/_index', 'en-US').expect(204)
+    })
   })
 
   /**

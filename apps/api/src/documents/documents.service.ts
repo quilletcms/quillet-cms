@@ -1110,8 +1110,14 @@ export class DocumentsService {
    * sends exactly that (§6.4) — and one that never had a binding to lose. A
    * document that does not exist yet has no stored body written under anything,
    * and a soft-deleted one is not served, so neither is a violation and neither
-   * is refused; the latter is also what makes the sentence's advice true, since
-   * deleting has to leave the key writable again.
+   * is refused.
+   *
+   * The soft-deleted case is *not* a promise that deleting makes the key
+   * writable unbound again: the stamp survives a delete, so the row comes back
+   * bound to what it was and its body goes on being sanitised. What the
+   * sentence's advice gets out of the way is the document, not the binding —
+   * and the component delete counts a stamp-bound row like any other
+   * (`countBoundTo`), so the binding has somewhere to point while it does.
    */
   private assertStaysBound(
     parsed: ParsedKey,
@@ -1819,13 +1825,18 @@ export class DocumentsService {
    * and left every instance naming a schema the environment no longer had
    * (§8.5).
    *
-   * Two reads, covering the four ways to be bound: one exact `countBoundTo`,
-   * which answers the row's own name, the reserved key, the key's binding and
-   * the folder default together and names the first `MAX_USED_BY` of them; and
-   * one read of the environment's schema bodies for the schema-to-schema half.
-   * The count is *exact* on purpose — this decides a refusal, and the bounded
-   * scan it used to ask reported zero past `MAX_SCANNED`, so a component with a
-   * folder-inherited instance at a later-sorting key was deletable.
+   * Two reads, covering the five ways to be bound: one exact `countBoundTo`,
+   * which answers the row's own name, the reserved key, the key's binding, the
+   * folder default and the row's own stamp together, and names the first
+   * `MAX_USED_BY` of them; and one read of the environment's schema bodies for
+   * the schema-to-schema half. The count is *exact* on purpose — this decides a
+   * refusal, and the bounded scan it used to ask reported zero past
+   * `MAX_SCANNED`, so a component with a folder-inherited instance at a
+   * later-sorting key was deletable.
+   *
+   * The stamp is the fifth because `effectiveSchemaOf` made it one: a row it
+   * binds is an instance whatever route bound it, and this guard exists so that
+   * no instance is left naming a component the environment no longer has.
    *
    * `any` rather than `usedBy.length`, because the two are not the same number:
    * a refusal names the first fifty and counts all of them.
