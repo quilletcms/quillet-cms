@@ -192,11 +192,24 @@ function pairRenames(
     const shape = shapeOf(field)
     byShape.set(shape, [...(byShape.get(shape) ?? []), field])
   }
+  const arrivals = new Map<string, number>()
+  for (const field of added) {
+    const shape = shapeOf(field)
+    arrivals.set(shape, (arrivals.get(shape) ?? 0) + 1)
+  }
   const from = new Map<string, BuilderField>()
   const taken = new Set<BuilderField>()
   for (const field of added) {
-    const candidate = byShape.get(shapeOf(field))?.shift()
-    if (candidate === undefined) continue
+    const shape = shapeOf(field)
+    const candidates = byShape.get(shape)
+    // Unambiguous, or not a rename at all. Pairing by position in the new list
+    // meant that a rename plus an identically shaped *new* field reported
+    // whichever came first as the rename and the other as an addition — a
+    // claim about which field somebody renamed, made by sort order. This
+    // function's own rule is that a rename is never guessed from a similarity;
+    // two fields of one shape are a similarity.
+    if (candidates?.length !== 1 || arrivals.get(shape) !== 1) continue
+    const candidate = candidates[0]
     from.set(field.name, candidate)
     taken.add(candidate)
   }

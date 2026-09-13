@@ -138,6 +138,35 @@ describe('the component as JSON', () => {
     expect(within(problems).getByText(/Unknown keyword `\$defs`\./)).toBeInTheDocument()
   })
 
+  it('lists a refusal about a field the builder has a control for, rather than placing it', async () => {
+    // `placeBuilderProblems` puts a message under the control its path names,
+    // which is right about a save from the *builder* and wrong about a save
+    // from here: the model is whatever was left behind when somebody crossed
+    // over, and the builder panel is not even on screen to hold a message.
+    server.use(
+      http.put(PUT, () =>
+        HttpResponse.json(
+          {
+            error: 'validation_failed',
+            message: 'Could not save the document.',
+            fields: { 'content.properties.headline.maxLength': 'Use a maximum above 0.' },
+          },
+          { status: 422 },
+        ),
+      ),
+    )
+    const { user } = await openJson()
+
+    retype('{"type":"object","properties":{"headline":{"type":"string","maxLength":0}}}')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    const problems = await screen.findByRole('region', { name: 'Problems' })
+    expect(within(problems).getByText(/Use a maximum above 0\./)).toBeInTheDocument()
+    // And the banner says there was something it could not place, which is
+    // what sends the person to the text that has it.
+    expect(await screen.findByText('Could not save this component')).toBeInTheDocument()
+  })
+
   it('will not send a body that is not JSON at all', async () => {
     const sent: string[] = []
     server.events.on('request:start', ({ request }) => {

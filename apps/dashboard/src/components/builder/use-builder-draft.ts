@@ -8,7 +8,13 @@ import { isObject } from '@/lib/json-schema-problems'
 import { SCHEMAS_SEGMENT } from '@/lib/key'
 import { componentPath } from '@/lib/tree'
 import { emitSchema, newComponent, parseSchema, type BuilderComponent } from '@/lib/schema-builder'
-import { holdsText, NO_PROBLEMS, placeBuilderProblems, type BuilderProblems } from './model'
+import {
+  holdsText,
+  NO_PROBLEMS,
+  placeBuilderProblems,
+  textTabProblems,
+  type BuilderProblems,
+} from './model'
 import type { components } from '@/api/schema'
 
 type DocumentView = components['schemas']['DocumentView']
@@ -355,7 +361,13 @@ export function useBuilderDraft({ slug, env, locale, name, urlEnv, doc }: Option
         },
         onError: (error: unknown) => {
           if (isApiError(error) && error.hasFieldErrors) {
-            const placed = placeBuilderProblems(error.fields, component)
+            // Against whichever draft was saved. A refusal of *text* has
+            // nothing to do with what the builder's model happens to hold —
+            // and the builder panel is not on screen to hold a message anyway.
+            const placed =
+              source === 'model'
+                ? placeBuilderProblems(error.fields, component)
+                : textTabProblems(error.fields)
             setProblems(placed)
             setBanner(placed.unplaced.length > 0 ? error.message : null)
             return
@@ -365,7 +377,7 @@ export function useBuilderDraft({ slug, env, locale, name, urlEnv, doc }: Option
         },
       },
     )
-  }, [body, component, doc?.contentHash, locale, name, put, typedName])
+  }, [body, component, doc?.contentHash, locale, name, put, source, typedName])
 
   useEffect(() => {
     if (!departing || created.current === null) return

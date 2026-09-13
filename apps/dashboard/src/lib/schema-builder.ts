@@ -1,7 +1,10 @@
 import { isObject } from './json-schema-problems'
 import { bareRefNames } from './schema-refs'
 import { CODE_LANGUAGES, type CodeLanguage } from './schema-form/field-spec'
-import { analyseSchema, REASONS } from './schema-form/simple-schema'
+// `orderedNames` is imported rather than copied: §2.2's reader is one rule, and
+// this file and `simple-schema.ts` held it twice, byte for byte. They agreed;
+// nothing kept them agreeing.
+import { analyseSchema, orderedNames, REASONS } from './schema-form/simple-schema'
 
 /**
  * A component as the builder holds it, and the JSON Schema it is (§3.5).
@@ -151,6 +154,21 @@ export interface BuilderField {
 }
 
 export interface BuilderComponent {
+  /**
+   * The `$schema` this body declares, or `''`.
+   *
+   * Carried rather than controlled. `ROOT_KEYWORDS` admits it — the API permits
+   * the 2020-12 dialect and refuses every other (`WRONG_DIALECT`) — so a
+   * component that arrived with one parsed cleanly and then lost it on the next
+   * builder save: the builder rewriting a schema it did not open, which §3.8
+   * exists to forbid. There is no control for it and there should not be one;
+   * what there has to be is the keyword still there afterwards.
+   *
+   * Optional, because a component written by hand — a test fixture, a seed —
+   * is about its fields and should not have to mention a keyword it does not
+   * carry. `readComponent` always sets it.
+   */
+  dialect?: string
   title: string
   description: string
   /** The name of a root string field, or `''` for None. */
@@ -185,7 +203,7 @@ export function newField(): BuilderField {
 
 /** An empty component, which is what New component opens on. */
 export function newComponent(): BuilderComponent {
-  return { title: '', description: '', preview: '', singleton: false, fields: [] }
+  return { dialect: '', title: '', description: '', preview: '', singleton: false, fields: [] }
 }
 
 // ── emitting ────────────────────────────────────────────────────────────────
@@ -353,7 +371,12 @@ export function emitSchema(component: BuilderComponent): Record<string, unknown>
   // component the New component dialog writes would not be saveable otherwise.
   if (component.fields.length > 0) x.order = component.fields.map((field) => field.name)
 
-  const schema: Record<string, unknown> = { type: 'object' }
+  // First, where a `$schema` belongs and where the parser will find it again.
+  const schema: Record<string, unknown> = {}
+  if (component.dialect !== undefined && component.dialect !== '') {
+    schema.$schema = component.dialect
+  }
+  schema.type = 'object'
   if (component.title !== '') schema.title = component.title
   if (component.description !== '') schema.description = component.description
   schema.properties = Object.fromEntries(
@@ -404,6 +427,33 @@ const PROPERTY_KEYWORDS = new Set([
   '$ref',
 ])
 
+/**
+ * The `x-quillet.widget` values the builder writes, and no others.
+ *
+ * An unknown *key* under `x-quillet` is refused with a sentence and an unknown
+ * *value* used to be dropped in silence — `widget: "slug"` parsed as Text and
+ * re-emitted without it, which is the builder rewriting a schema it did not
+ * open (§3.8). Unreachable today, because the API keeps `widget` a closed enum
+ * (`apps/api/src/schemas/x-quillet.ts`), and refused here anyway: the rule is
+ * about what the builder may write back, not about what the server happens to
+ * allow this week.
+ */
+const WIDGETS: ReadonlySet<string> = new Set([
+  'textarea',
+  'markdown',
+  'richtext',
+  'code',
+  'image',
+  'video',
+  'file',
+  'link',
+])
+
+/** What to say about a widget the builder cannot draw (§3.8). */
+function noWidget(widget: string, path: string): string {
+  return `This component draws \`${path}\` with the widget \`${widget}\`, which the builder does not know. Edit it as JSON.`
+}
+
 /** What to say about a keyword the builder has no control for (§3.8). */
 function noControl(keyword: string, path: string): string {
   return `This component uses \`${keyword}\` on \`${path}\`, which the builder has no control for. Edit it as JSON.`
@@ -424,6 +474,8 @@ function unwritable(schema: Record<string, unknown>, path: string): string | nul
   for (const keyword of Object.keys(schema)) {
     if (!PROPERTY_KEYWORDS.has(keyword)) return noControl(keyword, path)
   }
+  const widget = extensionOf(schema).widget
+  if (typeof widget === 'string' && !WIDGETS.has(widget)) return noWidget(widget, path)
   const properties = schema.properties
   if (isObject(properties)) {
     for (const [name, sub] of Object.entries(properties)) {
@@ -490,21 +542,6 @@ function numberOr(value: unknown): number | undefined {
   return typeof value === 'number' ? value : undefined
 }
 
-/** The property names in display order — the reader `analyseSchema` uses. */
-function orderedNames(
-  schema: Record<string, unknown>,
-  properties: Record<string, unknown>,
-): string[] {
-  const order = extensionOf(schema).order
-  const keys = Object.keys(properties)
-  if (!Array.isArray(order)) return keys
-  const listed = order.filter(
-    (name): name is string => typeof name === 'string' && name in properties,
-  )
-  const seen = new Set(listed)
-  return [...listed, ...keys.filter((name) => !seen.has(name))]
-}
-
 /** The mirror of `emitSchema`: the root, and its fields in display order. */
 function readComponent(
   schema: Record<string, unknown>,
@@ -513,6 +550,7 @@ function readComponent(
   const x = extensionOf(schema)
   const required = new Set(Array.isArray(schema.required) ? schema.required.map(String) : [])
   return {
+    dialect: stringOr(schema.$schema),
     title: stringOr(schema.title),
     description: stringOr(schema.description),
     preview: stringOr(x.preview),

@@ -338,6 +338,40 @@ describe('reading a schema back', () => {
     })
   })
 
+  it('keeps the `$schema` the body declared', () => {
+    // `ROOT_KEYWORDS` admits it and the API permits the 2020-12 dialect, so a
+    // component that arrived with one parsed cleanly and then lost it on the
+    // next save — the builder rewriting a schema it did not open (§3.8).
+    const body = {
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      type: 'object',
+      title: 'Hero',
+      properties: { headline: { type: 'string' } },
+      additionalProperties: false,
+      'x-quillet': { order: ['headline'] },
+    }
+    const parsed = parseSchema(body)
+    expect(parsed).toMatchObject({ buildable: true })
+    if (parsed.buildable !== true) return
+    expect(parsed.component.dialect).toBe('https://json-schema.org/draft/2020-12/schema')
+    expect(emitSchema(parsed.component)).toEqual(body)
+  })
+
+  it('refuses a widget it cannot draw, as it refuses a key it cannot write', () => {
+    // An unknown `x-quillet` *key* was refused with a sentence and an unknown
+    // *value* was dropped in silence: `widget: "slug"` parsed as Text and
+    // re-emitted without it.
+    const parsed = parseSchema({
+      type: 'object',
+      properties: { slug: { type: 'string', 'x-quillet': { widget: 'slug' } } },
+      additionalProperties: false,
+    })
+    expect(parsed.buildable).toBe(false)
+    if (parsed.buildable !== false) return
+    expect(parsed.reason).toContain('`slug`')
+    expect(parsed.reason).toContain('Edit it as JSON.')
+  })
+
   it('keeps a list field’s default across the round trip', () => {
     // The array branch read `minItems`, `maxItems`, `uniqueItems` and the item
     // type and returned without ever reading `default` — the one asymmetry in

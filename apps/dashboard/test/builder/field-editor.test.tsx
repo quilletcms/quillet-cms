@@ -233,6 +233,20 @@ describe('a field’s settings', () => {
     expect(options).not.toContain('Any component')
   })
 
+  it('still names a target whose component is gone', async () => {
+    // The library no longer holds `ghost`, and the trigger used to fall back
+    // to its placeholder: a control saying the field is empty about a field
+    // that is not. The API refuses the `$ref` and the message lands here, so
+    // the one thing this control must not do is hide what it is about.
+    give('hero', { ...HERO, properties: { ...HERO.properties, cta: { $ref: 'ghost' } } })
+    const user = userEvent.setup()
+    await renderRoute(builderPath('hero'))
+    const row = await screen.findByRole('listitem', { name: /^cta/ })
+    await user.click(within(row).getByRole('button', { name: 'Edit cta' }))
+
+    expect(within(row).getByRole('combobox', { name: 'Target' })).toHaveTextContent('ghost')
+  })
+
   it('offers this component as a reference target, and Any component first', async () => {
     const { user, row } = await openField('headline')
 

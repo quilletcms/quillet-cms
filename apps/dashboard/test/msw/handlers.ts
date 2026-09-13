@@ -1582,8 +1582,13 @@ async function publish(slug: string, request: Request, live: boolean): Promise<R
 // rule the API does not have either:
 //
 //  - Depth, cycles, `default` meta-validation and `order` completeness are not
-//    mirrored: the builder refuses all four client-side before a save, and the
-//    API is the authority. A test that needs one belongs against the API.
+//    mirrored, and the builder does **not** refuse them client-side: Save is
+//    gated on `dirty` and on the component's name, and on nothing else. Direct
+//    self-embedding is prevented — the picker excludes this component — but a
+//    picker exclusion is not a save gate. So these four are simply not checked
+//    anywhere a screen test can see, and a test that needs one belongs against
+//    the API. (This paragraph used to claim the builder refused all four. It
+//    never did.)
 //
 //  - A `PUT` takes `schema` on any document — a schema document, an `_index`, an
 //    md page, a name this environment has never held. The API answers 422 on all

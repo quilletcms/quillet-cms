@@ -356,6 +356,29 @@ export function placeBuilderProblems(
   }
 }
 
+/**
+ * The same refusal, for a save made from the **JSON** tab (§3.9).
+ *
+ * `placeBuilderProblems` puts each message under the control its path names —
+ * which is right when the builder is what was saved and wrong when the text
+ * was: the builder's model is whatever it held when somebody last left it, and
+ * a message placed against it lands on a control that has nothing to do with
+ * the line that was refused. Worse, the builder panel is not even on screen.
+ *
+ * So nothing is placed. Every message goes to the banner as `path — message`,
+ * which is exactly where the JSON tab's own list reads them from, and the
+ * person is sent to the text that has the problem in it.
+ */
+export function textTabProblems(fields: Record<string, string>): BuilderProblems {
+  return {
+    ...NO_PROBLEMS,
+    unplaced: Object.entries(fields).map(([path, message]) => ({
+      path: path.startsWith(PREFIX) ? path.slice(PREFIX.length) : path,
+      message,
+    })),
+  }
+}
+
 /** Nothing refused, for a screen that has not saved yet. */
 export const NO_PROBLEMS: BuilderProblems = {
   at: () => undefined,

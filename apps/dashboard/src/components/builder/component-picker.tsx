@@ -59,7 +59,17 @@ interface TargetProps extends Options {
  * it so the JSON tab and this select are recognisably about the same thing.
  */
 export function ComponentTarget({ purpose, value, onChange, error, library, self }: TargetProps) {
-  const items = targets({ library, self }, purpose === 'reference')
+  const offered = targets({ library, self }, purpose === 'reference')
+  /**
+   * What this field already points at, even where the library no longer holds
+   * it: a target naming a component somebody has since deleted matched no item
+   * and the trigger fell back to "Choose a component" — a control saying the
+   * field is empty about a field that is not. The API refuses the `$ref` and
+   * the message lands on this control (`model.ts`), so the one thing it must
+   * not do is hide what the message is about.
+   */
+  const stale = value !== '' && value !== ANY_VALUE && !offered.some((item) => item.name === value)
+  const items = stale ? [...offered, { name: value, title: null } as SchemaSummary] : offered
   return (
     <FieldLayout label="Target" error={error}>
       {(wiring) => (

@@ -272,7 +272,7 @@ function readObject(
  * nine rather than lose one silently. So the listed names come first in the
  * order they are listed, and anything unlisted follows in key position.
  */
-function orderedNames(
+export function orderedNames(
   schema: Record<string, unknown>,
   properties: Record<string, unknown>,
 ): string[] {

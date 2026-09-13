@@ -269,3 +269,30 @@ describe('what changed between two versions of a component', () => {
     expect(performance.now() - started).toBeLessThan(1000)
   })
 })
+
+/**
+ * A rename is claimed from an exact match of the whole shape and never guessed
+ * from a similarity — and two fields of one shape are a similarity. Pairing by
+ * position in the new list used to report whichever appeared first as the
+ * rename and the other as an addition, which is a claim about what somebody
+ * did, made by sort order.
+ */
+describe('a rename nothing can be sure of', () => {
+  it('reads as a removal and an addition when two fields share the shape', () => {
+    const rows = textsOf(
+      component({ headline: { type: 'string' } }),
+      component({ heading: { type: 'string' }, strapline: { type: 'string' } }),
+    )
+    expect(rows).toEqual(expect.arrayContaining(['Removed `headline`', 'Added `heading` (Text)']))
+    expect(rows.join(' ')).not.toContain('Renamed')
+  })
+
+  it('still reads as a rename when only one field could be it', () => {
+    expect(
+      textsOf(
+        component({ headline: { type: 'string' } }),
+        component({ heading: { type: 'string' }, count: { type: 'number' } }),
+      ),
+    ).toEqual(expect.arrayContaining(['Renamed `headline` to `heading`']))
+  })
+})
