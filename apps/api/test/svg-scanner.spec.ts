@@ -50,6 +50,22 @@ describe('the SVG scanner', () => {
       'a stylesheet with no escape in it',
       '<svg><style>.a{fill:#36c;font-family:"DejaVu Sans"}</style></svg>',
     ],
+    // The three files the blanket backslash rule used to refuse. A CSS escape
+    // is ordinary in an export; what matters is what it spells once decoded.
+    ['an icon-font glyph escape', '<svg><style>.icon-a:before{content:"\\e901"}</style></svg>'],
+    ['a typographic content escape', '<svg><style>.a:after{content:"\\2014"}</style></svg>'],
+    [
+      'an escaped space in a font family',
+      '<svg><style>.a{font-family:"Font Awesome\\ 5 Free"}</style></svg>',
+    ],
+    [
+      'an escape in a presentation attribute that spells nothing',
+      '<svg><rect fill="\\23 36c"/></svg>',
+    ],
+    // Text content is displayed, never interpreted, so the references in it
+    // are left alone: decoding them would refuse a drawing of a code snippet.
+    ['markup shown as text', '<svg><text>&lt;script&gt;alert(1)&lt;/script&gt;</text></svg>'],
+    ['an ampersand in an attribute value', '<svg><desc>x</desc><rect id="a&amp;b"/></svg>'],
   ])('accepts %s', (_, text) => {
     expect(scanSvg(text)).toBeNull()
   })
@@ -169,15 +185,100 @@ describe('the SVG scanner', () => {
     [
       'an @import hidden behind a CSS escape',
       '<svg><style>@\\69 mport "https://evil.example/x.css";</style></svg>',
-      'css escape',
+      'external reference',
     ],
     [
       'a url() hidden behind a CSS escape in a style attribute',
       '<svg><rect style="fill:\\75 rl(https://evil.example/x.svg#p)"/></svg>',
-      'css escape',
+      'external reference',
+    ],
+    // The same escape spelled as a character reference: the XML parser decodes
+    // it before the CSS tokeniser ever sees it, so the scanner must too.
+    [
+      'a decimal character reference for the backslash in a stylesheet',
+      '<svg><style>@&#92;69 mport "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'a hex character reference for the backslash in a style attribute',
+      '<svg><rect style="fill:&#x5c;75 rl(https://evil.example/x.svg#p)"/></svg>',
+      'external reference',
+    ],
+    [
+      'a named character reference for the backslash',
+      '<svg><style>rect{fill:&bsol;75 rl(https://evil.example/x.svg#p)}</style></svg>',
+      'external reference',
+    ],
+    // Presentation attributes are CSS-tokenised too, and the old rule never
+    // looked at them — a literal escape was enough.
+    [
+      'an escape in a fill presentation attribute',
+      '<svg><rect fill="\\75 rl(https://evil.example/x.svg#p)"/></svg>',
+      'external reference',
+    ],
+    [
+      'an escape in a filter presentation attribute',
+      '<svg><rect filter="\\75 rl(https://evil.example/x.svg#f)"/></svg>',
+      'external reference',
+    ],
+    [
+      'an escape in a mask presentation attribute',
+      '<svg><rect mask="&#92;75 rl(https://evil.example/x.svg#m)"/></svg>',
+      'external reference',
+    ],
+    [
+      'an escape in a clip-path presentation attribute',
+      '<svg><rect clip-path="\\75 rl(https://evil.example/x.svg#c)"/></svg>',
+      'external reference',
+    ],
+    // Decoding closes the entity spellings of every other literal too, not
+    // just the backslash.
+    [
+      'an at-sign written as a character reference',
+      '<svg><style>&#64;import "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    [
+      'a javascript: url written as a character reference',
+      '<svg><rect style="fill:&#106;avascript:alert(1)"/></svg>',
+      'javascript: url',
+    ],
+    // Already refused as written — the value starts with neither `#` nor
+    // `data:image/` — but worth pinning: decoding must not lose it.
+    [
+      'an href whose scheme is written as a character reference',
+      '<svg><a href="&#106;avascript:alert(1)"/></svg>',
+      'external reference',
+    ],
+    // Nesting, one layer deep: `&amp;#92;` is decoded to `&#92;` and then to
+    // the backslash it spells.
+    [
+      'a doubly encoded backslash',
+      '<svg><style>@&amp;#92;69 mport "https://evil.example/x.css";</style></svg>',
+      'external reference',
+    ],
+    // Deeper than the decoder goes. Nothing legitimate needs five rounds, so
+    // text that is still decoding when the budget runs out is refused unread.
+    [
+      'encoding nested past the decoding budget',
+      '<svg><style>@&amp;amp;amp;amp;#92;69 mport "https://evil.example/x.css";</style></svg>',
+      'nested encoding',
     ],
   ])('refuses %s', (_, text, rule) => {
     expect(scanSvg(text)).toBe(rule)
+  })
+
+  it('finishes quickly on a body built to make the decoder backtrack', () => {
+    const big =
+      '<svg>' +
+      '<style'.repeat(50_000) +
+      'a="'.repeat(50_000) +
+      '&amp;'.repeat(50_000) +
+      '\\'.repeat(50_000) +
+      '</svg>'
+    const started = Date.now()
+    scanSvg(big)
+    expect(Date.now() - started).toBeLessThan(2000)
   })
 
   it('finishes quickly on a large body: every rule is anchored on a literal', () => {
