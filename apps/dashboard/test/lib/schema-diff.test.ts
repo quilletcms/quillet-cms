@@ -33,6 +33,21 @@ describe('what changed between two versions of a component', () => {
     ).toEqual(['Added `cta` (Component: cta)'])
   })
 
+  it('names what an added field points at, where that is all it is', () => {
+    expect(
+      textsOf(
+        component({}),
+        component({
+          sections: { type: 'array', items: { oneOf: [{ $ref: 'hero' }, { $ref: 'cta' }] } },
+          related: { type: 'object', 'x-quillet': { ref: '*' } },
+        }),
+      ),
+    ).toEqual([
+      'Added `sections` (Block list: hero, cta)',
+      'Added `related` (Reference: any component)',
+    ])
+  })
+
   it('reports a property only the older one has', () => {
     expect(
       textsOf(

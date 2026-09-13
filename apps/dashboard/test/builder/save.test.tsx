@@ -136,7 +136,9 @@ describe('saving a component', () => {
   it('opens the history from the address the library’s Versions item links to', async () => {
     await renderRoute(`${builderPath('hero')}?versions=true`)
 
-    const sheet = await screen.findByRole('dialog', { name: 'History' })
+    // Named by the component rather than by the document, and `hero` has no
+    // title of its own here — so the sheet says what the library says (§8.3).
+    const sheet = await screen.findByRole('dialog', { name: 'Versions of hero' })
     expect(within(sheet).getByText('_schemas/hero (en-US)')).toBeInTheDocument()
   })
 
@@ -149,7 +151,7 @@ describe('saving a component', () => {
     await renderRoute(builderPath('hero'))
     await user.type(await screen.findByLabelText('Title'), '!')
 
-    await user.click(screen.getByRole('button', { name: 'History' }))
+    await user.click(screen.getByRole('button', { name: 'Versions' }))
 
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
     expect(screen.queryByText('Leave without saving?')).not.toBeInTheDocument()
@@ -164,7 +166,7 @@ describe('saving a component', () => {
     await renderRoute(builderPath('hero'))
     await user.type(await screen.findByLabelText('Title'), '!')
 
-    await user.click(screen.getByRole('button', { name: 'History' }))
+    await user.click(screen.getByRole('button', { name: 'Versions' }))
     const sheet = await screen.findByRole('dialog')
     await user.click(within(sheet).getAllByRole('button', { name: 'View' })[0])
 

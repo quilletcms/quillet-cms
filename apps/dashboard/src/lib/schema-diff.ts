@@ -403,9 +403,19 @@ function typeLabel(type: BuilderType): string {
   return BUILDER_TYPES.find((entry) => entry.value === type)?.label ?? type
 }
 
-/** What a field that has just appeared is, in the fewest words that identify it. */
+/**
+ * What a field that has just appeared is, in the fewest words that identify it.
+ *
+ * The type on its own for most of them, and the type *and what it points at*
+ * for the three that are nothing without it: an embedded component, a
+ * reference and a block list are all "a hole shaped like something else", and
+ * "Added `sections` (Block list)" answers none of the question.
+ */
 function what(field: BuilderField): string {
   const label = typeLabel(field.type)
+  if (field.type === 'blocks') {
+    return field.blocks.length === 0 ? label : `${label}: ${field.blocks.join(', ')}`
+  }
   if (field.type !== 'component' && field.type !== 'reference') return label
   return field.target === '' ? label : `${label}: ${target(field.target)}`
 }

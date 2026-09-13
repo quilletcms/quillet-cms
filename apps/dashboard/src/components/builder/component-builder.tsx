@@ -8,7 +8,7 @@ import { TopBarActions } from '@/components/shell/slots'
 import { Banner } from '@/components/states/banner'
 import { LoadingState } from '@/components/states/loading-state'
 import { Button } from '@/components/ui/button'
-import { HistorySheet } from '@/components/versions/history-sheet'
+import { ComponentVersions } from '@/components/components/component-versions'
 import { PublishControls } from '@/components/versions/publish-controls'
 import { componentLabel } from '@/lib/components'
 import { copy } from '@/lib/copy'
@@ -41,9 +41,15 @@ interface ComponentBuilderProps {
   /** The component's name, or `null` on the New component screen. */
   name: string | null
   doc: DocumentView | null
-  /** Whether `?versions=` has the history sheet open (§6.7). */
+  /** Whether `?versions=` has the Versions sheet open (§6.7). */
   versionsOpen?: boolean
   onVersionsChange?: (open: boolean) => void
+  /**
+   * Awaited after a restore, and the reason it exists: the draft is seeded
+   * once, on the way in (`use-builder-draft.ts`), so a body written underneath
+   * it is only on screen once this screen has been opened again on it.
+   */
+  onRestored?: () => void | Promise<void>
 }
 
 /**
@@ -61,6 +67,7 @@ export function ComponentBuilder({
   doc,
   versionsOpen = false,
   onVersionsChange,
+  onRestored,
 }: ComponentBuilderProps) {
   const draft = useBuilderDraft({
     slug: project.slug,
@@ -122,13 +129,15 @@ export function ComponentBuilder({
               }
               onUnpublishClosed={unpublish.reset}
             />
-            <HistorySheet
+            <ComponentVersions
               slug={project.slug}
               env={env.key}
-              documentKey={doc.key}
-              locale={doc.locale}
+              doc={doc}
+              name={heading}
+              dirty={draft.dirty}
               open={versionsOpen}
-              onOpenChange={onVersionsChange}
+              onOpenChange={(next) => onVersionsChange?.(next)}
+              onRestored={() => onRestored?.()}
             />
           </>
         )}

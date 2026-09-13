@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { createFileRoute, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { z } from 'zod'
 import { useDocument } from '@/api/hooks/documents'
@@ -41,6 +42,13 @@ function BuilderPage() {
   const { name } = Route.useParams()
   const { versions, version } = Route.useSearch()
   const navigate = useNavigate()
+  // Bumped by a restore, and it is part of the builder's key: the draft is
+  // seeded from the document once, on the way in, so a body the sheet has just
+  // written underneath it only reaches the screen by opening the screen again.
+  // Deliberately not the document's own version — that changes on every save,
+  // and remounting after a save would throw away the tab, the scroll and the
+  // rows somebody had open, to put back the very body they are looking at.
+  const [restored, setRestored] = useState(0)
   const key = `${SCHEMAS_SEGMENT}/${name}`
   const doc = useDocument(project.slug, env.key, key, project.defaultLocale)
 
@@ -80,7 +88,7 @@ function BuilderPage() {
     <ComponentBuilder
       // Keyed by what is being edited: another component is a different draft,
       // not this one with a new body in it.
-      key={key}
+      key={`${key}#${restored}`}
       project={project}
       env={env}
       urlEnv={urlEnv}
@@ -94,6 +102,13 @@ function BuilderPage() {
           replace: true,
         })
       }
+      onRestored={async () => {
+        // The read first, then the remount: mounting the builder on the
+        // document as it was a moment ago would show the version it just
+        // replaced, and call it an unsaved edit.
+        await doc.refetch()
+        setRestored((was) => was + 1)
+      }}
     />
   )
 }

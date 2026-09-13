@@ -20,7 +20,7 @@ describe('the two views of one component', () => {
     // `.d.ts` and the file the CLI pulls all call this thing.
     expect(heading.nextElementSibling).toHaveTextContent('hero')
     expect(screen.getByRole('tab', { name: 'Builder' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('button', { name: 'History' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Versions' })).toBeInTheDocument()
     expect(screen.getByText('Published v1')).toBeInTheDocument()
   })
 
