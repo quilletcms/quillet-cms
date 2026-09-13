@@ -78,6 +78,16 @@ function MediaPage() {
 
   const filtered = deferredQ !== '' || type !== 'all'
   const empty = assets.isSuccess && assets.items.length === 0
+  /**
+   * Whether there is a listing for a control to act on at all.
+   *
+   * `empty` is `false` while the listing failed — `isSuccess` is what makes it
+   * — so keying the header and the filters off it alone drew the error state
+   * under a search box, a Type and a layout that could not change anything,
+   * and an Upload whose result the page had no way to show. The usage line was
+   * already suppressed here; the rest of the row belongs with it.
+   */
+  const listable = !assets.isError && !(empty && !filtered)
 
   const uploadButton = (
     <Button onClick={() => fileInput.current?.click()}>
@@ -128,15 +138,16 @@ function MediaPage() {
         </div>
         {/* The header offers the upload whenever there is a list — or a filter
             hiding one; the empty state below is the only offer when the
-            project holds nothing at all. */}
-        {empty && !filtered ? null : uploadButton}
+            project holds nothing at all, and the error state offers none. */}
+        {listable ? uploadButton : null}
       </div>
 
-      {/* A search box, a type and a layout over nothing at all are three
-          controls that cannot change what is on screen. They come back with
-          the first file — and stay while a filter is what emptied the page,
-          because that is the state they are the way out of. */}
-      {empty && !filtered ? null : (
+      {/* A search box, a type and a layout over nothing at all — or over a
+          listing that never arrived — are three controls that cannot change
+          what is on screen. They come back with the first file, and stay while
+          a filter is what emptied the page, because that is the state they are
+          the way out of. */}
+      {listable ? (
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex min-w-60 flex-1 flex-col gap-1">
             <label htmlFor="media-search" className="text-xs font-medium text-muted-foreground">
@@ -169,7 +180,7 @@ function MediaPage() {
           </div>
           <LayoutToggle value={layout} onChange={setLayout} />
         </div>
-      )}
+      ) : null}
 
       {/* `multiple` because a folder of files is the ordinary case. Hidden
           rather than `sr-only`: the button above is the control, and a second

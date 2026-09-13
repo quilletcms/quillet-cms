@@ -90,6 +90,15 @@ describe('the media page', () => {
     expect(alert).toHaveTextContent(BROKE)
     expect(within(alert).queryByRole('button')).toBeNull()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    // A search box, a Type and a layout over a listing that never arrived are
+    // three controls that cannot change what is on screen — the same rule the
+    // empty project keeps, which `empty` (false while `isError`) did not reach.
+    expect(screen.queryByRole('searchbox', { name: 'Search by name' })).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Type' })).toBeNull()
+    expect(screen.queryByRole('radiogroup', { name: 'Layout' })).toBeNull()
+    // And nothing to upload into a listing the page could not read: the usage
+    // line is already suppressed here, and the offer belongs with it.
+    expect(screen.queryByRole('button', { name: 'Upload files' })).toBeNull()
   })
 
   it('lists every file as a tile named by the file, described by its size and dimensions', async () => {
