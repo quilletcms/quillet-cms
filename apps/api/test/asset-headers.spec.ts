@@ -1,4 +1,4 @@
-import { dispositionFor, isInline, parseRange } from '../src/delivery/asset-headers'
+import { dispositionFor, isInline, nameForVariant, parseRange } from '../src/delivery/asset-headers'
 
 describe('asset response headers', () => {
   it.each([
@@ -44,4 +44,22 @@ describe('asset response headers', () => {
     ['font/woff2', false],
     ['application/zip', false],
   ])('isInline(%s) is %s', (mime, expected) => expect(isInline(mime as string)).toBe(expected))
+
+  /**
+   * A variant is not the file that was uploaded, and the name it downloads
+   * under has to say so: a `hero.png` served as WebP under `hero.png` is a file
+   * every operating system opens with the wrong application.
+   */
+  it.each([
+    ['hero.png', 'webp', 'hero.webp'],
+    ['hero.png', 'jpeg', 'hero.jpg'],
+    ['shot.jpeg', 'avif', 'shot.avif'],
+    ['a.b.c.gif', 'png', 'a.b.c.png'],
+    // Nothing to replace: the extension is added rather than a dot invented.
+    ['untitled', 'webp', 'untitled.webp'],
+  ])('nameForVariant(%p, %p) is %p', (name, format, expected) => {
+    expect(nameForVariant(name as string, format as 'webp' | 'avif' | 'jpeg' | 'png')).toBe(
+      expected,
+    )
+  })
 })

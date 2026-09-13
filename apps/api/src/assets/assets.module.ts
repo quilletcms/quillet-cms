@@ -16,10 +16,11 @@ import { Asset, AssetSchema, type AssetDocument } from './schemas/asset.schema'
 import { ASSET_STORE, type AssetStore } from './store/asset-store'
 import { assetStoreProvider } from './store/store.provider'
 import { AssetUploadRateLimitGuard } from './upload-rate-limit.guard'
+import { VariantsService } from './variants.service'
 
 /**
  * Assets: the model, the store adapter behind `ASSET_STORE`, the management
- * routes, and (from Task 6) the variant generator. It never imports
+ * routes, and the variant generator the public bytes route transforms with. It never imports
  * `DocumentsModule` — `DocumentsModule` imports *it* for the target checks and
  * the resolver's inlining — so the `Document` and `DocumentVersion` models the
  * `in_use` guard and the references route read are registered here with their
@@ -44,8 +45,14 @@ import { AssetUploadRateLimitGuard } from './upload-rate-limit.guard'
     ]),
   ],
   controllers: [AssetsController],
-  providers: [assetStoreProvider, AssetsService, AssetUrls, AssetUploadRateLimitGuard],
-  exports: [ASSET_STORE, AssetsService, AssetUrls, MongooseModule],
+  providers: [
+    assetStoreProvider,
+    AssetsService,
+    AssetUrls,
+    AssetUploadRateLimitGuard,
+    VariantsService,
+  ],
+  exports: [ASSET_STORE, AssetsService, AssetUrls, VariantsService, MongooseModule],
 })
 export class AssetsModule implements OnApplicationBootstrap {
   constructor(

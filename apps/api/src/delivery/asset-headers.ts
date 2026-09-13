@@ -1,3 +1,5 @@
+import type { VariantFormat } from '../assets/views'
+
 /**
  * The headers the public bytes route answers with, as pure functions.
  *
@@ -83,3 +85,22 @@ export function parseRange(
  */
 export const contentTypeOf = (mime: string): string =>
   mime === 'image/svg+xml' ? 'image/svg+xml; charset=utf-8' : mime
+
+/** The extension each output format downloads under; `jpeg` is spelled `.jpg`. */
+const VARIANT_EXTENSIONS: Record<VariantFormat, string> = {
+  webp: '.webp',
+  avif: '.avif',
+  jpeg: '.jpg',
+  png: '.png',
+}
+
+/**
+ * What a variant is called once it is saved.
+ *
+ * A `hero.png` served as WebP has to arrive as `hero.webp`: the extension is
+ * what an operating system picks an application by, and the one thing certain
+ * about a variant is that it is no longer the format the name promised. A name
+ * with no extension gains one rather than having a dot invented for it.
+ */
+export const nameForVariant = (name: string, format: VariantFormat): string =>
+  name.replace(/\.[^.]+$/, '') + VARIANT_EXTENSIONS[format]

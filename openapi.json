@@ -896,7 +896,7 @@
             }
           },
           "503": {
-            "description": "The asset store cannot be reached. Retry shortly.",
+            "description": "The asset store cannot be reached, or the image transform queue is full. Retry shortly.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1356,7 +1356,7 @@
             }
           },
           "503": {
-            "description": "The asset store cannot be reached. Retry shortly.",
+            "description": "The asset store cannot be reached, or the image transform queue is full. Retry shortly.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4688,7 +4688,7 @@
             }
           },
           "503": {
-            "description": "The asset store cannot be reached. Retry shortly.",
+            "description": "The asset store cannot be reached, or the image transform queue is full. Retry shortly.",
             "content": {
               "application/json": {
                 "schema": {

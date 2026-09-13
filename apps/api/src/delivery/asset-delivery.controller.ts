@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common'
 import { ApiExcludeEndpoint } from '@nestjs/swagger'
 import type { Request, Response } from 'express'
+import type { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { isAssetId } from '../assets/asset-id'
 import { AssetsService } from '../assets/assets.service'
@@ -19,18 +20,23 @@ import type { AssetDocument } from '../assets/schemas/asset.schema'
 import {
   AssetKeyError,
   ASSET_STORE,
+  variantKey,
   type AssetStore,
   type StoredObject,
 } from '../assets/store/asset-store'
-import { variantQuerySchema } from '../assets/variant-query'
+import { parseVariantQuery, variantQuerySchema } from '../assets/variant-query'
+import { VariantsService, type Variant } from '../assets/variants.service'
 import { StorageUnavailableException } from '../common/errors/storage-unavailable'
+import { TransformBusyException } from '../common/errors/transform-busy'
 import { ifNoneMatches } from '../common/http/if-none-match'
+import { ConfigService } from '../config/config.module'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
 import { ProjectsService } from '../projects/projects.service'
 import {
   ASSET_CACHE_CONTROL,
   contentTypeOf,
   dispositionFor,
+  nameForVariant,
   parseRange,
   SVG_CSP,
 } from './asset-headers'
@@ -115,6 +121,8 @@ export class AssetDeliveryController {
   constructor(
     private readonly projects: ProjectsService,
     private readonly assets: AssetsService,
+    private readonly variants: VariantsService,
+    private readonly config: ConfigService,
     @Inject(ASSET_STORE) private readonly store: AssetStore,
   ) {}
 
@@ -195,20 +203,49 @@ export class AssetDeliveryController {
       res.setHeader('Cache-Control', 'no-store')
       throw new NotFoundException(NOT_FOUND)
     }
-    const etag = `"${asset.sha256}"`
+    // Before a single serving header is set. A refused `?w=` must not go out
+    // wearing a year of immutable caching, an `ETag` and a filename for bytes
+    // this answer does not carry.
+    let variant: Variant | null
+    try {
+      const asked = parseVariantQuery(req.query, this.config.get().assets.imageWidths)
+      variant = this.variants.decide(asset, asked)
+    } catch (err) {
+      this.retract(res)
+      throw err
+    }
+
+    // The variant's own strong tag (§6.5): the same URL with a different `?w=`
+    // is different bytes, and a cache in front has to be able to tell them
+    // apart without asking.
+    const etag = variant
+      ? `"${asset.sha256}-w${variant.width}-${variant.format}"`
+      : `"${asset.sha256}"`
+    const mime = variant ? `image/${variant.format}` : asset.mime
     res.setHeader('ETag', etag)
     res.setHeader('Cache-Control', ASSET_CACHE_CONTROL)
-    res.setHeader('Accept-Ranges', 'bytes')
     res.setHeader('X-Content-Type-Options', 'nosniff')
-    res.setHeader('Content-Type', contentTypeOf(asset.mime))
-    res.setHeader('Content-Disposition', dispositionFor(asset.mime, asset.name))
+    res.setHeader('Content-Type', variant ? mime : contentTypeOf(asset.mime))
+    res.setHeader(
+      'Content-Disposition',
+      dispositionFor(mime, variant ? nameForVariant(asset.name, variant.format) : asset.name),
+    )
+    // A variant is small and never ranged (§6.1), so it does not advertise
+    // what it will not honour. An SVG never becomes a variant, so its CSP is
+    // unconditional.
+    if (!variant) res.setHeader('Accept-Ranges', 'bytes')
     if (asset.mime === 'image/svg+xml') res.setHeader('Content-Security-Policy', SVG_CSP)
 
     // Both conditional answers are decided before the store is asked for
-    // anything, so neither can leave a stream behind to be cleaned up.
+    // anything, so neither can leave a stream behind to be cleaned up — and a
+    // 304 on a variant costs no transform at all.
     const header = req.headers['if-none-match']
     if (ifNoneMatches(typeof header === 'string' ? header : undefined, etag)) {
       res.status(304).end()
+      return
+    }
+    if (variant) {
+      await this.transform(res, asset, variant, withBody)
       return
     }
     // A range wholly past the end is answered here rather than by the adapters:
@@ -225,6 +262,43 @@ export class AssetDeliveryController {
       return
     }
     await this.stream(res, asset.storageKey, asset.size, range, withBody)
+  }
+
+  /**
+   * A scaled, re-encoded copy — from the store, or made now (§7).
+   *
+   * Everything the answer had promised comes back off on a failure, the busy
+   * 503 included: the caller is about to be handed a JSON envelope, and it must
+   * not inherit the year of immutable caching a transform that did not happen
+   * would have earned.
+   */
+  private async transform(
+    res: Response,
+    asset: AssetDocument,
+    variant: Variant,
+    withBody: boolean,
+  ): Promise<void> {
+    let made: { stream: Readable; size: number }
+    try {
+      made = await this.variants.serve(asset, variant)
+    } catch (err) {
+      this.retract(res)
+      // How long to wait before asking again, when the queue is what refused.
+      if (err instanceof TransformBusyException) res.setHeader('Retry-After', '2')
+      throw err
+    }
+    res.setHeader('Content-Length', String(made.size))
+    // A `HEAD` gets the length the transform produced and none of its bytes.
+    if (!withBody) {
+      made.stream.destroy()
+      res.end()
+      return
+    }
+    await this.send(
+      res,
+      made.stream,
+      variantKey(String(asset.projectId), asset._id, variant.width, variant.format),
+    )
   }
 
   private async lookup(slug: string, id: string): Promise<AssetDocument | null> {
@@ -267,19 +341,29 @@ export class AssetDeliveryController {
       this.retract(res)
       throw new NotFoundException(NOT_FOUND)
     }
-    // The client may already have gone while the store was being opened.
+    await this.send(res, object.stream, key)
+  }
+
+  /**
+   * The bytes out, and the stream closed whatever happens.
+   *
+   * Shared by the original and the variant, because the invariant is the same
+   * for both: a source stream is never left dangling. On S3 it is a pooled
+   * socket the SDK cannot reuse until the body is drained or the stream is
+   * destroyed, so one abandoned download would cost a connection for good; on a
+   * variant it is also the temporary file the transform wrote, which is removed
+   * when the stream closes and would otherwise stay in `tmpdir` for ever.
+   */
+  private async send(res: Response, stream: Readable, key: string): Promise<void> {
+    // The client may already have gone while the bytes were being made ready.
     if (res.destroyed) {
-      object.stream.destroy()
+      stream.destroy()
       return
     }
-
     try {
-      await pipeline(object.stream, res)
+      await pipeline(stream, res)
     } catch (err) {
-      // The store's stream is never left dangling: on S3 it is a pooled socket
-      // the SDK cannot reuse until the body is drained or the stream destroyed,
-      // so one abandoned download would cost a connection for good.
-      object.stream.destroy()
+      stream.destroy()
       // The bytes have begun. There is no status left to change and no envelope
       // left to send, so the only honest signal is a body that stops short —
       // and nothing is rethrown, because the exception filter would otherwise

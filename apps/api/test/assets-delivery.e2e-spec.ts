@@ -1,4 +1,6 @@
 import type { INestApplication } from '@nestjs/common'
+import { getModelToken } from '@nestjs/mongoose'
+import type { Model } from 'mongoose'
 import { get as httpGet } from 'node:http'
 import { mkdtemp, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
@@ -6,6 +8,10 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import request from 'supertest'
+import sharp from 'sharp'
+import { Asset, type AssetDocument } from '../src/assets/schemas/asset.schema'
+import { ASSET_STORE, variantKey, type AssetStore } from '../src/assets/store/asset-store'
+import { VariantsService } from '../src/assets/variants.service'
 import { ConfigService } from '../src/config/config.module'
 import { JsonLogger } from '../src/common/logging/logger'
 import {
@@ -20,7 +26,14 @@ import { withTestApp, type TestApp } from './setup'
 type Fixture = { media: AssetsClient; slug: string; cookie: string[] }
 
 /** What an upload answered with — `AssetView`, as far as these suites read it. */
-type Uploaded = { id: string; size: number; sha256: string; name: string; mime: string }
+type Uploaded = {
+  id: string
+  size: number
+  sha256: string
+  name: string
+  mime: string
+  width: number | null
+}
 
 /** A WOFF2 header: the sniffer calls it `font/woff2`, which is on the allow-list. */
 const WOFF2 = Buffer.concat([
@@ -182,6 +195,188 @@ describe('delivering asset bytes', () => {
 
   it('is not rate limited and needs no Authorization', async () => {
     for (let n = 0; n < 5; n++) await bytesOf(fx.slug, png.id).expect(200)
+  })
+
+  /**
+   * `?w=` and `?f=` (§7.1).
+   *
+   * Declared last because the suite above uploads and then deletes
+   * `still.gif`, and an upload of bytes the project already holds is a 200 on
+   * the row that exists rather than a new one.
+   */
+  describe('variants', () => {
+    let wide: Uploaded
+    let photo: Uploaded
+    let still: Uploaded
+    const store = () => app.get<AssetStore>(ASSET_STORE)
+    const projectOf = async (id: string): Promise<string> => {
+      const rows = app.get<Model<AssetDocument>>(getModelToken(Asset.name))
+      const row = await rows.findById(id).lean().exec()
+      return String(row!.projectId)
+    }
+
+    beforeAll(async () => {
+      wide = (await fx.media.upload('wide.png').expect(201)).body as Uploaded
+      photo = (await fx.media.upload('photo.jpg').expect(201)).body as Uploaded
+      // Whether this creates the row or finds the one the delete test left
+      // behind does not matter; what is served from it does.
+      still = (await fx.media.upload('still.gif')).body as Uploaded
+    })
+
+    it('scales and re-encodes a raster image, with no EXIF and the right headers', async () => {
+      const res = await bytesOf(fx.slug, wide.id, '?w=640&f=webp').expect(200)
+      expect(res.headers['content-type']).toBe('image/webp')
+      expect(res.headers.etag).toBe(`"${wide.sha256}-w640-webp"`)
+      expect(res.headers['cache-control']).toBe('public, max-age=31536000, immutable')
+      expect(res.headers['content-disposition']).toBe(
+        `inline; filename="wide.webp"; filename*=UTF-8''wide.webp`,
+      )
+      expect(res.headers['content-length']).toBe(String(res.body.length))
+      const meta = await sharp(Buffer.from(res.body)).metadata()
+      expect(meta).toMatchObject({ format: 'webp', width: 640, height: 360 })
+      expect(meta.exif).toBeUndefined()
+      // Cached under the variant key: the second read finds it in the store.
+      const key = variantKey(await projectOf(wide.id), wide.id, 640, 'webp')
+      expect(await store().head(key)).not.toBeNull()
+      const again = await bytesOf(fx.slug, wide.id, '?w=640&f=webp').expect(200)
+      expect(again.headers.etag).toBe(res.headers.etag)
+      expect(Buffer.from(again.body).equals(Buffer.from(res.body))).toBe(true)
+    })
+
+    it('never upscales and caches under the effective width', async () => {
+      const res = await bytesOf(fx.slug, wide.id, '?w=2560').expect(200)
+      expect(res.headers.etag).toBe(`"${wide.sha256}-w2400-png"`)
+      expect((await sharp(Buffer.from(res.body)).metadata()).width).toBe(2400)
+      // `?w=2560` and `?w=2400` are one variant, so there is one cache entry.
+      expect(
+        await store().head(variantKey(await projectOf(wide.id), wide.id, 2560, 'png')),
+      ).toBeNull()
+      expect(
+        await store().head(variantKey(await projectOf(wide.id), wide.id, 2400, 'png')),
+      ).not.toBeNull()
+
+      const avif = await bytesOf(fx.slug, wide.id, '?f=avif').expect(200)
+      expect(avif.headers['content-type']).toBe('image/avif')
+      expect(avif.headers.etag).toBe(`"${wide.sha256}-w2400-avif"`)
+      const jpeg = await bytesOf(fx.slug, wide.id, '?w=320&f=jpeg').expect(200)
+      expect((await sharp(Buffer.from(jpeg.body)).metadata()).format).toBe('jpeg')
+      expect(jpeg.headers['content-disposition']).toBe(
+        `inline; filename="wide.jpg"; filename*=UTF-8''wide.jpg`,
+      )
+    })
+
+    it('applies orientation before it scales', async () => {
+      const jpg = (await fx.media.upload('rotated.jpg').expect(201)).body as Uploaded
+      const res = await bytesOf(fx.slug, jpg.id, '?w=320&f=png').expect(200)
+      const meta = await sharp(Buffer.from(res.body)).metadata()
+      expect(meta.width).toBeLessThanOrEqual(300)
+      expect(meta.height).toBeGreaterThan(meta.width!)
+    })
+
+    it('refuses a width or format off the list, on the field, and caches neither', async () => {
+      let res = await bytesOf(fx.slug, png.id, '?w=999').expect(422)
+      expect(res.body.fields).toEqual({ w: 'Use one of: 320, 640, 960, 1280, 1920, 2560.' })
+      // A refusal wears none of what a 200 would have promised.
+      expect(res.headers['cache-control']).toBe('no-store')
+      expect(res.headers.etag).not.toBe(`"${png.sha256}"`)
+      expect(res.headers['content-disposition']).toBeUndefined()
+
+      res = await bytesOf(fx.slug, png.id, '?f=gif').expect(422)
+      expect(res.body.fields).toEqual({ f: 'Use one of: webp, avif, jpeg, png.' })
+      expect(res.headers['cache-control']).toBe('no-store')
+    })
+
+    it('ignores w and f on an animated GIF, an SVG and a non-image, and ignores Range on a variant', async () => {
+      let res = await bytesOf(fx.slug, gif.id, '?w=320&f=webp').expect(200)
+      expect(res.headers['content-type']).toBe('image/gif')
+      expect(res.headers.etag).toBe(`"${gif.sha256}"`)
+      expect(Buffer.from(res.body).equals(readFileSync(join(FIXTURES, 'animated.gif')))).toBe(true)
+
+      res = await bytesOf(fx.slug, svg.id, '?w=320').expect(200)
+      expect(res.headers['content-type']).toBe('image/svg+xml; charset=utf-8')
+      expect(res.headers.etag).toBe(`"${svg.sha256}"`)
+
+      res = await bytesOf(fx.slug, pdf.id, '?f=webp').expect(200)
+      expect(res.headers['content-type']).toBe('application/pdf')
+      expect(res.headers.etag).toBe(`"${pdf.sha256}"`)
+
+      // A still GIF is a variant source, and a variant is small enough that a
+      // range over it is answered whole (§6.1).
+      res = await bytesOf(fx.slug, still.id, '?w=320').set('Range', 'bytes=0-1').expect(200)
+      expect(res.headers['content-type']).toBe('image/png')
+      expect(res.headers['content-range']).toBeUndefined()
+      expect(res.headers['accept-ranges']).toBeUndefined()
+    })
+
+    it('waits for the replica holding the transform lock, and serves what it wrote', async () => {
+      const key = variantKey(await projectOf(wide.id), wide.id, 320, 'webp')
+      await harness.redis.set(`q:av:${wide.id}:320.webp`, '1', 'EX', 30, 'NX')
+      // "The other replica" finishes 300 ms later with a 1×1 webp of its own.
+      const theirs = await sharp({
+        create: { width: 1, height: 1, channels: 3, background: '#000' },
+      })
+        .webp()
+        .toBuffer()
+      const path = join(tmpdir(), `quillet-test-variant-${Date.now()}`)
+      await writeFile(path, theirs)
+      setTimeout(
+        () => void store().put(key, { path, size: theirs.length, mime: 'image/webp' }),
+        300,
+      )
+      const res = await bytesOf(fx.slug, wide.id, '?w=320&f=webp').expect(200)
+      expect(Buffer.from(res.body).equals(theirs)).toBe(true)
+      await harness.redis.del(`q:av:${wide.id}:320.webp`)
+      await rm(path, { force: true })
+    })
+
+    it('generates anyway when the lock holder never delivers', async () => {
+      await harness.redis.set(`q:av:${photo.id}:320.jpeg`, '1', 'EX', 30, 'NX')
+      const res = await bytesOf(fx.slug, photo.id, '?w=320&f=jpeg').expect(200)
+      expect((await sharp(Buffer.from(res.body)).metadata()).width).toBe(320)
+      await harness.redis.del(`q:av:${photo.id}:320.jpeg`)
+    }, 15_000)
+
+    it('answers 503 with Retry-After when the transform queue is full', async () => {
+      const variants = app.get(VariantsService) as unknown as { pending: number }
+      const before = variants.pending
+      variants.pending = VariantsService.MAX_PENDING
+      try {
+        const res = await bytesOf(fx.slug, png.id, '?f=webp').expect(503)
+        expect(res.body).toEqual({
+          error: 'unavailable',
+          message: 'Too many images are being processed; try again shortly.',
+        })
+        expect(res.headers['retry-after']).toBe('2')
+        // A half-served transform leaves none of the asset's caching behind.
+        expect(res.headers['cache-control']).toBe('no-store')
+        expect(res.headers.etag).not.toBe(`"${png.sha256}-w1-webp"`)
+        expect(res.headers['content-disposition']).toBeUndefined()
+      } finally {
+        variants.pending = before
+      }
+    })
+
+    /**
+     * Bytes are immutable, so a variant never goes stale under its original —
+     * the only way an original stops being what it was is a delete, and a
+     * delete takes the whole `{projectId}/{assetId}/` prefix with it (§4.2).
+     */
+    it('drops every cached variant when the asset is deleted', async () => {
+      // Bytes of its own, so the upload is this asset rather than a dedup onto
+      // one another test is still reading variants of.
+      const bytes = await sharp({
+        create: { width: 4, height: 4, channels: 3, background: '#123456' },
+      })
+        .png()
+        .toBuffer()
+      const one = (await fx.media.upload([bytes, 'doomed.png']).expect(201)).body as Uploaded
+      await bytesOf(fx.slug, one.id, '?f=webp').expect(200)
+      const key = variantKey(await projectOf(one.id), one.id, one.width!, 'webp')
+      expect(await store().head(key)).not.toBeNull()
+
+      await fx.media.del(one.id).expect(204)
+      expect(await store().head(key)).toBeNull()
+    })
   })
 })
 

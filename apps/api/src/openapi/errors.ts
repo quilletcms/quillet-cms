@@ -295,7 +295,8 @@ export const ERROR_RESPONSES = {
   },
   storageUnavailable: {
     status: 503,
-    description: 'The asset store cannot be reached. Retry shortly.',
+    description:
+      'The asset store cannot be reached, or the image transform queue is full. Retry shortly.',
     schema: errorRef('StorageUnavailable'),
   },
 } as const satisfies Record<string, ErrorResponse>

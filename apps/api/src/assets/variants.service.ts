@@ -1,0 +1,202 @@
+import { Inject, Injectable, Logger } from '@nestjs/common'
+import type Redis from 'ioredis'
+import { randomBytes } from 'node:crypto'
+import { createReadStream, createWriteStream } from 'node:fs'
+import { rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import sharp from 'sharp'
+import { StorageUnavailableException } from '../common/errors/storage-unavailable'
+import { TransformBusyException } from '../common/errors/transform-busy'
+import { REDIS } from '../db/redis.module'
+import { isVariantSource, MAX_PIXELS } from './image-probe'
+import type { Asset } from './schemas/asset.schema'
+import { ASSET_STORE, originalKey, variantKey, type AssetStore } from './store/asset-store'
+import type { VariantRequest } from './variant-query'
+import type { VariantFormat } from './views'
+
+/** A variant that can actually be made: the *effective* width, never the asked-for one. */
+export type Variant = { width: number; format: VariantFormat }
+
+/** What deciding a variant needs to know about the image. */
+type Source = Pick<Asset, 'mime' | 'animated' | 'width'>
+
+/** What serving one needs to know about the row. */
+type Stored = Pick<Asset, '_id' | 'projectId' | 'mime'>
+
+/**
+ * Fixed, because they are what browsers decode (§7.1).
+ *
+ * Not configurable, and not negotiated on `Accept`: an explicit `?f=` gives a
+ * URL exactly one body, which is what a CDN cache and a `srcset` both want.
+ */
+export const ENCODINGS = {
+  webp: { quality: 80 },
+  avif: { quality: 50, effort: 4 },
+  jpeg: { quality: 82, mozjpeg: true },
+  png: {},
+} satisfies Record<VariantFormat, object>
+
+/** The original's own format is kept when `f` is absent; GIF is not an output format. */
+export function defaultFormatOf(mime: string): VariantFormat {
+  switch (mime) {
+    case 'image/jpeg':
+      return 'jpeg'
+    case 'image/webp':
+      return 'webp'
+    case 'image/avif':
+      return 'avif'
+    default:
+      return 'png'
+  }
+}
+
+/**
+ * Which variant a request gets, if any.
+ *
+ * The effective width is the smaller of the asked-for and the image's own, so
+ * `?w=2560` on a 2400-pixel image and `?w=2400` are one variant rather than two
+ * cache entries holding identical bytes — and a variant is never larger in
+ * pixels than the original it came from. An SVG, an animated GIF or a non-image
+ * takes no variant however it is asked, and neither does a request that asked
+ * for nothing (§7.1, §7.4, §7.5).
+ */
+export function decideVariant(asset: Source, request: VariantRequest): Variant | null {
+  if (!isVariantSource(asset.mime) || asset.animated || asset.width === null) return null
+  if (request.width === null && request.format === null) return null
+  return {
+    width: request.width === null ? asset.width : Math.min(request.width, asset.width),
+    format: request.format ?? defaultFormatOf(asset.mime),
+  }
+}
+
+/** How long a winner holds the lock, and how long a loser waits for its file. */
+const LOCK_TTL_SECONDS = 30
+const WAIT_MS = 5_000
+const POLL_MS = 250
+
+@Injectable()
+export class VariantsService {
+  /**
+   * More than this many transforms pending in one process is a 503.
+   *
+   * The ceiling is a denial-of-service control rather than a tuning knob: this
+   * route is public and unauthenticated, a 50-megapixel decode costs `sharp`
+   * something like 200 MB of working memory (§7.6), and an unbounded queue
+   * would turn a burst of distinct `?w=` URLs into a pod that dies of it. A
+   * refusal a caller can retry is a better answer than a restart.
+   */
+  static readonly MAX_PENDING = 32
+  private readonly logger = new Logger(VariantsService.name)
+  private pending = 0
+
+  constructor(
+    @Inject(ASSET_STORE) private readonly store: AssetStore,
+    @Inject(REDIS) private readonly redis: Redis,
+  ) {}
+
+  decide(asset: Source, request: VariantRequest): Variant | null {
+    return decideVariant(asset, request)
+  }
+
+  /**
+   * The variant's bytes: from the store if any replica has made it, else made
+   * here under a cross-replica lock and stored before it is answered (§7.2).
+   *
+   * The lock is an optimisation, not a correctness rule — the write is
+   * idempotent and every replica would produce the same bytes — so a loser that
+   * waits out its five seconds generates the variant itself rather than
+   * failing. What the lock buys is that a cold URL hit by a hundred readers at
+   * once costs one transform instead of a hundred.
+   */
+  async serve(asset: Stored, variant: Variant): Promise<{ stream: Readable; size: number }> {
+    const projectId = String(asset.projectId)
+    const key = variantKey(projectId, asset._id, variant.width, variant.format)
+    const found = await this.fromStore(key)
+    if (found) return found
+
+    const lock = `q:av:${asset._id}:${variant.width}.${variant.format}`
+    const won = (await this.redis.set(lock, '1', 'EX', LOCK_TTL_SECONDS, 'NX')) === 'OK'
+    if (!won) {
+      for (let waited = 0; waited < WAIT_MS; waited += POLL_MS) {
+        await new Promise((resolve) => setTimeout(resolve, POLL_MS))
+        const ready = await this.fromStore(key)
+        if (ready) return ready
+      }
+    }
+    try {
+      return await this.generate(projectId, asset, variant, key)
+    } finally {
+      // Released whatever happened, a refusal included: a lock held for its
+      // full thirty seconds after a failure would make every other replica
+      // wait five of them for a file that is never coming.
+      if (won) await this.redis.del(lock).catch(() => undefined)
+    }
+  }
+
+  private async fromStore(key: string): Promise<{ stream: Readable; size: number } | null> {
+    try {
+      if (!(await this.store.head(key))) return null
+      const object = await this.store.get(key)
+      return object ? { stream: object.stream, size: object.size } : null
+    } catch (err) {
+      this.report(key, err)
+      throw new StorageUnavailableException()
+    }
+  }
+
+  private async generate(
+    projectId: string,
+    asset: Pick<Asset, '_id'>,
+    variant: Variant,
+    key: string,
+  ): Promise<{ stream: Readable; size: number }> {
+    // Before a byte is read and before a slot is taken: a queue that refuses
+    // after doing the expensive part would not be a queue.
+    if (this.pending >= VariantsService.MAX_PENDING) throw new TransformBusyException()
+    this.pending += 1
+    const source = join(tmpdir(), `quillet-variant-src-${randomBytes(8).toString('hex')}`)
+    const out = join(tmpdir(), `quillet-variant-${randomBytes(8).toString('hex')}`)
+    try {
+      const original = await this.store.get(originalKey(projectId, asset._id))
+      if (!original) throw new StorageUnavailableException()
+      await pipeline(original.stream, createWriteStream(source))
+      // `.rotate()` first, so orientation is applied and then stripped with
+      // everything else; `sharp` keeps no metadata unless asked, so a variant
+      // carries no EXIF and no GPS. `withoutEnlargement` is the never-upscale
+      // rule a second time, for an original whose stored width has drifted from
+      // the row's.
+      await sharp(source, { limitInputPixels: MAX_PIXELS })
+        .rotate()
+        .resize({ width: variant.width, withoutEnlargement: true })
+        .toFormat(variant.format, ENCODINGS[variant.format])
+        .toFile(out)
+      const { size } = await stat(out)
+      await this.store.put(key, { path: out, size, mime: `image/${variant.format}` })
+      // Answered from the file just written, which is removed once the response
+      // has read it — or once the caller has destroyed the stream, which is
+      // what a client that disconnected mid-transform leaves behind.
+      const stream = createReadStream(out)
+      stream.once('close', () => void rm(out, { force: true }))
+      return { stream, size }
+    } catch (err) {
+      await rm(out, { force: true })
+      if (err instanceof TransformBusyException || err instanceof StorageUnavailableException) {
+        throw err
+      }
+      this.report(key, err)
+      throw new StorageUnavailableException()
+    } finally {
+      // The slot comes back on every path. Leaking one is how a route that
+      // works today answers 503 for ever after its thirty-third failure.
+      this.pending -= 1
+      await rm(source, { force: true })
+    }
+  }
+
+  private report(key: string, err: unknown): void {
+    this.logger.error(`Variant ${key} failed: ${err instanceof Error ? err.message : String(err)}`)
+  }
+}
