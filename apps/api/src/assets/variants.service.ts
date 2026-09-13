@@ -90,6 +90,16 @@ const LOCK_TTL_SECONDS = 30
 const WAIT_MS = 20_000
 const POLL_MS = 250
 
+/**
+ * Release the lock only if it is still ours.
+ *
+ * A bare `DEL` deletes whatever holds the key now, so a transform that outran
+ * `LOCK_TTL_SECONDS` would hand its successor's lock away and let a third
+ * replica start beside it — the same §7.2 guarantee, eroded from the other end.
+ */
+const RELEASE_LOCK =
+  "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end\nreturn 0"
+
 @Injectable()
 export class VariantsService {
   private readonly logger = new Logger(VariantsService.name)
@@ -147,9 +157,14 @@ export class VariantsService {
     if (found) return found
 
     const lock = `q:av:${asset._id}:${variant.width}.${variant.format}`
+    // A token rather than a flag, so the lock is released with a
+    // compare-and-delete: a transform that outran `LOCK_TTL_SECONDS` would
+    // otherwise delete whichever replica holds the lock *now*, letting a third
+    // start beside the second.
+    const token = randomBytes(16).toString('hex')
     const deadline = Date.now() + this.waitMs
     let waited = false
-    let held = await this.acquire(lock)
+    let held = await this.acquire(lock, token)
     while (!held) {
       waited = true
       await new Promise((resolve) => setTimeout(resolve, this.pollMs))
@@ -159,7 +174,7 @@ export class VariantsService {
         const ready = await this.fromStore(key)
         if (ready) return ready
       }
-      held = await this.acquire(lock)
+      held = await this.acquire(lock, token)
       if (!held && Date.now() >= deadline) throw new TransformBusyException()
     }
     // Only for a waiter, and only under the lock: the winner may have written
@@ -169,7 +184,7 @@ export class VariantsService {
     if (waited) {
       const ready = await this.fromStore(key)
       if (ready) {
-        await this.release(lock)
+        await this.release(lock, token)
         return ready
       }
     }
@@ -179,17 +194,35 @@ export class VariantsService {
       // Released whatever happened, a refusal included: a lock held for its
       // full thirty seconds after a failure would make every other replica
       // wait out its budget for a file that is never coming.
-      await this.release(lock)
+      await this.release(lock, token)
     }
   }
 
-  /** `SET … NX`: whether this caller is the one that transforms. */
-  private async acquire(lock: string): Promise<boolean> {
-    return (await this.redis.set(lock, '1', 'EX', LOCK_TTL_SECONDS, 'NX')) === 'OK'
+  /**
+   * `SET … NX`: whether this caller is the one that transforms.
+   *
+   * Redis being unreachable is a dependency being down, and every other
+   * dependency failure on this route is a 503 `unavailable` the caller may
+   * retry. Left to escape, the rejection was a generic 500 instead.
+   */
+  private async acquire(lock: string, token: string): Promise<boolean> {
+    try {
+      return (await this.redis.set(lock, token, 'EX', LOCK_TTL_SECONDS, 'NX')) === 'OK'
+    } catch (err) {
+      this.report(lock, err)
+      throw new StorageUnavailableException()
+    }
   }
 
-  private async release(lock: string): Promise<void> {
-    await this.redis.del(lock).catch(() => undefined)
+  /**
+   * The lock back, but only if it is still this caller's.
+   *
+   * A failure to release is swallowed: the variant has been made, and turning a
+   * served image into an error over a lock that expires in thirty seconds
+   * anyway would be the worse answer.
+   */
+  private async release(lock: string, token: string): Promise<void> {
+    await this.redis.eval(RELEASE_LOCK, 1, lock, token).catch(() => undefined)
   }
 
   /** Whether the winner's file has landed yet, without opening it. */
@@ -202,9 +235,17 @@ export class VariantsService {
     }
   }
 
+  /**
+   * The variant from the store, in one call.
+   *
+   * `get` already answers `null` for a key that is not there, so a `head` in
+   * front of it doubled the store's latency and its request cost on this
+   * route's most common answer — a request for a variant some replica has
+   * already made. §7.1's "by `head`/`get`" is licence, not a requirement of two
+   * round trips.
+   */
   private async fromStore(key: string): Promise<{ stream: Readable; size: number } | null> {
     try {
-      if (!(await this.store.head(key))) return null
       const object = await this.store.get(key)
       return object ? { stream: object.stream, size: object.size } : null
     } catch (err) {

@@ -161,8 +161,10 @@ describe('the transform queue', () => {
     const lock: string[] = []
     const store = {
       head: async () => null,
-      get: async () => {
-        throw new Error('the bucket went away')
+      // Nothing is cached; it is the *original* this store cannot hand over.
+      get: async (key: string) => {
+        if (key.endsWith('/original')) throw new Error('the bucket went away')
+        return null
       },
     } as unknown as AssetStore
     const redis = {
@@ -170,8 +172,8 @@ describe('the transform queue', () => {
         lock.push(`set ${key}`)
         return 'OK'
       },
-      del: async (key: string) => {
-        lock.push(`del ${key}`)
+      eval: async (_script: string, _keys: number, key: string) => {
+        lock.push(`release ${key}`)
         return 1
       },
     } as unknown as Redis
@@ -195,7 +197,7 @@ describe('the transform queue', () => {
     // thirty seconds for a file this one already failed to write.
     expect(lock).toEqual([
       'set q:av:aaaaaaaaaaaaaaaaaaaaaaaaaa:320.webp',
-      'del q:av:aaaaaaaaaaaaaaaaaaaaaaaaaa:320.webp',
+      'release q:av:aaaaaaaaaaaaaaaaaaaaaaaaaa:320.webp',
     ])
   })
 
@@ -207,7 +209,7 @@ describe('the transform queue', () => {
       TransformBusyException,
     )
     expect(slotsOf(service)).toBe(service.maxPending)
-    expect(lock.at(-1)).toBe('del q:av:aaaaaaaaaaaaaaaaaaaaaaaaaa:320.webp')
+    expect(lock.at(-1)).toBe('release q:av:aaaaaaaaaaaaaaaaaaaaaaaaaa:320.webp')
   })
 
   /**
@@ -317,5 +319,109 @@ describe('one transform at a time per variant', () => {
     expect(counts.peak).toBe(1)
     expect(counts.transforms).toBe(2)
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(3)
+  })
+})
+
+/**
+ * What the route costs, and what it does when the things it leans on misbehave.
+ */
+describe('the variant store and lock', () => {
+  const SOURCE = {
+    _id: 'cccccccccccccccccccccccccc',
+    projectId: 'p1',
+    mime: 'image/png',
+  } as unknown as Parameters<VariantsService['serve']>[0]
+
+  beforeAll(() => {
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+  })
+  afterAll(() => {
+    jest.restoreAllMocks()
+  })
+
+  /**
+   * The hot path: every request for a variant some replica has already made.
+   * `get` already answers `null` for a key that is not there, so asking `head`
+   * first doubled the store's latency and its request cost on the route's most
+   * common answer.
+   */
+  it('reads a cached variant in one store call', async () => {
+    const calls: string[] = []
+    const store = {
+      head: async (key: string) => {
+        calls.push(`head ${key}`)
+        return { size: 3 }
+      },
+      get: async (key: string) => {
+        calls.push(`get ${key}`)
+        return { stream: Readable.from(['abc']), size: 3, range: null }
+      },
+    } as unknown as AssetStore
+    const redis = {
+      set: async () => {
+        throw new Error('the lock must not be reached for a variant that exists')
+      },
+    } as unknown as Redis
+    const service = new VariantsService(store, redis, settings())
+    const made = await service.serve(SOURCE, { width: 320, format: 'webp' })
+    expect(made.size).toBe(3)
+    expect(calls).toEqual(['get p1/cccccccccccccccccccccccccc/w320.webp'])
+  })
+
+  /**
+   * A transform that outruns the lock's thirty seconds must not delete the lock
+   * whichever replica holds it *now* — that would let a third start beside the
+   * second, eroding the same §7.2 guarantee the wait exists for.
+   */
+  it('deletes only its own lock, never whoever holds it now', async () => {
+    const held = new Map<string, string>()
+    const store = {
+      head: async () => null,
+      get: async (key: string) => {
+        if (key.endsWith('/original')) throw new Error('the bucket went away')
+        return null
+      },
+    } as unknown as AssetStore
+    const redis = {
+      set: async (key: string, value: string) => {
+        if (held.has(key)) return null
+        held.set(key, value)
+        return 'OK'
+      },
+      eval: async (_script: string, _keys: number, key: string, token: string) => {
+        if (held.get(key) !== token) return 0
+        held.delete(key)
+        return 1
+      },
+    } as unknown as Redis
+    const service = new VariantsService(store, redis, settings())
+    const lock = 'q:av:cccccccccccccccccccccccccc:640.webp'
+    // Its own lock expired mid-transform and somebody else took it over.
+    const failed = service.serve(SOURCE, { width: 640, format: 'webp' })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    held.set(lock, 'the-next-replica')
+    await expect(failed).rejects.toBeInstanceOf(StorageUnavailableException)
+    expect(held.get(lock)).toBe('the-next-replica')
+  })
+
+  /**
+   * Redis being unreachable is a dependency being down, and every other
+   * dependency failure on this route answers 503 `unavailable`. A raw rejection
+   * escaped as a generic 500 instead.
+   */
+  it('answers a Redis that is down with the same 503 as a store that is down', async () => {
+    const store = {
+      head: async () => null,
+      get: async () => null,
+    } as unknown as AssetStore
+    const redis = {
+      set: async () => {
+        throw new Error('Connection is closed.')
+      },
+    } as unknown as Redis
+    const service = new VariantsService(store, redis, settings())
+    await expect(service.serve(SOURCE, { width: 320, format: 'png' })).rejects.toBeInstanceOf(
+      StorageUnavailableException,
+    )
   })
 })
