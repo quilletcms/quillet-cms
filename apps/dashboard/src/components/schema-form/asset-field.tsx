@@ -78,7 +78,11 @@ export function AssetField({ slug, spec, value, onChange, error }: AssetFieldPro
             [wiring['aria-describedby'], hint ? hintId : null].filter(Boolean).join(' ') ||
             undefined
           }
-          aria-invalid={wiring['aria-invalid']}
+          // The server's verdict, or this control's own: a value it cannot
+          // resolve is wrong whether or not a save has said so yet, and a
+          // group that says nothing here leaves the problem visible to a
+          // sighted reader and invisible to everybody else.
+          aria-invalid={wiring['aria-invalid'] ?? (hint === null ? undefined : true)}
           className="flex flex-col gap-2 rounded-lg border p-3"
         >
           {id === '' ? (
@@ -95,11 +99,20 @@ export function AssetField({ slug, spec, value, onChange, error }: AssetFieldPro
               <div className="min-w-0 flex-1">
                 {/* The id while the file is still being fetched, and for one
                     that is gone: it is the only true thing known about the
-                    value, and a blank line would read as an empty field. */}
+                    value, and a blank line would read as an empty field.
+
+                    It wraps where a name truncates. An id is 26 characters
+                    with no word breaks in it, so `truncate` drew nine of them
+                    and an ellipsis — which names nothing at all, and is the
+                    one case where the whole string is the information. The
+                    `title` is for the wrap that still runs out of room. */}
                 <p
+                  title={asset.data ? undefined : id}
                   className={cn(
-                    'truncate text-sm',
-                    asset.data ? 'font-medium' : 'font-mono text-muted-foreground',
+                    'text-sm',
+                    asset.data
+                      ? 'truncate font-medium'
+                      : 'font-mono break-all text-muted-foreground',
                   )}
                 >
                   {asset.data?.name ?? id}
@@ -122,8 +135,14 @@ export function AssetField({ slug, spec, value, onChange, error }: AssetFieldPro
               </Button>
             </div>
           )}
+          {/* A problem under a control reads as a problem (v1 §9.2): the same
+              size and colour the API's 422 gets from `FieldError` one level
+              out, because it is the same refusal said a moment earlier. Not a
+              live region, though — it is a fact about the value that was
+              already there, and the description it is wired into is what a
+              screen reader reads on the way in. */}
           {hint ? (
-            <p id={hintId} className="text-xs text-muted-foreground">
+            <p id={hintId} className="text-sm text-destructive">
               {hint}
             </p>
           ) : null}

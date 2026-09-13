@@ -88,6 +88,23 @@ describe('the image/file field', () => {
     expect(group.getAttribute('aria-describedby')?.split(' ')).toContain(hint.id)
     expect(seen.value).toEqual({ $asset: GONE })
     expect(within(group).getByRole('button', { name: 'Change' })).toBeInTheDocument()
+    // A problem under a control reads as a problem (v1 §9.2): the same size
+    // and colour a 422 gets, not the weight of help text — and the group says
+    // so to a screen reader too, because the value really is wrong.
+    expect(hint).toHaveClass('text-destructive')
+    expect(hint).not.toHaveClass('text-muted-foreground')
+    expect(group).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('draws the whole id of a file it cannot name, rather than nine characters of it', async () => {
+    renderField(spec(), { $asset: GONE })
+    const group = screen.getByRole('group', { name: 'Cover' })
+    // The id is the only true thing known about the value, and it was being
+    // drawn inside a `truncate` box — 26 characters shown as nine and an
+    // ellipsis, which names nothing. It wraps instead, and carries a `title`.
+    const shown = within(group).getByText(GONE)
+    expect(shown).not.toHaveClass('truncate')
+    expect(shown).toHaveAttribute('title', GONE)
   })
 
   it('says so for a file that exists but is not an image', async () => {
