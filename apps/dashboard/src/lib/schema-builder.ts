@@ -261,9 +261,15 @@ export function emitField(field: BuilderField): Record<string, unknown> {
       const required = field.fields.filter((sub) => sub.required).map((sub) => sub.name)
       if (required.length > 0) property.required = required
       property.additionalProperties = false
-      // The one property whose `x-quillet` is never omitted, for the reason the
-      // root's is not: the order *is* content.
-      property['x-quillet'] = { ...x, order: field.fields.map((sub) => sub.name) }
+      // The one property whose `x-quillet` is written for a reason other than
+      // its own settings: the order *is* content (§2.2), so a reorder that
+      // lived in key position would hash equal to the head and be dropped as a
+      // no-op. Left out only for a group with nothing in it — the API refuses
+      // an empty `order` ("List at least one field.", `x-quillet.ts`), and an
+      // order with nothing in it records nothing.
+      const inner =
+        field.fields.length === 0 ? { ...x } : { ...x, order: field.fields.map((sub) => sub.name) }
+      if (Object.keys(inner).length > 0) property['x-quillet'] = inner
       return property
     }
     case 'list':
@@ -339,9 +345,13 @@ export function emitSchema(component: BuilderComponent): Record<string, unknown>
   const x: Record<string, unknown> = {}
   if (component.preview !== '') x.preview = component.preview
   if (component.singleton) x.singleton = true
-  // Never omitted, whatever else is: the order *is* content (§2.2), and a
-  // save that left it out would be a reorder the content hash cannot see.
-  x.order = component.fields.map((field) => field.name)
+  // Written whenever there is one, whatever else is left out: the order *is*
+  // content (§2.2), and a save that dropped it would be a reorder the content
+  // hash cannot see. A component with no fields has no order, and says so by
+  // leaving the keyword out — the API refuses an empty array outright ("List
+  // at least one field.", `apps/api/src/schemas/x-quillet.ts`), so the empty
+  // component the New component dialog writes would not be saveable otherwise.
+  if (component.fields.length > 0) x.order = component.fields.map((field) => field.name)
 
   const schema: Record<string, unknown> = { type: 'object' }
   if (component.title !== '') schema.title = component.title
@@ -352,7 +362,7 @@ export function emitSchema(component: BuilderComponent): Record<string, unknown>
   const required = component.fields.filter((field) => field.required).map((field) => field.name)
   if (required.length > 0) schema.required = required
   schema.additionalProperties = false
-  schema['x-quillet'] = x
+  if (Object.keys(x).length > 0) schema['x-quillet'] = x
   return schema
 }
 

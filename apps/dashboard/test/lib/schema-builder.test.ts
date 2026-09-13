@@ -4,6 +4,7 @@ import {
   BUILDER_TYPES,
   emitSchema,
   nameProblem,
+  newComponent,
   newField,
   parseSchema,
   type BuilderComponent,
@@ -49,13 +50,24 @@ describe('what the builder emits', () => {
     })
   })
 
-  it('omits description, required, preview and singleton when empty, never order', () => {
+  it('omits description, required, preview and singleton when empty, and names the order', () => {
     expect(emitSchema(oneField('text'))).toEqual({
       type: 'object',
       title: 'Hero',
       properties: { headline: { type: 'string' } },
       additionalProperties: false,
       'x-quillet': { order: ['headline'] },
+    })
+  })
+
+  it('leaves the order out of a component with no fields, and the keyword with it', () => {
+    // The API refuses an empty `order` outright — "List at least one field."
+    // in `apps/api/src/schemas/x-quillet.ts` — so the empty component New
+    // component writes has to say nothing rather than say nothing in an array.
+    expect(emitSchema(newComponent())).toEqual({
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
     })
   })
 

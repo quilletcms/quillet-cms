@@ -39,12 +39,12 @@ describe('creating a component', () => {
       expect(router.state.location.pathname).toBe(`/p/${fx.project.slug}/components/faq`),
     )
     // The smallest component the builder can open: an object that refuses
-    // everything, with an order nothing is in yet.
+    // everything, and no `x-quillet` at all — an empty `order` is a 422 from
+    // the API ("List at least one field."), and there is no order to record.
     expect(state.documents.get('_schemas/faq@en-US')?.content).toEqual({
       type: 'object',
       properties: {},
       additionalProperties: false,
-      'x-quillet': { order: [] },
     })
   })
 
