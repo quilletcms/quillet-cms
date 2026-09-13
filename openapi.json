@@ -4616,6 +4616,18 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Content-Range": {
+                "description": "`bytes {start}-{end}/{size}`, measured from the stored object.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "description": "The length of the part served, not of the whole object.",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -4665,7 +4677,27 @@
             }
           },
           "416": {
-            "description": "The range starts past the end. `Content-Range: bytes */<size>`."
+            "description": "The range starts past the end. `Content-Range: bytes */<size>`, and none of the headers a 200 carries.",
+            "headers": {
+              "Content-Range": {
+                "description": "`bytes */{size}` — the size the range was refused against.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: a refusal is never stored.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Content-Type-Options": {
+                "description": "`nosniff`, which survives every failure on this route.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "description": "The request was understood and refused, field by field.",

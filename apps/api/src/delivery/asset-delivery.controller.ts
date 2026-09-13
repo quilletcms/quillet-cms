@@ -71,6 +71,45 @@ const BYTES_HEADERS = {
 }
 
 /**
+ * What a 206 adds, and what tells it apart from the 200 on the wire.
+ *
+ * Kept out of `BYTES_HEADERS` because the 304 census holds that map to
+ * *exactly* the 200's header set, and a 304 carries neither of these.
+ */
+const RANGE_HEADERS = {
+  ...BYTES_HEADERS,
+  'Content-Range': {
+    description: '`bytes {start}-{end}/{size}`, measured from the stored object.',
+    schema: { type: 'string' },
+  },
+  'Content-Length': {
+    description: 'The length of the part served, not of the whole object.',
+    schema: { type: 'string' },
+  },
+}
+
+/**
+ * A 416 is a failure, so it wears none of a 200's promises (§6.1): no `ETag`,
+ * no type, no filename, and `no-store` rather than a year of `immutable` — a
+ * shared cache must never be able to answer one client's bogus range to
+ * everybody else.
+ */
+const UNSATISFIABLE_HEADERS = {
+  'Content-Range': {
+    description: '`bytes */{size}` — the size the range was refused against.',
+    schema: { type: 'string' },
+  },
+  'Cache-Control': {
+    description: '`no-store`: a refusal is never stored.',
+    schema: { type: 'string' },
+  },
+  'X-Content-Type-Options': {
+    description: '`nosniff`, which survives every failure on this route.',
+    schema: { type: 'string' },
+  },
+}
+
+/**
  * The headers a 200 set and a failure after it must take back off again.
  *
  * `Content-Type` among them: Express's `res.json` leaves an existing one alone,
@@ -175,7 +214,7 @@ export class AssetDeliveryController {
       {
         status: 206,
         description: 'The requested range, with `Content-Range`.',
-        headers: BYTES_HEADERS,
+        headers: RANGE_HEADERS,
       },
       {
         status: 304,
@@ -185,7 +224,10 @@ export class AssetDeliveryController {
       },
       {
         status: 416,
-        description: 'The range starts past the end. `Content-Range: bytes */<size>`.',
+        description:
+          'The range starts past the end. `Content-Range: bytes */<size>`, and none of the ' +
+          'headers a 200 carries.',
+        headers: UNSATISFIABLE_HEADERS,
       },
     ],
     errors: ['notFound', 'validation', 'storageUnavailable'],
