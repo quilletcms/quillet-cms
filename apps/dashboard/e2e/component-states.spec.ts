@@ -192,7 +192,7 @@ test.describe('the components library', () => {
     await expect(page.getByText('No components yet')).toBeVisible()
     // The empty state carries the action that ends it, and is the only place
     // offering it while there is nothing to list.
-    await expect(page.getByRole('button', { name: 'New component' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'New component' })).toBeVisible()
     await expectFitsWhenNarrow(page)
     await shot(page, 'components-empty')
     await axeIsClean(page)
@@ -230,31 +230,36 @@ test.describe('the components library', () => {
   })
 })
 
-// --- The New component dialog -----------------------------------------------
+// --- The door to a new component --------------------------------------------
 
-test('the new-component dialog, as it opens and with its refusal under the box', async ({
+test('the new-component screen, as it opens and with its refusal under the box', async ({
   page,
   seed,
 }) => {
   await page.goto(`/p/${seed.full}/components`)
-  await page.getByRole('button', { name: 'New component' }).click()
+  // A link, not a dialog: the builder route is the door the spec names (§3.1),
+  // and the dialog that used to stand in for it is gone.
+  await page.getByRole('link', { name: 'New component' }).click()
+  await expect(page).toHaveURL(/\/components\/new/)
 
-  const dialog = page.getByRole('dialog', { name: 'New component' })
-  await expect(dialog).toContainText('_schemas/<name>')
-  // The page can fit while what is drawn over it does not, so the dialog is
-  // measured on its own — at both widths, because a dialog has a width of its
-  // own rather than the sidebar-and-content split the page check is about.
-  await expectBoxToFit(page, dialog)
+  const name = page.getByLabel('Name')
+  await expect(name).toBeEnabled()
+  await expect(page.getByRole('heading', { name: 'New component' })).toBeVisible()
+  await expectFitsWhenNarrow(page)
   await shot(page, 'components-new')
-  await settle(dialog)
+  await settle(page.getByRole('main'))
   await axeIsClean(page)
 
-  // And with the refusal on screen, which is the half of this dialog drawn in
-  // the destructive colour and the only half worth auditing twice.
-  await dialog.getByLabel('Name').fill('Hero')
-  await dialog.getByRole('button', { name: 'Create component' }).click()
-  await expect(dialog).toContainText('Use lowercase letters, digits and dashes')
-  await expectBoxToFit(page, dialog)
+  // And with the refusal on screen, which is the one thing on this screen
+  // drawn in the destructive colour and the only half worth auditing twice.
+  // Save is refused with it, which is the whole of the guard: `PUT` is an
+  // upsert and a create has no precondition to send.
+  await name.fill('hero')
+  await expect(page.getByText('A component with this name already exists')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true')
+  await name.fill('Hero')
+  await expect(page.getByText('Use lowercase letters, digits and dashes')).toBeVisible()
+  await expectFitsWhenNarrow(page)
   await shot(page, 'components-new-invalid')
   await axeIsClean(page)
 })

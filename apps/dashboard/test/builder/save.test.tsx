@@ -79,6 +79,28 @@ describe('saving a component', () => {
     expect(state.documents.get('_schemas/faq@en-US')!.title).toBe('FAQ')
   })
 
+  it('refuses to save under a name this environment already holds', async () => {
+    const sent: string[] = []
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'PUT') sent.push(request.url)
+    })
+    give('hero', HERO)
+    const user = userEvent.setup()
+    await renderRoute(`/p/${fx.project.slug}/components/new`)
+
+    await user.type(await screen.findByLabelText('Name'), 'hero')
+
+    // The screen already says the name is taken; Save has to mean it. `PUT` is
+    // an upsert with no precondition a create can send, so a Save that went
+    // through would replace `hero`'s whole schema with this empty one.
+    const save = screen.getByRole('button', { name: 'Save' })
+    await waitFor(() => expect(save).toHaveAttribute('aria-disabled', 'true'))
+    await user.click(save)
+
+    expect(sent).toEqual([])
+    expect(bodyOf('hero')).toEqual(HERO)
+  })
+
   it('sends nothing while there is nothing to save', async () => {
     const sent: string[] = []
     server.events.on('request:start', ({ request }) => {

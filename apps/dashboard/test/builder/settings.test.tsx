@@ -147,5 +147,18 @@ describe('a component’s own settings', () => {
     await user.clear(name)
     await user.type(name, 'link')
     expect(screen.getByText('`link` is reserved for the generated types.')).toBeInTheDocument()
+
+    // The other two the New component dialog used to prove, now that this
+    // screen is the only door: an underscore is legal in a *key* and not in a
+    // component name (`component-name.ts`), and `ref` was always reserved.
+    await user.clear(name)
+    await user.type(name, 'my_thing')
+    expect(
+      screen.getByText('Use lowercase letters, digits and dashes — landing-hero.'),
+    ).toBeInTheDocument()
+
+    await user.clear(name)
+    await user.type(name, 'ref')
+    expect(screen.getByText('`ref` is reserved for the generated types.')).toBeInTheDocument()
   })
 })

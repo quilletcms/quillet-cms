@@ -14,6 +14,7 @@ import { componentLabel } from '@/lib/components'
 import { copy } from '@/lib/copy'
 import { SCHEMAS_SEGMENT } from '@/lib/key'
 import { ComponentSettings } from './component-settings'
+import { componentNameProblem } from './model'
 import { FieldList } from './field-list'
 import { JsonTab } from './json-tab'
 import { BUILDER_PANELS, BUILDER_TABS, useBuilderDraft, type BuilderTab } from './use-builder-draft'
@@ -85,8 +86,32 @@ export function ComponentBuilder({
   // Memoised so the controls are not handed a new array every render.
   const targets = useMemo(() => (doc === null ? [] : [{ key: doc.key, locale: doc.locale }]), [doc])
 
-  const library = schemas.data?.items ?? []
+  // Memoised, and the empty case with it: `taken` is a dependency of the name
+  // check, and a fresh `[]` every render would recompute it every render.
+  const library = useMemo(() => schemas.data?.items ?? [], [schemas.data])
   const summary = library.find((item) => item.name === name)
+  // Every *other* name, not every name: a component's own name is in the
+  // library because it is in the library, and telling it that its name is
+  // taken is a refusal nobody can act on — the box is disabled.
+  const taken = useMemo(
+    () => library.flatMap((item) => (item.name === name ? [] : [item.name])),
+    [library, name],
+  )
+  /**
+   * Why this name cannot be saved, or `null` — and the reason Save is gated on
+   * it as well as on `dirty`.
+   *
+   * `PUT` is an upsert and there is no precondition a *create* can send: the
+   * API refuses `If-Match: *` outright (`apps/api/src/common/http/if-match.ts`)
+   * because a validator it never issued must not silently do nothing. So the
+   * name check is the whole of the guard, and a Save that ignored it would
+   * replace somebody else's component with this one — from a screen that is
+   * already drawing "A component with this name already exists in this
+   * environment." under the box. The library's other three create paths have
+   * carried this rule all along; this one is the door the spec names.
+   */
+  const nameProblem = name === null ? componentNameProblem(draft.name, taken) : null
+  const savable = draft.dirty && !draft.saving && nameProblem === null
   const heading =
     summary !== undefined
       ? componentLabel(summary)
@@ -101,10 +126,10 @@ export function ComponentBuilder({
         <Button
           type="button"
           size="sm"
-          aria-disabled={!draft.dirty || draft.saving || undefined}
+          aria-disabled={!savable || undefined}
           className="aria-disabled:opacity-70"
           onClick={() => {
-            if (!draft.dirty || draft.saving) return
+            if (!savable) return
             draft.save()
           }}
         >
@@ -204,11 +229,7 @@ export function ComponentBuilder({
               name={name}
               typedName={draft.name}
               onNameChange={draft.setName}
-              // Every *other* name, not every name: a component's own name is
-              // in the library because it is in the library, and telling it
-              // that its name is taken is a refusal nobody can act on — the
-              // box is disabled.
-              taken={library.flatMap((item) => (item.name === name ? [] : [item.name]))}
+              taken={taken}
               problems={draft.problems}
             />
             <section className="flex flex-col gap-2">

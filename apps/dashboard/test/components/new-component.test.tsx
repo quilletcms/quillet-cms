@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { fx } from '../msw/fixtures'
@@ -9,16 +9,33 @@ import { renderRoute } from '../render'
 
 const PUT = '/api/v1/projects/:project/envs/:env/documents/*'
 const path = `/p/${fx.project.slug}/components`
+const newPath = `${path}/new`
 
-/** The library, with the New component dialog open on an empty name box. */
-async function openDialog() {
-  const user = userEvent.setup()
-  const rendered = await renderRoute(path)
-  await user.click(await screen.findByRole('button', { name: 'New component' }))
-  return { user, ...rendered, dialog: await screen.findByRole('dialog', { name: 'New component' }) }
-}
-
-describe('creating a component', () => {
+/**
+ * The one door to a new component (§3.1).
+ *
+ * This file used to drive a dialog that asked for a name and wrote an empty
+ * component on the spot. That dialog is gone: the spec names the
+ * `/components/new` route, and the route is the better door — somebody builds
+ * the whole shape and then decides. What the dialog's tests proved is proved
+ * here or beside the screen that now owns it:
+ *
+ * - *it creates and opens the builder* → `test/builder/save.test.tsx`,
+ *   "creates the component on the first save of a new one", which asserts the
+ *   written body and the document's title as well as the address.
+ * - *it refuses a name the environment already holds, before the request* →
+ *   `test/builder/settings.test.tsx` for the sentence, and
+ *   `test/builder/save.test.tsx`, "refuses to save under a name this
+ *   environment already holds", for the stop — which the dialog's version
+ *   could not check, because the dialog was never the screen that could
+ *   overwrite a component.
+ * - *the grammar and the reserved names* → `test/builder/settings.test.tsx`,
+ *   "refuses a name the environment already holds, and one outside the
+ *   grammar", over all three refusals.
+ * - *the empty state offers the first one* and *the server's casing refusal
+ *   lands under the same box* are below, against the route.
+ */
+describe('the door to a new component', () => {
   it('offers the first one from the empty state', async () => {
     for (const [id, document] of state.documents) {
       if (document.key.startsWith('_schemas/')) state.documents.delete(id)
@@ -26,64 +43,27 @@ describe('creating a component', () => {
     await renderRoute(path)
 
     await screen.findByText('No components yet')
-    expect(screen.getByRole('button', { name: 'New component' })).toBeInTheDocument()
-  })
-
-  it('creates a component and opens the builder on it', async () => {
-    const { user, router, dialog } = await openDialog()
-
-    await user.type(within(dialog).getByLabelText('Name'), 'faq')
-    await user.click(within(dialog).getByRole('button', { name: 'Create component' }))
-
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe(`/p/${fx.project.slug}/components/faq`),
+    // A link, because it goes to an address: the builder route is somewhere a
+    // person can be sent back to, which is the whole of §3.1's reason for it.
+    expect(screen.getByRole('link', { name: 'New component' })).toHaveAttribute(
+      'href',
+      expect.stringContaining(newPath),
     )
-    // The smallest component the builder can open: an object that refuses
-    // everything, and no `x-quillet` at all — an empty `order` is a 422 from
-    // the API ("List at least one field."), and there is no order to record.
-    expect(state.documents.get('_schemas/faq@en-US')?.content).toEqual({
-      type: 'object',
-      properties: {},
-      additionalProperties: false,
-    })
   })
 
-  it('refuses a name this environment already has, before the request', async () => {
-    const sent: string[] = []
-    server.events.on('request:start', ({ request }) => {
-      if (request.method === 'PUT') sent.push(request.url)
-    })
-    const { user, dialog } = await openDialog()
+  it('leads from the library to the builder on nothing', async () => {
+    const user = userEvent.setup()
+    const { router } = await renderRoute(path)
 
-    await user.type(within(dialog).getByLabelText('Name'), 'hero')
-    await user.click(within(dialog).getByRole('button', { name: 'Create component' }))
+    await user.click(await screen.findByRole('link', { name: 'New component' }))
 
-    await waitFor(() =>
-      expect(within(dialog).getByLabelText('Name')).toHaveAccessibleDescription(
-        /A component with this name already exists in this environment\./,
-      ),
-    )
-    expect(sent).toEqual([])
+    await waitFor(() => expect(router.state.location.pathname).toBe(newPath))
+    // Enabled and focused, which is the difference between this screen and the
+    // one that edits a component that exists.
+    expect(await screen.findByLabelText('Name')).toBeEnabled()
   })
 
-  it.each([
-    ['Hero', /Use lowercase letters, digits and dashes/],
-    ['my_thing', /Use lowercase letters, digits and dashes/],
-    ['link', /`link` is reserved for the generated types\./],
-    ['ref', /`ref` is reserved for the generated types\./],
-  ])('puts the refusal of %s under the Name box', async (name, message) => {
-    const { user, dialog } = await openDialog()
-
-    await user.type(within(dialog).getByLabelText('Name'), name)
-    await user.click(within(dialog).getByRole('button', { name: 'Create component' }))
-
-    await waitFor(() =>
-      expect(within(dialog).getByLabelText('Name')).toHaveAccessibleDescription(message),
-    )
-    expect(state.documents.has(`_schemas/${name}@en-US`)).toBe(false)
-  })
-
-  it('puts the server’s casing refusal under the same box', async () => {
+  it('puts the server’s casing refusal under the Name box', async () => {
     const COLLIDES = 'A component called `faqItem` already generates this type name.'
     server.use(
       http.put(PUT, () =>
@@ -97,17 +77,17 @@ describe('creating a component', () => {
         ),
       ),
     )
-    const { user, dialog } = await openDialog()
+    const user = userEvent.setup()
+    await renderRoute(newPath)
 
-    await user.type(within(dialog).getByLabelText('Name'), 'faq-item')
-    await user.click(within(dialog).getByRole('button', { name: 'Create component' }))
+    // The casing rule is deliberately the API's: only the server knows that
+    // `faq-item` and `faqItem` generate the same interface (§3.9).
+    await user.type(await screen.findByLabelText('Name'), 'faq-item')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
 
-    await waitFor(() =>
-      expect(within(dialog).getByLabelText('Name')).toHaveAccessibleDescription(
-        new RegExp(COLLIDES.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
-      ),
-    )
+    expect(await screen.findByText(COLLIDES)).toBeInTheDocument()
+    expect(screen.getByLabelText('Name')).toHaveAttribute('aria-invalid', 'true')
     // Placed, so there is nothing left for the banner to say.
-    expect(within(dialog).queryByTestId('form-banner')).toBeNull()
+    expect(screen.queryByText('Could not save this component')).toBeNull()
   })
 })

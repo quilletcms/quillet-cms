@@ -208,6 +208,17 @@ test('the README still describes the builder and the library', async ({ page }) 
   await expect(page.getByRole('button', { name: 'Add field' })).toBeVisible()
   await seen(page, said)
 
+  // The refusal the README now quotes, and the stop it describes: `PUT` is an
+  // upsert, so a Save under a name this environment already holds would
+  // replace that component rather than make this one.
+  await page.getByLabel('Name').fill('cta')
+  await expect(
+    page.getByText('A component with this name already exists in this environment.'),
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true')
+  await seen(page, said)
+  await page.getByLabel('Name').fill('')
+
   await page.getByRole('button', { name: 'Add field' }).click()
   await page.getByLabel('Name').last().fill('media')
   const row = fieldRow(page, 'media')

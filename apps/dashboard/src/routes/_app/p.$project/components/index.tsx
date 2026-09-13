@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { createFileRoute, getRouteApi } from '@tanstack/react-router'
+import { createFileRoute, getRouteApi, Link } from '@tanstack/react-router'
+import { Plus } from 'lucide-react'
 import { useSchemas } from '@/api/hooks/schemas'
 import { ComponentsTable } from '@/components/components/components-table'
 import { DownloadTypesButton } from '@/components/components/download-types-button'
 import { InstancesSheet } from '@/components/components/instances-sheet'
-import { NewComponentDialog } from '@/components/components/new-component-dialog'
 import { useBreadcrumb } from '@/components/shell/use-shell-slots'
+import { Button } from '@/components/ui/button'
 import { Banner } from '@/components/states/banner'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
@@ -44,6 +45,28 @@ function ComponentsPage() {
 
   const items = schemas.data?.items ?? []
 
+  /**
+   * The one door to a new component (§3.1), and a link rather than a dialog.
+   *
+   * The builder route *is* what the spec names, and it is strictly the better
+   * door: somebody builds the whole shape and then decides, which a modal
+   * asking only for a name cannot offer. It used to have no handle — nothing in
+   * the dashboard navigated to it — so the dialog stood in for it; the dialog
+   * is gone and this is the handle.
+   */
+  const newComponent = (
+    <Button asChild size="sm">
+      <Link
+        to="/p/$project/components/new"
+        params={{ project: project.slug }}
+        search={{ env: urlEnv }}
+      >
+        <Plus aria-hidden="true" />
+        New component
+      </Link>
+    </Button>
+  )
+
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -57,12 +80,7 @@ function ComponentsPage() {
         {schemas.isSuccess && items.length > 0 ? (
           <div className="flex items-center gap-2">
             <DownloadTypesButton slug={project.slug} env={env.key} onFailure={setFailure} />
-            <NewComponentDialog
-              project={project}
-              env={env.key}
-              urlEnv={urlEnv}
-              names={items.map((item) => item.name)}
-            />
+            {newComponent}
           </div>
         ) : null}
       </div>
@@ -77,7 +95,7 @@ function ComponentsPage() {
         <EmptyState
           title="No components yet"
           description="A component is a reusable shape of content — a hero, a call to action, a page made of sections. Build one with a form and use it anywhere."
-          action={<NewComponentDialog project={project} env={env.key} urlEnv={urlEnv} names={[]} />}
+          action={newComponent}
         />
       ) : (
         <ComponentsTable

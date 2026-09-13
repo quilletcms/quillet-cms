@@ -177,25 +177,41 @@ test.describe('writing a new component', () => {
   test('refuses a name the API would, and writes the one it accepts', async ({ page }) => {
     const slug = await aProjectWithOneComponent(page.request)
     await page.goto(`/p/${slug}/components`)
-    await page.getByRole('button', { name: 'New component' }).click()
+    await page.getByRole('link', { name: 'New component' }).click()
+    await expect(page).toHaveURL(new RegExp(`/p/${slug}/components/new`))
 
-    const dialog = page.getByRole('dialog', { name: 'New component' })
-    await expect(dialog).toBeVisible()
-    const name = dialog.getByLabel('Name')
+    const name = page.getByLabel('Name')
+    const save = page.getByRole('button', { name: 'Save' })
 
     // The grammar, said while the person is still looking at the box.
     await name.fill('FAQ')
-    await dialog.getByRole('button', { name: 'Create component' }).click()
-    await expect(dialog).toContainText('Use lowercase letters, digits and dashes')
+    await expect(page.getByText('Use lowercase letters, digits and dashes')).toBeVisible()
+    await expect(save).toHaveAttribute('aria-disabled', 'true')
 
     // And the reserved name the generated module already uses (§8.7).
     await name.fill('link')
-    await dialog.getByRole('button', { name: 'Create component' }).click()
-    await expect(dialog).toContainText('`link` is reserved for the generated types.')
+    await expect(page.getByText('`link` is reserved for the generated types.')).toBeVisible()
+    await expect(save).toHaveAttribute('aria-disabled', 'true')
+
+    // And the name this environment already holds, which is the one that
+    // matters most here: `PUT` is an upsert and a create has no precondition
+    // to send, so a Save that went through would replace `hero`'s own schema
+    // with this empty one. Against the real API, which upserts exactly so.
+    await name.fill('hero')
+    await expect(page.getByText('A component with this name already exists')).toBeVisible()
+    await expect(save).toHaveAttribute('aria-disabled', 'true')
+    await save.click()
+    await expect(page).toHaveURL(new RegExp(`/p/${slug}/components/new`))
+    const kept = await page.request.get(
+      `/api/v1/projects/${slug}/envs/main/documents/_schemas%2Fhero?locale=en-US`,
+    )
+    expect(
+      ((await kept.json()) as { content: { properties: unknown } }).content.properties,
+    ).toEqual({ title: { type: 'string' } })
 
     // And the one it accepts, which is written and opened on the builder.
     await name.fill('faq')
-    await dialog.getByRole('button', { name: 'Create component' }).click()
+    await save.click()
     await expect(page).toHaveURL(new RegExp(`/p/${slug}/components/faq`))
   })
 })
@@ -280,14 +296,18 @@ test('the sheet and the dialog are clean too', async ({ page }) => {
   expect(listed.violations, JSON.stringify(listed.violations, null, 2)).toEqual([])
 
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: 'New component' }).click()
-  const dialog = page.getByRole('dialog', { name: 'New component' })
+  // The New component dialog this used to audit is gone — the door is the
+  // builder route now — so the dialog audited here is Duplicate, which asks
+  // for a name under the same rules and draws the same refusal.
+  await page.getByRole('button', { name: 'Actions for Hero' }).click()
+  await page.getByRole('menuitem', { name: 'Duplicate' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Duplicate Hero' })
   await expect(dialog).toBeVisible()
   // With a refusal on screen: the message under the Name box is the one thing
   // in this dialog drawn in the destructive colour, and an audit without it
   // would be an audit of the half that is only ever black on white.
   await dialog.getByLabel('Name').fill('Hero')
-  await dialog.getByRole('button', { name: 'Create component' }).click()
+  await dialog.getByRole('button', { name: 'Duplicate component' }).click()
   await expect(dialog).toContainText('Use lowercase letters, digits and dashes')
   await settle(dialog)
   const written = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
@@ -349,13 +369,13 @@ async function savedSchema(
   return ((await response.json()) as { content: unknown }).content
 }
 
-/** Opens the builder on a component that does not exist yet (§6.1's dialog). */
+/** Opens the builder on a component that did not exist, through §3.1's route. */
 async function newComponent(page: Page, slug: string, name: string): Promise<void> {
   await page.goto(`/p/${slug}/components`)
-  await page.getByRole('button', { name: 'New component' }).click()
-  const dialog = page.getByRole('dialog', { name: 'New component' })
-  await dialog.getByLabel('Name').fill(name)
-  await dialog.getByRole('button', { name: 'Create component' }).click()
+  await page.getByRole('link', { name: 'New component' }).click()
+  await page.getByLabel('Name').fill(name)
+  // The first save is the create, and it lands on the component's own address.
+  await page.getByRole('button', { name: 'Save' }).click()
   await expect(page).toHaveURL(new RegExp(`/p/${slug}/components/${name}`))
   // The Add field button rather than the list it fills: a component with no
   // fields draws an `<ol>` with nothing in it, and a box with no height is not
