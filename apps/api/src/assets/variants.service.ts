@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common'
+import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common'
 import type Redis from 'ioredis'
 import { randomBytes } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
@@ -12,6 +12,7 @@ import { StorageUnavailableException } from '../common/errors/storage-unavailabl
 import { TransformBusyException } from '../common/errors/transform-busy'
 import { ConfigService } from '../config/config.module'
 import { REDIS } from '../db/redis.module'
+import { NOT_FOUND } from '../delivery/inputs'
 import { isVariantSource, MAX_PIXELS } from './image-probe'
 import type { Asset } from './schemas/asset.schema'
 import { ASSET_STORE, originalKey, variantKey, type AssetStore } from './store/asset-store'
@@ -225,8 +226,12 @@ export class VariantsService {
     const source = join(tmpdir(), `quillet-variant-src-${randomBytes(8).toString('hex')}`)
     const out = join(tmpdir(), `quillet-variant-${randomBytes(8).toString('hex')}`)
     try {
+      // A row whose original is gone — a restore from two different moments
+      // (§12) — is the same 404 the bytes route answers for the same row, not
+      // a 503. "Retry shortly" about a file that is never coming back would be
+      // a lie a public caller acts on for ever.
       const original = await this.store.get(originalKey(projectId, asset._id))
-      if (!original) throw new StorageUnavailableException()
+      if (!original) throw new NotFoundException(NOT_FOUND)
       await pipeline(original.stream, createWriteStream(source))
       // `.rotate()` first, so orientation is applied and then stripped with
       // everything else; `sharp` keeps no metadata unless asked, so a variant
@@ -248,7 +253,13 @@ export class VariantsService {
       return { stream, size }
     } catch (err) {
       await rm(out, { force: true })
-      if (err instanceof TransformBusyException || err instanceof StorageUnavailableException) {
+      // `NotFoundException` among them, or the catch-all below would rewrite
+      // the missing-original 404 straight back into a 503.
+      if (
+        err instanceof TransformBusyException ||
+        err instanceof StorageUnavailableException ||
+        err instanceof NotFoundException
+      ) {
         throw err
       }
       this.report(key, err)

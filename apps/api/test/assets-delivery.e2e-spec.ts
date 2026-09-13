@@ -535,6 +535,32 @@ describe('when an asset’s bytes cannot be served', () => {
   })
 
   /**
+   * The same row, asked for as a variant, has to answer the same thing.
+   *
+   * A missing original is not a transient outage: telling a public caller to
+   * retry a file that is never coming back is wrong, and §12's restore-from-two-
+   * moments case is exactly when it would be told that for ever.
+   */
+  it('404s a missing original on the variant path too, not 503', async () => {
+    // Bytes of its own, so this upload is a new row rather than a dedup onto
+    // one of the fixtures another case in this suite is about to unlink.
+    const bytes = await sharp({
+      create: { width: 480, height: 320, channels: 3, background: '#227744' },
+    })
+      .png()
+      .toBuffer()
+    const asset = (await fx.media.upload([bytes, 'restored.png']).expect(201)).body as Uploaded
+    await rm(await keyOf(root, asset.id))
+
+    const plain = await bytesOf(asset.id).expect(404)
+    const variant = await bytesOf(asset.id, '?w=320&f=webp').expect(404)
+    expect(variant.body).toEqual(plain.body)
+    expect(variant.headers['cache-control']).toBe('no-store')
+    expect(variant.headers.etag).not.toBe(`"${asset.sha256}-w320-webp"`)
+    expect(variant.headers['content-disposition']).toBeUndefined()
+  })
+
+  /**
    * The disk adapter refuses a key that is a symlink out of its root rather
    * than answering `null`, deliberately: a 404 would hide a planted link on a
    * route that serves bytes to anyone who has the URL. That refusal is not an
