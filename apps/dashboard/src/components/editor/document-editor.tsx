@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { getRouteApi, Link } from '@tanstack/react-router'
 import { isApiError } from '@/api/errors'
 import { usePublish, useUnpublish } from '@/api/hooks/publishing'
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -11,7 +12,7 @@ import { PublishControls } from '@/components/versions/publish-controls'
 import { SchemaForm } from '@/components/schema-form/schema-form'
 import { copy } from '@/lib/copy'
 import { locate } from '@/lib/json-locate'
-import { isIndexKey, isSchemaKey } from '@/lib/key'
+import { isIndexKey, isSchemaKey, SCHEMAS_SEGMENT } from '@/lib/key'
 import { problemSegments } from '@/lib/json-schema-problems'
 import { DocumentBody } from './document-body'
 import { InheritedPanel } from './inherited-panel'
@@ -29,6 +30,8 @@ import type { JsonEditorApi } from './json-editor'
 import type { components } from '@/api/schema'
 
 type DocumentView = components['schemas']['DocumentView']
+
+const shell = getRouteApi('/_app/p/$project')
 
 /**
  * The metadata form's DOM id, and the reason Save can be in the top bar while
@@ -80,6 +83,11 @@ export function DocumentEditor({
   defaultUnknown = false,
 }: DocumentEditorProps) {
   const draft = useDocumentDraft({ slug, env, document: doc, refetch })
+  // The `?env=` the address carries, so the link out of here stays in this
+  // environment. Read off the shell rather than taken as a prop: every screen
+  // under it reads the same parameter, and a second copy threaded through the
+  // editor would be a second thing that can disagree with the address.
+  const { env: urlEnv } = shell.useSearch()
   const asideId = useId()
   const [metadataDirty, setMetadataDirty] = useState(false)
   // The page-level half of a refused save, hoisted out of the aside the form
@@ -380,6 +388,25 @@ export function DocumentEditor({
           {/* Above the body rather than beside it: the one thing this document
               can hold that nothing else can is a key in the body itself, so it
               is said where the keys are typed. */}
+          {/* A schema document *is* a component, and the builder is where a
+              person edits one (§3.1). The ordinary editor still opens — the
+              metadata, the history and the publish controls are all here, and a
+              hand-written body is exactly what the JSON view is for — so this
+              is a link rather than a redirect. */}
+          {isSchemaKey(doc.key) ? (
+            <p className="text-sm text-muted-foreground">
+              This document is a component.{' '}
+              <Link
+                to="/p/$project/components/$name"
+                params={{ project: slug, name: doc.key.slice(SCHEMAS_SEGMENT.length + 1) }}
+                search={{ env: urlEnv }}
+                className="rounded-sm underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                Open it in the builder.
+              </Link>
+            </p>
+          ) : null}
+
           {isIndex ? (
             <p className="text-xs text-muted-foreground">
               Folder settings. Set <code className="font-mono">defaultSchema</code> to a schema name

@@ -196,6 +196,23 @@ describe('the components page', () => {
     )
   })
 
+  it('links Versions at the address that opens the history', async () => {
+    const user = userEvent.setup()
+    await renderRoute(path)
+    await screen.findByRole('table', { name: 'Components' })
+
+    await user.click(within(row('Page')).getByRole('button', { name: 'Actions for Page' }))
+
+    // A link rather than something that opens a sheet from here: §6.7 opens
+    // the history with `?versions=` on the builder's own route, and a menu
+    // item that had to mount that screen and then reach into it would be one
+    // click that navigates and a second that opens.
+    expect(screen.getByRole('menuitem', { name: 'Versions' })).toHaveAttribute(
+      'href',
+      expect.stringContaining(`/p/${fx.project.slug}/components/page?versions=true`),
+    )
+  })
+
   it('marks Components as the page being looked at, and says so in the breadcrumb', async () => {
     await renderRoute(path)
     await screen.findByRole('table', { name: 'Components' })

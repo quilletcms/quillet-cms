@@ -308,9 +308,10 @@ interface RowActionsProps extends CellProps {
  * The actions one component has (§6.1), named after it: a column of identical
  * ellipses is a column nobody reading with a screen reader can tell apart.
  *
- * Versions is not here yet, and deliberately: §6.7 opens it with `?versions=`
- * on the builder's own route, and a menu item carrying a search parameter no
- * route reads is a menu item that does nothing. It lands with that route.
+ * Versions is a *link* rather than something that opens a sheet from here:
+ * §6.7 opens the history with `?versions=` on the builder's own route, and a
+ * menu item that had to mount that screen and then reach into it would be one
+ * click that navigates and a second that opens.
  *
  * The dialogs are rendered beside the menu rather than inside it: a menu closes
  * on select and takes its children with it.
@@ -412,7 +413,11 @@ function RowActions({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-44">
           <DropdownMenuItem asChild>
-            <Link to={componentPath(project.slug, item.name)} search={{ env: urlEnv }}>
+            <Link
+              to="/p/$project/components/$name"
+              params={{ project: project.slug, name: item.name }}
+              search={{ env: urlEnv }}
+            >
               Open
             </Link>
           </DropdownMenuItem>
@@ -431,6 +436,15 @@ function RowActions({
             <DropdownMenuItem onSelect={() => setCreating(true)}>New instance</DropdownMenuItem>
           )}
           <DropdownMenuItem onSelect={() => setDuplicating(true)}>Duplicate</DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link
+              to="/p/$project/components/$name"
+              params={{ project: project.slug, name: item.name }}
+              search={{ env: urlEnv, versions: true }}
+            >
+              Versions
+            </Link>
+          </DropdownMenuItem>
           <DropdownMenuItem
             variant="destructive"
             onSelect={(event) => {
