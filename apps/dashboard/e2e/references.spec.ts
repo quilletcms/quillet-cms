@@ -262,3 +262,30 @@ test('the JSON view inserts a reference at the cursor', async ({ page }) => {
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('Saved.')).toBeVisible()
 })
+
+test('the JSON view inserts a component as a block', async ({ page }) => {
+  test.slow()
+  const slug = await aProjectWithHeroes(page.request)
+  // A document with no schema at all: the state a project is in before
+  // anything is bound, and the one where neither affordance used to exist.
+  await putDocument(page.request, { slug, key: 'notes/loose', type: 'json', content: {} })
+  await page.goto(`/p/${slug}/docs/notes/loose`)
+  const editor = page.getByRole('textbox', { name: 'Document content' })
+  await editor.click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type('{"blocks": [')
+
+  await page.getByRole('button', { name: 'Insert component…' }).click()
+  const picker = page.getByRole('dialog', { name: 'Choose a document' })
+  // New block is the mode that opens: nothing has to exist for it to work.
+  const components = picker.getByRole('listbox', { name: 'Components' })
+  await expect(components.getByRole('option')).toHaveCount(2)
+  await expectToFit(page)
+  await axeIsClean(page)
+
+  await components.getByRole('option', { name: /hero/ }).click()
+  // The marker and the component's required fields, indented where the cursor
+  // was — and the person back in the text they were typing in.
+  await expect(editor).toContainText('"_component": "hero"')
+  await expect(editor).toBeFocused()
+})
