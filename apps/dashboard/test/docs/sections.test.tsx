@@ -2,12 +2,36 @@ import { describe, expect, it } from 'vitest'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { fx } from '../msw/fixtures'
+import { documentId, state } from '../msw/state'
 import { renderRoute } from '../render'
 
 const path = `/p/${fx.project.slug}/content`
 const section = (name: string) => screen.getByRole('tree', { name })
 
-describe('the sidebar’s three sections', () => {
+/**
+ * The one component the seed flags `x-quillet.page`, and its one instance —
+ * not part of the global seed, because several suites that read `state.ts`
+ * have nothing to do with pages and assert exact rows, options or counts a
+ * fifth document would throw off.
+ */
+function seedPage() {
+  state.documents.set(
+    documentId('_schemas/landing-page', 'en-US'),
+    fx.documentView({ key: '_schemas/landing-page', title: null, content: fx.landingPageSchema }),
+  )
+  state.documents.set(
+    documentId('pages/about', 'en-US'),
+    fx.documentView({
+      key: 'pages/about',
+      title: 'About',
+      schema: 'landing-page',
+      content: { title: 'About', seo: {}, blocks: [] },
+      preview: 'About',
+    }),
+  )
+}
+
+describe('the sidebar’s four sections', () => {
   it('files every row under the kind it is', async () => {
     await renderRoute(path)
     await screen.findByRole('tree', { name: 'Documents' })
@@ -41,5 +65,22 @@ describe('the sidebar’s three sections', () => {
     expect(router.state.location.search).toEqual(expect.objectContaining({ prefix: 'landing/' }))
     // Schemas is rooted at `_schemas/` and does not move with it.
     expect(within(section('Schemas')).getByRole('treeitem', { name: 'hero' })).toBeInTheDocument()
+  })
+
+  it('gives pages a section of their own, above the rest', async () => {
+    seedPage()
+    await renderRoute(path)
+    await screen.findByRole('tree', { name: 'Documents' })
+
+    expect(within(section('Pages')).getByRole('treeitem', { name: /pages/ })).toBeInTheDocument()
+    // Not filed as a plain instance, even though a page is one too.
+    expect(
+      within(section('Component instances')).queryByRole('treeitem', { name: /pages/ }),
+    ).toBeNull()
+
+    // Pages first: the order every reader of the sidebar sees is the order
+    // `KINDS` offers, and a page is what most people come here to find.
+    const names = screen.getAllByRole('tree').map((tree) => tree.getAttribute('aria-label'))
+    expect(names).toEqual(['Pages', 'Documents', 'Component instances', 'Schemas'])
   })
 })
