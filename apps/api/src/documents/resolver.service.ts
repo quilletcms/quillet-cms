@@ -4,7 +4,7 @@ import type { Model } from 'mongoose'
 import { AssetUrls } from '../assets/asset-urls'
 import { collectAssetReferences } from '../assets/asset-references'
 import { AssetsService } from '../assets/assets.service'
-import { toInlinedAsset } from '../assets/views'
+import { toInlinedAsset, type AssetRow } from '../assets/views'
 import { ConfigService } from '../config/config.module'
 import { collectReferences, refusedReference } from '../schemas/references'
 import {
@@ -42,8 +42,15 @@ import { effectiveSchemaOf, type KeyBinding } from './views'
  * public URL of its bytes, that URL names the project by *slug* (§4.3), and a
  * scope carries ids: resolving the slug per answer would be a project read on
  * every delivery request for a value the guard has already loaded.
+ *
+ * `signPrivateAssets` is a capability rather than the caller's scope list: the
+ * resolver has no business knowing the scope vocabulary, only whether this
+ * answer may carry a private asset's URL.
  */
-export type ResolveContext = ContentScope & { projectSlug: string }
+export type ResolveContext = ContentScope & {
+  projectSlug: string
+  signPrivateAssets: boolean
+}
 
 /** Whole-document fallback: every field came from the other locale. */
 const WHOLE_DOCUMENT = '*'
@@ -243,10 +250,7 @@ export class ResolverService {
     const rows = await this.assets.byIds(ctx.projectId, [...resolvedIds])
     const widths = this.config.get().assets.imageWidths
     const byId = new Map(
-      rows.map((row) => [
-        row._id,
-        toInlinedAsset(row, this.urls.urlOf(ctx.projectSlug, row._id), widths),
-      ]),
+      rows.map((row) => [row._id, toInlinedAsset(row, this.urlFor(ctx, row), widths)]),
     )
 
     let content = structuredClone(resolved.content)
@@ -270,6 +274,21 @@ export class ResolverService {
         ...(distinct.length > MAX_INLINED_ASSETS ? { assetsTruncated: true as const } : {}),
       },
     }
+  }
+
+  /**
+   * The URL an inlined asset carries, or `null`.
+   *
+   * A private asset the caller may not read keeps every other field — the id,
+   * the dimensions, the alt text, the variants and the visibility — so a page
+   * can draw a deliberate placeholder. Dropping it from the payload instead was
+   * rejected: `missing` on this route already means a pointer to an asset that
+   * is not there at all, which is a different thing.
+   */
+  private urlFor(ctx: ResolveContext, row: AssetRow): string | null {
+    if (row.visibility === 'public') return this.urls.urlOf(ctx.projectSlug, row._id)
+    if (!ctx.signPrivateAssets) return null
+    return this.urls.signedUrlOf(ctx.projectSlug, String(ctx.projectId), row._id)
   }
 
   /**
