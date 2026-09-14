@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http } from 'msw'
 import { REASONS } from '@/lib/schema-form/simple-schema'
@@ -130,5 +130,47 @@ describe('the two views of one component', () => {
       'aria-selected',
       'true',
     )
+  })
+})
+
+/**
+ * A component's instances, on the component's own page (spec §3).
+ *
+ * The sheet they used to live in opened only from a count that was not a link
+ * when it was zero — which is the "cannot find instances" this replaces. A tab
+ * is a place with an address.
+ */
+describe('the Instances tab', () => {
+  it('lists the component’s instances beside its fields', async () => {
+    give('hero', HERO)
+    await renderRoute(builderPath('hero'))
+    await userEvent.click(await screen.findByRole('tab', { name: /Instances/ }))
+    const panel = await screen.findByRole('tabpanel', { name: /Instances/ })
+    // One row per locale, each a link to the document itself: the validation
+    // report answers per locale, and the seeded `landing/hero` has two.
+    const rows = await within(panel).findAllByRole('link', { name: /landing\/hero/ })
+    expect(rows).toHaveLength(2)
+  })
+
+  it('is landed on directly from the URL', async () => {
+    give('hero', HERO)
+    await renderRoute(`${builderPath('hero')}?tab=instances`)
+    const tab = await screen.findByRole('tab', { name: /Instances/ })
+    expect(tab).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('stays reachable while the draft will not parse', async () => {
+    give('hero', HERO)
+    await renderRoute(builderPath('hero'))
+    await userEvent.click(await screen.findByRole('tab', { name: 'JSON' }))
+    await retype('not json')
+
+    // Builder is forced shut by an unparseable draft; Instances is not a view
+    // of the draft and must not be — a new dead end in place of the old one.
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'Builder' })).toHaveAttribute('aria-disabled', 'true'),
+    )
+    await userEvent.click(screen.getByRole('tab', { name: /Instances/ }))
+    expect(await screen.findByRole('tabpanel', { name: /Instances/ })).toBeInTheDocument()
   })
 })
