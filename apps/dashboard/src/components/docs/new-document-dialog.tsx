@@ -344,6 +344,7 @@ function NameAComponent({
         embeds: [],
         documents: 0,
         singleton: false,
+        page: false,
         version: 1,
         publishedVersion: null,
       } as SchemaSummary
