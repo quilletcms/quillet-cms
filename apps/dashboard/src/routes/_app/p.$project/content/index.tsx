@@ -18,9 +18,10 @@ export const Route = createFileRoute('/_app/p/$project/content/')({
  * What the content area says when no document is open: which folder is in view,
  * what it is for, and how much is in it.
  *
- * The "New" button lives here whenever the folder has anything in it,
- * and moves into the tree's empty state when it does not — so there is exactly
- * one of it on screen, and it is always next to the emptiness it would fill.
+ * The "New" button lives here and nowhere else. It used to move into the tree's
+ * empty state when a folder had nothing in it, so that exactly one of it was
+ * ever drawn; the sidebar is three sections now and would have drawn three, so
+ * the tree gave it up and this is the one place.
  */
 function FolderSummary() {
   const { project, env } = shell.useLoaderData()
@@ -75,17 +76,20 @@ function FolderSummary() {
               {prefix || '/'}
             </code>
           </p>
-          {count > 0 ? (
-            <div>
-              <NewDocumentDialog
-                project={project}
-                env={env.key}
-                urlEnv={urlEnv}
-                prefix={prefix}
-                defaultType={folder.data?.defaultType ?? null}
-              />
-            </div>
-          ) : null}
+          {/* Always, not only for a folder with something in it. The button
+              used to move into the tree's empty state so exactly one of it was
+              ever on screen; the tree is three sections now and could draw
+              three, so it gave the button up and this is the one place. An
+              empty folder is also exactly when somebody wants it. */}
+          <div>
+            <NewDocumentDialog
+              project={project}
+              env={env.key}
+              urlEnv={urlEnv}
+              prefix={prefix}
+              defaultType={folder.data?.defaultType ?? null}
+            />
+          </div>
         </>
       )}
     </div>
