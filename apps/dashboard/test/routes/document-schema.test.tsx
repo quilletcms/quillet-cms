@@ -10,13 +10,13 @@ import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 
 /** `landing/hero`, which the folder binds to the `hero` schema. */
-const HERO = '/p/acme/docs/landing/hero?locale=en-US'
+const HERO = '/p/acme/content/landing/hero?locale=en-US'
 
 /** A folder's settings: a body with rules in it, which no schema describes. */
-const SETTINGS = '/p/acme/docs/landing/_index?locale=en-US'
+const SETTINGS = '/p/acme/content/landing/_index?locale=en-US'
 
 /** A schema's own body, which is a schema and not something a schema describes. */
-const SCHEMA = '/p/acme/docs/_schemas/hero?locale=en-US'
+const SCHEMA = '/p/acme/content/_schemas/hero?locale=en-US'
 
 /**
  * Three schemas that name each other — `page` → `block` → `icon` → `page` —
@@ -314,7 +314,7 @@ describe('a refusal that has been dealt with', () => {
 })
 
 /** `landing/hero` in a locale that inherits from `en-US`. */
-const HERO_DE = '/p/acme/docs/landing/hero?locale=de-DE'
+const HERO_DE = '/p/acme/content/landing/hero?locale=de-DE'
 
 /** Every lint marker the editor is holding, in document order. */
 function markersIn(container: HTMLElement) {

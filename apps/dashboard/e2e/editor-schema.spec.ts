@@ -45,7 +45,7 @@ async function aProjectThatValidates(request: APIRequestContext): Promise<string
 
 test('says what the schema is missing, before and after the save is refused', async ({ page }) => {
   const slug = await aProjectThatValidates(page.request)
-  await page.goto(`/p/${slug}/docs/landing/hero`)
+  await page.goto(`/p/${slug}/content/landing/hero`)
   // `STRICT` is a schema a form can be generated from, so the editor opens as
   // one — and this test is about the other view. One click, which is how
   // somebody who wants the text gets there too.
@@ -107,7 +107,7 @@ test('accepts a translation started under a schema, and names where a missing fi
   page,
 }) => {
   const slug = await aProjectThatValidates(page.request)
-  await page.goto(`/p/${slug}/docs/landing/hero?locale=de-DE`)
+  await page.goto(`/p/${slug}/content/landing/hero?locale=de-DE`)
 
   // The empty document the offer creates is one the API takes, because `en-US`
   // has the title: no refusal, and nothing for the browser to flag either.
@@ -160,7 +160,7 @@ test('accepts a translation started under a schema, and names where a missing fi
   )
 
   // And the default locale is measured on its own body, unattributed.
-  await page.goto(`/p/${slug}/docs/landing/hero`)
+  await page.goto(`/p/${slug}/content/landing/hero`)
   await expect(page.getByRole('region', { name: '1 problem' })).toContainText('Missing `summary`.')
   await expect(page.getByRole('region', { name: '1 problem' })).not.toContainText('Inherited from')
 })

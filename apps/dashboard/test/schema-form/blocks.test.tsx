@@ -8,7 +8,7 @@ import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 
 /** `landing/spring`, whose `page` component holds the block list. */
-const SPRING = `/p/${fx.project.slug}/docs/landing/spring?locale=en-US`
+const SPRING = `/p/${fx.project.slug}/content/landing/spring?locale=en-US`
 
 function schemaHolds(name: string, content: unknown) {
   const id = documentId(`_schemas/${name}`, 'en-US')

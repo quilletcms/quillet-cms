@@ -1,11 +1,11 @@
-// @vitest-environment-options { "url": "http://localhost:3000/p/acme/docs/landing/hero" }
+// @vitest-environment-options { "url": "http://localhost:3000/p/acme/content/landing/hero" }
 import { describe, expect, it } from 'vitest'
 import { schemaProblems } from '@/lib/schema-validate'
 
 /**
  * The validator library resolves a bare schema id against the page's address
  * in a browser, and fixes that address when it is imported. On
- * `/p/acme/docs/landing/hero`, registering the closure member `hero` landed on
+ * `/p/acme/content/landing/hero`, registering the closure member `hero` landed on
  * the page's own URL — where the root schema already sat — and the duplicate
  * threw, so a document named after its schema was checked against nothing.
  * jsdom sits at the origin, where no name can collide, which is why this file's

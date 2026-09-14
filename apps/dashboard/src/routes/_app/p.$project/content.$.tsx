@@ -37,7 +37,7 @@ const search = z.object({
   version: z.number().int().optional(),
 })
 
-export const Route = createFileRoute('/_app/p/$project/docs/$')({
+export const Route = createFileRoute('/_app/p/$project/content/$')({
   validateSearch: search,
   component: DocumentPage,
 })

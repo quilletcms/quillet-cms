@@ -22,7 +22,7 @@ interface EnvSwitcherProps {
  *
  * It changes the `env` search parameter and nothing else. `to: '.'` is the
  * route the person is already on, so switching environments while editing
- * `/p/acme/docs/landing/hero` leaves them on that document in the other
+ * `/p/acme/content/landing/hero` leaves them on that document in the other
  * environment rather than dropping them back at the top of the project — and
  * because the choice lives in the URL, that view is a link somebody can send.
  *

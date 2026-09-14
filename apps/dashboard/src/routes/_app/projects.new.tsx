@@ -137,7 +137,7 @@ function NewProjectPage() {
     // list — creating one is the first step of working in it, and an empty tree
     // is where that starts.
     onSuccess: (project) =>
-      void navigate({ to: '/p/$project/docs', params: { project: project.slug } }),
+      void navigate({ to: '/p/$project/content', params: { project: project.slug } }),
   })
   const chosen = form.watch('locales')
   const environments = form.watch('environments')

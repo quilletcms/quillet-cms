@@ -219,7 +219,10 @@ describe('the detail sheet', () => {
     const sheet = await openSheet()
     const usedBy = within(sheet).getByRole('region', { name: 'Used by' })
     const en = await within(usedBy).findByRole('link', { name: 'main · landing/spring · en-US' })
-    expect(en).toHaveAttribute('href', '/p/acme/docs/landing/spring?locale=en-US&prefix=landing%2F')
+    expect(en).toHaveAttribute(
+      'href',
+      '/p/acme/content/landing/spring?locale=en-US&prefix=landing%2F',
+    )
     expect(en.closest('li')).toHaveTextContent('hero')
     expect(en.closest('li')).toHaveTextContent('footer.logo')
     expect(
@@ -242,7 +245,7 @@ describe('the detail sheet', () => {
     })
     expect(link).toHaveAttribute(
       'href',
-      '/p/acme/docs/landing/spring?env=staging&locale=en-US&prefix=landing%2F',
+      '/p/acme/content/landing/spring?env=staging&locale=en-US&prefix=landing%2F',
     )
     expect(id).toBe(state.assets[0].id)
   })

@@ -31,14 +31,14 @@ describe('the logo', () => {
   })
 
   it('takes somebody back to their projects from inside one', async () => {
-    await renderRoute('/p/acme/docs')
+    await renderRoute('/p/acme/content')
 
     const sidebar = screen.getByRole('complementary', { name: 'Project' })
     expect(within(sidebar).getByRole('link', { name: APP_NAME })).toHaveAttribute('href', '/')
   })
 
   it('says which application failed to open, on the screens with no chrome', async () => {
-    await renderRoute('/p/nope/docs')
+    await renderRoute('/p/nope/content')
 
     const main = screen.getByRole('main')
     expect(within(main).getByText(APP_NAME)).toBeInTheDocument()
@@ -57,7 +57,7 @@ describe('the browser tab', () => {
   })
 
   it('is the project alone where the section is the project', async () => {
-    await renderRoute('/p/acme/docs')
+    await renderRoute('/p/acme/content')
     await waitFor(() => expect(document.title).toBe(`Acme · ${APP_NAME}`))
   })
 

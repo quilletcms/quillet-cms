@@ -13,7 +13,7 @@ const EN = { title: 'Hello', cta: 'Get started', hero: { sub: 'Sub', alt: 'Alt t
 /** A translation two fields short of it — `cta` and `hero.alt`. */
 const DE = { title: 'Hallo', hero: { sub: 'Unter' } }
 
-const HERO_DE = '/p/acme/docs/landing/hero?env=main&locale=de-DE'
+const HERO_DE = '/p/acme/content/landing/hero?env=main&locale=de-DE'
 
 /**
  * A project with a locale nobody has translated into, and one document that is
@@ -129,7 +129,7 @@ describe('the locale switcher', () => {
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ env: 'main', locale: 'uk-UA' }),
     )
-    expect(router.state.location.pathname).toBe('/p/acme/docs/landing/hero')
+    expect(router.state.location.pathname).toBe('/p/acme/content/landing/hero')
     expect(await screen.findByText(copy.noTranslationYet('uk-UA'))).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Start the uk-UA translation' })).toBeInTheDocument()
     // The one screen where the switcher matters most is the one that has no
@@ -144,7 +144,7 @@ describe('a locale the project does not have', () => {
   // A state rather than a silent redirect: the address is wrong, and rewriting
   // it would hide a broken link somebody is about to send again.
   it('does not open a document in a locale the project does not have', async () => {
-    const { router } = await renderRoute('/p/acme/docs/landing/hero?locale=fr-FR')
+    const { router } = await renderRoute('/p/acme/content/landing/hero?locale=fr-FR')
     expect(await screen.findByText('This project has no fr-FR locale.')).toBeInTheDocument()
     expect(
       screen.getByText(
@@ -161,7 +161,7 @@ describe('a locale the project does not have', () => {
 
     await userEvent.click(screen.getByRole('link', { name: 'Open the en-US version' }))
     await waitFor(() => expect(router.state.location.searchStr).not.toContain('locale=fr-FR'))
-    expect(router.state.location.pathname).toBe('/p/acme/docs/landing/hero')
+    expect(router.state.location.pathname).toBe('/p/acme/content/landing/hero')
     expect(await screen.findByRole('textbox', { name: 'Document content' })).toBeInTheDocument()
   })
 })
@@ -170,7 +170,7 @@ describe('an empty ?locale=', () => {
   // `?locale=` with nothing after it names no locale at all, and is read as
   // the address without it rather than as a project with no "" locale.
   it('opens the default locale', async () => {
-    await renderRoute('/p/acme/docs/landing/hero?locale=')
+    await renderRoute('/p/acme/content/landing/hero?locale=')
     expect(await screen.findByRole('textbox', { name: 'Document content' })).toBeInTheDocument()
     expect(screen.queryByText(/This project has no/)).toBeNull()
     expect(switcher()).toHaveTextContent('en-US')
@@ -179,7 +179,7 @@ describe('an empty ?locale=', () => {
 
 describe('a translation that does not exist yet', () => {
   it('starts the structured document empty, so every field reads as inherited', async () => {
-    await renderRoute('/p/acme/docs/landing/hero?locale=uk-UA')
+    await renderRoute('/p/acme/content/landing/hero?locale=uk-UA')
 
     // The default locale is on screen, so there is something to translate from.
     expect(
@@ -206,7 +206,7 @@ describe('a translation that does not exist yet', () => {
   // inherited, so the read-only body carries it instead — icon and words,
   // never colour alone (spec §9.4).
   it('marks a whole untranslated markdown document as inherited', async () => {
-    await renderRoute('/p/acme/docs/docs/intro?locale=de-DE')
+    await renderRoute('/p/acme/content/docs/intro?locale=de-DE')
     await screen.findByRole('button', { name: 'Start the de-DE translation' })
     const badge = screen.getByText(copy.inheritedFrom('en-US'))
     expect(badge).toBeInTheDocument()
@@ -219,13 +219,13 @@ describe('a translation that does not exist yet', () => {
   })
 
   it('leaves the structured screen to the inherited panel', async () => {
-    await renderRoute('/p/acme/docs/landing/hero?locale=uk-UA')
+    await renderRoute('/p/acme/content/landing/hero?locale=uk-UA')
     await screen.findByRole('button', { name: 'Start the uk-UA translation' })
     expect(screen.queryByText(copy.inheritedFrom('en-US'))).toBeNull()
   })
 
   it('starts a Markdown translation empty rather than copying the prose', async () => {
-    await renderRoute('/p/acme/docs/docs/intro?locale=de-DE')
+    await renderRoute('/p/acme/content/docs/intro?locale=de-DE')
 
     await userEvent.click(
       await screen.findByRole('button', { name: 'Start the de-DE translation' }),

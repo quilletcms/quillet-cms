@@ -1,21 +1,14 @@
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { CornerLeftUp } from 'lucide-react'
-import { useAllDocuments, useFolderMeta, useFolderMetas } from '@/api/hooks/documents'
+import { useAllDocuments, useFolderMetas } from '@/api/hooks/documents'
+import { KIND_LABEL, kindOf, type ContentKind } from '@/lib/content-kind'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
-import {
-  buildTree,
-  isReservedFolder,
-  leafName,
-  parentPrefix,
-  type TreeDocument,
-  type TreeFolder,
-} from '@/lib/tree'
+import { buildTree, leafName, parentPrefix, type TreeDocument, type TreeFolder } from '@/lib/tree'
 import { isSingletonKey } from '@/lib/key'
 import { SINGLETON_FIXED } from '@/lib/components'
 import { DeleteDocument } from './delete-document'
-import { NewDocumentDialog } from './new-document-dialog'
 import { RenameDialog } from './rename-dialog'
 import { RowMenu } from './row-menu'
 import { DocumentRow, FolderRow } from './tree-node'
@@ -35,6 +28,31 @@ interface DocumentTreeProps {
   prefix: string
   /** The document open beside the tree, or `null` when the summary is. */
   openKey: string | null
+  /**
+   * Which of the three kinds this tree holds (spec §4).
+   *
+   * Not to be read as the `Row` union's own `kind` below, which says whether a
+   * row is a folder or a document — a different axis entirely.
+   */
+  kind: ContentKind
+  /**
+   * Whether this section draws the "Up one level" link.
+   *
+   * One of the three does, because `?prefix=` is one value they share and
+   * three identical links to the same place would be three. It stays *inside*
+   * a tree rather than above them all because of what it does on the way out:
+   * it puts focus on the first row of the level above, and only a tree can do
+   * that to itself.
+   */
+  showUp?: boolean
+  /**
+   * A folder to root at, ignoring `?prefix=`.
+   *
+   * Only Schemas passes one. Every schema lives under `_schemas/` and nowhere
+   * else, so a Schemas section that followed the prefix would be empty the
+   * moment somebody stepped into a content folder (§4.2).
+   */
+  rootPrefix?: string
 }
 
 /** A folder row and a document row, in the order they are drawn and moved through. */
@@ -51,38 +69,53 @@ type Row =
  * they can send. It costs a listing per folder; the listing is keyed by prefix
  * on the API's side, so that is the cheap direction.
  */
-export function DocumentTree({ project, env, urlEnv, prefix, openKey }: DocumentTreeProps) {
+export function DocumentTree({
+  project,
+  env,
+  urlEnv,
+  prefix,
+  openKey,
+  kind,
+  showUp = false,
+  rootPrefix,
+}: DocumentTreeProps) {
   const navigate = useNavigate()
   // One hint for the whole tree, pointed at by every document row: the row's
   // menu is out of the tab order, so the keys that reach its actions have to
   // be said out loud somewhere.
   const hintId = useId()
-  const documents = useAllDocuments(project.slug, env, prefix)
-  const { folders, documents: leaves } = useMemo(
-    () => buildTree(documents.items, prefix),
-    [documents.items, prefix],
-  )
+  // The folder this section is looking at: the URL's, or the one it is rooted
+  // at and never leaves.
+  const at = rootPrefix ?? prefix
+  // Named for the section: three of these are on screen at once, and three
+  // live regions all saying "Loading documents" would be three things claiming
+  // to be the same one.
+  const loading = `Loading ${KIND_LABEL[kind].toLowerCase()}s`
+  const documents = useAllDocuments(project.slug, env, at)
   /**
-   * Content, and only content (spec §5.1).
+   * The listing narrowed to this section's kind, *before* the tree is built.
    *
-   * `_schemas/` holds components, reached from the Components screen, and
-   * `_singletons/` holds the one instance each singleton has, reached from its
-   * component's instances cell. Both are the system's own folders, and a tree
-   * that filed them beside somebody's pages was answering a question nobody
-   * asked it — and counting them in "3 documents", which is worse.
+   * Before rather than after, and that is the whole of it: `buildTree` derives
+   * folders, their counts and their documents from the rows it is handed, so a
+   * filter here gives a section correct folders and correct counts with no
+   * logic of its own — a folder appears exactly when it holds something of this
+   * kind, at any depth, and its count is of that kind only (§4.3).
    */
-  const content = useMemo(() => folders.filter((f) => !isReservedFolder(f.path)), [folders])
+  const mine = useMemo(
+    () => documents.items.filter((item) => kindOf(item) === kind),
+    [documents.items, kind],
+  )
+  const { folders, documents: leaves } = useMemo(() => buildTree(mine, at), [mine, at])
 
   // One pass for every folder on screen rather than a request started by each
   // row as it renders, which would be a fan of waterfalls one render apart.
-  const paths = useMemo(() => content.map((folder) => folder.path), [content])
+  const paths = useMemo(() => folders.map((folder) => folder.path), [folders])
   const metas = useFolderMetas(project.slug, env, paths, project.defaultLocale)
-  const here = useFolderMeta(project.slug, env, prefix, project.defaultLocale)
 
   // Plain rather than memoised: it is a sort of what is already on screen, and
   // the folder titles it depends on live inside `useQueries`' result array,
   // which is a fresh array on every render anyway.
-  const named = content.map((folder, index) => ({
+  const named = folders.map((folder, index) => ({
     folder,
     meta: metas[index]?.data ?? null,
     label: metas[index]?.data?.title ?? folder.name,
@@ -120,7 +153,7 @@ export function DocumentTree({ project, env, urlEnv, prefix, openKey }: Document
   const goTo = useCallback(
     (next: string) =>
       void navigate({
-        to: '/p/$project/docs',
+        to: '/p/$project/content',
         params: { project: project.slug },
         search: searchFor(next),
       }),
@@ -186,9 +219,9 @@ export function DocumentTree({ project, env, urlEnv, prefix, openKey }: Document
       data-slot="document-tree"
       className="flex flex-col gap-2 outline-none"
     >
-      {prefix ? (
+      {showUp && prefix ? (
         <Link
-          to="/p/$project/docs"
+          to="/p/$project/content"
           params={{ project: project.slug }}
           search={searchFor(parentPrefix(prefix))}
           onClick={() => {
@@ -203,20 +236,9 @@ export function DocumentTree({ project, env, urlEnv, prefix, openKey }: Document
       ) : null}
 
       {documents.isPending ? (
-        <LoadingState label="Loading documents" />
+        <LoadingState label={loading} />
       ) : documents.isError ? (
         <ErrorState error={documents.error} onRetry={() => void documents.refetch()} />
-      ) : rows.length === 0 ? (
-        <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed p-4">
-          <p className="text-sm text-muted-foreground">No documents yet</p>
-          <NewDocumentDialog
-            project={project}
-            env={env}
-            urlEnv={urlEnv}
-            prefix={prefix}
-            defaultType={here.data?.defaultType ?? null}
-          />
-        </div>
       ) : (
         <>
           {/* Outside `role="tree"`, because a tree may own nothing but
@@ -224,12 +246,18 @@ export function DocumentTree({ project, env, urlEnv, prefix, openKey }: Document
               violation the rows were restructured to fix. Rendered only
               beside rows, because with none there is nothing to press F2
               on and a screen reader would announce keys that do nothing. */}
-          <span id={hintId} className="sr-only">
-            Press F2 to rename the document, Delete to delete it, or Shift+F10 or the Menu key to
-            open its menu.
-          </span>
+          {rows.length === 0 ? null : (
+            <span id={hintId} className="sr-only">
+              Press F2 to rename the document, Delete to delete it, or Shift+F10 or the Menu key to
+              open its menu.
+            </span>
+          )}
 
-          <div role="tree" aria-label="Content" className="flex flex-col">
+          {/* Always drawn, even holding nothing. Three sections that appeared
+              and vanished as somebody moved between folders would be three
+              landmarks coming and going under a keyboard; empty, this is one
+              that simply has no rows. The line below says so in words. */}
+          <div role="tree" aria-label={`${KIND_LABEL[kind]}s`} className="flex flex-col">
             {rows.map((row, index) =>
               row.kind === 'folder' ? (
                 <FolderRow
@@ -256,6 +284,14 @@ export function DocumentTree({ project, env, urlEnv, prefix, openKey }: Document
               ),
             )}
           </div>
+
+          {/* In words, beside the empty tree rather than inside it: a tree owns
+              treeitems and nothing else. No New button here — there are three
+              sections and the button used to live in this spot precisely so
+              that exactly one of it was ever drawn. */}
+          {rows.length === 0 ? (
+            <p className="px-2 py-1 text-sm text-muted-foreground">None here</p>
+          ) : null}
         </>
       )}
     </div>

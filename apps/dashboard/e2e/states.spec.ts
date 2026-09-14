@@ -61,13 +61,15 @@ const environmentsOf = (slug: string) => pathIs(`/api/v1/projects/${slug}/enviro
  */
 async function expectErrorState(page: Page, within?: Locator): Promise<void> {
   const scope = within ?? page
-  const alert = scope.getByRole('alert')
+  // The first of them: the sidebar's three sections each own their query, so a
+  // listing that failed is reported once per section rather than once.
+  const alert = scope.getByRole('alert').first()
   // The sentence, not just the button: `ErrorState` shows an `ApiError`'s own
   // `message` verbatim and falls back to generic copy for anything else, and a
   // screen that quietly took the fallback would still pass a check for a retry.
   await expect(alert).toContainText(SERVER_ERROR.message)
   // Beside the alert rather than in it: the live region is the sentence alone.
-  await expect(scope.getByRole('button', { name: 'Try again' })).toBeVisible()
+  await expect(scope.getByRole('button', { name: 'Try again' }).first()).toBeVisible()
 }
 
 // --- The list of projects ---------------------------------------------------
@@ -112,20 +114,23 @@ test.describe('the document tree', () => {
   test('loading', async ({ page, seed }) => {
     const loading = page.getByRole('status', { name: 'Loading documents' })
     await stall(page, documentsIn(seed.full), { loading })
-    await page.goto(`/p/${seed.full}/docs`)
+    await page.goto(`/p/${seed.full}/content`)
     await expect(loading).toBeVisible()
     await shot(page, 'tree-loading')
   })
 
   test('empty', async ({ page, seed }) => {
-    await page.goto(`/p/${seed.empty}/docs`)
-    await expect(page.getByText('No documents yet')).toBeVisible()
+    await page.goto(`/p/${seed.empty}/content`)
+    // A line per empty section, and the New button on the index beside them
+    // rather than three of it in the sidebar.
+    await expect(page.getByText('None here')).toHaveCount(3)
+    await expect(page.getByRole('button', { name: 'New' })).toBeVisible()
     await shot(page, 'tree-empty')
   })
 
   test('error', async ({ page, seed }) => {
     await serverError(page, documentsIn(seed.full))
-    await page.goto(`/p/${seed.full}/docs`)
+    await page.goto(`/p/${seed.full}/content`)
     // Both halves of the screen: the summary counts the same listing, and a
     // count silently missing would read as a folder with nothing in it.
     await expectErrorState(page, page.getByRole('complementary', { name: 'Project' }))
@@ -134,7 +139,7 @@ test.describe('the document tree', () => {
   })
 
   test('populated', async ({ page, seed }) => {
-    await page.goto(`/p/${seed.full}/docs`)
+    await page.goto(`/p/${seed.full}/content`)
     // One level at a time: the root of this project is four folders and the
     // one document that lives outside them.
     const tree = page.getByRole('tree', { name: 'Documents' })
@@ -197,26 +202,26 @@ for (const editor of EDITORS) {
     test('loading', async ({ page, seed }) => {
       const loading = page.getByRole('status', { name: 'Loading the document' })
       await stall(page, documentAt(seed.full, editor.full), { loading })
-      await page.goto(`/p/${seed.full}/docs/${editor.full}`)
+      await page.goto(`/p/${seed.full}/content/${editor.full}`)
       await expect(loading).toBeVisible()
       await shot(page, `${editor.name}-loading`)
     })
 
     test('empty', async ({ page, seed }) => {
-      await page.goto(`/p/${seed.full}/docs/${editor.blank}`)
+      await page.goto(`/p/${seed.full}/content/${editor.blank}`)
       await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
       await shot(page, `${editor.name}-empty`)
     })
 
     test('error', async ({ page, seed }) => {
       await serverError(page, documentAt(seed.full, editor.full))
-      await page.goto(`/p/${seed.full}/docs/${editor.full}`)
+      await page.goto(`/p/${seed.full}/content/${editor.full}`)
       await expectErrorState(page)
       await shot(page, `${editor.name}-error`)
     })
 
     test('populated', async ({ page, seed }) => {
-      await page.goto(`/p/${seed.full}/docs/${editor.full}`)
+      await page.goto(`/p/${seed.full}/content/${editor.full}`)
       await editor.open?.(page)
       // The editor the type calls for, and not one of the other two.
       await expect(page.locator(`${editor.surface}[aria-label="Document content"]`)).toBeVisible()
@@ -240,7 +245,7 @@ test.describe('the editor, in conflict', () => {
   test('conflict', async ({ page }) => {
     const slug = await createProject(page.request, { slug: `conflict-${unique()}` })
     await putDocument(page.request, { slug, key: 'notes/plain', type: 'text', content: 'Words.' })
-    await page.goto(`/p/${slug}/docs/notes/plain`)
+    await page.goto(`/p/${slug}/content/notes/plain`)
     const body = page.getByRole('textbox', { name: 'Document content' })
     await expect(body).toBeVisible()
 
@@ -261,7 +266,7 @@ test.describe('the editor, in conflict', () => {
 
 test.describe('the history sheet', () => {
   async function openHistory(page: Page, slug: string, key: string): Promise<void> {
-    await page.goto(`/p/${slug}/docs/${key}`)
+    await page.goto(`/p/${slug}/content/${key}`)
     await page.getByRole('button', { name: 'History' }).click()
   }
 

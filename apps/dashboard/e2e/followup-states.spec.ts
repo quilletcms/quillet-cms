@@ -186,7 +186,7 @@ test.describe('the editor', () => {
     // The document arrives; the schema that decides its view is what is held.
     const loading = page.getByRole('status', { name: 'Loading the editor' })
     await stall(page, documentAt(slug, '_schemas/page'), { loading })
-    await page.goto(`/p/${slug}/docs/landing/hero`)
+    await page.goto(`/p/${slug}/content/landing/hero`)
     await expect(loading).toBeVisible()
     // One, and the document's own is gone: the form view is not drawn behind a
     // second skeleton, and the text is not mounted only to be thrown away.
@@ -198,7 +198,7 @@ test.describe('the editor', () => {
   })
 
   test('the parse error, in plain words', async ({ page, seed }) => {
-    await page.goto(`/p/${seed.full}/docs/landing/hero`)
+    await page.goto(`/p/${seed.full}/content/landing/hero`)
     await typeIntoEditor(page, '{"title" "x"}')
     const alert = page.getByRole('alert')
     await expect(alert).toContainText('a colon was expected after the property name.')
@@ -215,7 +215,7 @@ test.describe('the editor', () => {
   test('a save refused by the role, said above the editor', async ({ page, seed }) => {
     const slug = await aProjectViewedBy(page.request, seed.editor)
     await signIn(page.request, seed.editor)
-    await page.goto(`/p/${slug}/docs/notes/plain`)
+    await page.goto(`/p/${slug}/content/notes/plain`)
     const body = page.getByRole('textbox', { name: 'Document content' })
     await expect(body).toBeVisible()
     await body.fill('Mine.')
@@ -237,7 +237,7 @@ test.describe('the editor', () => {
   test('the conflict, the reload it asks about, and the edit it offers back', async ({ page }) => {
     const slug = await createProject(page.request, { slug: `conflict-${unique()}` })
     await putDocument(page.request, { slug, key: 'notes/plain', type: 'text', content: 'Words.' })
-    await page.goto(`/p/${slug}/docs/notes/plain`)
+    await page.goto(`/p/${slug}/content/notes/plain`)
     const body = page.getByRole('textbox', { name: 'Document content' })
     await expect(body).toBeVisible()
 
@@ -276,7 +276,7 @@ test.describe('the editor', () => {
   })
 
   test('leaving with unsaved details, named as such', async ({ page, seed }) => {
-    await page.goto(`/p/${seed.full}/docs/readme`)
+    await page.goto(`/p/${seed.full}/content/readme`)
     await expect(page.getByRole('textbox', { name: 'Document content' })).toBeVisible()
     await page.getByLabel('Title').fill('Read me first, please')
     await page
@@ -339,7 +339,7 @@ test.describe('the editor', () => {
     await bindLandingSchema(page.request, slug, 's0')
     await putDocument(page.request, { slug, key: 'landing/hero', type: 'json', content: {} })
 
-    await page.goto(`/p/${slug}/docs/landing/hero`)
+    await page.goto(`/p/${slug}/content/landing/hero`)
     await expect(page.getByRole('alert')).toContainText(
       'This schema refers to more than 32 schemas; the fields past that are not checked.',
     )
@@ -359,7 +359,7 @@ test.describe('a translation', () => {
     page,
     seed,
   }) => {
-    await page.goto(`/p/${seed.full}/docs/guides/intro?locale=de-DE`)
+    await page.goto(`/p/${seed.full}/content/guides/intro?locale=de-DE`)
     await expect(
       page.getByRole('heading', { name: 'This document has no de-DE translation yet.' }),
     ).toBeVisible()
@@ -374,7 +374,7 @@ test.describe('a translation', () => {
   })
 
   test('of a plain-text document that does not exist yet', async ({ page, seed }) => {
-    await page.goto(`/p/${seed.full}/docs/notes/plain?locale=de-DE`)
+    await page.goto(`/p/${seed.full}/content/notes/plain?locale=de-DE`)
     await expect(
       page.getByRole('heading', { name: 'This document has no de-DE translation yet.' }),
     ).toBeVisible()
@@ -409,7 +409,7 @@ test.describe('a translation', () => {
       },
     })
 
-    await page.goto(`/p/${slug}/docs/landing/hero?locale=de-DE`)
+    await page.goto(`/p/${slug}/content/landing/hero?locale=de-DE`)
     await page.getByRole('tab', { name: 'JSON' }).click()
     // The text editor is fetched on the way to this view: the photograph is
     // of the text with its marker, not of the skeleton drawn while it loads.
@@ -425,7 +425,7 @@ test.describe('a translation', () => {
   })
 
   test('asked for in a locale the project does not have', async ({ page, seed }) => {
-    await page.goto(`/p/${seed.full}/docs/landing/hero?locale=fr-FR`)
+    await page.goto(`/p/${seed.full}/content/landing/hero?locale=fr-FR`)
     await expect(
       page.getByRole('heading', { name: 'This project has no fr-FR locale.' }),
     ).toBeVisible()
@@ -443,7 +443,7 @@ test.describe('a translation', () => {
 
 test.describe('the tree', () => {
   test('inside a folder', async ({ page, seed }) => {
-    await page.goto(`/p/${seed.full}/docs?prefix=landing/`)
+    await page.goto(`/p/${seed.full}/content?prefix=landing/`)
     const tree = page.getByRole('tree', { name: 'Documents' })
     await expect(tree.getByRole('treeitem', { name: 'hero' })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Up one level' })).toBeVisible()
@@ -453,7 +453,7 @@ test.describe('the tree', () => {
   })
 
   test('with the open document marked, and its menu open', async ({ page, seed }) => {
-    await page.goto(`/p/${seed.full}/docs/landing/hero`)
+    await page.goto(`/p/${seed.full}/content/landing/hero`)
     await expect(page.getByRole('textbox', { name: 'Document content' })).toBeVisible()
     const row = page
       .getByRole('tree', { name: 'Documents' })
@@ -467,7 +467,7 @@ test.describe('the tree', () => {
   })
 
   test('the skip link, once it has focus', async ({ page, seed }) => {
-    await page.goto(`/p/${seed.full}/docs`)
+    await page.goto(`/p/${seed.full}/content`)
     await expect(page.getByRole('tree', { name: 'Documents' })).toBeVisible()
     await page.keyboard.press('Tab')
     await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused()
@@ -498,7 +498,7 @@ test('the history sheet lists a document that has more versions than one page', 
     })
   }
 
-  await page.goto(`/p/${slug}/docs/notes/plain`)
+  await page.goto(`/p/${slug}/content/notes/plain`)
   await page.getByRole('button', { name: 'History' }).click()
   const sheet = page.getByRole('dialog', { name: 'History' })
   await expect(sheet.getByText(`v${versions}`, { exact: true })).toBeVisible()

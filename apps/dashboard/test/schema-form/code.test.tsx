@@ -10,7 +10,7 @@ import { LANGUAGE_LOADERS } from '@/lib/code-languages'
 import { CODE_LANGUAGES, LANGUAGE_NAMES, type CodeLanguage } from '@/lib/schema-form/field-spec'
 import type { Extension } from '@codemirror/state'
 
-const SPRING = `/p/${fx.project.slug}/docs/landing/spring?locale=en-US`
+const SPRING = `/p/${fx.project.slug}/content/landing/spring?locale=en-US`
 
 /** A `page` with one code field in the language under test. */
 function pageHasCode(language: CodeLanguage) {

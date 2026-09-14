@@ -24,7 +24,7 @@ const SECTION =
  * Anything else has to be carried or a click here would quietly move somebody
  * from staging back to main.
  *
- * Content matches on the prefix and the others do not have to: `/docs` is
+ * Content matches on the prefix and the others do not have to: `/content` is
  * the parent of every open document, so it stays current while one is open,
  * and none of `/media`, `/components` or `/settings` is a prefix of another
  * section. One `aria-current` at a time, which is the whole contract of a
@@ -38,7 +38,7 @@ export function ProjectNav({ slug, env }: { slug: string; env: EnvironmentView }
     <nav aria-label="Project sections">
       <ul className="flex flex-col gap-0.5">
         <li>
-          <Link to="/p/$project/docs" params={params} search={search} className={SECTION}>
+          <Link to="/p/$project/content" params={params} search={search} className={SECTION}>
             <FileText aria-hidden="true" className="size-4 shrink-0" />
             Content
           </Link>

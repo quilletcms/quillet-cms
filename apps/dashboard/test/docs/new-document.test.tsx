@@ -35,7 +35,7 @@ beforeEach(() => {
 })
 
 /** Opens the dialog from the folder in view, and hands back its key input. */
-async function openDialog(path = '/p/acme/docs?prefix=docs%2F') {
+async function openDialog(path = '/p/acme/content?prefix=docs%2F') {
   const rendered = await renderRoute(path)
   // A kind first, then the form that suits it: the button is a menu now.
   await userEvent.click(await screen.findByRole('button', { name: 'New' }))
@@ -73,7 +73,7 @@ describe('creating a document', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create document' }))
 
     await waitFor(() =>
-      expect(router.state.location.pathname).toBe('/p/acme/docs/docs/getting-started'),
+      expect(router.state.location.pathname).toBe('/p/acme/content/docs/getting-started'),
     )
     // `toMatchObject`: the docs layout still applies its own `prefix` default.
     expect(router.state.location.search).toMatchObject({ locale: 'en-US' })
@@ -100,12 +100,14 @@ describe('creating a document', () => {
   // body of `{}` is exactly what that folder refuses, so the dialog starts the
   // document with what the schema in force asks for.
   it('seeds a structured body from the folder’s schema, so a required field does not refuse it', async () => {
-    const { router, key } = await openReadyDialog('/p/acme/docs?prefix=landing%2F')
+    const { router, key } = await openReadyDialog('/p/acme/content?prefix=landing%2F')
     await userEvent.type(key, 'promo')
     expect(screen.getByRole('radio', { name: 'Structured' })).toBeChecked()
     await userEvent.click(screen.getByRole('button', { name: 'Create document' }))
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs/landing/promo'))
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/p/acme/content/landing/promo'),
+    )
     expect(state.documents.get(documentId('landing/promo', 'en-US'))).toMatchObject({
       type: 'json',
       content: { title: '' },
@@ -125,7 +127,7 @@ describe('creating a document', () => {
         ),
       ),
     )
-    const { key } = await openReadyDialog('/p/acme/docs?prefix=landing%2F')
+    const { key } = await openReadyDialog('/p/acme/content?prefix=landing%2F')
     await userEvent.type(key, 'promo')
     await userEvent.click(screen.getByRole('button', { name: 'Create document' }))
 
@@ -245,7 +247,7 @@ describe('a folder whose component is a singleton', () => {
   })
 
   it('refuses a new document there, under the key, with the API’s own sentence', async () => {
-    const { key } = await openReadyDialog('/p/acme/docs?prefix=landing%2F')
+    const { key } = await openReadyDialog('/p/acme/content?prefix=landing%2F')
 
     await userEvent.type(key, 'winter')
     await userEvent.click(screen.getByRole('button', { name: 'Create document' }))
@@ -266,7 +268,7 @@ describe('a folder whose component is a singleton', () => {
  * A component instance was reachable only from a row menu on another screen,
  * which is most of "the process of creating component instances is not clear".
  */
-const ROOT = '/p/acme/docs'
+const ROOT = '/p/acme/content'
 
 describe('the New menu', () => {
   it('offers a document or a component instance', async () => {
