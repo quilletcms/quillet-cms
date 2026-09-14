@@ -29,7 +29,7 @@ const search = z.object({
    * to. Absent, the remembered Builder/JSON choice decides — the URL says where
    * you are, storage says where you land.
    */
-  tab: z.enum(['builder', 'json', 'instances']).optional(),
+  tab: z.enum(['builder', 'json', 'preview', 'instances']).optional(),
 })
 
 export const Route = createFileRoute('/_app/p/$project/components/$name')({
