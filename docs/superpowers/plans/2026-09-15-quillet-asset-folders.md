@@ -591,15 +591,19 @@ MSG
 
 ---
 
-### Task 4: The folders service and its four rules
+### Task 4: The folders service, its rules, and the routes
 
 **Files:**
 - Create: `apps/api/src/assets/folders/inputs.ts`
 - Create: `apps/api/src/assets/folders/views.ts`
 - Create: `apps/api/src/assets/folders/views.schema.ts`
 - Create: `apps/api/src/assets/folders/asset-folders.service.ts`
+- Create: `apps/api/src/assets/folders/asset-folders.controller.ts`
 - Create: `apps/api/test/folders.e2e-spec.ts`
 - Modify: `apps/api/src/assets/assets.module.ts`
+- Modify: wherever `assetViewSchema` is registered for the OpenAPI document
+
+**Why the service and the routes are one task:** the e2e suite below is this task's deliverable, and it cannot pass without both. Splitting them would produce a task whose own tests are red by design — which is not an independently testable deliverable, and hands its reviewer a failing suite to interpret.
 
 **Interfaces:**
 - Consumes: `normaliseFolderName`, `MAX_FOLDER_DEPTH`, the messages (Task 1); `depthOf`, `ancestorsOf`, `heightOf`, `FolderNode` (Task 2); `Asset` model, `AssetFolder` model (Tasks 1, 3).
@@ -897,58 +901,9 @@ Then write the four methods to these rules. Each refusal is a `FieldValidationEx
 
 - [ ] **Step 6: Register the service**
 
-In `apps/api/src/assets/assets.module.ts` add `AssetFoldersService` to `providers` and to `exports` — Task 6's asset routes inject it to validate a `folderId`.
+In `apps/api/src/assets/assets.module.ts` add `AssetFoldersService` to `providers` and to `exports` — Task 5's asset routes inject it to validate a `folderId`.
 
-- [ ] **Step 7: Run the tests**
-
-Run: `source ~/.nvm/nvm.sh && nvm use 26 && TEST_REDIS_URL=redis://localhost:6392 npm test -w apps/api -- folders.e2e`
-Expected: still FAIL — there is no controller yet, so the routes remain 404. That is Task 5; the service is what this task delivers.
-
-Run: `source ~/.nvm/nvm.sh && nvm use 26 && TEST_REDIS_URL=redis://localhost:6392 npm test -w apps/api`
-Expected: PASS (nothing regressed).
-
-- [ ] **Step 8: Commit**
-
-```bash
-git add apps/api/src/assets apps/api/test/folders.e2e-spec.ts
-git commit -F - <<'MSG'
-feat(assets): add the folders service and its four rules
-
-The tree is loaded once per call and the rules asked of it in memory: a
-create checks a depth, a move checks a depth, a height and an ancestry,
-and each is a question about the whole tree rather than one row.
-
-A rename that also moves checks its siblings under the parent it will
-have after the call, not the one it has now — otherwise the two halves
-can each pass a check the result fails. The unique index stays as the
-backstop for the race between the sibling check and the write, and its
-duplicate-key error is reported as the same field message so a caller
-gets one sentence either way.
-
-Co-Authored-By: <model> <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
-MSG
-```
-
----
-
-### Task 5: The folders controller
-
-**Files:**
-- Create: `apps/api/src/assets/folders/asset-folders.controller.ts`
-- Modify: `apps/api/src/assets/assets.module.ts`
-- Modify: wherever `assetViewSchema` is registered for the OpenAPI document
-
-**Interfaces:**
-- Consumes: `AssetFoldersService`, `folderViewSchema`, `folderListSchema`, the input schemas and messages (Task 4).
-- Produces: routes `folders.list`, `folders.create`, `folders.patch`, `folders.delete`.
-
-- [ ] **Step 1: Run the existing failing test**
-
-Run: `source ~/.nvm/nvm.sh && nvm use 26 && TEST_REDIS_URL=redis://localhost:6392 npm test -w apps/api -- folders.e2e`
-Expected: FAIL — the routes 404. Task 4 wrote this test; this task is what makes it pass.
-
-- [ ] **Step 2: Write the controller**
+- [ ] **Step 7: Write the controller**
 
 Create `apps/api/src/assets/folders/asset-folders.controller.ts`, modelling it on `apps/api/src/assets/assets.controller.ts` — the same `@UseGuards(ActorGuard, ProjectRoleGuard)`, the same `contextOf(req)` helper, the same `@ApiRoute` metadata style, the same `safeParse` + `zodToFields` body parsing. **Read that file before writing this one**; it is the pattern, not this sketch:
 
@@ -987,19 +942,19 @@ Each `@ApiRoute` names its id (`folders.list`, `folders.create`, `folders.patch`
 
 Register `folderViewSchema` and `folderListSchema` wherever `assetViewSchema` is registered, so `view('FolderView')` and `view('FolderList')` resolve. Find that registration by following `view('AssetView')` from `assets.controller.ts`.
 
-- [ ] **Step 3: Register the controller**
+- [ ] **Step 8: Register the controller**
 
 Add `AssetFoldersController` to the `controllers` array in `apps/api/src/assets/assets.module.ts`.
 
-- [ ] **Step 4: Run the tests**
+- [ ] **Step 9: Run the tests**
 
 Run: `source ~/.nvm/nvm.sh && nvm use 26 && TEST_REDIS_URL=redis://localhost:6392 npm test -w apps/api -- folders.e2e`
-Expected: PASS, all eight cases.
+Expected: PASS, all eight cases — this is the task's deliverable.
 
 Run: `source ~/.nvm/nvm.sh && nvm use 26 && TEST_REDIS_URL=redis://localhost:6392 npm test -w apps/api`
 Expected: PASS
 
-- [ ] **Step 5: Regenerate and commit**
+- [ ] **Step 10: Regenerate and commit**
 
 ```bash
 npm run openapi
@@ -1024,7 +979,7 @@ MSG
 
 ---
 
-### Task 6: The asset routes learn about folders
+### Task 5: The asset routes learn about folders
 
 **Files:**
 - Modify: `apps/api/src/assets/inputs.ts`
@@ -1244,7 +1199,7 @@ MSG
 
 ---
 
-### Task 7: The dashboard's API double and hooks
+### Task 6: The dashboard's API double and hooks
 
 **Files:**
 - Modify: `apps/dashboard/src/api/keys.ts`
@@ -1256,7 +1211,7 @@ MSG
 - Create: `apps/dashboard/test/media/folders.test.tsx`
 
 **Interfaces:**
-- Consumes: the regenerated `schema.d.ts` (Task 6).
+- Consumes: the regenerated `schema.d.ts` (Task 5).
 - Produces: `qk.folders(slug)`; `qk.assets(slug, filters)` filters gain `folder?: string`; `useFolders(slug)`, `useCreateFolder(slug)`, `useUpdateFolder(slug)`, `useDeleteFolder(slug)`; `AssetFilters` gains `folder`; `UploadArgs` gains `folderId?: string | null`; `PatchBody` gains `folderId`.
 
 **The double must mirror the API, or every dashboard test built on it proves the wrong thing.** That is this task's whole job, and it is why it lands before any UI.
@@ -1359,7 +1314,7 @@ MSG
 
 ---
 
-### Task 8: Browsing — breadcrumb, folder tiles, and the Media page
+### Task 7: Browsing — breadcrumb, folder tiles, and the Media page
 
 **Files:**
 - Create: `apps/dashboard/src/components/media/folder-tile.tsx`
@@ -1370,7 +1325,7 @@ MSG
 - Modify: `apps/dashboard/test/media/folders.test.tsx`
 
 **Interfaces:**
-- Consumes: the hooks and the double (Task 7).
+- Consumes: the hooks and the double (Task 6).
 - Produces: `FolderTile({ folder, onOpen })`, `FolderBreadcrumb({ folders, at, onNavigate })`, `NewFolder({ slug, parentId })`; `useUploadQueue`'s `Options` gains `folderId?: string | null`.
 
 - [ ] **Step 1: Write the failing test**
@@ -1470,7 +1425,7 @@ MSG
 
 ---
 
-### Task 9: Moving a file, the picker, and the refusal a person reads
+### Task 8: Moving a file, the picker, and the refusal a person reads
 
 **Files:**
 - Create: `apps/dashboard/src/components/media/folder-select.tsx`
@@ -1563,7 +1518,7 @@ MSG
 
 ---
 
-### Task 10: The README, and the promise folders do not make
+### Task 9: The README, and the promise folders do not make
 
 **Files:**
 - Modify: `README.md`
