@@ -234,7 +234,7 @@ test('the JSON view inserts a reference at the cursor', async ({ page }) => {
   await page.keyboard.type('{"title": "Home", "hero": ')
 
   await page.getByRole('button', { name: 'Insert component…' }).click()
-  const picker = page.getByRole('dialog', { name: 'Choose a document' })
+  const picker = page.getByRole('dialog', { name: 'Insert a component' })
   const list = picker.getByRole('listbox', { name: 'Documents' })
   // Every json document a reference resolves to and nothing else: the hero,
   // but not the two `_index` bodies, not the schemas, and not this page —
@@ -276,7 +276,7 @@ test('the JSON view inserts a component as a block', async ({ page }) => {
   await page.keyboard.type('{"blocks": [')
 
   await page.getByRole('button', { name: 'Insert component…' }).click()
-  const picker = page.getByRole('dialog', { name: 'Choose a document' })
+  const picker = page.getByRole('dialog', { name: 'Insert a component' })
   // New block is the mode that opens: nothing has to exist for it to work.
   const components = picker.getByRole('listbox', { name: 'Components' })
   await expect(components.getByRole('option')).toHaveCount(2)

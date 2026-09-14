@@ -119,10 +119,12 @@ export function InsertComponentButton({
           }}
         >
           <DialogHeader>
-            <DialogTitle>Choose a document</DialogTitle>
-            <DialogDescription>
-              A reference to it goes in at the cursor. Delivery serves the document it points at in
-              its place.
+            <DialogTitle>Insert a component</DialogTitle>
+            {/* Said by the panel rather than here, because the two modes do
+                different things and one sentence covering both would describe
+                neither. */}
+            <DialogDescription className="sr-only">
+              Insert a component as a block in this document, or a reference to one that exists.
             </DialogDescription>
           </DialogHeader>
           {/* Mounted with the dialog, so the listing is not read on a render
@@ -219,6 +221,12 @@ function PickerBody({ slug, env, defaultLocale, documentKey, onChoose }: PickerB
         ))}
       </div>
 
+      <p className="text-sm text-muted-foreground">
+        {mode === 'block'
+          ? "The component's fields go in at the cursor, as part of this document."
+          : 'A reference goes in at the cursor. Delivery serves the document it points at in its place.'}
+      </p>
+
       {/* Each panel is mounted only while it is the one on show, so the other
           mode's list is not read for a mode nobody opened — and so a reopened
           mode starts fresh rather than on somebody's abandoned search. */}
@@ -273,7 +281,7 @@ function BlockPanel({ slug, env, defaultLocale, onChoose }: BlockPanelProps) {
   const library = useSchemas(slug, env)
   const items = library.data?.items ?? []
   const [chosen, setChosen] = useState<string | null>(null)
-  const { schemas } = useDocumentSchema({
+  const { schemas, failed } = useDocumentSchema({
     slug,
     env,
     locale: defaultLocale,
@@ -281,10 +289,26 @@ function BlockPanel({ slug, env, defaultLocale, onChoose }: BlockPanelProps) {
     enabled: chosen !== null,
   })
 
+  /**
+   * Whether the whole closure has landed, not just the body that was chosen.
+   *
+   * The walk is across renders: `hero`'s body is what *names* `cta`, so `cta`
+   * is only asked for once `hero` has arrived. An insert that fired on the
+   * chosen body alone would write a block with the embedded field missing —
+   * and the API would refuse it for a required property nobody left out.
+   *
+   * A name that failed counts as settled: the seed cannot have it, the body is
+   * written without it, and the schema problems list is where that is said.
+   */
+  const settled =
+    chosen !== null &&
+    schemas[chosen] !== undefined &&
+    Object.entries(schemas).every(([name, body]) => body !== undefined || failed.includes(name))
+
   useEffect(() => {
-    if (chosen === null || schemas[chosen] === undefined) return
+    if (chosen === null || !settled) return
     onChoose(chosen, schemas)
-  }, [chosen, schemas, onChoose])
+  }, [chosen, settled, schemas, onChoose])
 
   const [at, setAt] = useState<number | null>(null)
   const active = at === null ? null : Math.min(at, items.length - 1)
