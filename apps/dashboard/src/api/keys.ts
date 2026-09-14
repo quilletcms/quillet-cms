@@ -44,8 +44,10 @@ export const qk = {
    * a type are part of the key, so clearing one is a step back to a page
    * already held rather than a refetch.
    */
-  assets: (slug: string, filters: { q?: string; mime?: string[] }) =>
-    ['assets', slug, filters] as const,
+  assets: (
+    slug: string,
+    filters: { q?: string; mime?: string[]; visibility?: 'public' | 'private' },
+  ) => ['assets', slug, filters] as const,
   asset: (slug: string, id: string) => ['asset', slug, id] as const,
   assetReferences: (slug: string, id: string) => ['asset-references', slug, id] as const,
   keys: (slug: string) => ['keys', slug] as const,

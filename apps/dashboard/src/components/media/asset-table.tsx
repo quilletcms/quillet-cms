@@ -1,8 +1,10 @@
 import { cn } from 'cn'
+import { Badge } from '@/components/ui/badge'
 import { formatBytes } from '@/lib/format-bytes'
 import { extensionOf } from '@/lib/mime'
 import { relativeTime } from '@/lib/relative-time'
 import { LoadMore, type AssetListProps } from './asset-grid'
+import { isPrivate } from './asset-meta'
 
 /**
  * The same files as rows (spec §9.1): for a library somebody scans by name
@@ -50,6 +52,11 @@ export function AssetTable({ assets, onOpen, busy, ...paging }: AssetListProps) 
                     className="rounded text-left font-medium outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
                   >
                     {asset.name}
+                    {isPrivate(asset) ? (
+                      <Badge variant="secondary" className="ml-2">
+                        Private
+                      </Badge>
+                    ) : null}
                   </button>
                 </td>
                 <td className="px-4 py-2 text-on-muted">{extensionOf(asset)}</td>

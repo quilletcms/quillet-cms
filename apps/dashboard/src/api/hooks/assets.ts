@@ -37,6 +37,7 @@ const PAGE = '50'
 export interface AssetFilters {
   q?: string
   mime?: string[]
+  visibility?: 'public' | 'private'
 }
 
 /**
@@ -64,6 +65,7 @@ export const assetsQuery = (slug: string, filters: AssetFilters) =>
               limit: PAGE,
               ...(filters.q ? { q: filters.q } : {}),
               ...(filters.mime && filters.mime.length > 0 ? { mime: filters.mime } : {}),
+              ...(filters.visibility ? { visibility: filters.visibility } : {}),
               ...(pageParam ? { cursor: pageParam } : {}),
             },
           },

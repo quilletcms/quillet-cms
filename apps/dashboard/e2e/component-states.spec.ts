@@ -601,7 +601,9 @@ test.describe('the media page', () => {
     await expect(page.getByText('No files yet')).toBeVisible()
     // The one sentence in the dashboard that says assets are public (§10).
     await expect(
-      page.getByText('Every uploaded file is public to anyone with its link.'),
+      page.getByText(
+        'Files are public by default — anyone with the link can open one. Make a file private to serve it only through a link that expires.',
+      ),
     ).toBeVisible()
     await expectFitsWhenNarrow(page)
     await shot(page, 'media-empty')

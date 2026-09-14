@@ -25,7 +25,7 @@ import {
 } from '@/lib/mime'
 import { AssetGridSkeleton, LoadMore, TILE_COLUMNS } from './asset-grid'
 import { assetMeta, fieldLimitDescription, noMatchDescription } from './asset-meta'
-import { AssetThumb, TILE_FRAME } from './asset-tile'
+import { AssetThumb, PrivateBadge, TILE_FRAME } from './asset-tile'
 import { DropZone } from './drop-zone'
 import { UploadPanel } from './upload-panel'
 import { useUploadQueue } from './use-upload-queue'
@@ -372,7 +372,7 @@ function PickerBody({
             title={bare ? 'No files in this project yet — upload one.' : 'No files match'}
             description={
               bare
-                ? 'Every uploaded file is public to anyone with its link.'
+                ? 'Files are public by default — anyone with the link can open one. Make a file private to serve it only through a link that expires.'
                 : [
                     searched
                       ? noMatchDescription(deferredQ, pinned || widget !== 'file' ? 'all' : type)
@@ -437,8 +437,9 @@ function PickerBody({
                     index === at ? 'border-primary ring-2 ring-primary' : 'hover:border-ring/40',
                   )}
                 >
-                  <div className="aspect-[4/3] w-full overflow-hidden rounded-lg bg-muted">
+                  <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-muted">
                     <AssetThumb asset={asset} />
+                    <PrivateBadge asset={asset} />
                   </div>
                   <span aria-hidden="true" className="truncate text-sm font-medium">
                     {asset.name}
