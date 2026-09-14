@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { useIsDark } from '@/lib/theme'
 import previewCss from './preview.css?raw'
 
 /** The three widths the preview offers, and how wide each one is. */
@@ -39,8 +40,19 @@ export function PreviewFrame({
 }): ReactNode {
   const ref = useRef<HTMLIFrameElement>(null)
   const [body, setBody] = useState<HTMLElement | null>(null)
+  // Read off the *dashboard's* document, not the frame's own — that is the
+  // whole fix (M2): the frame is a second document and starts every load with
+  // neither the `.dark` class nor the choice behind it, so without this a
+  // Dark choice on a light OS drew a white preview of somebody's own site.
+  const dark = useIsDark()
 
-  useEffect(() => {
+  // A function rather than inline in the effect, because it has to run twice:
+  // once for the document the iframe already has, and again on `onLoad` if
+  // that document is ever replaced (M3) — `about:blank` on the way to its
+  // real load, or a reload the browser decides to do on its own. Idempotent
+  // by the same `qp-style` guard either way, so running it twice for one
+  // document does no more work the second time.
+  const setup = useCallback(() => {
     const doc = ref.current?.contentDocument
     if (doc === null || doc === undefined) return
     // Injected rather than linked: a `<link>` would be a request the sandbox
@@ -52,8 +64,13 @@ export function PreviewFrame({
       style.textContent = previewCss
       doc.head.append(style)
     }
+    doc.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
     setBody(doc.body)
-  }, [])
+  }, [dark])
+
+  useEffect(() => {
+    setup()
+  }, [setup])
 
   const px = PREVIEW_WIDTHS.find((entry) => entry.value === width)?.px ?? null
 
@@ -63,6 +80,7 @@ export function PreviewFrame({
         ref={ref}
         title="Preview"
         sandbox="allow-same-origin"
+        onLoad={setup}
         className="h-full min-h-0 rounded-lg border bg-background shadow-sm"
         style={{ width: px === null ? '100%' : `${px}px` }}
       />
