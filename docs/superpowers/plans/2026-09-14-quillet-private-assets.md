@@ -23,9 +23,10 @@
 - **Prettier** `{ semi: false, singleQuote: true, printWidth: 100, trailingComma: 'all' }`. Comment voice matches the surrounding code: short docblocks that say *why*, not *what*.
 - **Commits:** conventional prefix, imperative subject, a body that says why. End every commit message with the two trailers this repo's history carries:
   ```
-  Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+  Co-Authored-By: <model> <noreply@anthropic.com>
   Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
   ```
+  `<model>` is **the model actually writing that commit**, taken from your own session's attribution reminder — not a name copied out of this plan. The trailer is a record of who did the work, so a task implemented by one model must not sign as another. The `Claude-Session` line is the same for every commit on this branch and is copied verbatim.
 - **Spec paragraphs are amended in the same commit as the code they describe.** Task 4 amends §4.5; Task 10 amends the slice 3 spec's §10.
 
 ---
@@ -373,7 +374,7 @@ consuming site is told what it is rendering rather than inferring it
 from whether a url came back. InlinedAsset.url widens to nullable for
 the caller that may not read one.
 
-Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+Co-Authored-By: <the model writing this commit, per your session’s system reminder> <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
@@ -667,7 +668,7 @@ returns that asset unchanged, private part or not. The bytes are the
 identity, and letting the upload's visibility win would let anyone
 retract a published file by uploading a copy of it.
 
-Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+Co-Authored-By: <the model writing this commit, per your session’s system reminder> <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
@@ -799,7 +800,7 @@ The public filter matches a missing field as well as an explicit
 that left those out would leave out precisely the rows the default was
 chosen for.
 
-Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+Co-Authored-By: <the model writing this commit, per your session’s system reminder> <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
@@ -1123,7 +1124,7 @@ both. ASSET_SIGNING_SECRET overrides it for rotation without a logout.
 verify answers with the expiry rather than a boolean, because the caller
 owes a max-age measured against it; the spec's §4.5 is amended to match.
 
-Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+Co-Authored-By: <the model writing this commit, per your session’s system reminder> <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
@@ -1258,7 +1259,7 @@ exactly the files this feature adds.
 Every mint inside one window is identical, so the upload response, the
 single read and the listing all hand back the same string.
 
-Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+Co-Authored-By: <the model writing this commit, per your session’s system reminder> <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
@@ -1486,7 +1487,7 @@ this API cannot reach.
 HEAD verifies identically, so it cannot be used to confirm that a
 private asset exists.
 
-Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+Co-Authored-By: <the model writing this commit, per your session’s system reminder> <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
@@ -1612,7 +1613,7 @@ already are.
 The delivery-key refusal now reads as a plural sentence, since there are
 two scopes to name.
 
-Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+Co-Authored-By: <the model writing this commit, per your session’s system reminder> <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
@@ -1821,7 +1822,7 @@ visibility "private" beside a null url and can draw a deliberate
 placeholder at the right size, instead of inferring a failure from an
 absence.
 
-Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+Co-Authored-By: <the model writing this commit, per your session’s system reminder> <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
@@ -1962,7 +1963,7 @@ names both spellings, since it addresses keys rather than scanning for
 them. Listings need nothing — a listing carries no bodies and so carries
 no assets.
 
-Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+Co-Authored-By: <the model writing this commit, per your session’s system reminder> <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
@@ -2050,7 +2051,7 @@ serve private files, which is the visible cost of caching them private
 rather than letting an edge hold bytes whose permission to read may
 already have been withdrawn.
 
-Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+Co-Authored-By: <the model writing this commit, per your session’s system reminder> <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
@@ -2262,7 +2263,7 @@ the choice in force when its turn actually comes.
 Unset is sent as nothing rather than as "public", so the API's own
 default is the only default and the two cannot drift apart.
 
-Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+Co-Authored-By: <the model writing this commit, per your session’s system reminder> <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
@@ -2469,7 +2470,7 @@ link is a bearer token for as long as it lives, so "only people you
 share it with" would promise a per-reader check that is not made. What
 is true is that the link expires.
 
-Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+Co-Authored-By: <the model writing this commit, per your session’s system reminder> <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
@@ -2626,7 +2627,7 @@ It says both halves — the link stops working straight away, and cached
 copies may not — because saying only the first would be the screen
 making a promise the system does not keep.
 
-Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+Co-Authored-By: <the model writing this commit, per your session’s system reminder> <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
@@ -2908,7 +2909,7 @@ public to anyone with its link. That is no longer true, so it is replaced
 everywhere it appears in shipped source — but not in the plan documents
 that quote it, which record what was built then.
 
-Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+Co-Authored-By: <the model writing this commit, per your session’s system reminder> <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
 MSG
 ```
