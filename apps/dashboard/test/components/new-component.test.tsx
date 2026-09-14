@@ -78,12 +78,15 @@ describe('the door to a new component', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(newPath))
     expect(router.state.location.search).toMatchObject({ kind: 'page' })
     // The seed opens on the Builder tab, already holding the SEO group —
-    // collapsed like any other row (§3.3), and never a blocked Save
-    // (RULING 23).
+    // collapsed like any other row (§3.3), and never a blocked Save.
     expect(screen.getByRole('tab', { name: 'Builder' })).toHaveAttribute('aria-selected', 'true')
     expect(await screen.findByRole('listitem', { name: /^seo,/ })).toBeInTheDocument()
-    // No blocks yet (RULING 23): the notice says so, and does not block Save.
+    // No blocks yet: the notice says so, and does not block Save.
     expect(screen.getByText(/no blocks/)).toBeInTheDocument()
+    // The seeded SEO group must not be reported missing — a builder that
+    // stripped `x-quillet.role` on save used to say this on every page, right
+    // beside the five fields it was claiming were not there.
+    expect(screen.queryByText(/no SEO fields/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
   })
 

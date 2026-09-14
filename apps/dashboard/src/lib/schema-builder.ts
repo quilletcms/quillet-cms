@@ -1,6 +1,6 @@
 import { isObject } from './json-schema-problems'
 import { bareRefNames } from './schema-refs'
-import { CODE_LANGUAGES, type CodeLanguage } from './schema-form/field-spec'
+import { CODE_LANGUAGES, ROLES, type CodeLanguage, type Role } from './schema-form/field-spec'
 // `orderedNames` is imported rather than copied: §2.2's reader is one rule, and
 // this file and `simple-schema.ts` held it twice, byte for byte. They agreed;
 // nothing kept them agreeing.
@@ -149,6 +149,13 @@ export interface BuilderField {
   uniqueItems: boolean
   /** The value the field starts with, as its own control typed it (§3.6). */
   default?: unknown
+  /**
+   * `x-quillet.role`, carried the same way `page` is carried on
+   * `BuilderComponent` — no control of its own, so a role written by hand (the
+   * seeded SEO group's, or anybody else's) survives the next builder save
+   * instead of being dropped as though the person had never set it (§3.8).
+   */
+  role?: Role
   /** A Group's own fields: 1–50, leaves only. */
   fields: BuilderField[]
 }
@@ -238,6 +245,10 @@ function extensionFor(field: BuilderField): Record<string, unknown> | undefined 
   // Written only when it is off: `true` is the keyword's default, and writing
   // it on every field would put a keyword in every property for no fact.
   if (!field.translatable) x.translatable = false
+  // Carried, not controlled — the same reason `page` survives a save with no
+  // widget of its own: a role is set by hand (or seeded, as the SEO group is)
+  // and the builder's job is only to not lose it (§3.8).
+  if (field.role !== undefined) x.role = field.role
   switch (field.type) {
     case 'longtext':
       x.widget = 'textarea'
@@ -588,6 +599,7 @@ function readField(name: string, property: unknown, required: boolean): BuilderF
   field.label = stringOr(x.label)
   field.help = stringOr(x.help)
   field.translatable = x.translatable !== false
+  if (ROLES.includes(x.role as Role)) field.role = x.role as Role
 
   if (typeof property.$ref === 'string') {
     return {
@@ -596,6 +608,7 @@ function readField(name: string, property: unknown, required: boolean): BuilderF
       label: '',
       help: '',
       translatable: true,
+      role: undefined,
       target: property.$ref,
     }
   }

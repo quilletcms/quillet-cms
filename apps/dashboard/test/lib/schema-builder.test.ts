@@ -259,6 +259,34 @@ describe('what the builder emits', () => {
     ).toBeUndefined()
   })
 
+  // `x-quillet.role` has to survive a builder save the same way `page`
+  // does — the SEO group is defined by nothing but this keyword, so a builder
+  // that dropped it on save would silently un-seo every page component it
+  // touched.
+  it('emits and reads back a field role, unlike a field with none', () => {
+    const withRole = oneField('group', {
+      role: 'seo',
+      fields: [{ ...newField(), id: 'f2', name: 'title', type: 'text' }],
+    })
+    const once = emitSchema(withRole)
+    expect((once.properties as Record<string, Record<string, unknown>>).headline).toMatchObject({
+      'x-quillet': { role: 'seo' },
+    })
+
+    const parsed = parseSchema(once)
+    expect(parsed).toMatchObject({ buildable: true })
+    if (parsed.buildable !== true) return
+    expect(parsed.component.fields[0].role).toBe('seo')
+    expect(emitSchema(parsed.component)).toEqual(once)
+
+    const plain = emitSchema(oneField('text'))
+    expect(
+      (plain.properties as Record<string, Record<string, unknown> | undefined>).headline?.[
+        'x-quillet'
+      ],
+    ).toBeUndefined()
+  })
+
   it('emits a schema the form rule can draw, for every type it offers', () => {
     // The claim §3.5 opens with: every emission is inside the v2 form rule, so
     // an instance of a builder component always opens as a form rather than in
