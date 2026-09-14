@@ -25,6 +25,7 @@ import { PreviewToggle } from './editor-toolbar'
 import { InheritedPanel } from './inherited-panel'
 import { InsertAssetButton } from './insert-asset-button'
 import { InsertComponentButton } from './insert-component-button'
+import { NARROW } from './markdown-editor'
 import { MetadataForm } from './metadata-form'
 import { PreviewPane } from './preview-pane'
 import { SchemaErrors } from './schema-errors'
@@ -48,13 +49,6 @@ const shell = getRouteApi('/_app/p/$project')
  * belonging to a form in the content area (spec §9.2).
  */
 const METADATA_FORM = 'document-metadata'
-
-/**
- * Below this the editor and the preview stop being usable side by side (Task
- * 6) — `markdown-editor.tsx`'s own breakpoint, and the same one the grid's own
- * `lg:` already switches on.
- */
-const PREVIEW_NARROW = '(max-width: 1024px)'
 
 /**
  * A failure as a sentence for the person reading it. The API writes its own —
@@ -174,7 +168,7 @@ export function DocumentEditor({
     analysis,
   })
 
-  // RULING 25: offered for *any* document with a component — the renderer
+  // Offered for *any* document with a component — the renderer
   // does not care whether it is a page's — never by re-reading a schema body
   // or a key prefix, which is why the kind comes from `kindOf` over the same
   // schema listing the sidebar and the content index already read it from.
@@ -190,16 +184,16 @@ export function DocumentEditor({
   // draft of it here — the pane simply is not offered.
   const previewOffered = schemaName !== null && fields !== null
   const previewChoice = usePreviewChoice(slug, env, doc.key, kind === 'page')
-  const narrow = useMediaQuery(PREVIEW_NARROW)
+  const narrow = useMediaQuery(NARROW)
 
-  // The click-through between the form and the preview (Task 7): which block
+  // The click-through between the form and the preview: which block
   // a click in the preview last pointed the form at, and which block a hover
   // on the form is pointing the preview at. Held here, the one ancestor both
   // `SchemaForm` and `PreviewPane` already sit under, rather than in either —
   // neither panel is the other's parent, so nothing lower down could hold a
   // fact both of them need to agree on.
-  const [activeBlock, setActiveBlock] = useState<number | null>(null)
-  const [hoveredFormBlock, setHoveredFormBlock] = useState<number | null>(null)
+  const [activeBlock, setActiveBlock] = useState<string | null>(null)
+  const [hoveredFormBlock, setHoveredFormBlock] = useState<string | null>(null)
 
   // The editor's remote control, for the problem list to send somebody to a
   // marker. A ref because nothing renders differently for having it.
@@ -273,7 +267,7 @@ export function DocumentEditor({
 
   // The Form/JSON editor for this document, named so the grid and the
   // narrow-screen tabs below can place it beside — or as an alternative
-  // to — the live pane without holding two copies of it (Task 6).
+  // to — the live pane without holding two copies of it.
   const editorColumn = (
     <div className="flex min-h-0 flex-col gap-2">
       {/* Above the body rather than beside it: the one thing this document
@@ -323,10 +317,9 @@ export function DocumentEditor({
               unavailable={unavailable}
               panelIds={panelIds}
             />
-            {/* Beside Form/JSON rather than a third stop on that tablist
-            (RULING 25): the preview is a second, independent thing to
-            look at, offered on both views rather than belonging to
-            either. */}
+            {/* Beside Form/JSON rather than a third stop on that tablist:
+            the preview is a second, independent thing to look at, offered
+            on both views rather than belonging to either. */}
             {previewOffered ? (
               <PreviewToggle open={previewChoice.open} onToggle={previewChoice.toggle} />
             ) : null}
@@ -403,6 +396,21 @@ export function DocumentEditor({
       />
     </div>
   )
+
+  // The live pane, named once rather than written at both call sites below: a
+  // narrow and a wide layout each need it, and the six props are one fact
+  // about this document, not two.
+  const previewPane =
+    fields === null ? null : (
+      <PreviewPane
+        fields={fields}
+        body={isObject(draft.content) ? draft.content : {}}
+        slug={slug}
+        documentKey={doc.key}
+        onBlockClick={setActiveBlock}
+        highlightBlock={hoveredFormBlock}
+      />
+    )
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4">
@@ -584,8 +592,8 @@ export function DocumentEditor({
         {!previewOffered || !previewChoice.open ? (
           editorColumn
         ) : narrow ? (
-          // Below the breakpoint the two stop being readable side by side
-          // (Task 6) -- markdown-editor.tsx's own approach: tabs rather than
+          // Below the breakpoint the two stop being readable side by side —
+          // markdown-editor.tsx's own approach: tabs rather than
           // two panes squeezed narrow. "Edit" first and selected, because a
           // document editor is a screen for editing; the preview is what you
           // check.
@@ -598,31 +606,13 @@ export function DocumentEditor({
               {editorColumn}
             </TabsContent>
             <TabsContent value="preview" className="min-h-0 flex-1">
-              {fields === null ? null : (
-                <PreviewPane
-                  fields={fields}
-                  body={isObject(draft.content) ? draft.content : {}}
-                  slug={slug}
-                  documentKey={doc.key}
-                  onBlockClick={setActiveBlock}
-                  highlightBlock={hoveredFormBlock}
-                />
-              )}
+              {previewPane}
             </TabsContent>
           </Tabs>
         ) : (
           <div className="grid min-h-0 flex-1 grid-cols-2 gap-6">
             {editorColumn}
-            {fields === null ? null : (
-              <PreviewPane
-                fields={fields}
-                body={isObject(draft.content) ? draft.content : {}}
-                slug={slug}
-                documentKey={doc.key}
-                onBlockClick={setActiveBlock}
-                highlightBlock={hoveredFormBlock}
-              />
-            )}
+            {previewPane}
           </div>
         )}
 

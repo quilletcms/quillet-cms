@@ -13,7 +13,7 @@ import { renderRoute } from '../render'
  *
  * A `headline` field so the redraw test has something to type into, and an
  * `seo` group carrying `role: "seo"` so the SEO-cards test has something to
- * find — `readSeo` reads the role, not the property name (Task 5).
+ * find — `readSeo` reads the role, not the property name.
  */
 function seedPage() {
   state.documents.set(
@@ -103,6 +103,51 @@ describe('the live pane', () => {
     })
   })
 
+  it('draws exactly one heading for a page with several plain string fields', async () => {
+    // C2: this pane used to give each top-level field its own `RenderedPreview`
+    // call, behind a memo boundary that reset `rolesIn`'s heading rule per
+    // field — three plain strings in a row drew three `h1`s here while the
+    // builder's Preview tab, calling `RenderedPreview` once, drew one. The
+    // fix moved the memoisation inside `render.tsx`'s own `Fields`, so both
+    // draw through the identical path now.
+    state.documents.set(
+      documentId('_schemas/landing-page', 'en-US'),
+      fx.documentView({
+        key: '_schemas/landing-page',
+        title: null,
+        content: {
+          type: 'object',
+          title: 'Landing page',
+          properties: {
+            one: { type: 'string' },
+            two: { type: 'string' },
+            three: { type: 'string' },
+          },
+          required: ['one'],
+          additionalProperties: false,
+          'x-quillet': { page: true, order: ['one', 'two', 'three'] },
+        },
+      }),
+    )
+    state.documents.set(
+      documentId('pages/about', 'en-US'),
+      fx.documentView({
+        key: 'pages/about',
+        title: 'About',
+        schema: 'landing-page',
+        content: { one: 'One', two: 'Two', three: 'Three' },
+        preview: 'One',
+      }),
+    )
+    await renderRoute(`/p/${fx.project.slug}/content/pages/about`)
+    const frame = (await screen.findByTitle('Preview')) as HTMLIFrameElement
+
+    await waitFor(() => {
+      expect(frame.contentDocument?.querySelectorAll('h1')).toHaveLength(1)
+    })
+    expect(frame.contentDocument?.querySelector('h1')?.textContent).toBe('One')
+  })
+
   it('remembers a closed pane, and does not reopen it on a later visit', async () => {
     seedPage()
     const user = userEvent.setup()
@@ -120,7 +165,7 @@ describe('the live pane', () => {
 
 /**
  * A page with two blocks — `landing-page` re-shaped with `blocks` rather than
- * `headline` — for the click-through (Task 7): each direction needs a block
+ * `headline` — for the click-through: each direction needs a block
  * on screen at both ends, which `seedPage`'s single field has nothing of.
  * Seeded locally, same reason as `seedPage` (WATCH OUT above).
  */
@@ -148,7 +193,7 @@ function seedPageWithBlocks() {
   )
 }
 
-describe('the click-through (Task 7)', () => {
+describe('the click-through', () => {
   it('clicking a block in the preview scrolls the form to it and highlights it', async () => {
     const scrollIntoView = vi
       .spyOn(Element.prototype, 'scrollIntoView')
@@ -160,7 +205,8 @@ describe('the click-through (Task 7)', () => {
       expect(frame.contentDocument?.querySelectorAll('.qp-block')).toHaveLength(2)
     })
     // The second block's row — `cta`, "block 2 of 2" — is the one a click on
-    // the *second* `.qp-block` (`data-block="1"`) should point the form at.
+    // the *second* `.qp-block` (`data-block="blocks:1"`) should point the
+    // form at.
     const row = screen.getByRole('group', { name: /block 2 of 2/ })
 
     const previewBlocks = frame.contentDocument!.querySelectorAll('.qp-block')
@@ -185,17 +231,17 @@ describe('the click-through (Task 7)', () => {
     fireEvent.mouseEnter(firstRow)
 
     await waitFor(() => {
-      const active = frame.contentDocument!.querySelector('[data-block="0"]')
+      const active = frame.contentDocument!.querySelector('[data-block="blocks:0"]')
       expect(active).toHaveClass('qp-block-active')
     })
-    expect(frame.contentDocument!.querySelector('[data-block="1"]')).not.toHaveClass(
+    expect(frame.contentDocument!.querySelector('[data-block="blocks:1"]')).not.toHaveClass(
       'qp-block-active',
     )
 
     fireEvent.mouseLeave(firstRow)
 
     await waitFor(() => {
-      const noLongerActive = frame.contentDocument!.querySelector('[data-block="0"]')
+      const noLongerActive = frame.contentDocument!.querySelector('[data-block="blocks:0"]')
       expect(noLongerActive).not.toHaveClass('qp-block-active')
     })
   })

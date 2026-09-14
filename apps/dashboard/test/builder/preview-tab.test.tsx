@@ -3,6 +3,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderRoute } from '../render'
 import { fx } from '../msw/fixtures'
+import { documentId, state } from '../msw/state'
 import { retype } from './world'
 
 /** The component page, at whichever tab the URL asks for. */
@@ -48,6 +49,37 @@ describe('the Preview tab', () => {
     expect(await screen.findByRole('radio', { name: 'Phone' })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'Tablet' })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'Desktop' })).toBeInTheDocument()
+  })
+
+  it('draws exactly one heading for several plain strings, matching the live pane', async () => {
+    // C2: the live pane and this tab must draw identically — both now call
+    // `RenderedPreview` once over the whole field list, so three plain
+    // strings draw one `h1` here exactly as they do in
+    // `test/editor/preview-pane.test.tsx`'s matching regression test.
+    state.documents.set(
+      documentId('_schemas/multi-heading', 'en-US'),
+      fx.documentView({
+        key: '_schemas/multi-heading',
+        title: null,
+        content: {
+          type: 'object',
+          title: 'Multi heading',
+          properties: {
+            one: { type: 'string' },
+            two: { type: 'string' },
+            three: { type: 'string' },
+          },
+          required: ['one'],
+          additionalProperties: false,
+          'x-quillet': { order: ['one', 'two', 'three'] },
+        },
+      }),
+    )
+    await open('multi-heading', 'preview')
+    const frame = (await screen.findByTitle('Preview')) as HTMLIFrameElement
+    await waitFor(() => {
+      expect(frame.contentDocument?.querySelectorAll('h1')).toHaveLength(1)
+    })
   })
 
   it('is blocked while the draft will not parse, as the Builder tab is', async () => {
