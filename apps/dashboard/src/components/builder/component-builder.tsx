@@ -154,9 +154,9 @@ export function ComponentBuilder({
     summary !== undefined
       ? componentLabel(summary)
       : draft.component.title || name || 'New component'
-  // The other half of §3.4's mitigation — a notice, never a blocked save
-  // (Step 7). Read off `draft.body`, the schema a save would actually send,
-  // so it says the same thing whichever tab wrote it last.
+  // The other half of §3.4's mitigation — a notice, never a blocked save.
+  // Read off `draft.body`, the schema a save would actually send, so it says
+  // the same thing whichever tab wrote it last.
   const pageNotice = useMemo(() => pageComponentNotice(draft.body), [draft.body])
 
   return (

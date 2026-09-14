@@ -25,7 +25,7 @@ export function EditorToolbar({
 }
 
 /**
- * Opens and closes the live pane (Task 6, design §7.2).
+ * Opens and closes the live pane (design §7.2).
  *
  * A plain toggle button rather than a third tab on `ViewToggle`: Form and
  * JSON are two views of the *same* body, where only one can be on screen —

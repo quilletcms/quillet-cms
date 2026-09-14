@@ -20,7 +20,7 @@ describe('pageSeedSchema', () => {
     ])
   })
 
-  // RULING 23: an empty `items.oneOf` fails `analyseSchema` outright
+  // An empty `items.oneOf` fails `analyseSchema` outright
   // (`simple-schema.ts:367`), so the seed carries no `blocks` property at all
   // — the builder adds one, called "Block list", the moment somebody wants it.
   it('seeds no blocks — the builder offers "Block list" to add one', () => {
