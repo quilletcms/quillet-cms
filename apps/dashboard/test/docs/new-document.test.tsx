@@ -331,3 +331,29 @@ it('sends a singleton to its one fixed key rather than creating a second', async
   expect(within(dialog).queryByRole('button', { name: 'Create instance' })).toBeNull()
   expect(within(dialog).getByRole('link', { name: /Open instance/ })).toBeInTheDocument()
 })
+
+/**
+ * A component named where you first need one (spec §4.4).
+ *
+ * A legal draft state: the API refuses to *publish* a document whose component
+ * was never published, never to save one.
+ */
+it('creates a component and its first instance together', async () => {
+  await renderRoute(ROOT)
+  await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Component instance' }))
+  const dialog = await screen.findByRole('dialog', { name: 'New component instance' })
+
+  await userEvent.click(within(dialog).getByRole('combobox', { name: 'Component' }))
+  await userEvent.click(await screen.findByRole('option', { name: 'Create a component…' }))
+  await userEvent.type(within(dialog).getByLabelText('Name'), 'pricing-card')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Create component' }))
+
+  // The component exists as a draft, and the dialog comes back with it chosen.
+  await waitFor(() => expect(state.documents.has('_schemas/pricing-card@en-US')).toBe(true))
+  expect(await within(dialog).findByRole('combobox', { name: 'Component' })).toHaveTextContent(
+    'pricing-card',
+  )
+  // And the instance form is on screen, ready for the key.
+  expect(await within(dialog).findByRole('button', { name: 'Create instance' })).toBeInTheDocument()
+})
