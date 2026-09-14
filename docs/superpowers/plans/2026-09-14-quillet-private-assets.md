@@ -1716,7 +1716,7 @@ Append to `apps/api/test/assets-private.e2e-spec.ts`. Add `basicAuth`, `delivery
       expect(withheld.visibility).toBe('private')
       expect(withheld.id).toBe(asset.body.id)
       expect(withheld.width).toBe(2400)
-      expect(withheld.height).toBe(withheld.height)
+      expect(withheld.height).toBe(asset.body.height)
       expect(withheld.variants).not.toBeNull()
     })
 
