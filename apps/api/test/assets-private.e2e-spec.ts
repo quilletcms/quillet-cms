@@ -1,6 +1,7 @@
 import { getModelToken } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
 import request from 'supertest'
+import sharp from 'sharp'
 import { Asset, type AssetDocument } from '../src/assets/schemas/asset.schema'
 import {
   assets,
@@ -115,6 +116,32 @@ describe('private assets', () => {
       expect(privateOnly.body.items.map((item: { id: string }) => item.id)).not.toContain(
         legacy.body.id,
       )
+    })
+
+    it('serves the bytes of a row with no visibility field at all, the other half of the $unset case', async () => {
+      // The listing above proves it *lists* as public; this proves the bytes
+      // route agrees. It works today only because `byIdInProject` hands back a
+      // hydrated Mongoose document, which fills the schema default of `public`
+      // on the way out — a `.lean()` read would not, and every asset uploaded
+      // before this branch would start 404ing.
+      const client = assets(ctx.app, cookie, slug)
+      // Generated rather than a fixture already uploaded on `slug`: dedup is
+      // on the sha256 of the *stored* bytes, past the strip that raster
+      // uploads go through, so re-using an existing file's bytes here would
+      // hand this test someone else's asset instead of a fresh row.
+      const bytes = await sharp({
+        create: { width: 3, height: 3, channels: 3, background: '#123456' },
+      })
+        .png()
+        .toBuffer()
+      const legacy = await client.upload([bytes, 'legacy.png']).expect(201)
+      const rows = ctx.app.get<Model<AssetDocument>>(getModelToken(Asset.name))
+      await rows.updateOne({ _id: legacy.body.id }, { $unset: { visibility: 1 } }).exec()
+
+      const url = new URL(legacy.body.url)
+      await request(ctx.app.getHttpServer())
+        .get(url.pathname + url.search)
+        .expect(200)
     })
   })
 

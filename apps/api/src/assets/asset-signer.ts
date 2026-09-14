@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import { createHmac, hkdfSync, timingSafeEqual } from 'node:crypto'
 import { ConfigService } from '../config/config.module'
+import { WHOLE_NUMBER } from './variant-query'
 
 /**
  * How long an expiry is rounded into.
@@ -18,7 +19,7 @@ export const SIGNATURE_WINDOW_SECONDS = 6 * 60 * 60
 /** Separates this key from the session cookie's; `v1` is how a future scheme rotates. */
 const HKDF_INFO = 'quillet.asset-signature.v1'
 
-/** The derived key's length, matching HMAC-SHA256's block requirement comfortably. */
+/** The derived key's length: HMAC-SHA256's own output size, and a comfortable key. */
 const KEY_BYTES = 32
 
 /**
@@ -85,8 +86,12 @@ export class AssetSigner {
     now: Date = new Date(),
   ): number | null {
     // A repeated parameter arrives as an array and `Number` makes it NaN; a
-    // missing one is `undefined`. Neither is a token.
-    const expiry = typeof exp === 'string' ? Number(exp) : NaN
+    // missing one is `undefined`. Neither is a token. `WHOLE_NUMBER` first,
+    // the same guard `variant-query.ts` uses and for the same reason: `Number()`
+    // alone takes ` 123 `, `+123`, `0x7b` and `1e3` as 123, and the signature
+    // covers the normalised value, not the spelling — so each would be a
+    // distinct cache entry for what is really one token.
+    const expiry = typeof exp === 'string' && WHOLE_NUMBER.test(exp) ? Number(exp) : NaN
     if (!Number.isInteger(expiry)) return null
     if (typeof sig !== 'string' || sig === '') return null
 

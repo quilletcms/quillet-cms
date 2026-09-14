@@ -74,28 +74,31 @@ describe('the delivery cache', () => {
   describe('invalidation', () => {
     it('invalidates every locale and every depth of a key', async () => {
       // Every locale, because the others fall back to it; every depth, because
-      // the same document is cached once per `refs=` it was asked for.
-      await redis.set('q:c:p1:e1:landing/hero:en-US:0', 'x')
-      await redis.set('q:c:p1:e1:landing/hero:en-US:3', 'x')
-      await redis.set('q:c:p1:e1:landing/hero:de-DE:5', 'x')
-      await redis.set('q:c:p1:e1:landing/other:en-US:3', 'x')
+      // the same document is cached once per `refs=` it was asked for. The
+      // trailing `:0` is the `assets:private` flag `contentKey` appends —
+      // written out here rather than through `contentKey` so the test still
+      // catches a change to that shape, not just to `invalidate`'s pattern.
+      await redis.set('q:c:p1:e1:landing/hero:en-US:0:0', 'x')
+      await redis.set('q:c:p1:e1:landing/hero:en-US:3:0', 'x')
+      await redis.set('q:c:p1:e1:landing/hero:de-DE:5:0', 'x')
+      await redis.set('q:c:p1:e1:landing/other:en-US:3:0', 'x')
       await cache.invalidate('p1', 'e1', 'landing/hero')
       expect(await redis.keys('q:c:p1:e1:landing/hero:*')).toEqual([])
-      expect(await redis.exists('q:c:p1:e1:landing/other:en-US:3')).toBe(1)
+      expect(await redis.exists('q:c:p1:e1:landing/other:en-US:3:0')).toBe(1)
     })
 
     it('leaves another environment holding the same key alone', async () => {
-      await redis.set('q:c:p1:e2:landing/hero:en-US:3', 'x')
+      await redis.set('q:c:p1:e2:landing/hero:en-US:3:0', 'x')
       await cache.invalidate('p1', 'e1', 'landing/hero')
-      expect(await redis.exists('q:c:p1:e2:landing/hero:en-US:3')).toBe(1)
+      expect(await redis.exists('q:c:p1:e2:landing/hero:en-US:3:0')).toBe(1)
     })
 
     it('does not take a key with the invalidated one as a prefix', async () => {
       // `landing/heroine` is a different document, and `q:c:…:landing/hero:*`
       // must not reach it — the locale separator is what stops it.
-      await redis.set('q:c:p1:e1:landing/heroine:en-US:3', 'x')
+      await redis.set('q:c:p1:e1:landing/heroine:en-US:3:0', 'x')
       await cache.invalidate('p1', 'e1', 'landing/hero')
-      expect(await redis.exists('q:c:p1:e1:landing/heroine:en-US:3')).toBe(1)
+      expect(await redis.exists('q:c:p1:e1:landing/heroine:en-US:3:0')).toBe(1)
     })
 
     it('orphans every listing of the environment by moving the generation on', async () => {
