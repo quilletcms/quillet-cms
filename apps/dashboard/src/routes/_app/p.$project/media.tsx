@@ -101,6 +101,21 @@ function MediaPage() {
     </Button>
   )
 
+  // Built once, used wherever an upload is offered — the header while
+  // `listable` and the empty state when not — so the choice is reachable
+  // before a project's first upload rather than being penned inside the
+  // filter row, which a brand-new project never renders.
+  const uploadControls = (
+    <div className="flex items-end gap-3">
+      <VisibilityToggle
+        id="media-upload-visibility"
+        value={uploadVisibility}
+        onChange={setUploadVisibility}
+      />
+      {uploadButton}
+    </div>
+  )
+
   const listProps: AssetListProps = {
     assets: assets.items,
     onOpen: setOpen,
@@ -144,7 +159,7 @@ function MediaPage() {
         {/* The header offers the upload whenever there is a list — or a filter
             hiding one; the empty state below is the only offer when the
             project holds nothing at all, and the error state offers none. */}
-        {listable ? uploadButton : null}
+        {listable ? uploadControls : null}
       </div>
 
       {/* A search box, a type and a layout over nothing at all — or over a
@@ -184,11 +199,6 @@ function MediaPage() {
             </NativeSelect>
           </div>
           <LayoutToggle value={layout} onChange={setLayout} />
-          <VisibilityToggle
-            id="media-upload-visibility"
-            value={uploadVisibility}
-            onChange={setUploadVisibility}
-          />
         </div>
       ) : null}
 
@@ -246,7 +256,7 @@ function MediaPage() {
         <EmptyState
           title="No files yet"
           description="Upload images, PDFs and other files here, then place them in documents from the editor. Every uploaded file is public to anyone with its link."
-          action={uploadButton}
+          action={uploadControls}
         />
       ) : layout === 'grid' ? (
         <AssetGrid {...listProps} />

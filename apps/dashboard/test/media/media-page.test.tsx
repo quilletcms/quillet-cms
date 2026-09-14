@@ -302,4 +302,28 @@ describe('the media page', () => {
     ])
     await waitFor(() => expect(seen).toEqual(['private']))
   })
+
+  it('offers the visibility choice for the very first upload too', async () => {
+    // The empty state is the only offer when there is nothing to list yet
+    // (spec of the "offers the first upload..." test above) — the choice has
+    // to live there too, or a brand-new project can never upload privately.
+    state.assets = []
+    state.assetBytes = 0
+    const seen: string[] = []
+    server.use(
+      http.post(ASSETS, async ({ request }) => {
+        const form = await request.formData()
+        seen.push(String(form.get('visibility')))
+        return HttpResponse.json(fx.assetView({ visibility: 'private' }), { status: 201 })
+      }),
+    )
+
+    await renderRoute('/p/acme/media')
+    await screen.findByText('No files yet')
+    await userEvent.selectOptions(await screen.findByLabelText('Visibility'), 'private')
+    await userEvent.upload(screen.getByTestId('media-file-input') as HTMLInputElement, [
+      new File([fx.pngBytes], 'secret.png', { type: 'image/png' }),
+    ])
+    await waitFor(() => expect(seen).toEqual(['private']))
+  })
 })
