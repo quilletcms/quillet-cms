@@ -343,7 +343,7 @@ export function ComponentBuilder({
 }
 
 /**
- * Builder or JSON, as a tablist (§3.1, §9.4).
+ * Builder, JSON, Preview and Instances, as a tablist (§3.1, §9.4).
  *
  * `view-toggle.tsx`'s pattern with two different labels, and a component of its
  * own rather than a prop on that one: the document editor's toggle is about a
