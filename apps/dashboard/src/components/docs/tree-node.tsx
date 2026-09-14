@@ -250,7 +250,22 @@ export const DocumentRow = memo(function DocumentRow({
       >
         <RowIcon {...icon} />
         <span className="truncate">{name}</span>
-        <span className="ml-auto shrink-0 text-xs text-on-muted">
+        {/* What the row *is*, from the listing the tree already has — no
+            request of its own. All four `schemaSource` values draw the same:
+            where the binding was written is a question the editor's Schema
+            select answers, and two greys for `hero` would be a distinction
+            nobody asked the tree. */}
+        {document.effectiveSchema === null ? null : (
+          <span className="ml-auto shrink-0 truncate font-mono text-xs text-on-muted">
+            {document.effectiveSchema}
+          </span>
+        )}
+        <span
+          className={cn(
+            'shrink-0 text-xs text-on-muted',
+            document.effectiveSchema === null && 'ml-auto',
+          )}
+        >
           {document.locales.join(' · ')}
         </span>
       </Link>
