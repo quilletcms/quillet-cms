@@ -13,6 +13,7 @@ import { AssetSigner } from './asset-signer'
 import { AssetUrls } from './asset-urls'
 import { AssetsController } from './assets.controller'
 import { AssetsService } from './assets.service'
+import { AssetFolder, AssetFolderSchema } from './folders/schemas/asset-folder.schema'
 import { Asset, AssetSchema, type AssetDocument } from './schemas/asset.schema'
 import { ASSET_STORE, type AssetStore } from './store/asset-store'
 import { assetStoreProvider } from './store/store.provider'
@@ -41,6 +42,7 @@ import { VariantsService } from './variants.service'
     ProjectsModule,
     MongooseModule.forFeature([
       { name: Asset.name, schema: AssetSchema },
+      { name: AssetFolder.name, schema: AssetFolderSchema },
       { name: Document.name, schema: DocumentSchema },
       { name: DocumentVersion.name, schema: DocumentVersionSchema },
     ]),

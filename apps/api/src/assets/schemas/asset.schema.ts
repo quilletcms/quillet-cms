@@ -7,8 +7,8 @@ import { ASSET_VISIBILITIES, type AssetVisibility } from '../visibility'
  *
  * Project-scoped, not environment-scoped (§2): a logo is the same file on
  * `main` and `staging`, and a promotion must not copy binaries. The bytes never
- * change; `name`, `alt` and `visibility` are the only mutable fields and none
- * is versioned.
+ * change; `name`, `alt`, `visibility` and `folderId` are the only mutable
+ * fields and none is versioned.
  */
 @Schema({ collection: 'assets', timestamps: true })
 export class Asset {
@@ -82,6 +82,17 @@ export class Asset {
   @Prop({ type: String, required: true, enum: ASSET_VISIBILITIES, default: 'public' })
   visibility!: AssetVisibility
 
+  /**
+   * The folder this asset sits in, or `null` for the project root.
+   *
+   * Mutable like `name`, `alt` and `visibility`, and like them not versioned.
+   * The cheapest kind of mutable field: content points at an asset by id and
+   * never by path, so moving one cannot break a reference, invalidate a
+   * delivery cache entry, or change a byte any site receives.
+   */
+  @Prop({ type: SchemaTypes.ObjectId, default: null })
+  folderId!: Types.ObjectId | null
+
   /** Where the adapter keeps the original. Stored so the layout may change under future assets. */
   @Prop({ required: true })
   storageKey!: string
@@ -104,3 +115,5 @@ AssetSchema.index({ projectId: 1, createdAt: 1, _id: 1 })
 AssetSchema.index({ projectId: 1, mime: 1, createdAt: 1, _id: 1 })
 // The Media page's visibility filter, within a project, on the listing's own order.
 AssetSchema.index({ projectId: 1, visibility: 1, createdAt: 1, _id: 1 })
+// The Media page's folder listing, within a project, on the listing's own order.
+AssetSchema.index({ projectId: 1, folderId: 1, createdAt: 1, _id: 1 })
