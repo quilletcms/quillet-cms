@@ -22,6 +22,68 @@ describe('RenderedPreview', () => {
     expect(screen.getByRole('heading', { name: 'Ship it' })).toBeInTheDocument()
   })
 
+  it('draws exactly one heading for several plain strings, not one per field', () => {
+    // C2: the live pane used to draw one `RenderedPreview` per top-level
+    // field, which reset `rolesIn`'s "the first plain string is the heading"
+    // rule at every field instead of over the whole sibling list — three
+    // plain strings in a row drew three `h1`s. A document with six `h1`s is
+    // one no screen reader can outline (`Field`'s own `roleText` comment).
+    draw(
+      [
+        field({ kind: 'string', name: 'one' }),
+        field({ kind: 'string', name: 'two' }),
+        field({ kind: 'string', name: 'three' }),
+      ],
+      { one: 'One', two: 'Two', three: 'Three' },
+    )
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('One')
+    expect(screen.getByText('Two')).toBeInTheDocument()
+    expect(screen.getByText('Three')).toBeInTheDocument()
+  })
+
+  it('draws nothing at all for a group carrying the SEO role', () => {
+    // I2: the group is drawn once, as `SeoCards`, by whoever hosts the
+    // preview — never a second time as ordinary body content.
+    draw(
+      [
+        field({
+          kind: 'group',
+          name: 'seo',
+          role: 'seo',
+          fields: [field({ kind: 'string', name: 'title' })] as never,
+        }),
+      ],
+      { seo: { title: 'About us' } },
+    )
+    expect(screen.queryByText('About us')).toBeNull()
+  })
+
+  it('keys two block lists on the same component apart', () => {
+    // I4: `simple-schema.ts` permits any number of `blocks` fields at the
+    // root, so a bare index cannot be what tells two lists' block 0 apart.
+    draw(
+      [
+        field({
+          kind: 'blocks',
+          name: 'top',
+          blocks: [{ component: 'hero', label: 'Hero', fields: [] }],
+        }),
+        field({
+          kind: 'blocks',
+          name: 'bottom',
+          blocks: [{ component: 'hero', label: 'Hero', fields: [] }],
+        }),
+      ],
+      {
+        top: [{ _component: 'hero' }],
+        bottom: [{ _component: 'hero' }],
+      },
+    )
+    expect(document.querySelector('[data-block="top:0"]')).not.toBeNull()
+    expect(document.querySelector('[data-block="bottom:0"]')).not.toBeNull()
+  })
+
   it('draws a link as a link', () => {
     draw([field({ kind: 'link', name: 'cta' })], {
       cta: { label: 'Buy now', href: 'https://example.com' },
