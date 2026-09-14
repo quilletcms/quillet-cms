@@ -344,6 +344,35 @@ describe('a field’s settings', () => {
     )
   })
 
+  it('lets a row the server’s refusal opened be closed again', async () => {
+    // The refusal opens the row so the message under the control can be acted
+    // on (§9.2). Having read it, the person may still shut the row.
+    server.use(
+      http.put(PUT, () =>
+        HttpResponse.json(
+          {
+            error: 'validation_failed',
+            message: 'Could not save the document.',
+            fields: { 'content.properties.headline.maxLength': 'Must be an integer.' },
+          },
+          { status: 422 },
+        ),
+      ),
+    )
+    give('hero', HERO)
+    const user = userEvent.setup()
+    await renderRoute(builderPath('hero'))
+
+    await user.type(await screen.findByLabelText('Title'), '!')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    const headline = await screen.findByRole('listitem', { name: /^headline/ })
+    await within(headline).findByText('Must be an integer.')
+    await user.click(within(headline).getByRole('button', { name: 'Cancel headline' }))
+
+    expect(within(headline).queryByLabelText('Name')).toBeNull()
+  })
+
   it('puts a path with no control in the banner', async () => {
     server.use(
       http.put(PUT, () =>
