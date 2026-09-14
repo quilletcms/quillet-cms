@@ -246,3 +246,66 @@ describe('the keys tab and who may see it', () => {
     expect(screen.queryByRole('link', { name: 'Keys' })).toBeNull()
   })
 })
+
+describe('assets:private', () => {
+  it('is offered on a delivery key, unticked, and is sent only when ticked', async () => {
+    await renderRoute('/p/acme/settings/keys')
+    await userEvent.click(await screen.findByRole('button', { name: 'New key' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'Delivery' }))
+    const dialog = screen.getByRole('dialog')
+    await userEvent.selectOptions(within(dialog).getByLabelText('Environment'), 'main')
+
+    const optIn = screen.getByRole('checkbox', { name: /assets:private/ })
+    expect(optIn).not.toBeChecked()
+
+    await userEvent.type(within(dialog).getByLabelText('Name'), 'Gated site')
+    await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
+    await screen.findByDisplayValue('qs_once')
+    expect(state.keys.at(-1)).toMatchObject({ name: 'Gated site', scopes: ['content:read'] })
+    await userEvent.click(screen.getByRole('button', { name: 'I have copied the secret' }))
+
+    await userEvent.click(await screen.findByRole('button', { name: 'New key' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'Delivery' }))
+    const dialog2 = screen.getByRole('dialog')
+    await userEvent.selectOptions(within(dialog2).getByLabelText('Environment'), 'main')
+    await userEvent.type(within(dialog2).getByLabelText('Name'), 'Gated site 2')
+    await userEvent.click(screen.getByRole('checkbox', { name: /assets:private/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
+    await screen.findByDisplayValue('qs_once')
+    expect(state.keys.at(-1)).toMatchObject({
+      name: 'Gated site 2',
+      scopes: ['content:read', 'assets:private'],
+    })
+  })
+
+  it('is not offered on a CLI key, where it grants nothing', async () => {
+    await renderRoute('/p/acme/settings/keys')
+    await userEvent.click(await screen.findByRole('button', { name: 'New key' }))
+    expect(screen.getByRole('radio', { name: 'CLI' })).toBeChecked()
+    expect(screen.queryByRole('checkbox', { name: /assets:private/ })).not.toBeInTheDocument()
+  })
+
+  it('does not survive switching a delivery key back to CLI', async () => {
+    await renderRoute('/p/acme/settings/keys')
+    await userEvent.click(await screen.findByRole('button', { name: 'New key' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'Delivery' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: /assets:private/ }))
+    await userEvent.click(screen.getByRole('radio', { name: 'CLI' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'Delivery' }))
+    expect(screen.getByRole('checkbox', { name: /assets:private/ })).not.toBeChecked()
+  })
+
+  // Not just the checkbox: a stale field value must not ride along in the
+  // payload of a key that never offered — let alone chose — this scope.
+  it('does not carry the scope into a CLI key minted right after switching back', async () => {
+    await renderRoute('/p/acme/settings/keys')
+    await userEvent.click(await screen.findByRole('button', { name: 'New key' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'Delivery' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: /assets:private/ }))
+    await userEvent.click(screen.getByRole('radio', { name: 'CLI' }))
+    await userEvent.type(screen.getByLabelText('Name'), 'Deploy 2')
+    await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
+    await screen.findByDisplayValue('qs_once')
+    expect(state.keys.at(-1)).toMatchObject({ name: 'Deploy 2', scopes: ['content:read'] })
+  })
+})

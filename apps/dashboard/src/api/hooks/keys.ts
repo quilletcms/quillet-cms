@@ -7,8 +7,22 @@ type KeyView = components['schemas']['KeyView']
 type MintedKeyView = components['schemas']['MintedKeyView']
 type CreateBody = operations['keys.create']['requestBody']['content']['application/json']
 
-/** The three things a key may be allowed to do, in the order they escalate. */
-export const SCOPES = ['content:read', 'content:write', 'content:publish'] as const
+/** Every scope the API knows. Mirrors `SCOPES` in the API's `keys/scopes.ts`. */
+export const SCOPES = [
+  'content:read',
+  'content:write',
+  'content:publish',
+  'assets:private',
+] as const
+
+/**
+ * The scopes a CLI key's checkbox list offers.
+ *
+ * `assets:private` is deliberately absent: it decides whether *delivery* hands
+ * back signed URLs for private assets, and grants a CLI key nothing at all. A
+ * checkbox that does nothing is worse than no checkbox.
+ */
+export const CLI_SCOPES = ['content:read', 'content:write', 'content:publish'] as const
 
 export type Scope = KeyView['scopes'][number]
 
