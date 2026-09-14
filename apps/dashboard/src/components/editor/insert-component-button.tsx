@@ -1,6 +1,9 @@
-import { useDeferredValue, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useDeferredValue, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { cn } from 'cn'
 import { Blocks } from 'lucide-react'
+import { useSchemas } from '@/api/hooks/schemas'
+import { useDocumentSchema } from '@/components/editor/use-document-schema'
+import { componentLabel } from '@/lib/components'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
 import { Button } from '@/components/ui/button'
@@ -35,6 +38,11 @@ interface InsertComponentButtonProps {
    * the reference into the text and takes focus with it.
    */
   onInsert: (key: string) => void
+  /**
+   * Handed the chosen component and the closure its seed needs, once the
+   * dialog is gone. The caller writes the block and takes focus with it.
+   */
+  onInsertBlock: (name: string, schemas: Record<string, unknown>) => void
 }
 
 /**
@@ -59,11 +67,12 @@ export function InsertComponentButton({
   defaultLocale,
   documentKey,
   onInsert,
+  onInsertBlock,
 }: InsertComponentButtonProps) {
   const [open, setOpen] = useState(false)
   // Not state: what it holds is read once, by the close, and a render in
   // between would be a render for nothing.
-  const chosen = useRef<string | null>(null)
+  const chosen = useRef<Chosen | null>(null)
   /**
    * Whatever had focus when the dialog opened, so it can have it back.
    *
@@ -89,15 +98,16 @@ export function InsertComponentButton({
             opener.current = focused instanceof HTMLElement ? focused : null
           }}
           onCloseAutoFocus={(event) => {
-            const key = chosen.current
+            const taken = chosen.current
             // Cleared either way, so a dialog opened again and abandoned cannot
-            // insert the document somebody chose the time before.
+            // insert what somebody chose the time before.
             chosen.current = null
-            if (key !== null) {
+            if (taken !== null) {
               // The person was typing when they came here, and the editor takes
               // focus with the text it writes.
               event.preventDefault()
-              onInsert(key)
+              if (taken.kind === 'reference') onInsert(taken.key)
+              else onInsertBlock(taken.name, taken.schemas)
               return
             }
             // Ours rather than Radix's: the handler after this one focuses a
@@ -124,8 +134,8 @@ export function InsertComponentButton({
               env={env}
               defaultLocale={defaultLocale}
               documentKey={documentKey}
-              onChoose={(key) => {
-                chosen.current = key
+              onChoose={(taken) => {
+                chosen.current = taken
                 setOpen(false)
               }}
             />
@@ -136,7 +146,223 @@ export function InsertComponentButton({
   )
 }
 
+/** What a choice carries out of the dialog, whichever mode made it. */
+type Chosen =
+  | { kind: 'reference'; key: string }
+  | { kind: 'block'; name: string; schemas: Record<string, unknown> }
+
+/** The two ways in, and what each is called (spec §2.2). */
+const MODES = [
+  { value: 'block', label: 'New block' },
+  { value: 'reference', label: 'Reference' },
+] as const
+
+type Mode = (typeof MODES)[number]['value']
+
 interface PickerBodyProps {
+  slug: string
+  env: string
+  defaultLocale: string
+  documentKey: string
+  onChoose: (taken: Chosen) => void
+}
+
+/**
+ * Two ways to put a component in a body, as a tablist over two panels.
+ *
+ * A block is the component itself, here, in this document; a reference points
+ * at an instance that lives elsewhere and delivery inlines. Both shapes already
+ * existed and neither was reachable from the JSON view — the form view has "Add
+ * block" on a block list and a picker on a reference field, and a document with
+ * no schema has no form.
+ *
+ * New block opens first, and the choice is not remembered. It is the mode that
+ * works with nothing set up, which is the state a project whose components have
+ * no instances is in; and a dialog that behaves differently for two people
+ * looking at the same screen is worse than one that is predictable.
+ */
+function PickerBody({ slug, env, defaultLocale, documentKey, onChoose }: PickerBodyProps) {
+  const baseId = useId()
+  const [mode, setMode] = useState<Mode>('block')
+  const tabId = (value: Mode) => `${baseId}-${value}-tab`
+  const panelId = (value: Mode) => `${baseId}-${value}-panel`
+
+  return (
+    <div className="flex min-h-0 flex-col gap-3">
+      <div role="tablist" aria-label="What to insert" className="flex gap-1">
+        {MODES.map((entry) => (
+          <button
+            key={entry.value}
+            type="button"
+            role="tab"
+            id={tabId(entry.value)}
+            aria-selected={mode === entry.value}
+            aria-controls={panelId(entry.value)}
+            // The unselected tab is out of the tab order, which is what a
+            // tablist is: one stop, arrows between.
+            tabIndex={mode === entry.value ? 0 : -1}
+            onClick={() => setMode(entry.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+              event.preventDefault()
+              setMode(mode === 'block' ? 'reference' : 'block')
+            }}
+            className={cn(
+              'rounded-md px-3 py-1.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+              mode === entry.value
+                ? 'bg-muted font-medium text-foreground'
+                : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {entry.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Each panel is mounted only while it is the one on show, so the other
+          mode's list is not read for a mode nobody opened — and so a reopened
+          mode starts fresh rather than on somebody's abandoned search. */}
+      <div
+        role="tabpanel"
+        id={panelId(mode)}
+        aria-labelledby={tabId(mode)}
+        className="flex min-h-0 flex-col"
+      >
+        {mode === 'block' ? (
+          <BlockPanel
+            slug={slug}
+            env={env}
+            defaultLocale={defaultLocale}
+            onChoose={(name, schemas) => onChoose({ kind: 'block', name, schemas })}
+          />
+        ) : (
+          <ReferencePanel
+            slug={slug}
+            env={env}
+            defaultLocale={defaultLocale}
+            documentKey={documentKey}
+            onChoose={(key) => onChoose({ kind: 'reference', key })}
+          />
+        )}
+      </div>
+    </div>
+  )
+}
+
+interface BlockPanelProps {
+  slug: string
+  env: string
+  defaultLocale: string
+  onChoose: (name: string, schemas: Record<string, unknown>) => void
+}
+
+/**
+ * Every component in the environment, as a list to take one from.
+ *
+ * The closure the seed needs comes from `useDocumentSchema`, the hook that
+ * already walks a component's `$ref` chain for the instance dialog and the
+ * library's row menu. A hook rather than a fetch on the click: the walk reads
+ * the cache across renders, so one imperative `fetchQuery` would have to
+ * reimplement it. Choosing sets `chosen`, the closure arrives, and the dialog
+ * closes then — which is also why only the chosen component's body is ever
+ * read, however many the environment holds.
+ */
+function BlockPanel({ slug, env, defaultLocale, onChoose }: BlockPanelProps) {
+  const baseId = useId()
+  const listId = `${baseId}-components`
+  const library = useSchemas(slug, env)
+  const items = library.data?.items ?? []
+  const [chosen, setChosen] = useState<string | null>(null)
+  const { schemas } = useDocumentSchema({
+    slug,
+    env,
+    locale: defaultLocale,
+    name: chosen,
+    enabled: chosen !== null,
+  })
+
+  useEffect(() => {
+    if (chosen === null || schemas[chosen] === undefined) return
+    onChoose(chosen, schemas)
+  }, [chosen, schemas, onChoose])
+
+  const [at, setAt] = useState<number | null>(null)
+  const active = at === null ? null : Math.min(at, items.length - 1)
+  const optionId = (index: number) => `${listId}-${index}`
+
+  function onKeyDown(event: KeyboardEvent<HTMLUListElement>) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (items.length === 0) return
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      if (active === null) setAt(step > 0 ? 0 : items.length - 1)
+      else setAt(Math.max(0, Math.min(items.length - 1, active + step)))
+      return
+    }
+    if (event.key === 'Enter' && active !== null) {
+      event.preventDefault()
+      const item = items[active]
+      if (item) setChosen(item.name)
+    }
+  }
+
+  if (library.isPending) {
+    return (
+      <ul className="flex flex-col gap-1" aria-hidden="true">
+        {Array.from({ length: SKELETON_ROWS }, (_, index) => (
+          <li key={index} className="px-2 py-1.5">
+            <Skeleton className="h-4 w-40" />
+          </li>
+        ))}
+      </ul>
+    )
+  }
+  if (library.isError) {
+    return <ErrorState error={library.error} onRetry={() => void library.refetch()} />
+  }
+  if (items.length === 0) {
+    return (
+      <EmptyState
+        title="No components yet"
+        description="A component is a reusable shape of content; make one on the Components screen."
+      />
+    )
+  }
+
+  return (
+    <ul
+      id={listId}
+      role="listbox"
+      aria-label="Components"
+      // The same shape the documents list has: one tab stop, arrows to move,
+      // Enter to take, and nothing armed until somebody moves.
+      tabIndex={0}
+      aria-activedescendant={active === null ? undefined : optionId(active)}
+      onKeyDown={onKeyDown}
+      className="min-h-0 flex-1 overflow-y-auto rounded-md border p-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+    >
+      {items.map((item, index) => (
+        <li
+          key={item.name}
+          id={optionId(index)}
+          role="option"
+          aria-selected={index === active}
+          className={cn(
+            'flex cursor-default items-baseline gap-2 rounded-sm px-2 py-1.5',
+            index === active && 'bg-muted',
+          )}
+          onMouseMove={() => setAt(index)}
+          onClick={() => setChosen(item.name)}
+        >
+          <span className="min-w-0 flex-1 truncate text-sm">{componentLabel(item)}</span>
+          <span className="shrink-0 font-mono text-xs text-muted-foreground">{item.name}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+interface ReferencePanelProps {
   slug: string
   env: string
   defaultLocale: string
@@ -144,7 +370,7 @@ interface PickerBodyProps {
   onChoose: (key: string) => void
 }
 
-function PickerBody({ slug, env, defaultLocale, documentKey, onChoose }: PickerBodyProps) {
+function ReferencePanel({ slug, env, defaultLocale, documentKey, onChoose }: ReferencePanelProps) {
   const baseId = useId()
   const listId = `${baseId}-listbox`
   const [typed, setTyped] = useState('')

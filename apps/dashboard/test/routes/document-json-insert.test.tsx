@@ -76,6 +76,8 @@ describe('inserting a component into the JSON view', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Insert component…' }))
     const dialog = await screen.findByRole('dialog', { name: 'Choose a document' })
+    // The dialog opens on New block; these are about the other mode.
+    await userEvent.click(within(dialog).getByRole('tab', { name: 'Reference' }))
     // A row names one document, so clicking it takes it: the same gesture the
     // form field's picker answers to.
     await userEvent.click(await within(dialog).findByRole('option', { name: /Spring/ }))
@@ -93,6 +95,8 @@ describe('inserting a component into the JSON view', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Insert component…' }))
     const dialog = await screen.findByRole('dialog', { name: 'Choose a document' })
+    // The dialog opens on New block; these are about the other mode.
+    await userEvent.click(within(dialog).getByRole('tab', { name: 'Reference' }))
     const options = await within(dialog).findAllByRole('option')
     expect(options.map((option) => option.textContent)).toEqual([
       // The component beside the name, so an instance is recognisable without
@@ -109,6 +113,8 @@ describe('inserting a component into the JSON view', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Insert component…' }))
     const dialog = await screen.findByRole('dialog', { name: 'Choose a document' })
+    // The dialog opens on New block; these are about the other mode.
+    await userEvent.click(within(dialog).getByRole('tab', { name: 'Reference' }))
     await within(dialog).findAllByRole('option')
 
     // By key: `notes/old_index` is titled "Old index", so a needle only its
@@ -125,6 +131,8 @@ describe('inserting a component into the JSON view', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Insert component…' }))
     const dialog = await screen.findByRole('dialog', { name: 'Choose a document' })
+    // The dialog opens on New block; these are about the other mode.
+    await userEvent.click(within(dialog).getByRole('tab', { name: 'Reference' }))
     // The list is the tab stop and names its own active option, the shape the
     // file picker's listbox already has: one stop, arrows to move, Enter to
     // take.
@@ -151,5 +159,50 @@ describe('inserting a component into the JSON view', () => {
     await renderRoute('/p/acme/docs/_schemas/hero')
     await screen.findByRole('textbox', { name: 'Document content' })
     expect(screen.queryByRole('button', { name: 'Insert component…' })).toBeNull()
+  })
+})
+
+/**
+ * The JSON view's way to a component inline (spec §2.2).
+ *
+ * The other half of the dialog: a reference points at a document that exists,
+ * a block is the component itself, here, in this body — and it needs nothing
+ * to exist first, which is the state a project with no instances is in.
+ */
+describe('inserting a component as a block', () => {
+  it('offers every component and writes its seeded shape at the cursor', async () => {
+    preferJsonView('landing/hero')
+    await renderRoute('/p/acme/docs/landing/hero')
+    const editor = await screen.findByRole('textbox', { name: 'Document content' })
+    await userEvent.click(editor)
+    await userEvent.keyboard('{Control>}{End}{/Control}')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Insert component…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Choose a document' })
+    // New block is the mode that opens: it is the one that works with nothing
+    // set up.
+    const blocks = await within(dialog).findByRole('listbox', { name: 'Components' })
+    await userEvent.click(within(blocks).getByRole('option', { name: /hero/ }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(editor).toHaveTextContent('"_component": "hero"'))
+    await waitFor(() => expect(editor).toHaveFocus())
+  })
+
+  it('switches to the reference mode and back, each keeping its own list', async () => {
+    preferJsonView('landing/hero')
+    await renderRoute('/p/acme/docs/landing/hero')
+    await screen.findByRole('textbox', { name: 'Document content' })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Insert component…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Choose a document' })
+    expect(await within(dialog).findByRole('listbox', { name: 'Components' })).toBeInTheDocument()
+
+    await userEvent.click(within(dialog).getByRole('tab', { name: 'Reference' }))
+    const documents = await within(dialog).findByRole('listbox', { name: 'Documents' })
+    expect(within(documents).getAllByRole('option').length).toBeGreaterThan(0)
+
+    await userEvent.click(within(dialog).getByRole('tab', { name: 'New block' }))
+    expect(within(dialog).getByRole('listbox', { name: 'Components' })).toBeInTheDocument()
   })
 })
