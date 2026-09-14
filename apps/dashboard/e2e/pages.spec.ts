@@ -193,7 +193,7 @@ test('a page is made from Content, offered only page components, and opens with 
   await expect(page).toHaveURL(new RegExp(`/p/${slug}/content/pages/about`))
 
   // Open by default: a page's own editor, not the ordinary one that offers
-  // the toggle and starts closed (design §7.2, Task 6).
+  // the toggle and starts closed (design §7.2).
   const frame = page.frameLocator('iframe[title="Preview"]')
   await goToPreviewTab(page)
   await expect(page.getByTitle('Preview')).toBeVisible()

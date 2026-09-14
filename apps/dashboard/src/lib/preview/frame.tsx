@@ -27,7 +27,7 @@ export const PREVIEW_WIDTHS: readonly { value: PreviewWidth; label: string; px: 
  * mutually exclusive choice.
  *
  * One control for both the builder's Preview tab and the document editor's
- * live pane (I3): the two used to be pasted copies that quietly drifted apart
+ * live pane: the two used to be pasted copies that quietly drifted apart
  * — the pane's had no roving `tabIndex` and no `onKeyDown`, so its three
  * buttons were all tab stops and its arrow keys did nothing, while the
  * identical-looking control in the builder was arrow-navigable.
@@ -61,12 +61,13 @@ export function WidthPicker({
             onChange(PREVIEW_WIDTHS[nextIndex].value)
             // By position rather than by walking the DOM from the button that
             // was focused: the previous copy of this control (`preview-tab.tsx`,
-            // before I3) read `nextElementSibling`/`previousElementSibling` off
-            // the button whose *value* had just changed, which is `null` on the
-            // last button wrapping to the first — the value wrapped but focus
-            // stayed behind on a `tabIndex={-1}` element. Reading the sibling
-            // list itself instead of the DOM's neighbour relation always has an
-            // entry at the wrapped index.
+            // before the two were unified) read `nextElementSibling`/
+            // `previousElementSibling` off the button whose *value* had just
+            // changed, which is `null` on the last button wrapping to the
+            // first — the value wrapped but focus stayed behind on a
+            // `tabIndex={-1}` element. Reading the sibling list itself instead
+            // of the DOM's neighbour relation always has an entry at the
+            // wrapped index.
             const group = event.currentTarget.parentElement
             const target = group?.children[nextIndex]
             if (target instanceof HTMLElement) target.focus()
