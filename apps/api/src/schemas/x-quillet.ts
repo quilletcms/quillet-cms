@@ -110,6 +110,44 @@ export const CODE_LANGUAGES = [
 export type CodeLanguage = (typeof CODE_LANGUAGES)[number]
 
 /**
+ * What a field is *for*, as distinct from what it holds.
+ *
+ * A widget says which control edits a value; a role says what the value means
+ * on the page it ends up on — and the preview is the only thing that reads it.
+ * Two keywords rather than one because they are genuinely independent: a
+ * `textarea` may be a body or an eyebrow, and an `image` may be the hero or a
+ * logo in the corner.
+ *
+ * Every role is optional and every one has an inferred default (design §5.2),
+ * so a schema that names none still previews. The keyword exists for the cases
+ * inference gets wrong, which is why it ships with the inference rather than
+ * after somebody complains about it.
+ *
+ * `hidden` is the one with no inferred counterpart: nothing is hidden by
+ * default, and the keyword is the only way to say a field is not part of the
+ * rendered page.
+ *
+ * Lives here beside `WIDGETS` and for the same reason: the gate below and the
+ * dashboard's renderer read one list, and a list in two places is how a role
+ * gets stored that nothing knows how to draw.
+ */
+export const ROLES = [
+  'heading',
+  'eyebrow',
+  'body',
+  'media',
+  'action',
+  'meta',
+  'hidden',
+  'seo',
+] as const
+
+export type Role = (typeof ROLES)[number]
+
+/** What a `role` outside the list is told. */
+export const ROLE_CHOICES = `Choose one of: ${ROLES.join(', ')}.`
+
+/**
  * What an `accept` entry may be: a full type, or a family.
  *
  * The same grammar `GET /assets?mime=` takes (file storage §5.3), and that is
@@ -181,6 +219,14 @@ export const xQuilletSchema = z
     // Only `true` is meaningful: a component that is not a singleton simply
     // does not carry the key, and `false` would be a second way to say nothing.
     singleton: z.literal(true, 'Leave singleton out unless it is true.').optional(),
+    // A shape rather than a rule: `page: true` says this component describes a
+    // page, which decides what the dashboard offers for it and nothing about
+    // any body. Only `true` is meaningful, for the reason `singleton` gives —
+    // a component that is not a page does not carry the key.
+    page: z.literal(true, 'Leave page out unless it is true.').optional(),
+    // Read by the preview and by nothing else: it constrains no data and
+    // appears in no generated type, exactly as `label` and `help` do not.
+    role: z.enum(ROLES, ROLE_CHOICES).optional(),
     // File storage §8.2: the types a file field's asset may have, and the
     // largest it may weigh. Spelled out rather than taken as any array of
     // strings — `accept` is handed to the asset listing as a filter, so an
@@ -237,6 +283,8 @@ export const xQuilletKeyword: KeywordDefinition = {
       },
       preview: { type: 'string' },
       singleton: { const: true },
+      page: { const: true },
+      role: { enum: [...ROLES] },
       accept: {
         type: 'array',
         minItems: 1,
