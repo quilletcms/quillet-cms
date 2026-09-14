@@ -1110,6 +1110,7 @@ export const handlers: RequestHandler[] = [
           fields: fieldCountOf(body),
           embeds: embedsOf(body),
           singleton: isSingletonSchema(body),
+          page: false,
         }
       }),
     }

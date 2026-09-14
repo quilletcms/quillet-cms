@@ -34,6 +34,7 @@ describe('the schema handlers', () => {
         fields: 2,
         embeds: [],
         singleton: false,
+        page: false,
       },
       {
         name: 'hero',
@@ -44,6 +45,7 @@ describe('the schema handlers', () => {
         fields: 2,
         embeds: [],
         singleton: false,
+        page: false,
       },
       // The one component with a field for every §8 rule: it embeds `hero` and
       // `cta`, and `landing/spring` is an instance of it in both locales — one
@@ -57,6 +59,7 @@ describe('the schema handlers', () => {
         fields: 5,
         embeds: ['cta', 'hero'],
         singleton: false,
+        page: false,
       },
       {
         name: 'settings',
@@ -67,6 +70,7 @@ describe('the schema handlers', () => {
         fields: 1,
         embeds: [],
         singleton: true,
+        page: false,
       },
     ])
   })
