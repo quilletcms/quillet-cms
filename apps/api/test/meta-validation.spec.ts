@@ -17,6 +17,7 @@ import {
   PREVIEW_IS_ROOT,
   metaValidator,
   PREVIEW_MUST_BE_TEXT,
+  ROLE_CHOICES,
   SCHEMA_ID,
   SINGLETON_IS_ROOT,
   TITLE_TOO_LONG,
@@ -681,5 +682,41 @@ describe('the component settings', () => {
       'content.$defs.box.oneOf.1': BLOCKS_BY_NAME,
       'content.properties.box.$ref': BAD_REF,
     })
+  })
+
+  it('accepts a page component with roles on its fields', () => {
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        title: 'Landing page',
+        properties: {
+          headline: { type: 'string', 'x-quillet': { role: 'heading' } },
+          blurb: { type: 'string', 'x-quillet': { widget: 'textarea', role: 'body' } },
+        },
+        'x-quillet': { page: true, order: ['headline', 'blurb'] },
+      }),
+    ).toBeNull()
+  })
+
+  it('takes only `true` for page', () => {
+    for (const page of [false, 'yes']) {
+      expect(
+        validateSchemaDocument({
+          type: 'object',
+          properties: { headline: { type: 'string' } },
+          'x-quillet': { order: ['headline'], page },
+        }),
+      ).toEqual({ 'content.x-quillet.page': 'Leave page out unless it is true.' })
+    }
+  })
+
+  it('names the roles it knows', () => {
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { headline: { type: 'string', 'x-quillet': { role: 'title' } } },
+        'x-quillet': { order: ['headline'] },
+      }),
+    ).toEqual({ 'content.properties.headline.x-quillet.role': ROLE_CHOICES })
   })
 })
