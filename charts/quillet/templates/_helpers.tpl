@@ -172,6 +172,9 @@ bucket to reach and requiring them would fail every disk install.
 MONGO_URI: {{ include "quillet.mongoUri" . | default .Values.secret.mongoUri | required "quillet: set existingSecret, secret.mongoUri, or mongodb.enabled" | quote }}
 REDIS_URL: {{ include "quillet.redisUrl" . | default .Values.secret.redisUrl | required "quillet: set existingSecret, secret.redisUrl, or redis.enabled" | quote }}
 SESSION_SECRET: {{ .Values.secret.sessionSecret | required "quillet: set existingSecret or secret.sessionSecret" | quote }}
+{{- if .Values.secret.assetSigningSecret }}
+ASSET_SIGNING_SECRET: {{ .Values.secret.assetSigningSecret | quote }}
+{{- end }}
 {{- if eq .Values.assets.backend "s3" }}
 ASSET_S3_ACCESS_KEY_ID: {{ .Values.secret.s3AccessKeyId | required "quillet: set existingSecret or secret.s3AccessKeyId" | quote }}
 ASSET_S3_SECRET_ACCESS_KEY: {{ .Values.secret.s3SecretAccessKey | required "quillet: set existingSecret or secret.s3SecretAccessKey" | quote }}
@@ -194,6 +197,9 @@ added. Same dict as `secretName`.
 {{- define "quillet.env" -}}
 {{- $secret := include "quillet.secretName" . -}}
 {{- $keys := list "MONGO_URI" "REDIS_URL" "SESSION_SECRET" -}}
+{{- if .root.Values.secret.assetSigningSecret -}}
+{{- $keys = concat $keys (list "ASSET_SIGNING_SECRET") -}}
+{{- end -}}
 {{- if eq .root.Values.assets.backend "s3" -}}
 {{- $keys = concat $keys (list "ASSET_S3_ACCESS_KEY_ID" "ASSET_S3_SECRET_ACCESS_KEY") -}}
 {{- end -}}

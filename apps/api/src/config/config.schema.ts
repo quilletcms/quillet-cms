@@ -143,6 +143,9 @@ const shape = z.object({
   ASSET_PUBLIC_URL: z
     .union([z.literal(''), z.url().refine((u) => !u.endsWith('/'), 'must not end in a slash')])
     .default(''),
+  // Overrides the key derived from SESSION_SECRET for signing private asset
+  // URLs, so an operator can rotate asset links without logging anyone out.
+  ASSET_SIGNING_SECRET: z.string().min(32, 'must be at least 32 characters').optional(),
   ASSET_MAX_BYTES: byteSize('25mb'),
   // `0` is unlimited.
   ASSET_PROJECT_QUOTA_BYTES: byteSize('5gb'),
@@ -251,6 +254,8 @@ export type AssetConfig = {
   s3: S3Config | null
   /** A CDN origin in front of the delivery routes, or `null` for `BASE_URL`. */
   publicUrl: string | null
+  /** `null` derives the key from `SESSION_SECRET`. */
+  signingSecret: string | null
   maxBytes: number
   /** `0` is unlimited. */
   projectQuotaBytes: number
@@ -334,6 +339,7 @@ export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
             }
           : null,
       publicUrl: v.ASSET_PUBLIC_URL || null,
+      signingSecret: v.ASSET_SIGNING_SECRET ?? null,
       maxBytes: v.ASSET_MAX_BYTES,
       projectQuotaBytes: v.ASSET_PROJECT_QUOTA_BYTES,
       mimeAllowlist: v.ASSET_MIME_ALLOWLIST,

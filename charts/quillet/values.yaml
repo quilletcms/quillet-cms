@@ -169,6 +169,12 @@ secret:
   # ASSET_S3_SECRET_ACCESS_KEY itself — nothing can check its contents here.
   s3AccessKeyId: ''
   s3SecretAccessKey: ''
+  # Optional, unlike sessionSecret: leave it empty and ASSET_SIGNING_SECRET is
+  # left out of the pod's environment entirely, so the app derives the key from
+  # SESSION_SECRET instead. Set it to rotate asset links without a logout. An
+  # `existingSecret` that carries an ASSET_SIGNING_SECRET key of its own still
+  # needs this set to any non-empty value, to opt that key into the env.
+  assetSigningSecret: ''
 
 # The index migration, run as a pre-install/pre-upgrade hook so the indexes
 # exist before new pods take traffic. Idempotent (`syncIndexes`).
