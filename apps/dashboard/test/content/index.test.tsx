@@ -9,6 +9,29 @@ const path = `/p/${fx.project.slug}/content`
 const table = () => screen.getByRole('table', { name: 'Content' })
 const rowFor = (key: string) => within(table()).getByRole('row', { name: new RegExp(key) })
 
+/**
+ * The one component the seed flags `x-quillet.page`, and its one instance —
+ * not part of the global seed, because several suites that read `state.ts`
+ * have nothing to do with pages and assert exact rows, options or counts a
+ * fifth document would throw off.
+ */
+function seedPage() {
+  state.documents.set(
+    documentId('_schemas/landing-page', 'en-US'),
+    fx.documentView({ key: '_schemas/landing-page', title: null, content: fx.landingPageSchema }),
+  )
+  state.documents.set(
+    documentId('pages/about', 'en-US'),
+    fx.documentView({
+      key: 'pages/about',
+      title: 'About',
+      schema: 'landing-page',
+      content: { title: 'About', seo: {}, blocks: [] },
+      preview: 'About',
+    }),
+  )
+}
+
 describe('the content index', () => {
   it('lists everything the environment holds, with what each row is', async () => {
     await renderRoute(path)
@@ -54,6 +77,21 @@ describe('the content index', () => {
     const rows = within(table()).getAllByRole('row').slice(1)
     expect(rows.length).toBeGreaterThan(0)
     for (const row of rows) expect(within(row).getByText('Schema')).toBeInTheDocument()
+  })
+
+  it('filters to pages, and offers Page in the Type select', async () => {
+    seedPage()
+    await renderRoute(`${path}?type=page`)
+    await screen.findByRole('table', { name: 'Content' })
+
+    // Header plus the one page, and nothing bound to any other component.
+    // The kind depends on a second query (the schema listing, for
+    // `pageNamesOf`), so the row count settles a moment after the table does.
+    await waitFor(() => expect(within(table()).getAllByRole('row')).toHaveLength(2))
+    expect(screen.queryByText('landing/hero')).toBeNull()
+    expect(within(rowFor('pages/about')).getByText('Page')).toBeInTheDocument()
+    // The URL's `?type=page` is reflected in the select, not refused by it.
+    expect(screen.getByLabelText('Type')).toHaveTextContent('Page')
   })
 
   it('says which filter emptied it, rather than that there is nothing', async () => {

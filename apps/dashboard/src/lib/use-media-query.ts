@@ -12,6 +12,18 @@ import { useCallback, useSyncExternalStore } from 'react'
  * the right tool. This is for the cases where the *markup* differs, such as two
  * panes that below a certain width stop being two panes and become tabs.
  */
+/**
+ * Below this the two panes stop being readable side by side — each would be
+ * around 40 characters wide, which is neither a place to write nor a preview
+ * worth looking at.
+ *
+ * Shared rather than owned by either: `document-editor.tsx` and
+ * `markdown-editor.tsx` each switch their own two panes — the form and the
+ * live preview, or Write and Preview — at the identical width, and a second
+ * copy of the same number is one that can silently stop matching this one.
+ */
+export const NARROW = '(max-width: 1024px)'
+
 export function useMediaQuery(query: string): boolean {
   const subscribe = useCallback(
     (onChange: () => void) => {

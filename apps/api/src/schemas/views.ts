@@ -48,6 +48,8 @@ export type SchemaSummary = {
   embeds: string[]
   /** Whether it has exactly one instance, at `_singletons/<name>` (§6.6). */
   singleton: boolean
+  /** Whether it describes a page: `x-quillet.page` (design §3.2). */
+  page: boolean
 }
 
 /** What `GET …/schemas` answers. */

@@ -82,7 +82,8 @@ export class SchemasController {
       'has none, and `null` where neither does; `fields` counts the root properties; ' +
       '`embeds` names the components this one reaches by bare `$ref`, direct only and ' +
       'sorted, which is what makes a dependency visible before a delete is refused; ' +
-      '`singleton` is `x-quillet.singleton`.',
+      '`singleton` is `x-quillet.singleton`, and `page` is `x-quillet.page` — a ' +
+      'component whose instances are pages, carrying SEO fields and a list of blocks.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     status: 200,

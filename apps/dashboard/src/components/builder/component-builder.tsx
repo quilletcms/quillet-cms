@@ -10,6 +10,7 @@ import { LoadingState } from '@/components/states/loading-state'
 import { Button } from '@/components/ui/button'
 import { ComponentVersions } from '@/components/components/component-versions'
 import { InstancesList } from '@/components/components/instances-list'
+import { useDocumentSchema } from '@/components/editor/use-document-schema'
 import { PublishControls } from '@/components/versions/publish-controls'
 import { componentLabel } from '@/lib/components'
 import { copy } from '@/lib/copy'
@@ -17,7 +18,9 @@ import { SCHEMAS_SEGMENT } from '@/lib/key'
 import { ComponentSettings } from './component-settings'
 import { componentNameProblem } from './model'
 import { FieldList } from './field-list'
+import { pageComponentNotice } from './page-notice'
 import { JsonTab } from './json-tab'
+import { PreviewTab } from './preview-tab'
 import { BUILDER_PANELS, BUILDER_TABS, useBuilderDraft, type BuilderTab } from './use-builder-draft'
 import type { components } from '@/api/schema'
 
@@ -43,6 +46,11 @@ interface ComponentBuilderProps {
   /** The component's name, or `null` on the New component screen. */
   name: string | null
   doc: DocumentView | null
+  /**
+   * What a new component starts from instead of an empty one — `pageSeedSchema()`
+   * for `/components/new?kind=page`. Meaningless once `doc` is not `null`.
+   */
+  seed?: Record<string, unknown>
   /**
    * The tab the URL names, for the one tab that has to be linkable. Absent, the
    * remembered Builder/JSON choice decides.
@@ -72,6 +80,7 @@ export function ComponentBuilder({
   urlEnv,
   name,
   doc,
+  seed,
   urlTab,
   versionsOpen = false,
   onVersionsChange,
@@ -84,6 +93,7 @@ export function ComponentBuilder({
     name,
     urlEnv,
     doc,
+    seed,
   })
   /**
    * Which tab is on show: the URL's word where it has one, the draft's
@@ -95,6 +105,18 @@ export function ComponentBuilder({
    */
   const tab = urlTab !== undefined && draft.blocked === null ? urlTab : draft.tab
   const schemas = useSchemas(project.slug, env.key)
+  // The referenced components a preview needs to draw a `$ref` inline, fetched
+  // only while Preview is actually on screen — the same closure the document
+  // editor gathers to validate against (`use-document-schema.ts`), reused
+  // rather than rebuilt: `schemas` above is summaries only and carries no
+  // bodies to resolve a reference against.
+  const documentSchemas = useDocumentSchema({
+    slug: project.slug,
+    env: env.key,
+    locale: project.defaultLocale,
+    name,
+    enabled: tab === 'preview',
+  })
   const publish = usePublish(project.slug, env.key)
   const unpublish = useUnpublish(project.slug, env.key)
   // This document and no other. Publishing takes a batch — a release is many
@@ -132,6 +154,10 @@ export function ComponentBuilder({
     summary !== undefined
       ? componentLabel(summary)
       : draft.component.title || name || 'New component'
+  // The other half of §3.4's mitigation — a notice, never a blocked save.
+  // Read off `draft.body`, the schema a save would actually send, so it says
+  // the same thing whichever tab wrote it last.
+  const pageNotice = useMemo(() => pageComponentNotice(draft.body), [draft.body])
 
   return (
     <div className="mx-auto flex h-full min-h-0 w-full max-w-5xl flex-col gap-4">
@@ -239,6 +265,7 @@ export function ComponentBuilder({
           <LoadingState label="Loading the builder" rows={5} />
         ) : (
           <>
+            {pageNotice === null ? null : <Banner tone="info">{pageNotice}</Banner>}
             <ComponentSettings
               component={draft.component}
               onChange={draft.setComponent}
@@ -281,6 +308,29 @@ export function ComponentBuilder({
       </div>
 
       <div
+        id={BUILDER_PANELS.preview}
+        role="tabpanel"
+        aria-labelledby={`${BUILDER_PANELS.preview}-tab`}
+        hidden={tab !== 'preview'}
+        className={tab === 'preview' ? 'flex min-h-0 flex-1 flex-col' : undefined}
+      >
+        {/* Mounted only while it is on show, for the same reason Instances is:
+            it validates the component to fill the instance picker, which is a
+            job with a cost. `draft.body` is the schema a save would send —
+            the emitted model, or the parsed text — which is exactly what a
+            view of the *draft* has to draw against. */}
+        {tab === 'preview' ? (
+          <PreviewTab
+            schema={draft.body}
+            refs={documentSchemas.schemas}
+            slug={project.slug}
+            env={env.key}
+            name={name}
+          />
+        ) : null}
+      </div>
+
+      <div
         id={BUILDER_PANELS.instances}
         role="tabpanel"
         aria-labelledby={`${BUILDER_PANELS.instances}-tab`}
@@ -306,16 +356,16 @@ export function ComponentBuilder({
 }
 
 /**
- * Builder or JSON, as a tablist (§3.1, §9.4).
+ * Builder, JSON, Preview and Instances, as a tablist (§3.1, §9.4).
  *
  * `view-toggle.tsx`'s pattern with two different labels, and a component of its
  * own rather than a prop on that one: the document editor's toggle is about a
  * *document body* and this one is about a *component*, and one component with
  * two vocabularies is how a sentence ends up in the wrong place.
  *
- * The Builder tab stays *focusable* while it is blocked: `aria-disabled` and
- * not `disabled`, so somebody arriving on it is told why rather than finding a
- * control that cannot be reached and never explains itself.
+ * Builder and Preview stay *focusable* while they are blocked: `aria-disabled`
+ * and not `disabled`, so somebody arriving on either is told why rather than
+ * finding a control that cannot be reached and never explains itself.
  */
 function BuilderTabs({
   tab,
@@ -345,7 +395,8 @@ function BuilderTabs({
         className="flex gap-1 rounded-lg border p-0.5"
       >
         {BUILDER_TABS.map((entry, at) => {
-          const stopped = entry.value === 'builder' && blocked !== null
+          const stopped =
+            (entry.value === 'builder' || entry.value === 'preview') && blocked !== null
           const selected = tab === entry.value
           return (
             <button

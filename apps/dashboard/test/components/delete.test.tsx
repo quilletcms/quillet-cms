@@ -19,6 +19,7 @@ function summary(overrides: Partial<Parameters<typeof deletionBlockedBy>[0]> = {
     fields: 1,
     embeds: [] as string[],
     singleton: false,
+    page: false,
     version: 1,
     publishedVersion: null,
     documents: 0,

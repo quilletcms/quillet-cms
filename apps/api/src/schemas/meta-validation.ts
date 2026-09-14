@@ -15,14 +15,16 @@ import {
   MAX_BYTES_IS_WHOLE,
   OBJECT_WIDGETS,
   REF_NEEDS_OBJECT,
+  ROLE_CHOICES,
   SCHEMA_FORMATS,
   WIDGET_CHOICES,
   xQuilletSchema,
+  type Role,
   type Widget,
 } from './x-quillet'
 
 // Re-exported so every sentence the gate can answer with is importable from
-// the gate: these are the zod messages of the keyword's own shapes — the two
+// the gate: these are the zod messages of the keyword's own shapes — the
 // enums, and the two file settings §8.2 gives a grammar to — and a caller
 // asserting on one should not have to know which of the two files it was
 // declared in.
@@ -34,6 +36,7 @@ export {
   MAX_ACCEPT_ENTRIES,
   MAX_BYTES_AT_LEAST_ONE,
   MAX_BYTES_IS_WHOLE,
+  ROLE_CHOICES,
   WIDGET_CHOICES,
 }
 
@@ -118,6 +121,37 @@ export const missingFromOrder = (name: string): string => `List every field: "${
 export const ORDER_NEEDS_PROPERTIES = 'order belongs on an object with properties.'
 export const SINGLETON_IS_ROOT = "singleton is a setting of the component's root."
 export const CODE_NEEDS_LANGUAGE = 'code needs a language.'
+
+/** What a `page` below the root is told. */
+export const PAGE_IS_ROOT = "page is a setting of the component's root."
+
+/**
+ * What a `role` on the root is told.
+ *
+ * The mirror of `PAGE_IS_ROOT`, and the pair is the point: `page` describes the
+ * component and `role` describes one of its fields, so each is wrong in exactly
+ * the place the other is right.
+ */
+export const ROLE_IS_FIELD = 'role is a setting of a field.'
+
+/**
+ * What `heading`, `eyebrow` or `body` on something that is not text is told.
+ *
+ * Named after the role rather than sharing one sentence, because the author is
+ * looking at the word they wrote: "A heading field must be a text field." says
+ * which of the three they should be reconsidering.
+ */
+export const roleNeedsText = (role: string): string => `A ${role} field must be a text field.`
+
+/** What `media` on a field that holds no file is told. */
+export const ROLE_MEDIA_NEEDS_FILE = 'A media field must be an image, video or file field.'
+
+/** What `action` on something that is neither a link nor a URL is told. */
+export const ROLE_ACTION_NEEDS_LINK =
+  'An action field must be a link field, or a text field with format "uri".'
+
+/** What `seo` on anything but a group is told. */
+export const ROLE_SEO_NEEDS_GROUP = 'An seo field must be a group of fields.'
 
 /**
  * What a property that is both a reference and a widget is told.
@@ -837,11 +871,11 @@ function checkXQuillet(
     at(fields, [...path, 'maxBytes'], fileSettingNeedsWidget('maxBytes'))
   }
 
-  // Placement, in both directions. Two of these are settings of the component
-  // and one is a setting of a field: a `preview` on a group would name a field
-  // the listing cannot read, a `singleton` below the root would be a rule about
-  // a property, and a `translatable` on the root is a whole component marked
-  // where §5 reads nothing.
+  // Placement, in both directions. Three of these are settings of the
+  // component and two are settings of a field: a `preview` on a group would
+  // name a field the listing cannot read, a `singleton` below the root would
+  // be a rule about a property, and a `translatable` on the root is a whole
+  // component marked where §5 reads nothing.
   if (keyword.translatable !== undefined && isRoot) {
     at(fields, path, TRANSLATABLE_IS_FIELD)
   }
@@ -851,6 +885,13 @@ function checkXQuillet(
   if (keyword.preview !== undefined) {
     if (!isRoot) at(fields, [...path, 'preview'], PREVIEW_IS_ROOT)
     else checkPreview(keyword.preview, object.properties, [...path, 'preview'], fields)
+  }
+  if (keyword.page !== undefined && !isRoot) {
+    at(fields, [...path, 'page'], PAGE_IS_ROOT)
+  }
+  if (keyword.role !== undefined) {
+    if (isRoot) at(fields, [...path, 'role'], ROLE_IS_FIELD)
+    else checkRole(keyword.role, object, keyword, [...path, 'role'], fields)
   }
   if (keyword.order !== undefined) checkOrder(keyword.order, object.properties, path, fields)
 }
@@ -869,6 +910,59 @@ function checkPreview(
   const property = properties[name]
   const type = isPropertyMap(property) ? property.type : undefined
   if (type !== 'string') at(fields, path, PREVIEW_MUST_BE_TEXT)
+}
+
+/**
+ * A role fits the field it is written on (design §3.3).
+ *
+ * The check is about the *field's* kind rather than the role's spelling, so it
+ * reads the same three things the rest of this file does: the JSON Schema
+ * `type`, the widget, and — for `action` — the `format`. A role the renderer
+ * cannot honour is refused while the author still has the schema open, which is
+ * the same bargain `widget` and `preview` already strike.
+ *
+ * `meta` and `hidden` fit anything: one is "draw this small" and the other is
+ * "do not draw this", and neither is a claim about what the field holds.
+ */
+function checkRole(
+  role: Role,
+  object: Record<string, unknown>,
+  keyword: { widget?: Widget; ref?: string },
+  path: string[],
+  fields: FieldErrors,
+): void {
+  const type = object.type
+  const widget = keyword.widget
+  switch (role) {
+    // Richtext and markdown are widgets on a string, so `type` alone answers
+    // for all three of them.
+    case 'heading':
+    case 'eyebrow':
+    case 'body':
+      if (type !== 'string') at(fields, path, roleNeedsText(role))
+      return
+    case 'media':
+      if (widget === undefined || !isFileWidget(widget)) {
+        at(fields, path, ROLE_MEDIA_NEEDS_FILE)
+      }
+      return
+    case 'action':
+      if (widget !== 'link' && !(type === 'string' && object.format === 'uri')) {
+        at(fields, path, ROLE_ACTION_NEEDS_LINK)
+      }
+      return
+    // A group is an inline object with properties of its own: not a reference,
+    // not an asset, not a link. All three of those are objects too, which is
+    // why the widget and the ref are ruled out rather than assumed absent.
+    case 'seo':
+      if (type !== 'object' || widget !== undefined || keyword.ref !== undefined) {
+        at(fields, path, ROLE_SEO_NEEDS_GROUP)
+      }
+      return
+    case 'meta':
+    case 'hidden':
+      return
+  }
 }
 
 /**

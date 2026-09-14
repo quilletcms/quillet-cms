@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { FieldDescription, FieldError, FieldLegend, FieldSet } from '@/components/ui/field'
 import { isObject } from '@/lib/json-schema-problems'
+import { blockIndexIn, blockKey } from '@/lib/preview/render'
 import { COMPONENT_KEY } from '@/lib/schema-form/field-spec'
 import type { BlockSpec, BlocksSpec } from '@/lib/schema-form/simple-schema'
 
@@ -66,6 +67,20 @@ interface BlockListFieldProps {
   onChange: (next: unknown) => void
   error?: string
   /**
+   * The block the preview pane was last clicked at, or `null`: the matching
+   * row scrolls into view and outlines itself if that block belongs to this
+   * list. Keyed by `blockKey(name, index)` — the list's own field name paired
+   * with the position — rather than a bare index, because a component may
+   * declare more than one block list and a bare index cannot tell them apart.
+   * `render.tsx` draws this same key onto the corresponding `.qp-block` as
+   * `data-block`, which is what makes the two sides of the click-through agree
+   * on what "block 2 of the sections list" means without either one knowing
+   * about the other's DOM.
+   */
+  activeBlock?: string | null
+  /** Told which block, by key (`blockKey`), the pointer is over — or `null` on the way out. */
+  onHoverBlock?: (key: string | null) => void
+  /**
    * One block's fields.
    *
    * A render prop rather than a recursion of its own: a group, an embedded
@@ -97,7 +112,15 @@ interface BlockListFieldProps {
  * may be several screens long, and a drag across a page of nested fieldsets is
  * a gesture nobody completes. The keyboard model is the complete one.
  */
-export function BlockListField({ spec, value, onChange, error, renderBlock }: BlockListFieldProps) {
+export function BlockListField({
+  spec,
+  value,
+  onChange,
+  error,
+  activeBlock = null,
+  onHoverBlock = () => {},
+  renderBlock,
+}: BlockListFieldProps) {
   const blocks = Array.isArray(value) ? value : []
   const limit = spec.maxItems
   const full = limit !== undefined && blocks.length >= limit
@@ -110,12 +133,29 @@ export function BlockListField({ spec, value, onChange, error, renderBlock }: Bl
   const refocus = useRef<number | null>(null)
   const handles = useRef<(HTMLButtonElement | null)[]>([])
   const addButton = useRef<HTMLButtonElement | null>(null)
+  // One row per block, so a click in the preview has something to scroll to;
+  // the ref rather than an id, because a `<fieldset>` scrolled by `id` would
+  // still need this same array to look the id up by index.
+  const rows = useRef<(HTMLFieldSetElement | null)[]>([])
+  // This list's own share of `activeBlock` — `null` whenever the click landed
+  // on some other block list (a component may declare more than one).
+  const activeIndex = blockIndexIn(spec.name, activeBlock)
 
   useEffect(() => {
     if (refocus.current === null) return
     handles.current[refocus.current]?.focus()
     refocus.current = null
   })
+
+  // The click-through's incoming half: a block clicked in the preview scrolls
+  // its row on the form into view. Keyed on `activeIndex` alone, not on every
+  // render, so re-clicking a block that is already in view still scrolls —
+  // but a keystroke elsewhere in the document does not yank focus back down
+  // to it.
+  useEffect(() => {
+    if (activeIndex === null) return
+    rows.current[activeIndex]?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [activeIndex])
 
   /** The list as it is now, or nothing at all once the last block is gone. */
   function commit(next: unknown[]): void {
@@ -177,12 +217,21 @@ export function BlockListField({ spec, value, onChange, error, renderBlock }: Bl
         return (
           <fieldset
             key={index}
+            ref={(element) => {
+              rows.current[index] = element
+            }}
             // Named here rather than by the legend, because the legend carries
             // the block's two buttons on the same line — and a group announced
             // as "Hero, block 1 of 2 Move block 1 Remove block 1" names
             // nothing. The words a screen reader gets are the words on screen.
             aria-label={name}
-            className="rounded-lg border border-dashed p-3"
+            className={
+              activeIndex === index
+                ? 'rounded-lg border border-dashed p-3 ring-2 ring-ring ring-offset-2'
+                : 'rounded-lg border border-dashed p-3'
+            }
+            onMouseEnter={() => onHoverBlock(blockKey(spec.name, index))}
+            onMouseLeave={() => onHoverBlock(null)}
             onKeyDown={(event) => {
               if (!event.altKey) return
               if (event.key === 'ArrowUp') {

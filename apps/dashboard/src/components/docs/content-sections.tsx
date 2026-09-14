@@ -18,15 +18,15 @@ interface ContentSectionsProps {
 }
 
 /**
- * The sidebar, as three trees of one kind each (spec §4).
+ * The sidebar, as four trees of one kind each (spec §4).
  *
- * All three visible at once rather than an accordion: seeing a folder's
- * documents and its component instances side by side is the reason for
+ * All four visible at once rather than an accordion: seeing a folder's pages,
+ * its documents and its component instances side by side is the reason for
  * splitting them at all, and a split that made you collapse one to read the
  * other would have cost the thing it was for.
  *
- * Two of them share `?prefix=` and move together; Schemas is rooted at
- * `_schemas/` and stays where it is (§4.2). So one folder is seen through two
+ * Three of them share `?prefix=` and move together; Schemas is rooted at
+ * `_schemas/` and stays where it is (§4.2). So one folder is seen through three
  * lenses, with the components that shape it listed beside them.
  */
 export function ContentSections({ project, env, urlEnv, prefix, openKey }: ContentSectionsProps) {
@@ -51,7 +51,10 @@ export function ContentSections({ project, env, urlEnv, prefix, openKey }: Conte
             prefix={prefix}
             openKey={openKey}
             kind={kind}
-            // One of the three draws it; Documents is the first.
+            // One of the four draws it — Documents, arbitrarily, and not
+            // because of where it sits in `KINDS`: the link's landing is the
+            // *documents* tree's own row, which is what the keyboard tests
+            // and the muscle memory built on them read off.
             showUp={kind === 'document'}
             rootPrefix={rootFor(kind)}
           />

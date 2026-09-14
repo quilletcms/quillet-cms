@@ -15,6 +15,7 @@ import { Document, type DocumentDocument } from '../documents/schemas/document.s
 import { embedGraphOf } from './composition'
 import { brokenSchema, publishSchemaFirst, SCHEMAS_PREFIX, schemaNameOf } from './schema-key'
 import { SchemasService, type SchemaMode } from './schemas.service'
+import { isPageSchema } from './pages'
 import { isSingletonSchema } from './singletons'
 import { validateBody } from './validate'
 import type { SchemasView, ValidateResponse, ValidateResult } from './views'
@@ -239,6 +240,7 @@ export class SchemaValidationService {
           // pass to make it so.
           embeds: (graph.get(name) ?? []).map((edge) => edge.name).sort(),
           singleton: isSingletonSchema(body),
+          page: isPageSchema(body),
         }
       }),
     }

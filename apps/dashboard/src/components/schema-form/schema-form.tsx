@@ -62,6 +62,17 @@ export interface FormContext {
    * a shared field is an ordinary field, and true on every translation.
    */
   hideShared: boolean
+  /**
+   * The block a click in the preview pane last pointed at — keyed by
+   * `blockKey(name, index)` (`render.tsx`) so a document with more than one
+   * block list still tells them apart. Each `BlockListField` on the form
+   * reads its own share of this key and ignores the rest (`block-list-field.tsx`'s
+   * `blockIndexIn`). `null` once nothing has been clicked, or there is no
+   * preview pane.
+   */
+  activeBlock: string | null
+  /** Told which block, by key, the form is hovering — or `null` on the way out. */
+  onHoverBlock: (key: string | null) => void
 }
 
 interface SchemaFormProps {
@@ -80,6 +91,10 @@ interface SchemaFormProps {
   onChange: (next: Content) => void
   /** Everything wrong with the body, from the browser and from the server. */
   problems: Problem[]
+  /** The click-through's incoming half — see `FormContext.activeBlock`. */
+  activeBlock?: string | null
+  /** The click-through's outgoing half — see `FormContext.onHoverBlock`. */
+  onHoverBlock?: (key: string | null) => void
 }
 
 /**
@@ -103,6 +118,8 @@ export function SchemaForm({
   value,
   onChange,
   problems,
+  activeBlock = null,
+  onHoverBlock = () => {},
 }: SchemaFormProps) {
   // Memoised so the placement below has a stable dependency: `{}` for a body
   // that is not an object would be a new object on every render, and the
@@ -127,8 +144,20 @@ export function SchemaForm({
       // The default locale is where a shared field *is* edited, so it is drawn
       // there like any other; everywhere else it belongs to another locale.
       hideShared,
+      activeBlock,
+      onHoverBlock,
     }),
-    [slug, env, defaultLocale, documentKey, placed, sharedPaths, hideShared],
+    [
+      slug,
+      env,
+      defaultLocale,
+      documentKey,
+      placed,
+      sharedPaths,
+      hideShared,
+      activeBlock,
+      onHoverBlock,
+    ],
   )
 
   return (
@@ -210,6 +239,8 @@ function FieldNode({ spec, value, at, onChange, context }: FieldNodeProps) {
         value={value}
         onChange={onChange}
         error={context.errorAt(at)}
+        activeBlock={context.activeBlock}
+        onHoverBlock={context.onHoverBlock}
         renderBlock={({ block, item, index, onChange: onBlockChange }) => (
           <Fields
             fields={block.fields}
