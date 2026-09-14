@@ -333,6 +333,13 @@ function Field({
       return roleText(role, String(value), depth, field)
     }
   }
+
+  // The closed union's whole purpose (design §5.1): a `FieldSpec` kind added
+  // later must fail to compile here until somebody decides how it is drawn.
+  // The switch alone does not do that — `ReactNode` includes `undefined`, so a
+  // fallthrough silently returns nothing. This is what makes the guarantee real.
+  const unhandled: never = field
+  return unhandled
 }
 
 /** Every field of one object, in the order the form draws them. */
