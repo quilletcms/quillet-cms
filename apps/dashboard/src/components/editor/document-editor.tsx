@@ -17,6 +17,7 @@ import { problemSegments } from '@/lib/json-schema-problems'
 import { DocumentBody } from './document-body'
 import { InheritedPanel } from './inherited-panel'
 import { InsertAssetButton } from './insert-asset-button'
+import { InsertComponentButton } from './insert-component-button'
 import { MetadataForm } from './metadata-form'
 import { SchemaErrors } from './schema-errors'
 import { UnsavedGuard } from './unsaved-guard'
@@ -197,12 +198,24 @@ export function DocumentEditor({
         // folder's `_index` may hold one; whether it should is the folder's
         // business, and nothing here is better placed to say.
         doc.type === 'json' && !isSchemaKey(doc.key) ? (
-          <InsertAssetButton
-            slug={slug}
-            // The pointer and nothing else, at the cursor: the text is where
-            // the person is, and the shape is the contract (§6.2).
-            onInsert={(id) => editor.current?.insertText(`{ "$asset": "${id}" }`)}
-          />
+          <>
+            <InsertAssetButton
+              slug={slug}
+              // The pointer and nothing else, at the cursor: the text is where
+              // the person is, and the shape is the contract (§6.2).
+              onInsert={(id) => editor.current?.insertText(`{ "$asset": "${id}" }`)}
+            />
+            {/* The same condition and the same sentence one level down: a
+                reference is refused in a schema body too, where a `$ref` means
+                the other thing (§4.1). */}
+            <InsertComponentButton
+              slug={slug}
+              env={env}
+              defaultLocale={defaultLocale}
+              documentKey={doc.key}
+              onInsert={(key) => editor.current?.insertText(`{ "$ref": "${key}" }`)}
+            />
+          </>
         ) : undefined
       }
     />
