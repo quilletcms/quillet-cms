@@ -283,4 +283,23 @@ describe('the media page', () => {
     expect((await chosen[0].arrayBuffer()).byteLength).toBe(fx.pngBytes.length)
     expect(input.value).toBe('')
   })
+
+  it('uploads at the visibility chosen on the page', async () => {
+    const seen: string[] = []
+    server.use(
+      http.post(ASSETS, async ({ request }) => {
+        const form = await request.formData()
+        seen.push(String(form.get('visibility')))
+        return HttpResponse.json(fx.assetView({ visibility: 'private' }), { status: 201 })
+      }),
+    )
+
+    await renderRoute('/p/acme/media')
+    await screen.findByRole('list', { name: 'Files' })
+    await userEvent.selectOptions(await screen.findByLabelText('Visibility'), 'private')
+    await userEvent.upload(screen.getByTestId('media-file-input') as HTMLInputElement, [
+      new File([fx.pngBytes], 'secret.png', { type: 'image/png' }),
+    ])
+    await waitFor(() => expect(seen).toEqual(['private']))
+  })
 })
