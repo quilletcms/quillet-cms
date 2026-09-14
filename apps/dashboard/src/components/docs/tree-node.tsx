@@ -165,7 +165,7 @@ export const FolderRow = memo(function FolderRow({
     <Row label={label} expanded={false} item={item} active={active}>
       <Link
         tabIndex={-1}
-        to="/p/$project/docs"
+        to="/p/$project/content"
         params={{ project: slug }}
         search={{ env, prefix: folder.path }}
         className={cn(ROW, 'font-medium')}

@@ -188,10 +188,14 @@ test('the README still describes the builder and the library', async ({ page }) 
   await seen(page, said)
   await page.keyboard.press('Escape')
 
-  await page.getByRole('button', { name: '2 instances' }).click()
-  await expect(page.getByRole('dialog', { name: 'Instances of Page' })).toBeVisible()
+  // A link to the component's own Instances tab, at every count — the sheet it
+  // used to open is gone, so this navigates rather than layering over.
+  await page.getByRole('link', { name: '2 instances' }).click()
+  await expect(page.getByRole('tabpanel', { name: /Instances/ })).toBeVisible()
   await seen(page, said)
-  await page.keyboard.press('Escape')
+  // Back to the library, which the steps after this one are about.
+  await page.goto(`/p/${slug}/components`)
+  await expect(page.getByRole('table', { name: 'Components' })).toBeVisible()
 
   // --- The singleton's one instance ---------------------------------------
   await page
@@ -199,7 +203,7 @@ test('the README still describes the builder and the library', async ({ page }) 
     .getByRole('button', { name: 'Actions for Site settings' })
     .click()
   await page.getByRole('menuitem', { name: 'Open instance' }).click()
-  await expect(page).toHaveURL(new RegExp(`/p/${slug}/docs/_singletons/settings`))
+  await expect(page).toHaveURL(new RegExp(`/p/${slug}/content/_singletons/settings`))
   await expect(page.getByRole('textbox', { name: 'siteName', exact: true })).toBeVisible()
   await seen(page, said)
 
@@ -215,7 +219,10 @@ test('the README still describes the builder and the library', async ({ page }) 
   await expect(
     page.getByText('A component with this name already exists in this environment.'),
   ).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true')
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
   await seen(page, said)
   await page.getByLabel('Name').fill('')
 

@@ -8,7 +8,7 @@ import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 
 /** `landing/spring`, the instance bound to `page` by its own row. */
-const SPRING = `/p/${fx.project.slug}/docs/landing/spring?locale=en-US`
+const SPRING = `/p/${fx.project.slug}/content/landing/spring?locale=en-US`
 
 /** Replaces a component's body, keeping every binding that names it. */
 function schemaHolds(name: string, content: unknown) {

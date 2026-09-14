@@ -1,0 +1,288 @@
+import { useDeferredValue, useMemo, useState } from 'react'
+import { createFileRoute, getRouteApi, useNavigate } from '@tanstack/react-router'
+import { z } from 'zod'
+import { useAllDocuments, useFolderMeta } from '@/api/hooks/documents'
+import { NewDocumentDialog } from '@/components/docs/new-document-dialog'
+import { ErrorState } from '@/components/states/error-state'
+import { LoadingState } from '@/components/states/loading-state'
+import { isReservedFolder, prefixSegments } from '@/lib/tree'
+import { folderOf } from '@/lib/key'
+import { EmptyState } from '@/components/states/empty-state'
+import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Button } from '@/components/ui/button'
+import { ContentTable } from '@/components/content/content-table'
+import {
+  contentRows,
+  DEFAULT_DIR,
+  DEFAULT_SORT,
+  narrow,
+  order,
+} from '@/components/content/content-rows'
+import { KIND_LABEL, KINDS, type ContentKind } from '@/lib/content-kind'
+
+const shell = getRouteApi('/_app/p/$project')
+const docs = getRouteApi('/_app/p/$project/content')
+
+/**
+ * What the index is showing, all of it optional and all of it linkable (§5.4).
+ *
+ * On this route rather than the layout: the sidebar's `?prefix=` belongs to
+ * every screen under `/content`, and these four belong to the one screen that
+ * has a search box.
+ */
+const search = z.object({
+  q: z.string().optional(),
+  type: z.enum(['document', 'instance', 'schema']).optional(),
+  sort: z.enum(['title', 'key', 'version', 'createdAt', 'updatedAt']).optional(),
+  dir: z.enum(['asc', 'desc']).optional(),
+})
+
+export const Route = createFileRoute('/_app/p/$project/content/')({
+  validateSearch: search,
+  component: ContentRoot,
+})
+
+/**
+ * The root is the index; a folder is its summary (§5).
+ *
+ * Two screens under one route because they answer the same question at two
+ * scopes: standing nowhere in particular, everything the environment holds;
+ * standing in a folder, what that folder is for and how much is in it.
+ */
+function ContentRoot() {
+  const { prefix = '' } = docs.useSearch()
+  return prefix === '' ? <ContentIndex /> : <FolderSummary />
+}
+
+/**
+ * What the content area says when no document is open: which folder is in view,
+ * what it is for, and how much is in it.
+ *
+ * The "New" button lives here and nowhere else. It used to move into the tree's
+ * empty state when a folder had nothing in it, so that exactly one of it was
+ * ever drawn; the sidebar is three sections now and would have drawn three, so
+ * the tree gave it up and this is the one place.
+ */
+function FolderSummary() {
+  const { project, env } = shell.useLoaderData()
+  const { prefix = '', env: urlEnv } = docs.useSearch()
+  const documents = useAllDocuments(project.slug, env.key, prefix)
+  const folder = useFolderMeta(project.slug, env.key, prefix, project.defaultLocale)
+
+  // Distinct keys, not rows: a document in three locales is one document, which
+  // is what the tree shows and therefore what a count of it has to mean.
+  //
+  // And content only, for the same reason (spec §5.1): the tree no longer files
+  // `_schemas/` and `_singletons/` beside somebody's pages, so a count that
+  // still added them up would be counting things nobody can see here.
+  const count = useMemo(
+    () =>
+      new Set(
+        documents.items
+          .filter((item) => !isReservedFolder(folderOf(item.key)))
+          .map((item) => item.key),
+      ).size,
+    [documents.items],
+  )
+
+  const here = prefixSegments(prefix).at(-1)?.name
+  const title = folder.data?.title ?? here ?? 'Content'
+
+  return (
+    <div className="flex max-w-prose flex-col gap-4">
+      <div>
+        <h1 className="font-heading text-lg font-medium">{title}</h1>
+        {folder.data?.description ? (
+          <p className="mt-1 text-sm text-muted-foreground">{folder.data.description}</p>
+        ) : null}
+      </div>
+
+      {documents.isPending ? (
+        <LoadingState label="Loading this folder" rows={2} />
+      ) : documents.isError ? (
+        // The count is the whole point of this panel, and a listing that
+        // failed has no count — silence would read as a folder of nothing.
+        <ErrorState error={documents.error} onRetry={() => void documents.refetch()} />
+      ) : (
+        <>
+          <p className="text-sm text-muted-foreground">
+            <strong className="font-medium text-foreground">{count}</strong>{' '}
+            {count === 1 ? 'document' : 'documents'} in{' '}
+            {/* Full contrast on the chip: the muted foreground this sentence is
+                written in is 4.34:1 on the muted background at this size, which
+                is under the bar — the same trade `ref-picker.tsx` makes for its
+                active row. */}
+            <code className="rounded bg-muted px-1 py-0.5 text-xs text-foreground">
+              {prefix || '/'}
+            </code>
+          </p>
+          {/* Always, not only for a folder with something in it. The button
+              used to move into the tree's empty state so exactly one of it was
+              ever on screen; the tree is three sections now and could draw
+              three, so it gave the button up and this is the one place. An
+              empty folder is also exactly when somebody wants it. */}
+          <div>
+            <NewDocumentDialog
+              project={project}
+              env={env.key}
+              urlEnv={urlEnv}
+              prefix={prefix}
+              defaultType={folder.data?.defaultType ?? null}
+            />
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+/** How many rows are drawn before "Show more" (spec §5.5). */
+const PAGE = 200
+
+/**
+ * Everything the environment holds, searchable and sortable (spec §5).
+ *
+ * The listing is the one the sidebar already drains, so the rows cost nothing
+ * and the narrowing is client-side. Drawing them is the expense, which is what
+ * the page cap is for.
+ */
+function ContentIndex() {
+  const { project, env } = shell.useLoaderData()
+  const { env: urlEnv } = docs.useSearch()
+  const { q = '', type, sort = DEFAULT_SORT, dir = DEFAULT_DIR } = Route.useSearch()
+  const navigate = useNavigate()
+  const documents = useAllDocuments(project.slug, env.key, '')
+  const [shown, setShown] = useState(PAGE)
+
+  const rows = useMemo(
+    () => contentRows(documents.items, project.defaultLocale),
+    [documents.items, project.defaultLocale],
+  )
+  // The list lags the box rather than the box lagging the typist: filtering a
+  // whole environment on every keystroke is the work, and it is not urgent.
+  const needle = useDeferredValue(q)
+  const matches = useMemo(() => narrow(rows, needle, type ?? null), [rows, needle, type])
+  const ordered = useMemo(() => order(matches, sort, dir), [matches, sort, dir])
+  const visible = ordered.slice(0, shown)
+
+  /** Writes one search parameter, leaving `?prefix=` and `?env=` alone. */
+  const set = (next: Record<string, unknown>) =>
+    void navigate({ to: '.', search: (was) => ({ ...was, ...next }), replace: true })
+
+  return (
+    <div className="flex min-h-0 flex-col gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h1 className="font-heading text-lg font-medium">Content</h1>
+        <NewDocumentDialog
+          project={project}
+          env={env.key}
+          urlEnv={urlEnv}
+          prefix=""
+          defaultType={null}
+        />
+      </div>
+
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex min-w-56 flex-1 flex-col gap-1">
+          <label htmlFor="content-search" className="text-xs font-medium text-muted-foreground">
+            Search
+          </label>
+          <Input
+            id="content-search"
+            type="search"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="By title or key"
+            value={q}
+            onChange={(event) => {
+              // Back to the first page: the rows under the cap are not the
+              // rows a new search means.
+              setShown(PAGE)
+              set({ q: event.target.value === '' ? undefined : event.target.value })
+            }}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label htmlFor="content-type" className="text-xs font-medium text-muted-foreground">
+            Type
+          </label>
+          <Select
+            value={type ?? 'all'}
+            onValueChange={(next) => {
+              setShown(PAGE)
+              set({ type: next === 'all' ? undefined : (next as ContentKind) })
+            }}
+          >
+            <SelectTrigger id="content-type" className="w-52">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All</SelectItem>
+              {KINDS.map((kind) => (
+                <SelectItem key={kind} value={kind}>
+                  {KIND_LABEL[kind]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      {documents.isPending ? (
+        <LoadingState label="Loading content" rows={4} />
+      ) : documents.isError ? (
+        <ErrorState error={documents.error} onRetry={() => void documents.refetch()} />
+      ) : rows.length === 0 ? (
+        // Read off the unfiltered rows, not the rendered ones: those are empty
+        // for both reasons, and the two are different facts.
+        <EmptyState
+          title="No content yet"
+          description="Nothing has been created in this environment. Make a document or a component instance to start."
+        />
+      ) : ordered.length === 0 ? (
+        <EmptyState title="No content matches" description={describeFilter(needle, type)} />
+      ) : (
+        <>
+          <ContentTable
+            rows={visible}
+            slug={project.slug}
+            urlEnv={urlEnv}
+            sort={sort}
+            dir={dir}
+            onSort={(nextSort, nextDir) => set({ sort: nextSort, dir: nextDir })}
+            caption={`${ordered.length} of ${rows.length} in this environment, ${sort} ${dir}.`}
+          />
+          {ordered.length > visible.length ? (
+            <div className="flex justify-center">
+              <Button variant="outline" onClick={() => setShown((was) => was + PAGE)}>
+                Show more
+              </Button>
+            </div>
+          ) : null}
+        </>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Why nothing matched, naming the filters that did it.
+ *
+ * A search and a type are two different reasons to be empty and neither means
+ * the environment is, so the sentence says which one is in force rather than
+ * leaving somebody to guess which box to clear.
+ */
+function describeFilter(q: string, type: ContentKind | undefined): string {
+  const parts: string[] = []
+  if (q.trim() !== '') parts.push(`the search “${q.trim()}”`)
+  if (type !== undefined) parts.push(`the type ${KIND_LABEL[type]}`)
+  if (parts.length === 0) return 'Nothing here answers to the filters in force.'
+  return `Nothing matches ${parts.join(' and ')}.`
+}

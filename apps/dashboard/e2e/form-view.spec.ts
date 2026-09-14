@@ -87,7 +87,7 @@ async function aProjectWithBothKinds(request: APIRequestContext): Promise<string
 
 test('keeps one draft across the two views, whichever it was typed in', async ({ page }) => {
   const slug = await aProjectWithBothKinds(page.request)
-  await page.goto(`/p/${slug}/docs/landing/hero`)
+  await page.goto(`/p/${slug}/content/landing/hero`)
 
   // The form, because the schema allows one — no toggling to get here. Exact,
   // because the metadata form beside it has a Title of its own and `Subtitle`
@@ -126,7 +126,7 @@ test('keeps one draft across the two views, whichever it was typed in', async ({
 
 test('puts what the API refused under the field it is about', async ({ page }) => {
   const slug = await aProjectWithBothKinds(page.request)
-  await page.goto(`/p/${slug}/docs/landing/hero`)
+  await page.goto(`/p/${slug}/content/landing/hero`)
 
   const title = page.getByRole('textbox', { name: 'title', exact: true })
   await expect(title).toHaveValue('Hello')
@@ -161,7 +161,7 @@ test('puts what the API refused under the field it is about', async ({ page }) =
 
 test('says in one sentence why a schema gets no form, and shows the JSON', async ({ page }) => {
   const slug = await aProjectWithBothKinds(page.request)
-  await page.goto(`/p/${slug}/docs/tables/rows`)
+  await page.goto(`/p/${slug}/content/tables/rows`)
 
   await expect(page.getByRole('textbox', { name: 'Document content' })).toContainText('"rows"')
   const form = page.getByRole('tab', { name: 'Form' })
@@ -180,7 +180,7 @@ test('says in one sentence why a schema gets no form, and shows the JSON', async
 
   // The same refusal for the reason that outlived v2: a keyword the builder
   // has no control for, named in the sentence rather than described.
-  await page.goto(`/p/${slug}/docs/codes/one`)
+  await page.goto(`/p/${slug}/content/codes/one`)
   const patterned = page.getByRole('tab', { name: 'Form' })
   await expect(patterned).toHaveAttribute('aria-disabled', 'true')
   await expect(patterned).toHaveAttribute('aria-description', PATTERN_REASON)
@@ -230,7 +230,7 @@ test('a rich text field shows the sanitised body the API stored, not the one it 
   page,
 }) => {
   const slug = await aProjectWithEveryKind(page.request)
-  await page.goto(`/p/${slug}/docs/pages/home`)
+  await page.goto(`/p/${slug}/content/pages/home`)
 
   // Written as text, because a `<script>` is not something the editor can be
   // made to produce — which is the point: the API sanitises whatever arrives.
@@ -264,7 +264,7 @@ test('a rich text field shows the sanitised body the API stored, not the one it 
 
 test('a code field says its language and keeps what was typed in it', async ({ page }) => {
   const slug = await aProjectWithEveryKind(page.request)
-  await page.goto(`/p/${slug}/docs/pages/home`)
+  await page.goto(`/p/${slug}/content/pages/home`)
 
   const snippet = page.getByRole('textbox', { name: 'Snippet' })
   await snippet.click()
@@ -285,7 +285,7 @@ test('a code field says its language and keeps what was typed in it', async ({ p
 
 test('a date field holds a plain date, and says so about one it cannot', async ({ page }) => {
   const slug = await aProjectWithEveryKind(page.request)
-  await page.goto(`/p/${slug}/docs/pages/home`)
+  await page.goto(`/p/${slug}/content/pages/home`)
 
   await page.getByLabel('Published').fill('2026-04-01')
   await page.getByRole('button', { name: 'Save' }).click()
@@ -306,7 +306,7 @@ test('a date field holds a plain date, and says so about one it cannot', async (
 
 test('a link field holds an address or a document, and never both', async ({ page }) => {
   const slug = await aProjectWithEveryKind(page.request)
-  await page.goto(`/p/${slug}/docs/pages/home`)
+  await page.goto(`/p/${slug}/content/pages/home`)
 
   const more = page.getByRole('group', { name: 'More' })
   await more.getByRole('textbox', { name: 'Label' }).fill('Read on')

@@ -164,7 +164,7 @@ describe('the components page', () => {
 
     expect(await within(row('Settings')).findByRole('link', { name: 'Singleton' })).toHaveAttribute(
       'href',
-      expect.stringContaining('/docs/_singletons/settings'),
+      expect.stringContaining('/content/_singletons/settings'),
     )
   })
 

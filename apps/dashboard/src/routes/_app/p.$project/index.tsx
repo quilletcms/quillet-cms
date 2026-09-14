@@ -11,6 +11,6 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
  */
 export const Route = createFileRoute('/_app/p/$project/')({
   beforeLoad: ({ params, search }) => {
-    throw redirect({ to: '/p/$project/docs', params, search, replace: true })
+    throw redirect({ to: '/p/$project/content', params, search, replace: true })
   },
 })

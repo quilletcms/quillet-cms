@@ -6,7 +6,7 @@ import { renderRoute } from '../render'
 import { documentId, state } from '../msw/state'
 import { compileSchema, validate } from '@/lib/schema-validate'
 
-const SPRING = `/p/${fx.project.slug}/docs/landing/spring?locale=en-US`
+const SPRING = `/p/${fx.project.slug}/content/landing/spring?locale=en-US`
 
 /** A `page` whose one extra property is the field under test. */
 function pageHas(name: string, property: unknown) {

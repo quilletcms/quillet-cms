@@ -493,8 +493,14 @@ export interface ActiveElement {
   name: string | null
   tag: string
   text: string
-  /** Whether it is inside the document tree — the thing Tab has to leave. */
-  inTree: boolean
+  /**
+   * Which section's tree it is inside, by that tree's own name, or `null`.
+   *
+   * The name rather than a flag, because the sidebar holds three: Tab leaving
+   * Documents lands in Component instances, which is still "inside a tree" and
+   * is exactly the thing a single flag could not tell apart.
+   */
+  inTree: string | null
   /** Whether it is inside the content landmark — where a skip link has to land. */
   inMain: boolean
   /**
@@ -512,7 +518,7 @@ export async function activeElement(page: Page): Promise<ActiveElement> {
       name: active?.getAttribute('aria-label') ?? (active?.textContent?.trim() || null),
       tag: active?.tagName.toLowerCase() ?? 'none',
       text: active?.textContent?.trim() ?? '',
-      inTree: active?.closest('[role="tree"]') != null,
+      inTree: active?.closest('[role="tree"]')?.getAttribute('aria-label') ?? null,
       inMain: active?.closest('main') != null,
       isRowAction: active?.hasAttribute('data-row-action') ?? false,
     }
@@ -523,8 +529,14 @@ export async function activeElement(page: Page): Promise<ActiveElement> {
  * Opens the menu on the tree row called `name`, the way a pointer does: the
  * trigger is drawn on hover, so the row is hovered first.
  */
-export async function openRowMenu(page: Page, name: string): Promise<Locator> {
-  const tree = page.getByRole('tree', { name: 'Documents' })
+export async function openRowMenu(
+  page: Page,
+  name: string,
+  section: 'Documents' | 'Component instances' | 'Schemas' = 'Documents',
+): Promise<Locator> {
+  // Scoped: two documents can share a leaf name across kinds, and the Schemas
+  // section is on screen whatever folder you are standing in.
+  const tree = page.getByRole('tree', { name: section })
   await tree.getByRole('treeitem', { name, exact: true }).hover()
   await tree.getByRole('button', { name: `Actions for ${name}` }).click()
   const menu = page.getByRole('menu')

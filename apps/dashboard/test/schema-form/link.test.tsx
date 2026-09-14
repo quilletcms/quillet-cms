@@ -7,7 +7,7 @@ import { renderRoute } from '../render'
 import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 
-const SPRING = `/p/${fx.project.slug}/docs/landing/spring?locale=en-US`
+const SPRING = `/p/${fx.project.slug}/content/landing/spring?locale=en-US`
 
 /** A `page` whose one extra property is a link. */
 function pageHasLink() {

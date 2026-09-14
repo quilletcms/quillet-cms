@@ -7,8 +7,8 @@ import { renderRoute } from '../render'
 import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 
-const EN = `/p/${fx.project.slug}/docs/landing/spring?locale=en-US`
-const DE = `/p/${fx.project.slug}/docs/landing/spring?locale=de-DE`
+const EN = `/p/${fx.project.slug}/content/landing/spring?locale=en-US`
+const DE = `/p/${fx.project.slug}/content/landing/spring?locale=de-DE`
 
 /** The `page` component, with whatever properties the test is about. */
 function pageIs(properties: Record<string, unknown>, extra: Record<string, unknown> = {}) {

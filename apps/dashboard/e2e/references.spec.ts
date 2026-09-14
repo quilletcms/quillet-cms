@@ -100,7 +100,7 @@ test('points a page at a hero, and delivery serves the hero inside the page', as
 }) => {
   test.slow()
   const slug = await aProjectWithHeroes(page.request)
-  await page.goto(`/p/${slug}/docs/pages/home`)
+  await page.goto(`/p/${slug}/content/pages/home`)
 
   // The form, because the page's schema is one a form can be generated from.
   // The reference is a combobox: the documents that fit, searched by name.
@@ -171,7 +171,7 @@ test('says who uses a hero, and will not let it be deleted while they do', async
   })
 
   // The other direction: the hero knows nothing about the page until this.
-  await page.goto(`/p/${slug}/docs/heroes/spring`)
+  await page.goto(`/p/${slug}/content/heroes/spring`)
   const usedBy = page.getByRole('region', { name: 'Used by' })
   await expect(usedBy.getByRole('link', { name: 'pages/home' })).toBeVisible()
   await expect(usedBy.getByText('hero', { exact: true })).toBeVisible()
@@ -181,7 +181,7 @@ test('says who uses a hero, and will not let it be deleted while they do', async
   // And the tree refuses to delete it: the API would answer 409, and this is
   // that answer said early — the panel beside it has already asked, so the
   // row's menu knows without asking again.
-  const remove = (await openRowMenu(page, 'spring')).getByRole('menuitem', {
+  const remove = (await openRowMenu(page, 'spring', 'Component instances')).getByRole('menuitem', {
     name: 'Delete (Del)',
   })
   await expect(remove).toHaveAttribute('aria-disabled', 'true')
@@ -202,7 +202,9 @@ test('says who uses a hero, and will not let it be deleted while they do', async
 
   // The rename is refused for the same reason: it is a copy and a delete.
   await expect(
-    (await openRowMenu(page, 'spring')).getByRole('menuitem', { name: 'Rename (F2)' }),
+    (await openRowMenu(page, 'spring', 'Component instances')).getByRole('menuitem', {
+      name: 'Rename (F2)',
+    }),
   ).toHaveAttribute('aria-disabled', 'true')
   await page.keyboard.press('Escape')
 
@@ -217,14 +219,16 @@ test('says who uses a hero, and will not let it be deleted while they do', async
   await page.reload()
   await expect(page.getByText('Not referenced.')).toBeVisible()
   await expect(
-    (await openRowMenu(page, 'spring')).getByRole('menuitem', { name: 'Delete (Del)' }),
+    (await openRowMenu(page, 'spring', 'Component instances')).getByRole('menuitem', {
+      name: 'Delete (Del)',
+    }),
   ).not.toHaveAttribute('aria-disabled', 'true')
 })
 
 test('the JSON view inserts a reference at the cursor', async ({ page }) => {
   test.slow()
   const slug = await aProjectWithHeroes(page.request)
-  await page.goto(`/p/${slug}/docs/pages/home`)
+  await page.goto(`/p/${slug}/content/pages/home`)
   // The page's schema is simple, so it opens as a form; this is about the
   // other view, which is the one with no field to pick a reference in.
   await page.getByRole('tab', { name: 'JSON' }).click()
@@ -235,6 +239,8 @@ test('the JSON view inserts a reference at the cursor', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Insert component…' }).click()
   const picker = page.getByRole('dialog', { name: 'Insert a component' })
+  // The dialog opens on New block; this is about the reference mode.
+  await picker.getByRole('tab', { name: 'Reference' }).click()
   const list = picker.getByRole('listbox', { name: 'Documents' })
   // Every json document a reference resolves to and nothing else: the hero,
   // but not the two `_index` bodies, not the schemas, and not this page —
@@ -269,7 +275,7 @@ test('the JSON view inserts a component as a block', async ({ page }) => {
   // A document with no schema at all: the state a project is in before
   // anything is bound, and the one where neither affordance used to exist.
   await putDocument(page.request, { slug, key: 'notes/loose', type: 'json', content: {} })
-  await page.goto(`/p/${slug}/docs/notes/loose`)
+  await page.goto(`/p/${slug}/content/notes/loose`)
   const editor = page.getByRole('textbox', { name: 'Document content' })
   await editor.click()
   await page.keyboard.press('ControlOrMeta+a')

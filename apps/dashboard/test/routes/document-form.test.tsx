@@ -11,7 +11,7 @@ import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 
 /** `landing/hero`, which the folder binds to the simple `hero` schema. */
-const HERO = '/p/acme/docs/landing/hero?locale=en-US'
+const HERO = '/p/acme/content/landing/hero?locale=en-US'
 
 /** A schema that composes another by name, and the one it names. */
 const COMPOSES = {
@@ -340,19 +340,19 @@ describe('a document whose schema a form cannot be generated from', () => {
 
 describe('the documents that have no second view at all', () => {
   it('offers no toggle where there is no schema to generate one from', async () => {
-    await renderRoute('/p/acme/docs/docs/intro?locale=en-US')
+    await renderRoute('/p/acme/content/docs/intro?locale=en-US')
     await screen.findByRole('textbox', { name: 'Document content' })
     expect(screen.queryByRole('tablist', { name: 'Document view' })).toBeNull()
   })
 
   it("offers no toggle for a folder's settings, which no schema describes", async () => {
-    await renderRoute('/p/acme/docs/landing/_index?locale=en-US')
+    await renderRoute('/p/acme/content/landing/_index?locale=en-US')
     await screen.findByRole('textbox', { name: 'Document content' })
     expect(screen.queryByRole('tablist', { name: 'Document view' })).toBeNull()
   })
 
   it('offers no toggle for a schema, which is a schema rather than something one describes', async () => {
-    await renderRoute('/p/acme/docs/_schemas/hero?locale=en-US')
+    await renderRoute('/p/acme/content/_schemas/hero?locale=en-US')
     await screen.findByRole('textbox', { name: 'Document content' })
     expect(screen.queryByRole('tablist', { name: 'Document view' })).toBeNull()
   })

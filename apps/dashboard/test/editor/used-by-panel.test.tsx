@@ -21,7 +21,7 @@ function seedReferrer(key: string, locale: string, places: string[]) {
 
 /** The editor of the seeded `landing/hero`, once its aside has settled. */
 async function openHero() {
-  const rendered = await renderRoute('/p/acme/docs/landing/hero')
+  const rendered = await renderRoute('/p/acme/content/landing/hero')
   const panel = await screen.findByRole('region', { name: 'Used by' })
   return { ...rendered, panel }
 }
@@ -69,7 +69,7 @@ describe('the Used by panel', () => {
     const { panel } = await openHero()
 
     const home = await within(panel).findByRole('link', { name: 'pages/home' })
-    expect(home).toHaveAttribute('href', expect.stringContaining('/p/acme/docs/pages/home'))
+    expect(home).toHaveAttribute('href', expect.stringContaining('/p/acme/content/pages/home'))
     // Both places under the one document, rather than the document twice.
     const row = home.closest('li') as HTMLElement
     expect(within(row).getByText('hero')).toBeInTheDocument()
@@ -99,7 +99,7 @@ describe('the Used by panel', () => {
   })
 
   it('is not offered for a schema or for folder settings', async () => {
-    await renderRoute('/p/acme/docs/landing/_index')
+    await renderRoute('/p/acme/content/landing/_index')
     await waitFor(() => expect(screen.getByLabelText('Title')).toBeInTheDocument())
     expect(screen.queryByRole('region', { name: 'Used by' })).toBeNull()
   })

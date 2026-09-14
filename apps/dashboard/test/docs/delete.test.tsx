@@ -11,8 +11,8 @@ import { chooseRowAction, openRowMenu } from './row-actions'
 const BROKE = 'The document store is unreachable.'
 
 async function openDialog() {
-  const rendered = await renderRoute('/p/acme/docs?prefix=landing%2F')
-  await chooseRowAction('hero', 'Delete (Del)')
+  const rendered = await renderRoute('/p/acme/content?prefix=landing%2F')
+  await chooseRowAction('hero', 'Delete (Del)', 'Component instances')
   return { ...rendered, dialog: await screen.findByRole('dialog') }
 }
 
@@ -24,11 +24,19 @@ describe('deleting a document', () => {
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete document' }))
 
-    await waitFor(() => expect(screen.queryByRole('treeitem', { name: /hero/ })).toBeNull())
+    // Scoped: `_schemas/hero` is the component this document was an instance
+    // of, and the Schemas section shows it whatever folder you are standing in.
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('tree', { name: 'Component instances' })).queryByRole('treeitem', {
+          name: /hero/,
+        }),
+      ).toBeNull(),
+    )
     expect(state.documents.has(documentId('landing/hero', 'en-US'))).toBe(false)
     expect(state.documents.has(documentId('landing/hero', 'de-DE'))).toBe(false)
     // Deleting a document is not leaving the folder it was in.
-    expect(router.state.location.pathname).toBe('/p/acme/docs')
+    expect(router.state.location.pathname).toBe('/p/acme/content')
   })
 
   it('stays open and says how far it got when a locale will not go', async () => {
@@ -90,7 +98,7 @@ describe('deleting a document something points at', () => {
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
-    await openRowMenu('hero')
+    await openRowMenu('hero', 'Component instances')
     const item = screen.getByRole('menuitem', { name: 'Delete (Del)' })
     expect(item).toHaveAttribute('aria-disabled', 'true')
     expect(item).toHaveAttribute('aria-description', 'Used by 1 document')

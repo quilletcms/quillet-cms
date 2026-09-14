@@ -42,7 +42,7 @@ const allProjects = () => screen.getByRole('link', { name: 'All projects' })
 
 describe('the project shell', () => {
   it('lays a project out as a sidebar, a top bar and a content area', async () => {
-    await renderRoute('/p/acme/docs')
+    await renderRoute('/p/acme/content')
 
     const sidebar = screen.getByRole('complementary', { name: 'Project' })
     expect(within(sidebar).getByText('Acme')).toBeInTheDocument()
@@ -60,7 +60,7 @@ describe('the project shell', () => {
 
   it('sends a project on its own to its documents, keeping the environment', async () => {
     const { router } = await renderRoute('/p/acme?env=staging')
-    expect(router.state.location.pathname).toBe('/p/acme/docs')
+    expect(router.state.location.pathname).toBe('/p/acme/content')
     expect(router.state.location.search).toEqual({ env: 'staging' })
   })
 
@@ -86,7 +86,7 @@ describe('the project shell', () => {
         ),
       ),
     )
-    await renderRoute('/p/acme/docs')
+    await renderRoute('/p/acme/content')
     expect(await screen.findByRole('alert')).toHaveTextContent('The project store is unreachable.')
     expect(statusInMain('alert')).toBeInTheDocument()
     expect(allProjects()).toHaveAttribute('href', '/')
@@ -95,7 +95,7 @@ describe('the project shell', () => {
   // Not the same answer as a missing project, because it is not the same fact.
   it('says there is nothing to open when a project has no environments', async () => {
     state.environments = []
-    await renderRoute('/p/acme/docs')
+    await renderRoute('/p/acme/content')
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'This project has no environments, so there is nothing to open.',
     )
@@ -119,7 +119,7 @@ describe('the project shell', () => {
     const router = createRouter({
       routeTree,
       context: { queryClient },
-      history: createMemoryHistory({ initialEntries: ['/p/acme/docs'] }),
+      history: createMemoryHistory({ initialEntries: ['/p/acme/content'] }),
       defaultPendingMs: 0,
     })
     render(
@@ -160,7 +160,7 @@ function Harness() {
           <OpenDocument />
           <SidebarSlot>
             <nav aria-label="Documents">
-              <a href="/p/acme/docs/landing/hero">Hero</a>
+              <a href="/p/acme/content/landing/hero">Hero</a>
             </nav>
           </SidebarSlot>
           <TopBarActions>
@@ -254,7 +254,7 @@ function renderFocusHarness() {
  */
 describe('landmarks and focus', () => {
   it('offers a skip link that lands in the content', async () => {
-    await renderRoute('/p/acme/docs')
+    await renderRoute('/p/acme/content')
     await userEvent.tab()
     const link = screen.getByRole('link', { name: 'Skip to content' })
     expect(link).toHaveFocus()
@@ -263,13 +263,13 @@ describe('landmarks and focus', () => {
   })
 
   it('leaves focus where the browser put it on the first load', async () => {
-    await renderRoute('/p/acme/docs')
-    await screen.findByRole('tree', { name: 'Content' })
+    await renderRoute('/p/acme/content')
+    await screen.findByRole('tree', { name: 'Documents' })
     expect(document.body).toHaveFocus()
   })
 
   it('moves focus to the content on a route change', async () => {
-    await renderRoute('/p/acme/docs')
+    await renderRoute('/p/acme/content')
     const nav = screen.getByRole('navigation', { name: 'Project sections' })
     await userEvent.click(within(nav).getByRole('link', { name: 'Components' }))
     await screen.findByRole('heading', { name: 'Components' })
@@ -303,20 +303,24 @@ describe('landmarks and focus', () => {
   // that goes wrong: the tree lands on the row in the same commit as the
   // route changes, and the content would take focus from it a moment later.
   it('leaves the tree alone when a row changed the route', async () => {
-    const { router } = await renderRoute('/p/acme/docs')
+    const { router } = await renderRoute('/p/acme/content')
     const landing = await screen.findByRole('treeitem', { name: /landing/ })
     landing.focus()
     await userEvent.keyboard('{ArrowRight}')
-    const hero = await screen.findByRole('treeitem', { name: 'hero' })
+    const hero = await within(
+      await screen.findByRole('tree', { name: 'Component instances' }),
+    ).findByRole('treeitem', {
+      name: 'hero',
+    })
     await waitFor(() => expect(hero).toHaveFocus())
 
     await userEvent.keyboard('{Enter}')
-    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs/landing/hero'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/content/landing/hero'))
     await screen.findByRole('complementary', { name: 'About this document' })
     expect(hero).toHaveFocus()
 
     await userEvent.keyboard('{ArrowLeft}')
-    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/content'))
     await waitFor(() => expect(document.activeElement).toHaveAttribute('role', 'treeitem'))
     await screen.findByRole('heading', { name: 'Content' })
     expect(document.activeElement).toHaveAttribute('role', 'treeitem')
@@ -324,7 +328,7 @@ describe('landmarks and focus', () => {
 
   it('has exactly one main landmark in every route state', async () => {
     // A project that is not there, or not yours: the shell never renders.
-    await renderRoute('/p/nope/docs')
+    await renderRoute('/p/nope/content')
     await screen.findByRole('alert')
     expect(screen.getAllByRole('main')).toHaveLength(1)
     cleanup()
@@ -344,7 +348,7 @@ describe('landmarks and focus', () => {
         ),
       ),
     )
-    await renderRoute('/p/acme/docs')
+    await renderRoute('/p/acme/content')
     await screen.findByRole('alert')
     expect(screen.getAllByRole('main')).toHaveLength(1)
   })
@@ -359,7 +363,21 @@ describe('landmarks and focus', () => {
  * the segment is not something anybody reads.
  */
 it('calls the content section Content, as delivery does', async () => {
-  await renderRoute(`/p/${fx.project.slug}/docs`)
+  await renderRoute(`/p/${fx.project.slug}/content`)
   expect(await screen.findByRole('link', { name: 'Content' })).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Documents' })).toBeNull()
+})
+
+it('serves content at /content', async () => {
+  await renderRoute(`/p/${fx.project.slug}/content`)
+  // The sections are drawn by the content layout and by nothing else, so
+  // finding one is what proves the route matched rather than fell through.
+  expect(await screen.findByRole('tree', { name: 'Documents' })).toBeInTheDocument()
+})
+
+it('no longer serves the old /docs path', async () => {
+  await renderRoute(`/p/${fx.project.slug}/docs`)
+  // A clean break (spec §3): nothing is served there, so the layout that draws
+  // the tree never mounts.
+  await waitFor(() => expect(screen.queryByRole('tree', { name: 'Documents' })).toBeNull())
 })

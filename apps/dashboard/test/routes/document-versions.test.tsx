@@ -11,10 +11,10 @@ import { copy } from '@/lib/copy'
 import { readOnlyLabel } from '@/components/editor/content-label'
 
 /** A JSON document at v1 that has never been published. */
-const HERO = '/p/acme/docs/landing/hero?locale=en-US'
+const HERO = '/p/acme/content/landing/hero?locale=en-US'
 
 /** A Markdown document at v2 with v1 live: the two-version history. */
-const INTRO = '/p/acme/docs/docs/intro?locale=en-US'
+const INTRO = '/p/acme/content/docs/intro?locale=en-US'
 
 const WHEN_V1_WENT_LIVE = '2026-09-09T00:00:00.000Z'
 

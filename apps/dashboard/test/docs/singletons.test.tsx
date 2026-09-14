@@ -23,43 +23,46 @@ beforeEach(() => {
   seed(fx.documentView({ key: '_singletons/settings', content: { siteName: 'Acme' } }))
 })
 
-const tree = () => screen.findByRole('tree', { name: 'Content' })
+const tree = () => screen.findByRole('tree', { name: 'Component instances' })
 
 describe('a singleton in the tree', () => {
   it('draws a singleton’s instance with a pin', async () => {
-    await renderRoute(`/p/${fx.project.slug}/docs?prefix=_singletons/`)
+    await renderRoute(`/p/${fx.project.slug}/content?prefix=_singletons/`)
 
     expect(within(await tree()).getByRole('img', { name: 'Singleton' })).toBeInTheDocument()
   })
 
-  it('is not in the tree, which holds content only', async () => {
-    // The pair used to be pinned above everything, so that a folder somebody
-    // ordered first could not sit over them. They are not here at all now
-    // (spec §5.1): components are reached from the Components screen, and a
-    // singleton's instance from its component's instances cell.
+  it('is filed under Component instances, which is what it holds', async () => {
+    // Written for the content-only tree that hid it, and rewritten for the
+    // split that gave it a home: `_singletons/` holds one instance per
+    // singleton component, so it is a folder of that section — and it is not
+    // a Documents folder, which is what the pair of assertions says.
     seed(fx.documentView({ key: 'docs/_index', content: { title: 'Documentation', order: 1 } }))
-    await renderRoute(`/p/${fx.project.slug}/docs`)
+    await renderRoute(`/p/${fx.project.slug}/content`)
 
-    const folders = within(await tree())
-      .getAllByRole('treeitem')
-      .map((row) => row.getAttribute('aria-label'))
-    expect(folders).not.toContain('_schemas')
-    expect(folders).not.toContain('_singletons')
-    expect(folders).toContain('Documentation')
+    const named = (section: string) =>
+      within(screen.getByRole('tree', { name: section }))
+        .getAllByRole('treeitem')
+        .map((row) => row.getAttribute('aria-label'))
+
+    await tree()
+    expect(named('Component instances')).toContain('_singletons')
+    expect(named('Documents')).not.toContain('_singletons')
+    expect(named('Documents')).toContain('Documentation')
   })
 
   it('is still there when the URL names it, so nothing is stranded', async () => {
     // The folder is hidden from the tree, not removed: a link to it — from a
     // component's instances cell, or a bookmark — still opens on its contents.
-    await renderRoute(`/p/${fx.project.slug}/docs?prefix=_singletons/`)
+    await renderRoute(`/p/${fx.project.slug}/content?prefix=_singletons/`)
     expect(within(await tree()).getByRole('treeitem', { name: 'settings' })).toBeInTheDocument()
   })
 
   it('cannot be renamed or deleted from the tree', async () => {
-    await renderRoute(`/p/${fx.project.slug}/docs?prefix=_singletons/`)
+    await renderRoute(`/p/${fx.project.slug}/content?prefix=_singletons/`)
     await tree()
 
-    const menu = await openRowMenu('settings')
+    const menu = await openRowMenu('settings', 'Component instances')
     expect(within(menu).getByRole('menuitem', { name: 'Rename (F2)' })).toHaveAttribute(
       'aria-disabled',
       'true',
@@ -72,7 +75,7 @@ describe('a singleton in the tree', () => {
   })
 
   it('leaves an ordinary document’s actions alone', async () => {
-    await renderRoute(`/p/${fx.project.slug}/docs?prefix=docs/`)
+    await renderRoute(`/p/${fx.project.slug}/content?prefix=docs/`)
     await tree()
 
     const menu = await openRowMenu('intro')
@@ -83,7 +86,7 @@ describe('a singleton in the tree', () => {
   })
 
   it('says the same thing when F2 reaches the rename dialog', async () => {
-    await renderRoute(`/p/${fx.project.slug}/docs?prefix=_singletons/`)
+    await renderRoute(`/p/${fx.project.slug}/content?prefix=_singletons/`)
     const row = within(await tree()).getByRole('treeitem', { name: 'settings' })
     row.focus()
     await userEvent.keyboard('{F2}')
@@ -94,7 +97,7 @@ describe('a singleton in the tree', () => {
   })
 
   it('says the same thing when Delete reaches the confirmation', async () => {
-    await renderRoute(`/p/${fx.project.slug}/docs?prefix=_singletons/`)
+    await renderRoute(`/p/${fx.project.slug}/content?prefix=_singletons/`)
     const row = within(await tree()).getByRole('treeitem', { name: 'settings' })
     row.focus()
     await userEvent.keyboard('{Delete}')

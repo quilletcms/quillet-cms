@@ -3,7 +3,7 @@ import { safeRedirect } from '@/lib/safe-redirect'
 
 describe('safeRedirect', () => {
   it('keeps a same-document path, search string and all', () => {
-    expect(safeRedirect('/p/acme/docs?prefix=blog%2F')).toBe('/p/acme/docs?prefix=blog%2F')
+    expect(safeRedirect('/p/acme/content?prefix=blog%2F')).toBe('/p/acme/content?prefix=blog%2F')
   })
 
   it('falls back to the dashboard when there is nothing to go back to', () => {

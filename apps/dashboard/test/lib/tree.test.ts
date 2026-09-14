@@ -78,10 +78,12 @@ describe('prefixSegments', () => {
 
 describe('documentPath', () => {
   it('addresses a document under the project', () => {
-    expect(documentPath('acme', 'docs/getting-started')).toBe('/p/acme/docs/docs/getting-started')
+    expect(documentPath('acme', 'docs/getting-started')).toBe(
+      '/p/acme/content/docs/getting-started',
+    )
   })
 
   it('escapes what is inside a segment and never the separators', () => {
-    expect(documentPath('acme', 'docs/a b')).toBe('/p/acme/docs/docs/a%20b')
+    expect(documentPath('acme', 'docs/a b')).toBe('/p/acme/content/docs/a%20b')
   })
 })
