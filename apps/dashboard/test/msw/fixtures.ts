@@ -555,6 +555,37 @@ export const fx = {
   },
 
   /**
+   * The body of `_schemas/landing-page`: the one component in the seed
+   * flagged `x-quillet.page` (design §3.5), so `SchemaSummary.page` has
+   * something true to report and a dashboard test can tell a page component
+   * from a component that merely happens to be named `page` — `_schemas/page`
+   * above is exactly that trap, and carries no such flag.
+   *
+   * A `seo` group and a `blocks` field, shaped like `pageSchema`'s own
+   * `sections`: both are required, so `seedFor` gives a new instance `seo: {}`
+   * and `blocks: []` rather than refusing to start one at all.
+   */
+  landingPageSchema: {
+    type: 'object',
+    title: 'Landing page',
+    properties: {
+      title: { type: 'string' },
+      seo: {
+        type: 'object',
+        properties: { description: { type: 'string' } },
+      },
+      blocks: {
+        type: 'array',
+        items: { oneOf: [{ $ref: 'hero' }, { $ref: 'cta' }] },
+        maxItems: 20,
+      },
+    },
+    required: ['title', 'seo', 'blocks'],
+    additionalProperties: false,
+    'x-quillet': { preview: 'title', page: true, order: ['title', 'seo', 'blocks'] },
+  },
+
+  /**
    * The body of `_schemas/settings`: a singleton, whose one instance lives at
    * `_singletons/settings` (§6.6).
    *
