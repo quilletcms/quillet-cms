@@ -252,7 +252,7 @@ type DeliveryReadContext = ResolveContext & { projectId: string; envId: string }
 
 /** The project and environment the guard resolved, as the resolver wants them. */
 function contextOf(req: Request): DeliveryReadContext {
-  const { project, environment } = deliveryOf(req)
+  const { project, environment, scopes } = deliveryOf(req)
   return {
     projectId: project._id.toString(),
     envId: environment._id.toString(),
@@ -260,5 +260,6 @@ function contextOf(req: Request): DeliveryReadContext {
     // (§4.3), and the guard has already loaded the row it comes from.
     projectSlug: project.slug,
     defaultLocale: project.defaultLocale,
+    signPrivateAssets: scopes.includes('assets:private'),
   }
 }

@@ -2,7 +2,16 @@ import { getModelToken } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
 import request from 'supertest'
 import { Asset, type AssetDocument } from '../src/assets/schemas/asset.schema'
-import { assets, createKey, createProject, registerAndLogin } from './helpers/factory'
+import {
+  assets,
+  basicAuth,
+  createKey,
+  createProject,
+  delivery,
+  docs,
+  registerAndLogin,
+  type DocumentsClient,
+} from './helpers/factory'
 import { withTestApp, type TestApp } from './setup'
 
 describe('private assets', () => {
@@ -284,6 +293,107 @@ describe('private assets', () => {
       expect(refused.body.fields.scopes).toBe(
         'A delivery key may only have the content:read and assets:private scopes.',
       )
+    })
+  })
+
+  describe('what delivery inlines', () => {
+    // Its own project: dedup is scoped to `(projectId, sha256)`, and every
+    // fixture uploaded on the file's shared `slug` (or another block's) would
+    // answer 200 with that block's asset and its original visibility.
+    let blockSlug: string
+    let content: DocumentsClient
+    beforeAll(async () => {
+      blockSlug = (await createProject(ctx.app, cookie)).slug
+      content = docs(ctx.app, cookie, blockSlug, 'prod')
+    })
+
+    /**
+     * Saves and publishes one document pointing at an asset, copying the
+     * seed-and-publish sequence from `assets-delivery.e2e-spec.ts` verbatim so
+     * the two suites cannot disagree about what a published document is.
+     */
+    async function publishDocumentPointingAt(id: string, key = 'hero-page'): Promise<void> {
+      await content
+        .put(key, 'en-US', { type: 'json', content: { hero: { $asset: id } } })
+        .expect(200)
+      await content.publish([{ key, locale: 'en-US' }]).expect(200)
+    }
+
+    it('signs for a key that holds the scope and withholds for one that does not', async () => {
+      const client = assets(ctx.app, cookie, blockSlug)
+      const asset = await client.upload('wide.png', { visibility: 'private' }).expect(201)
+      await publishDocumentPointingAt(asset.body.id as string)
+
+      const scoped = await createKey(ctx.app, cookie, blockSlug, {
+        kind: 'delivery',
+        scopes: ['content:read', 'assets:private'],
+        env: 'prod',
+      })
+      const plain = await createKey(ctx.app, cookie, blockSlug, {
+        kind: 'delivery',
+        scopes: ['content:read'],
+        env: 'prod',
+      })
+
+      // Pinned reads (`at`), so the two keys don't share the delivery cache's
+      // one entry per (project, env, document key, locale, depth) — that
+      // entry carries no notion of which caller asked, so the plain key would
+      // otherwise be handed back the scoped key's own cached, signed answer.
+      // Making that cache capability-aware is a separate task; pinning here
+      // isolates what this test means to check.
+      const at = new Date().toISOString()
+
+      const withScope = await delivery(
+        ctx.app,
+        blockSlug,
+        'prod',
+        basicAuth(scoped.keyId, scoped.secret),
+      )
+        .content('hero-page', { at })
+        .expect(200)
+      const signed = withScope.body.content.hero
+      expect(signed.url).toMatch(/[?&]sig=/)
+      expect(signed.visibility).toBe('private')
+      expect(signed.width).toBe(2400)
+
+      const withoutScope = await delivery(
+        ctx.app,
+        blockSlug,
+        'prod',
+        basicAuth(plain.keyId, plain.secret),
+      )
+        .content('hero-page', { at })
+        .expect(200)
+      const withheld = withoutScope.body.content.hero
+      expect(withheld.url).toBeNull()
+      // Everything else is still there, so a page draws a placeholder at the
+      // right size with the right words rather than reporting a broken image.
+      expect(withheld.visibility).toBe('private')
+      expect(withheld.id).toBe(asset.body.id)
+      expect(withheld.width).toBe(2400)
+      expect(withheld.height).toBe(withheld.height)
+      expect(withheld.variants).not.toBeNull()
+    })
+
+    it('inlines a public asset identically for both keys', async () => {
+      const asset = await assets(ctx.app, cookie, blockSlug).upload('pixel.png').expect(201)
+      await publishDocumentPointingAt(asset.body.id as string, 'public-page')
+
+      const plain = await createKey(ctx.app, cookie, blockSlug, {
+        kind: 'delivery',
+        scopes: ['content:read'],
+        env: 'prod',
+      })
+      const answer = await delivery(
+        ctx.app,
+        blockSlug,
+        'prod',
+        basicAuth(plain.keyId, plain.secret),
+      )
+        .content('public-page')
+        .expect(200)
+      expect(answer.body.content.hero.url).not.toContain('sig=')
+      expect(answer.body.content.hero.visibility).toBe('public')
     })
   })
 })

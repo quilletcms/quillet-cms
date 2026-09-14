@@ -52,6 +52,9 @@ describe('locale fallback resolution', () => {
       envId,
       projectSlug: project.slug,
       defaultLocale: 'en-US',
+      // This fixture holds no asset references, so the capability is never
+      // read; false is the correct answer regardless.
+      signPrivateAssets: false,
     }
 
     return {

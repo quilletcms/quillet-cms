@@ -11,6 +11,7 @@ import { EnvironmentsService } from '../../environments/environments.service'
 import type { EnvironmentDocument } from '../../environments/schemas/environment.schema'
 import { INVALID_KEY, basicCredentials } from '../../keys/guards/api-key.guard'
 import { KeysService } from '../../keys/keys.service'
+import type { Scope } from '../../keys/scopes'
 import type { ProjectDocument } from '../../projects/schemas/project.schema'
 import { ProjectsService } from '../../projects/projects.service'
 
@@ -30,6 +31,8 @@ export type DeliveryContext = {
   environment: EnvironmentDocument
   /** The public half of the credential — what the rate limit counts against. */
   keyId: string
+  /** What this key may do. `assets:private` is what makes delivery sign a private asset. */
+  scopes: Scope[]
 }
 
 declare global {
@@ -91,7 +94,7 @@ export class DeliveryKeyGuard implements CanActivate {
       throw new ForbiddenException(NOT_FOR_THIS_SURFACE)
     }
 
-    req.delivery = { project, environment, keyId: key.keyId }
+    req.delivery = { project, environment, keyId: key.keyId, scopes: key.scopes }
     return true
   }
 
