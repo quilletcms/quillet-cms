@@ -22,6 +22,15 @@ export interface UploadRow {
   message: string | null
   /** Whether trying the same file again could go differently. */
   retryable: boolean
+  /**
+   * The privacy this row goes up with, fixed when `add()` created it.
+   *
+   * Captured here rather than read off `Options.visibility` at send time: the
+   * toggle is per-batch data, not a callback, so a row already queued must not
+   * change its answer because somebody flipped the control while it waited for
+   * a slot. `retry()` replays this value for free.
+   */
+  visibility?: 'public' | 'private'
 }
 
 /**
@@ -197,12 +206,6 @@ export function useUploadQueue({
   useEffect(() => {
     onUploadedRef.current = onUploaded
   })
-  // The latest choice, for the same reason: a row queued under one visibility
-  // is sent under whichever one is in force when its turn actually comes.
-  const visibilityRef = useRef(visibility)
-  useEffect(() => {
-    visibilityRef.current = visibility
-  })
 
   function commit(next: UploadRow[]) {
     queue.current = next
@@ -228,7 +231,7 @@ export function useUploadQueue({
     patch(row.id, { status: 'uploading' })
     mutateAsync({
       file: row.file,
-      visibility: visibilityRef.current,
+      visibility: row.visibility,
       signal: controller.signal,
       onProgress: (loaded, total) =>
         patch(row.id, { progress: total > 0 ? Math.round((loaded / total) * 100) : 0 }),
@@ -273,6 +276,8 @@ export function useUploadQueue({
         message,
         // Nothing about the same bytes changes on a second try.
         retryable: false,
+        // Fixed now, at enqueue: see `UploadRow.visibility`.
+        visibility,
       }
     })
     commit([...queue.current, ...fresh])

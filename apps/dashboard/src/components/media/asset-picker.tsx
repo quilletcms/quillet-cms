@@ -29,6 +29,7 @@ import { AssetThumb, PrivateBadge, TILE_FRAME } from './asset-tile'
 import { DropZone } from './drop-zone'
 import { UploadPanel } from './upload-panel'
 import { useUploadQueue } from './use-upload-queue'
+import { VisibilityToggle, type AssetVisibility } from './visibility-toggle'
 
 /** The API caps `q` at 100 characters; sending more is a 422 about nothing. */
 const MAX_QUERY = 100
@@ -197,11 +198,16 @@ function PickerBody({
   const [active, setActive] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const uploadButton = useRef<HTMLButtonElement>(null)
+  // What the *next* upload from this dialog goes up as — the same choice the
+  // Media page offers, so an author gating a page from the editor is never
+  // stuck with a public file and no way to say otherwise (spec §9).
+  const [uploadVisibility, setUploadVisibility] = useState<AssetVisibility>('public')
   const queue = useUploadQueue({
     slug,
     widget,
     accept,
     maxBytes,
+    visibility: uploadVisibility,
     onUploaded: (asset) => setActive(asset.id),
   })
 
@@ -321,17 +327,19 @@ function PickerBody({
             </NativeSelect>
           </div>
         )}
-        <Button
-          ref={uploadButton}
-          variant="outline"
-          // The only offer a project with no files in it has, so it is the
-          // whole row rather than the end of one.
-          className={cn(bare && 'ml-auto')}
-          onClick={() => fileInput.current?.click()}
-        >
-          <Upload aria-hidden="true" />
-          Upload
-        </Button>
+        {/* The only offer a project with no files in it has, so it is the
+            whole row rather than the end of one. */}
+        <div className={cn('flex items-end gap-3', bare && 'ml-auto')}>
+          <VisibilityToggle
+            id="picker-upload-visibility"
+            value={uploadVisibility}
+            onChange={setUploadVisibility}
+          />
+          <Button ref={uploadButton} variant="outline" onClick={() => fileInput.current?.click()}>
+            <Upload aria-hidden="true" />
+            Upload
+          </Button>
+        </div>
         {/* One file, not `multiple`: the dialog is here to answer one field.
             Hidden rather than `sr-only`, because the button beside it is the
             control and a second tab stop would be the same thing twice. */}

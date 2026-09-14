@@ -131,12 +131,14 @@ describe('the asset picker', () => {
     const seen = watchListings()
     renderPicker({ widget: 'image' })
     const dialog = await screen.findByRole('dialog', { name: 'Choose an image' })
-    await within(dialog).findByRole('listbox')
+    const list = await within(dialog).findByRole('listbox')
     expect(seen.at(-1)).toContain('mime=image%2F*')
     expect(within(dialog).queryByRole('combobox', { name: 'Type' })).toBeNull()
     expect(within(dialog).getByText('Showing image files.')).toBeInTheDocument()
+    // Scoped to the listbox, not the whole dialog: the Visibility control
+    // beside Upload is a `<select>` too, and its own `<option>`s are not files.
     expect(
-      within(dialog)
+      within(list)
         .getAllByRole('option')
         .map((o) => o.getAttribute('aria-label')),
     ).toEqual(['dot.png'])
@@ -147,11 +149,12 @@ describe('the asset picker', () => {
     const seen = watchListings()
     renderPicker({ widget: 'image', accept: ['image/png', 'image/svg+xml'], maxBytes: 1000 })
     const dialog = await screen.findByRole('dialog', { name: 'Choose an image' })
-    await within(dialog).findByRole('listbox')
+    const list = await within(dialog).findByRole('listbox')
     expect(seen.at(-1)).toContain('mime=image%2Fpng&mime=image%2Fsvg%2Bxml')
     expect(within(dialog).getByText('Showing PNG and SVG files up to 1000 B.')).toBeInTheDocument()
+    // Scoped to the listbox, not the whole dialog: see the test above.
     expect(
-      within(dialog)
+      within(list)
         .getAllByRole('option')
         .map((o) => o.getAttribute('aria-label')),
     ).toEqual(['dot.png'])
@@ -245,6 +248,25 @@ describe('the asset picker', () => {
     )
     await userEvent.click(within(dialog).getByRole('button', { name: 'Choose' }))
     expect(chosen.map((asset) => asset.name)).toEqual(['fresh.png'])
+  })
+
+  it('offers the same Public/Private choice as the Media page, and uploads at it', async () => {
+    const seen: string[] = []
+    server.use(
+      http.post(ASSETS, async ({ request }) => {
+        const form = await request.formData()
+        seen.push(String(form.get('visibility')))
+        return HttpResponse.json(fx.assetView({ visibility: 'private' }), { status: 201 })
+      }),
+    )
+
+    renderPicker()
+    const dialog = await screen.findByRole('dialog')
+    await within(dialog).findByRole('listbox')
+    await userEvent.selectOptions(within(dialog).getByLabelText('Visibility'), 'private')
+    const input = dialog.querySelector('input[type="file"]') as HTMLInputElement
+    await userEvent.upload(input, new File([fx.pngBytes2x2], 'secret.png', { type: 'image/png' }))
+    await waitFor(() => expect(seen).toEqual(['private']))
   })
 
   it("refuses a file the field would not take before sending it, in the API's words", async () => {
