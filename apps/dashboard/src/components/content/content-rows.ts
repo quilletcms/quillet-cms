@@ -10,7 +10,7 @@ export interface ContentRow {
   /** Every locale it exists in, sorted. */
   locales: string[]
   kind: ContentKind
-  /** The component an instance answers to, or `null`. */
+  /** The component an instance or a page answers to, or `null`. */
   component: string | null
   version: number | null
   createdAt: string
@@ -30,13 +30,17 @@ export interface ContentRow {
  * is what says so; a cleverer rule would make two columns describe two
  * different locales, which is worse.
  */
-export function contentRows(items: DocumentView[], defaultLocale: string): ContentRow[] {
+export function contentRows(
+  items: DocumentView[],
+  defaultLocale: string,
+  pages: ReadonlySet<string>,
+): ContentRow[] {
   const byKey = new Map<string, { row: ContentRow; pinned: boolean }>()
   for (const item of items) {
     const pinned = item.locale === defaultLocale
     const held = byKey.get(item.key)
     if (held === undefined) {
-      const kind = kindOf(item)
+      const kind = kindOf(item, pages)
       byKey.set(item.key, {
         pinned,
         row: {
@@ -44,7 +48,10 @@ export function contentRows(items: DocumentView[], defaultLocale: string): Conte
           title: item.title,
           locales: [item.locale],
           kind,
-          component: kind === 'instance' ? item.effectiveSchema : null,
+          // A page is a component instance too (design §3.5): the moment
+          // `kindOf` can answer `'page'`, a row of that kind still answers to
+          // a component and must not lose it from the table's Type column.
+          component: kind === 'instance' || kind === 'page' ? item.effectiveSchema : null,
           version: item.version,
           createdAt: item.createdAt,
           updatedAt: item.updatedAt,
