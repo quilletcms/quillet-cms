@@ -532,3 +532,53 @@ describe('the keywords that close the rule', () => {
     ).toBe(true)
   })
 })
+
+describe('x-quillet.role', () => {
+  it('is carried onto the field it is written on', () => {
+    const result = analyseSchema({
+      type: 'object',
+      properties: {
+        headline: { type: 'string', 'x-quillet': { role: 'heading' } },
+        blurb: { type: 'string' },
+      },
+    })
+    expect(result.simple).toBe(true)
+    if (!result.simple) return
+    expect(result.fields.map((field) => [field.name, field.role])).toEqual([
+      ['headline', 'heading'],
+      ['blurb', undefined],
+    ])
+  })
+
+  it('does not make a schema unbuildable', () => {
+    // The whole point of this task: an unknown `x-quillet` key refuses the
+    // form, so a role the analysis has not been taught costs a component its
+    // Form view without ever saying the word "role".
+    expect(
+      analyseSchema({
+        type: 'object',
+        'x-quillet': { page: true },
+        properties: {
+          seo: {
+            type: 'object',
+            properties: { title: { type: 'string' } },
+            'x-quillet': { role: 'seo' },
+          },
+        },
+      }).simple,
+    ).toBe(true)
+  })
+
+  it('ignores a role that is not one of the eight', () => {
+    // Dropped rather than refused: the API is the gate, and a dashboard that
+    // refused a form over a hint would be a second, stricter opinion about a
+    // body the server accepted.
+    const result = analyseSchema({
+      type: 'object',
+      properties: { headline: { type: 'string', 'x-quillet': { role: 'title' } } },
+    })
+    expect(result.simple).toBe(true)
+    if (!result.simple) return
+    expect(result.fields[0].role).toBeUndefined()
+  })
+})

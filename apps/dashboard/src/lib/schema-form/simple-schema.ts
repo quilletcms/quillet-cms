@@ -7,6 +7,7 @@ import {
   extensionOf,
   helpOf,
   labelOf,
+  roleOf,
   titleOf,
   type BlockSpec,
   type CodeLanguage,
@@ -146,10 +147,11 @@ const ALLOWED: Record<string, ReadonlySet<string>> = {
 /**
  * The `x-quillet` keys the rule knows, per position.
  *
- * `preview` and `singleton` are facts about a *component* — which field labels
- * its instances, and how many there may be — so they belong to a root and
- * nowhere else. A property carrying one is somebody's mistake rather than a
- * constraint this could honour.
+ * `preview`, `singleton` and `page` are facts about a *component* — which
+ * field labels its instances, how many there may be, and whether it describes
+ * a page rather than a property — so they belong to a root and nowhere else. A
+ * property carrying one is somebody's mistake rather than a constraint this
+ * could honour.
  */
 const PROPERTY_EXTENSION: ReadonlySet<string> = new Set([
   'label',
@@ -161,8 +163,14 @@ const PROPERTY_EXTENSION: ReadonlySet<string> = new Set([
   'accept',
   'maxBytes',
   'order',
+  'role',
 ])
-const ROOT_EXTENSION: ReadonlySet<string> = new Set([...PROPERTY_EXTENSION, 'preview', 'singleton'])
+const ROOT_EXTENSION: ReadonlySet<string> = new Set([
+  ...PROPERTY_EXTENSION,
+  'preview',
+  'singleton',
+  'page',
+])
 
 /** The reserved property no author may declare (§4.2). */
 const RESERVED = COMPONENT_KEY
@@ -303,6 +311,7 @@ function readField(
     help: helpOf(property),
     required,
     translatable: extensionOf(property).translatable !== false,
+    role: roleOf(property),
   }
 
   // A bare `$ref` is an embedded component: the one reference that has to be
