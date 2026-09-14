@@ -16,6 +16,7 @@ import type { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { isAssetId } from '../assets/asset-id'
 import { deliveredFilename } from '../assets/asset-name'
+import { AssetSigner } from '../assets/asset-signer'
 import { AssetsService } from '../assets/assets.service'
 import type { AssetDocument } from '../assets/schemas/asset.schema'
 import {
@@ -39,6 +40,7 @@ import {
   dispositionFor,
   nameForVariant,
   parseRange,
+  privateCacheControl,
   SVG_CSP,
 } from './asset-headers'
 import { DELIVERY_BASE } from './delivery.path'
@@ -162,6 +164,7 @@ export class AssetDeliveryController {
     private readonly projects: ProjectsService,
     private readonly assets: AssetsService,
     private readonly variants: VariantsService,
+    private readonly signer: AssetSigner,
     private readonly config: ConfigService,
     @Inject(ASSET_STORE) private readonly store: AssetStore,
   ) {}
@@ -195,8 +198,10 @@ export class AssetDeliveryController {
     id: 'delivery.asset',
     summary: 'Read a file’s bytes',
     description:
-      'Public and immutable: an `<img>` sends no key, and the id is the only thing between the bytes and a ' +
-      'reader who does not know it (§10). `?w=` and `?f=` ask for a scaled, re-encoded copy of a raster ' +
+      'Public and immutable for a `public` file: an `<img>` sends no key, and the id is the only thing ' +
+      'between the bytes and a reader who does not know it. A `private` file additionally requires the ' +
+      '`exp` and `sig` this API mints; without them, or with them tampered or expired, the answer is the ' +
+      'same 404 an unknown id gets. `?w=` and `?f=` ask for a scaled, re-encoded copy of a raster ' +
       'image; both are ignored on an SVG, an animated GIF or a non-image. `HEAD` answers the same headers.',
     auth: [],
     params: ['project', 'id'],
@@ -254,6 +259,19 @@ export class AssetDeliveryController {
       res.setHeader('Cache-Control', 'no-store')
       throw new NotFoundException(NOT_FOUND)
     }
+    // Before a single serving header is set, and before the variant query is
+    // even read: a refusal is about to be a JSON envelope, and it must not
+    // inherit this asset's ETag, its filename or a year of immutable caching.
+    // A 404 rather than a 403, and the same 404 an unknown id gets: a 403 would
+    // confirm the asset exists to somebody who guessed 128 random bits.
+    let expiry: number | null = null
+    if (asset.visibility === 'private') {
+      expiry = this.signer.verify(String(asset.projectId), asset._id, req.query.exp, req.query.sig)
+      if (expiry === null) {
+        res.setHeader('Cache-Control', 'no-store')
+        throw new NotFoundException(NOT_FOUND)
+      }
+    }
     // Before a single serving header is set. A refused `?w=` must not go out
     // wearing a year of immutable caching, an `ETag` and a filename for bytes
     // this answer does not carry.
@@ -274,7 +292,10 @@ export class AssetDeliveryController {
       : `"${asset.sha256}"`
     const mime = variant ? `image/${variant.format}` : asset.mime
     res.setHeader('ETag', etag)
-    res.setHeader('Cache-Control', ASSET_CACHE_CONTROL)
+    res.setHeader(
+      'Cache-Control',
+      expiry === null ? ASSET_CACHE_CONTROL : privateCacheControl(expiry),
+    )
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Content-Type', variant ? mime : contentTypeOf(asset.mime))
     // The upload's own filename, never the editable `name` (§6.1): this answer
