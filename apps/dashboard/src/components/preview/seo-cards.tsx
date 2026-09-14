@@ -88,8 +88,8 @@ function SocialImage({ slug, id }: { slug: string; id: string | null }) {
  * Draws with any subset of the five present: §3.4 makes SEO schema rather
  * than columns, so nothing here may assume a field the schema left out.
  *
- * Styled with `qp-seo-*` classes rather than the dashboard's own Tailwind
- * (I1): both call sites (`preview-pane.tsx`, `preview-tab.tsx`) portal these
+ * Styled with `qp-seo-*` classes rather than the dashboard's own Tailwind:
+ * both call sites (`preview-pane.tsx`, `preview-tab.tsx`) portal these
  * cards into the sandboxed preview frame, whose only stylesheet is
  * `preview.css` — Tailwind's utility classes never reach in, so a card styled
  * with them drew with no border, no muted grey, no amber warning and an

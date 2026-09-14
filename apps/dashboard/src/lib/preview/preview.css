@@ -254,7 +254,7 @@ body {
 /*
  * The SEO cards (`seo-cards.tsx`, design §6). Portalled into this frame like
  * the rest of the preview, so they need their own rules here rather than the
- * dashboard's Tailwind, which cannot reach in (I1) — the search-result and
+ * dashboard's Tailwind, which cannot reach in — the search-result and
  * social-share cards, the amber over-length warning, the excluded-from-search
  * dimming, and a fixed box for the social image rather than its natural size.
  */

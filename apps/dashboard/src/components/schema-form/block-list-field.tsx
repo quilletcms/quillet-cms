@@ -138,7 +138,7 @@ export function BlockListField({
   // still need this same array to look the id up by index.
   const rows = useRef<(HTMLFieldSetElement | null)[]>([])
   // This list's own share of `activeBlock` — `null` whenever the click landed
-  // on some other block list (I4: a component may declare more than one).
+  // on some other block list (a component may declare more than one).
   const activeIndex = blockIndexIn(spec.name, activeBlock)
 
   useEffect(() => {
