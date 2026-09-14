@@ -129,7 +129,7 @@ Uniqueness is per-parent, not per-project: `brand/logos` and `press/logos` are t
 
 ## 5. Management API
 
-All five routes sit under `api/v1/projects/:project/folders`, behind `ActorGuard` and `ProjectRoleGuard`, with the same role and scope requirements as the asset routes they sit beside: reading needs `viewer`, writing needs `editor` and `content:write`.
+All four folder routes sit under `api/v1/projects/:project/folders`, behind `ActorGuard` and `ProjectRoleGuard`, with the same role and scope requirements as the asset routes they sit beside: reading needs `viewer`, writing needs `editor` and `content:write`.
 
 ### 5.1 `GET /folders`
 
