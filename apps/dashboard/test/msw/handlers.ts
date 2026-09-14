@@ -1373,6 +1373,15 @@ export const handlers: RequestHandler[] = [
     if (mime === 'image/svg+xml' && svgIsUnsafe(new TextDecoder().decode(bytes))) {
       return invalid({ file: SVG_UNSAFE }, COULD_NOT_UPLOAD)
     }
+    // Validated before dedup, the same as the API: an invalid choice is refused
+    // outright rather than waved through because the bytes happen to dedup.
+    const visibilityPart = parts.find(
+      (part) => part.name === 'visibility' && part.filename === null,
+    )
+    const visibility = visibilityPart ? new TextDecoder().decode(visibilityPart.bytes) : 'public'
+    if (visibility !== 'public' && visibility !== 'private') {
+      return invalid({ visibility: 'Choose public or private.' }, COULD_NOT_UPLOAD)
+    }
     // 4. Dedup — by hash, or by bytes for a seeded row whose hash is a stand-in.
     const sha256 = await sha256Hex(bytes)
     const existing = state.assets.find(
@@ -1397,13 +1406,6 @@ export const handlers: RequestHandler[] = [
     // 6. Store.
     const altPart = parts.find((part) => part.name === 'alt' && part.filename === null)
     const alt = altPart ? new TextDecoder().decode(altPart.bytes) : ''
-    const visibilityPart = parts.find(
-      (part) => part.name === 'visibility' && part.filename === null,
-    )
-    const visibility = visibilityPart ? new TextDecoder().decode(visibilityPart.bytes) : 'public'
-    if (visibility !== 'public' && visibility !== 'private') {
-      return invalid({ visibility: 'Choose public or private.' }, COULD_NOT_UPLOAD)
-    }
     const raster = mime.startsWith('image/') && mime !== 'image/svg+xml' && mime !== 'image/gif'
     const stored = fx.storedAsset({
       name: normaliseName(file.filename ?? '', mime),
