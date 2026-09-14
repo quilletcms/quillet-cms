@@ -84,12 +84,19 @@ export class AssetsService {
     private readonly events: EventEmitter2,
   ) {}
 
+  /**
+   * The caller has already passed `ActorGuard` and `ProjectRoleGuard`, so they
+   * may see the asset — but the browser's own `<img>`, which carries no session,
+   * may not. Signing here is what makes the Media page draw a private file at
+   * all; without it the grid would show a broken image for exactly the files
+   * this feature adds.
+   */
   private view(ctx: AssetContext, asset: AssetDocument): AssetView {
-    return toAssetView(
-      asset,
-      this.urls.urlOf(ctx.project.slug, asset._id),
-      this.config.get().assets.imageWidths,
-    )
+    const url =
+      asset.visibility === 'private'
+        ? this.urls.signedUrlOf(ctx.project.slug, asset.projectId.toString(), asset._id)
+        : this.urls.urlOf(ctx.project.slug, asset._id)
+    return toAssetView(asset, url, this.config.get().assets.imageWidths)
   }
 
   /**

@@ -107,4 +107,32 @@ describe('private assets', () => {
       )
     })
   })
+
+  describe('the url the management API returns', () => {
+    let blockSlug: string
+    beforeAll(async () => {
+      blockSlug = (await createProject(ctx.app, cookie)).slug
+    })
+
+    it('is plain for a public asset and signed for a private one', async () => {
+      const client = assets(ctx.app, cookie, blockSlug)
+      const pub = await client.upload('clean.svg').expect(201)
+      expect(pub.body.url).not.toContain('sig=')
+
+      const priv = await client.upload('sample.pdf', { visibility: 'private' }).expect(201)
+      expect(priv.body.url).toMatch(/[?&]exp=\d+/)
+      expect(priv.body.url).toMatch(/[?&]sig=[A-Za-z0-9_-]+/)
+    })
+
+    it('signs on the listing and on the single read too, identically', async () => {
+      const client = assets(ctx.app, cookie, blockSlug)
+      const created = await client.upload('animated.gif', { visibility: 'private' }).expect(201)
+      const one = await client.get(created.body.id).expect(200)
+      const page = await client.list({ visibility: 'private' }).expect(200)
+      const listed = page.body.items.find((item: { id: string }) => item.id === created.body.id)
+      // The same window, so byte-identical: this is what keeps an ETag stable.
+      expect(one.body.url).toBe(created.body.url)
+      expect(listed.url).toBe(created.body.url)
+    })
+  })
 })
