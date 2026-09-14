@@ -270,6 +270,14 @@ describe('a folder whose component is a singleton', () => {
  */
 const ROOT = '/p/acme/content'
 
+/** The one component the seed flags `x-quillet.page`, added per test that needs it. */
+function seedPageComponent() {
+  state.documents.set(
+    documentId('_schemas/landing-page', 'en-US'),
+    fx.documentView({ key: '_schemas/landing-page', title: null, content: fx.landingPageSchema }),
+  )
+}
+
 describe('the New menu', () => {
   it('offers a document or a component instance', async () => {
     await renderRoute(ROOT)
@@ -307,6 +315,73 @@ describe('the New menu', () => {
       // component in force, so `{}` for a component with a required field
       // would be refused.
       expect(written?.content).not.toEqual({})
+    })
+  })
+})
+
+/**
+ * Page is a third branch of the same menu (spec §3.4, §3.5): the Component
+ * instance branch with its component list narrowed to what the API flags a
+ * page, reusing `bindingFor` and `seedFor` rather than holding a second
+ * opinion about how a document is bound.
+ */
+describe('the New menu, and pages', () => {
+  it('offers Page first', async () => {
+    await renderRoute(ROOT)
+    await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+    const items = screen.getAllByRole('menuitem').map((item) => item.textContent)
+    expect(items).toEqual(['Page', 'Document', 'Component instance'])
+  })
+
+  it('says so, with a way to make one, when the environment has no page components', async () => {
+    await renderRoute(ROOT)
+    await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Page' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New page' })
+
+    // The menu entry hides nothing: it says why there is no form yet, rather
+    // than being missing for a reason nobody can see.
+    expect(within(dialog).queryByRole('combobox', { name: 'Component' })).toBeNull()
+    expect(within(dialog).getByRole('link', { name: 'New page component' })).toBeInTheDocument()
+  })
+
+  it('offers only page components when the kind is Page', async () => {
+    seedPageComponent()
+    await renderRoute(ROOT)
+    await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Page' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New page' })
+
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Component' }))
+    expect(await screen.findByRole('option', { name: 'Landing page' })).toBeInTheDocument()
+    // `hero` is a component, not a page component.
+    expect(screen.queryByRole('option', { name: 'hero' })).toBeNull()
+    // Nor the escape hatch the instance branch offers: a component made from
+    // here would not itself be flagged a page, and the dialog never guesses.
+    expect(screen.queryByRole('option', { name: 'Create a component…' })).toBeNull()
+  })
+
+  it('seeds the body from the page component and sends its schema, as the instance branch does', async () => {
+    seedPageComponent()
+    await renderRoute(ROOT)
+    await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Page' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New page' })
+
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Component' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Landing page' }))
+
+    const key = within(dialog).getByLabelText('Key')
+    await userEvent.clear(key)
+    await userEvent.type(key, 'about')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create instance' }))
+
+    await waitFor(() => {
+      const written = state.documents.get('about@en-US')
+      expect(written?.schema).toBe('landing-page')
+      // Seeded from `landing-page`'s required fields, the same `seedFor` the
+      // instance branch already calls.
+      expect(written?.content).toMatchObject({ seo: {}, blocks: [] })
     })
   })
 })

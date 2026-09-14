@@ -9,6 +9,7 @@ import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
 import { useSchemas } from '@/api/hooks/schemas'
+import { pageNamesOf } from '@/lib/content-kind'
 import { NewInstanceForm } from '@/components/components/new-instance-dialog'
 import { Button } from '@/components/ui/button'
 import {
@@ -61,7 +62,6 @@ import type { components } from '@/api/schema'
 type ProjectView = components['schemas']['ProjectView']
 type SchemaSummary = components['schemas']['SchemaSummary']
 
-/** The three kinds of document, named the way a person would ask for them. */
 /** The status and the sentence a refusal this dialog makes itself carries. */
 const UNPROCESSABLE = 422
 const COULD_NOT_CREATE = 'Could not create the document.'
@@ -100,8 +100,8 @@ interface NewDocumentDialogProps {
  * folder's current defaults rather than from whatever was typed and abandoned
  * last time.
  */
-/** What the New menu makes, and which form answers for it (spec §4.2). */
-type Kind = 'document' | 'instance'
+/** What the New menu makes, and which form answers for it (spec §4.2, §3.4). */
+type Kind = 'page' | 'document' | 'instance'
 
 export function NewDocumentDialog({
   project,
@@ -113,10 +113,16 @@ export function NewDocumentDialog({
   const [kind, setKind] = useState<Kind | null>(null)
   const library = useSchemas(project.slug, env)
   const components = library.data?.items ?? []
+  // The components the API has told the dashboard are pages (§3.5) — never
+  // read off the schema body here, which is exactly the second opinion the
+  // API's own flag exists to make unnecessary.
+  const pageNames = pageNamesOf(components)
+  const pageComponents = components.filter((item) => pageNames.has(item.name))
   /**
-   * The component an instance is made from, chosen in the dialog rather than
-   * carried in from a row on another screen — which is the whole difference
-   * between this and the library's own New instance.
+   * The component an instance — or a page, which is an instance too — is
+   * made from, chosen in the dialog rather than carried in from a row on
+   * another screen — which is the whole difference between this and the
+   * library's own New instance.
    */
   const [component, setComponent] = useState<SchemaSummary | null>(null)
   /** Whether the Component select's last entry has opened its naming step. */
@@ -132,6 +138,18 @@ export function NewDocumentDialog({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          {/* First: a page is what most people come to this menu to make, and
+              offered whether or not the environment has one yet — the branch
+              below says so rather than the entry hiding itself. */}
+          <DropdownMenuItem
+            onSelect={() => {
+              setComponent(null)
+              setNaming(false)
+              setKind('page')
+            }}
+          >
+            Page
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setKind('document')}>Document</DropdownMenuItem>
           {/* Offered whether or not the environment has components: an empty
               list says so inside the dialog, which is a better answer than a
@@ -157,12 +175,18 @@ export function NewDocumentDialog({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {kind === 'instance' ? 'New component instance' : 'New document'}
+              {kind === 'page'
+                ? 'New page'
+                : kind === 'instance'
+                  ? 'New component instance'
+                  : 'New document'}
             </DialogTitle>
             <DialogDescription>
-              {kind === 'instance'
-                ? "A document with the component's fields, which the editor opens as a form. The key is its address."
-                : "The key is the document's address: it is what the CLI checks out and what delivery serves."}
+              {kind === 'page'
+                ? 'A document made from a page component, which the editor opens as a form. The key is its address.'
+                : kind === 'instance'
+                  ? "A document with the component's fields, which the editor opens as a form. The key is its address."
+                  : "The key is the document's address: it is what the CLI checks out and what delivery serves."}
             </DialogDescription>
           </DialogHeader>
 
@@ -175,18 +199,28 @@ export function NewDocumentDialog({
               defaultType={defaultType}
               onDone={() => setKind(null)}
             />
-          ) : kind === 'instance' ? (
+          ) : kind === 'instance' || kind === 'page' ? (
             <>
               {/* Hidden while naming one, because the select is what the step
                   comes back to and a control that changes under a form is a
-                  control nobody trusts. */}
-              {naming ? null : (
+                  control nobody trusts. Page has no naming step of its own
+                  (below), so this only ever hides the instance branch's. */}
+              {naming ? null : kind === 'page' &&
+                !library.isPending &&
+                pageComponents.length === 0 ? (
+                <NoPageComponents project={project} urlEnv={urlEnv} />
+              ) : (
                 <ComponentChoice
-                  components={components}
+                  components={kind === 'page' ? pageComponents : components}
                   value={component}
                   onChange={setComponent}
                   onCreate={() => setNaming(true)}
                   pending={library.isPending}
+                  // Not from the Page branch: a component made here would not
+                  // itself be flagged a page — that is the builder's decision,
+                  // not this dialog's — so offering it would be a promise the
+                  // list this select reads back from could not keep.
+                  allowCreate={kind === 'instance'}
                 />
               )}
               {/* A singleton has one instance and it lives at a fixed key, so
@@ -209,7 +243,10 @@ export function NewDocumentDialog({
               ) : (
                 /* Keyed by the component, so choosing a different one starts a
                    fresh draft rather than leaving the last one's key and title
-                   in the boxes. */
+                   in the boxes. The instance branch's own form, unchanged: a
+                   page is bound and seeded exactly as any other instance is
+                   (`bindingFor`, `seedFor`), which is the whole of what makes
+                   it a branch of this dialog rather than a second one. */
                 <NewInstanceForm
                   key={component.name}
                   project={project}
@@ -224,6 +261,42 @@ export function NewDocumentDialog({
         </DialogContent>
       </Dialog>
     </>
+  )
+}
+
+/**
+ * Where to make the environment's first page component, instead of a form
+ * that has nothing to offer yet.
+ *
+ * The Page entry stays in the menu even here rather than hiding itself: a
+ * menu item that disappears for a reason nobody can see is one nobody finds
+ * their way into. `/components/new` is the same route the library's own "New
+ * component" opens — creating one flagged a page is a builder decision
+ * (Task 4), not this dialog's.
+ */
+function NoPageComponents({
+  project,
+  urlEnv,
+}: {
+  project: ProjectView
+  urlEnv: string | undefined
+}) {
+  return (
+    <div className="flex flex-col items-start gap-3">
+      <p className="text-sm text-muted-foreground">
+        This environment has no page components yet. A page is a document made from a component
+        flagged as one.
+      </p>
+      <Button asChild variant="outline">
+        <Link
+          to="/p/$project/components/new"
+          params={{ project: project.slug }}
+          search={{ env: urlEnv }}
+        >
+          New page component
+        </Link>
+      </Button>
+    </div>
   )
 }
 
@@ -390,12 +463,22 @@ function ComponentChoice({
   onChange,
   onCreate,
   pending,
+  allowCreate,
 }: {
   components: readonly SchemaSummary[]
   value: SchemaSummary | null
   onChange: (next: SchemaSummary | null) => void
   onCreate: () => void
   pending: boolean
+  /**
+   * Whether "Create a component…" is worth offering.
+   *
+   * Not from the Page branch: a component made from this select's own escape
+   * hatch is a plain draft, unflagged — the API is the only place that says a
+   * component is a page (`SchemaSummary.page`), so offering to make one here
+   * would be a promise this list could not keep until the builder agreed.
+   */
+  allowCreate: boolean
 }) {
   const id = useId()
   return (
@@ -426,7 +509,7 @@ function ComponentChoice({
               time it is the only useful entry. A sentinel value because Radix
               reserves the empty string and a component's name is never a
               control character. */}
-          <SelectItem value={CREATE}>Create a component…</SelectItem>
+          {allowCreate ? <SelectItem value={CREATE}>Create a component…</SelectItem> : null}
         </SelectContent>
       </Select>
     </div>
