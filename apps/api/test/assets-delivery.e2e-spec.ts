@@ -970,7 +970,7 @@ describe('assets in content', () => {
   const read = (key: string, params?: DeliveryContentQuery) => d.content(key, params)
 
   it('inlines an asset at every depth, under refs=0 too, and lists it in _meta.assets', async () => {
-    const png = (await media.upload('wide.png', 'A wide blue field').expect(201)).body
+    const png = (await media.upload('wide.png', { alt: 'A wide blue field' }).expect(201)).body
     await live('components/card', 'en-US', { image: { $asset: png.id } })
     await live('pages/home', 'en-US', {
       hero: { image: { $asset: png.id } },
@@ -1026,7 +1026,7 @@ describe('assets in content', () => {
    * so the wrong answer had a stable ETag and was cacheable.
    */
   it('writes a resolved pointer at the key it was found under, dot and all', async () => {
-    const png = (await media.upload('noise.jpg', 'Dotted').expect(201)).body
+    const png = (await media.upload('noise.jpg', { alt: 'Dotted' }).expect(201)).body
     await live('pages/dotted', 'en-US', {
       a: { b: 'THE REAL VALUE' },
       'a.b': { $asset: png.id },
@@ -1078,7 +1078,7 @@ describe('assets in content', () => {
   })
 
   it('moves the ETag and the alt when the asset is patched, without a publish', async () => {
-    const png = (await media.upload('pixel.png', 'Before').expect(201)).body
+    const png = (await media.upload('pixel.png', { alt: 'Before' }).expect(201)).body
     await live('components/logo', 'en-US', { image: { $asset: png.id } })
     await live('pages/about', 'en-US', { logo: { $ref: 'components/logo' } })
     const before = await read('pages/about').expect(200)

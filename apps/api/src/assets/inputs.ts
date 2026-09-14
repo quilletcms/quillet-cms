@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
 import { MAX_ALT_LENGTH, MAX_NAME_LENGTH } from './asset-name'
+import { ASSET_VISIBILITIES } from './visibility'
 
 export const COULD_NOT_LIST = 'Could not list the files.'
 export const COULD_NOT_UPLOAD = 'Could not upload the file.'
@@ -14,6 +15,8 @@ export const MAX_QUERY = 100
 export const MIME_FILTER_PATTERN = /^[a-z]+\/(\*|[a-z0-9.+-]+)$/
 export const BAD_MIME_FILTER = 'Use a type like image/png, or a family like image/*.'
 export const BAD_CURSOR = 'Use the cursor from the previous page, or leave it out to start again.'
+/** What a `visibility` that is neither is told, on the upload and on the patch alike. */
+export const BAD_VISIBILITY = 'Choose public or private.'
 
 /** A repeated query parameter arrives as an array; a single one as a string. */
 const repeatable = z
@@ -103,6 +106,7 @@ export const patchAssetSchema = z.strictObject({
     .max(MAX_ALT_LENGTH, `Use at most ${MAX_ALT_LENGTH} characters.`)
     .nullable()
     .optional(),
+  visibility: z.enum(ASSET_VISIBILITIES, BAD_VISIBILITY).optional(),
 })
 export type PatchAssetInput = z.infer<typeof patchAssetSchema>
 

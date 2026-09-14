@@ -511,9 +511,12 @@ export type ListAssetsQuery = {
   cursor?: string
 }
 
+/** The optional text parts an upload may carry beside the file. */
+export type UploadParts = { alt?: string; visibility?: string }
+
 export type AssetsClient = {
   /** `file` is a fixture name under `test/fixtures/assets/`, or a `[Buffer, filename]` pair. */
-  upload: (file: string | [Buffer, string], alt?: string) => request.Test
+  upload: (file: string | [Buffer, string], parts?: UploadParts) => request.Test
   list: (params?: ListAssetsQuery) => request.Test
   get: (id: string) => request.Test
   patch: (id: string, body: unknown) => request.Test
@@ -535,9 +538,10 @@ export function assets(app: INestApplication, auth: TestAuth, projectSlug: strin
   const send = (method: 'get' | 'delete' | 'patch', path: string) =>
     authorize(request(app.getHttpServer())[method](path), auth)
   return {
-    upload: (file, alt) => {
+    upload: (file, parts = {}) => {
       let req = authorize(request(app.getHttpServer()).post(base), auth)
-      if (alt !== undefined) req = req.field('alt', alt)
+      if (parts.alt !== undefined) req = req.field('alt', parts.alt)
+      if (parts.visibility !== undefined) req = req.field('visibility', parts.visibility)
       return typeof file === 'string'
         ? req.attach('file', join(FIXTURES, file))
         : req.attach('file', file[0], file[1])

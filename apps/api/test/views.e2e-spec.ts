@@ -267,7 +267,7 @@ describe('the documented response shapes', () => {
   })
 
   it('answers asset routes as `AssetView` and `AssetPage` describe', async () => {
-    const uploaded = await media.upload('pixel.png', 'A single black pixel')
+    const uploaded = await media.upload('pixel.png', { alt: 'A single black pixel' })
     expect(uploaded.status).toBe(201)
     expectMatches(assetViewSchema, uploaded.body)
 

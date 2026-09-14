@@ -155,7 +155,7 @@ describe('the asset management api', () => {
   describe('upload', () => {
     it('stores a PNG with its dimensions and answers the view', async () => {
       const { api, slug } = await fixture()
-      const res = await api.upload('wide.png', 'A wide blue field').expect(201)
+      const res = await api.upload('wide.png', { alt: 'A wide blue field' }).expect(201)
       expect(res.body).toMatchObject({
         name: 'wide.png',
         mime: 'image/png',
@@ -175,8 +175,8 @@ describe('the asset management api', () => {
 
     it('answers the same bytes with 200 and the existing record, and stores one row', async () => {
       const { api, projectId } = await fixture()
-      const first = await api.upload('pixel.png', 'first').expect(201)
-      const second = await api.upload('pixel.png', 'ignored').expect(200)
+      const first = await api.upload('pixel.png', { alt: 'first' }).expect(201)
+      const second = await api.upload('pixel.png', { alt: 'ignored' }).expect(200)
       expect(second.body).toEqual(first.body)
       const rows = app.get<Model<AssetDocument>>(getModelToken(Asset.name))
       expect(await rows.countDocuments({ projectId: new Types.ObjectId(projectId) })).toBe(1)
@@ -348,7 +348,7 @@ describe('the asset management api', () => {
         .attach('file', join(FIXTURES, 'sample.pdf'))
         .expect(422)
       expect(res.body.fields).toEqual({ _form: 'Upload one file per request.' })
-      res = await api.upload('pixel.png', 'x'.repeat(501)).expect(422)
+      res = await api.upload('pixel.png', { alt: 'x'.repeat(501) }).expect(422)
       expect(res.body.fields).toEqual({ alt: 'Use at most 500 characters.' })
       res = await request(app.getHttpServer())
         .post(`/api/v1/projects/${slug}/assets`)
