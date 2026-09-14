@@ -1,18 +1,65 @@
-import { useMemo } from 'react'
-import { createFileRoute, getRouteApi } from '@tanstack/react-router'
+import { useDeferredValue, useMemo, useState } from 'react'
+import { createFileRoute, getRouteApi, useNavigate } from '@tanstack/react-router'
+import { z } from 'zod'
 import { useAllDocuments, useFolderMeta } from '@/api/hooks/documents'
 import { NewDocumentDialog } from '@/components/docs/new-document-dialog'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
 import { isReservedFolder, prefixSegments } from '@/lib/tree'
 import { folderOf } from '@/lib/key'
+import { EmptyState } from '@/components/states/empty-state'
+import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Button } from '@/components/ui/button'
+import { ContentTable } from '@/components/content/content-table'
+import {
+  contentRows,
+  DEFAULT_DIR,
+  DEFAULT_SORT,
+  narrow,
+  order,
+} from '@/components/content/content-rows'
+import { KIND_LABEL, KINDS, type ContentKind } from '@/lib/content-kind'
 
 const shell = getRouteApi('/_app/p/$project')
 const docs = getRouteApi('/_app/p/$project/content')
 
-export const Route = createFileRoute('/_app/p/$project/content/')({
-  component: FolderSummary,
+/**
+ * What the index is showing, all of it optional and all of it linkable (§5.4).
+ *
+ * On this route rather than the layout: the sidebar's `?prefix=` belongs to
+ * every screen under `/content`, and these four belong to the one screen that
+ * has a search box.
+ */
+const search = z.object({
+  q: z.string().optional(),
+  type: z.enum(['document', 'instance', 'schema']).optional(),
+  sort: z.enum(['title', 'key', 'version', 'createdAt', 'updatedAt']).optional(),
+  dir: z.enum(['asc', 'desc']).optional(),
 })
+
+export const Route = createFileRoute('/_app/p/$project/content/')({
+  validateSearch: search,
+  component: ContentRoot,
+})
+
+/**
+ * The root is the index; a folder is its summary (§5).
+ *
+ * Two screens under one route because they answer the same question at two
+ * scopes: standing nowhere in particular, everything the environment holds;
+ * standing in a folder, what that folder is for and how much is in it.
+ */
+function ContentRoot() {
+  const { prefix = '' } = docs.useSearch()
+  return prefix === '' ? <ContentIndex /> : <FolderSummary />
+}
 
 /**
  * What the content area says when no document is open: which folder is in view,
@@ -94,4 +141,148 @@ function FolderSummary() {
       )}
     </div>
   )
+}
+
+/** How many rows are drawn before "Show more" (spec §5.5). */
+const PAGE = 200
+
+/**
+ * Everything the environment holds, searchable and sortable (spec §5).
+ *
+ * The listing is the one the sidebar already drains, so the rows cost nothing
+ * and the narrowing is client-side. Drawing them is the expense, which is what
+ * the page cap is for.
+ */
+function ContentIndex() {
+  const { project, env } = shell.useLoaderData()
+  const { env: urlEnv } = docs.useSearch()
+  const { q = '', type, sort = DEFAULT_SORT, dir = DEFAULT_DIR } = Route.useSearch()
+  const navigate = useNavigate()
+  const documents = useAllDocuments(project.slug, env.key, '')
+  const [shown, setShown] = useState(PAGE)
+
+  const rows = useMemo(
+    () => contentRows(documents.items, project.defaultLocale),
+    [documents.items, project.defaultLocale],
+  )
+  // The list lags the box rather than the box lagging the typist: filtering a
+  // whole environment on every keystroke is the work, and it is not urgent.
+  const needle = useDeferredValue(q)
+  const matches = useMemo(() => narrow(rows, needle, type ?? null), [rows, needle, type])
+  const ordered = useMemo(() => order(matches, sort, dir), [matches, sort, dir])
+  const visible = ordered.slice(0, shown)
+
+  /** Writes one search parameter, leaving `?prefix=` and `?env=` alone. */
+  const set = (next: Record<string, unknown>) =>
+    void navigate({ to: '.', search: (was) => ({ ...was, ...next }), replace: true })
+
+  return (
+    <div className="flex min-h-0 flex-col gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h1 className="font-heading text-lg font-medium">Content</h1>
+        <NewDocumentDialog
+          project={project}
+          env={env.key}
+          urlEnv={urlEnv}
+          prefix=""
+          defaultType={null}
+        />
+      </div>
+
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex min-w-56 flex-1 flex-col gap-1">
+          <label htmlFor="content-search" className="text-xs font-medium text-muted-foreground">
+            Search
+          </label>
+          <Input
+            id="content-search"
+            type="search"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="By title or key"
+            value={q}
+            onChange={(event) => {
+              // Back to the first page: the rows under the cap are not the
+              // rows a new search means.
+              setShown(PAGE)
+              set({ q: event.target.value === '' ? undefined : event.target.value })
+            }}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label htmlFor="content-type" className="text-xs font-medium text-muted-foreground">
+            Type
+          </label>
+          <Select
+            value={type ?? 'all'}
+            onValueChange={(next) => {
+              setShown(PAGE)
+              set({ type: next === 'all' ? undefined : (next as ContentKind) })
+            }}
+          >
+            <SelectTrigger id="content-type" className="w-52">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All</SelectItem>
+              {KINDS.map((kind) => (
+                <SelectItem key={kind} value={kind}>
+                  {KIND_LABEL[kind]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      {documents.isPending ? (
+        <LoadingState label="Loading content" rows={4} />
+      ) : documents.isError ? (
+        <ErrorState error={documents.error} onRetry={() => void documents.refetch()} />
+      ) : rows.length === 0 ? (
+        // Read off the unfiltered rows, not the rendered ones: those are empty
+        // for both reasons, and the two are different facts.
+        <EmptyState
+          title="No content yet"
+          description="Nothing has been created in this environment. Make a document or a component instance to start."
+        />
+      ) : ordered.length === 0 ? (
+        <EmptyState title="No content matches" description={describeFilter(needle, type)} />
+      ) : (
+        <>
+          <ContentTable
+            rows={visible}
+            slug={project.slug}
+            urlEnv={urlEnv}
+            sort={sort}
+            dir={dir}
+            onSort={(nextSort, nextDir) => set({ sort: nextSort, dir: nextDir })}
+            caption={`${ordered.length} of ${rows.length} in this environment, ${sort} ${dir}.`}
+          />
+          {ordered.length > visible.length ? (
+            <div className="flex justify-center">
+              <Button variant="outline" onClick={() => setShown((was) => was + PAGE)}>
+                Show more
+              </Button>
+            </div>
+          ) : null}
+        </>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Why nothing matched, naming the filters that did it.
+ *
+ * A search and a type are two different reasons to be empty and neither means
+ * the environment is, so the sentence says which one is in force rather than
+ * leaving somebody to guess which box to clear.
+ */
+function describeFilter(q: string, type: ContentKind | undefined): string {
+  const parts: string[] = []
+  if (q.trim() !== '') parts.push(`the search “${q.trim()}”`)
+  if (type !== undefined) parts.push(`the type ${KIND_LABEL[type]}`)
+  if (parts.length === 0) return 'Nothing here answers to the filters in force.'
+  return `Nothing matches ${parts.join(' and ')}.`
 }

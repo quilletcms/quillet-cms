@@ -1,0 +1,124 @@
+import { describe, expect, it } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { fx } from '../msw/fixtures'
+import { documentId, state } from '../msw/state'
+import { renderRoute } from '../render'
+
+const path = `/p/${fx.project.slug}/content`
+const table = () => screen.getByRole('table', { name: 'Content' })
+const rowFor = (key: string) => within(table()).getByRole('row', { name: new RegExp(key) })
+
+describe('the content index', () => {
+  it('lists everything the environment holds, with what each row is', async () => {
+    await renderRoute(path)
+    await screen.findByRole('table', { name: 'Content' })
+
+    // A plain document, an instance naming its component, and a schema.
+    expect(within(rowFor('docs/intro')).getByText('Document')).toBeInTheDocument()
+    const spring = rowFor('landing/spring')
+    expect(within(spring).getByText('Component instance')).toBeInTheDocument()
+    expect(within(spring).getByText('page')).toBeInTheDocument()
+    expect(within(rowFor('_schemas/hero')).getByText('Schema')).toBeInTheDocument()
+  })
+
+  it('sends a schema row to the builder and everything else to the editor', async () => {
+    await renderRoute(path)
+    await screen.findByRole('table', { name: 'Content' })
+
+    expect(within(rowFor('_schemas/hero')).getByRole('link')).toHaveAttribute(
+      'href',
+      expect.stringContaining(`/p/${fx.project.slug}/components/hero`),
+    )
+    expect(within(rowFor('docs/intro')).getByRole('link')).toHaveAttribute(
+      'href',
+      expect.stringContaining(`/p/${fx.project.slug}/content/docs/intro`),
+    )
+  })
+
+  it('narrows by search and says so in the URL', async () => {
+    const { router } = await renderRoute(path)
+    await screen.findByRole('table', { name: 'Content' })
+
+    await userEvent.type(screen.getByLabelText('Search'), 'spring')
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual(expect.objectContaining({ q: 'spring' })),
+    )
+    // Header plus the one match.
+    await waitFor(() => expect(within(table()).getAllByRole('row')).toHaveLength(2))
+  })
+
+  it('opens filtered when the URL says so', async () => {
+    await renderRoute(`${path}?type=schema`)
+    await screen.findByRole('table', { name: 'Content' })
+    const rows = within(table()).getAllByRole('row').slice(1)
+    expect(rows.length).toBeGreaterThan(0)
+    for (const row of rows) expect(within(row).getByText('Schema')).toBeInTheDocument()
+  })
+
+  it('says which filter emptied it, rather than that there is nothing', async () => {
+    await renderRoute(`${path}?q=nothingmatchesthis`)
+    // Named, because a search and a type are two different reasons to be
+    // empty, and neither means the environment is.
+    expect(await screen.findByText(/No content matches/)).toBeInTheDocument()
+    expect(screen.getByText(/nothingmatchesthis/)).toBeInTheDocument()
+  })
+
+  it('says an empty environment is empty, not that a filter emptied it', async () => {
+    state.documents.clear()
+    await renderRoute(path)
+    // Read off the unfiltered count rather than off the rendered rows, which
+    // are empty for both reasons.
+    expect(await screen.findByText(/No content yet/)).toBeInTheDocument()
+  })
+
+  it('draws the first page and offers the rest, rather than every row at once', async () => {
+    // 260 documents: past the 200 cap, so Show more is the only way to the
+    // tail and the first render is bounded.
+    for (let n = 0; n < 260; n += 1) {
+      const doc = fx.documentView({
+        key: `bulk/d${String(n).padStart(3, '0')}`,
+        title: `Bulk ${n}`,
+      })
+      state.documents.set(documentId(doc.key, doc.locale), doc)
+    }
+    await renderRoute(path)
+    await screen.findByRole('table', { name: 'Content' })
+    await waitFor(() => expect(within(table()).getAllByRole('row')).toHaveLength(201))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    await waitFor(() => expect(within(table()).getAllByRole('row').length).toBeGreaterThan(201))
+  })
+
+  it('reorders on a column, and says which way in the URL', async () => {
+    const { router } = await renderRoute(path)
+    await screen.findByRole('table', { name: 'Content' })
+
+    await userEvent.click(within(table()).getByRole('button', { name: 'Key' }))
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual(
+        expect.objectContaining({ sort: 'key', dir: 'desc' }),
+      ),
+    )
+    // A second press turns it round rather than doing it again.
+    await userEvent.click(within(table()).getByRole('button', { name: 'Key' }))
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual(
+        expect.objectContaining({ sort: 'key', dir: 'asc' }),
+      ),
+    )
+    const keys = within(table())
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getByRole('link').textContent)
+    expect(keys).toEqual([...keys].sort())
+  })
+
+  it('offers New on the index, since the index is the root now', async () => {
+    await renderRoute(path)
+    await screen.findByRole('table', { name: 'Content' })
+    await userEvent.click(screen.getByRole('button', { name: 'New' }))
+    expect(screen.getByRole('menuitem', { name: 'Document' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Component instance' })).toBeInTheDocument()
+  })
+})
