@@ -144,6 +144,8 @@ interface Options {
   maxBytes?: number
   /** Which widget is asking, for the sentence when a type is refused with no `accept`. */
   widget?: FileWidget
+  /** The privacy every file in this batch goes up with. Unset lets the API default. */
+  visibility?: 'public' | 'private'
 }
 
 /**
@@ -170,7 +172,14 @@ interface Options {
  * page both stop the request rather than letting a file nobody is waiting for
  * go on uploading itself.
  */
-export function useUploadQueue({ slug, onUploaded, accept, maxBytes, widget }: Options) {
+export function useUploadQueue({
+  slug,
+  onUploaded,
+  accept,
+  maxBytes,
+  widget,
+  visibility,
+}: Options) {
   const [rows, setRows] = useState<UploadRow[]>([])
   // The same rows, readable without waiting for a render. Every write goes
   // through `commit`, so the two never disagree.
@@ -187,6 +196,12 @@ export function useUploadQueue({ slug, onUploaded, accept, maxBytes, widget }: O
   const onUploadedRef = useRef(onUploaded)
   useEffect(() => {
     onUploadedRef.current = onUploaded
+  })
+  // The latest choice, for the same reason: a row queued under one visibility
+  // is sent under whichever one is in force when its turn actually comes.
+  const visibilityRef = useRef(visibility)
+  useEffect(() => {
+    visibilityRef.current = visibility
   })
 
   function commit(next: UploadRow[]) {
@@ -213,6 +228,7 @@ export function useUploadQueue({ slug, onUploaded, accept, maxBytes, widget }: O
     patch(row.id, { status: 'uploading' })
     mutateAsync({
       file: row.file,
+      visibility: visibilityRef.current,
       signal: controller.signal,
       onProgress: (loaded, total) =>
         patch(row.id, { progress: total > 0 ? Math.round((loaded / total) * 100) : 0 }),

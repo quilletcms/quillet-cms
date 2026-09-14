@@ -155,6 +155,8 @@ export function useDeleteAsset(slug: string) {
 export interface UploadArgs {
   file: File
   alt?: string
+  /** Omitted rather than defaulted, so the API's own default is the only one. */
+  visibility?: 'public' | 'private'
   onProgress?: (loaded: number, total: number) => void
   signal?: AbortSignal
 }
@@ -173,10 +175,17 @@ export interface Uploaded {
 export function useUploadAsset(slug: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ file, alt, onProgress, signal }: UploadArgs): Promise<Uploaded> => {
+    mutationFn: async ({
+      file,
+      alt,
+      visibility,
+      onProgress,
+      signal,
+    }: UploadArgs): Promise<Uploaded> => {
       const form = new FormData()
       form.append('file', file, file.name)
       if (alt !== undefined) form.append('alt', alt)
+      if (visibility !== undefined) form.append('visibility', visibility)
       const url = `${window.location.origin}/api/v1/projects/${encodeURIComponent(slug)}/assets`
       const response = await uploadFile(url, form, { onProgress, signal })
       if (!response.ok) throw await toApiError(response)

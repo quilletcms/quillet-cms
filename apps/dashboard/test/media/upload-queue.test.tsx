@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
-import { fx } from '../msw/fixtures'
-import { renderRoute } from '../render'
+import { fx, pngBytes } from '../msw/fixtures'
+import { renderHookWithProviders, renderRoute } from '../render'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
+import { useUploadQueue } from '@/components/media/use-upload-queue'
 
 const ASSETS = '/api/v1/projects/:project/assets'
 
@@ -490,5 +491,41 @@ describe('the upload queue', () => {
       expect(screen.getAllByRole('listitem', { name: 'two.png' })).toHaveLength(2),
     )
     await waitFor(() => expect(screen.getByText('Uploaded')).toBeInTheDocument())
+  })
+
+  it('sends the chosen visibility with every file in the batch', async () => {
+    const seen: string[] = []
+    server.use(
+      http.post('/api/v1/projects/:project/assets', async ({ request }) => {
+        const form = await request.formData()
+        seen.push(String(form.get('visibility')))
+        return HttpResponse.json(fx.assetView({ visibility: 'private' }), { status: 201 })
+      }),
+    )
+
+    const { result } = renderHookWithProviders(() =>
+      useUploadQueue({ slug: 'acme', visibility: 'private' }),
+    )
+    act(() => {
+      result.current.add([new File([pngBytes], 'one.png', { type: 'image/png' })])
+    })
+    await waitFor(() => expect(seen).toEqual(['private']))
+  })
+
+  it('sends nothing when the caller names no visibility, so the API default stands', async () => {
+    const seen: unknown[] = []
+    server.use(
+      http.post('/api/v1/projects/:project/assets', async ({ request }) => {
+        const form = await request.formData()
+        seen.push(form.get('visibility'))
+        return HttpResponse.json(fx.assetView(), { status: 201 })
+      }),
+    )
+
+    const { result } = renderHookWithProviders(() => useUploadQueue({ slug: 'acme' }))
+    act(() => {
+      result.current.add([new File([pngBytes], 'two.png', { type: 'image/png' })])
+    })
+    await waitFor(() => expect(seen).toEqual([null]))
   })
 })

@@ -1311,9 +1311,14 @@ export const handlers: RequestHandler[] = [
     const q = (query.get('q') ?? '').slice(0, 100).toLowerCase()
     const after = decodeAssetCursor(query.get('cursor'))
     if (after === undefined) return invalid({ cursor: BAD_CURSOR }, COULD_NOT_LIST_ASSETS)
+    const visibility = query.get('visibility')
+    if (visibility !== null && visibility !== 'public' && visibility !== 'private') {
+      return invalid({ visibility: 'Choose public or private.' }, COULD_NOT_LIST_ASSETS)
+    }
 
     const rows = assetsNewestFirst()
       .filter((asset) => matchesMime(asset.mime, mimes))
+      .filter((asset) => visibility === null || asset.visibility === visibility)
       .filter((asset) => q === '' || asset.name.toLowerCase().includes(q))
       .filter(
         (asset) =>
@@ -1392,6 +1397,13 @@ export const handlers: RequestHandler[] = [
     // 6. Store.
     const altPart = parts.find((part) => part.name === 'alt' && part.filename === null)
     const alt = altPart ? new TextDecoder().decode(altPart.bytes) : ''
+    const visibilityPart = parts.find(
+      (part) => part.name === 'visibility' && part.filename === null,
+    )
+    const visibility = visibilityPart ? new TextDecoder().decode(visibilityPart.bytes) : 'public'
+    if (visibility !== 'public' && visibility !== 'private') {
+      return invalid({ visibility: 'Choose public or private.' }, COULD_NOT_UPLOAD)
+    }
     const raster = mime.startsWith('image/') && mime !== 'image/svg+xml' && mime !== 'image/gif'
     const stored = fx.storedAsset({
       name: normaliseName(file.filename ?? '', mime),
@@ -1401,6 +1413,7 @@ export const handlers: RequestHandler[] = [
       ...dimensionsOf(mime, bytes),
       animated: false,
       alt: alt === '' ? null : alt.slice(0, 500),
+      visibility,
       variants: raster ? { widths: [], formats: ['webp', 'avif', 'jpeg', 'png'] } : null,
       // Later than everything seeded, so a new upload lists first.
       createdAt: new Date(Date.parse(NOW) + (state.assets.length + 1) * 60_000).toISOString(),
@@ -1432,10 +1445,16 @@ export const handlers: RequestHandler[] = [
     if (denied) return denied
     const asset = findAsset(params.id)
     if (!asset) return envelope(404, 'not_found', NO_SUCH_ASSET)
-    const body = (await request.json()) as { name?: unknown; alt?: unknown }
+    const body = (await request.json()) as {
+      name?: unknown
+      alt?: unknown
+      visibility?: unknown
+    }
     const fields: Record<string, string> = {}
     for (const key of Object.keys(body)) {
-      if (key !== 'name' && key !== 'alt') fields[key] = `Unknown field \`${key}\`.`
+      if (key !== 'name' && key !== 'alt' && key !== 'visibility') {
+        fields[key] = `Unknown field \`${key}\`.`
+      }
     }
     if (body.name !== undefined) {
       const name = typeof body.name === 'string' ? body.name.trim() : ''
@@ -1449,9 +1468,17 @@ export const handlers: RequestHandler[] = [
     ) {
       fields.alt = 'Use at most 500 characters.'
     }
+    if (
+      body.visibility !== undefined &&
+      body.visibility !== 'public' &&
+      body.visibility !== 'private'
+    ) {
+      fields.visibility = 'Choose public or private.'
+    }
     if (Object.keys(fields).length > 0) return invalid(fields, COULD_NOT_UPDATE_ASSET)
     if (typeof body.name === 'string') asset.name = normaliseName(body.name, asset.mime)
     if (body.alt !== undefined) asset.alt = body.alt as string | null
+    if (body.visibility !== undefined) asset.visibility = body.visibility as 'public' | 'private'
     asset.updatedAt = NOW
     return HttpResponse.json(viewOfAsset(asset))
   }),
