@@ -94,6 +94,14 @@ function valueFor(field: FieldSpec, role: string | null): unknown {
       }))
     }
   }
+
+  // The closed union's whole purpose (design §5.1): a `FieldSpec` kind added
+  // later must fail to compile here until somebody decides what it fills in
+  // with. The switch alone does not do that — this function's return type is
+  // `unknown`, which admits `undefined`, so a fallthrough would silently
+  // leave the field out of the placeholder body rather than failing to build.
+  const unhandled: never = field
+  return unhandled
 }
 
 /**
