@@ -2,24 +2,31 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { getRouteApi, Link } from '@tanstack/react-router'
 import { isApiError } from '@/api/errors'
 import { usePublish, useUnpublish } from '@/api/hooks/publishing'
+import { useSchemas } from '@/api/hooks/schemas'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { TopBarActions } from '@/components/shell/slots'
 import { Banner } from '@/components/states/banner'
 import { LoadingState } from '@/components/states/loading-state'
 import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { HistorySheet } from '@/components/versions/history-sheet'
 import { PublishControls } from '@/components/versions/publish-controls'
 import { SchemaForm } from '@/components/schema-form/schema-form'
 import { copy } from '@/lib/copy'
+import { kindOf, pageNamesOf } from '@/lib/content-kind'
 import { blockText } from '@/lib/insert-block'
+import { isObject } from '@/lib/json-schema-problems'
 import { locate } from '@/lib/json-locate'
 import { isIndexKey, isSchemaKey, SCHEMAS_SEGMENT } from '@/lib/key'
 import { problemSegments } from '@/lib/json-schema-problems'
+import { useMediaQuery } from '@/lib/use-media-query'
 import { DocumentBody } from './document-body'
+import { PreviewToggle } from './editor-toolbar'
 import { InheritedPanel } from './inherited-panel'
 import { InsertAssetButton } from './insert-asset-button'
 import { InsertComponentButton } from './insert-component-button'
 import { MetadataForm } from './metadata-form'
+import { PreviewPane } from './preview-pane'
 import { SchemaErrors } from './schema-errors'
 import { UnsavedGuard } from './unsaved-guard'
 import { UsedByPanel } from './used-by-panel'
@@ -27,6 +34,7 @@ import { CONFLICT_MESSAGE, useDocumentDraft } from './use-document-draft'
 import { MAX_SCHEMAS } from './use-document-schema'
 import { useEditorProblems } from './use-editor-problems'
 import { useEditorView } from './use-editor-view'
+import { usePreviewChoice } from './use-preview-choice'
 import { ViewToggle } from './view-toggle'
 import type { JsonEditorApi } from './json-editor'
 import type { components } from '@/api/schema'
@@ -40,6 +48,13 @@ const shell = getRouteApi('/_app/p/$project')
  * belonging to a form in the content area (spec §9.2).
  */
 const METADATA_FORM = 'document-metadata'
+
+/**
+ * Below this the editor and the preview stop being usable side by side (Task
+ * 6) — `markdown-editor.tsx`'s own breakpoint, and the same one the grid's own
+ * `lg:` already switches on.
+ */
+const PREVIEW_NARROW = '(max-width: 1024px)'
 
 /**
  * A failure as a sentence for the person reading it. The API writes its own —
@@ -159,6 +174,24 @@ export function DocumentEditor({
     analysis,
   })
 
+  // RULING 25: offered for *any* document with a component — the renderer
+  // does not care whether it is a page's — never by re-reading a schema body
+  // or a key prefix, which is why the kind comes from `kindOf` over the same
+  // schema listing the sidebar and the content index already read it from.
+  const schemas = useSchemas(slug, env)
+  const pageNames = useMemo(() => pageNamesOf(schemas.data?.items ?? []), [schemas.data])
+  const kind = useMemo(
+    () => kindOf({ key: doc.key, effectiveSchema: doc.effectiveSchema }, pageNames),
+    [doc.key, doc.effectiveSchema, pageNames],
+  )
+  // Only where there is something to draw: a component whose schema the form
+  // itself could not be built from has no `fields` either, and the same
+  // sentence `PreviewTab` already shows for that case is not worth a second
+  // draft of it here — the pane simply is not offered.
+  const previewOffered = schemaName !== null && fields !== null
+  const previewChoice = usePreviewChoice(slug, env, doc.key, kind === 'page')
+  const narrow = useMediaQuery(PREVIEW_NARROW)
+
   // The editor's remote control, for the problem list to send somebody to a
   // marker. A ref because nothing renders differently for having it.
   const editor = useRef<JsonEditorApi | null>(null)
@@ -227,6 +260,137 @@ export function DocumentEditor({
         ) : undefined
       }
     />
+  )
+
+  // The Form/JSON editor for this document, named so the grid and the
+  // narrow-screen tabs below can place it beside — or as an alternative
+  // to — the live pane without holding two copies of it (Task 6).
+  const editorColumn = (
+    <div className="flex min-h-0 flex-col gap-2">
+      {/* Above the body rather than beside it: the one thing this document
+      can hold that nothing else can is a key in the body itself, so it
+      is said where the keys are typed. */}
+      {/* A schema document *is* a component, and the builder is where a
+      person edits one (§3.1). The ordinary editor still opens — the
+      metadata, the history and the publish controls are all here, and a
+      hand-written body is exactly what the JSON view is for — so this
+      is a link rather than a redirect. */}
+      {isSchemaKey(doc.key) ? (
+        <p className="text-sm text-muted-foreground">
+          This document is a component.{' '}
+          <Link
+            to="/p/$project/components/$name"
+            params={{ project: slug, name: doc.key.slice(SCHEMAS_SEGMENT.length + 1) }}
+            search={{ env: urlEnv }}
+            className="rounded-sm underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            Open it in the builder.
+          </Link>
+        </p>
+      ) : null}
+
+      {isIndex ? (
+        <p className="text-xs text-muted-foreground">
+          Folder settings. Set <code className="font-mono">defaultSchema</code> to a schema name to
+          validate every JSON document in this folder.
+        </p>
+      ) : null}
+
+      {/* One skeleton on the way in, the same one `DocumentBody` draws
+      while an editor's chunk loads: which view this document opens in
+      is the schema's to say, and drawing the text before it has said
+      would mount the JSON editor, fetch its chunk and throw it away
+      for every document that opens as a form. */}
+      {loading ? (
+        <LoadingState label="Loading the editor" rows={4} />
+      ) : undecided ? (
+        body
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <ViewToggle
+              view={view}
+              onChange={choose}
+              unavailable={unavailable}
+              panelIds={panelIds}
+            />
+            {/* Beside Form/JSON rather than a third stop on that tablist
+            (RULING 25): the preview is a second, independent thing to
+            look at, offered on both views rather than belonging to
+            either. */}
+            {previewOffered ? (
+              <PreviewToggle open={previewChoice.open} onToggle={previewChoice.toggle} />
+            ) : null}
+          </div>
+          {/* Both panels always exist, and only the one on screen has
+          anything in it: a tab pointing at an element that is not there
+          controls nothing, and an editor built inside a hidden box has
+          no width to lay its text out in. */}
+          <div
+            id={panelIds.form}
+            role="tabpanel"
+            aria-labelledby={`${panelIds.form}-tab`}
+            hidden={view !== 'form'}
+            className={view === 'form' ? 'min-h-0 flex-1 overflow-auto pr-1' : undefined}
+          >
+            {view === 'form' && fields !== null ? (
+              <SchemaForm
+                slug={slug}
+                env={env}
+                defaultLocale={defaultLocale}
+                documentKey={doc.key}
+                fields={fields}
+                locale={doc.locale}
+                sharedPaths={sharedPaths}
+                value={draft.content}
+                problems={problems}
+                // Back through the draft, which is the one place a document
+                // becomes text: the form never holds a body of its own.
+                onChange={(next) => void draft.applyJson(() => next)}
+              />
+            ) : null}
+          </div>
+          <div
+            id={panelIds.json}
+            role="tabpanel"
+            aria-labelledby={`${panelIds.json}-tab`}
+            hidden={view !== 'json'}
+            className={view === 'json' ? 'flex min-h-0 flex-1 flex-col' : undefined}
+          >
+            {view === 'json' ? body : null}
+          </div>
+        </>
+      )}
+
+      {/* Under the editor rather than beside it: these are about the text,
+      and a person fixing one is reading the text while they do. Only
+      where there is a body a schema describes: nothing else can produce
+      a path, and a row under a Markdown editor would have nowhere to
+      send anybody — which is also why `save` only takes a refusal out
+      of the form's hands for a json body. In the form view only what no
+      field could hold, because everything else is already under the
+      control it is about. */}
+      <SchemaErrors
+        problems={doc.type === 'json' ? (view === 'form' ? unplaced : problems) : []}
+        onSelect={(problem) => {
+          // From the form there is no text to point at, so the row does the
+          // one thing that helps: it opens the view that has one.
+          if (view === 'form') {
+            // `show` rather than `choose`: this is the screen taking
+            // somebody to the text, not somebody saying they would rather
+            // have the text — and a remembered "json" would make every
+            // later visit open in the escape hatch.
+            show('json')
+            return
+          }
+          // The same walk the markers were placed by, over the same text —
+          // so the row and the marker can never send somebody to two
+          // different places.
+          const range = locate(draft.draft, problemSegments(problem.path))
+          editor.current?.focusAt(range?.from ?? 0)
+        }}
+      />
+    </div>
   )
 
   return (
@@ -406,122 +570,46 @@ export function DocumentEditor({
       {draft.saved ? <Banner tone="success">Saved.</Banner> : null}
 
       <div className="grid min-h-0 flex-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="flex min-h-0 flex-col gap-2">
-          {/* Above the body rather than beside it: the one thing this document
-              can hold that nothing else can is a key in the body itself, so it
-              is said where the keys are typed. */}
-          {/* A schema document *is* a component, and the builder is where a
-              person edits one (§3.1). The ordinary editor still opens — the
-              metadata, the history and the publish controls are all here, and a
-              hand-written body is exactly what the JSON view is for — so this
-              is a link rather than a redirect. */}
-          {isSchemaKey(doc.key) ? (
-            <p className="text-sm text-muted-foreground">
-              This document is a component.{' '}
-              <Link
-                to="/p/$project/components/$name"
-                params={{ project: slug, name: doc.key.slice(SCHEMAS_SEGMENT.length + 1) }}
-                search={{ env: urlEnv }}
-                className="rounded-sm underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-              >
-                Open it in the builder.
-              </Link>
-            </p>
-          ) : null}
-
-          {isIndex ? (
-            <p className="text-xs text-muted-foreground">
-              Folder settings. Set <code className="font-mono">defaultSchema</code> to a schema name
-              to validate every JSON document in this folder.
-            </p>
-          ) : null}
-
-          {/* One skeleton on the way in, the same one `DocumentBody` draws
-              while an editor's chunk loads: which view this document opens in
-              is the schema's to say, and drawing the text before it has said
-              would mount the JSON editor, fetch its chunk and throw it away
-              for every document that opens as a form. */}
-          {loading ? (
-            <LoadingState label="Loading the editor" rows={4} />
-          ) : undecided ? (
-            body
-          ) : (
-            <>
-              <ViewToggle
-                view={view}
-                onChange={choose}
-                unavailable={unavailable}
-                panelIds={panelIds}
+        {!previewOffered || !previewChoice.open ? (
+          editorColumn
+        ) : narrow ? (
+          // Below the breakpoint the two stop being readable side by side
+          // (Task 6) -- markdown-editor.tsx's own approach: tabs rather than
+          // two panes squeezed narrow. "Edit" first and selected, because a
+          // document editor is a screen for editing; the preview is what you
+          // check.
+          <Tabs defaultValue="edit" className="flex min-h-0 flex-1 flex-col">
+            <TabsList>
+              <TabsTrigger value="edit">Edit</TabsTrigger>
+              <TabsTrigger value="preview">Preview</TabsTrigger>
+            </TabsList>
+            <TabsContent value="edit" className="min-h-0 flex-1">
+              {editorColumn}
+            </TabsContent>
+            <TabsContent value="preview" className="min-h-0 flex-1">
+              {fields === null ? null : (
+                <PreviewPane
+                  fields={fields}
+                  body={isObject(draft.content) ? draft.content : {}}
+                  slug={slug}
+                  documentKey={doc.key}
+                />
+              )}
+            </TabsContent>
+          </Tabs>
+        ) : (
+          <div className="grid min-h-0 flex-1 grid-cols-2 gap-6">
+            {editorColumn}
+            {fields === null ? null : (
+              <PreviewPane
+                fields={fields}
+                body={isObject(draft.content) ? draft.content : {}}
+                slug={slug}
+                documentKey={doc.key}
               />
-              {/* Both panels always exist, and only the one on screen has
-                  anything in it: a tab pointing at an element that is not there
-                  controls nothing, and an editor built inside a hidden box has
-                  no width to lay its text out in. */}
-              <div
-                id={panelIds.form}
-                role="tabpanel"
-                aria-labelledby={`${panelIds.form}-tab`}
-                hidden={view !== 'form'}
-                className={view === 'form' ? 'min-h-0 flex-1 overflow-auto pr-1' : undefined}
-              >
-                {view === 'form' && fields !== null ? (
-                  <SchemaForm
-                    slug={slug}
-                    env={env}
-                    defaultLocale={defaultLocale}
-                    documentKey={doc.key}
-                    fields={fields}
-                    locale={doc.locale}
-                    sharedPaths={sharedPaths}
-                    value={draft.content}
-                    problems={problems}
-                    // Back through the draft, which is the one place a document
-                    // becomes text: the form never holds a body of its own.
-                    onChange={(next) => void draft.applyJson(() => next)}
-                  />
-                ) : null}
-              </div>
-              <div
-                id={panelIds.json}
-                role="tabpanel"
-                aria-labelledby={`${panelIds.json}-tab`}
-                hidden={view !== 'json'}
-                className={view === 'json' ? 'flex min-h-0 flex-1 flex-col' : undefined}
-              >
-                {view === 'json' ? body : null}
-              </div>
-            </>
-          )}
-
-          {/* Under the editor rather than beside it: these are about the text,
-              and a person fixing one is reading the text while they do. Only
-              where there is a body a schema describes: nothing else can produce
-              a path, and a row under a Markdown editor would have nowhere to
-              send anybody — which is also why `save` only takes a refusal out
-              of the form's hands for a json body. In the form view only what no
-              field could hold, because everything else is already under the
-              control it is about. */}
-          <SchemaErrors
-            problems={doc.type === 'json' ? (view === 'form' ? unplaced : problems) : []}
-            onSelect={(problem) => {
-              // From the form there is no text to point at, so the row does the
-              // one thing that helps: it opens the view that has one.
-              if (view === 'form') {
-                // `show` rather than `choose`: this is the screen taking
-                // somebody to the text, not somebody saying they would rather
-                // have the text — and a remembered "json" would make every
-                // later visit open in the escape hatch.
-                show('json')
-                return
-              }
-              // The same walk the markers were placed by, over the same text —
-              // so the row and the marker can never send somebody to two
-              // different places.
-              const range = locate(draft.draft, problemSegments(problem.path))
-              editor.current?.focusAt(range?.from ?? 0)
-            }}
-          />
-        </div>
+            )}
+          </div>
+        )}
 
         {/* Named, because a complementary landmark with no name is just
             "complementary" in a screen reader's list of them — and named by
