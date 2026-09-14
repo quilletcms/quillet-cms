@@ -549,13 +549,17 @@ deployment's cap is refused before a byte is sent, in the same sentence the API
 would use; a file the API will not take — an unrecognised type, an executable
 renamed `.png`, an SVG with a script in it — is refused with the API's sentence
 from `fields.file`; a full project is refused with the quota sentence. The same
-bytes uploaded twice are one file, and the row says so. A tile opens a sheet:
-the preview, the name and alt text (the only two things about a file that
-change), the size and dimensions, the URL with a copy of it and of
+bytes uploaded twice are one file, and the row says so. Uploading offers a
+Public/Private choice up front, applied to every file in the batch; a project
+with no files yet still offers it, above an empty grid. A tile opens a sheet:
+the preview, the name, alt text and visibility (the three things about a file
+that change), the size and dimensions, the URL with a copy of it and of
 `{ "$asset": "<id>" }`, and **Used by** — every document in every environment
-that embeds the file, each a link. Delete is taken away while Used by is not
-empty, with the reason on the button; the API's 409 is what refuses, and the
-dashboard says it early.
+that embeds the file, each a link. Flipping a file from public to private warns
+that a cached copy elsewhere may go on being readable for up to a year, even
+though the origin stops answering at once. Delete is taken away while Used by
+is not empty, with the reason on the button; the API's 409 is what refuses, and
+the dashboard says it early.
 
 In the editor, a schema property marked `x-quillet.widget: "image"` or `"file"`
 is drawn as a field holding the chosen file's thumbnail, name and size, with
@@ -1058,8 +1062,10 @@ them nowhere, and delivery serves a body exactly as stored.
 
 ## Files and images
 
-An **asset** is a file in a project: bytes that never change, served from a
-public, keyless URL built on the asset's id. Uploading the same bytes twice
+An **asset** is a file in a project: bytes that never change, served by
+default from a public, keyless URL built on the asset's id — an asset marked
+`private` instead is served only against a signed, expiring token; see step 9
+below. Uploading the same bytes twice
 gives back the same asset rather than a second copy; a raster image can be asked
 for scaled and re-encoded through the same URL; and what an asset is _called_ is
 editable metadata that never moves the bytes or the URL.
@@ -1187,8 +1193,10 @@ GIF and anything that is not a raster image. `HEAD` answers everything `GET`
 does without reading the bytes, and on a variant some replica has already made
 it reads nothing either.
 
-**5. Rename it, describe it.** `name` and `alt` are editable; the bytes, the
-URL and the `ETag` are not.
+**5. Rename it, describe it.** `name`, `alt` and `visibility` are editable; the
+bytes and the `ETag` are not. The URL is stable for a `public` file, but a
+`private` one is re-signed on every read (see below), so it is not something a
+caller should compare or cache.
 
 ```bash
 curl -s -X PATCH "$API/projects/handbook/assets/dtvjcecnm6oavf6hxet3z5klky" -u "$CLI" \
@@ -1295,7 +1303,7 @@ curl -s "http://localhost:3000/d/v1/handbook/prod/content/pages/home" -u "$DELIV
 #  "content":{"hero":{"id":"dtvjcecnm6oavf6hxet3z5klky",
 #                     "url":"http://localhost:3000/d/v1/handbook/assets/dtvjcecnm6oavf6hxet3z5klky",
 #                     "name":"hero.png","mime":"image/png","size":45571,"width":2400,"height":1350,
-#                     "alt":"A workbench at first light",
+#                     "alt":"A workbench at first light","visibility":"public",
 #                     "variants":{"widths":[320,640,960,1280,1920],
 #                                 "formats":["webp","avif","jpeg","png"]}}},
 #  "_meta":{ ... "refs":[],"assets":[{"path":"hero","id":"dtvjcecnm6oavf6hxet3z5klky"}]}}
@@ -1319,13 +1327,57 @@ request notices. A `?at=` read is pinned to a version of the _document_ and
 never to a version of the asset: alt text is not versioned, and an asset deleted
 since is reported missing rather than served as a URL that 404s.
 
+**9. Make a file private.** `visibility` is `public` by default; set it to
+`private` on upload or with a later `PATCH`. A private file's bytes are served
+only against a signed, expiring token that the API mints as part of `url` — an
+id alone is not enough:
+
+```bash
+curl -s -F file=@confidential.pdf -F visibility=private \
+  "$API/projects/handbook/assets" -u "$CLI"
+# {"id":"f3n9x2q7w1e5r8t4y6u2i9o3",
+#  "url":"http://localhost:3000/d/v1/handbook/assets/f3n9x2q7w1e5r8t4y6u2i9o3?exp=1757894400&sig=Yk9…",
+#  "visibility":"private", ... }
+
+curl -I "http://localhost:3000/d/v1/handbook/assets/f3n9x2q7w1e5r8t4y6u2i9o3"
+# HTTP/1.1 404 Not Found   no `exp`/`sig` — the same 404 an unknown id gets
+
+curl -I "http://localhost:3000/d/v1/handbook/assets/f3n9x2q7w1e5r8t4y6u2i9o3?exp=1757894400&sig=Yk9…"
+# HTTP/1.1 200 OK
+```
+
+The token is bound to the asset and the project, lives six to twelve hours, and
+is re-minted on every read of the asset through the management API or through
+an inlined document — a consumer never mints one itself. Because `url` already
+carries a query, a `?w=` or `?f=` asked for on a private asset must be appended
+with `&`, never a second `?`, or the signature no longer matches what was
+signed.
+
+A delivery key only receives a private asset's `url` when it holds the
+`assets:private` scope; without it, `_meta.assets` still names the pointer but
+the inlined object's `url` is `null`, so a page can draw a placeholder rather
+than a broken image:
+
+```bash
+curl -s -X POST "$API/projects/handbook/keys" -u "$CLI" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Gated pages","kind":"delivery","scopes":["content:read","assets:private"],"env":"prod"}'
+```
+
+A single signed token cannot be individually revoked — flipping the asset's
+`visibility` and rotating `ASSET_SIGNING_SECRET` are the two controls, and
+either invalidates every token outstanding for it at once. Flipping a `public`
+file to `private` is the one that needs care in the other direction: the
+origin stops answering it at once, but a copy already cached by a CDN or a
+browser may go on being readable for as long as it was cached — up to a year,
+since a public asset is served `immutable`.
+
 ### Not in this slice
 
 - **The dashboard's Media page**, its upload queue, the asset sheet and the
   picker: the sibling dashboard slice.
-- **Private assets, folders and tags, and video transcoding.** Every asset URL
-  is public and keyless by design, an asset belongs to a project and nothing
-  smaller, and a video is stored and served as it arrived.
+- **Folders, tags, and video transcoding.** An asset belongs to a project and
+  nothing smaller, and a video is stored and served as it arrived.
 
 ## Browser verification
 

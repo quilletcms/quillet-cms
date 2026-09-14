@@ -4,13 +4,16 @@ import { COULD_NOT_READ } from '../delivery/inputs'
 import { VARIANT_FORMATS, type VariantFormat } from './views'
 
 /**
- * What `?w=` and `?f=` are, for the document.
+ * What `?w=`, `?f=`, `?exp=` and `?sig=` are, for the document.
  *
  * The schema alone, and in the assets module rather than in the delivery one,
  * because the bytes route documents these parameters from the moment it exists
  * while the machinery that acts on them arrives with variants (§7): until then
  * every query answers the original, which is also the permanent answer for an
- * SVG, an animated GIF and anything that is not a raster image.
+ * SVG, an animated GIF and anything that is not a raster image. `exp`/`sig`
+ * are minted by the API and read directly off the raw query by
+ * `AssetSigner.verify`, never through `parseVariantQuery` below — they are
+ * declared here only so a generated client can see them at all.
  */
 export const variantQuerySchema = z.object({
   w: z
@@ -19,7 +22,8 @@ export const variantQuerySchema = z.object({
     .meta({
       description:
         'One of the configured widths (`ASSET_IMAGE_WIDTHS`). At or above the image’s ' +
-        'own width serves the image’s width — never an upscale.',
+        'own width serves the image’s width — never an upscale. A private asset’s `url` ' +
+        'already carries `?exp=…&sig=…`; append this with `&`, not a second `?`.',
     }),
   f: z
     .string()
@@ -29,17 +33,34 @@ export const variantQuerySchema = z.object({
         'One of `webp`, `avif`, `jpeg`, `png`. Absent keeps the original’s format; a ' +
         'GIF becomes `png`.',
     }),
+  exp: z
+    .string()
+    .optional()
+    .meta({
+      description:
+        'Minted by the API as part of a private asset’s `url`. Required to read a ' +
+        'private file; ignored on a public one. Never construct this yourself.',
+    }),
+  sig: z
+    .string()
+    .optional()
+    .meta({
+      description:
+        'Minted by the API as part of a private asset’s `url`. Required to read a ' +
+        'private file; ignored on a public one. Never construct this yourself.',
+    }),
 })
 
 /**
- * A width, written the one way a width is written.
+ * A whole number, written the one way a whole number is written.
  *
  * `Number()` alone accepts `0x280`, `6.4e2`, `640.0` and ` 640` as 640. The
  * bytes would be identical and the cache key the same, but each is a distinct
- * URL a CDN stores separately — and the allow-list is precisely what is
- * supposed to bound how many of those can exist for one asset.
+ * URL a CDN stores separately — here that is what the allow-list is supposed
+ * to bound; on `asset-signer.ts`'s `exp` it is a distinct cache entry per
+ * spelling of the same token, for a value that never has more than one form.
  */
-const WHOLE_NUMBER = /^\d+$/
+export const WHOLE_NUMBER = /^\d+$/
 
 /** What a caller asked for, before the image itself has a say (§7.1). */
 export type VariantRequest = { width: number | null; format: VariantFormat | null }
