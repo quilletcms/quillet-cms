@@ -23,3 +23,30 @@ export function EditorToolbar({
     </div>
   )
 }
+
+/**
+ * Opens and closes the live pane (Task 6, design §7.2).
+ *
+ * A plain toggle button rather than a third tab on `ViewToggle`: Form and
+ * JSON are two views of the *same* body, where only one can be on screen —
+ * that is what a tablist is for. The preview is a second, independent thing
+ * to look at beside whichever of those is open, so it is a button with a
+ * pressed state, not a third stop on that tablist.
+ */
+export function PreviewToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={open}
+      onClick={onToggle}
+      className={[
+        'rounded-lg border px-3 py-1 text-sm font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
+        open
+          ? 'border-transparent bg-secondary text-secondary-foreground'
+          : 'text-muted-foreground hover:text-foreground',
+      ].join(' ')}
+    >
+      Preview
+    </button>
+  )
+}
