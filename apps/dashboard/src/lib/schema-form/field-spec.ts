@@ -79,6 +79,44 @@ export const LANGUAGE_NAMES: Record<CodeLanguage, string> = {
   shell: 'Shell',
 }
 
+/**
+ * What a field is *for*, as opposed to what it holds.
+ *
+ * The same eight the API gates in `apps/api/src/schemas/x-quillet.ts`, and the
+ * two lists have to stay equal: a role the API accepts and this does not is a
+ * component that saves and then loses its Form view, which is a bug nobody
+ * would think to look for under "role".
+ *
+ * A widget chooses the control that edits a value; a role says what the value
+ * means on the page. They are independent — a `textarea` may be a body or an
+ * eyebrow — which is why they are two keywords and not one.
+ */
+export const ROLES = [
+  'heading',
+  'eyebrow',
+  'body',
+  'media',
+  'action',
+  'meta',
+  'hidden',
+  'seo',
+] as const
+
+export type Role = (typeof ROLES)[number]
+
+/**
+ * The role a schema node writes, or `undefined` for one that writes none.
+ *
+ * A value outside the list is dropped rather than refused. The API is the gate
+ * — it answers 422 with `Choose one of: …` while the author has the schema open
+ * — and a dashboard that refused to draw a form over an unrecognised hint would
+ * be a second and stricter opinion about a body the server already accepted.
+ */
+export function roleOf(schema: Record<string, unknown>): Role | undefined {
+  const role = extensionOf(schema).role
+  return ROLES.includes(role as Role) ? (role as Role) : undefined
+}
+
 /** The three kinds that fit in one control — and so in one chip of a list. */
 export type PrimitiveSpec =
   | {
@@ -109,6 +147,14 @@ export interface Named {
    * a field that is translated.
    */
   translatable: boolean
+  /**
+   * What this field is for, where the schema says (design §3.3).
+   *
+   * Read by the preview and by nothing else: the form does not change because a
+   * field is a heading. `undefined` means the preview infers one (design §5.2),
+   * which is the case for almost every field almost always.
+   */
+  role?: Role
 }
 
 /**

@@ -26,9 +26,11 @@ const DE = fx.documentView({
   updatedAt: '2026-09-12T00:00:00.000Z',
 })
 
+const NO_PAGES = new Set<string>()
+
 describe('contentRows', () => {
   it('is one row per document, numbered by the default locale', () => {
-    const rows = contentRows([DE, EN], 'en-US')
+    const rows = contentRows([DE, EN], 'en-US', NO_PAGES)
     expect(rows).toHaveLength(1)
     const [row] = rows
     expect(row?.title).toBe('Hero')
@@ -40,7 +42,7 @@ describe('contentRows', () => {
   })
 
   it('falls back to whichever locale exists when the default does not', () => {
-    const rows = contentRows([DE], 'en-US')
+    const rows = contentRows([DE], 'en-US', NO_PAGES)
     expect(rows[0]?.title).toBe('Held')
     expect(rows[0]?.version).toBe(1)
   })
@@ -49,9 +51,29 @@ describe('contentRows', () => {
     const rows = contentRows(
       [fx.documentView({ key: 'landing/spring', schema: 'page', effectiveSchema: 'page' })],
       'en-US',
+      NO_PAGES,
     )
     expect(rows[0]?.kind).toBe('instance')
     expect(rows[0]?.component).toBe('page')
+  })
+
+  it('carries the component for a page row too, not only a plain instance', () => {
+    // A page is a component instance too (design §3.5): losing the component
+    // name the moment a row becomes a page would be a silent regression, not
+    // a loud one — nothing else would fail.
+    const rows = contentRows(
+      [
+        fx.documentView({
+          key: 'pages/about',
+          schema: 'landing-page',
+          effectiveSchema: 'landing-page',
+        }),
+      ],
+      'en-US',
+      new Set(['landing-page']),
+    )
+    expect(rows[0]?.kind).toBe('page')
+    expect(rows[0]?.component).toBe('landing-page')
   })
 })
 

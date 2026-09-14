@@ -11,12 +11,19 @@ import {
   LANGUAGE_NEEDS_CODE,
   NO_DEFAULT_HERE,
   ORDER_NEEDS_PROPERTIES,
+  PAGE_IS_ROOT,
   PATTERN_MAY_BACKTRACK,
   PATTERN_TOO_LONG,
   PATTERN_WILL_NOT_COMPILE,
   PREVIEW_IS_ROOT,
   metaValidator,
   PREVIEW_MUST_BE_TEXT,
+  ROLE_ACTION_NEEDS_LINK,
+  ROLE_CHOICES,
+  ROLE_IS_FIELD,
+  ROLE_MEDIA_NEEDS_FILE,
+  ROLE_SEO_NEEDS_GROUP,
+  roleNeedsText,
   SCHEMA_ID,
   SINGLETON_IS_ROOT,
   TITLE_TOO_LONG,
@@ -681,5 +688,160 @@ describe('the component settings', () => {
       'content.$defs.box.oneOf.1': BLOCKS_BY_NAME,
       'content.properties.box.$ref': BAD_REF,
     })
+  })
+
+  it('accepts a page component with roles on its fields', () => {
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        title: 'Landing page',
+        properties: {
+          headline: { type: 'string', 'x-quillet': { role: 'heading' } },
+          blurb: { type: 'string', 'x-quillet': { widget: 'textarea', role: 'body' } },
+        },
+        'x-quillet': { page: true, order: ['headline', 'blurb'] },
+      }),
+    ).toBeNull()
+  })
+
+  it('takes only `true` for page', () => {
+    for (const page of [false, 'yes']) {
+      expect(
+        validateSchemaDocument({
+          type: 'object',
+          properties: { headline: { type: 'string' } },
+          'x-quillet': { order: ['headline'], page },
+        }),
+      ).toEqual({ 'content.x-quillet.page': 'Leave page out unless it is true.' })
+    }
+  })
+
+  it('names the roles it knows', () => {
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { headline: { type: 'string', 'x-quillet': { role: 'title' } } },
+        'x-quillet': { order: ['headline'] },
+      }),
+    ).toEqual({ 'content.properties.headline.x-quillet.role': ROLE_CHOICES })
+  })
+
+  it('keeps page at the root', () => {
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { headline: { type: 'string', 'x-quillet': { page: true } } },
+        'x-quillet': { order: ['headline'] },
+      }),
+    ).toEqual({ 'content.properties.headline.x-quillet.page': PAGE_IS_ROOT })
+  })
+
+  it('keeps role off the root', () => {
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { headline: { type: 'string' } },
+        'x-quillet': { order: ['headline'], role: 'heading' },
+      }),
+    ).toEqual({ 'content.x-quillet.role': ROLE_IS_FIELD })
+  })
+
+  it('wants a text field for heading, eyebrow and body', () => {
+    for (const role of ['heading', 'eyebrow', 'body']) {
+      expect(
+        validateSchemaDocument({
+          type: 'object',
+          properties: { count: { type: 'number', 'x-quillet': { role } } },
+          'x-quillet': { order: ['count'] },
+        }),
+      ).toEqual({ 'content.properties.count.x-quillet.role': roleNeedsText(role) })
+    }
+  })
+
+  it('wants a file field for media', () => {
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { headline: { type: 'string', 'x-quillet': { role: 'media' } } },
+        'x-quillet': { order: ['headline'] },
+      }),
+    ).toEqual({ 'content.properties.headline.x-quillet.role': ROLE_MEDIA_NEEDS_FILE })
+  })
+
+  it('takes media on each of the three file widgets', () => {
+    for (const widget of ['image', 'video', 'file']) {
+      expect(
+        validateSchemaDocument({
+          type: 'object',
+          properties: { art: { type: 'object', 'x-quillet': { widget, role: 'media' } } },
+          'x-quillet': { order: ['art'] },
+        }),
+      ).toBeNull()
+    }
+  })
+
+  it('takes action on a link, and on a uri string', () => {
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { cta: { type: 'object', 'x-quillet': { widget: 'link', role: 'action' } } },
+        'x-quillet': { order: ['cta'] },
+      }),
+    ).toBeNull()
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { href: { type: 'string', format: 'uri', 'x-quillet': { role: 'action' } } },
+        'x-quillet': { order: ['href'] },
+      }),
+    ).toBeNull()
+  })
+
+  it('refuses action on a plain string', () => {
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { label: { type: 'string', 'x-quillet': { role: 'action' } } },
+        'x-quillet': { order: ['label'] },
+      }),
+    ).toEqual({ 'content.properties.label.x-quillet.role': ROLE_ACTION_NEEDS_LINK })
+  })
+
+  it('wants a group for seo', () => {
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: { seo: { type: 'string', 'x-quillet': { role: 'seo' } } },
+        'x-quillet': { order: ['seo'] },
+      }),
+    ).toEqual({ 'content.properties.seo.x-quillet.role': ROLE_SEO_NEEDS_GROUP })
+  })
+
+  it('takes seo on a group', () => {
+    expect(
+      validateSchemaDocument({
+        type: 'object',
+        properties: {
+          seo: {
+            type: 'object',
+            properties: { title: { type: 'string' } },
+            'x-quillet': { role: 'seo' },
+          },
+        },
+        'x-quillet': { order: ['seo'] },
+      }),
+    ).toBeNull()
+  })
+
+  it('takes meta and hidden on any field', () => {
+    for (const role of ['meta', 'hidden']) {
+      expect(
+        validateSchemaDocument({
+          type: 'object',
+          properties: { count: { type: 'number', 'x-quillet': { role } } },
+          'x-quillet': { order: ['count'] },
+        }),
+      ).toBeNull()
+    }
   })
 })

@@ -7,14 +7,7 @@ import { codeTheme } from './code-theme'
 import { contentLabel, readOnlyExtension } from './content-label'
 import { useIsDark } from '@/lib/theme'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { useMediaQuery } from '@/lib/use-media-query'
-
-/**
- * Below this the two panes stop being readable side by side — each would be
- * around 40 characters wide, which is neither a place to write nor a preview
- * worth looking at.
- */
-const NARROW = '(max-width: 1024px)'
+import { NARROW, useMediaQuery } from '@/lib/use-media-query'
 
 interface MarkdownEditorProps {
   value: string

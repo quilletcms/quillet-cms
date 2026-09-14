@@ -1,6 +1,6 @@
 import { isObject } from './json-schema-problems'
 import { bareRefNames } from './schema-refs'
-import { CODE_LANGUAGES, type CodeLanguage } from './schema-form/field-spec'
+import { CODE_LANGUAGES, ROLES, type CodeLanguage, type Role } from './schema-form/field-spec'
 // `orderedNames` is imported rather than copied: §2.2's reader is one rule, and
 // this file and `simple-schema.ts` held it twice, byte for byte. They agreed;
 // nothing kept them agreeing.
@@ -149,6 +149,13 @@ export interface BuilderField {
   uniqueItems: boolean
   /** The value the field starts with, as its own control typed it (§3.6). */
   default?: unknown
+  /**
+   * `x-quillet.role`, carried the same way `page` is carried on
+   * `BuilderComponent` — no control of its own, so a role written by hand (the
+   * seeded SEO group's, or anybody else's) survives the next builder save
+   * instead of being dropped as though the person had never set it (§3.8).
+   */
+  role?: Role
   /** A Group's own fields: 1–50, leaves only. */
   fields: BuilderField[]
 }
@@ -174,6 +181,15 @@ export interface BuilderComponent {
   /** The name of a root string field, or `''` for None. */
   preview: string
   singleton: boolean
+  /**
+   * Whether this component describes a page (design §3.4) — carried the same
+   * way `singleton` is, with no control of its own: the flag is a decision the
+   * New page route's seed makes once, on the way in, and the builder's job is
+   * only to keep it from being lost on the next save. Without this, opening a
+   * seeded page on the Builder tab and saving would silently un-flag it — the
+   * one thing the seed exists to make true.
+   */
+  page: boolean
   fields: BuilderField[]
 }
 
@@ -203,7 +219,15 @@ export function newField(): BuilderField {
 
 /** An empty component, which is what New component opens on. */
 export function newComponent(): BuilderComponent {
-  return { dialect: '', title: '', description: '', preview: '', singleton: false, fields: [] }
+  return {
+    dialect: '',
+    title: '',
+    description: '',
+    preview: '',
+    singleton: false,
+    page: false,
+    fields: [],
+  }
 }
 
 // ── emitting ────────────────────────────────────────────────────────────────
@@ -221,6 +245,10 @@ function extensionFor(field: BuilderField): Record<string, unknown> | undefined 
   // Written only when it is off: `true` is the keyword's default, and writing
   // it on every field would put a keyword in every property for no fact.
   if (!field.translatable) x.translatable = false
+  // Carried, not controlled — the same reason `page` survives a save with no
+  // widget of its own: a role is set by hand (or seeded, as the SEO group is)
+  // and the builder's job is only to not lose it (§3.8).
+  if (field.role !== undefined) x.role = field.role
   switch (field.type) {
     case 'longtext':
       x.widget = 'textarea'
@@ -363,6 +391,7 @@ export function emitSchema(component: BuilderComponent): Record<string, unknown>
   const x: Record<string, unknown> = {}
   if (component.preview !== '') x.preview = component.preview
   if (component.singleton) x.singleton = true
+  if (component.page) x.page = true
   // Written whenever there is one, whatever else is left out: the order *is*
   // content (§2.2), and a save that dropped it would be a reorder the content
   // hash cannot see. A component with no fields has no order, and says so by
@@ -555,6 +584,7 @@ function readComponent(
     description: stringOr(schema.description),
     preview: stringOr(x.preview),
     singleton: x.singleton === true,
+    page: x.page === true,
     fields: orderedNames(schema, properties).map((name) =>
       readField(name, properties[name], required.has(name)),
     ),
@@ -569,6 +599,7 @@ function readField(name: string, property: unknown, required: boolean): BuilderF
   field.label = stringOr(x.label)
   field.help = stringOr(x.help)
   field.translatable = x.translatable !== false
+  if (ROLES.includes(x.role as Role)) field.role = x.role as Role
 
   if (typeof property.$ref === 'string') {
     return {
@@ -577,6 +608,7 @@ function readField(name: string, property: unknown, required: boolean): BuilderF
       label: '',
       help: '',
       translatable: true,
+      role: undefined,
       target: property.$ref,
     }
   }

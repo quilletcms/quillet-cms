@@ -2,6 +2,7 @@ import { useDeferredValue, useMemo, useState } from 'react'
 import { createFileRoute, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { z } from 'zod'
 import { useAllDocuments, useFolderMeta } from '@/api/hooks/documents'
+import { useSchemas } from '@/api/hooks/schemas'
 import { NewDocumentDialog } from '@/components/docs/new-document-dialog'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
@@ -25,7 +26,7 @@ import {
   narrow,
   order,
 } from '@/components/content/content-rows'
-import { KIND_LABEL, KINDS, type ContentKind } from '@/lib/content-kind'
+import { KIND_LABEL, KINDS, pageNamesOf, type ContentKind } from '@/lib/content-kind'
 
 const shell = getRouteApi('/_app/p/$project')
 const docs = getRouteApi('/_app/p/$project/content')
@@ -39,7 +40,7 @@ const docs = getRouteApi('/_app/p/$project/content')
  */
 const search = z.object({
   q: z.string().optional(),
-  type: z.enum(['document', 'instance', 'schema']).optional(),
+  type: z.enum(['page', 'document', 'instance', 'schema']).optional(),
   sort: z.enum(['title', 'key', 'version', 'createdAt', 'updatedAt']).optional(),
   dir: z.enum(['asc', 'desc']).optional(),
 })
@@ -159,11 +160,13 @@ function ContentIndex() {
   const { q = '', type, sort = DEFAULT_SORT, dir = DEFAULT_DIR } = Route.useSearch()
   const navigate = useNavigate()
   const documents = useAllDocuments(project.slug, env.key, '')
+  const schemas = useSchemas(project.slug, env.key)
   const [shown, setShown] = useState(PAGE)
 
+  const pages = useMemo(() => pageNamesOf(schemas.data?.items ?? []), [schemas.data])
   const rows = useMemo(
-    () => contentRows(documents.items, project.defaultLocale),
-    [documents.items, project.defaultLocale],
+    () => contentRows(documents.items, project.defaultLocale, pages),
+    [documents.items, project.defaultLocale, pages],
   )
   // The list lags the box rather than the box lagging the typist: filtering a
   // whole environment on every keystroke is the work, and it is not urgent.
@@ -244,7 +247,7 @@ function ContentIndex() {
         // for both reasons, and the two are different facts.
         <EmptyState
           title="No content yet"
-          description="Nothing has been created in this environment. Make a document or a component instance to start."
+          description="Nothing has been created in this environment. Make a page, a document or a component instance to start."
         />
       ) : ordered.length === 0 ? (
         <EmptyState title="No content matches" description={describeFilter(needle, type)} />

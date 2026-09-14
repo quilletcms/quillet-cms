@@ -2,7 +2,8 @@ import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { CornerLeftUp } from 'lucide-react'
 import { useAllDocuments, useFolderMetas } from '@/api/hooks/documents'
-import { KIND_LABEL, kindOf, type ContentKind } from '@/lib/content-kind'
+import { useSchemas } from '@/api/hooks/schemas'
+import { KIND_LABEL, kindOf, pageNamesOf, type ContentKind } from '@/lib/content-kind'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
 import { buildTree, leafName, parentPrefix, type TreeDocument, type TreeFolder } from '@/lib/tree'
@@ -29,7 +30,7 @@ interface DocumentTreeProps {
   /** The document open beside the tree, or `null` when the summary is. */
   openKey: string | null
   /**
-   * Which of the three kinds this tree holds (spec §4).
+   * Which of the four kinds this tree holds (spec §4).
    *
    * Not to be read as the `Row` union's own `kind` below, which says whether a
    * row is a folder or a document — a different axis entirely.
@@ -87,11 +88,17 @@ export function DocumentTree({
   // The folder this section is looking at: the URL's, or the one it is rooted
   // at and never leaves.
   const at = rootPrefix ?? prefix
-  // Named for the section: three of these are on screen at once, and three
-  // live regions all saying "Loading documents" would be three things claiming
+  // Named for the section: four of these are on screen at once, and four
+  // live regions all saying "Loading documents" would be four things claiming
   // to be the same one.
   const loading = `Loading ${KIND_LABEL[kind].toLowerCase()}s`
   const documents = useAllDocuments(project.slug, env, at)
+  // The schema listing this section's `kindOf` needs to tell a page from a
+  // plain instance. A second query rather than a prop, because `env` here is
+  // already resolved and every one of the four trees needs its own current
+  // answer as the environment they share changes.
+  const schemas = useSchemas(project.slug, env)
+  const pages = useMemo(() => pageNamesOf(schemas.data?.items ?? []), [schemas.data])
   /**
    * The listing narrowed to this section's kind, *before* the tree is built.
    *
@@ -102,8 +109,8 @@ export function DocumentTree({
    * kind, at any depth, and its count is of that kind only (§4.3).
    */
   const mine = useMemo(
-    () => documents.items.filter((item) => kindOf(item) === kind),
-    [documents.items, kind],
+    () => documents.items.filter((item) => kindOf(item, pages) === kind),
+    [documents.items, pages, kind],
   )
   const { folders, documents: leaves } = useMemo(() => buildTree(mine, at), [mine, at])
 

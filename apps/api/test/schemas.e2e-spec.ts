@@ -1301,6 +1301,7 @@ describe('schema documents', () => {
           fields: 2,
           embeds: [],
           singleton: false,
+          page: false,
         },
         // Bound by `landing/_index`'s `defaultSchema`, which nothing on the
         // row itself says: the count resolves the inherited binding.
@@ -1313,8 +1314,39 @@ describe('schema documents', () => {
           fields: 2,
           embeds: [],
           singleton: false,
+          page: false,
         },
       ])
+    })
+
+    it('says which components are pages', async () => {
+      const { api, cookie, slug } = await fixture()
+      await api
+        .put('_schemas/landing-page', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            properties: { headline: { type: 'string' } },
+            'x-quillet': { page: true, order: ['headline'] },
+          },
+        })
+        .expect(200)
+      await api
+        .put('_schemas/button', 'en-US', {
+          type: 'json',
+          content: {
+            type: 'object',
+            properties: { label: { type: 'string' } },
+            'x-quillet': { order: ['label'] },
+          },
+        })
+        .expect(200)
+
+      const res = await list(slug, cookie).expect(200)
+      const rows = Object.fromEntries(
+        res.body.items.map((item: { name: string; page: boolean }) => [item.name, item.page]),
+      )
+      expect(rows).toEqual({ 'landing-page': true, button: false })
     })
 
     it('counts a document that inherits the schema from a folder above it', async () => {
@@ -1338,6 +1370,7 @@ describe('schema documents', () => {
           fields: 2,
           embeds: [],
           singleton: false,
+          page: false,
         },
       ])
     })

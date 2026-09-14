@@ -20,15 +20,15 @@ import type { components } from '@/api/schema'
 type DocumentView = components['schemas']['DocumentView']
 
 /**
- * The two views of one draft, and the list of what is made from it (§3.1).
+ * The three views of one draft, and the list of what is made from it (§3.1).
  *
  * `instances` is the odd one and deliberately so: it is not a view of the
  * draft at all, which is why the force below leaves it alone.
  */
-export type BuilderTab = 'builder' | 'json' | 'instances'
+export type BuilderTab = 'builder' | 'json' | 'preview' | 'instances'
 
 /**
- * The two panels the Builder/JSON tabs control.
+ * The three panels the Builder/JSON/Preview tabs control.
  *
  * Fixed ids rather than generated ones because each tab's own id is derived
  * from them, and a tab that named a panel nobody could find would be a tablist
@@ -37,6 +37,7 @@ export type BuilderTab = 'builder' | 'json' | 'instances'
 export const BUILDER_PANELS: Record<BuilderTab, string> = {
   builder: 'component-builder',
   json: 'component-json',
+  preview: 'component-preview',
   instances: 'component-instances',
 }
 
@@ -44,6 +45,7 @@ export const BUILDER_PANELS: Record<BuilderTab, string> = {
 export const BUILDER_TABS: readonly { value: BuilderTab; label: string }[] = [
   { value: 'builder', label: 'Builder' },
   { value: 'json', label: 'JSON' },
+  { value: 'preview', label: 'Preview' },
   { value: 'instances', label: 'Instances' },
 ]
 
@@ -106,6 +108,14 @@ interface Options {
   urlEnv: string | undefined
   /** The document the component is, or `null` for one that does not exist yet. */
   doc: DocumentView | null
+  /**
+   * What a new component starts from instead of `newComponent()`'s empty one —
+   * `pageSeedSchema()` for `/components/new?kind=page`. Ignored once `doc` is
+   * not `null`: an existing component's own body is always the authority, and
+   * a seed reaching this far on an edit screen would be a body silently
+   * overwritten out from under it.
+   */
+  seed?: Record<string, unknown>
 }
 
 export interface BuilderDraft {
@@ -147,7 +157,15 @@ export interface BuilderDraft {
  * a person half-way through typing `{"type":"objec` in the JSON tab would
  * otherwise have the builder's model rewritten under their hands.
  */
-export function useBuilderDraft({ slug, env, locale, name, urlEnv, doc }: Options): BuilderDraft {
+export function useBuilderDraft({
+  slug,
+  env,
+  locale,
+  name,
+  urlEnv,
+  doc,
+  seed,
+}: Options): BuilderDraft {
   const navigate = useNavigate()
   const put = usePutDocument(slug, env)
 
@@ -155,7 +173,7 @@ export function useBuilderDraft({ slug, env, locale, name, urlEnv, doc }: Option
   // authority while the Builder tab is. One `source` says which, so nothing has
   // to guess which of two states is stale.
   const initial = useMemo(() => {
-    const content = doc?.content ?? emitSchema(newComponent())
+    const content = doc?.content ?? seed ?? emitSchema(newComponent())
     const parsed = parseSchema(content)
     return {
       content,
@@ -265,19 +283,23 @@ export function useBuilderDraft({ slug, env, locale, name, urlEnv, doc }: Option
     return result.buildable ? null : result.reason
   }, [source, text])
 
-  // The force is between Builder and JSON only. Instances is not a view of the
-  // draft, and being unable to reach it because the schema text is mid-edit
-  // would be a new dead end in place of the old one.
-  const tab: BuilderTab = blocked !== null && chosen === 'builder' ? 'json' : chosen
+  // The force covers the two tabs that are views of the draft: a preview of a
+  // schema that will not parse has nothing to draw, exactly as the builder has
+  // nothing to populate. Instances is not a view of the draft and is left
+  // alone — being unable to reach it because the schema text is mid-edit would
+  // be a new dead end in place of the old one.
+  const tab: BuilderTab =
+    blocked !== null && (chosen === 'builder' || chosen === 'preview') ? 'json' : chosen
 
   const chooseTab = useCallback(
     (next: BuilderTab) => {
-      if (next === 'instances') {
-        // Nothing to serialise and nothing to parse: this is a view of what is
-        // made from the component, not of the component. Not remembered
-        // either — it is somewhere you go, not somewhere you should land by
-        // default on a screen whose point is the fields.
-        setChosen('instances')
+      if (next === 'preview' || next === 'instances') {
+        // Neither is somewhere to land by default on a screen whose point is
+        // the fields, so neither is remembered. Preview reads the draft through
+        // whichever source is authoritative, so there is nothing to serialise;
+        // Instances is a view of what is made from the component, not of the
+        // component, so there is nothing to parse either.
+        setChosen(next)
         return
       }
       if (next === 'json') {

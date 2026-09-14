@@ -140,6 +140,7 @@ export function ComponentsTable({ project, env, urlEnv, items, onFailure }: Comp
                   {item.singleton ? (
                     <p className="text-xs text-muted-foreground">Singleton</p>
                   ) : null}
+                  {item.page ? <p className="text-xs text-muted-foreground">Page</p> : null}
                 </td>
                 <td className="px-4 py-2 align-top">{fieldsText(item.fields)}</td>
                 {/* An em dash rather than "None": a component whose document
