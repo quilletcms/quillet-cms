@@ -23,6 +23,13 @@ const shell = getRouteApi('/_app/p/$project')
 const search = z.object({
   versions: z.boolean().optional(),
   version: z.number().int().optional(),
+  /**
+   * Which tab is on show, for the one tab that has to be linkable: the library
+   * points at `?tab=instances`, and a remembered preference cannot be linked
+   * to. Absent, the remembered Builder/JSON choice decides — the URL says where
+   * you are, storage says where you land.
+   */
+  tab: z.enum(['builder', 'json', 'instances']).optional(),
 })
 
 export const Route = createFileRoute('/_app/p/$project/components/$name')({
@@ -40,7 +47,7 @@ function BuilderPage() {
   const { project, env } = shell.useLoaderData()
   const { env: urlEnv } = shell.useSearch()
   const { name } = Route.useParams()
-  const { versions, version } = Route.useSearch()
+  const { versions, version, tab } = Route.useSearch()
   const navigate = useNavigate()
   // Bumped by a restore, and it is part of the builder's key: the draft is
   // seeded from the document once, on the way in, so a body the sheet has just
@@ -97,6 +104,7 @@ function BuilderPage() {
       urlEnv={urlEnv}
       name={name}
       doc={doc.data}
+      urlTab={tab}
       versionsOpen={versions === true}
       onVersionsChange={(open) =>
         void navigate({

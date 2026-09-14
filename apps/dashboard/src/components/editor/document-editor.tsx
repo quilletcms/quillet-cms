@@ -11,6 +11,7 @@ import { HistorySheet } from '@/components/versions/history-sheet'
 import { PublishControls } from '@/components/versions/publish-controls'
 import { SchemaForm } from '@/components/schema-form/schema-form'
 import { copy } from '@/lib/copy'
+import { blockText } from '@/lib/insert-block'
 import { locate } from '@/lib/json-locate'
 import { isIndexKey, isSchemaKey, SCHEMAS_SEGMENT } from '@/lib/key'
 import { problemSegments } from '@/lib/json-schema-problems'
@@ -214,6 +215,13 @@ export function DocumentEditor({
               defaultLocale={defaultLocale}
               documentKey={doc.key}
               onInsert={(key) => editor.current?.insertText(`{ "$ref": "${key}" }`)}
+              // The block is indented where the reference is not: one line can
+              // land anywhere, a pretty-printed object cannot.
+              onInsertBlock={(name, schemas) => {
+                const api = editor.current
+                if (!api) return
+                api.insertText(blockText(name, schemas[name], schemas, api.columnAtCursor()))
+              }}
             />
           </>
         ) : undefined

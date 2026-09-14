@@ -37,7 +37,9 @@ beforeEach(() => {
 /** Opens the dialog from the folder in view, and hands back its key input. */
 async function openDialog(path = '/p/acme/docs?prefix=docs%2F') {
   const rendered = await renderRoute(path)
-  await userEvent.click(await screen.findByRole('button', { name: 'New document' }))
+  // A kind first, then the form that suits it: the button is a menu now.
+  await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Document' }))
   return { ...rendered, key: await screen.findByLabelText('Key') }
 }
 
@@ -256,4 +258,102 @@ describe('a folder whose component is a singleton', () => {
       document.getElementById(key.getAttribute('aria-describedby')!.split(' ').pop()!),
     ).toHaveTextContent('`settings` is a singleton; its one instance is `_singletons/settings`.')
   })
+})
+
+/**
+ * Making content is a choice of kind, then a form that suits it (spec §4.2).
+ *
+ * A component instance was reachable only from a row menu on another screen,
+ * which is most of "the process of creating component instances is not clear".
+ */
+const ROOT = '/p/acme/docs'
+
+describe('the New menu', () => {
+  it('offers a document or a component instance', async () => {
+    await renderRoute(ROOT)
+    await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+    expect(screen.getByRole('menuitem', { name: 'Document' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Component instance' })).toBeInTheDocument()
+  })
+
+  it('still creates a plain document, unchanged', async () => {
+    await renderRoute(ROOT)
+    await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Document' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New document' })
+    expect(within(dialog).getByLabelText('Key')).toBeInTheDocument()
+  })
+
+  it('creates an instance from Content, seeded and bound', async () => {
+    await renderRoute(ROOT)
+    await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Component instance' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New component instance' })
+
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Component' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'hero' }))
+
+    const key = within(dialog).getByLabelText('Key')
+    await userEvent.clear(key)
+    await userEvent.type(key, 'from-content')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create instance' }))
+
+    await waitFor(() => {
+      const written = state.documents.get('from-content@en-US')
+      expect(written?.schema).toBe('hero')
+      // Seeded rather than empty: the API measures every write against the
+      // component in force, so `{}` for a component with a required field
+      // would be refused.
+      expect(written?.content).not.toEqual({})
+    })
+  })
+})
+
+/**
+ * A singleton has one instance and it lives at a key of its own (spec §4.3).
+ *
+ * The library's row menu never offers "New instance" for one — it offers "Open
+ * instance" — so `NewInstanceForm` has never had to know. A Component select
+ * that lists every component does have to.
+ */
+it('sends a singleton to its one fixed key rather than creating a second', async () => {
+  await renderRoute(ROOT)
+  await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Component instance' }))
+  const dialog = await screen.findByRole('dialog', { name: 'New component instance' })
+
+  await userEvent.click(within(dialog).getByRole('combobox', { name: 'Component' }))
+  await userEvent.click(await screen.findByRole('option', { name: 'Settings' }))
+
+  // The sentence the dashboard already owns, not a second one written here.
+  expect(await within(dialog).findByText(/is a singleton/)).toBeInTheDocument()
+  // And no form to create a second with.
+  expect(within(dialog).queryByRole('button', { name: 'Create instance' })).toBeNull()
+  expect(within(dialog).getByRole('link', { name: /Open instance/ })).toBeInTheDocument()
+})
+
+/**
+ * A component named where you first need one (spec §4.4).
+ *
+ * A legal draft state: the API refuses to *publish* a document whose component
+ * was never published, never to save one.
+ */
+it('creates a component and its first instance together', async () => {
+  await renderRoute(ROOT)
+  await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Component instance' }))
+  const dialog = await screen.findByRole('dialog', { name: 'New component instance' })
+
+  await userEvent.click(within(dialog).getByRole('combobox', { name: 'Component' }))
+  await userEvent.click(await screen.findByRole('option', { name: 'Create a component…' }))
+  await userEvent.type(within(dialog).getByLabelText('Name'), 'pricing-card')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Create component' }))
+
+  // The component exists as a draft, and the dialog comes back with it chosen.
+  await waitFor(() => expect(state.documents.has('_schemas/pricing-card@en-US')).toBe(true))
+  expect(await within(dialog).findByRole('combobox', { name: 'Component' })).toHaveTextContent(
+    'pricing-card',
+  )
+  // And the instance form is on screen, ready for the key.
+  expect(await within(dialog).findByRole('button', { name: 'Create instance' })).toBeInTheDocument()
 })
