@@ -13,10 +13,10 @@
 ## Global Constraints
 
 - **Working directory is `apps/dashboard`** for test and lint commands unless stated. Repo-wide checks (`npm test`, `npm run lint`, `npm run format:check`) run from the repository root.
-- **The three kinds, in this order** (§2 — the order matters): `isSchemaKey(key)` → **Schema**; else `effectiveSchema !== null` → **Instance**; else **Document**. A singleton's instance is an Instance.
+- **The three kinds, in this order** (§2 — the order matters): `isSchemaKey(key)` → **Schema**; else `effectiveSchema !== null` → **Component instance**; else **Document**. A singleton's instance is a component instance.
 - **A component *is* a schema.** `_schemas/button` is the component `button`. The kind is called "Schema" only because the column answers "what is this row".
 - **URLs:** `/p/:project/docs/*` → `/p/:project/content/*`, **clean break** — nothing serves the old path. `?prefix=`, `?locale=` and `?env=` keep their meanings.
-- **`?prefix=` stays a single shared value.** Documents and Instances both follow it; Schemas ignores it and is always rooted at `_schemas/`.
+- **`?prefix=` stays a single shared value.** Documents and Component instances both follow it; Schemas ignores it and is always rooted at `_schemas/`.
 - **One row per document** in the table, not per locale. `version`, `createdAt`, `updatedAt` come from the **project's default locale**; a Locales column lists the rest. The known understatement is in spec §5.1 — do not "fix" it with a cleverer rule.
 - **A Schema row links to the builder** (`/p/:project/components/:name`), not to the document editor.
 - **The real rename cost is 22 hand-written references across 11 files**, not the 53 the spec estimates — the rest were `routeTree.gen.ts` (regenerates) and `schema.d.ts` (generated, and its matches are API prose). The spec's figure was measured before those were excluded.
@@ -39,7 +39,7 @@ One pure module, because four things read it: the three sidebar sections, the ta
 - Produces:
   - `type ContentKind = 'document' | 'instance' | 'schema'`
   - `kindOf(row: { key: string; effectiveSchema: string | null }): ContentKind`
-  - `KIND_LABEL: Record<ContentKind, string>` — `{ document: 'Document', instance: 'Instance', schema: 'Schema' }`
+  - `KIND_LABEL: Record<ContentKind, string>` — `{ document: 'Document', instance: 'Component instance', schema: 'Schema' }`; the sidebar's headings are these plus an `s`
   - `KINDS: readonly ContentKind[]` — in the order they are offered: `['document', 'instance', 'schema']`
 
 - [ ] **Step 1: Write the failing test**
@@ -255,7 +255,7 @@ describe('the sidebar’s three sections', () => {
     // A folder appears in a section exactly when it holds something of that
     // kind: `landing/` holds instances, `notes/` holds plain documents.
     expect(
-      within(section('Instances')).getByRole('treeitem', { name: /landing/ }),
+      within(section('Component instances')).getByRole('treeitem', { name: /landing/ }),
     ).toBeInTheDocument()
     expect(within(section('Documents')).getByRole('treeitem', { name: /notes/ })).toBeInTheDocument()
     // And no section holds another's rows.
@@ -270,7 +270,7 @@ describe('the sidebar’s three sections', () => {
     await screen.findByRole('tree', { name: 'Documents' })
 
     await userEvent.click(
-      within(section('Instances')).getByRole('treeitem', { name: /landing/ }),
+      within(section('Component instances')).getByRole('treeitem', { name: /landing/ }),
     )
     // One `?prefix=` drives both: a folder seen through two lenses.
     expect(router.state.location.search).toEqual(expect.objectContaining({ prefix: 'landing/' }))
@@ -299,7 +299,7 @@ const { folders, documents: leaves } = useMemo(() => buildTree(mine, at), [mine,
 
 where `at` is `rootPrefix ?? prefix` — `rootPrefix` is what makes Schemas ignore `?prefix=`. Give the tree `aria-label={KIND_LABEL[kind] + 's'}` so the three are told apart.
 
-Create `content-sections.tsx` rendering three `DocumentTree`s under headings: Documents (`kind="document"`), Instances (`kind="instance"`), Schemas (`kind="schema"` with `rootPrefix={`${SCHEMAS_SEGMENT}/`}`). Point `content.tsx`'s `SidebarSlot` at it.
+Create `content-sections.tsx` rendering three `DocumentTree`s under headings: Documents (`kind="document"`), Component instances (`kind="instance"`), Schemas (`kind="schema"` with `rootPrefix={`${SCHEMAS_SEGMENT}/`}`). Point `content.tsx`'s `SidebarSlot` at it.
 
 - [ ] **Step 4: Run test to verify it passes**
 
@@ -655,7 +655,7 @@ describe('the content index', () => {
     // A plain document, an instance naming its component, and a schema.
     expect(within(rowFor('docs/intro')).getByText('Document')).toBeInTheDocument()
     const spring = rowFor('landing/spring')
-    expect(within(spring).getByText('Instance')).toBeInTheDocument()
+    expect(within(spring).getByText('Component instance')).toBeInTheDocument()
     expect(within(spring).getByText('page')).toBeInTheDocument()
     expect(within(rowFor('_schemas/hero')).getByText('Schema')).toBeInTheDocument()
   })
@@ -877,7 +877,7 @@ test('indexes everything, narrows it, and opens the right editor', async ({ page
 
   // One row of each kind, each saying what it is.
   await expect(table.getByRole('row', { name: /_schemas\/hero/ })).toContainText('Schema')
-  await expect(table.getByRole('row', { name: /heroes\/spring/ })).toContainText('Instance')
+  await expect(table.getByRole('row', { name: /heroes\/spring/ })).toContainText('Component instance')
   await expectToFit(page)
   await axeIsClean(page)
 

@@ -18,7 +18,7 @@ reversal is a decision somebody made rather than drift:
   longer filed beside somebody's pages but named for what they are.
 
 One decision it keeps and narrows: **§5.2**, a row naming its component, now
-applies only inside the Instances section. In a Documents section every row
+applies only inside the Component instances section. In a Documents section every row
 answers to no component by definition, and in Schemas every row *is* one.
 
 ## 2. Vocabulary
@@ -28,13 +28,20 @@ Three kinds, decided from a listing row with no extra request:
 | Kind | Test | Example |
 | --- | --- | --- |
 | **Schema** | `isSchemaKey(key)` | `_schemas/button` |
-| **Instance** | `effectiveSchema !== null` | `landing/spring`, `_singletons/settings` |
+| **Component instance** | `effectiveSchema !== null` | `landing/spring`, `_singletons/settings` |
 | **Document** | neither | `home_page` |
 
 The order matters: a schema's key is under `_schemas/`, and it is a schema
-whatever else is true of it. A singleton's instance is an Instance like any
-other — its key is fixed, which is a fact about where it lives rather than
+whatever else is true of it. A singleton's instance is a component instance like
+any other — its key is fixed, which is a fact about where it lives rather than
 about what kind of thing it is.
+
+The middle one is called **Component instance** in full wherever the other two
+are beside it — the sidebar heading, the Type column, the filter — because an
+unqualified "instance" there does not say what it is an instance of, and the
+New menu already calls it that. On a component's own page the short word stays:
+everything there is about that one component, so "New instance" and "No
+instances yet" have nothing to be confused with.
 
 "Component" and "schema" remain one thing (§1.2 of the components design). The
 kind is called **Schema** here because the table's other two rows are documents
@@ -50,8 +57,16 @@ Three route files rename — `docs.tsx`, `docs.$.tsx`, `docs/index.tsx` — and
 `routeTree.gen.ts` regenerates from them (it is generated; never hand-edited).
 `documentPath()` in `lib/tree.ts` is the one place a document's path is built,
 so it is the one place the segment appears as a string; the rest are typed
-`to="/p/$project/docs"` literals that the compiler will find. Roughly 53 call
-sites in `src` and 81 in the browser suite.
+`to="/p/$project/docs"` literals that the compiler will find. Twenty-two
+hand-written references across eleven files — an earlier draft said 53, which
+counted `routeTree.gen.ts` (generated) and `schema.d.ts` (generated, and its
+matches are API prose, not paths).
+
+Two traps, both met: `@/components/docs/…` is a source directory rather than a
+route, and `docs/` is a legitimate content folder, so `docs/getting-started` is
+a document key. The replacement is over `/p/<project>/docs` alone; a
+URL-encoded `%2Fdocs` and a `stringContaining('/docs/…')` are the two it cannot
+see.
 
 `?prefix=`, `?locale=` and `?env=` are unchanged.
 
@@ -65,7 +80,7 @@ Three sections, each a tree of one kind, all visible at once.
 tree's own code defends: the folder in view is linkable, and a reload or a
 shared link opens where it left off.
 
-**Documents** and **Instances** both follow it. At the root each lists the
+**Documents** and **Component instances** both follow it. At the root each lists the
 root's folders and its own files; click `landing/` in either and both re-scope
 to `landing/`, showing that one folder through two lenses. Which is also why
 the sections are not an accordion: seeing a folder's documents and its
@@ -125,7 +140,7 @@ cleverer rule.
 | Title | `title`, falling back to the key when there is none |
 | Key | the key, in mono, and the link to the thing |
 | Locales | every locale the document exists in |
-| Type | Document / Instance / Schema; an Instance also names its component |
+| Type | Document / Component instance / Schema; an instance also names its component |
 | Version | `version` |
 | Updated | `relativeTime(updatedAt)`, exact timestamp in `title` |
 | Created | `relativeTime(createdAt)`, the same |
@@ -196,12 +211,12 @@ summary the table replaced there.
 ## 8. Verification
 
 - **Vitest** per piece: the kind test over every seeded key; each section's
-  filtering, its folder counts, and that Documents and Instances re-scope
+  filtering, its folder counts, and that Documents and Component instances re-scope
   together while Schemas does not; the table's columns, the default-locale
   rule and the Locales column; search, type, sort and their URL round trip;
   the 200-row cap and Show more; all four states; a Schema row linking to the
   builder rather than the editor.
-- **Playwright**: one flow — open `/content`, search, filter to Instances,
+- **Playwright**: one flow — open `/content`, search, filter to Component instances,
   sort by Updated, open a row — plus `axeIsClean` and `expectToFit` at 1024 on
   the new screen and on the three-section sidebar.
 - **Unrun suites are reported as unrun.** The browser suite wants :3000 and

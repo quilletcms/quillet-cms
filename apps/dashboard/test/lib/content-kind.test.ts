@@ -25,6 +25,22 @@ describe('kindOf', () => {
 describe('the offered kinds', () => {
   it('are in the order a reader meets them, and every one is named', () => {
     expect(KINDS).toEqual(['document', 'instance', 'schema'])
-    expect(KINDS.map((kind) => KIND_LABEL[kind])).toEqual(['Document', 'Instance', 'Schema'])
+    // "Component instance", not "Instance": the New menu already calls it that,
+    // and in the sidebar and the index — where a row could be any kind — an
+    // unqualified "instance" says nothing about what it is an instance of.
+    expect(KINDS.map((kind) => KIND_LABEL[kind])).toEqual([
+      'Document',
+      'Component instance',
+      'Schema',
+    ])
+  })
+
+  it('pluralises into the heading each section carries', () => {
+    // The sections are the labels plus an `s`, which holds for all three.
+    expect(KINDS.map((kind) => `${KIND_LABEL[kind]}s`)).toEqual([
+      'Documents',
+      'Component instances',
+      'Schemas',
+    ])
   })
 })
