@@ -1,11 +1,14 @@
+import { Controller } from 'react-hook-form'
 import { z } from 'zod'
 import { useUpdateAsset, type AssetView } from '@/api/hooks/assets'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
+import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { VisibilityToggle } from './visibility-toggle'
 
 /**
  * What the alt text is for, said where it is written (spec §9.3).
@@ -29,10 +32,26 @@ function altHelp(mime: string): string {
   return `Describes the ${what} to someone who cannot see it. Leave it empty for a decorative image.`
 }
 
+/**
+ * What a flip to private cannot undo, said before it is saved rather than
+ * discovered afterwards.
+ *
+ * A public file has been served for a year with `immutable`, so a CDN edge or a
+ * browser already holding those bytes may go on serving them for months, and
+ * nothing this API does can recall them. The origin does stop answering at
+ * once, which is the half that is true — and saying only that half would be the
+ * screen making a promise the system does not keep.
+ */
+const RETRACTION_WARNING =
+  'The link stops working straight away, but cached copies — in a CDN, or in ' +
+  'someone’s browser — may stay readable for up to a year. Upload a file as ' +
+  'private from the start if that matters.'
+
 /** The API's own bounds, refused here first so the sentence arrives without a round trip. */
 const schema = z.object({
   name: z.string().trim().min(1, 'Enter a name.').max(200, 'Use at most 200 characters.'),
   alt: z.string().max(500, 'Use at most 500 characters.'),
+  visibility: z.enum(['public', 'private']),
 })
 
 /**
@@ -54,14 +73,18 @@ export function AssetDetailsForm({ slug, asset }: { slug: string; asset: AssetVi
   const update = useUpdateAsset(slug)
   const { form, submit, banner, pending } = useApiForm({
     schema,
-    defaultValues: { name: asset.name, alt: asset.alt ?? '' },
+    defaultValues: { name: asset.name, alt: asset.alt ?? '', visibility: asset.visibility },
     mutate: (values) =>
       update.mutateAsync({
         id: asset.id,
-        body: { name: values.name, alt: values.alt.trim() === '' ? null : values.alt },
+        body: {
+          name: values.name,
+          alt: values.alt.trim() === '' ? null : values.alt,
+          visibility: values.visibility,
+        },
       }),
     onSuccess: (saved) => {
-      form.reset({ name: saved.name, alt: saved.alt ?? '' })
+      form.reset({ name: saved.name, alt: saved.alt ?? '', visibility: saved.visibility })
     },
   })
 
@@ -73,6 +96,20 @@ export function AssetDetailsForm({ slug, asset }: { slug: string; asset: AssetVi
       <Field control={form.control} name="alt" label="Alt text" help={altHelp(asset.mime)}>
         {(field) => <Textarea {...field} rows={3} />}
       </Field>
+      {/* Not `Field`: it always renders a `<FieldLabel>`, and `VisibilityToggle`
+          already renders its own `<label>` — two labels for one control is
+          worse than none. `Controller` gives the same value/onChange without
+          one, the way `NewKeyForm`'s self-labelling `kind` radios already do. */}
+      <Controller
+        control={form.control}
+        name="visibility"
+        render={({ field }) => (
+          <VisibilityToggle id={field.name} value={field.value} onChange={field.onChange} />
+        )}
+      />
+      {asset.visibility === 'public' && form.watch('visibility') === 'private' ? (
+        <Alert variant="destructive">{RETRACTION_WARNING}</Alert>
+      ) : null}
       <div>
         <Button type="submit" size="sm" disabled={!form.formState.isDirty || pending}>
           Save
