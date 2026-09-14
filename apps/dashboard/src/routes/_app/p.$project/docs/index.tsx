@@ -17,7 +17,7 @@ export const Route = createFileRoute('/_app/p/$project/docs/')({
  * What the content area says when no document is open: which folder is in view,
  * what it is for, and how much is in it.
  *
- * The "New document" button lives here whenever the folder has anything in it,
+ * The "New" button lives here whenever the folder has anything in it,
  * and moves into the tree's empty state when it does not — so there is exactly
  * one of it on screen, and it is always next to the emptiness it would fill.
  */
@@ -35,7 +35,7 @@ function FolderSummary() {
   )
 
   const here = prefixSegments(prefix).at(-1)?.name
-  const title = folder.data?.title ?? here ?? 'Documents'
+  const title = folder.data?.title ?? here ?? 'Content'
 
   return (
     <div className="flex max-w-prose flex-col gap-4">

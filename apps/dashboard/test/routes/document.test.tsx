@@ -276,7 +276,7 @@ describe('the document editor', () => {
   // with no `key`. So the tree goes first here, and the editor must still open.
   it('opens a folder’s settings after the tree has already read them', async () => {
     const { router, queryClient } = await renderRoute('/p/acme/docs?prefix=landing/')
-    await screen.findByRole('tree', { name: 'Documents' })
+    await screen.findByRole('tree', { name: 'Content' })
     await waitFor(() => expect(queryClient.isFetching()).toBe(0))
 
     await act(() => router.navigate({ href: '/p/acme/docs/landing/_index?locale=en-US' }))

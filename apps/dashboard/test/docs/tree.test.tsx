@@ -52,7 +52,7 @@ function listingFails() {
   )
 }
 
-const tree = () => screen.getByRole('tree', { name: 'Documents' })
+const tree = () => screen.getByRole('tree', { name: 'Content' })
 const items = () => within(tree()).getAllByRole('treeitem')
 /** The anchor inside a row: the row is the `treeitem`, the link is the address. */
 const linkIn = (row: HTMLElement) => within(row).getByRole('link')

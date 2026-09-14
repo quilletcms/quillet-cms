@@ -23,7 +23,7 @@ beforeEach(() => {
   seed(fx.documentView({ key: '_singletons/settings', content: { siteName: 'Acme' } }))
 })
 
-const tree = () => screen.findByRole('tree', { name: 'Documents' })
+const tree = () => screen.findByRole('tree', { name: 'Content' })
 
 describe('a singleton in the tree', () => {
   it('draws a singleton’s instance with a pin', async () => {
