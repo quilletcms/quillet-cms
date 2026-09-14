@@ -61,13 +61,15 @@ const environmentsOf = (slug: string) => pathIs(`/api/v1/projects/${slug}/enviro
  */
 async function expectErrorState(page: Page, within?: Locator): Promise<void> {
   const scope = within ?? page
-  const alert = scope.getByRole('alert')
+  // The first of them: the sidebar's three sections each own their query, so a
+  // listing that failed is reported once per section rather than once.
+  const alert = scope.getByRole('alert').first()
   // The sentence, not just the button: `ErrorState` shows an `ApiError`'s own
   // `message` verbatim and falls back to generic copy for anything else, and a
   // screen that quietly took the fallback would still pass a check for a retry.
   await expect(alert).toContainText(SERVER_ERROR.message)
   // Beside the alert rather than in it: the live region is the sentence alone.
-  await expect(scope.getByRole('button', { name: 'Try again' })).toBeVisible()
+  await expect(scope.getByRole('button', { name: 'Try again' }).first()).toBeVisible()
 }
 
 // --- The list of projects ---------------------------------------------------
@@ -119,7 +121,10 @@ test.describe('the document tree', () => {
 
   test('empty', async ({ page, seed }) => {
     await page.goto(`/p/${seed.empty}/content`)
-    await expect(page.getByText('No documents yet')).toBeVisible()
+    // A line per empty section, and the New button on the index beside them
+    // rather than three of it in the sidebar.
+    await expect(page.getByText('None here')).toHaveCount(3)
+    await expect(page.getByRole('button', { name: 'New' })).toBeVisible()
     await shot(page, 'tree-empty')
   })
 

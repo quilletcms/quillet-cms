@@ -256,7 +256,10 @@ test('the new-component screen, as it opens and with its refusal under the box',
   // upsert and a create has no precondition to send.
   await name.fill('hero')
   await expect(page.getByText('A component with this name already exists')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true')
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
   await name.fill('Hero')
   await expect(page.getByText('Use lowercase letters, digits and dashes')).toBeVisible()
   await expectFitsWhenNarrow(page)
@@ -299,7 +302,7 @@ test.describe('the editor', () => {
     const refused = page.waitForResponse(
       (response) => response.request().method() === 'PUT' && response.status() === 422,
     )
-    await page.getByRole('button', { name: 'Save' }).click()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
     await refused
 
     await expect(title).toHaveAttribute('aria-invalid', 'true')
@@ -439,7 +442,7 @@ test('the delete a reference takes away', async ({ page }) => {
   // picked.
   await expect(page.getByRole('region', { name: 'Used by' }).getByRole('link')).toBeVisible()
 
-  const remove = (await openRowMenu(page, 'spring')).getByRole('menuitem', {
+  const remove = (await openRowMenu(page, 'spring', 'Component instances')).getByRole('menuitem', {
     name: 'Delete (Del)',
   })
   await expect(remove).toHaveAttribute('aria-disabled', 'true')
@@ -462,12 +465,11 @@ test('the delete a reference takes away', async ({ page }) => {
 
 // --- The tree ---------------------------------------------------------------
 
-test('the schemas folder in the tree', async ({ page, seed }) => {
-  // Opened at `_schemas/`, because the icon is the one thing that says a
-  // document there is a rule rather than content — and it is only on screen
-  // once the folder is.
-  await page.goto(`/p/${seed.full}/content?prefix=_schemas/`)
-  const tree = page.getByRole('tree', { name: 'Documents' })
+test('the schemas section of the tree', async ({ page, seed }) => {
+  // No `?prefix=` needed any more: the Schemas section is rooted at
+  // `_schemas/` and lists the components wherever you are standing.
+  await page.goto(`/p/${seed.full}/content`)
+  const tree = page.getByRole('tree', { name: 'Schemas' })
   await expect(tree.getByRole('treeitem', { name: /^hero/ })).toBeVisible()
   // One per schema, and none on anything else in view.
   await expect(tree.getByRole('img', { name: 'Schema' })).toHaveCount(2)
@@ -492,7 +494,8 @@ test('the singletons folder in the tree', async ({ page }) => {
   })
 
   await page.goto(`/p/${slug}/content?prefix=_singletons/`)
-  const tree = page.getByRole('tree', { name: 'Documents' })
+  // A singleton's instance is an instance: it is filed under that section.
+  const tree = page.getByRole('tree', { name: 'Component instances' })
   await expect(tree.getByRole('treeitem', { name: /^settings/ })).toBeVisible()
   // A pin rather than the braces a component draws: the one instance of a
   // singleton is content, and the folder it lives in is served by delivery.
@@ -1168,7 +1171,7 @@ test.describe('the block editor', () => {
     const refused = page.waitForResponse(
       (response) => response.request().method() === 'PUT' && response.status() === 422,
     )
-    await page.getByRole('button', { name: 'Save' }).click()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
     await refused
     // Under the box inside the block, not in a banner over a form five
     // fieldsets deep: the API files it at `content.sections.0.headline`.
@@ -1179,18 +1182,20 @@ test.describe('the block editor', () => {
   })
 })
 
-// --- The Instances sheet ----------------------------------------------------
+// --- The Instances tab ------------------------------------------------------
 
 const instancesOf = (slug: string, name: string) =>
   pathIs(`/api/v1/projects/${slug}/envs/prod/schemas/${name}/validate`)
 
-test.describe('the instances sheet', () => {
+test.describe('the instances tab', () => {
   test('loading', async ({ page }) => {
     const slug = await aProjectWithABlockedPage(page.request)
     const loading = page.getByRole('status', { name: 'Loading instances' })
     await stall(page, instancesOf(slug, 'page'), { loading })
     await page.goto(`/p/${slug}/components`)
-    await page.getByRole('button', { name: '1 instance' }).click()
+    // A link to the component's own tab now, at every count — the sheet it
+    // used to open is gone.
+    await page.getByRole('link', { name: '1 instance' }).click()
     await expect(loading).toBeVisible()
     await shot(page, 'instances-loading')
   })
@@ -1199,14 +1204,11 @@ test.describe('the instances sheet', () => {
     const slug = await aProjectWithABlockedPage(page.request)
     await serverError(page, instancesOf(slug, 'page'))
     await page.goto(`/p/${slug}/components`)
-    await page.getByRole('button', { name: '1 instance' }).click()
-    const sheet = page.getByRole('dialog', { name: 'Instances of Page' })
-    await expect(sheet.getByRole('alert')).toContainText(SERVER_ERROR.message)
-    // Settled before it is measured as well as before it is audited: a sheet
-    // slides in from the right, and a box caught mid-transition has its right
-    // edge past the window through no fault of the layout.
-    await settle(sheet)
-    await expectBoxToFit(page, sheet)
+    await page.getByRole('link', { name: '1 instance' }).click()
+    const panel = page.getByRole('tabpanel', { name: /Instances/ })
+    await expect(panel.getByRole('alert')).toContainText(SERVER_ERROR.message)
+    await settle(panel)
+    await expectBoxToFit(page, panel)
     await shot(page, 'instances-error')
     await axeIsClean(page)
   })
@@ -1214,15 +1216,14 @@ test.describe('the instances sheet', () => {
   test('empty', async ({ page }) => {
     const slug = await aProjectWithComponents(page.request)
     await page.goto(`/p/${slug}/components`)
-    // A component nobody has made an instance of says so on the row, so the
-    // sheet's own empty state is reached from the one that has none either.
-    await page
-      .getByRole('row', { name: /^Hero/ })
-      .getByRole('button', { name: 'Actions for Hero' })
-      .click()
-    await expect(page.getByRole('menu')).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(page.getByRole('row', { name: /^Hero/ })).toContainText('No instances')
+    // A component nobody has made an instance of says so on the row — and the
+    // row is a link at that count too, which is the dead end the tab closed.
+    const row = page.getByRole('row', { name: /^Hero/ })
+    await expect(row).toContainText('No instances')
+    await row.getByRole('link', { name: 'No instances' }).click()
+    const panel = page.getByRole('tabpanel', { name: /Instances/ })
+    await expect(panel).toContainText('No instances yet')
+    await expect(panel.getByRole('button', { name: 'New instance' })).toBeVisible()
     await shot(page, 'instances-none')
   })
 })

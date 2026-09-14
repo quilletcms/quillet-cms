@@ -192,7 +192,7 @@ test.describe('writing a new component', () => {
     await expect(page).toHaveURL(new RegExp(`/p/${slug}/components/new`))
 
     const name = page.getByLabel('Name')
-    const save = page.getByRole('button', { name: 'Save' })
+    const save = page.getByRole('button', { name: 'Save', exact: true })
 
     // The grammar, said while the person is still looking at the box.
     await name.fill('FAQ')
@@ -309,7 +309,9 @@ test('the instances tab and the dialog are clean too', async ({ page }) => {
   const listed = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
   expect(listed.violations, JSON.stringify(listed.violations, null, 2)).toEqual([])
 
-  await page.keyboard.press('Escape')
+  // Back to the library: the instances are a page of their own now rather
+  // than a sheet over the table, so the row menu is not on screen there.
+  await page.goto(`/p/${slug}/components`)
   // The New component dialog this used to audit is gone — the door is the
   // builder route now — so the dialog audited here is Duplicate, which asks
   // for a name under the same rules and draws the same refusal.
@@ -389,7 +391,9 @@ async function newComponent(page: Page, slug: string, name: string): Promise<voi
   await page.getByRole('link', { name: 'New component' }).click()
   await page.getByLabel('Name').fill(name)
   // The first save is the create, and it lands on the component's own address.
-  await page.getByRole('button', { name: 'Save' }).click()
+  // Exact: a field's settings carry their own `Save <field>` buttons since
+  // `8414c5a`, and "Save" matches those by substring.
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/p/${slug}/components/${name}`))
   // The Add field button rather than the list it fills: a component with no
   // fields draws an `<ol>` with nothing in it, and a box with no height is not
@@ -408,7 +412,9 @@ async function addField(page: Page, name: string): Promise<Locator> {
 
 /** Saves the open component and waits for the word that says it landed. */
 async function saveComponent(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Save' }).click()
+  // Exact: a field's settings carry their own `Save <field>` buttons since
+  // `8414c5a`, and "Save" matches those by substring.
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Saved.')).toBeVisible()
 }
 
@@ -595,7 +601,9 @@ test('refuses a component that would contain itself, under the target', async ({
   const refused = page.waitForResponse(
     (response) => response.request().method() === 'PUT' && response.status() === 422,
   )
-  await page.getByRole('button', { name: 'Save' }).click()
+  // Exact: a field's settings carry their own `Save <field>` buttons since
+  // `8414c5a`, and "Save" matches those by substring.
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await refused
 
   // Under the control the cycle was made with, not in a banner over the page:
@@ -680,7 +688,9 @@ test('makes a page out of two blocks, publishes it, and delivery answers §4.4�
   await second.getByRole('combobox', { name: 'Document' }).click()
   await page.getByRole('option', { name: /support\/contact/ }).click()
 
-  await page.getByRole('button', { name: 'Save' }).click()
+  // Exact: a field's settings carry their own `Save <field>` buttons since
+  // `8414c5a`, and "Save" matches those by substring.
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Saved.')).toBeVisible()
   await page.getByRole('button', { name: 'Publish', exact: true }).click()
   await expect(page.getByText(/^Published v/)).toBeVisible()
@@ -753,7 +763,9 @@ test('a shared field is hidden on a translation and served from the default loca
   await expect(hero.getByRole('textbox', { name: 'sku', exact: true })).toBeVisible()
   await hero.getByRole('textbox', { name: 'headline', exact: true }).fill('Alles 20 % günstiger')
 
-  await page.getByRole('button', { name: 'Save' }).click()
+  // Exact: a field's settings carry their own `Save <field>` buttons since
+  // `8414c5a`, and "Save" matches those by substring.
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Saved.')).toBeVisible()
   await page.getByRole('button', { name: 'Publish', exact: true }).click()
   await expect(page.getByText(/^Published v/)).toBeVisible()
@@ -898,7 +910,9 @@ test('a singleton has one instance, and no way to make another', async ({ page }
   // key is the binding and the API refuses a `schema` on it (§6.6).
   await expect(page.getByText('This is the one instance of the Settings component.')).toBeVisible()
   await page.getByRole('textbox', { name: 'siteName', exact: true }).fill('Acme')
-  await page.getByRole('button', { name: 'Save' }).click()
+  // Exact: a field's settings carry their own `Save <field>` buttons since
+  // `8414c5a`, and "Save" matches those by substring.
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Saved.')).toBeVisible()
 
   await page.goto(`/p/${slug}/components`)

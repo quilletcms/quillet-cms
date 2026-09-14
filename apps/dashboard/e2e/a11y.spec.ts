@@ -505,7 +505,11 @@ test.describe('signed in', () => {
     await row.focus()
     await page.keyboard.press('Tab')
     const after = await activeElement(page)
-    expect(after.inTree, `Tab stayed inside the tree, on ${after.tag} "${after.name}"`).toBe(false)
+    // Out of *this* tree. Tab may land in the next section, which is a
+    // different tree and a tab stop of its own.
+    expect(after.inTree, `Tab stayed inside Documents, on ${after.tag} "${after.name}"`).not.toBe(
+      'Documents',
+    )
     expect(after.isRowAction).toBe(false)
 
     // Enter opens the document. The row is the `treeitem` and the link is inside

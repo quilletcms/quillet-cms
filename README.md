@@ -937,7 +937,7 @@ control for. Edit it as JSON." — and while the text is not JSON at all it says
 
 The **Components** page (`/p/<project>/components`, and `/p/<project>/schemas`
 redirects to it keeping `?env=`) is the `_schemas/` folder as a table:
-"Reusable shapes of content in Main. An instance is a document made from one; a
+"Reusable shapes of content in Prod. An instance is a document made from one; a
 page embeds them, or holds one by reference." Each row is a component's title
 over its name in mono, with "Embeds cta, hero" and "Singleton" under it where
 they apply; then how many fields it declares, the version of its draft, the

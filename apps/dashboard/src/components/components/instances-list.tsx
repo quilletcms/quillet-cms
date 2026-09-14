@@ -76,6 +76,12 @@ export function InstancesList({ project, env, urlEnv, name, item }: InstancesLis
 
   return (
     <>
+      {/* What the list is, which the sheet's header used to say. The list
+          outlived the sheet and the sentence is still the one thing that
+          explains what "in force for" means here. */}
+      <p className="px-4 pb-3 text-sm text-muted-foreground">
+        Every document this component is in force for, and whether it still matches.
+      </p>
       <div className="px-4 pb-4">
         <ModeToggle value={mode} onChange={setMode} />
       </div>
