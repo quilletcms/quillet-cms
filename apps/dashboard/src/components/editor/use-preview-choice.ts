@@ -37,8 +37,8 @@ function writeChoice(storageKey: string, open: boolean): void {
  *
  * `useViewChoice`'s shape (`use-view-choice.ts`) with a different key and a
  * boolean instead of a union: a page opens with the pane on, an ordinary
- * instance with it off (RULING 25), and a person's own choice — remembered per
- * document — outranks either default the next time they open it.
+ * instance with it off, and a person's own choice — remembered per document —
+ * outranks either default the next time they open it.
  *
  * `chosen` rather than baking `defaultOpen` into the initial state: whether
  * this document is a page can arrive late — `kindOf` reads it off the schema

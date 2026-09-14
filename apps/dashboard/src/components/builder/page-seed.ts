@@ -5,7 +5,7 @@
  * the API refuses neither. This is what makes the *normal* way of making one
  * produce both — the mitigation §3.4 names for the cost §3.1 accepts.
  *
- * No `blocks` property, and none in `order` (RULING 23): `simple-schema.ts`
+ * No `blocks` property, and none in `order`: `simple-schema.ts`
  * refuses an `items.oneOf` of zero length (`NotSimple(REASONS.blockListItems)`),
  * so a seeded empty block list would fail the very Form view the seed exists
  * to open into. Which components a page may hold is also the author's first

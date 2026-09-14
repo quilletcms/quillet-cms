@@ -9,7 +9,6 @@ import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
 import { useSchemas } from '@/api/hooks/schemas'
-import { pageNamesOf } from '@/lib/content-kind'
 import { NewInstanceForm } from '@/components/components/new-instance-dialog'
 import { Button } from '@/components/ui/button'
 import {
@@ -116,8 +115,7 @@ export function NewDocumentDialog({
   // The components the API has told the dashboard are pages (§3.5) — never
   // read off the schema body here, which is exactly the second opinion the
   // API's own flag exists to make unnecessary.
-  const pageNames = pageNamesOf(components)
-  const pageComponents = components.filter((item) => pageNames.has(item.name))
+  const pageComponents = components.filter((item) => item.page)
   /**
    * The component an instance — or a page, which is an instance too — is
    * made from, chosen in the dialog rather than carried in from a row on
@@ -270,9 +268,10 @@ export function NewDocumentDialog({
  *
  * The Page entry stays in the menu even here rather than hiding itself: a
  * menu item that disappears for a reason nobody can see is one nobody finds
- * their way into. `?kind=page` (RULING 24) is what makes this the *seeded*
- * door rather than the generic one: the builder opens with the SEO group
- * already there, which is the whole difference Task 4 exists to make.
+ * their way into. `?kind=page` is what makes this the *seeded* door rather
+ * than the generic one: the builder opens with the SEO group already there,
+ * which is the whole point of sending somebody here rather than to a blank
+ * component.
  */
 function NoPageComponents({
   project,

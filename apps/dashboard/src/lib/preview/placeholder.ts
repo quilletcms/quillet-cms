@@ -1,4 +1,9 @@
-import { COMPONENT_KEY, type FieldSpec, type PrimitiveSpec } from '../schema-form/field-spec'
+import {
+  COMPONENT_KEY,
+  type FieldSpec,
+  type PrimitiveSpec,
+  type Role,
+} from '../schema-form/field-spec'
 import { rolesIn } from './roles'
 
 /**
@@ -41,7 +46,7 @@ function primitive(spec: PrimitiveSpec, label: string): unknown {
  * comes before anything invented, so a component that names a default previews
  * with the value its instances will actually start from.
  */
-function valueFor(field: FieldSpec, role: string | null): unknown {
+function valueFor(field: FieldSpec, role: Role | null): unknown {
   // Nothing is drawn for it, so nothing is written: a hidden field with filler
   // in it would show up the moment somebody took the role off.
   if (role === 'hidden') return undefined

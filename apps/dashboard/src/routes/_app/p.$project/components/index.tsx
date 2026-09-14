@@ -53,9 +53,8 @@ function ComponentsPage() {
    * The builder route *is* what the spec names, and it is strictly the better
    * door: somebody builds the whole shape and then decides, which a modal
    * asking only for a name cannot offer. Component and Page open the same
-   * route — Page carries `?kind=page` (Task 4), which is the seed that starts
-   * the builder with the SEO group already there rather than a plain empty
-   * draft.
+   * route — Page carries `?kind=page`, which is the seed that starts the
+   * builder with the SEO group already there rather than a plain empty draft.
    */
   const newComponent = (
     <DropdownMenu>

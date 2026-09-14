@@ -247,7 +247,7 @@ function ContentIndex() {
         // for both reasons, and the two are different facts.
         <EmptyState
           title="No content yet"
-          description="Nothing has been created in this environment. Make a document or a component instance to start."
+          description="Nothing has been created in this environment. Make a page, a document or a component instance to start."
         />
       ) : ordered.length === 0 ? (
         <EmptyState title="No content matches" description={describeFilter(needle, type)} />

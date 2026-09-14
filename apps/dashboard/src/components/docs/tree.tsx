@@ -88,14 +88,14 @@ export function DocumentTree({
   // The folder this section is looking at: the URL's, or the one it is rooted
   // at and never leaves.
   const at = rootPrefix ?? prefix
-  // Named for the section: three of these are on screen at once, and three
-  // live regions all saying "Loading documents" would be three things claiming
+  // Named for the section: four of these are on screen at once, and four
+  // live regions all saying "Loading documents" would be four things claiming
   // to be the same one.
   const loading = `Loading ${KIND_LABEL[kind].toLowerCase()}s`
   const documents = useAllDocuments(project.slug, env, at)
   // The schema listing this section's `kindOf` needs to tell a page from a
   // plain instance. A second query rather than a prop, because `env` here is
-  // already resolved and every one of the three trees needs its own current
+  // already resolved and every one of the four trees needs its own current
   // answer as the environment they share changes.
   const schemas = useSchemas(project.slug, env)
   const pages = useMemo(() => pageNamesOf(schemas.data?.items ?? []), [schemas.data])

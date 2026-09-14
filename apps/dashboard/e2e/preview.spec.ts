@@ -58,7 +58,7 @@ async function aProjectWithAHero(request: APIRequestContext): Promise<string> {
 /**
  * The audit every new screen is held to (spec §9.4) — with the preview frame
  * excluded. `PreviewFrame`'s `sandbox="allow-same-origin"` carries no
- * `allow-scripts` on purpose (RULING B): axe-core has to run a content script
+ * `allow-scripts` on purpose: axe-core has to run a content script
  * inside a frame to audit it, so a frame that cannot run any script at all is
  * one it can never finish scanning, whatever is drawn inside it. Confirmed by
  * running this suite without the exclusion first: `analyze()` hung until the

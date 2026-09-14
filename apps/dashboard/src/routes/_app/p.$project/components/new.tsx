@@ -7,10 +7,10 @@ import { useBreadcrumb } from '@/components/shell/use-shell-slots'
 const shell = getRouteApi('/_app/p/$project')
 
 /**
- * `?kind=page` is the door RULING 24 repoints "no page components" at, and the
- * one the New menu's Page entry uses (`components/index.tsx`): a search
- * parameter rather than a second route, because the screen it opens is the
- * same builder with a different starting draft, and URLs do not change.
+ * `?kind=page` is the door "no page components" repoints to, and the one the
+ * New menu's Page entry uses (`components/index.tsx`): a search parameter
+ * rather than a second route, because the screen it opens is the same builder
+ * with a different starting draft, and URLs do not change.
  */
 const search = z.object({ kind: z.enum(['page']).optional() })
 
