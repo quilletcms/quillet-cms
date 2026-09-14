@@ -11,6 +11,7 @@ import { LayoutToggle } from '@/components/media/layout-toggle'
 import { UploadPanel } from '@/components/media/upload-panel'
 import { useLayoutChoice } from '@/components/media/use-layout-choice'
 import { useUploadQueue } from '@/components/media/use-upload-queue'
+import { VisibilityToggle, type AssetVisibility } from '@/components/media/visibility-toggle'
 import { useBreadcrumb } from '@/components/shell/use-shell-slots'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
@@ -67,12 +68,16 @@ function MediaPage() {
   const [open, setOpen] = useState<AssetView | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  // What the *next* upload goes up as. Not a filter: it describes files that do
+  // not exist yet, which is why it sits with the upload button rather than with
+  // the search box.
+  const [uploadVisibility, setUploadVisibility] = useState<AssetVisibility>('public')
   // No `onUploaded`: `useUploadAsset` already invalidates `['assets', slug]`,
   // so a finished upload refreshes the listing on its own with the asset first,
   // because the API orders by upload time. A dedup's asset keeps its original
   // place — the listing is a keyset on `createdAt` and the record is unchanged
   // — and its row is what says so.
-  const queue = useUploadQueue({ slug: project.slug })
+  const queue = useUploadQueue({ slug: project.slug, visibility: uploadVisibility })
 
   useBreadcrumb([{ label: 'Media' }])
 
@@ -179,6 +184,11 @@ function MediaPage() {
             </NativeSelect>
           </div>
           <LayoutToggle value={layout} onChange={setLayout} />
+          <VisibilityToggle
+            id="media-upload-visibility"
+            value={uploadVisibility}
+            onChange={setUploadVisibility}
+          />
         </div>
       ) : null}
 
