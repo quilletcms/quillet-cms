@@ -1,5 +1,4 @@
 import { Link } from '@tanstack/react-router'
-import { cn } from 'cn'
 import { Badge } from '@/components/ui/badge'
 import { KIND_LABEL } from '@/lib/content-kind'
 import { SCHEMAS_SEGMENT } from '@/lib/key'
@@ -133,7 +132,7 @@ function Row({ row, slug, urlEnv }: { row: ContentRow; slug: string; urlEnv: str
           )}
         </span>
       </td>
-      <td className={cn('px-3 py-2 font-mono text-xs')}>
+      <td className="px-3 py-2 font-mono text-xs">
         {row.version === null ? '—' : `v${row.version}`}
       </td>
       <td className="px-3 py-2 text-xs text-muted-foreground">
