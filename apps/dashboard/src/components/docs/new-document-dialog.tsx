@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef, useState } from 'react'
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { Controller, useWatch } from 'react-hook-form'
 import { Plus } from 'lucide-react'
 import { z } from 'zod'
@@ -41,6 +41,8 @@ import {
   KEY_MESSAGE,
   KEY_TAKEN_MESSAGE,
   KEYS_UNCHECKED_MESSAGE,
+  singletonKeyOf,
+  SINGLETONS_SEGMENT,
 } from '@/lib/key'
 import { componentLabel, singletonRefusal } from '@/lib/components'
 import { documentPath, type DocumentSearch } from '@/lib/tree'
@@ -171,10 +173,16 @@ export function NewDocumentDialog({
                 onChange={setComponent}
                 pending={library.isPending}
               />
-              {/* Keyed by the component, so choosing a different one starts a
-                  fresh draft rather than leaving the last one's key and title
-                  in the boxes. */}
-              {component === null ? null : (
+              {/* A singleton has one instance and it lives at a fixed key, so
+                  there is no form for a second. The library's row menu never
+                  offers "New instance" for one either — this select lists every
+                  component, so it is the one that has to say so. */}
+              {component === null ? null : component.singleton ? (
+                <SingletonNote project={project} urlEnv={urlEnv} name={component.name} />
+              ) : (
+                /* Keyed by the component, so choosing a different one starts a
+                   fresh draft rather than leaving the last one's key and title
+                   in the boxes. */
                 <NewInstanceForm
                   key={component.name}
                   project={project}
@@ -189,6 +197,42 @@ export function NewDocumentDialog({
         </DialogContent>
       </Dialog>
     </>
+  )
+}
+
+/**
+ * Where a singleton's one instance is, instead of a form to create another.
+ *
+ * The sentence is `singletonRefusal`, which the key check in this same dialog
+ * already uses — one answer for "that key belongs to a singleton", wherever it
+ * is reached from.
+ */
+function SingletonNote({
+  project,
+  urlEnv,
+  name,
+}: {
+  project: ProjectView
+  urlEnv: string | undefined
+  name: string
+}) {
+  const key = singletonKeyOf(name)
+  return (
+    <div className="flex flex-col items-start gap-3">
+      <p className="text-sm text-muted-foreground">{singletonRefusal(name)}</p>
+      <Button asChild variant="outline">
+        <Link
+          to={documentPath(project.slug, key)}
+          search={{
+            env: urlEnv,
+            locale: project.defaultLocale,
+            prefix: `${SINGLETONS_SEGMENT}/`,
+          }}
+        >
+          Open instance
+        </Link>
+      </Button>
+    </div>
   )
 }
 

@@ -308,3 +308,26 @@ describe('the New menu', () => {
     })
   })
 })
+
+/**
+ * A singleton has one instance and it lives at a key of its own (spec §4.3).
+ *
+ * The library's row menu never offers "New instance" for one — it offers "Open
+ * instance" — so `NewInstanceForm` has never had to know. A Component select
+ * that lists every component does have to.
+ */
+it('sends a singleton to its one fixed key rather than creating a second', async () => {
+  await renderRoute(ROOT)
+  await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Component instance' }))
+  const dialog = await screen.findByRole('dialog', { name: 'New component instance' })
+
+  await userEvent.click(within(dialog).getByRole('combobox', { name: 'Component' }))
+  await userEvent.click(await screen.findByRole('option', { name: 'Settings' }))
+
+  // The sentence the dashboard already owns, not a second one written here.
+  expect(await within(dialog).findByText(/is a singleton/)).toBeInTheDocument()
+  // And no form to create a second with.
+  expect(within(dialog).queryByRole('button', { name: 'Create instance' })).toBeNull()
+  expect(within(dialog).getByRole('link', { name: /Open instance/ })).toBeInTheDocument()
+})
