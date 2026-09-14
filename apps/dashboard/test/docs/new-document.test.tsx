@@ -37,7 +37,9 @@ beforeEach(() => {
 /** Opens the dialog from the folder in view, and hands back its key input. */
 async function openDialog(path = '/p/acme/docs?prefix=docs%2F') {
   const rendered = await renderRoute(path)
-  await userEvent.click(await screen.findByRole('button', { name: 'New document' }))
+  // A kind first, then the form that suits it: the button is a menu now.
+  await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Document' }))
   return { ...rendered, key: await screen.findByLabelText('Key') }
 }
 
@@ -255,5 +257,54 @@ describe('a folder whose component is a singleton', () => {
     expect(
       document.getElementById(key.getAttribute('aria-describedby')!.split(' ').pop()!),
     ).toHaveTextContent('`settings` is a singleton; its one instance is `_singletons/settings`.')
+  })
+})
+
+/**
+ * Making content is a choice of kind, then a form that suits it (spec §4.2).
+ *
+ * A component instance was reachable only from a row menu on another screen,
+ * which is most of "the process of creating component instances is not clear".
+ */
+const ROOT = '/p/acme/docs'
+
+describe('the New menu', () => {
+  it('offers a document or a component instance', async () => {
+    await renderRoute(ROOT)
+    await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+    expect(screen.getByRole('menuitem', { name: 'Document' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Component instance' })).toBeInTheDocument()
+  })
+
+  it('still creates a plain document, unchanged', async () => {
+    await renderRoute(ROOT)
+    await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Document' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New document' })
+    expect(within(dialog).getByLabelText('Key')).toBeInTheDocument()
+  })
+
+  it('creates an instance from Content, seeded and bound', async () => {
+    await renderRoute(ROOT)
+    await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Component instance' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New component instance' })
+
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Component' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'hero' }))
+
+    const key = within(dialog).getByLabelText('Key')
+    await userEvent.clear(key)
+    await userEvent.type(key, 'from-content')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create instance' }))
+
+    await waitFor(() => {
+      const written = state.documents.get('from-content@en-US')
+      expect(written?.schema).toBe('hero')
+      // Seeded rather than empty: the API measures every write against the
+      // component in force, so `{}` for a component with a required field
+      // would be refused.
+      expect(written?.content).not.toEqual({})
+    })
   })
 })
