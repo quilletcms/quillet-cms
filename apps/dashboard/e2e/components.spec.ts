@@ -100,28 +100,39 @@ test.describe('the instances of one component', () => {
   test('are listed with what is wrong with each, and link into the editor', async ({ page }) => {
     const slug = await aProjectWithHeroInForce(page.request)
     await page.goto(`/p/${slug}/components`)
-    await page.getByRole('button', { name: '1 instance' }).click()
+    // A link now, to the component's own Instances tab: a place with an
+    // address rather than a sheet that is dismissed.
+    await page.getByRole('link', { name: '1 instance' }).click()
+    await expect(page).toHaveURL(/tab=instances/)
 
-    const sheet = page.getByRole('dialog', { name: 'Instances of Hero' })
-    await expect(sheet).toBeVisible()
+    const panel = page.getByRole('tabpanel', { name: /Instances/ })
+    await expect(panel).toBeVisible()
     // Labelled by the component's preview field, with the key under it.
-    const row = sheet.getByRole('link', { name: 'Hello' })
+    const row = panel.getByRole('link', { name: 'Hello' })
     await expect(row).toBeVisible()
-    await expect(sheet).toContainText('landing/hero')
-    await expect(sheet).toContainText('en-US')
+    await expect(panel).toContainText('landing/hero')
+    await expect(panel).toContainText('en-US')
     // The document satisfies the component, so the verdict is a word.
-    await expect(sheet).toContainText('Valid')
+    await expect(panel).toContainText('Valid')
     await shot(page, 'components-instances')
 
     await row.click()
     await expect(page).toHaveURL(new RegExp(`/p/${slug}/docs/landing/hero`))
   })
 
-  test('say so on the row when there are none', async ({ page, seed }) => {
+  test('are a way in even when there are none', async ({ page, seed }) => {
     await page.goto(`/p/${seed.full}/components`)
     const table = page.getByRole('table', { name: 'Components' })
+    const row = table.getByRole('row', { name: /^cta/ })
+    await expect(row).toContainText('No instances')
 
-    await expect(table.getByRole('row', { name: /^cta/ })).toContainText('No instances')
+    // The dead end this closes: the one moment somebody goes looking for
+    // instances is when they have none and wonder why.
+    await row.getByRole('link', { name: 'No instances' }).click()
+    await expect(page).toHaveURL(/tab=instances/)
+    await expect(page.getByRole('tabpanel', { name: /Instances/ })).toContainText(
+      'No instances yet',
+    )
   })
 })
 
@@ -284,16 +295,16 @@ test.describe('what a row can be done to', () => {
  * `a11y.spec.ts`: what a sheet and a dialog do to a page is not visible on the
  * page they open over, and neither is audited by walking the addresses.
  */
-test('the sheet and the dialog are clean too', async ({ page }) => {
-  // With a row in the list: the empty sheet is the half with nothing in it.
+test('the instances tab and the dialog are clean too', async ({ page }) => {
+  // With a row in the list: an empty panel is the half with nothing in it.
   const slug = await aProjectWithHeroInForce(page.request)
   await page.goto(`/p/${slug}/components`)
 
-  await page.getByRole('button', { name: '1 instance' }).click()
-  const sheet = page.getByRole('dialog', { name: 'Instances of Hero' })
+  await page.getByRole('link', { name: '1 instance' }).click()
+  const sheet = page.getByRole('tabpanel', { name: /Instances/ })
   await expect(sheet).toBeVisible()
-  // Once it has finished sliding in: axe reads computed colour, and anything
-  // mid-animation is measured half-blended into what is behind it.
+  // Once it has settled: axe reads computed colour, and anything mid-animation
+  // is measured half-blended into what is behind it.
   await settle(sheet)
   const listed = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
   expect(listed.violations, JSON.stringify(listed.violations, null, 2)).toEqual([])
@@ -893,3 +904,33 @@ test('a singleton has one instance, and no way to make another', async ({ page }
   await page.goto(`/p/${slug}/components`)
   await expect(row.getByRole('link', { name: 'Singleton' })).toBeVisible()
 })
+
+test('an instance is made from Content, without a trip to the library', async ({ page, seed }) => {
+  test.slow()
+  await page.goto(`/p/${seed.full}/docs`)
+
+  // The kind first, then the form that suits it.
+  await page.getByRole('button', { name: 'New' }).click()
+  await page.getByRole('menuitem', { name: 'Component instance' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New component instance' })
+  await expect(dialog).toBeVisible()
+
+  await dialog.getByRole('combobox', { name: 'Component' }).click()
+  await page.getByRole('option', { name: 'Hero' }).click()
+  const key = dialog.getByLabel('Key')
+  await key.fill('from-content')
+  await settle(dialog)
+  await axeIsCleanHere(page)
+  await dialog.getByRole('button', { name: 'Create instance' }).click()
+
+  // Straight into the editor, on a body already seeded from the component —
+  // which is what stops the API refusing `{}` for a required field.
+  await expect(page).toHaveURL(new RegExp(`/p/${seed.full}/docs/from-content`))
+  await expect(page.getByRole('tab', { name: 'Form' })).toBeVisible()
+})
+
+/** The audit this file holds every new screen to (spec §9.4). */
+async function axeIsCleanHere(page: Page): Promise<void> {
+  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+  expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+}
