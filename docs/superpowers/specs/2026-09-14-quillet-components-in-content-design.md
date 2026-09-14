@@ -79,10 +79,14 @@ cursor:
 ```
 
 The body is `seedFor(body, schemas)` — the seed "New instance" already uses, so
-a component that embeds another seeds both levels. The component's body and its
-closure are read on the click with `fetchQuery`, the way `openSingleton` reads
-one: listing the components then costs nothing, and only the chosen one's body
-is fetched.
+a component that embeds another seeds both levels. The closure comes from
+`useDocumentSchema({ name: chosen, enabled: chosen !== null })`, the hook that
+already walks a component's `$ref` closure for the instance dialog and the row
+menu. Not an imperative fetch: the walk reads the cache across renders, so a
+one-shot `fetchQuery` would have to reimplement it. Choosing a component
+therefore sets `chosen`, the row shows as pending while the closure arrives,
+and the dialog closes — inserting — once the seed is ready. Listing the
+components costs nothing; only the chosen one's closure is read.
 
 `_component` is written on every block, not only where a multi-component block
 list requires it. That is what the form view's "Add block" writes, and a block
