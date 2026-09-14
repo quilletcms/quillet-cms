@@ -21,10 +21,11 @@ const ASSET = '/api/v1/projects/{project}/assets/{id}'
 const slug = fx.project.slug
 
 /** A multipart upload as the browser sends one, answered by the double. */
-async function upload(file: File, alt?: string) {
+async function upload(file: File, alt?: string, visibility?: string) {
   const form = new FormData()
   form.append('file', file)
   if (alt !== undefined) form.append('alt', alt)
+  if (visibility !== undefined) form.append('visibility', visibility)
   const response = await fetch(`${window.location.origin}/api/v1/projects/${slug}/assets`, {
     method: 'POST',
     body: form,
@@ -97,6 +98,14 @@ describe('the asset double', () => {
       alt: 'Two dots',
     })
     expect(state.assets.map((asset) => asset.name)).toContain('two.png')
+  })
+
+  it('refuses a bad visibility on bytes the project already holds, rather than dedup them', async () => {
+    // The seeded dot.png is these bytes; a valid dedup would be a 200. An
+    // invalid `visibility` is judged before dedup runs, the same as the API.
+    const refused = await upload(png(), undefined, 'bogus')
+    expect(refused.status).toBe(422)
+    expect(refused.body).toMatchObject({ fields: { visibility: 'Choose public or private.' } })
   })
 
   it('sniffs the bytes and ignores the declared type and the extension', async () => {

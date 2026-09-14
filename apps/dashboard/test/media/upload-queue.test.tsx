@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
-import { fx, pngBytes } from '../msw/fixtures'
+import { fx } from '../msw/fixtures'
 import { renderHookWithProviders, renderRoute } from '../render'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
@@ -507,7 +507,7 @@ describe('the upload queue', () => {
       useUploadQueue({ slug: 'acme', visibility: 'private' }),
     )
     act(() => {
-      result.current.add([new File([pngBytes], 'one.png', { type: 'image/png' })])
+      result.current.add([new File([fx.pngBytes], 'one.png', { type: 'image/png' })])
     })
     await waitFor(() => expect(seen).toEqual(['private']))
   })
@@ -524,7 +524,7 @@ describe('the upload queue', () => {
 
     const { result } = renderHookWithProviders(() => useUploadQueue({ slug: 'acme' }))
     act(() => {
-      result.current.add([new File([pngBytes], 'two.png', { type: 'image/png' })])
+      result.current.add([new File([fx.pngBytes], 'two.png', { type: 'image/png' })])
     })
     await waitFor(() => expect(seen).toEqual([null]))
   })
