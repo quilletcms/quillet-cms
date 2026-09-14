@@ -264,7 +264,7 @@ describe('landmarks and focus', () => {
 
   it('leaves focus where the browser put it on the first load', async () => {
     await renderRoute('/p/acme/docs')
-    await screen.findByRole('tree', { name: 'Documents' })
+    await screen.findByRole('tree', { name: 'Content' })
     expect(document.body).toHaveFocus()
   })
 
@@ -318,7 +318,7 @@ describe('landmarks and focus', () => {
     await userEvent.keyboard('{ArrowLeft}')
     await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs'))
     await waitFor(() => expect(document.activeElement).toHaveAttribute('role', 'treeitem'))
-    await screen.findByRole('heading', { name: 'Documents' })
+    await screen.findByRole('heading', { name: 'Content' })
     expect(document.activeElement).toHaveAttribute('role', 'treeitem')
   })
 
@@ -348,4 +348,18 @@ describe('landmarks and focus', () => {
     await screen.findByRole('alert')
     expect(screen.getAllByRole('main')).toHaveLength(1)
   })
+})
+
+/**
+ * The content section is called Content (spec §4.1).
+ *
+ * Not an invention: delivery already serves these at
+ * `/d/v1/:project/:env/content/:key`. The management API and the CLI go on
+ * saying "documents", which is what they store, and the URL stays `/docs` —
+ * the segment is not something anybody reads.
+ */
+it('calls the content section Content, as delivery does', async () => {
+  await renderRoute(`/p/${fx.project.slug}/docs`)
+  expect(await screen.findByRole('link', { name: 'Content' })).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Documents' })).toBeNull()
 })

@@ -224,7 +224,7 @@ export function DocumentTree({ project, env, urlEnv, prefix, openKey }: Document
             open its menu.
           </span>
 
-          <div role="tree" aria-label="Documents" className="flex flex-col">
+          <div role="tree" aria-label="Content" className="flex flex-col">
             {rows.map((row, index) =>
               row.kind === 'folder' ? (
                 <FolderRow
