@@ -174,6 +174,15 @@ export interface BuilderComponent {
   /** The name of a root string field, or `''` for None. */
   preview: string
   singleton: boolean
+  /**
+   * Whether this component describes a page (design §3.4) — carried the same
+   * way `singleton` is, with no control of its own: the flag is a decision the
+   * New page route's seed makes once, on the way in, and the builder's job is
+   * only to keep it from being lost on the next save. Without this, opening a
+   * seeded page on the Builder tab and saving would silently un-flag it — the
+   * one thing the seed exists to make true.
+   */
+  page: boolean
   fields: BuilderField[]
 }
 
@@ -203,7 +212,15 @@ export function newField(): BuilderField {
 
 /** An empty component, which is what New component opens on. */
 export function newComponent(): BuilderComponent {
-  return { dialect: '', title: '', description: '', preview: '', singleton: false, fields: [] }
+  return {
+    dialect: '',
+    title: '',
+    description: '',
+    preview: '',
+    singleton: false,
+    page: false,
+    fields: [],
+  }
 }
 
 // ── emitting ────────────────────────────────────────────────────────────────
@@ -363,6 +380,7 @@ export function emitSchema(component: BuilderComponent): Record<string, unknown>
   const x: Record<string, unknown> = {}
   if (component.preview !== '') x.preview = component.preview
   if (component.singleton) x.singleton = true
+  if (component.page) x.page = true
   // Written whenever there is one, whatever else is left out: the order *is*
   // content (§2.2), and a save that dropped it would be a reorder the content
   // hash cannot see. A component with no fields has no order, and says so by
@@ -555,6 +573,7 @@ function readComponent(
     description: stringOr(schema.description),
     preview: stringOr(x.preview),
     singleton: x.singleton === true,
+    page: x.page === true,
     fields: orderedNames(schema, properties).map((name) =>
       readField(name, properties[name], required.has(name)),
     ),

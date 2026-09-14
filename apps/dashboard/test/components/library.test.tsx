@@ -175,6 +175,17 @@ describe('the components page', () => {
     expect(await screen.findByRole('link', { name: '2000+ instances' })).toBeInTheDocument()
   })
 
+  it('badges a component flagged as a page, beside a singleton’s own badge', async () => {
+    onlyComponent({ page: true, singleton: true })
+    await renderRoute(path)
+    await screen.findByRole('table', { name: 'Components' })
+
+    // The first cell only: "Singleton" is also the Instances cell's link text.
+    const cell = within(row('Hero')).getAllByRole('cell')[0]
+    expect(within(cell).getByText('Page')).toBeInTheDocument()
+    expect(within(cell).getByText('Singleton')).toBeInTheDocument()
+  })
+
   it('shows an em dash for a component with no version at all', async () => {
     onlyComponent({ title: null, version: null, publishedVersion: null, fields: 0 })
     await renderRoute(path)

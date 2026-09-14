@@ -1,10 +1,21 @@
 import { createFileRoute, getRouteApi } from '@tanstack/react-router'
+import { z } from 'zod'
 import { ComponentBuilder } from '@/components/builder/component-builder'
+import { pageSeedSchema } from '@/components/builder/page-seed'
 import { useBreadcrumb } from '@/components/shell/use-shell-slots'
 
 const shell = getRouteApi('/_app/p/$project')
 
+/**
+ * `?kind=page` is the door RULING 24 repoints "no page components" at, and the
+ * one the New menu's Page entry uses (`components/index.tsx`): a search
+ * parameter rather than a second route, because the screen it opens is the
+ * same builder with a different starting draft, and URLs do not change.
+ */
+const search = z.object({ kind: z.enum(['page']).optional() })
+
 export const Route = createFileRoute('/_app/p/$project/components/new')({
+  validateSearch: search,
   component: NewComponentPage,
 })
 
@@ -24,6 +35,7 @@ export const Route = createFileRoute('/_app/p/$project/components/new')({
 function NewComponentPage() {
   const { project, env } = shell.useLoaderData()
   const { env: urlEnv } = shell.useSearch()
+  const { kind } = Route.useSearch()
 
   useBreadcrumb([
     {
@@ -34,8 +46,17 @@ function NewComponentPage() {
         search: { env: urlEnv },
       },
     },
-    { label: 'New component' },
+    { label: kind === 'page' ? 'New page component' : 'New component' },
   ])
 
-  return <ComponentBuilder project={project} env={env} urlEnv={urlEnv} name={null} doc={null} />
+  return (
+    <ComponentBuilder
+      project={project}
+      env={env}
+      urlEnv={urlEnv}
+      name={null}
+      doc={null}
+      seed={kind === 'page' ? pageSeedSchema() : undefined}
+    />
+  )
 }

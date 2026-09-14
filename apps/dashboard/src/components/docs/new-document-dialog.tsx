@@ -270,9 +270,9 @@ export function NewDocumentDialog({
  *
  * The Page entry stays in the menu even here rather than hiding itself: a
  * menu item that disappears for a reason nobody can see is one nobody finds
- * their way into. `/components/new` is the same route the library's own "New
- * component" opens — creating one flagged a page is a builder decision
- * (Task 4), not this dialog's.
+ * their way into. `?kind=page` (RULING 24) is what makes this the *seeded*
+ * door rather than the generic one: the builder opens with the SEO group
+ * already there, which is the whole difference Task 4 exists to make.
  */
 function NoPageComponents({
   project,
@@ -291,7 +291,7 @@ function NoPageComponents({
         <Link
           to="/p/$project/components/new"
           params={{ project: project.slug }}
-          search={{ env: urlEnv }}
+          search={{ env: urlEnv, kind: 'page' }}
         >
           New page component
         </Link>

@@ -18,6 +18,7 @@ import { SCHEMAS_SEGMENT } from '@/lib/key'
 import { ComponentSettings } from './component-settings'
 import { componentNameProblem } from './model'
 import { FieldList } from './field-list'
+import { pageComponentNotice } from './page-notice'
 import { JsonTab } from './json-tab'
 import { PreviewTab } from './preview-tab'
 import { BUILDER_PANELS, BUILDER_TABS, useBuilderDraft, type BuilderTab } from './use-builder-draft'
@@ -45,6 +46,11 @@ interface ComponentBuilderProps {
   /** The component's name, or `null` on the New component screen. */
   name: string | null
   doc: DocumentView | null
+  /**
+   * What a new component starts from instead of an empty one — `pageSeedSchema()`
+   * for `/components/new?kind=page`. Meaningless once `doc` is not `null`.
+   */
+  seed?: Record<string, unknown>
   /**
    * The tab the URL names, for the one tab that has to be linkable. Absent, the
    * remembered Builder/JSON choice decides.
@@ -74,6 +80,7 @@ export function ComponentBuilder({
   urlEnv,
   name,
   doc,
+  seed,
   urlTab,
   versionsOpen = false,
   onVersionsChange,
@@ -86,6 +93,7 @@ export function ComponentBuilder({
     name,
     urlEnv,
     doc,
+    seed,
   })
   /**
    * Which tab is on show: the URL's word where it has one, the draft's
@@ -146,6 +154,10 @@ export function ComponentBuilder({
     summary !== undefined
       ? componentLabel(summary)
       : draft.component.title || name || 'New component'
+  // The other half of §3.4's mitigation — a notice, never a blocked save
+  // (Step 7). Read off `draft.body`, the schema a save would actually send,
+  // so it says the same thing whichever tab wrote it last.
+  const pageNotice = useMemo(() => pageComponentNotice(draft.body), [draft.body])
 
   return (
     <div className="mx-auto flex h-full min-h-0 w-full max-w-5xl flex-col gap-4">
@@ -253,6 +265,7 @@ export function ComponentBuilder({
           <LoadingState label="Loading the builder" rows={5} />
         ) : (
           <>
+            {pageNotice === null ? null : <Banner tone="info">{pageNotice}</Banner>}
             <ComponentSettings
               component={draft.component}
               onChange={draft.setComponent}
