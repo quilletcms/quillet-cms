@@ -1,5 +1,6 @@
 import { isVariantSource } from './image-probe'
 import type { Asset } from './schemas/asset.schema'
+import type { AssetVisibility } from './visibility'
 
 /** The output formats a variant may be asked for (§7.1). Fixed, not configurable. */
 export const VARIANT_FORMATS = ['webp', 'avif', 'jpeg', 'png'] as const
@@ -17,6 +18,8 @@ export type AssetView = {
   height: number | null
   animated: boolean
   alt: string | null
+  /** Who may read the bytes. `private` is served only against a signed URL. */
+  visibility: AssetVisibility
   url: string
   /** Present for a raster image a variant can be made of; `null` for SVG, animated GIF and non-images. */
   variants: AssetVariants | null
@@ -25,11 +28,20 @@ export type AssetView = {
   updatedAt: Date
 }
 
-/** `AssetView` minus what describes the upload: what a page needs to draw an `<img>` (§6.2). */
+/**
+ * `AssetView` minus what describes the upload: what a page needs to draw an
+ * `<img>`, plus what it needs to decide whether it can.
+ *
+ * `url` is `null` when the asset is private and the caller's key does not hold
+ * `assets:private`. Every other field is present either way, so a page reads
+ * `visibility: "private"` beside the null and can draw a deliberate placeholder
+ * at the right size with the right alt text, instead of inferring a failure
+ * from an absence.
+ */
 export type InlinedAsset = Pick<
   AssetView,
-  'id' | 'url' | 'name' | 'mime' | 'size' | 'width' | 'height' | 'alt' | 'variants'
->
+  'id' | 'name' | 'mime' | 'size' | 'width' | 'height' | 'alt' | 'variants' | 'visibility'
+> & { url: string | null }
 
 /** The row fields a view reads; structural so a lean row and a hydrated one both fit. */
 export type AssetRow = Pick<
@@ -43,6 +55,7 @@ export type AssetRow = Pick<
   | 'height'
   | 'animated'
   | 'alt'
+  | 'visibility'
   | 'createdBy'
   | 'createdAt'
   | 'updatedAt'
@@ -61,7 +74,11 @@ export function variantsOf(
   return { widths: widths.filter((w) => w <= own), formats: [...VARIANT_FORMATS] }
 }
 
-export function toInlinedAsset(asset: AssetRow, url: string, widths: number[]): InlinedAsset {
+export function toInlinedAsset(
+  asset: AssetRow,
+  url: string | null,
+  widths: number[],
+): InlinedAsset {
   return {
     id: asset._id,
     url,
@@ -71,6 +88,7 @@ export function toInlinedAsset(asset: AssetRow, url: string, widths: number[]): 
     width: asset.width,
     height: asset.height,
     alt: asset.alt,
+    visibility: asset.visibility,
     variants: variantsOf(asset, widths),
   }
 }
@@ -78,6 +96,8 @@ export function toInlinedAsset(asset: AssetRow, url: string, widths: number[]): 
 export function toAssetView(asset: AssetRow, url: string, widths: number[]): AssetView {
   return {
     ...toInlinedAsset(asset, url, widths),
+    // Narrows the nullable `url` above: a management answer always has one.
+    url,
     sha256: asset.sha256,
     animated: asset.animated,
     createdBy: asset.createdBy,

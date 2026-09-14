@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { isoDateTime } from '../openapi/wire'
+import { ASSET_VISIBILITIES } from './visibility'
 import { VARIANT_FORMATS } from './views'
 
 /** `AssetVariants`: what a consumer may ask the delivery route for. */
@@ -30,6 +31,7 @@ export const assetViewSchema = z
     height: z.number().nullable(),
     animated: z.boolean(),
     alt: z.string().nullable(),
+    visibility: z.enum(ASSET_VISIBILITIES),
     url: z.string(),
     /** Null for an SVG, an animated GIF and every non-image. */
     variants: assetVariantsSchema.nullable(),
@@ -39,8 +41,9 @@ export const assetViewSchema = z
   })
   .meta({
     description:
-      'One file of a project. The bytes never change — `name` and `alt` are the only ' +
-      'mutable fields, and neither is versioned. `url` is public to anyone who has it.',
+      'One file of a project. The bytes never change — `name`, `alt` and `visibility` are the ' +
+      'only mutable fields, and none is versioned. A `public` file’s `url` is readable by ' +
+      'anyone who has it; a `private` file’s is signed and expires.',
   })
 
 /** `AssetUsage`: how much of its quota a project has spent. */
@@ -71,19 +74,21 @@ export const assetPageSchema = z
 export const inlinedAssetSchema = z
   .strictObject({
     id: z.string(),
-    url: z.string(),
+    url: z.string().nullable(),
     name: z.string(),
     mime: z.string(),
     size: z.number(),
     width: z.number().nullable(),
     height: z.number().nullable(),
     alt: z.string().nullable(),
+    visibility: z.enum(ASSET_VISIBILITIES),
     variants: assetVariantsSchema.nullable(),
   })
   .meta({
     description:
       'An asset as delivery inlines it: everything a page needs to draw an `<img>`, ' +
-      'and nothing that describes the upload.',
+      'and nothing that describes the upload. `url` is `null` on a private asset when ' +
+      'the key does not hold the `assets:private` scope.',
   })
 
 /** `AssetReferenceUse`: one place in one document that points at the asset. */

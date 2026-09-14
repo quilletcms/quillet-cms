@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose'
 import { SchemaTypes, Types, type HydratedDocument } from 'mongoose'
+import { ASSET_VISIBILITIES, type AssetVisibility } from '../visibility'
 
 /**
  * One immutable binary of a project, and the words around it.
@@ -68,6 +69,18 @@ export class Asset {
   @Prop({ type: String, default: null })
   alt!: string | null
 
+  /**
+   * Who may read the bytes. `public` is the keyless, immutable URL every asset
+   * has had; `private` is served only against a token this API minted.
+   *
+   * Mutable like `name` and `alt`, and like them not versioned — the bytes are
+   * immutable, and this says who may see them rather than what they are. A row
+   * written before this field existed has no value and reads as `public`, which
+   * is exactly what it is: its URL is already embedded in published content.
+   */
+  @Prop({ type: String, required: true, enum: ASSET_VISIBILITIES, default: 'public' })
+  visibility!: AssetVisibility
+
   /** Where the adapter keeps the original. Stored so the layout may change under future assets. */
   @Prop({ required: true })
   storageKey!: string
@@ -88,3 +101,5 @@ AssetSchema.index({ projectId: 1, sha256: 1 }, { unique: true })
 // The listing's keyset, plain and filtered by type.
 AssetSchema.index({ projectId: 1, createdAt: 1, _id: 1 })
 AssetSchema.index({ projectId: 1, mime: 1, createdAt: 1, _id: 1 })
+// The Media page's visibility filter, within a project, on the listing's own order.
+AssetSchema.index({ projectId: 1, visibility: 1, createdAt: 1, _id: 1 })

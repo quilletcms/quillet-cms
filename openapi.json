@@ -5560,6 +5560,13 @@
             "nullable": true,
             "type": "string"
           },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "public",
+              "private"
+            ]
+          },
           "url": {
             "type": "string"
           },
@@ -5597,6 +5604,7 @@
           "height",
           "animated",
           "alt",
+          "visibility",
           "url",
           "variants",
           "createdBy",
@@ -5604,7 +5612,7 @@
           "updatedAt"
         ],
         "additionalProperties": false,
-        "description": "One file of a project. The bytes never change — `name` and `alt` are the only mutable fields, and neither is versioned. `url` is public to anyone who has it."
+        "description": "One file of a project. The bytes never change — `name`, `alt` and `visibility` are the only mutable fields, and none is versioned. A `public` file’s `url` is readable by anyone who has it; a `private` file’s is signed and expires."
       },
       "BaseMismatch": {
         "type": "object",
@@ -6256,6 +6264,7 @@
             "type": "string"
           },
           "url": {
+            "nullable": true,
             "type": "string"
           },
           "name": {
@@ -6279,6 +6288,13 @@
             "nullable": true,
             "type": "string"
           },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "public",
+              "private"
+            ]
+          },
           "variants": {
             "nullable": true,
             "allOf": [
@@ -6297,10 +6313,11 @@
           "width",
           "height",
           "alt",
+          "visibility",
           "variants"
         ],
         "additionalProperties": false,
-        "description": "An asset as delivery inlines it: everything a page needs to draw an `<img>`, and nothing that describes the upload."
+        "description": "An asset as delivery inlines it: everything a page needs to draw an `<img>`, and nothing that describes the upload. `url` is `null` on a private asset when the key does not hold the `assets:private` scope."
       },
       "Internal": {
         "type": "object",
