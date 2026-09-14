@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { memo, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useAsset } from '@/api/hooks/assets'
@@ -6,6 +6,11 @@ import { isObject } from '@/lib/json-schema-problems'
 import { COMPONENT_KEY, type FieldSpec, type Role } from '@/lib/schema-form/field-spec'
 import { keepsThisSite, RichText } from './richtext'
 import { rolesIn } from './roles'
+
+/** Whether two JSON-shaped values hold the same content, cheaply enough for one field's slice. */
+function sameContent(a: unknown, b: unknown): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b)
+}
 
 /**
  * Where the body being drawn came from.
@@ -20,11 +25,14 @@ export type PreviewMode = 'placeholder' | 'content'
 /**
  * What `RenderedPreview` needs to draw one component's body: the schema to
  * draw it against, the body itself, whether that body is real or a stand-in,
- * and the project an asset request is scoped to. Exported so the frame that
- * hosts the preview can type its own props against exactly this shape rather
- * than a second one kept in sync by hand.
+ * and the project an asset request is scoped to.
+ *
+ * Not exported: nothing outside this module types against this shape today
+ * — a caller wanting `RenderedPreview`'s props can already get them from
+ * `Parameters<typeof RenderedPreview>[0]`, which cannot drift the way a second,
+ * hand-kept copy of this interface could.
  */
-export interface RenderedPreviewProps {
+interface RenderedPreviewProps {
   fields: FieldSpec[]
   body: Record<string, unknown>
   mode: PreviewMode
@@ -79,7 +87,7 @@ function PlaceholderBox({ field }: { field: AssetField }) {
  */
 function AssetMark({ slug, id, field }: { slug: string; id: string; field: AssetField }) {
   const asset = useAsset(slug, id)
-  // M5: an asset that failed to load — deleted, or no longer in reach — must
+  // An asset that failed to load — deleted, or no longer in reach — must
   // not sit on the loading hatch forever. That is exactly the gap `EmptyMark`
   // already draws for a field the body names nothing for.
   if (asset.isError) return <EmptyMark field={field} />
@@ -89,7 +97,7 @@ function AssetMark({ slug, id, field }: { slug: string; id: string; field: Asset
   // uses for the same reason — `??` would leave an empty alt, which announces
   // to a screen reader as decorative.
   const alt = asset.data.alt || field.label
-  // S1: an asset draws per kind (§5.2). An `<img>` for a video or a file is
+  // An asset draws per kind (§5.2). An `<img>` for a video or a file is
   // not a preview of either — it is a broken image, which is a worse lie than
   // no preview at all.
   if (field.media === 'file') {
@@ -112,6 +120,33 @@ function valueAt(body: Record<string, unknown>, name: string): unknown {
 }
 
 /**
+ * The `data-block` a block list writes for one of its own items: the list's
+ * own field name paired with the item's position.
+ *
+ * A component may declare more than one block list (`simple-schema.ts`
+ * permits any number of `blocks` fields at the root), and a bare index cannot
+ * tell them apart — clicking block 0 of either would highlight block 0 of
+ * both, in both directions. Exported so the form side of the click-through
+ * (`block-list-field.tsx`) writes and reads exactly this shape rather than a
+ * second format kept in sync by hand.
+ */
+export function blockKey(name: string, index: number): string {
+  return `${name}:${index}`
+}
+
+/**
+ * The position `key` names within `name`'s own list, or `null` when `key`
+ * belongs to a different list — or names none at all.
+ */
+export function blockIndexIn(name: string, key: string | null): number | null {
+  if (key === null) return null
+  const [owner, rawIndex] = key.split(':')
+  if (owner !== name) return null
+  const index = Number(rawIndex)
+  return Number.isInteger(index) ? index : null
+}
+
+/**
  * A `string` or `number` field with no shape of its own, drawn as its role
  * says (§5.2) — the one dispatch that still turns on inference rather than on
  * the kind alone, because either kind can be a heading, an eyebrow, meta or
@@ -131,7 +166,7 @@ function roleText(
     case 'eyebrow':
       return <p className="qp-eyebrow">{text}</p>
     case 'action':
-      // I2: the same check a stored link's `href` is drawn through (§5.4) — a
+      // The same check a stored link's `href` is drawn through (§5.4) — a
       // `javascript:` draft previews as inert text, not a working button, and
       // that is also the truth: `links.ts` would refuse to store it.
       return (
@@ -159,6 +194,12 @@ function roleText(
 /**
  * One field, drawn as its kind says it is shaped (§5.1).
  *
+ * Takes the value already resolved at this field — rather than the parent's
+ * whole body plus a name to look it up by — so that the memoised wrapper below
+ * can decide whether to redraw by comparing exactly the slice this field reads
+ * and nothing else: a keystroke in one field must not be a reason to
+ * compare, let alone redraw, its nineteen siblings.
+ *
  * A `switch` over `FieldSpec['kind']` with no `default`: the union is closed
  * on purpose (`field-spec.ts`), and the point of closing it is that a kind
  * added later fails to compile here rather than falling through to whatever
@@ -168,42 +209,44 @@ function roleText(
 function Field({
   field,
   role,
-  body,
+  value,
   mode,
   slug,
   depth,
 }: {
   field: FieldSpec
   role: Role | null
-  body: Record<string, unknown>
+  value: unknown
   mode: PreviewMode
   slug: string
   depth: Depth
 }): ReactNode {
-  if (role === 'hidden') return null
+  // A group that carries the SEO role is drawn once, as `SeoCards`, by
+  // whoever is hosting this preview — never as ordinary body content. Without
+  // this a page showed its own title, description and canonical link twice:
+  // once as cards at the top, and again as a heading, a paragraph and a button
+  // in the middle of the page.
+  if (role === 'hidden' || role === 'seo') return null
 
   switch (field.kind) {
     // Structure first: these go *into* something rather than drawing a value.
     case 'group':
-    case 'component': {
-      const inner = valueAt(body, field.name)
+    case 'component':
       return (
         <section className="qp-group">
           <Fields
             fields={field.fields}
-            body={isObject(inner) ? inner : {}}
+            body={isObject(value) ? value : {}}
             mode={mode}
             slug={slug}
             depth={depth + 1}
           />
         </section>
       )
-    }
 
     case 'blocks': {
-      const items = valueAt(body, field.name)
-      const list = Array.isArray(items) ? items : []
-      // M4: an empty list is exactly as much a gap as a missing one — an
+      const list = Array.isArray(value) ? value : []
+      // An empty list is exactly as much a gap as a missing one — an
       // invisible wrapper `<div>` gives nobody a way to tell "no blocks yet"
       // from "the component forgot to draw here".
       if (list.length === 0) return mode === 'content' ? <EmptyMark field={field} /> : null
@@ -224,7 +267,12 @@ function Field({
               )
             }
             return (
-              <section className="qp-block" key={index} data-block={String(index)}>
+              // Keyed on this field's own name, not the bare index — a
+              // component may declare more than one block list
+              // (`simple-schema.ts` permits any number at the root), and two
+              // lists both starting at block 0 must not answer to the same
+              // click or the same highlight.
+              <section className="qp-block" key={index} data-block={blockKey(field.name, index)}>
                 <Fields
                   fields={block.fields}
                   body={isObject(item) ? item : {}}
@@ -240,9 +288,8 @@ function Field({
     }
 
     case 'ref': {
-      const value = valueAt(body, field.name)
       const key = isObject(value) && typeof value.$ref === 'string' ? value.$ref : null
-      // M4: no target is a gap in content mode (§5.3), not quiet muted text
+      // No target is a gap in content mode (§5.3), not quiet muted text
       // that reads as though something had been drawn.
       if (key === null) return mode === 'content' ? <EmptyMark field={field} /> : null
       return <p className="qp-ref">→ {key}</p>
@@ -250,14 +297,12 @@ function Field({
 
     case 'asset': {
       if (mode === 'placeholder') return <PlaceholderBox field={field} />
-      const value = valueAt(body, field.name)
       const id = isObject(value) && typeof value.$asset === 'string' ? value.$asset : null
       if (id === null) return <EmptyMark field={field} />
       return <AssetMark slug={slug} id={id} field={field} />
     }
 
     case 'richtext': {
-      const value = valueAt(body, field.name)
       if (value === undefined) return mode === 'content' ? <EmptyMark field={field} /> : null
       return (
         <div className="qp-prose">
@@ -267,7 +312,6 @@ function Field({
     }
 
     case 'code': {
-      const value = valueAt(body, field.name)
       if (value === undefined) return mode === 'content' ? <EmptyMark field={field} /> : null
       return (
         <pre className="qp-code">
@@ -277,11 +321,10 @@ function Field({
     }
 
     case 'link': {
-      const value = valueAt(body, field.name)
       if (value === undefined) return mode === 'content' ? <EmptyMark field={field} /> : null
       const label = isObject(value) && typeof value.label === 'string' ? value.label : 'Learn more'
       const rawHref = isObject(value) && typeof value.href === 'string' ? value.href : undefined
-      // I2: the same allow-list a stored rich-text link is drawn through — a
+      // The same allow-list a stored rich-text link is drawn through — a
       // `javascript:` draft previews as inert text, not a working button.
       const href = rawHref !== undefined && keepsThisSite(rawHref) ? rawHref : undefined
       return (
@@ -294,7 +337,6 @@ function Field({
     }
 
     case 'array': {
-      const value = valueAt(body, field.name)
       if (value === undefined) return mode === 'content' ? <EmptyMark field={field} /> : null
       const items = Array.isArray(value) ? value : []
       return (
@@ -307,9 +349,8 @@ function Field({
     }
 
     case 'boolean': {
-      const value = valueAt(body, field.name)
       if (value === undefined) return mode === 'content' ? <EmptyMark field={field} /> : null
-      // I1: `true` and `false` must not draw the identical pill — a preview
+      // `true` and `false` must not draw the identical pill — a preview
       // that shows the same pill either way is lying about the one thing a
       // boolean can say. Chosen treatment: `true` draws the pill, `false`
       // draws nothing, matching how an unset flag usually reads on a real
@@ -322,13 +363,11 @@ function Field({
     }
 
     case 'number': {
-      const value = valueAt(body, field.name)
       if (value === undefined) return mode === 'content' ? <EmptyMark field={field} /> : null
       return roleText(role, String(value), depth, field)
     }
 
     case 'string': {
-      const value = valueAt(body, field.name)
       if (value === undefined) return mode === 'content' ? <EmptyMark field={field} /> : null
       return roleText(role, String(value), depth, field)
     }
@@ -341,6 +380,30 @@ function Field({
   const unhandled: never = field
   return unhandled
 }
+
+/**
+ * `Field`, redrawn only when what it actually reads has changed.
+ *
+ * Keyed on the resolved `value` rather than on the parent's body, so a
+ * keystroke in one field of a twenty-field page compares — and, failing
+ * `sameContent`, redraws — that one field alone. This is the memoisation
+ * `preview-pane.tsx` used to do by giving each top-level field its own
+ * `RenderedPreview` call; moved here because splitting the field list at
+ * that boundary reset `rolesIn`'s heading state per field, turning every plain
+ * string on a document into an `h1`. Living inside `Fields`, where `rolesIn`
+ * runs once over the whole sibling list, the same performance costs nothing in
+ * correctness.
+ */
+const MemoField = memo(
+  Field,
+  (prev, next) =>
+    prev.field === next.field &&
+    prev.role === next.role &&
+    prev.mode === next.mode &&
+    prev.slug === next.slug &&
+    prev.depth === next.depth &&
+    sameContent(prev.value, next.value),
+)
 
 /** Every field of one object, in the order the form draws them. */
 function Fields({
@@ -359,11 +422,11 @@ function Fields({
   return (
     <>
       {rolesIn(fields).map(({ field, role }) => (
-        <Field
+        <MemoField
           key={field.name}
           field={field}
           role={role}
-          body={body}
+          value={valueAt(body, field.name)}
           mode={mode}
           slug={slug}
           depth={depth}
@@ -379,6 +442,13 @@ function Fields({
  * One function for a component, a block and a page alike: a page is a component
  * whose blocks are components, and the recursion is the whole of the difference
  * between them. Nothing here knows what a page is.
+ *
+ * Called once over the whole field list by both the live pane and the
+ * builder's Preview tab — a caller that split the list to memoise a slice
+ * of it would be splitting `rolesIn`'s heading rule along with it, since "the
+ * first plain string" is a fact about the whole sibling list and not about any
+ * one field. `Fields` above does that memoisation internally, per field, so
+ * there is no reason for a caller to reach for a second copy of it.
  */
 export function RenderedPreview({ fields, body, mode, slug }: RenderedPreviewProps): ReactNode {
   return (
