@@ -292,7 +292,13 @@ export function ComponentBuilder({
             never done on the way past. A component with no name is the New
             component screen, which has no instances by definition. */}
         {tab === 'instances' && name !== null ? (
-          <InstancesList slug={project.slug} env={env.key} urlEnv={urlEnv} name={name} />
+          <InstancesList
+            project={project}
+            env={env.key}
+            urlEnv={urlEnv}
+            name={name}
+            item={schemas.data?.items.find((row) => row.name === name)}
+          />
         ) : null}
       </div>
     </div>
