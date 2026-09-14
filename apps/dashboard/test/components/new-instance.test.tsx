@@ -45,7 +45,7 @@ describe('creating an instance', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Create instance' }))
 
     await waitFor(() =>
-      expect(router.state.location.pathname).toBe(`/p/${fx.project.slug}/docs/docs/spring-hero`),
+      expect(router.state.location.pathname).toBe(`/p/${fx.project.slug}/content/docs/spring-hero`),
     )
     const created = state.documents.get('docs/spring-hero@en-US')
     // `title` is required with no default; `subtitle` is optional with none.
@@ -161,7 +161,7 @@ describe('a singleton’s one instance', () => {
 
     await waitFor(() =>
       expect(router.state.location.pathname).toBe(
-        `/p/${fx.project.slug}/docs/_singletons/settings`,
+        `/p/${fx.project.slug}/content/_singletons/settings`,
       ),
     )
   })
@@ -176,7 +176,7 @@ describe('a singleton’s one instance', () => {
 
     await waitFor(() =>
       expect(router.state.location.pathname).toBe(
-        `/p/${fx.project.slug}/docs/_singletons/settings`,
+        `/p/${fx.project.slug}/content/_singletons/settings`,
       ),
     )
     expect(state.documents.get('_singletons/settings@en-US')?.content).toEqual({

@@ -67,7 +67,7 @@ const SCREENS: Screen[] = [
     signedIn: true,
   },
   {
-    path: (seed) => `/p/${seed.full}/docs`,
+    path: (seed) => `/p/${seed.full}/content`,
     ready: (page) => page.getByRole('tree', { name: 'Documents' }),
     signedIn: true,
   },
@@ -75,7 +75,7 @@ const SCREENS: Screen[] = [
     // The JSON view, because that is what an unbound document opens in. The
     // form view is audited by `form-view.spec.ts` and the JSON view with a
     // problem list by `editor-schema.spec.ts`, each on a project it binds.
-    path: (seed) => `/p/${seed.full}/docs/landing/hero`,
+    path: (seed) => `/p/${seed.full}/content/landing/hero`,
     ready: (page) => page.getByRole('textbox', { name: 'Document content' }),
     signedIn: true,
   },
@@ -227,7 +227,7 @@ test.describe('signed in', () => {
    * landmarks are in the audit beside it.
    */
   test('the editor with a row menu open has no WCAG A/AA violations', async ({ page, seed }) => {
-    await page.goto(`/p/${seed.full}/docs/landing/hero`)
+    await page.goto(`/p/${seed.full}/content/landing/hero`)
     await expect(page.getByRole('textbox', { name: 'Document content' })).toBeVisible()
 
     const menu = await openRowMenu(page, 'hero')
@@ -275,7 +275,7 @@ test.describe('signed in', () => {
    * whole application — one `aria-hidden` over `#root`.
    */
   test('the environment switcher open has no WCAG A/AA violations', async ({ page, seed }) => {
-    await page.goto(`/p/${seed.full}/docs`)
+    await page.goto(`/p/${seed.full}/content`)
     await expect(page.getByRole('tree', { name: 'Documents' })).toBeVisible()
 
     const switcher = page.getByRole('combobox', { name: 'Environment' })
@@ -294,7 +294,7 @@ test.describe('signed in', () => {
    * page behind it.
    */
   test('the publishing menu open has no WCAG A/AA violations', async ({ page, seed }) => {
-    await page.goto(`/p/${seed.full}/docs/landing/hero`)
+    await page.goto(`/p/${seed.full}/content/landing/hero`)
     const trigger = page.getByRole('button', { name: 'Publishing actions' })
     await expect(trigger).toBeVisible()
     await trigger.click()
@@ -342,7 +342,7 @@ test.describe('signed in', () => {
     })
     expect(upload.ok(), await upload.text()).toBe(true)
 
-    await page.goto(`/p/${slug}/docs/pages/home`)
+    await page.goto(`/p/${slug}/content/pages/home`)
     await page
       .getByRole('group', { name: 'Cover' })
       .getByRole('button', { name: 'Choose an image' })
@@ -390,7 +390,7 @@ test.describe('signed in', () => {
    * pressing it puts a keyboard user in the content.
    */
   test('the first Tab is a skip link, and it lands in the content', async ({ page, seed }) => {
-    await page.goto(`/p/${seed.full}/docs`)
+    await page.goto(`/p/${seed.full}/content`)
     await expect(page.getByRole('tree', { name: 'Documents' })).toBeVisible()
 
     await page.keyboard.press('Tab')
@@ -418,7 +418,7 @@ test.describe('signed in', () => {
    * where it was — out of sight, because nothing focused it.
    */
   test('focus moves to the content when the section changes', async ({ page, seed }) => {
-    await page.goto(`/p/${seed.full}/docs`)
+    await page.goto(`/p/${seed.full}/content`)
     await expect(page.getByRole('tree', { name: 'Documents' })).toBeVisible()
 
     const sections = page.getByRole('navigation', { name: 'Project sections' })
@@ -450,7 +450,7 @@ test.describe('signed in', () => {
     page,
     seed,
   }) => {
-    await page.goto(`/p/${seed.full}/docs`)
+    await page.goto(`/p/${seed.full}/content`)
     const tree = page.getByRole('tree', { name: 'Documents' })
     await expect(tree).toBeVisible()
 
@@ -512,7 +512,7 @@ test.describe('signed in', () => {
     // it, so the tree clicks that link rather than reimplementing where it goes.
     await row.focus()
     await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(new RegExp(`/p/${seed.full}/docs/readme`))
+    await expect(page).toHaveURL(new RegExp(`/p/${seed.full}/content/readme`))
     await expect(page.getByRole('textbox', { name: 'Document content' })).toBeVisible()
 
     // Save is `aria-disabled` until there is something to save — reachable, and

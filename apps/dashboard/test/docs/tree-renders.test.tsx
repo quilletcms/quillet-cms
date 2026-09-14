@@ -51,7 +51,7 @@ beforeEach(() => {
 
 describe('what an arrow press re-renders', () => {
   it('re-renders only the two rows whose tab stop moved', async () => {
-    await renderRoute('/p/acme/docs?prefix=docs%2F')
+    await renderRoute('/p/acme/content?prefix=docs%2F')
     const tree = await screen.findByRole('tree', { name: 'Content' })
     // A folder, then two documents: the level is settled once the folder has
     // its count and the documents are on screen.

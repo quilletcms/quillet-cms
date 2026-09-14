@@ -9,7 +9,7 @@ import { hash } from '../msw/fixtures'
 import { documentId, state } from '../msw/state'
 import { copy } from '@/lib/copy'
 
-const HERO = '/p/acme/docs/landing/hero?locale=en-US'
+const HERO = '/p/acme/content/landing/hero?locale=en-US'
 
 const CONFLICT =
   'Someone else saved this document — reload to see their version, then reapply your change.'
@@ -261,7 +261,7 @@ describe('the document editor', () => {
   // `landing/_index` is not a document a schema describes — it is where the
   // folder says which schema describes its neighbours.
   it('says what a folder’s settings are for, and offers them no schema', async () => {
-    await renderRoute('/p/acme/docs/landing/_index?locale=en-US')
+    await renderRoute('/p/acme/content/landing/_index?locale=en-US')
     await screen.findByRole('textbox', { name: 'Document content' })
 
     expect(screen.getByText(/^Folder settings\./, { selector: 'p' })).toHaveTextContent(
@@ -275,11 +275,11 @@ describe('the document editor', () => {
   // asked first answered the other, and the editor crashed on a `FolderMeta`
   // with no `key`. So the tree goes first here, and the editor must still open.
   it('opens a folder’s settings after the tree has already read them', async () => {
-    const { router, queryClient } = await renderRoute('/p/acme/docs?prefix=landing/')
+    const { router, queryClient } = await renderRoute('/p/acme/content?prefix=landing/')
     await screen.findByRole('tree', { name: 'Content' })
     await waitFor(() => expect(queryClient.isFetching()).toBe(0))
 
-    await act(() => router.navigate({ href: '/p/acme/docs/landing/_index?locale=en-US' }))
+    await act(() => router.navigate({ href: '/p/acme/content/landing/_index?locale=en-US' }))
     await screen.findByRole('textbox', { name: 'Document content' })
 
     expect(screen.getByText(/^Folder settings\./, { selector: 'p' })).toBeInTheDocument()
@@ -468,7 +468,7 @@ describe('the document editor', () => {
   })
 
   it('opens a Markdown document in the Markdown editor, preview and all', async () => {
-    await renderRoute('/p/acme/docs/docs/intro?locale=en-US')
+    await renderRoute('/p/acme/content/docs/intro?locale=en-US')
 
     expect(await screen.findByRole('textbox', { name: 'Document content' })).toHaveTextContent(
       '# Intro',
@@ -512,13 +512,13 @@ describe('the document editor', () => {
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(router.state.location.pathname).toBe('/p/acme/docs/landing/hero')
+    expect(router.state.location.pathname).toBe('/p/acme/content/landing/hero')
 
     await userEvent.click(leaveFolder())
     await userEvent.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Leave' }),
     )
-    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/content'))
   })
 })
 
@@ -550,7 +550,7 @@ describe('what the leave dialog says is unsaved', () => {
 
 describe('a document that is not there', () => {
   it('says so plainly in the project’s default locale', async () => {
-    await renderRoute('/p/acme/docs/landing/nothing')
+    await renderRoute('/p/acme/content/landing/nothing')
     expect(await screen.findByText('No such document.')).toBeInTheDocument()
   })
 
@@ -559,7 +559,7 @@ describe('a document that is not there', () => {
   // fallback and the offer to start from it — and this is the sentence it
   // grows out of.
   it('says a translation is missing when the locale is not the default', async () => {
-    await renderRoute('/p/acme/docs/docs/intro?locale=de-DE')
+    await renderRoute('/p/acme/content/docs/intro?locale=de-DE')
     expect(await screen.findByText(copy.noTranslationYet('de-DE'))).toBeInTheDocument()
   })
 })
@@ -579,7 +579,7 @@ describe("the editor's landmarks", () => {
   // which the first is the parent of the other three. On a translation, so
   // every panel the aside can hold is there.
   it('nests the aside’s panels under its heading, under the page’s', async () => {
-    await renderRoute('/p/acme/docs/landing/hero?locale=de-DE')
+    await renderRoute('/p/acme/content/landing/hero?locale=de-DE')
     await screen.findByRole('complementary', { name: 'About this document' })
     await screen.findByRole('heading', { name: /inherited from en-US/ })
 

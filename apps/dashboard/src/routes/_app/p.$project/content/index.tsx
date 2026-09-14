@@ -8,9 +8,9 @@ import { isReservedFolder, prefixSegments } from '@/lib/tree'
 import { folderOf } from '@/lib/key'
 
 const shell = getRouteApi('/_app/p/$project')
-const docs = getRouteApi('/_app/p/$project/docs')
+const docs = getRouteApi('/_app/p/$project/content')
 
-export const Route = createFileRoute('/_app/p/$project/docs/')({
+export const Route = createFileRoute('/_app/p/$project/content/')({
   component: FolderSummary,
 })
 

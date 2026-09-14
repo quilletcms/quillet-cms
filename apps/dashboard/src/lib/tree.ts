@@ -142,7 +142,7 @@ export interface DocumentSearch {
  * that route lands.
  */
 export function documentPath(slug: string, key: string): string {
-  return `/p/${slug}/docs/${encodeKey(key)}`
+  return `/p/${slug}/content/${encodeKey(key)}`
 }
 
 /**

@@ -15,7 +15,7 @@ beforeEach(() => {
 
 describe('the tree while a document is open', () => {
   it('opens the folder the document lives in, without being told', async () => {
-    await renderRoute('/p/acme/docs/docs/intro?locale=en-US')
+    await renderRoute('/p/acme/content/docs/intro?locale=en-US')
 
     // `intro` is a row only at the `docs/` level — at the root it is inside a
     // folder — so finding it is finding the tree where the document is.
@@ -30,7 +30,7 @@ describe('the tree while a document is open', () => {
   })
 
   it('lets an explicit ?prefix= win, because the URL is still the tree’s answer', async () => {
-    await renderRoute('/p/acme/docs/docs/intro?prefix=landing%2F')
+    await renderRoute('/p/acme/content/docs/intro?prefix=landing%2F')
 
     expect(await screen.findByRole('treeitem', { name: /hero/ })).toBeInTheDocument()
     expect(screen.queryByRole('treeitem', { name: /intro/ })).toBeNull()
@@ -41,7 +41,7 @@ describe('the tree while a document is open', () => {
     const hero = fx.documentView({ key: 'hero' })
     state.documents.set(documentId(hero.key, hero.locale), hero)
 
-    await renderRoute('/p/acme/docs/hero')
+    await renderRoute('/p/acme/content/hero')
 
     expect(await screen.findByRole('treeitem', { name: /hero/ })).toBeInTheDocument()
     // The root has nothing above it, so there is nowhere to go up to.

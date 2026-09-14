@@ -13,7 +13,7 @@ import { leafName, prefixSegments } from '@/lib/tree'
  * A layout rather than a page: the tree belongs to every screen below this one,
  * so it is mounted into the sidebar here and stays put while the editor comes
  * and goes underneath it. What is drawn in the content area is the `<Outlet/>`
- * — the folder summary at `/docs`, and the editor once a document is open.
+ * — the folder summary at `/content`, and the editor once a document is open.
  *
  * The folder in view is `?prefix=` rather than component state, which is what
  * makes an opened folder a link somebody can send, survive a reload, and share
@@ -53,7 +53,7 @@ const search = z.object({
     ),
 })
 
-export const Route = createFileRoute('/_app/p/$project/docs')({
+export const Route = createFileRoute('/_app/p/$project/content')({
   validateSearch: search,
   component: DocumentsLayout,
 })
@@ -68,7 +68,7 @@ export const Route = createFileRoute('/_app/p/$project/docs')({
  * absence of a match is an answer here, not a failure.
  */
 function useOpenDocumentKey(): string | undefined {
-  return useMatch({ from: '/_app/p/$project/docs/$', shouldThrow: false })?.params._splat
+  return useMatch({ from: '/_app/p/$project/content/$', shouldThrow: false })?.params._splat
 }
 
 function DocumentsLayout() {
@@ -90,7 +90,7 @@ function DocumentsLayout() {
   const folders: Crumb[] = prefixSegments(prefix).map((segment) => ({
     label: segment.name,
     link: {
-      to: '/p/$project/docs',
+      to: '/p/$project/content',
       params: { project: project.slug },
       search: { env: urlEnv, prefix: segment.prefix },
     },

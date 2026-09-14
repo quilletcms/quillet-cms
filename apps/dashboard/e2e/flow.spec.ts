@@ -65,7 +65,7 @@ test('a person registers, publishes a document, and a delivery key reads it back
   await expect(page.getByRole('button', { name: 'Remove Staging' })).toBeVisible()
   await page.getByRole('button', { name: 'Create project' }).click()
 
-  await expect(page).toHaveURL(new RegExp(`/p/${slug}/docs$`))
+  await expect(page).toHaveURL(new RegExp(`/p/${slug}/content$`))
 
   // Both environments exist, `prod` is the one the project opened in, and the
   // switcher offers the other — which is the whole of what the form promised.
@@ -82,7 +82,7 @@ test('a person registers, publishes a document, and a delivery key reads it back
   await page.getByLabel('Key').fill('landing/hero')
   await page.getByRole('button', { name: 'Create document' }).click()
 
-  await expect(page).toHaveURL(new RegExp(`/p/${slug}/docs/landing/hero`))
+  await expect(page).toHaveURL(new RegExp(`/p/${slug}/content/landing/hero`))
 
   // --- Edit and save -------------------------------------------------------
   await typeIntoEditor(page, '{"title":"Hello","cta":"Go"}')

@@ -117,7 +117,7 @@ test.describe('the instances of one component', () => {
     await shot(page, 'components-instances')
 
     await row.click()
-    await expect(page).toHaveURL(new RegExp(`/p/${slug}/docs/landing/hero`))
+    await expect(page).toHaveURL(new RegExp(`/p/${slug}/content/landing/hero`))
   })
 
   test('are a way in even when there are none', async ({ page, seed }) => {
@@ -244,7 +244,7 @@ test.describe('what a row can be done to', () => {
     await dialog.getByLabel('Title').fill('First hero')
     await dialog.getByRole('button', { name: 'Create instance' }).click()
 
-    await expect(page).toHaveURL(new RegExp(`/p/${slug}/docs/first-hero`))
+    await expect(page).toHaveURL(new RegExp(`/p/${slug}/content/first-hero`))
     // The document has a component in force, so the editor opens on its form
     // rather than on the text — which is the point of seeding it at all.
     await expect(page.getByRole('textbox', { name: 'title', exact: true })).toBeVisible()
@@ -654,7 +654,7 @@ test('makes a page out of two blocks, publishes it, and delivery answers §4.4�
   await page.getByRole('option', { name: 'landing/', exact: true }).click()
   await dialog.getByLabel('Key').fill('spring')
   await dialog.getByRole('button', { name: 'Create instance' }).click()
-  await expect(page).toHaveURL(new RegExp(`/p/${slug}/docs/landing/spring`))
+  await expect(page).toHaveURL(new RegExp(`/p/${slug}/content/landing/spring`))
 
   await page.getByRole('textbox', { name: 'title', exact: true }).fill('Spring sale')
   // Shared across locales (§5): written here because here is the only place it
@@ -737,7 +737,7 @@ test('a shared field is hidden on a translation and served from the default loca
   })
   await publishDocuments(page.request, slug, [{ key: 'landing/spring', locale: 'en-US' }])
 
-  await page.goto(`/p/${slug}/docs/landing/spring?locale=de-DE`)
+  await page.goto(`/p/${slug}/content/landing/spring?locale=de-DE`)
   await page.getByRole('button', { name: 'Start the de-DE translation' }).click()
   await page.getByRole('textbox', { name: 'title', exact: true }).fill('Frühjahrsangebot')
 
@@ -893,7 +893,7 @@ test('a singleton has one instance, and no way to make another', async ({ page }
   await expect(page.getByRole('menuitem', { name: 'New instance' })).toHaveCount(0)
   await page.getByRole('menuitem', { name: 'Open instance' }).click()
 
-  await expect(page).toHaveURL(new RegExp(`/p/${slug}/docs/_singletons/settings`))
+  await expect(page).toHaveURL(new RegExp(`/p/${slug}/content/_singletons/settings`))
   // Where the Schema select would be: there is nothing to choose, because the
   // key is the binding and the API refuses a `schema` on it (§6.6).
   await expect(page.getByText('This is the one instance of the Settings component.')).toBeVisible()
@@ -907,7 +907,7 @@ test('a singleton has one instance, and no way to make another', async ({ page }
 
 test('an instance is made from Content, without a trip to the library', async ({ page, seed }) => {
   test.slow()
-  await page.goto(`/p/${seed.full}/docs`)
+  await page.goto(`/p/${seed.full}/content`)
 
   // The kind first, then the form that suits it.
   await page.getByRole('button', { name: 'New' }).click()
@@ -925,7 +925,7 @@ test('an instance is made from Content, without a trip to the library', async ({
 
   // Straight into the editor, on a body already seeded from the component —
   // which is what stops the API refusing `{}` for a required field.
-  await expect(page).toHaveURL(new RegExp(`/p/${seed.full}/docs/from-content`))
+  await expect(page).toHaveURL(new RegExp(`/p/${seed.full}/content/from-content`))
   await expect(page.getByRole('tab', { name: 'Form' })).toBeVisible()
 })
 

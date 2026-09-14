@@ -15,7 +15,7 @@ import { state } from '../msw/state'
 describe('inserting a file into the JSON view', () => {
   it('offers Insert file… on a json document and writes the pointer at the cursor', async () => {
     preferJsonView('landing/hero')
-    await renderRoute('/p/acme/docs/landing/hero')
+    await renderRoute('/p/acme/content/landing/hero')
     const editor = await screen.findByRole('textbox', { name: 'Document content' })
     await userEvent.click(editor)
     await userEvent.keyboard('{Control>}{End}{/Control}')
@@ -34,7 +34,7 @@ describe('inserting a file into the JSON view', () => {
 
   it('offers every file, not only images: the text has no schema to ask', async () => {
     preferJsonView('landing/hero')
-    await renderRoute('/p/acme/docs/landing/hero')
+    await renderRoute('/p/acme/content/landing/hero')
     await screen.findByRole('textbox', { name: 'Document content' })
 
     await userEvent.click(screen.getByRole('button', { name: 'Insert file…' }))
@@ -47,12 +47,12 @@ describe('inserting a file into the JSON view', () => {
   })
 
   it('offers it on no markdown document and on no schema', async () => {
-    await renderRoute('/p/acme/docs/docs/intro')
+    await renderRoute('/p/acme/content/docs/intro')
     await screen.findByRole('textbox', { name: 'Document content' })
     expect(screen.queryByRole('button', { name: 'Insert file…' })).toBeNull()
 
     preferJsonView('_schemas/hero')
-    await renderRoute('/p/acme/docs/_schemas/hero')
+    await renderRoute('/p/acme/content/_schemas/hero')
     await screen.findByRole('textbox', { name: 'Document content' })
     expect(screen.queryByRole('button', { name: 'Insert file…' })).toBeNull()
   })
@@ -69,7 +69,7 @@ describe('inserting a file into the JSON view', () => {
 describe('inserting a component into the JSON view', () => {
   it('offers Insert component… on a json document and writes the reference at the cursor', async () => {
     preferJsonView('landing/hero')
-    await renderRoute('/p/acme/docs/landing/hero')
+    await renderRoute('/p/acme/content/landing/hero')
     const editor = await screen.findByRole('textbox', { name: 'Document content' })
     await userEvent.click(editor)
     await userEvent.keyboard('{Control>}{End}{/Control}')
@@ -90,7 +90,7 @@ describe('inserting a component into the JSON view', () => {
 
   it('offers only the documents a reference can resolve', async () => {
     preferJsonView('landing/hero')
-    await renderRoute('/p/acme/docs/landing/hero')
+    await renderRoute('/p/acme/content/landing/hero')
     await screen.findByRole('textbox', { name: 'Document content' })
 
     await userEvent.click(screen.getByRole('button', { name: 'Insert component…' }))
@@ -108,7 +108,7 @@ describe('inserting a component into the JSON view', () => {
 
   it('narrows the list by title or by key', async () => {
     preferJsonView('landing/hero')
-    await renderRoute('/p/acme/docs/landing/hero')
+    await renderRoute('/p/acme/content/landing/hero')
     await screen.findByRole('textbox', { name: 'Document content' })
 
     await userEvent.click(screen.getByRole('button', { name: 'Insert component…' }))
@@ -126,7 +126,7 @@ describe('inserting a component into the JSON view', () => {
 
   it('is choosable from the keyboard, with nothing armed until somebody moves to it', async () => {
     preferJsonView('landing/hero')
-    await renderRoute('/p/acme/docs/landing/hero')
+    await renderRoute('/p/acme/content/landing/hero')
     const editor = await screen.findByRole('textbox', { name: 'Document content' })
 
     await userEvent.click(screen.getByRole('button', { name: 'Insert component…' }))
@@ -151,12 +151,12 @@ describe('inserting a component into the JSON view', () => {
   })
 
   it('offers it on no markdown document and on no schema', async () => {
-    await renderRoute('/p/acme/docs/docs/intro')
+    await renderRoute('/p/acme/content/docs/intro')
     await screen.findByRole('textbox', { name: 'Document content' })
     expect(screen.queryByRole('button', { name: 'Insert component…' })).toBeNull()
 
     preferJsonView('_schemas/hero')
-    await renderRoute('/p/acme/docs/_schemas/hero')
+    await renderRoute('/p/acme/content/_schemas/hero')
     await screen.findByRole('textbox', { name: 'Document content' })
     expect(screen.queryByRole('button', { name: 'Insert component…' })).toBeNull()
   })
@@ -172,7 +172,7 @@ describe('inserting a component into the JSON view', () => {
 describe('inserting a component as a block', () => {
   it('offers every component and writes its seeded shape at the cursor', async () => {
     preferJsonView('landing/hero')
-    await renderRoute('/p/acme/docs/landing/hero')
+    await renderRoute('/p/acme/content/landing/hero')
     const editor = await screen.findByRole('textbox', { name: 'Document content' })
     await userEvent.click(editor)
     await userEvent.keyboard('{Control>}{End}{/Control}')
@@ -191,7 +191,7 @@ describe('inserting a component as a block', () => {
 
   it('switches to the reference mode and back, each keeping its own list', async () => {
     preferJsonView('landing/hero')
-    await renderRoute('/p/acme/docs/landing/hero')
+    await renderRoute('/p/acme/content/landing/hero')
     await screen.findByRole('textbox', { name: 'Document content' })
 
     await userEvent.click(screen.getByRole('button', { name: 'Insert component…' }))
@@ -228,7 +228,7 @@ it('waits for the whole closure before writing the block', async () => {
   }
 
   preferJsonView('landing/hero')
-  await renderRoute('/p/acme/docs/landing/hero')
+  await renderRoute('/p/acme/content/landing/hero')
   const editor = await screen.findByRole('textbox', { name: 'Document content' })
   await userEvent.click(editor)
   await userEvent.keyboard('{Control>}{End}{/Control}')
@@ -246,7 +246,7 @@ it('waits for the whole closure before writing the block', async () => {
 
 it('says what each mode does, because the two do different things', async () => {
   preferJsonView('landing/hero')
-  await renderRoute('/p/acme/docs/landing/hero')
+  await renderRoute('/p/acme/content/landing/hero')
   await screen.findByRole('textbox', { name: 'Document content' })
 
   await userEvent.click(screen.getByRole('button', { name: 'Insert component…' }))

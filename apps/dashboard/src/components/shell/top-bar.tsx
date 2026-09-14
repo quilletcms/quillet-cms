@@ -21,7 +21,7 @@ export function TopBar({ project }: { project: ProjectView }) {
         items={[
           {
             label: project.name,
-            link: { to: '/p/$project/docs', params: { project: project.slug } },
+            link: { to: '/p/$project/content', params: { project: project.slug } },
           },
           ...trail,
         ]}

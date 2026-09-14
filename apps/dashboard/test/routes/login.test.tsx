@@ -31,11 +31,11 @@ describe('/login', () => {
 
   it('returns to the page the user was sent from', async () => {
     state.me = null
-    const { router } = await renderRoute('/login?redirect=%2Fp%2Facme%2Fdocs')
+    const { router } = await renderRoute('/login?redirect=%2Fp%2Facme%2Fcontent')
     await userEvent.type(screen.getByLabelText('Email'), 'igor@example.com')
     await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery')
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/content'))
   })
 
   it('validates the inputs before it calls the API', async () => {

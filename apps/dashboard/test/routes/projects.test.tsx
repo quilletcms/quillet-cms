@@ -242,7 +242,7 @@ describe('creating a project', () => {
     await userEvent.type(screen.getByLabelText('Slug'), 'acme-2')
     await userEvent.click(screen.getByRole('button', { name: 'Create project' }))
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme-2/docs'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme-2/content'))
     expect(state.projects.map((project) => project.slug)).toEqual(['acme', 'acme-2'])
   })
 

@@ -3,7 +3,7 @@ import { screen } from '@testing-library/react'
 import { fx } from '../msw/fixtures'
 import { renderRoute } from '../render'
 
-const path = (key: string) => `/p/${fx.project.slug}/docs/${key}`
+const path = (key: string) => `/p/${fx.project.slug}/content/${key}`
 
 /**
  * A schema document opened the ordinary way is still a component (§3.1).

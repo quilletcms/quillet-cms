@@ -199,7 +199,7 @@ test('the README still describes the builder and the library', async ({ page }) 
     .getByRole('button', { name: 'Actions for Site settings' })
     .click()
   await page.getByRole('menuitem', { name: 'Open instance' }).click()
-  await expect(page).toHaveURL(new RegExp(`/p/${slug}/docs/_singletons/settings`))
+  await expect(page).toHaveURL(new RegExp(`/p/${slug}/content/_singletons/settings`))
   await expect(page.getByRole('textbox', { name: 'siteName', exact: true })).toBeVisible()
   await seen(page, said)
 
