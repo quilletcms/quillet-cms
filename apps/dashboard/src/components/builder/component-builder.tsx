@@ -9,6 +9,7 @@ import { Banner } from '@/components/states/banner'
 import { LoadingState } from '@/components/states/loading-state'
 import { Button } from '@/components/ui/button'
 import { ComponentVersions } from '@/components/components/component-versions'
+import { InstancesList } from '@/components/components/instances-list'
 import { PublishControls } from '@/components/versions/publish-controls'
 import { componentLabel } from '@/lib/components'
 import { copy } from '@/lib/copy'
@@ -42,6 +43,11 @@ interface ComponentBuilderProps {
   /** The component's name, or `null` on the New component screen. */
   name: string | null
   doc: DocumentView | null
+  /**
+   * The tab the URL names, for the one tab that has to be linkable. Absent, the
+   * remembered Builder/JSON choice decides.
+   */
+  urlTab?: BuilderTab
   /** Whether `?versions=` has the Versions sheet open (§6.7). */
   versionsOpen?: boolean
   onVersionsChange?: (open: boolean) => void
@@ -66,6 +72,7 @@ export function ComponentBuilder({
   urlEnv,
   name,
   doc,
+  urlTab,
   versionsOpen = false,
   onVersionsChange,
   onRestored,
@@ -78,6 +85,15 @@ export function ComponentBuilder({
     urlEnv,
     doc,
   })
+  /**
+   * Which tab is on show: the URL's word where it has one, the draft's
+   * otherwise.
+   *
+   * The URL wins so a link into Instances lands there whatever this browser
+   * remembers — and only while the draft is not blocked, because a tab that is
+   * forced shut is forced shut however you arrived at it.
+   */
+  const tab = urlTab !== undefined && draft.blocked === null ? urlTab : draft.tab
   const schemas = useSchemas(project.slug, env.key)
   const publish = usePublish(project.slug, env.key)
   const unpublish = useUnpublish(project.slug, env.key)
@@ -203,7 +219,7 @@ export function ComponentBuilder({
 
       {draft.saved ? <Banner tone="success">Saved.</Banner> : null}
 
-      <BuilderTabs tab={draft.tab} onChange={draft.chooseTab} blocked={draft.blocked} />
+      <BuilderTabs tab={tab} onChange={draft.chooseTab} blocked={draft.blocked} />
 
       {/* Both panels always exist, and only the one on screen has anything in
           it: a tab pointing at an element that is not there controls nothing,
@@ -213,10 +229,10 @@ export function ComponentBuilder({
         id={BUILDER_PANELS.builder}
         role="tabpanel"
         aria-labelledby={`${BUILDER_PANELS.builder}-tab`}
-        hidden={draft.tab !== 'builder'}
-        className={draft.tab === 'builder' ? 'flex min-h-0 flex-1 flex-col gap-6 pb-8' : undefined}
+        hidden={tab !== 'builder'}
+        className={tab === 'builder' ? 'flex min-h-0 flex-1 flex-col gap-6 pb-8' : undefined}
       >
-        {draft.tab !== 'builder' ? null : schemas.isPending ? (
+        {tab !== 'builder' ? null : schemas.isPending ? (
           // Never *disabled* for a listing still in flight (§3.8): a verdict
           // about a body on its way would blame the schema for a round trip.
           // The pickers need the library to say what a field may point at.
@@ -256,11 +272,27 @@ export function ComponentBuilder({
         id={BUILDER_PANELS.json}
         role="tabpanel"
         aria-labelledby={`${BUILDER_PANELS.json}-tab`}
-        hidden={draft.tab !== 'json'}
-        className={draft.tab === 'json' ? 'flex min-h-0 flex-1 flex-col' : undefined}
+        hidden={tab !== 'json'}
+        className={tab === 'json' ? 'flex min-h-0 flex-1 flex-col' : undefined}
       >
-        {draft.tab === 'json' ? (
+        {tab === 'json' ? (
           <JsonTab value={draft.text} onChange={draft.setText} refused={draft.problems.unplaced} />
+        ) : null}
+      </div>
+
+      <div
+        id={BUILDER_PANELS.instances}
+        role="tabpanel"
+        aria-labelledby={`${BUILDER_PANELS.instances}-tab`}
+        hidden={tab !== 'instances'}
+        className={tab === 'instances' ? 'flex min-h-0 flex-1 flex-col' : undefined}
+      >
+        {/* Mounted only while it is on show, because the list asks the API to
+            re-validate every bound document: a job with a cost is asked for,
+            never done on the way past. A component with no name is the New
+            component screen, which has no instances by definition. */}
+        {tab === 'instances' && name !== null ? (
+          <InstancesList slug={project.slug} env={env.key} urlEnv={urlEnv} name={name} />
         ) : null}
       </div>
     </div>
