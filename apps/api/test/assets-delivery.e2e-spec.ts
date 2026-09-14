@@ -988,6 +988,7 @@ describe('assets in content', () => {
       width: 2400,
       height: 1350,
       alt: 'A wide blue field',
+      visibility: 'public',
       variants: png.variants,
     }
     expect(res.body.content).toEqual({

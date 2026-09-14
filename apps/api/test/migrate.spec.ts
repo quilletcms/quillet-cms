@@ -46,6 +46,7 @@ const EXPECTED: Record<string, Record<string, number>[]> = {
     { projectId: 1, sha256: 1 },
     { projectId: 1, createdAt: 1, _id: 1 },
     { projectId: 1, mime: 1, createdAt: 1, _id: 1 },
+    { projectId: 1, visibility: 1, createdAt: 1, _id: 1 },
   ],
 }
 
@@ -129,8 +130,8 @@ describe('the index migration', () => {
     expect(sortedKeys(await indexesOf('document_versions'))).toEqual(
       sortedKeys(EXPECTED.document_versions),
     )
-    // And exactly these on `assets`, for the same reason: it declares its three
-    // and nothing else, so a fourth would be one nobody meant — every write of
+    // And exactly these on `assets`, for the same reason: it declares its four
+    // and nothing else, so a fifth would be one nobody meant — every write of
     // an asset row would then have to maintain it.
     expect(sortedKeys(await indexesOf('assets'))).toEqual(sortedKeys(EXPECTED.assets))
     // Every model the connection knows, not only the two asserted on above:
