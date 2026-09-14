@@ -107,7 +107,7 @@ export function NewInstanceDialog({
   )
 }
 
-function NewInstanceForm({
+export function NewInstanceForm({
   project,
   env,
   urlEnv,

@@ -251,7 +251,7 @@ describe('the document tree', () => {
     state.documents.clear()
     await renderRoute('/p/acme/docs')
     expect(await screen.findByText('No documents yet')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'New document' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New' })).toBeInTheDocument()
     expect(screen.queryByRole('tree')).toBeNull()
     // No rows, so no F2 and no Delete: a hint about keys that do nothing is
     // one more thing for a screen reader to read out and act on in vain.

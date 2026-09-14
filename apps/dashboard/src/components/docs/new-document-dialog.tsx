@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { Controller, useWatch } from 'react-hook-form'
 import { Plus } from 'lucide-react'
@@ -8,7 +8,15 @@ import { usePutDocument, type DocumentType } from '@/api/hooks/documents'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
+import { useSchemas } from '@/api/hooks/schemas'
+import { NewInstanceForm } from '@/components/components/new-instance-dialog'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import {
   Dialog,
   DialogClose,
@@ -17,7 +25,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from '@/components/ui/dialog'
 import { FieldLegend, FieldSet } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -35,7 +42,7 @@ import {
   KEY_TAKEN_MESSAGE,
   KEYS_UNCHECKED_MESSAGE,
 } from '@/lib/key'
-import { singletonRefusal } from '@/lib/components'
+import { componentLabel, singletonRefusal } from '@/lib/components'
 import { documentPath, type DocumentSearch } from '@/lib/tree'
 import { TakenKeysNotice } from './taken-keys-notice'
 import { useDocumentSeed } from './use-document-seed'
@@ -43,6 +50,7 @@ import { useTakenKeys } from './use-taken-keys'
 import type { components } from '@/api/schema'
 
 type ProjectView = components['schemas']['ProjectView']
+type SchemaSummary = components['schemas']['SchemaSummary']
 
 /** The three kinds of document, named the way a person would ask for them. */
 /** The status and the sentence a refusal this dialog makes itself carries. */
@@ -83,6 +91,9 @@ interface NewDocumentDialogProps {
  * folder's current defaults rather than from whatever was typed and abandoned
  * last time.
  */
+/** What the New menu makes, and which form answers for it (spec §4.2). */
+type Kind = 'document' | 'instance'
+
 export function NewDocumentDialog({
   project,
   env,
@@ -90,33 +101,144 @@ export function NewDocumentDialog({
   prefix,
   defaultType,
 }: NewDocumentDialogProps) {
-  const [open, setOpen] = useState(false)
+  const [kind, setKind] = useState<Kind | null>(null)
+  const library = useSchemas(project.slug, env)
+  const components = library.data?.items ?? []
+  /**
+   * The component an instance is made from, chosen in the dialog rather than
+   * carried in from a row on another screen — which is the whole difference
+   * between this and the library's own New instance.
+   */
+  const [component, setComponent] = useState<SchemaSummary | null>(null)
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button size="sm">
-          <Plus aria-hidden="true" />
-          New document
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>New document</DialogTitle>
-          <DialogDescription>
-            The key is the document's address: it is what the CLI checks out and what delivery
-            serves.
-          </DialogDescription>
-        </DialogHeader>
-        <NewDocumentForm
-          project={project}
-          env={env}
-          urlEnv={urlEnv}
-          prefix={prefix}
-          defaultType={defaultType}
-          onDone={() => setOpen(false)}
-        />
-      </DialogContent>
-    </Dialog>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button size="sm">
+            <Plus aria-hidden="true" />
+            New
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => setKind('document')}>Document</DropdownMenuItem>
+          {/* Offered whether or not the environment has components: an empty
+              list says so inside the dialog, which is a better answer than a
+              menu item that is missing for a reason nobody can see. */}
+          <DropdownMenuItem
+            onSelect={() => {
+              setComponent(null)
+              setKind('instance')
+            }}
+          >
+            Component instance
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <Dialog
+        open={kind !== null}
+        onOpenChange={(next) => {
+          if (!next) setKind(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {kind === 'instance' ? 'New component instance' : 'New document'}
+            </DialogTitle>
+            <DialogDescription>
+              {kind === 'instance'
+                ? "A document with the component's fields, which the editor opens as a form. The key is its address."
+                : "The key is the document's address: it is what the CLI checks out and what delivery serves."}
+            </DialogDescription>
+          </DialogHeader>
+
+          {kind === 'document' ? (
+            <NewDocumentForm
+              project={project}
+              env={env}
+              urlEnv={urlEnv}
+              prefix={prefix}
+              defaultType={defaultType}
+              onDone={() => setKind(null)}
+            />
+          ) : kind === 'instance' ? (
+            <>
+              <ComponentChoice
+                components={components}
+                value={component}
+                onChange={setComponent}
+                pending={library.isPending}
+              />
+              {/* Keyed by the component, so choosing a different one starts a
+                  fresh draft rather than leaving the last one's key and title
+                  in the boxes. */}
+              {component === null ? null : (
+                <NewInstanceForm
+                  key={component.name}
+                  project={project}
+                  env={env}
+                  urlEnv={urlEnv}
+                  item={component}
+                  onDone={() => setKind(null)}
+                />
+              )}
+            </>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}
+
+/**
+ * Which component the instance is made from.
+ *
+ * A select rather than the searchable combobox a reference field uses: an
+ * environment has as many components as a site has kinds of block, which is a
+ * list you read rather than one you search.
+ */
+function ComponentChoice({
+  components,
+  value,
+  onChange,
+  pending,
+}: {
+  components: readonly SchemaSummary[]
+  value: SchemaSummary | null
+  onChange: (next: SchemaSummary | null) => void
+  pending: boolean
+}) {
+  const id = useId()
+  if (!pending && components.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        This environment has no components yet. Build one on the Components screen, then come back.
+      </p>
+    )
+  }
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="text-sm font-medium">
+        Component
+      </label>
+      <Select
+        value={value?.name ?? ''}
+        onValueChange={(name) => onChange(components.find((item) => item.name === name) ?? null)}
+      >
+        <SelectTrigger id={id}>
+          <SelectValue placeholder="Choose a component" />
+        </SelectTrigger>
+        <SelectContent>
+          {components.map((item) => (
+            <SelectItem key={item.name} value={item.name}>
+              {componentLabel(item)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
   )
 }
 
