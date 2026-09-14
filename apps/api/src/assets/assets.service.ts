@@ -268,6 +268,13 @@ export class AssetsService {
         ),
       })
     }
+    // A row written before the field existed has no value and is public, so
+    // the public filter has to take those too — otherwise the very rows the
+    // default exists for are the ones it leaves out.
+    if (query.visibility === 'private') clauses.push({ visibility: 'private' })
+    if (query.visibility === 'public') {
+      clauses.push({ $or: [{ visibility: 'public' }, { visibility: { $exists: false } }] })
+    }
     if (query.cursor) {
       const { createdAt, id } = query.cursor
       clauses.push({ $or: [{ createdAt: { $lt: createdAt } }, { createdAt, _id: { $lt: id } }] })

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
 import { MAX_ALT_LENGTH, MAX_NAME_LENGTH } from './asset-name'
-import { ASSET_VISIBILITIES } from './visibility'
+import { ASSET_VISIBILITIES, type AssetVisibility } from './visibility'
 
 export const COULD_NOT_LIST = 'Could not list the files.'
 export const COULD_NOT_UPLOAD = 'Could not upload the file.'
@@ -52,6 +52,10 @@ export const listAssetsQuerySchema = z.object({
     .string()
     .optional()
     .meta({ description: 'The `nextCursor` of the previous page. Opaque.' }),
+  visibility: z
+    .enum(ASSET_VISIBILITIES, BAD_VISIBILITY)
+    .optional()
+    .meta({ description: '`public` or `private`. Absent returns both.' }),
 })
 
 export type ListAssetsQuery = {
@@ -59,6 +63,7 @@ export type ListAssetsQuery = {
   mime: string[]
   limit: number
   cursor: AssetCursor | null
+  visibility: AssetVisibility | null
 }
 export type AssetCursor = { createdAt: Date; id: string }
 
@@ -70,6 +75,7 @@ export function parseListAssetsQuery(raw: unknown): ListAssetsQuery {
     mime: parsed.data.mime ?? [],
     limit: parsed.data.limit,
     cursor: decodeAssetCursor(parsed.data.cursor),
+    visibility: parsed.data.visibility ?? null,
   }
 }
 

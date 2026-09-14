@@ -507,6 +507,7 @@ export function sync(
 export type ListAssetsQuery = {
   q?: string
   mime?: string | string[]
+  visibility?: string
   limit?: number | string
   cursor?: string
 }
