@@ -1518,6 +1518,17 @@ is checked once at boot and the process refuses to start with the reason if it
 cannot be used; a store that goes away afterwards answers `503` with
 `Retry-After` from the asset routes and leaves everything else working.
 
+`ASSET_SIGNING_SECRET` (optional) overrides the key that signs private files'
+URLs, which is otherwise derived from `SESSION_SECRET`. Rotating either
+invalidates every outstanding signed URL at once; setting this one lets you do
+that without logging anybody out.
+
+**A CDN in front of `/d/v1/*/assets/*` will not serve private files.** Their
+bytes go out as `private, max-age=<seconds left on the token>`, so every request
+for one reaches the API. That is deliberate — an edge is the one copy this API
+cannot reach, and bytes cached there could outlive the permission to read them
+— but it is a capacity note for any deployment where private files are hot.
+
 **Memory and `/tmp`.** One transform of a 50-megapixel image holds roughly
 200 MB inside `sharp`, and `ASSET_TRANSFORM_CONCURRENCY` (default 4) of them can
 run at once per process — so the container's memory limit and that number have
