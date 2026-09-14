@@ -367,11 +367,20 @@ describe('private assets', () => {
       const withheld = withoutScope.body.content.hero
       expect(withheld.url).toBeNull()
       // Everything else is still there, so a page draws a placeholder at the
-      // right size with the right words rather than reporting a broken image.
-      expect(withheld.visibility).toBe('private')
-      expect(withheld.id).toBe(asset.body.id)
-      expect(withheld.width).toBe(2400)
-      expect(withheld.height).toBe(withheld.height)
+      // right size with the right words rather than reporting a broken image —
+      // checked against the upload's own values rather than four separate
+      // literals.
+      expect(withheld).toMatchObject({
+        id: asset.body.id,
+        name: asset.body.name,
+        mime: asset.body.mime,
+        size: asset.body.size,
+        width: asset.body.width,
+        height: asset.body.height,
+        alt: asset.body.alt,
+        visibility: asset.body.visibility,
+        url: null,
+      })
       expect(withheld.variants).not.toBeNull()
     })
 
@@ -379,12 +388,26 @@ describe('private assets', () => {
       const asset = await assets(ctx.app, cookie, blockSlug).upload('pixel.png').expect(201)
       await publishDocumentPointingAt(asset.body.id as string, 'public-page')
 
+      const scoped = await createKey(ctx.app, cookie, blockSlug, {
+        kind: 'delivery',
+        scopes: ['content:read', 'assets:private'],
+        env: 'prod',
+      })
       const plain = await createKey(ctx.app, cookie, blockSlug, {
         kind: 'delivery',
         scopes: ['content:read'],
         env: 'prod',
       })
-      const answer = await delivery(
+
+      const withScope = await delivery(
+        ctx.app,
+        blockSlug,
+        'prod',
+        basicAuth(scoped.keyId, scoped.secret),
+      )
+        .content('public-page')
+        .expect(200)
+      const withoutScope = await delivery(
         ctx.app,
         blockSlug,
         'prod',
@@ -392,8 +415,13 @@ describe('private assets', () => {
       )
         .content('public-page')
         .expect(200)
-      expect(answer.body.content.hero.url).not.toContain('sig=')
-      expect(answer.body.content.hero.visibility).toBe('public')
+
+      // Signing a public asset would put a query string on an immutable url and
+      // spend a year of edge caching for nothing, so a key holding the scope
+      // gets exactly the same string as one that does not.
+      expect(withScope.body.content.hero.url).toBe(withoutScope.body.content.hero.url)
+      expect(withoutScope.body.content.hero.url).not.toContain('sig=')
+      expect(withoutScope.body.content.hero.visibility).toBe('public')
     })
   })
 })
