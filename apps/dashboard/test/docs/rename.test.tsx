@@ -45,7 +45,7 @@ afterEach(() => server.events.removeListener('request:start', record))
 /** Opens the rename dialog on `landing/hero`, which exists in en-US and de-DE. */
 async function openDialog() {
   const rendered = await renderRoute('/p/acme/content?prefix=landing%2F')
-  await chooseRowAction('hero', 'Rename (F2)')
+  await chooseRowAction('hero', 'Rename (F2)', 'Component instances')
   return { ...rendered, field: await screen.findByLabelText('New key') }
 }
 
@@ -207,7 +207,7 @@ describe('renaming a document', () => {
       // The whole environment was read a moment ago. An infinite query that
       // has gone stale refetches every page of it, so a second open would be
       // a second drain of the listing for nothing.
-      await chooseRowAction('hero', 'Rename (F2)')
+      await chooseRowAction('hero', 'Rename (F2)', 'Component instances')
       await waitFor(() => expect(screen.getByRole('button', { name: 'Rename' })).toBeEnabled())
       expect(listings.length).toBe(before)
     } finally {

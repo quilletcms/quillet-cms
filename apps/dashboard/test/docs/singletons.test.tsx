@@ -23,7 +23,7 @@ beforeEach(() => {
   seed(fx.documentView({ key: '_singletons/settings', content: { siteName: 'Acme' } }))
 })
 
-const tree = () => screen.findByRole('tree', { name: 'Content' })
+const tree = () => screen.findByRole('tree', { name: 'Component instances' })
 
 describe('a singleton in the tree', () => {
   it('draws a singleton’s instance with a pin', async () => {
@@ -32,20 +32,23 @@ describe('a singleton in the tree', () => {
     expect(within(await tree()).getByRole('img', { name: 'Singleton' })).toBeInTheDocument()
   })
 
-  it('is not in the tree, which holds content only', async () => {
-    // The pair used to be pinned above everything, so that a folder somebody
-    // ordered first could not sit over them. They are not here at all now
-    // (spec §5.1): components are reached from the Components screen, and a
-    // singleton's instance from its component's instances cell.
+  it('is filed under Component instances, which is what it holds', async () => {
+    // Written for the content-only tree that hid it, and rewritten for the
+    // split that gave it a home: `_singletons/` holds one instance per
+    // singleton component, so it is a folder of that section — and it is not
+    // a Documents folder, which is what the pair of assertions says.
     seed(fx.documentView({ key: 'docs/_index', content: { title: 'Documentation', order: 1 } }))
     await renderRoute(`/p/${fx.project.slug}/content`)
 
-    const folders = within(await tree())
-      .getAllByRole('treeitem')
-      .map((row) => row.getAttribute('aria-label'))
-    expect(folders).not.toContain('_schemas')
-    expect(folders).not.toContain('_singletons')
-    expect(folders).toContain('Documentation')
+    const named = (section: string) =>
+      within(screen.getByRole('tree', { name: section }))
+        .getAllByRole('treeitem')
+        .map((row) => row.getAttribute('aria-label'))
+
+    await tree()
+    expect(named('Component instances')).toContain('_singletons')
+    expect(named('Documents')).not.toContain('_singletons')
+    expect(named('Documents')).toContain('Documentation')
   })
 
   it('is still there when the URL names it, so nothing is stranded', async () => {
@@ -59,7 +62,7 @@ describe('a singleton in the tree', () => {
     await renderRoute(`/p/${fx.project.slug}/content?prefix=_singletons/`)
     await tree()
 
-    const menu = await openRowMenu('settings')
+    const menu = await openRowMenu('settings', 'Component instances')
     expect(within(menu).getByRole('menuitem', { name: 'Rename (F2)' })).toHaveAttribute(
       'aria-disabled',
       'true',

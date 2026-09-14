@@ -103,8 +103,9 @@ correct folders and correct counts with no new logic — a folder appears in a
 section exactly when it holds something of that kind, at any depth, and its
 count is of that kind only.
 
-The listing is the one the tree already drains, so three sections are three
-filters over one query rather than three requests.
+The listing is the one the tree already drains, so Documents and Component
+instances are two filters over one query. Schemas is rooted elsewhere (§4.2) and
+so asks for `_schemas/` itself: two requests for three sections, not three.
 
 ### 4.4 What stays
 

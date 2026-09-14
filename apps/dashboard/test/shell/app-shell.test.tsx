@@ -264,7 +264,7 @@ describe('landmarks and focus', () => {
 
   it('leaves focus where the browser put it on the first load', async () => {
     await renderRoute('/p/acme/content')
-    await screen.findByRole('tree', { name: 'Content' })
+    await screen.findByRole('tree', { name: 'Documents' })
     expect(document.body).toHaveFocus()
   })
 
@@ -307,7 +307,11 @@ describe('landmarks and focus', () => {
     const landing = await screen.findByRole('treeitem', { name: /landing/ })
     landing.focus()
     await userEvent.keyboard('{ArrowRight}')
-    const hero = await screen.findByRole('treeitem', { name: 'hero' })
+    const hero = await within(
+      await screen.findByRole('tree', { name: 'Component instances' }),
+    ).findByRole('treeitem', {
+      name: 'hero',
+    })
     await waitFor(() => expect(hero).toHaveFocus())
 
     await userEvent.keyboard('{Enter}')
@@ -366,14 +370,14 @@ it('calls the content section Content, as delivery does', async () => {
 
 it('serves content at /content', async () => {
   await renderRoute(`/p/${fx.project.slug}/content`)
-  // The tree is drawn by the content layout and by nothing else, so finding it
-  // is what proves the route matched rather than fell through to the shell.
-  expect(await screen.findByRole('tree')).toBeInTheDocument()
+  // The sections are drawn by the content layout and by nothing else, so
+  // finding one is what proves the route matched rather than fell through.
+  expect(await screen.findByRole('tree', { name: 'Documents' })).toBeInTheDocument()
 })
 
 it('no longer serves the old /docs path', async () => {
   await renderRoute(`/p/${fx.project.slug}/docs`)
   // A clean break (spec §3): nothing is served there, so the layout that draws
   // the tree never mounts.
-  await waitFor(() => expect(screen.queryByRole('tree')).toBeNull())
+  await waitFor(() => expect(screen.queryByRole('tree', { name: 'Documents' })).toBeNull())
 })

@@ -1,6 +1,6 @@
 import { createFileRoute, getRouteApi, Outlet, useMatch } from '@tanstack/react-router'
 import { z } from 'zod'
-import { DocumentTree } from '@/components/docs/tree'
+import { ContentSections } from '@/components/docs/content-sections'
 import { SidebarSlot } from '@/components/shell/slots'
 import { useBreadcrumb } from '@/components/shell/use-shell-slots'
 import type { Crumb } from '@/components/shell/breadcrumb'
@@ -102,7 +102,7 @@ function DocumentsLayout() {
   return (
     <>
       <SidebarSlot>
-        <DocumentTree
+        <ContentSections
           project={project}
           env={env.key}
           urlEnv={urlEnv}
