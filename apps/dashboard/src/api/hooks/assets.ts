@@ -226,5 +226,10 @@ export function variantUrl(
   }
   const fitting = variants.widths.filter((w) => w <= width)
   const w = fitting.length > 0 ? Math.max(...fitting) : Math.min(...variants.widths)
-  return `${asset.url}?w=${w}&f=${format}`
+  // A private asset's `url` already carries `?exp=…&sig=…`; append to that
+  // query rather than concatenating a second `?`, or the signature breaks.
+  const withVariant = new URL(asset.url)
+  withVariant.searchParams.set('w', String(w))
+  withVariant.searchParams.set('f', format)
+  return withVariant.toString()
 }

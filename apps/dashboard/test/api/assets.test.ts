@@ -327,4 +327,16 @@ describe('variantUrl', () => {
       asset.url,
     )
   })
+  it("adds to a private asset's query rather than starting a second one", () => {
+    const signed = fx.assetView({
+      ...asset,
+      visibility: 'private',
+      url: `${asset.url}?exp=1900000000&sig=Yk9abc`,
+    })
+    const parsed = new URL(variantUrl(signed, 320, 'webp'))
+    expect(parsed.searchParams.get('exp')).toBe('1900000000')
+    expect(parsed.searchParams.get('sig')).toBe('Yk9abc')
+    expect(parsed.searchParams.get('w')).toBe('320')
+    expect(parsed.searchParams.get('f')).toBe('webp')
+  })
 })
