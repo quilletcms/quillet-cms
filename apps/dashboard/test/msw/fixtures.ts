@@ -564,6 +564,11 @@ export const fx = {
    * A `seo` group and a `blocks` field, shaped like `pageSchema`'s own
    * `sections`: both are required, so `seedFor` gives a new instance `seo: {}`
    * and `blocks: []` rather than refusing to start one at all.
+   *
+   * `seo` carries `x-quillet.role: "seo"` (M9): without it, no msw-backed test
+   * exercises `readSeo`'s actual discovery path — the one that reads the role
+   * rather than the property name — and that gap is exactly what let the
+   * builder drop `x-quillet.role` on every save unnoticed.
    */
   landingPageSchema: {
     type: 'object',
@@ -572,6 +577,7 @@ export const fx = {
       title: { type: 'string' },
       seo: {
         type: 'object',
+        'x-quillet': { role: 'seo' },
         properties: { description: { type: 'string' } },
       },
       blocks: {

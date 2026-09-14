@@ -16,7 +16,7 @@ import type { APIRequestContext, Page } from '@playwright/test'
  * A page, end to end (design §3–§7): a page component made in one step from
  * the library, a page made from it in one more, and the SEO card it carries.
  *
- * The click-through between the form and the preview (Task 7) is unit-tested
+ * The click-through between the form and the preview is unit-tested
  * (`test/editor/preview-pane.test.tsx`) rather than here — the mechanism is
  * React reaching into the frame's DOM, which jsdom exercises exactly as
  * faithfully as a browser does, and nothing about it needs a real one.
@@ -32,7 +32,7 @@ test.beforeEach(async ({ page, seed }) => {
 /** The audit every new screen is held to (spec §9.4), the suite's own copy.
  *
  * `iframe[title="Preview"]` excluded exactly as `preview.spec.ts` does:
- * `PreviewFrame`'s sandbox carries no `allow-scripts` on purpose (RULING B),
+ * `PreviewFrame`'s sandbox carries no `allow-scripts` on purpose,
  * so axe-core's own content script can never finish auditing it — confirmed
  * by running this suite without the exclusion first, which hung until the
  * test's timeout tore the browser context down from underneath it.
@@ -46,7 +46,7 @@ async function axeIsClean(page: Page): Promise<void> {
 }
 
 /**
- * Lands on the frame, whichever layout the width is holding (Task 6).
+ * Lands on the frame, whichever layout the width is holding.
  *
  * Side by side above the 1024px breakpoint, the frame is already on screen.
  * At 1024px itself `document-editor.tsx` switches to Edit/Preview tabs with
@@ -79,7 +79,7 @@ test('a page component is made in one step, seeded with an SEO group', async ({ 
   await page.getByRole('menuitem', { name: 'Page' }).click()
   await expect(page).toHaveURL(new RegExp(`/p/${slug}/components/new\\?.*kind=page`))
 
-  // Seeded rather than blank (Task 4): the SEO group is already on the field
+  // Seeded rather than blank: the SEO group is already on the field
   // list, by its property name — `pageSeedSchema` calls it `seo`.
   await expect(fieldRow(page, 'seo')).toBeVisible()
   await expectToFit(page)
@@ -99,8 +99,17 @@ test('a page component is made in one step, seeded with an SEO group', async ({ 
     `/api/v1/projects/${slug}/envs/prod/documents/_schemas%2Flanding-page?locale=en-US`,
   )
   expect(saved.ok(), await saved.text()).toBe(true)
-  const body = (await saved.json()) as { content: { 'x-quillet'?: { page?: boolean } } }
+  const body = (await saved.json()) as {
+    content: {
+      'x-quillet'?: { page?: boolean }
+      properties: { seo?: { 'x-quillet'?: { role?: string } } }
+    }
+  }
   expect(body.content['x-quillet']?.page).toBe(true)
+  // The builder used to drop `x-quillet.role` on every save, which meant
+  // the seeded SEO group looked right on screen but saved as an ordinary
+  // group — `readSeo` would never find it again.
+  expect(body.content.properties.seo?.['x-quillet']?.role).toBe('seo')
 })
 
 /** A page component and an ordinary one, side by side, for the filter test. */
@@ -191,7 +200,7 @@ test('a page is made from Content, offered only page components, and opens with 
   await expectToFit(page)
   await axeIsClean(page)
 
-  // Typed into, and the frame redraws with it (Task 6) — the whole reason the
+  // Typed into, and the frame redraws with it — the whole reason the
   // pane opens automatically rather than waiting to be asked for. Back on
   // Edit first: at 1024px the two are tabs, and typing into a field Radix has
   // unmounted writes nothing.
@@ -231,7 +240,7 @@ test('the SEO card warns past 60 characters, and says a noIndex page is excluded
   await expectToFit(page)
   await axeIsClean(page)
 
-  // The form and the card are two tabs at 1024px (Task 6) — Edit for the
+  // The form and the card are two tabs at 1024px — Edit for the
   // field, Preview for what it says about it.
   await goToEditTab(page)
   const seoGroup = page.getByRole('group', { name: 'SEO' })
