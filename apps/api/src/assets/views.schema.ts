@@ -33,6 +33,8 @@ export const assetViewSchema = z
     animated: z.boolean(),
     alt: z.string().nullable(),
     visibility: z.enum(ASSET_VISIBILITIES),
+    /** The folder this file sits in, or `null` for the project root. */
+    folderId: z.string().nullable(),
     url: z.string(),
     /** Null for an SVG, an animated GIF and every non-image. */
     variants: assetVariantsSchema.nullable(),
@@ -42,9 +44,9 @@ export const assetViewSchema = z
   })
   .meta({
     description:
-      'One file of a project. The bytes never change — `name`, `alt` and `visibility` are the ' +
-      'only mutable fields, and none is versioned. A `public` file’s `url` is readable by ' +
-      'anyone who has it; a `private` file’s is signed and expires.',
+      'One file of a project. The bytes never change — `name`, `alt`, `visibility` and ' +
+      '`folderId` are the only mutable fields, and none is versioned. A `public` file’s ' +
+      '`url` is readable by anyone who has it; a `private` file’s is signed and expires.',
   })
 
 /** `AssetUsage`: how much of its quota a project has spent. */

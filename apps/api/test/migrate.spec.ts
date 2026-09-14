@@ -47,6 +47,11 @@ const EXPECTED: Record<string, Record<string, number>[]> = {
     { projectId: 1, createdAt: 1, _id: 1 },
     { projectId: 1, mime: 1, createdAt: 1, _id: 1 },
     { projectId: 1, visibility: 1, createdAt: 1, _id: 1 },
+    { projectId: 1, folderId: 1, createdAt: 1, _id: 1 },
+  ],
+  asset_folders: [
+    { projectId: 1, parentId: 1, name: 1 },
+    { projectId: 1, parentId: 1 },
   ],
 }
 
@@ -56,6 +61,8 @@ const UNIQUE = [
   { documentId: 1, number: -1 },
   // The dedup rule: one row per set of bytes per project.
   { projectId: 1, sha256: 1 },
+  // Two folders may not share a name in one place.
+  { projectId: 1, parentId: 1, name: 1 },
 ]
 
 function isUnique(key: Record<string, number>): boolean {

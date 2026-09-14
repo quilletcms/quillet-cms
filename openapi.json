@@ -5615,6 +5615,10 @@
               "private"
             ]
           },
+          "folderId": {
+            "nullable": true,
+            "type": "string"
+          },
           "url": {
             "type": "string"
           },
@@ -5653,6 +5657,7 @@
           "animated",
           "alt",
           "visibility",
+          "folderId",
           "url",
           "variants",
           "createdBy",
@@ -5660,7 +5665,7 @@
           "updatedAt"
         ],
         "additionalProperties": false,
-        "description": "One file of a project. The bytes never change — `name`, `alt` and `visibility` are the only mutable fields, and none is versioned. A `public` file’s `url` is readable by anyone who has it; a `private` file’s is signed and expires."
+        "description": "One file of a project. The bytes never change — `name`, `alt`, `visibility` and `folderId` are the only mutable fields, and none is versioned. A `public` file’s `url` is readable by anyone who has it; a `private` file’s is signed and expires."
       },
       "BaseMismatch": {
         "type": "object",

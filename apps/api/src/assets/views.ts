@@ -20,6 +20,8 @@ export type AssetView = {
   alt: string | null
   /** Who may read the bytes. `private` is served only against a signed URL. */
   visibility: AssetVisibility
+  /** The folder this file sits in, or `null` for the project root. */
+  folderId: string | null
   url: string
   /** Present for a raster image a variant can be made of; `null` for SVG, animated GIF and non-images. */
   variants: AssetVariants | null
@@ -56,6 +58,7 @@ export type AssetRow = Pick<
   | 'animated'
   | 'alt'
   | 'visibility'
+  | 'folderId'
   | 'createdBy'
   | 'createdAt'
   | 'updatedAt'
@@ -98,6 +101,10 @@ export function toAssetView(asset: AssetRow, url: string, widths: number[]): Ass
     ...toInlinedAsset(asset, url, widths),
     // Narrows the nullable `url` above: a management answer always has one.
     url,
+    // Deliberately not on `InlinedAsset`: a folder is an authoring concept, and
+    // putting it on the delivered payload would let a site branch on it, which
+    // would make renaming a folder a breaking change for that site.
+    folderId: asset.folderId === null ? null : String(asset.folderId),
     sha256: asset.sha256,
     animated: asset.animated,
     createdBy: asset.createdBy,
