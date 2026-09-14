@@ -262,12 +262,12 @@ describe('the document tree', () => {
     state.documents.clear()
     await renderRoute('/p/acme/content')
     // A line per empty section, and the New button on the summary beside them
-    // rather than three of it in the sidebar.
-    await waitFor(() => expect(screen.getAllByText('None here')).toHaveLength(3))
+    // rather than four of it in the sidebar.
+    await waitFor(() => expect(screen.getAllByText('None here')).toHaveLength(4))
     expect(screen.getByRole('button', { name: 'New' })).toBeInTheDocument()
-    // Three trees, each holding nothing: the sections are a stable structure
+    // Four trees, each holding nothing: the sections are a stable structure
     // rather than landmarks that come and go with what is in them.
-    expect(screen.getAllByRole('tree')).toHaveLength(3)
+    expect(screen.getAllByRole('tree')).toHaveLength(4)
     expect(
       within(screen.getByRole('tree', { name: 'Documents' })).queryAllByRole('treeitem'),
     ).toHaveLength(0)
@@ -284,7 +284,7 @@ describe('the document tree', () => {
     // says so too, and an unscoped query would not know which one it found.
     const sidebar = within(screen.getByRole('complementary', { name: 'Project' }))
     // One per section: each owns its own query, and Schemas reads a different
-    // prefix from the other two, so a section that can still answer is not
+    // prefix from the other three, so a section that can still answer is not
     // silenced by one that cannot.
     const alerts = await sidebar.findAllByRole('alert')
     expect(alerts[0]).toHaveTextContent('The document store is unreachable.')
