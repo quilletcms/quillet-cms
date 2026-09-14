@@ -30,8 +30,8 @@ export type UploadFile = {
 }
 
 export type UploadRead =
-  | { kind: 'file'; file: UploadFile; alt: string | undefined }
-  | { kind: 'no-file'; alt: string | undefined }
+  | { kind: 'file'; file: UploadFile; alt: string | undefined; visibility: string | undefined }
+  | { kind: 'no-file'; alt: string | undefined; visibility: string | undefined }
   | { kind: 'too-large' }
   | { kind: 'extra-file' }
   /** The body says it is multipart and is not one busboy can parse. */
@@ -77,12 +77,13 @@ export function readUpload(req: Request, maxBytes: number): Promise<UploadRead> 
     } catch {
       // Not multipart at all: the same answer as a multipart with no file part.
       claim()
-      resolve({ kind: 'no-file', alt: undefined })
+      resolve({ kind: 'no-file', alt: undefined, visibility: undefined })
       req.resume()
       return
     }
 
     let alt: string | undefined
+    let visibility: string | undefined
     let file: UploadFile | null = null
     /**
      * Whether a part named `file` has already been claimed.
@@ -98,6 +99,7 @@ export function readUpload(req: Request, maxBytes: number): Promise<UploadRead> 
 
     parser.on('field', (name, value) => {
       if (name === 'alt') alt = value
+      if (name === 'visibility') visibility = value
     })
     parser.on('file', (name, stream, info) => {
       // Every part gets a listener, drained ones included: stopping the parser
@@ -160,9 +162,9 @@ export function readUpload(req: Request, maxBytes: number): Promise<UploadRead> 
             await Promise.all(temps.map((t) => rm(t, { force: true })))
             resolve({ kind: outcome })
           } else if (file === null) {
-            resolve({ kind: 'no-file', alt })
+            resolve({ kind: 'no-file', alt, visibility })
           } else {
-            resolve({ kind: 'file', file, alt })
+            resolve({ kind: 'file', file, alt, visibility })
           }
         })
         .catch(reject)

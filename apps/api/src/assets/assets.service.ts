@@ -27,6 +27,7 @@ import { AssetUrls } from './asset-urls'
 import { ASSET_CHANGED, type AssetChangedEvent } from './assets.events'
 import { isProbed, isStrippable, probeImage, stripRaster } from './image-probe'
 import {
+  BAD_VISIBILITY,
   COULD_NOT_SAVE,
   COULD_NOT_UPLOAD,
   encodeAssetCursor,
@@ -40,6 +41,7 @@ import { sniffMime } from './sniff'
 import { scanSvg, UNSAFE_SVG } from './svg-scanner'
 import { ASSET_STORE, assetPrefix, originalKey, type AssetStore } from './store/asset-store'
 import type { UploadFile } from './upload-reader'
+import { ASSET_VISIBILITIES, type AssetVisibility } from './visibility'
 import { toAssetView, type AssetPage, type AssetReferencesView, type AssetView } from './views'
 
 /** Who is asking, for which project. Project-level: no environment (§5). */
@@ -98,6 +100,7 @@ export class AssetsService {
     ctx: AssetContext,
     file: UploadFile,
     alt: string | undefined,
+    visibility: string | undefined,
   ): Promise<{ view: AssetView; created: boolean }> {
     if (alt !== undefined && alt.length > MAX_ALT_LENGTH) {
       throw new FieldValidationException(
@@ -105,6 +108,15 @@ export class AssetsService {
         COULD_NOT_UPLOAD,
       )
     }
+    // Judged here rather than in `readUpload`, so both sentences a multipart
+    // upload can be refused with live in one place.
+    if (
+      visibility !== undefined &&
+      !(ASSET_VISIBILITIES as readonly string[]).includes(visibility)
+    ) {
+      throw new FieldValidationException({ visibility: BAD_VISIBILITY }, COULD_NOT_UPLOAD)
+    }
+    const chosen = (visibility ?? 'public') as AssetVisibility
     const temps = [file.path]
     try {
       const { assets: settings } = this.config.get()
@@ -220,6 +232,7 @@ export class AssetsService {
           height,
           animated,
           alt: alt ?? null,
+          visibility: chosen,
           storageKey: key,
           createdBy: actorRef(ctx.actor),
         })
@@ -333,6 +346,7 @@ export class AssetsService {
       asset.name = name
     }
     if (input.alt !== undefined) asset.alt = input.alt
+    if (input.visibility !== undefined) asset.visibility = input.visibility
     await asset.save()
     await this.announce(ctx, asset._id)
     return this.view(ctx, asset)

@@ -54,6 +54,13 @@ const UPLOAD_BODY: SchemaObject = {
       maxLength: 500,
       description: 'Alternative text for an image. Optional.',
     },
+    visibility: {
+      type: 'string',
+      enum: ['public', 'private'],
+      default: 'public',
+      description:
+        'Who may read the bytes. A private file is served only against a signed, expiring URL. Optional.',
+    },
   },
 }
 
@@ -85,7 +92,8 @@ export class AssetsController {
     id: 'assets.upload',
     summary: 'Upload a file',
     description:
-      'One multipart file part named `file`, an optional text part `alt`. The type is sniffed from the ' +
+      'One multipart file part named `file`, an optional text part `alt`, an optional text part ' +
+      '`visibility` (`public` by default). The type is sniffed from the ' +
       'bytes and must be on the allow-list; a raster image is stored after one pass that applies EXIF ' +
       'orientation and strips every metadata block. The same bytes already in the project answer 200 with ' +
       'the existing asset — nothing about it changes. Over the cap is 413; over the project’s quota is ' +
@@ -143,6 +151,7 @@ export class AssetsController {
       contextOf(req),
       read.file,
       read.alt,
+      read.visibility,
     )
     res.status(isNew ? 201 : 200)
     return created
@@ -191,9 +200,9 @@ export class AssetsController {
   @RequireScope('content:write')
   @ApiRoute({
     id: 'assets.patch',
-    summary: 'Rename a file or change its alt text',
+    summary: 'Rename a file, change its alt text, or change its visibility',
     description:
-      'The only two mutable fields; neither is versioned, and a change reaches every page that ' +
+      'The three mutable fields; none is versioned, and a change reaches every page that ' +
       'embeds the asset on its next read without a publish. `alt: null` clears it.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'id'],
