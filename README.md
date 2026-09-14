@@ -1364,13 +1364,19 @@ curl -s -X POST "$API/projects/handbook/keys" -u "$CLI" \
   -d '{"name":"Gated pages","kind":"delivery","scopes":["content:read","assets:private"],"env":"prod"}'
 ```
 
-A single signed token cannot be individually revoked — flipping the asset's
-`visibility` and rotating `ASSET_SIGNING_SECRET` are the two controls, and
-either invalidates every token outstanding for it at once. Flipping a `public`
-file to `private` is the one that needs care in the other direction: the
-origin stops answering it at once, but a copy already cached by a CDN or a
-browser may go on being readable for as long as it was cached — up to a year,
-since a public asset is served `immutable`.
+A single signed token cannot be individually revoked; rotating
+`ASSET_SIGNING_SECRET` (or `SESSION_SECRET`, which it otherwise derives from)
+is the only control, and it invalidates every token outstanding at once.
+Flipping `visibility` back to `public` does **not** retire a token minted
+while the asset was private — the signature covers only the project id, the
+asset id and the expiry, not the visibility at mint time — so a link already
+shared stays good until it expires, up to twelve hours, through as many
+further flips as happen in between. An operator responding to a leaked link
+needs to rotate the secret, not just flip the toggle. Flipping a `public` file
+to `private` is the one that needs care in the other direction: the origin
+stops answering it at once, but a copy already cached by a CDN or a browser
+may go on being readable for as long as it was cached — up to a year, since a
+public asset is served `immutable`.
 
 ### Not in this slice
 
