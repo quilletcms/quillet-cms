@@ -110,10 +110,12 @@ A small injectable in `apps/api/src/assets/asset-signer.ts`, with the key derive
 
 ```ts
 sign(projectId: string, assetId: string, now?: Date): { exp: number; sig: string }
-verify(projectId: string, assetId: string, exp: unknown, sig: unknown, now?: Date): boolean
+verify(projectId: string, assetId: string, exp: unknown, sig: unknown, now?: Date): number | null
 ```
 
 `now` is injectable for the tests and defaults to the clock. `verify` takes `unknown` because its inputs come off a query string, and coercing them is its job rather than its caller's.
+
+`verify` answers with the expiry rather than a boolean: §5.3's `max-age` is measured against it, and reading it off the query a second time is how the header and the check come to disagree.
 
 `AssetUrls` gains the URL shape beside the one it already owns, so the two never drift:
 

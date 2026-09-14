@@ -1,0 +1,103 @@
+import { AssetSigner, SIGNATURE_WINDOW_SECONDS } from '../src/assets/asset-signer'
+
+const PROJECT = '65f0000000000000000000aa'
+const ASSET = 'b'.repeat(26)
+
+/** A `ConfigService` is a class with a `get()`; the signer reads two fields off it. */
+function signerWith(sessionSecret: string, signingSecret: string | null = null): AssetSigner {
+  return new AssetSigner({
+    get: () => ({ sessionSecret, assets: { signingSecret } }),
+  } as never)
+}
+
+const signer = signerWith('a-session-secret-of-at-least-32-chars')
+
+describe('the window', () => {
+  it('mints the identical token twice inside one window', () => {
+    const early = new Date('2026-09-14T00:00:01.000Z')
+    const late = new Date('2026-09-14T05:59:59.000Z')
+    expect(signer.sign(PROJECT, ASSET, early)).toEqual(signer.sign(PROJECT, ASSET, late))
+  })
+
+  it('mints a different token either side of a boundary', () => {
+    const before = new Date('2026-09-14T05:59:59.000Z')
+    const after = new Date('2026-09-14T06:00:01.000Z')
+    expect(signer.sign(PROJECT, ASSET, before)).not.toEqual(signer.sign(PROJECT, ASSET, after))
+  })
+
+  it('always leaves between one and two windows of life', () => {
+    for (const minute of [0, 1, 137, 359]) {
+      const now = new Date(Date.UTC(2026, 8, 14, 0, minute, 0))
+      const { exp } = signer.sign(PROJECT, ASSET, now)
+      const left = exp - Math.floor(now.getTime() / 1000)
+      expect(left).toBeGreaterThanOrEqual(SIGNATURE_WINDOW_SECONDS)
+      expect(left).toBeLessThanOrEqual(SIGNATURE_WINDOW_SECONDS * 2)
+    }
+  })
+})
+
+describe('verification', () => {
+  const now = new Date('2026-09-14T00:00:00.000Z')
+
+  it('answers with the expiry for a good token', () => {
+    const { exp, sig } = signer.sign(PROJECT, ASSET, now)
+    expect(signer.verify(PROJECT, ASSET, String(exp), sig, now)).toBe(exp)
+  })
+
+  it('refuses a tampered signature', () => {
+    const { exp, sig } = signer.sign(PROJECT, ASSET, now)
+    const flipped = `${sig.slice(0, -1)}${sig.endsWith('A') ? 'B' : 'A'}`
+    expect(signer.verify(PROJECT, ASSET, String(exp), flipped, now)).toBeNull()
+  })
+
+  it('refuses a stretched expiry', () => {
+    const { exp, sig } = signer.sign(PROJECT, ASSET, now)
+    expect(signer.verify(PROJECT, ASSET, String(exp + 3600), sig, now)).toBeNull()
+  })
+
+  it('refuses a token for another asset, and for another project', () => {
+    const { exp, sig } = signer.sign(PROJECT, ASSET, now)
+    expect(signer.verify(PROJECT, 'c'.repeat(26), String(exp), sig, now)).toBeNull()
+    expect(signer.verify('65f0000000000000000000bb', ASSET, String(exp), sig, now)).toBeNull()
+  })
+
+  it('refuses an expired token', () => {
+    const { exp, sig } = signer.sign(PROJECT, ASSET, now)
+    const later = new Date((exp + 1) * 1000)
+    expect(signer.verify(PROJECT, ASSET, String(exp), sig, later)).toBeNull()
+  })
+
+  it('refuses a missing, repeated or unparseable parameter', () => {
+    const { exp, sig } = signer.sign(PROJECT, ASSET, now)
+    expect(signer.verify(PROJECT, ASSET, undefined, sig, now)).toBeNull()
+    expect(signer.verify(PROJECT, ASSET, String(exp), undefined, now)).toBeNull()
+    expect(signer.verify(PROJECT, ASSET, [String(exp)], sig, now)).toBeNull()
+    expect(signer.verify(PROJECT, ASSET, 'soon', sig, now)).toBeNull()
+    expect(signer.verify(PROJECT, ASSET, String(exp), '', now)).toBeNull()
+  })
+})
+
+describe('the key', () => {
+  const now = new Date('2026-09-14T00:00:00.000Z')
+
+  it('is not the session secret itself', () => {
+    const secret = 'a-session-secret-of-at-least-32-chars'
+    const { sig } = signerWith(secret).sign(PROJECT, ASSET, now)
+    expect(sig).not.toContain(Buffer.from(secret, 'utf8').toString('base64url'))
+  })
+
+  it('differs when the session secret differs', () => {
+    const one = signerWith('a-session-secret-of-at-least-32-chars').sign(PROJECT, ASSET, now)
+    const two = signerWith('a-different-secret-of-at-least-32-ch').sign(PROJECT, ASSET, now)
+    expect(one.sig).not.toBe(two.sig)
+  })
+
+  it('is overridden by ASSET_SIGNING_SECRET', () => {
+    const derived = signerWith('a-session-secret-of-at-least-32-chars').sign(PROJECT, ASSET, now)
+    const overridden = signerWith(
+      'a-session-secret-of-at-least-32-chars',
+      'an-asset-signing-secret-of-32-chars-',
+    ).sign(PROJECT, ASSET, now)
+    expect(overridden.sig).not.toBe(derived.sig)
+  })
+})

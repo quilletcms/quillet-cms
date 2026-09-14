@@ -9,6 +9,7 @@ import {
 import { Document, DocumentSchema } from '../documents/schemas/document.schema'
 import { KeysModule } from '../keys/keys.module'
 import { ProjectsModule } from '../projects/projects.module'
+import { AssetSigner } from './asset-signer'
 import { AssetUrls } from './asset-urls'
 import { AssetsController } from './assets.controller'
 import { AssetsService } from './assets.service'
@@ -49,10 +50,11 @@ import { VariantsService } from './variants.service'
     assetStoreProvider,
     AssetsService,
     AssetUrls,
+    AssetSigner,
     AssetUploadRateLimitGuard,
     VariantsService,
   ],
-  exports: [ASSET_STORE, AssetsService, AssetUrls, VariantsService, MongooseModule],
+  exports: [ASSET_STORE, AssetsService, AssetUrls, AssetSigner, VariantsService, MongooseModule],
 })
 export class AssetsModule implements OnApplicationBootstrap {
   constructor(
