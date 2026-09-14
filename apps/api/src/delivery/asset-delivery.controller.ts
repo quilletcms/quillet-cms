@@ -264,8 +264,14 @@ export class AssetDeliveryController {
     // inherit this asset's ETag, its filename or a year of immutable caching.
     // A 404 rather than a 403, and the same 404 an unknown id gets: a 403 would
     // confirm the asset exists to somebody who guessed 128 random bits.
+    //
+    // Written as "not public" rather than "is private" so this fails closed:
+    // `AssetVisibility` is documented as likely to grow a third member, and a
+    // value that is neither today's `public` nor `private` must be verified
+    // by default, not served in the clear because nobody taught this line its
+    // name yet.
     let expiry: number | null = null
-    if (asset.visibility === 'private') {
+    if (asset.visibility !== 'public') {
       expiry = this.signer.verify(String(asset.projectId), asset._id, req.query.exp, req.query.sig)
       if (expiry === null) {
         res.setHeader('Cache-Control', 'no-store')
