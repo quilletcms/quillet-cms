@@ -507,9 +507,12 @@ describe('the upload queue', () => {
       useUploadQueue({ slug: 'acme', visibility: 'private' }),
     )
     act(() => {
-      result.current.add([new File([fx.pngBytes], 'one.png', { type: 'image/png' })])
+      result.current.add([
+        new File([fx.pngBytes], 'one.png', { type: 'image/png' }),
+        new File([fx.pngBytes2x2], 'two.png', { type: 'image/png' }),
+      ])
     })
-    await waitFor(() => expect(seen).toEqual(['private']))
+    await waitFor(() => expect(seen).toEqual(['private', 'private']))
   })
 
   it('sends nothing when the caller names no visibility, so the API default stands', async () => {
@@ -527,5 +530,42 @@ describe('the upload queue', () => {
       result.current.add([new File([fx.pngBytes], 'two.png', { type: 'image/png' })])
     })
     await waitFor(() => expect(seen).toEqual([null]))
+  })
+
+  it('fixes each file to the visibility chosen when it was queued, not whatever is chosen later', async () => {
+    const seen: string[] = []
+    const release: (() => void)[] = []
+    server.use(
+      http.post(ASSETS, async ({ request }) => {
+        const form = await request.formData()
+        seen.push(String(form.get('visibility')))
+        await new Promise<void>((resolve) => release.push(resolve))
+        return HttpResponse.json(fx.assetView({ visibility: 'private' }), { status: 201 })
+      }),
+    )
+
+    let visibility: 'public' | 'private' = 'private'
+    const { result, rerender } = renderHookWithProviders(() =>
+      useUploadQueue({ slug: 'acme', visibility }),
+    )
+    act(() => {
+      result.current.add([
+        uniquePng('a.png', 10),
+        uniquePng('b.png', 11),
+        uniquePng('c.png', 12),
+        uniquePng('d.png', 13),
+      ])
+    })
+    // Two slots, so two requests are already under way — both under 'private'.
+    await waitFor(() => expect(release).toHaveLength(2))
+    // The batch's choice changes while the other two are still waiting for a slot.
+    visibility = 'public'
+    rerender()
+    for (const go of release.splice(0)) go()
+    await waitFor(() => expect(release).toHaveLength(2))
+    for (const go of release.splice(0)) go()
+    await waitFor(() => expect(seen).toHaveLength(4))
+    // Every file goes up under the choice made when the batch was queued.
+    expect(seen).toEqual(['private', 'private', 'private', 'private'])
   })
 })
