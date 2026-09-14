@@ -695,7 +695,7 @@ Append to `apps/api/test/assets-private.e2e-spec.ts`:
   describe('the listing filter', () => {
     it('returns only the visibility asked for, and composes with the type filter', async () => {
       const client = assets(ctx.app, cookie, slug)
-      const pub = await client.upload('renamed.png').expect(201)
+      const pub = await client.upload('clean.svg').expect(201)
       const priv = await client.upload('rotated.jpg', { visibility: 'private' }).expect(201)
 
       const privateOnly = await client.list({ visibility: 'private' }).expect(200)
@@ -1142,6 +1142,17 @@ MSG
 - Consumes: `AssetSigner` (Task 4), `AssetView.visibility` (Task 1).
 - Produces: `AssetUrls.signedUrlOf(projectSlug: string, projectId: string, id: string): string`.
 
+**Every `describe` block you add from here on creates its own project.** `assets-private.e2e-spec.ts` shares one project across the whole file, and dedup is scoped to `(projectId, sha256)` — so re-uploading a fixture an earlier block already stored answers **200 with that block's asset and its original visibility**, not 201 with yours. Open each new block with its own:
+
+```ts
+  let blockSlug: string
+  beforeAll(async () => {
+    blockSlug = (await createProject(ctx.app, cookie)).slug
+  })
+```
+
+and address it with `assets(ctx.app, cookie, blockSlug)`. `createProject` mints a unique slug per call, so this is free. Within one block, keep every upload on a distinct fixture unless the test is deliberately exercising dedup.
+
 - [ ] **Step 1: Write the failing test**
 
 Append to `apps/api/test/assets-private.e2e-spec.ts`:
@@ -1160,7 +1171,7 @@ Append to `apps/api/test/assets-private.e2e-spec.ts`:
 
     it('signs on the listing and on the single read too, identically', async () => {
       const client = assets(ctx.app, cookie, slug)
-      const created = await client.upload('unknown.bin', { visibility: 'private' }).expect(201)
+      const created = await client.upload('animated.gif', { visibility: 'private' }).expect(201)
       const one = await client.get(created.body.id).expect(200)
       const page = await client.list({ visibility: 'private' }).expect(200)
       const listed = page.body.items.find((item: { id: string }) => item.id === created.body.id)
@@ -1277,6 +1288,17 @@ MSG
 - Consumes: `AssetSigner.verify` (Task 4), `AssetUrls.signedUrlOf` (Task 5).
 - Produces: `privateCacheControl(exp: number, now?: Date): string` from `delivery/asset-headers.ts`.
 
+**Every `describe` block you add from here on creates its own project.** `assets-private.e2e-spec.ts` shares one project across the whole file, and dedup is scoped to `(projectId, sha256)` — so re-uploading a fixture an earlier block already stored answers **200 with that block's asset and its original visibility**, not 201 with yours. Open each new block with its own:
+
+```ts
+  let blockSlug: string
+  beforeAll(async () => {
+    blockSlug = (await createProject(ctx.app, cookie)).slug
+  })
+```
+
+and address it with `assets(ctx.app, cookie, blockSlug)`. `createProject` mints a unique slug per call, so this is free. Within one block, keep every upload on a distinct fixture unless the test is deliberately exercising dedup.
+
 - [ ] **Step 1: Write the failing test**
 
 Append to `apps/api/test/assets-private.e2e-spec.ts`. Add `import request from 'supertest'` at the top of the file if it is not already there.
@@ -1348,7 +1370,7 @@ Append to `apps/api/test/assets-private.e2e-spec.ts`. Add `import request from '
     })
 
     it('leaves a public asset exactly as it was', async () => {
-      const created = await assets(ctx.app, cookie, slug).upload('renamed.png').expect(201)
+      const created = await assets(ctx.app, cookie, slug).upload('clean.svg').expect(201)
       const served = await request(ctx.app.getHttpServer())
         .get(pathOf(created.body.url))
         .expect(200)
@@ -1632,6 +1654,17 @@ MSG
 **Interfaces:**
 - Consumes: `'assets:private'` (Task 7), `AssetUrls.signedUrlOf` (Task 5), `toInlinedAsset` with a nullable url (Task 1).
 - Produces: `DeliveryContext.scopes: Scope[]`. `ResolveContext.signPrivateAssets: boolean`.
+
+**Every `describe` block you add from here on creates its own project.** `assets-private.e2e-spec.ts` shares one project across the whole file, and dedup is scoped to `(projectId, sha256)` — so re-uploading a fixture an earlier block already stored answers **200 with that block's asset and its original visibility**, not 201 with yours. Open each new block with its own:
+
+```ts
+  let blockSlug: string
+  beforeAll(async () => {
+    blockSlug = (await createProject(ctx.app, cookie)).slug
+  })
+```
+
+and address it with `assets(ctx.app, cookie, blockSlug)`. `createProject` mints a unique slug per call, so this is free. Within one block, keep every upload on a distinct fixture unless the test is deliberately exercising dedup.
 
 - [ ] **Step 1: Write the failing test**
 
