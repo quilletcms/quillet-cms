@@ -403,11 +403,17 @@ describe('the asset picker', () => {
     )
   })
 
-  it('badges a private file in the picker too', async () => {
+  it('badges a private file in the picker too, and says so to a screen reader', async () => {
     state.assets[0].visibility = 'private'
     renderPicker()
     const dialog = await screen.findByRole('dialog')
     const option = await within(dialog).findByRole('option', { name: /dot\.png/ })
     expect(within(option).getByText('Private')).toBeInTheDocument()
+    // The option is named by `aria-label` alone, which excludes the hidden
+    // meta span the badge's word would otherwise reach AT through — so a
+    // private option's own label has to carry the word instead.
+    expect(option).toHaveAccessibleName('dot.png, Private')
+    const publicOption = within(dialog).getByRole('option', { name: 'note.pdf' })
+    expect(publicOption).toHaveAccessibleName('note.pdf')
   })
 })

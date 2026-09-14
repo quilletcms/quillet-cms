@@ -336,6 +336,10 @@ describe('visibility', () => {
     expect(within(tile).getByText('Private')).toBeInTheDocument()
     // And in the description, or a screen reader hears every file the same.
     expect(tile).toHaveAccessibleDescription(/Private/)
+    // The other half of the title: a public file wears no badge at all.
+    const publicTile = screen.getByRole('button', { name: 'note.pdf' })
+    expect(within(publicTile).queryByText('Private')).not.toBeInTheDocument()
+    expect(publicTile).not.toHaveAccessibleDescription(/Private/)
   })
 
   it('filters the listing by visibility', async () => {
@@ -355,5 +359,27 @@ describe('visibility', () => {
     await renderRoute('/p/acme/media')
     expect(await screen.findByText(/Files are public by default/)).toBeInTheDocument()
     expect(screen.queryByText(/Every uploaded file is public/)).not.toBeInTheDocument()
+  })
+
+  // "Nothing here is that is private." was the bug: the visibility clause
+  // read as if it always followed a "called ..." or "of that type" clause.
+  // Alone, it has to read as a plain sentence instead.
+  it('reads as a plain sentence when Show is the only filter that empties the page', async () => {
+    for (const asset of state.assets) asset.visibility = 'private'
+    await renderRoute('/p/acme/media')
+    await screen.findByRole('list', { name: 'Files' })
+    await userEvent.selectOptions(screen.getByLabelText('Show'), 'public')
+    expect(await screen.findByText('No files match')).toBeInTheDocument()
+    expect(screen.getByText('Nothing here is public.')).toBeInTheDocument()
+  })
+
+  it('joins the visibility clause onto a search with "and" rather than repeating "is"', async () => {
+    state.assets[0].visibility = 'private'
+    await renderRoute('/p/acme/media')
+    await screen.findByRole('list', { name: 'Files' })
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search by name' }), 'dot')
+    await userEvent.selectOptions(screen.getByLabelText('Show'), 'public')
+    expect(await screen.findByText('No files match')).toBeInTheDocument()
+    expect(screen.getByText('Nothing here is called “dot” and public.')).toBeInTheDocument()
   })
 })

@@ -24,7 +24,7 @@ import {
   type TypeFilter,
 } from '@/lib/mime'
 import { AssetGridSkeleton, LoadMore, TILE_COLUMNS } from './asset-grid'
-import { assetMeta, fieldLimitDescription, noMatchDescription } from './asset-meta'
+import { assetMeta, fieldLimitDescription, isPrivate, noMatchDescription } from './asset-meta'
 import { AssetThumb, PrivateBadge, TILE_FRAME } from './asset-tile'
 import { DropZone } from './drop-zone'
 import { UploadPanel } from './upload-panel'
@@ -421,8 +421,10 @@ function PickerBody({
                   role="option"
                   // Named by the file and nothing else: the name and the meta
                   // below are the same words drawn, so a screen reader hears the
-                  // file once rather than twice.
-                  aria-label={asset.name}
+                  // file once rather than twice — except Private, which the meta
+                  // line carries and the name does not, so a private file's
+                  // label grows the one word the badge draws for sighted eyes.
+                  aria-label={isPrivate(asset) ? `${asset.name}, Private` : asset.name}
                   aria-selected={index === at}
                   onClick={() => setActive(asset.id)}
                   onDoubleClick={() => choose(index)}

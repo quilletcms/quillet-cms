@@ -47,7 +47,11 @@ export function noMatchDescription(
 ): string {
   const called = q ? ` called “${q}”` : ''
   const ofType = type === 'all' ? '' : ' of that type'
-  const privacy = visibility === 'all' ? '' : ` that is ${visibility}`
+  // "that is private" reads fine after a clause ("called “x” … that is
+  // private") but "Nothing here is that is private" does not: alone, the
+  // word needs "is private", not "is that is private".
+  const qualified = called !== '' || ofType !== ''
+  const privacy = visibility === 'all' ? '' : qualified ? ` and ${visibility}` : ` ${visibility}`
   return `Nothing here is${called}${ofType}${privacy}.`
 }
 
