@@ -41,10 +41,17 @@ import {
   KEY_MESSAGE,
   KEY_TAKEN_MESSAGE,
   KEYS_UNCHECKED_MESSAGE,
+  SCHEMAS_SEGMENT,
   singletonKeyOf,
   SINGLETONS_SEGMENT,
 } from '@/lib/key'
 import { componentLabel, singletonRefusal } from '@/lib/components'
+import {
+  NAME,
+  NAME_MESSAGE,
+  NAME_TAKEN_MESSAGE,
+  RESERVED,
+} from '@/components/components/component-name'
 import { documentPath, type DocumentSearch } from '@/lib/tree'
 import { TakenKeysNotice } from './taken-keys-notice'
 import { useDocumentSeed } from './use-document-seed'
@@ -112,6 +119,8 @@ export function NewDocumentDialog({
    * between this and the library's own New instance.
    */
   const [component, setComponent] = useState<SchemaSummary | null>(null)
+  /** Whether the Component select's last entry has opened its naming step. */
+  const [naming, setNaming] = useState(false)
 
   return (
     <>
@@ -130,6 +139,7 @@ export function NewDocumentDialog({
           <DropdownMenuItem
             onSelect={() => {
               setComponent(null)
+              setNaming(false)
               setKind('instance')
             }}
           >
@@ -167,17 +177,34 @@ export function NewDocumentDialog({
             />
           ) : kind === 'instance' ? (
             <>
-              <ComponentChoice
-                components={components}
-                value={component}
-                onChange={setComponent}
-                pending={library.isPending}
-              />
+              {/* Hidden while naming one, because the select is what the step
+                  comes back to and a control that changes under a form is a
+                  control nobody trusts. */}
+              {naming ? null : (
+                <ComponentChoice
+                  components={components}
+                  value={component}
+                  onChange={setComponent}
+                  onCreate={() => setNaming(true)}
+                  pending={library.isPending}
+                />
+              )}
               {/* A singleton has one instance and it lives at a fixed key, so
                   there is no form for a second. The library's row menu never
                   offers "New instance" for one either — this select lists every
                   component, so it is the one that has to say so. */}
-              {component === null ? null : component.singleton ? (
+              {naming ? (
+                <NameAComponent
+                  project={project}
+                  env={env}
+                  taken={components.map((item) => item.name)}
+                  onCancel={() => setNaming(false)}
+                  onCreated={(made) => {
+                    setNaming(false)
+                    setComponent(made)
+                  }}
+                />
+              ) : component === null ? null : component.singleton ? (
                 <SingletonNote project={project} urlEnv={urlEnv} name={component.name} />
               ) : (
                 /* Keyed by the component, so choosing a different one starts a
@@ -243,25 +270,133 @@ function SingletonNote({
  * environment has as many components as a site has kinds of block, which is a
  * list you read rather than one you search.
  */
+const CREATE = '\u0000create'
+
+/**
+ * Naming a component where you first need one (spec §4.4).
+ *
+ * Name and title, and nothing else: the fields are shaped in the builder, and
+ * nesting the builder in a dialog — or navigating away to it and losing the
+ * half-typed key — are both worse than naming the thing now and shaping it
+ * after.
+ *
+ * A draft with no fields is a legal thing to bind to. The API refuses to
+ * *publish* a document whose component was never published
+ * (`publishSchemaFirst`); it does not refuse to save one. The cost is that an
+ * empty component seeds an empty body, which is where a schema-less document
+ * starts anyway.
+ */
+function NameAComponent({
+  project,
+  env,
+  taken,
+  onCancel,
+  onCreated,
+}: {
+  project: ProjectView
+  env: string
+  taken: readonly string[]
+  onCancel: () => void
+  onCreated: (made: SchemaSummary) => void
+}) {
+  const put = usePutDocument(project.slug, env)
+  const schema = useMemo(
+    () =>
+      z.object({
+        // The component grammar, not the key grammar: a name becomes a
+        // TypeScript interface, so it is narrower. Reused rather than
+        // respelled, so a name refused here is refused in New component with
+        // the same sentence.
+        name: z
+          .string()
+          .regex(NAME, NAME_MESSAGE)
+          .refine((value) => RESERVED[value] === undefined, {
+            error: (issue) => RESERVED[String(issue.input)] ?? NAME_MESSAGE,
+          })
+          .refine((value) => !taken.includes(value), NAME_TAKEN_MESSAGE),
+        title: z.string(),
+      }),
+    [taken],
+  )
+  const made = useRef<SchemaSummary | null>(null)
+
+  const { form, submit, banner, pending } = useApiForm({
+    schema,
+    defaultValues: { name: '', title: '' },
+    mutate: async ({ name, title }) => {
+      await put.mutateAsync({
+        key: `${SCHEMAS_SEGMENT}/${name}`,
+        locale: project.defaultLocale,
+        body: {
+          type: 'json',
+          // Empty on purpose: the fields are shaped in the builder.
+          content: { type: 'object', properties: {} },
+          title: title === '' ? null : title,
+          message: 'Created',
+        },
+      })
+      // What the select needs to show it as chosen, before the library listing
+      // has been read again.
+      made.current = {
+        name,
+        title: title === '' ? null : title,
+        fields: 0,
+        embeds: [],
+        documents: 0,
+        singleton: false,
+        version: 1,
+        publishedVersion: null,
+      } as SchemaSummary
+    },
+    onSuccess: () => {
+      if (made.current !== null) onCreated(made.current)
+    },
+  })
+
+  return (
+    <ApiForm form={form} onSubmit={submit} banner={banner}>
+      <Field
+        control={form.control}
+        name="name"
+        label="Name"
+        help="What the key, the generated types and the CLI call it. Its fields are shaped in the builder."
+      >
+        {(field) => <Input autoComplete="off" spellCheck={false} {...field} />}
+      </Field>
+      <Field
+        control={form.control}
+        name="title"
+        label="Title"
+        help="Optional — what it is called on screen."
+      >
+        {(field) => <Input autoComplete="off" {...field} />}
+      </Field>
+      <DialogFooter>
+        <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={pending}>
+          Create component
+        </Button>
+      </DialogFooter>
+    </ApiForm>
+  )
+}
+
 function ComponentChoice({
   components,
   value,
   onChange,
+  onCreate,
   pending,
 }: {
   components: readonly SchemaSummary[]
   value: SchemaSummary | null
   onChange: (next: SchemaSummary | null) => void
+  onCreate: () => void
   pending: boolean
 }) {
   const id = useId()
-  if (!pending && components.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        This environment has no components yet. Build one on the Components screen, then come back.
-      </p>
-    )
-  }
   return (
     <div className="flex flex-col gap-1">
       <label htmlFor={id} className="text-sm font-medium">
@@ -269,9 +404,15 @@ function ComponentChoice({
       </label>
       <Select
         value={value?.name ?? ''}
-        onValueChange={(name) => onChange(components.find((item) => item.name === name) ?? null)}
+        onValueChange={(name) => {
+          if (name === CREATE) {
+            onCreate()
+            return
+          }
+          onChange(components.find((item) => item.name === name) ?? null)
+        }}
       >
-        <SelectTrigger id={id}>
+        <SelectTrigger id={id} disabled={pending}>
           <SelectValue placeholder="Choose a component" />
         </SelectTrigger>
         <SelectContent>
@@ -280,6 +421,11 @@ function ComponentChoice({
               {componentLabel(item)}
             </SelectItem>
           ))}
+          {/* Last, and offered even when the list is empty — which is the one
+              time it is the only useful entry. A sentinel value because Radix
+              reserves the empty string and a component's name is never a
+              control character. */}
+          <SelectItem value={CREATE}>Create a component…</SelectItem>
         </SelectContent>
       </Select>
     </div>
