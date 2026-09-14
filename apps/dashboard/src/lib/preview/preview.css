@@ -13,6 +13,42 @@
   --qp-line: #e4e4e7;
   --qp-ghost: #f4f4f5;
   --qp-accent: #2563eb;
+  --qp-bg: #fff;
+  /* The stripe colour in the hatched placeholder: the light half of the
+   * gradient, not the page background — the two happen to be equal here but
+   * answer different questions, and only one of them changes in a chip. */
+  --qp-canvas: #fff;
+}
+
+/*
+ * `frame.tsx` sets `data-theme` on this document to mirror the dashboard's own
+ * choice (`theme.ts`'s `useIsDark`), because the frame is a *different*
+ * document and inherits neither its `.dark` class nor the choice behind it —
+ * a person who picked Dark on a light OS would otherwise get a white preview
+ * of what is meant to be their own site, and the reverse for Light on a dark
+ * OS. The media query stays as a fallback for the instant before that effect
+ * runs, and for anything that ever draws this stylesheet without the attribute.
+ */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --qp-ink: #fafafa;
+    --qp-muted: #a1a1aa;
+    --qp-line: #3f3f46;
+    --qp-ghost: #27272a;
+    --qp-bg: #09090b;
+    --qp-canvas: #18181b;
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --qp-ink: #fafafa;
+  --qp-muted: #a1a1aa;
+  --qp-line: #3f3f46;
+  --qp-ghost: #27272a;
+  --qp-bg: #09090b;
+  --qp-canvas: #18181b;
 }
 
 * { box-sizing: border-box; }
@@ -23,7 +59,7 @@ body {
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   line-height: 1.6;
   color: var(--qp-ink);
-  background: #fff;
+  background: var(--qp-bg);
 }
 
 .qp-root { max-width: 48rem; margin: 0 auto; }
@@ -53,11 +89,53 @@ body {
 
 .qp-media { display: block; width: 100%; border-radius: 0.75rem; margin: 0 0 1.5rem; }
 .qp-media-placeholder,
-.qp-media-loading {
+.qp-media-loading,
+.qp-media-video {
   aspect-ratio: 16 / 9;
-  background:
-    repeating-linear-gradient(45deg, var(--qp-ghost) 0 12px, #fff 12px 24px);
+  background: repeating-linear-gradient(45deg, var(--qp-ghost) 0 12px, var(--qp-canvas) 12px 24px);
   border: 1px solid var(--qp-line);
+}
+
+/* A video's poster block (§5.2): the same hatched frame every unchosen asset
+   gets, with a play glyph so it reads as "a video goes here" rather than as
+   an unfinished image. */
+.qp-media-video {
+  position: relative;
+}
+.qp-media-video::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  border-style: solid;
+  border-width: 0.75rem 0 0.75rem 1.25rem;
+  border-color: transparent transparent transparent var(--qp-muted);
+}
+
+/* A file's chip (§5.2): not a 16:9 frame at all — a file has no picture to be
+   a frame around, only a name, so it draws the way a downloadable attachment
+   usually does on a real page. */
+.qp-file-chip {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  padding: 0.625rem 1rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--qp-line);
+  background: var(--qp-ghost);
+  color: var(--qp-ink);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.qp-file-chip::before {
+  content: '';
+  display: inline-block;
+  width: 0.875rem;
+  height: 1.125rem;
+  margin-right: 0.5rem;
+  border: 1.5px solid var(--qp-muted);
+  border-radius: 2px;
 }
 
 .qp-group { margin: 0 0 1.5rem; }
@@ -76,19 +154,4 @@ body {
   border: 1px dashed var(--qp-line); border-radius: 0.5rem;
   padding: 0.5rem 0.75rem; color: var(--qp-muted);
   font-size: 0.8125rem; margin: 0 0 1rem;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --qp-ink: #fafafa;
-    --qp-muted: #a1a1aa;
-    --qp-line: #3f3f46;
-    --qp-ghost: #27272a;
-  }
-  body { background: #09090b; }
-  .qp-media-placeholder,
-  .qp-media-loading {
-    background: repeating-linear-gradient(45deg, var(--qp-ghost) 0 12px, #18181b 12px 24px);
-  }
 }

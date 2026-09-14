@@ -31,6 +31,12 @@ describe('rolesIn', () => {
     ])
   })
 
+  it('still makes an exactly-120 string the heading (the boundary)', () => {
+    expect(roles([field({ kind: 'string', name: 'headline', maxLength: 120 })])).toEqual([
+      ['headline', 'heading'],
+    ])
+  })
+
   it('reads markdown and textarea as body, whatever their position', () => {
     expect(
       roles([

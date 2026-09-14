@@ -89,4 +89,27 @@ describe('RichText', () => {
     expect(screen.getByRole('link', { name: 'local' })).toHaveAttribute('href', '/local')
     expect(screen.getByRole('link', { name: 'section' })).toHaveAttribute('href', '#section')
   })
+
+  it('drops the two escapes sanitise.ts names by shape: protocol-relative and backslash-rooted', () => {
+    // `keepsThisSite` refuses both explicitly — `//host` is a scheme-relative
+    // address that still reaches another origin, and `/\host` is the same
+    // trick some browsers accept because they treat `\` as `/`.
+    render(
+      <>
+        <RichText html={'<a href="//evil.test">double slash</a>'} />
+        <RichText html={'<a href="/\\evil.test">backslash</a>'} />
+      </>,
+    )
+    expect(screen.getByText('double slash').closest('a')).not.toHaveAttribute('href')
+    expect(screen.getByText('backslash').closest('a')).not.toHaveAttribute('href')
+  })
+
+  it('keeps the title on an anchor whose href is refused', () => {
+    const { container } = render(
+      <RichText html={'<a href="javascript:boom()" title="Note">text</a>'} />,
+    )
+    const link = container.querySelector('a')
+    expect(link?.getAttribute('href')).toBeNull()
+    expect(link?.getAttribute('title')).toBe('Note')
+  })
 })

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { renderWithProviders } from '../../render'
 import { RenderedPreview } from '@/lib/preview/render'
 import type { FieldSpec } from '@/lib/schema-form/field-spec'
 import { fx } from '../../msw/fixtures'
+import { state } from '../../msw/state'
 
 function field(over: Partial<FieldSpec> & Pick<FieldSpec, 'kind' | 'name'>): FieldSpec {
   return { label: over.name, required: false, translatable: true, ...over } as FieldSpec
@@ -117,5 +118,42 @@ describe('RenderedPreview', () => {
     })
     expect(screen.getByText('Kept')).toBeInTheDocument()
     expect(document.querySelector('script')).toBeNull()
+  })
+
+  it('draws a `true` boolean as a pill and a `false` one as nothing', () => {
+    // I1: `valueAt` folds only `null` and `''`, so `false` reaches the
+    // renderer as a real value — it must not draw the same pill `true` does.
+    const on = draw([field({ kind: 'boolean', name: 'noIndex', label: 'No index' })], {
+      noIndex: true,
+    })
+    expect(on.getByText('No index')).toBeInTheDocument()
+    on.unmount()
+
+    const off = draw([field({ kind: 'boolean', name: 'noIndex', label: 'No index' })], {
+      noIndex: false,
+    })
+    expect(off.queryByText('No index')).toBeNull()
+  })
+
+  it('draws a video asset as a poster block, never an `<img>`', async () => {
+    const asset = fx.storedAsset({ mime: 'video/mp4', name: 'clip.mp4' })
+    state.assets.push(asset)
+    const { container } = draw([field({ kind: 'asset', name: 'clip', media: 'video' })], {
+      clip: { $asset: asset.id },
+    })
+    await waitFor(() => expect(container.querySelector('.qp-media-video')).not.toBeNull())
+    expect(container.querySelector('img')).toBeNull()
+  })
+
+  it('draws a file asset as a chip named for the field, never an `<img>`', async () => {
+    const asset = fx.storedAsset({ mime: 'application/zip', name: 'archive.zip' })
+    state.assets.push(asset)
+    const { container } = draw(
+      [field({ kind: 'asset', name: 'download', label: 'Download', media: 'file' })],
+      { download: { $asset: asset.id } },
+    )
+    await waitFor(() => expect(screen.getByText('Download')).toBeInTheDocument())
+    expect(container.querySelector('.qp-file-chip')).not.toBeNull()
+    expect(container.querySelector('img')).toBeNull()
   })
 })

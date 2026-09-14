@@ -61,8 +61,13 @@ const SCHEMES = ['http:', 'https:', 'mailto:', 'tel:']
  * at, which neither the API nor this preview knows. So this deliberately does
  * not trim, normalise or resolve `href` first: a padded or oddly-cased scheme
  * loses its destination rather than being repaired, exactly as it does there.
+ *
+ * Exported so `render.tsx` can run the same check on a `link` field's `href`
+ * and on a string field's `action` role: those are the only other places the
+ * preview turns author-controlled text into a live navigation target, and a
+ * second copy of this list is exactly how the two would quietly drift.
  */
-function keepsThisSite(href: string): boolean {
+export function keepsThisSite(href: string): boolean {
   const lower = href.toLowerCase()
   if (SCHEMES.some((scheme) => lower.startsWith(scheme))) return true
   if (href.startsWith('#') || href.startsWith('?')) return true
@@ -97,6 +102,10 @@ function convert(node: Node, key: number): ReactNode {
     // words — and the fact that they were once a link — stay on the page.
     const safeHref = href !== null && keepsThisSite(href) ? href : undefined
     return (
+      // `rel="noreferrer"` is not in `RICH_TEXT_ATTRIBUTES` and never stored —
+      // it is added fresh on every render because this `<a>` sits in a live
+      // document (unlike the API's sanitised string), so it is this file's
+      // own business to keep a preview link from leaking a referrer.
       <a key={key} href={safeHref} title={title ?? undefined} rel="noreferrer">
         {children}
       </a>
