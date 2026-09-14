@@ -9,9 +9,12 @@ describe('pageSeedSchema', () => {
   })
 
   it('seeds the five SEO fields in a group that says it is SEO', () => {
-    const seo = (pageSeedSchema().properties as Record<string, any>).seo
-    expect(seo['x-quillet'].role).toBe('seo')
-    expect(Object.keys(seo.properties)).toEqual([
+    const seo = (pageSeedSchema().properties as Record<string, unknown>).seo as Record<
+      string,
+      unknown
+    >
+    expect((seo['x-quillet'] as Record<string, unknown>).role).toBe('seo')
+    expect(Object.keys(seo.properties as Record<string, unknown>)).toEqual([
       'title',
       'description',
       'ogImage',

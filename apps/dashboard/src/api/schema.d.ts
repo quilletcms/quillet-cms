@@ -167,7 +167,7 @@ export interface paths {
         put?: never;
         /**
          * Upload a file
-         * @description One multipart file part named `file`, an optional text part `alt`. The type is sniffed from the bytes and must be on the allow-list; a raster image is stored after one pass that applies EXIF orientation and strips every metadata block. The same bytes already in the project answer 200 with the existing asset — nothing about it changes. Over the cap is 413; over the project’s quota is 409 `quota_exceeded`; too many uploads is 429 with `Retry-After`.
+         * @description One multipart file part named `file`, an optional text part `alt`, an optional text part `visibility` (`public` by default). The type is sniffed from the bytes and must be on the allow-list; a raster image is stored after one pass that applies EXIF orientation and strips every metadata block. The same bytes already in the project answer 200 with the existing asset — nothing about it changes. Over the cap is 413; over the project’s quota is 409 `quota_exceeded`; too many uploads is 429 with `Retry-After`.
          */
         post: operations["assets.upload"];
         delete?: never;
@@ -195,8 +195,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Rename a file or change its alt text
-         * @description The only two mutable fields; neither is versioned, and a change reaches every page that embeds the asset on its next read without a publish. `alt: null` clears it.
+         * Rename a file, change its alt text, or change its visibility
+         * @description The three mutable fields; none is versioned, and a change reaches every page that embeds the asset on its next read without a publish. `alt: null` clears it.
          */
         patch: operations["assets.patch"];
         trace?: never;
@@ -591,7 +591,7 @@ export interface paths {
         };
         /**
          * Read a file’s bytes
-         * @description Public and immutable: an `<img>` sends no key, and the id is the only thing between the bytes and a reader who does not know it (§10). `?w=` and `?f=` ask for a scaled, re-encoded copy of a raster image; both are ignored on an SVG, an animated GIF or a non-image. `HEAD` answers the same headers.
+         * @description Public and immutable for a `public` file: an `<img>` sends no key, and the id is the only thing between the bytes and a reader who does not know it. A `private` file additionally requires the `exp` and `sig` this API mints; without them, or with them tampered or expired, the answer is the same 404 an unknown id gets. `?w=` and `?f=` ask for a scaled, re-encoded copy of a raster image; both are ignored on an SVG, an animated GIF or a non-image. `HEAD` answers the same headers.
          */
         get: operations["delivery.asset"];
         put?: never;
@@ -729,7 +729,7 @@ export interface components {
             widths: number[];
             formats: ("webp" | "avif" | "jpeg" | "png")[];
         };
-        /** @description One file of a project. The bytes never change — `name` and `alt` are the only mutable fields, and neither is versioned. `url` is public to anyone who has it. */
+        /** @description One file of a project. The bytes never change — `name`, `alt` and `visibility` are the only mutable fields, and none is versioned. A `public` file’s `url` is readable by anyone who has it; a `private` file’s is signed and expires. */
         AssetView: {
             id: string;
             name: string;
@@ -740,6 +740,8 @@ export interface components {
             height: number | null;
             animated: boolean;
             alt: string | null;
+            /** @enum {string} */
+            visibility: "public" | "private";
             url: string;
             variants: components["schemas"]["AssetVariants"] | null;
             createdBy: string;
@@ -928,16 +930,18 @@ export interface components {
                 locale: string;
             }[];
         };
-        /** @description An asset as delivery inlines it: everything a page needs to draw an `<img>`, and nothing that describes the upload. */
+        /** @description An asset as delivery inlines it: everything a page needs to draw an `<img>`, and nothing that describes the upload. `url` is `null` on a private asset when the key does not hold the `assets:private` scope. */
         InlinedAsset: {
             id: string;
-            url: string;
+            url: string | null;
             name: string;
             mime: string;
             size: number;
             width: number | null;
             height: number | null;
             alt: string | null;
+            /** @enum {string} */
+            visibility: "public" | "private";
             variants: components["schemas"]["AssetVariants"] | null;
         };
         /** @description Something failed for a reason that is not the caller’s. */
@@ -953,7 +957,7 @@ export interface components {
             name: string;
             /** @enum {string} */
             kind: "cli" | "delivery";
-            scopes: ("content:read" | "content:write" | "content:publish")[];
+            scopes: ("content:read" | "content:write" | "content:publish" | "assets:private")[];
             env: string | null;
             envDeleted: boolean;
             /**
@@ -1019,7 +1023,7 @@ export interface components {
             name: string;
             /** @enum {string} */
             kind: "cli" | "delivery";
-            scopes: ("content:read" | "content:write" | "content:publish")[];
+            scopes: ("content:read" | "content:write" | "content:publish" | "assets:private")[];
             env: string | null;
             envDeleted: boolean;
             /**
@@ -1795,6 +1799,8 @@ export interface operations {
                 limit?: string;
                 /** @description The `nextCursor` of the previous page. Opaque. */
                 cursor?: string;
+                /** @description `public` or `private`. Absent returns both. */
+                visibility?: "public" | "private";
             };
             header?: never;
             path: {
@@ -1881,6 +1887,12 @@ export interface operations {
                     file: string;
                     /** @description Alternative text for an image. Optional. */
                     alt?: string;
+                    /**
+                     * @description Who may read the bytes. A private file is served only against a signed, expiring URL. Optional.
+                     * @default public
+                     * @enum {string}
+                     */
+                    visibility?: "public" | "private";
                 };
             };
         };
@@ -2141,6 +2153,8 @@ export interface operations {
                 "application/json": {
                     name?: string;
                     alt?: string | null;
+                    /** @enum {string} */
+                    visibility?: "public" | "private";
                 };
             };
         };
@@ -3707,7 +3721,7 @@ export interface operations {
                     name: string;
                     /** @enum {string} */
                     kind: "cli" | "delivery";
-                    scopes: ("content:read" | "content:write" | "content:publish")[];
+                    scopes: ("content:read" | "content:write" | "content:publish" | "assets:private")[];
                     env?: string;
                     expiresAt?: string;
                 };
