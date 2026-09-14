@@ -24,7 +24,7 @@ import {
 } from './x-quillet'
 
 // Re-exported so every sentence the gate can answer with is importable from
-// the gate: these are the zod messages of the keyword's own shapes — the two
+// the gate: these are the zod messages of the keyword's own shapes — the
 // enums, and the two file settings §8.2 gives a grammar to — and a caller
 // asserting on one should not have to know which of the two files it was
 // declared in.
