@@ -59,14 +59,14 @@ const linkIn = (row: HTMLElement) => within(row).getByRole('link')
 
 describe('the document tree', () => {
   it('says it is loading before the first page arrives', async () => {
-    await renderRoute('/p/acme/docs')
+    await renderRoute('/p/acme/content')
     expect(screen.getByRole('status', { name: 'Loading documents' })).toBeInTheDocument()
     expect(await screen.findByRole('treeitem', { name: /Documentation/ })).toBeInTheDocument()
     expect(screen.queryByRole('status', { name: 'Loading documents' })).toBeNull()
   })
 
   it('shows the top level as folders, titled by their _index, and no documents', async () => {
-    await renderRoute('/p/acme/docs')
+    await renderRoute('/p/acme/content')
     await screen.findByRole('treeitem', { name: /Documentation/ })
 
     // `docs/` is named by its `_index`; `landing/`'s names no title of its own
@@ -91,7 +91,7 @@ describe('the document tree', () => {
       fx.documentView({ key: 'gamma/c' }),
       fx.documentView({ key: 'gamma/_index', title: null, content: { order: 1 } }),
     )
-    await renderRoute('/p/acme/docs')
+    await renderRoute('/p/acme/content')
     await screen.findByRole('treeitem', { name: /gamma/ })
 
     // `alpha` is not first: a folder nobody has arranged is not claiming to be.
@@ -99,10 +99,10 @@ describe('the document tree', () => {
   })
 
   it('opens a folder by putting it in the URL, and shows what is inside', async () => {
-    const { router } = await renderRoute('/p/acme/docs')
+    const { router } = await renderRoute('/p/acme/content')
     // The row is the `treeitem`; the link inside it is what carries the address.
     const folder = linkIn(await screen.findByRole('treeitem', { name: /Documentation/ }))
-    expect(folder).toHaveAttribute('href', '/p/acme/docs?prefix=docs%2F')
+    expect(folder).toHaveAttribute('href', '/p/acme/content?prefix=docs%2F')
 
     await userEvent.click(folder)
 
@@ -111,13 +111,13 @@ describe('the document tree', () => {
     // The document link carries the folder it lives in, so opening it does not
     // fold the tree back to the root under the person.
     const intro = linkIn(screen.getByRole('treeitem', { name: /intro/ }))
-    expect(intro).toHaveAttribute('href', '/p/acme/docs/docs/intro?prefix=docs%2F')
+    expect(intro).toHaveAttribute('href', '/p/acme/content/docs/intro?prefix=docs%2F')
   })
 
   it('keeps the environment on every hop through the tree', async () => {
-    const { router } = await renderRoute('/p/acme/docs?env=staging')
+    const { router } = await renderRoute('/p/acme/content?env=staging')
     const folder = linkIn(await screen.findByRole('treeitem', { name: /Documentation/ }))
-    expect(folder).toHaveAttribute('href', '/p/acme/docs?env=staging&prefix=docs%2F')
+    expect(folder).toHaveAttribute('href', '/p/acme/content?env=staging&prefix=docs%2F')
 
     await userEvent.click(folder)
 
@@ -126,12 +126,12 @@ describe('the document tree', () => {
     )
     expect(linkIn(await screen.findByRole('treeitem', { name: /intro/ }))).toHaveAttribute(
       'href',
-      '/p/acme/docs/docs/intro?env=staging&prefix=docs%2F',
+      '/p/acme/content/docs/intro?env=staging&prefix=docs%2F',
     )
   })
 
   it('shows a document once, however many locales it has', async () => {
-    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await renderRoute('/p/acme/content?prefix=landing%2F')
     const hero = await screen.findByRole('treeitem', { name: /hero/ })
     expect(hero).toHaveTextContent('de-DE · en-US')
     // Two rows for two keys — `hero` and `spring` — and not four for four
@@ -157,7 +157,7 @@ describe('the document tree', () => {
       }),
     )
 
-    await renderRoute('/p/acme/docs')
+    await renderRoute('/p/acme/content')
 
     expect(await screen.findByRole('treeitem', { name: /beta/ })).toBeInTheDocument()
     expect(items().map((item) => item.textContent)).toEqual(['alphaen-US', 'betaen-US'])
@@ -181,7 +181,7 @@ describe('the document tree', () => {
     }
     server.events.on('request:start', record)
 
-    await renderRoute('/p/acme/docs?prefix=bulk%2F')
+    await renderRoute('/p/acme/content?prefix=bulk%2F')
     expect(await screen.findByRole('treeitem', { name: /item-149/ })).toBeInTheDocument()
     expect(items()).toHaveLength(150)
 
@@ -197,14 +197,14 @@ describe('the document tree', () => {
     // The seed carries `notes/old_index` and `notes/re_indexing` beside
     // `landing/_index`: a filter that matched the substring rather than the
     // final segment would hide the first two along with the third.
-    await renderRoute('/p/acme/docs?prefix=notes%2F')
+    await renderRoute('/p/acme/content?prefix=notes%2F')
     expect(await screen.findByRole('treeitem', { name: 'old_index' })).toBeInTheDocument()
     expect(screen.getByRole('treeitem', { name: 're_indexing' })).toBeInTheDocument()
     expect(items()).toHaveLength(2)
   })
 
   it('still hides the settings document in its own folder', async () => {
-    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await renderRoute('/p/acme/content?prefix=landing%2F')
     expect(await screen.findByRole('treeitem', { name: 'hero' })).toBeInTheDocument()
     // `landing/` holds `hero`, `spring` and its own `_index`; the settings are
     // the one of the three that is never a row.
@@ -219,7 +219,7 @@ describe('the document tree', () => {
   // nothing on screen says something went wrong.
   for (const prefix of ['/nope', '123', 'null', 'true']) {
     it(`treats an invalid ?prefix=${prefix} as the root rather than crashing`, async () => {
-      await renderRoute(`/p/acme/docs?prefix=${prefix}`)
+      await renderRoute(`/p/acme/content?prefix=${prefix}`)
       expect(await screen.findByRole('treeitem', { name: /Documentation/ })).toBeInTheDocument()
       expect(items().map((item) => item.textContent)).toEqual([
         'Documentation2',
@@ -237,16 +237,18 @@ describe('the document tree', () => {
   // the search schema loosens its input again.
   it('refuses a prefix that is not a string, at the type level', () => {
     const fine = (
-      <Link to="/p/$project/docs" params={{ project: 'acme' }} search={{ prefix: 'docs/' }} />
+      <Link to="/p/$project/content" params={{ project: 'acme' }} search={{ prefix: 'docs/' }} />
     )
     // @ts-expect-error a number is not a folder
-    const bad = <Link to="/p/$project/docs" params={{ project: 'acme' }} search={{ prefix: 42 }} />
+    const bad = (
+      <Link to="/p/$project/content" params={{ project: 'acme' }} search={{ prefix: 42 }} />
+    )
     expect([fine, bad]).toHaveLength(2)
   })
 
   it('offers somewhere to start when the project has no documents', async () => {
     state.documents.clear()
-    await renderRoute('/p/acme/docs')
+    await renderRoute('/p/acme/content')
     expect(await screen.findByText('No documents yet')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'New' })).toBeInTheDocument()
     expect(screen.queryByRole('tree')).toBeNull()
@@ -257,7 +259,7 @@ describe('the document tree', () => {
 
   it('says what went wrong, and offers to try again', async () => {
     listingFails()
-    await renderRoute('/p/acme/docs')
+    await renderRoute('/p/acme/content')
 
     // Scoped to the sidebar: the summary beside it reads the same listing and
     // says so too, and an unscoped query would not know which one it found.
@@ -269,17 +271,17 @@ describe('the document tree', () => {
   })
 
   it('names where you are, one crumb per folder', async () => {
-    await renderRoute('/p/acme/docs?prefix=docs%2Fguides%2F')
+    await renderRoute('/p/acme/content?prefix=docs%2Fguides%2F')
     const breadcrumb = await screen.findByRole('navigation', { name: 'Breadcrumb' })
     expect(breadcrumb).toHaveTextContent(/^Acme\s*\/\s*docs\s*\/\s*guides$/)
     expect(within(breadcrumb).getByRole('link', { name: 'docs' })).toHaveAttribute(
       'href',
-      '/p/acme/docs?prefix=docs%2F',
+      '/p/acme/content?prefix=docs%2F',
     )
   })
 
   it('summarises the folder beside the tree', async () => {
-    await renderRoute('/p/acme/docs?prefix=docs%2F')
+    await renderRoute('/p/acme/content?prefix=docs%2F')
     expect(await screen.findByRole('heading', { name: 'Documentation' })).toBeInTheDocument()
     expect(screen.getByText('How it works.')).toBeInTheDocument()
     const main = screen.getByRole('main')
@@ -288,7 +290,7 @@ describe('the document tree', () => {
 
   it('says the summary could not be counted, rather than counting nothing', async () => {
     listingFails()
-    await renderRoute('/p/acme/docs?prefix=docs%2F')
+    await renderRoute('/p/acme/content?prefix=docs%2F')
 
     // The count is what this panel is for. Rendering nothing where it belongs
     // would read as a folder that is empty, which is a different fact.
@@ -301,7 +303,7 @@ describe('the document tree', () => {
 
 describe('the document tree keyboard', () => {
   it('is one tab stop, and the arrows move within it', async () => {
-    const { router } = await renderRoute('/p/acme/docs')
+    const { router } = await renderRoute('/p/acme/content')
     await screen.findByRole('treeitem', { name: /Documentation/ })
 
     // Roving `tabIndex`: tabbing into the tree lands on one row, not on thirty.
@@ -323,7 +325,7 @@ describe('the document tree keyboard', () => {
   })
 
   it('goes up to the containing folder with the left arrow', async () => {
-    const { router } = await renderRoute('/p/acme/docs?prefix=docs%2Fguides%2F')
+    const { router } = await renderRoute('/p/acme/content?prefix=docs%2Fguides%2F')
     const a = await screen.findByRole('treeitem', { name: /^a/ })
 
     a.focus()
@@ -333,17 +335,19 @@ describe('the document tree keyboard', () => {
   })
 
   it('opens a document with Enter, by clicking the link inside the row', async () => {
-    const { router } = await renderRoute('/p/acme/docs?prefix=docs%2Fguides%2F')
+    const { router } = await renderRoute('/p/acme/content?prefix=docs%2Fguides%2F')
     const a = await screen.findByRole('treeitem', { name: /^a/ })
 
     a.focus()
     await userEvent.keyboard('{Enter}')
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs/docs/guides/a'))
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/p/acme/content/docs/guides/a'),
+    )
   })
 
   it('keeps the row menu out of the tab order, and says which keys reach its actions', async () => {
-    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await renderRoute('/p/acme/content?prefix=landing%2F')
     const hero = await screen.findByRole('treeitem', { name: /hero/ })
 
     // The trade the tree makes for being one tab stop: a button per row would
@@ -363,7 +367,7 @@ describe('the document tree keyboard', () => {
   })
 
   it('opens the rename dialog with F2', async () => {
-    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await renderRoute('/p/acme/content?prefix=landing%2F')
     const hero = await screen.findByRole('treeitem', { name: /hero/ })
 
     hero.focus()
@@ -375,7 +379,7 @@ describe('the document tree keyboard', () => {
   })
 
   it('opens the delete confirmation with Delete', async () => {
-    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await renderRoute('/p/acme/content?prefix=landing%2F')
     const hero = await screen.findByRole('treeitem', { name: /hero/ })
 
     hero.focus()
@@ -387,7 +391,7 @@ describe('the document tree keyboard', () => {
   })
 
   it('does nothing on a folder row, which has neither action', async () => {
-    await renderRoute('/p/acme/docs')
+    await renderRoute('/p/acme/content')
     const folder = await screen.findByRole('treeitem', { name: /Documentation/ })
 
     folder.focus()
@@ -398,7 +402,7 @@ describe('the document tree keyboard', () => {
   })
 
   it('keeps focus in the tree after opening a folder with the right arrow', async () => {
-    await renderRoute('/p/acme/docs')
+    await renderRoute('/p/acme/content')
     const row = await screen.findByRole('treeitem', { name: 'landing' })
 
     row.focus()
@@ -412,7 +416,7 @@ describe('the document tree keyboard', () => {
   })
 
   it('keeps focus in the tree after leaving a folder with the left arrow', async () => {
-    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await renderRoute('/p/acme/content?prefix=landing%2F')
     const hero = await screen.findByRole('treeitem', { name: 'hero' })
 
     hero.focus()
@@ -442,7 +446,7 @@ describe('the document tree keyboard', () => {
         return undefined
       }),
     )
-    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await renderRoute('/p/acme/content?prefix=landing%2F')
     await screen.findByRole('treeitem', { name: 'hero' })
     const up = screen.getByRole('link', { name: 'Up one level' })
 
@@ -462,7 +466,7 @@ describe('the document tree keyboard', () => {
   })
 
   it('lands on the first row of a level above that is already drawn', async () => {
-    await renderRoute('/p/acme/docs')
+    await renderRoute('/p/acme/content')
     const landing = await screen.findByRole('treeitem', { name: 'landing' })
     landing.focus()
     await userEvent.keyboard('{ArrowRight}')
@@ -477,7 +481,7 @@ describe('the document tree keyboard', () => {
   })
 
   it('starts each level at its first row', async () => {
-    await renderRoute('/p/acme/docs')
+    await renderRoute('/p/acme/content')
     await screen.findByRole('treeitem', { name: /Documentation/ })
     const rows = items()
 
@@ -494,7 +498,7 @@ describe('the document tree keyboard', () => {
   })
 
   it('returns focus to the row when a dialog opened from it closes', async () => {
-    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await renderRoute('/p/acme/content?prefix=landing%2F')
     const hero = await screen.findByRole('treeitem', { name: 'hero' })
 
     hero.focus()
@@ -516,7 +520,7 @@ describe('the document tree keyboard', () => {
 
 describe('the row menu', () => {
   it('offers rename and delete from a menu anybody can see', async () => {
-    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await renderRoute('/p/acme/content?prefix=landing%2F')
 
     await openRowMenu('hero')
 
@@ -525,7 +529,7 @@ describe('the row menu', () => {
   })
 
   it('opens the rename dialog from the menu', async () => {
-    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await renderRoute('/p/acme/content?prefix=landing%2F')
 
     await chooseRowAction('hero', 'Rename (F2)')
 
@@ -535,7 +539,7 @@ describe('the row menu', () => {
   })
 
   it('opens the delete confirmation from the menu', async () => {
-    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await renderRoute('/p/acme/content?prefix=landing%2F')
 
     await chooseRowAction('hero', 'Delete (Del)')
 
@@ -545,7 +549,7 @@ describe('the row menu', () => {
   })
 
   it('opens from the row with Shift+F10 or the context-menu key, and walks with the arrows', async () => {
-    const { router } = await renderRoute('/p/acme/docs?prefix=landing%2F')
+    const { router } = await renderRoute('/p/acme/content?prefix=landing%2F')
     const hero = await screen.findByRole('treeitem', { name: 'hero' })
 
     hero.focus()
@@ -564,7 +568,7 @@ describe('the row menu', () => {
     // Enter picks the item, and does not also open the document.
     await userEvent.keyboard('{Enter}')
     expect((await screen.findByRole('dialog')).textContent).toContain('Delete this document?')
-    expect(router.state.location.pathname).toBe('/p/acme/docs')
+    expect(router.state.location.pathname).toBe('/p/acme/content')
 
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -575,7 +579,7 @@ describe('the row menu', () => {
   })
 
   it('returns focus to the row when the menu is dismissed', async () => {
-    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await renderRoute('/p/acme/content?prefix=landing%2F')
     const hero = await screen.findByRole('treeitem', { name: 'hero' })
 
     await openRowMenu('hero')
@@ -588,7 +592,7 @@ describe('the row menu', () => {
   })
 
   it('gives a folder row no menu, because a folder has no actions', async () => {
-    await renderRoute('/p/acme/docs')
+    await renderRoute('/p/acme/content')
     const folder = await screen.findByRole('treeitem', { name: /Documentation/ })
     expect(within(folder).queryByRole('button')).toBeNull()
   })
@@ -596,7 +600,7 @@ describe('the row menu', () => {
 
 describe('the open document in the tree', () => {
   it('marks the open document as the current row', async () => {
-    await renderRoute('/p/acme/docs/landing/hero?prefix=landing%2F')
+    await renderRoute('/p/acme/content/landing/hero?prefix=landing%2F')
 
     expect(await screen.findByRole('treeitem', { name: 'hero' })).toHaveAttribute(
       'aria-current',
@@ -608,7 +612,7 @@ describe('the open document in the tree', () => {
   })
 
   it('moves to the row opened next, and never marks two', async () => {
-    const { router } = await renderRoute('/p/acme/docs/_schemas/hero?prefix=_schemas%2F')
+    const { router } = await renderRoute('/p/acme/content/_schemas/hero?prefix=_schemas%2F')
     const hero = await screen.findByRole('treeitem', { name: 'hero' })
     expect(hero).toHaveAttribute('aria-current', 'page')
 
@@ -617,7 +621,7 @@ describe('the open document in the tree', () => {
     cta.focus()
     await userEvent.keyboard('{Enter}')
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs/_schemas/cta'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/content/_schemas/cta'))
     await waitFor(() => expect(cta).toHaveAttribute('aria-current', 'page'))
     expect(hero).not.toHaveAttribute('aria-current')
     expect(
@@ -626,7 +630,7 @@ describe('the open document in the tree', () => {
   })
 
   it('marks nothing when the content area is the folder summary', async () => {
-    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await renderRoute('/p/acme/content?prefix=landing%2F')
     await screen.findByRole('treeitem', { name: 'hero' })
     expect(
       screen.getAllByRole('treeitem').filter((r) => r.hasAttribute('aria-current')),
@@ -636,14 +640,14 @@ describe('the open document in the tree', () => {
 
 describe('a schema in the tree', () => {
   it('is drawn as a schema rather than as a page', async () => {
-    await renderRoute('/p/acme/docs?prefix=_schemas%2F')
+    await renderRoute('/p/acme/content?prefix=_schemas%2F')
 
     const row = await screen.findByRole('treeitem', { name: 'hero' })
     expect(within(row).getByRole('img', { name: 'Schema' })).toBeInTheDocument()
   })
 
   it('leaves an ordinary document as a page', async () => {
-    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await renderRoute('/p/acme/content?prefix=landing%2F')
 
     const row = await screen.findByRole('treeitem', { name: 'hero' })
     expect(within(row).queryByRole('img', { name: 'Schema' })).toBeNull()
@@ -665,7 +669,7 @@ describe('the references the tree does not ask about', () => {
   afterEach(() => server.events.removeListener('request:start', watch))
 
   it('asks nothing while it is only drawing rows', async () => {
-    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await renderRoute('/p/acme/content?prefix=landing%2F')
     await screen.findByRole('button', { name: 'Actions for hero' })
 
     // One GET per row is a folder of forty documents opening forty requests
@@ -675,7 +679,7 @@ describe('the references the tree does not ask about', () => {
   })
 
   it('asks once, when a row menu is opened, and not again for the dialog', async () => {
-    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await renderRoute('/p/acme/content?prefix=landing%2F')
     // The menu is where the answer is first shown — an item that says it is
     // refused before it is picked — so the menu is what asks.
     await chooseRowAction('hero', 'Delete (Del)')
@@ -709,7 +713,7 @@ describe('where focus goes when a row is gone', () => {
   }
 
   it('lands on the next row after a delete', async () => {
-    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await renderRoute('/p/acme/content?prefix=landing%2F')
     const hero = await screen.findByRole('treeitem', { name: 'hero' })
     hero.focus()
     await userEvent.keyboard('{Delete}')
@@ -722,7 +726,7 @@ describe('where focus goes when a row is gone', () => {
   })
 
   it('lands on the previous row when the last one was deleted', async () => {
-    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await renderRoute('/p/acme/content?prefix=landing%2F')
     const promo = await screen.findByRole('treeitem', { name: 'promo' })
     promo.focus()
     await userEvent.keyboard('{Delete}')
@@ -733,7 +737,7 @@ describe('where focus goes when a row is gone', () => {
   })
 
   it('lands on the renamed row after a rename', async () => {
-    const { router } = await renderRoute('/p/acme/docs?prefix=landing%2F')
+    const { router } = await renderRoute('/p/acme/content?prefix=landing%2F')
     const hero = await screen.findByRole('treeitem', { name: 'hero' })
     hero.focus()
     await userEvent.keyboard('{F2}')
@@ -745,7 +749,9 @@ describe('where focus goes when a row is gone', () => {
 
     // The document the person was on, under its new name and open in the
     // editor — the row that now carries `aria-current`.
-    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs/landing/hero-2'))
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/p/acme/content/landing/hero-2'),
+    )
     await waitFor(() => expect(screen.getByRole('treeitem', { name: 'hero-2' })).toHaveFocus())
     expect(screen.getByRole('treeitem', { name: 'hero-2' })).toHaveAttribute('aria-current', 'page')
   })
@@ -760,7 +766,7 @@ describe('where focus goes when a row is gone', () => {
  */
 describe('content only', () => {
   it('leaves the system’s own folders out', async () => {
-    await renderRoute('/p/acme/docs')
+    await renderRoute('/p/acme/content')
     await screen.findByRole('treeitem', { name: /Documentation/ })
     expect(within(tree()).queryByRole('treeitem', { name: /_schemas/ })).toBeNull()
     expect(within(tree()).queryByRole('treeitem', { name: /_singletons/ })).toBeNull()
@@ -778,7 +784,7 @@ describe('content only', () => {
  */
 describe('a row’s component', () => {
   it('names the component a row answers to, and nothing when it answers to none', async () => {
-    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    await renderRoute('/p/acme/content?prefix=landing%2F')
     // `landing/spring` is bound by its own row; `landing/hero` inherits
     // `hero` from the folder. Both are instances and both say so.
     const spring = await screen.findByRole('treeitem', { name: 'spring' })
@@ -789,7 +795,7 @@ describe('a row’s component', () => {
       within(screen.getByRole('treeitem', { name: 'hero' })).getAllByText('hero'),
     ).toHaveLength(2)
 
-    await renderRoute('/p/acme/docs?prefix=notes%2F')
+    await renderRoute('/p/acme/content?prefix=notes%2F')
     const old = await screen.findByRole('treeitem', { name: 'old_index' })
     expect(within(old).queryByText('page')).toBeNull()
     expect(within(old).queryByText('hero')).toBeNull()

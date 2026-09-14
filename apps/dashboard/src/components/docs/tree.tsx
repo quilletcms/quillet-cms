@@ -120,7 +120,7 @@ export function DocumentTree({ project, env, urlEnv, prefix, openKey }: Document
   const goTo = useCallback(
     (next: string) =>
       void navigate({
-        to: '/p/$project/docs',
+        to: '/p/$project/content',
         params: { project: project.slug },
         search: searchFor(next),
       }),
@@ -188,7 +188,7 @@ export function DocumentTree({ project, env, urlEnv, prefix, openKey }: Document
     >
       {prefix ? (
         <Link
-          to="/p/$project/docs"
+          to="/p/$project/content"
           params={{ project: project.slug }}
           search={searchFor(parentPrefix(prefix))}
           onClick={() => {

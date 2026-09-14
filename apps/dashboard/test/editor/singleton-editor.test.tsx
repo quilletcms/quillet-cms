@@ -21,7 +21,7 @@ beforeEach(() => {
 
 describe('a singleton in the editor', () => {
   it('says a singleton is bound to its component, with no select', async () => {
-    await renderRoute(`/p/${fx.project.slug}/docs/_singletons/settings?locale=en-US`)
+    await renderRoute(`/p/${fx.project.slug}/content/_singletons/settings?locale=en-US`)
 
     expect(await screen.findByLabelText('siteName')).toHaveValue('Acme')
     expect(screen.queryByRole('combobox', { name: 'Schema' })).toBeNull()
@@ -43,7 +43,7 @@ describe('a singleton in the editor', () => {
         return undefined
       }),
     )
-    await renderRoute(`/p/${fx.project.slug}/docs/_singletons/settings?locale=en-US`)
+    await renderRoute(`/p/${fx.project.slug}/content/_singletons/settings?locale=en-US`)
 
     expect(await screen.findByLabelText('siteName')).toHaveValue('Acme')
     expect(screen.queryByText(/one instance of the/)).toBeNull()
@@ -55,7 +55,7 @@ describe('a singleton in the editor', () => {
   })
 
   it('opens on the form view, because the binding is implicit', async () => {
-    await renderRoute(`/p/${fx.project.slug}/docs/_singletons/settings?locale=en-US`)
+    await renderRoute(`/p/${fx.project.slug}/content/_singletons/settings?locale=en-US`)
 
     expect(await screen.findByRole('tab', { name: 'Form' })).toHaveAttribute(
       'aria-selected',
@@ -64,7 +64,7 @@ describe('a singleton in the editor', () => {
   })
 
   it('translates like any document', async () => {
-    await renderRoute(`/p/${fx.project.slug}/docs/_singletons/settings?locale=de-DE`)
+    await renderRoute(`/p/${fx.project.slug}/content/_singletons/settings?locale=de-DE`)
 
     expect(
       await screen.findByText('This document has no de-DE translation yet.'),
@@ -86,7 +86,7 @@ describe('a singleton in the editor', () => {
         ),
       ),
     )
-    await renderRoute(`/p/${fx.project.slug}/docs/landing/spring?locale=en-US`)
+    await renderRoute(`/p/${fx.project.slug}/content/landing/spring?locale=en-US`)
 
     await userEvent.click(await screen.findByRole('combobox', { name: 'Schema' }))
     // By its title, which is what every other screen calls it: this select

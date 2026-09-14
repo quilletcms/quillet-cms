@@ -10,33 +10,33 @@ describe('the environment switcher', () => {
   // A visible label rather than an aria-label: a select showing "Main" says
   // nothing about what "Main" is to somebody who can see it.
   it('labels the environment picker visibly', async () => {
-    await renderRoute('/p/acme/docs')
+    await renderRoute('/p/acme/content')
     expect(await screen.findByText('Environment')).toBeVisible()
     expect(screen.getByRole('combobox', { name: 'Environment' })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Environment' })).not.toHaveAttribute('aria-label')
   })
 
   it('shows the default environment when the URL does not name one', async () => {
-    await renderRoute('/p/acme/docs')
+    await renderRoute('/p/acme/content')
     expect(switcher()).toHaveTextContent('Main')
   })
 
   // An `?env=` that named an environment which has since been deleted is not an
   // error page: the project still has a default, and that is what it falls to.
   it('falls back to the default when the URL names an environment that is gone', async () => {
-    await renderRoute('/p/acme/docs?env=gone')
+    await renderRoute('/p/acme/content?env=gone')
     expect(switcher()).toHaveTextContent('Main')
   })
 
   it('changes the environment and stays on the page', async () => {
-    const { router } = await renderRoute('/p/acme/docs?env=main')
+    const { router } = await renderRoute('/p/acme/content?env=main')
     await userEvent.click(switcher())
     await userEvent.click(await screen.findByRole('option', { name: 'Staging' }))
 
     await waitFor(() => expect(router.state.location.search).toEqual({ env: 'staging' }))
     // The point of the whole thing: switching environments on a page keeps you
     // on that page rather than sending you back to the top of the project.
-    expect(router.state.location.pathname).toBe('/p/acme/docs')
+    expect(router.state.location.pathname).toBe('/p/acme/content')
     await waitFor(() => expect(switcher()).toHaveTextContent('Staging'))
   })
 })

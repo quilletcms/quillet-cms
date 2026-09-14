@@ -11,7 +11,7 @@ import { chooseRowAction, openRowMenu } from './row-actions'
 const BROKE = 'The document store is unreachable.'
 
 async function openDialog() {
-  const rendered = await renderRoute('/p/acme/docs?prefix=landing%2F')
+  const rendered = await renderRoute('/p/acme/content?prefix=landing%2F')
   await chooseRowAction('hero', 'Delete (Del)')
   return { ...rendered, dialog: await screen.findByRole('dialog') }
 }
@@ -28,7 +28,7 @@ describe('deleting a document', () => {
     expect(state.documents.has(documentId('landing/hero', 'en-US'))).toBe(false)
     expect(state.documents.has(documentId('landing/hero', 'de-DE'))).toBe(false)
     // Deleting a document is not leaving the folder it was in.
-    expect(router.state.location.pathname).toBe('/p/acme/docs')
+    expect(router.state.location.pathname).toBe('/p/acme/content')
   })
 
   it('stays open and says how far it got when a locale will not go', async () => {

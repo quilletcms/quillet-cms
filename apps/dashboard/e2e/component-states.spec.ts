@@ -269,7 +269,7 @@ test('the new-component screen, as it opens and with its refusal under the box',
 test.describe('the editor', () => {
   test('the form view, populated', async ({ page }) => {
     const slug = await aProjectWithEverything(page.request)
-    await page.goto(`/p/${slug}/docs/pages/home`)
+    await page.goto(`/p/${slug}/content/pages/home`)
 
     // Exact, because the metadata form beside it has a Title of its own.
     await expect(page.getByRole('textbox', { name: 'title', exact: true })).toHaveValue('Home')
@@ -291,7 +291,7 @@ test.describe('the editor', () => {
 
   test('the form view, with a refusal under a field', async ({ page }) => {
     const slug = await aProjectWithEverything(page.request)
-    await page.goto(`/p/${slug}/docs/pages/home`)
+    await page.goto(`/p/${slug}/content/pages/home`)
 
     const title = page.getByRole('textbox', { name: 'title', exact: true })
     await expect(title).toHaveValue('Home')
@@ -310,7 +310,7 @@ test.describe('the editor', () => {
 
   test('the JSON view, with markers and a problem list', async ({ page }) => {
     const slug = await aProjectWithEverything(page.request)
-    await page.goto(`/p/${slug}/docs/pages/home`)
+    await page.goto(`/p/${slug}/content/pages/home`)
     await page.getByRole('tab', { name: 'JSON' }).click()
 
     // Two problems rather than one, so the list is a list in the photograph:
@@ -333,7 +333,7 @@ test.describe('the editor', () => {
 
   test('the notice for a schema no form can be drawn from', async ({ page }) => {
     const slug = await aProjectWithEverything(page.request)
-    await page.goto(`/p/${slug}/docs/tables/rows`)
+    await page.goto(`/p/${slug}/content/tables/rows`)
 
     await expect(page.getByRole('textbox', { name: 'Document content' })).toContainText('"rows"')
     await expect(page.getByRole('tab', { name: 'Form' })).toHaveAttribute('aria-disabled', 'true')
@@ -354,7 +354,7 @@ test.describe('the used-by panel', () => {
     // is the panel's alone.
     const loading = page.getByRole('status', { name: 'Loading references' })
     await stall(page, referencesTo(slug, 'heroes/spring'), { ms: 3000, loading })
-    await page.goto(`/p/${slug}/docs/heroes/spring`)
+    await page.goto(`/p/${slug}/content/heroes/spring`)
     await expect(loading).toBeVisible()
     await expectFitsWhenNarrow(page)
     await shot(page, 'used-by-loading')
@@ -363,7 +363,7 @@ test.describe('the used-by panel', () => {
   test('empty', async ({ page }) => {
     const slug = await aProjectWithEverything(page.request)
     // The hero nothing points at — a real empty answer rather than a staged one.
-    await page.goto(`/p/${slug}/docs/heroes/summer`)
+    await page.goto(`/p/${slug}/content/heroes/summer`)
     await expect(page.getByText('Not referenced.')).toBeVisible()
     await expectFitsWhenNarrow(page)
     await shot(page, 'used-by-empty')
@@ -373,7 +373,7 @@ test.describe('the used-by panel', () => {
   test('error', async ({ page }) => {
     const slug = await aProjectWithEverything(page.request)
     await serverError(page, referencesTo(slug, 'heroes/spring'))
-    await page.goto(`/p/${slug}/docs/heroes/spring`)
+    await page.goto(`/p/${slug}/content/heroes/spring`)
     // Scoped to the panel: the editor around it loaded perfectly well, and an
     // unscoped `getByRole` could not say which half had failed.
     const panel = page.getByRole('region', { name: 'Used by' })
@@ -386,7 +386,7 @@ test.describe('the used-by panel', () => {
 
   test('populated', async ({ page }) => {
     const slug = await aProjectWithEverything(page.request)
-    await page.goto(`/p/${slug}/docs/heroes/spring`)
+    await page.goto(`/p/${slug}/content/heroes/spring`)
     const usedBy = page.getByRole('region', { name: 'Used by' })
     await expect(usedBy.getByRole('link', { name: 'pages/home' })).toBeVisible()
     await expectFitsWhenNarrow(page)
@@ -399,7 +399,7 @@ test.describe('the used-by panel', () => {
 
 test('the reference picker, with candidates and with none', async ({ page }) => {
   const slug = await aProjectWithEverything(page.request)
-  await page.goto(`/p/${slug}/docs/pages/home`)
+  await page.goto(`/p/${slug}/content/pages/home`)
 
   const picker = page.getByRole('combobox', { name: 'Hero' })
   await expect(picker).toHaveValue('Spring hero')
@@ -433,7 +433,7 @@ test('the reference picker, with candidates and with none', async ({ page }) => 
 
 test('the delete a reference takes away', async ({ page }) => {
   const slug = await aProjectWithEverything(page.request)
-  await page.goto(`/p/${slug}/docs/heroes/spring`)
+  await page.goto(`/p/${slug}/content/heroes/spring`)
   // The panel beside it has already asked who uses this document, so the row's
   // menu knows without asking again — and the item is refused before it is
   // picked.
@@ -466,7 +466,7 @@ test('the schemas folder in the tree', async ({ page, seed }) => {
   // Opened at `_schemas/`, because the icon is the one thing that says a
   // document there is a rule rather than content — and it is only on screen
   // once the folder is.
-  await page.goto(`/p/${seed.full}/docs?prefix=_schemas/`)
+  await page.goto(`/p/${seed.full}/content?prefix=_schemas/`)
   const tree = page.getByRole('tree', { name: 'Documents' })
   await expect(tree.getByRole('treeitem', { name: /^hero/ })).toBeVisible()
   // One per schema, and none on anything else in view.
@@ -491,7 +491,7 @@ test('the singletons folder in the tree', async ({ page }) => {
     content: { siteName: 'Acme' },
   })
 
-  await page.goto(`/p/${slug}/docs?prefix=_singletons/`)
+  await page.goto(`/p/${slug}/content?prefix=_singletons/`)
   const tree = page.getByRole('tree', { name: 'Documents' })
   await expect(tree.getByRole('treeitem', { name: /^settings/ })).toBeVisible()
   // A pin rather than the braces a component draws: the one instance of a
@@ -815,7 +815,7 @@ test.describe('the detail sheet', () => {
 test.describe('the asset picker', () => {
   test('loading', async ({ page }) => {
     const { slug } = await aProjectWithFiles(page.request)
-    await page.goto(`/p/${slug}/docs/pages/about`)
+    await page.goto(`/p/${slug}/content/pages/about`)
     const picker = page.getByRole('dialog', { name: 'Choose an image' })
     const loading = picker.getByRole('status', { name: 'Loading files' })
     // Routed after the page is on screen: the dialog is what asks for the
@@ -851,7 +851,7 @@ test.describe('the asset picker', () => {
       content: { defaultSchema: 'page' },
     })
     await putDocument(page.request, { slug, key: 'pages/home', type: 'json', content: {} })
-    await page.goto(`/p/${slug}/docs/pages/home`)
+    await page.goto(`/p/${slug}/content/pages/home`)
     await page
       .getByRole('group', { name: 'Cover' })
       .getByRole('button', { name: 'Choose an image' })
@@ -893,7 +893,7 @@ test.describe('the asset picker', () => {
       content: { defaultSchema: 'clip' },
     })
     await putDocument(page.request, { slug, key: 'clips/one', type: 'json', content: {} })
-    await page.goto(`/p/${slug}/docs/clips/one`)
+    await page.goto(`/p/${slug}/content/clips/one`)
     // The third file widget draws its own field rather than taking the form:
     // an unrecognised one threw for the whole schema and disabled the tab.
     await expect(page.getByRole('tab', { name: 'Form' })).not.toHaveAttribute('aria-disabled')
@@ -917,7 +917,7 @@ test.describe('the asset picker', () => {
 
   test('error', async ({ page }) => {
     const { slug } = await aProjectWithFiles(page.request)
-    await page.goto(`/p/${slug}/docs/pages/about`)
+    await page.goto(`/p/${slug}/content/pages/about`)
     await serverError(page, assetsIn(slug))
     await page
       .getByRole('group', { name: 'Cover' })
@@ -934,7 +934,7 @@ test.describe('the asset picker', () => {
 
   test('populated, with a highlighted option, and no match', async ({ page }) => {
     const { slug } = await aProjectWithFiles(page.request)
-    await page.goto(`/p/${slug}/docs/pages/about`)
+    await page.goto(`/p/${slug}/content/pages/about`)
     await page
       .getByRole('group', { name: 'Cover' })
       .getByRole('button', { name: 'Choose an image' })
@@ -966,13 +966,13 @@ test.describe('the image field', () => {
     const { slug, embedded } = await aProjectWithFiles(page.request)
     const cover = page.getByRole('group', { name: 'Cover' })
 
-    await page.goto(`/p/${slug}/docs/pages/about`)
+    await page.goto(`/p/${slug}/content/pages/about`)
     await expect(cover.getByRole('button', { name: 'Choose an image' })).toBeVisible()
     await expectFitsWhenNarrow(page)
     await shot(page, 'field-empty')
     await axeIsClean(page)
 
-    await page.goto(`/p/${slug}/docs/pages/home`)
+    await page.goto(`/p/${slug}/content/pages/home`)
     await expect(cover.getByText('photo.jpg')).toBeVisible()
     await expect(cover.getByRole('button', { name: 'Change' })).toBeVisible()
     await expect(cover.getByRole('button', { name: 'Clear' })).toBeVisible()
@@ -1005,7 +1005,7 @@ test.describe('the image field', () => {
     // thumbnail; nothing is claimed about a file not yet seen.
     const held = cover.getByText(embedded)
     await stall(page, assetIs(slug, embedded), { ms: 3000, loading: held })
-    await page.goto(`/p/${slug}/docs/pages/home`)
+    await page.goto(`/p/${slug}/content/pages/home`)
     await expect(held).toBeVisible()
     await expectFitsWhenNarrow(page)
     await shot(page, 'field-loading')
@@ -1137,7 +1137,7 @@ async function aProjectWithABlockedPage(request: APIRequestContext): Promise<str
 test.describe('the block editor', () => {
   test('populated, with two blocks and an embedded component', async ({ page }) => {
     const slug = await aProjectWithABlockedPage(page.request)
-    await page.goto(`/p/${slug}/docs/landing/spring`)
+    await page.goto(`/p/${slug}/content/landing/spring`)
     await expect(page.getByRole('group', { name: 'Hero, block 1 of 2' })).toBeVisible()
     await expect(page.getByRole('group', { name: 'CTA, block 2 of 2' })).toBeVisible()
     await expectFitsWhenNarrow(page)
@@ -1147,7 +1147,7 @@ test.describe('the block editor', () => {
 
   test('with the Add block menu open', async ({ page }) => {
     const slug = await aProjectWithABlockedPage(page.request)
-    await page.goto(`/p/${slug}/docs/landing/spring`)
+    await page.goto(`/p/${slug}/content/landing/spring`)
     await page.getByRole('button', { name: 'Add block' }).click()
     const menu = page.getByRole('menu')
     await expect(menu.getByRole('menuitem', { name: 'Hero' })).toBeVisible()
@@ -1161,7 +1161,7 @@ test.describe('the block editor', () => {
 
   test('with a block refused under the field it is about', async ({ page }) => {
     const slug = await aProjectWithABlockedPage(page.request)
-    await page.goto(`/p/${slug}/docs/landing/spring`)
+    await page.goto(`/p/${slug}/content/landing/spring`)
     const hero = page.getByRole('group', { name: 'Hero, block 1 of 2' })
     await hero.getByRole('textbox', { name: 'headline', exact: true }).fill('')
 

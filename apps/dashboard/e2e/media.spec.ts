@@ -152,7 +152,7 @@ test('uploads, describes, embeds, is refused a delete, and deletes', async ({ pa
   await page.keyboard.press('Escape')
 
   // --- Placed in a document through the form view ---------------------------
-  await page.goto(`/p/${slug}/docs/pages/home`)
+  await page.goto(`/p/${slug}/content/pages/home`)
   const cover = page.getByRole('group', { name: 'Cover' })
   await cover.getByRole('button', { name: 'Choose an image' }).click()
   const picker = page.getByRole('dialog', { name: 'Choose an image' })
@@ -266,7 +266,7 @@ test('the JSON view inserts a pointer at the cursor', async ({ page }) => {
   await (await chooser).setFiles(fixture('note.pdf'))
   await expect(page.getByRole('listitem', { name: 'note.pdf' }).getByText('Uploaded')).toBeVisible()
 
-  await page.goto(`/p/${slug}/docs/pages/home`)
+  await page.goto(`/p/${slug}/content/pages/home`)
   await page.getByRole('tab', { name: 'JSON' }).click()
   const editor = page.getByRole('textbox', { name: 'Document content' })
   await editor.click()

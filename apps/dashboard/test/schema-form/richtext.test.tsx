@@ -15,7 +15,7 @@ import { documentId, state } from '../msw/state'
  * either, a keystroke reaches the editor and lands nowhere, and the failure is
  * an uncaught `TypeError` rather than a red test.
  */
-const SPRING = `/p/${fx.project.slug}/docs/landing/spring?locale=en-US`
+const SPRING = `/p/${fx.project.slug}/content/landing/spring?locale=en-US`
 
 /** A `page` holding one rich text field beside its title. */
 function pageHasBody() {

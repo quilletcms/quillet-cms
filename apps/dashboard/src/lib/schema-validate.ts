@@ -137,7 +137,7 @@ const NOTHING_TO_CHECK: CompiledSchema = { validator: null, schema: null }
  * Where the schemas are registered, and the reason it is spelled out.
  *
  * The library resolves a bare id against the *page's* address in a browser —
- * `hero` on `/p/acme/docs/landing/hero` is the page itself, which is where the
+ * `hero` on `/p/acme/content/landing/hero` is the page itself, which is where the
  * root schema already sits, and the duplicate throws. So a document named
  * after its own schema was checked against nothing, and only in a browser:
  * jsdom's address is the origin, and the suite never saw it. A base of our

@@ -100,7 +100,7 @@ test('points a page at a hero, and delivery serves the hero inside the page', as
 }) => {
   test.slow()
   const slug = await aProjectWithHeroes(page.request)
-  await page.goto(`/p/${slug}/docs/pages/home`)
+  await page.goto(`/p/${slug}/content/pages/home`)
 
   // The form, because the page's schema is one a form can be generated from.
   // The reference is a combobox: the documents that fit, searched by name.
@@ -171,7 +171,7 @@ test('says who uses a hero, and will not let it be deleted while they do', async
   })
 
   // The other direction: the hero knows nothing about the page until this.
-  await page.goto(`/p/${slug}/docs/heroes/spring`)
+  await page.goto(`/p/${slug}/content/heroes/spring`)
   const usedBy = page.getByRole('region', { name: 'Used by' })
   await expect(usedBy.getByRole('link', { name: 'pages/home' })).toBeVisible()
   await expect(usedBy.getByText('hero', { exact: true })).toBeVisible()
@@ -224,7 +224,7 @@ test('says who uses a hero, and will not let it be deleted while they do', async
 test('the JSON view inserts a reference at the cursor', async ({ page }) => {
   test.slow()
   const slug = await aProjectWithHeroes(page.request)
-  await page.goto(`/p/${slug}/docs/pages/home`)
+  await page.goto(`/p/${slug}/content/pages/home`)
   // The page's schema is simple, so it opens as a form; this is about the
   // other view, which is the one with no field to pick a reference in.
   await page.getByRole('tab', { name: 'JSON' }).click()
@@ -269,7 +269,7 @@ test('the JSON view inserts a component as a block', async ({ page }) => {
   // A document with no schema at all: the state a project is in before
   // anything is bound, and the one where neither affordance used to exist.
   await putDocument(page.request, { slug, key: 'notes/loose', type: 'json', content: {} })
-  await page.goto(`/p/${slug}/docs/notes/loose`)
+  await page.goto(`/p/${slug}/content/notes/loose`)
   const editor = page.getByRole('textbox', { name: 'Document content' })
   await editor.click()
   await page.keyboard.press('ControlOrMeta+a')

@@ -44,7 +44,7 @@ afterEach(() => server.events.removeListener('request:start', record))
 
 /** Opens the rename dialog on `landing/hero`, which exists in en-US and de-DE. */
 async function openDialog() {
-  const rendered = await renderRoute('/p/acme/docs?prefix=landing%2F')
+  const rendered = await renderRoute('/p/acme/content?prefix=landing%2F')
   await chooseRowAction('hero', 'Rename (F2)')
   return { ...rendered, field: await screen.findByLabelText('New key') }
 }
@@ -80,7 +80,9 @@ describe('renaming a document', () => {
     calls = []
     await userEvent.click(screen.getByRole('button', { name: 'Rename' }))
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs/landing/hero-2'))
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/p/acme/content/landing/hero-2'),
+    )
 
     // Read, write, remove — per locale, in that order, never interleaved.
     expect(calls.slice(0, 6)).toEqual([
