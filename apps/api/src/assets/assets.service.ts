@@ -90,10 +90,14 @@ export class AssetsService {
    * may not. Signing here is what makes the Media page draw a private file at
    * all; without it the grid would show a broken image for exactly the files
    * this feature adds.
+   *
+   * Written as "not public" rather than "is private", matching the delivery
+   * route: a value that is neither today's `public` nor `private` must get a
+   * signed URL, not an unsigned one nobody meant to hand out.
    */
   private view(ctx: AssetContext, asset: AssetDocument): AssetView {
     const url =
-      asset.visibility === 'private'
+      asset.visibility !== 'public'
         ? this.urls.signedUrlOf(ctx.project.slug, asset.projectId.toString(), asset._id)
         : this.urls.urlOf(ctx.project.slug, asset._id)
     return toAssetView(asset, url, this.config.get().assets.imageWidths)
@@ -115,8 +119,8 @@ export class AssetsService {
         COULD_NOT_UPLOAD,
       )
     }
-    // Judged here rather than in `readUpload`, so both sentences a multipart
-    // upload can be refused with live in one place.
+    // Judged here rather than in `readUpload`, so every reason a multipart
+    // upload can be refused lives in one place.
     if (
       visibility !== undefined &&
       !(ASSET_VISIBILITIES as readonly string[]).includes(visibility)

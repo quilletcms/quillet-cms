@@ -76,6 +76,19 @@ describe('verification', () => {
     expect(signer.verify(PROJECT, ASSET, 'soon', sig, now)).toBeNull()
     expect(signer.verify(PROJECT, ASSET, String(exp), '', now)).toBeNull()
   })
+
+  /**
+   * `Number()` alone would take every one of these as the same integer: not a
+   * forgery risk, since the signature covers the normalised value, but each
+   * spelling is a distinct cache entry for what is really one token.
+   */
+  it('refuses an exp spelled any way other than plain digits', () => {
+    const { exp, sig } = signer.sign(PROJECT, ASSET, now)
+    expect(signer.verify(PROJECT, ASSET, ` ${exp} `, sig, now)).toBeNull()
+    expect(signer.verify(PROJECT, ASSET, `+${exp}`, sig, now)).toBeNull()
+    expect(signer.verify(PROJECT, ASSET, `0x${exp.toString(16)}`, sig, now)).toBeNull()
+    expect(signer.verify(PROJECT, ASSET, `${exp}e0`, sig, now)).toBeNull()
+  })
 })
 
 describe('the key', () => {

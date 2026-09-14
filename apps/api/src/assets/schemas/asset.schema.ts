@@ -7,7 +7,8 @@ import { ASSET_VISIBILITIES, type AssetVisibility } from '../visibility'
  *
  * Project-scoped, not environment-scoped (§2): a logo is the same file on
  * `main` and `staging`, and a promotion must not copy binaries. The bytes never
- * change; `name` and `alt` are the only mutable fields and are not versioned.
+ * change; `name`, `alt` and `visibility` are the only mutable fields and none
+ * is versioned.
  */
 @Schema({ collection: 'assets', timestamps: true })
 export class Asset {
