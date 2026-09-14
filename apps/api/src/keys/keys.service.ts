@@ -64,7 +64,7 @@ export class KeysService {
       const extra = input.scopes.filter((scope) => !DELIVERY_SCOPES.includes(scope))
       if (extra.length > 0) {
         throw new FieldValidationException(
-          { scopes: `A delivery key may only have the ${DELIVERY_SCOPES.join(', ')} scope.` },
+          { scopes: `A delivery key may only have the ${DELIVERY_SCOPES.join(' and ')} scopes.` },
           COULD_NOT_CREATE,
         )
       }

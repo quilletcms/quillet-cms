@@ -4069,7 +4069,8 @@
                       "enum": [
                         "content:read",
                         "content:write",
-                        "content:publish"
+                        "content:publish",
+                        "assets:private"
                       ]
                     }
                   },
@@ -6394,7 +6395,8 @@
               "enum": [
                 "content:read",
                 "content:write",
-                "content:publish"
+                "content:publish",
+                "assets:private"
               ]
             }
           },
@@ -6606,7 +6608,8 @@
               "enum": [
                 "content:read",
                 "content:write",
-                "content:publish"
+                "content:publish",
+                "assets:private"
               ]
             }
           },

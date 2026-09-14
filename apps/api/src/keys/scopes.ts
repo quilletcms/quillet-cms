@@ -14,7 +14,12 @@ import type { Role } from '../projects/roles'
  * a key on a `@RequireRole` one. Neither is the inverse of the other, which is
  * why both exist.
  */
-export const SCOPES = ['content:read', 'content:write', 'content:publish'] as const
+export const SCOPES = [
+  'content:read',
+  'content:write',
+  'content:publish',
+  'assets:private',
+] as const
 
 export type Scope = (typeof SCOPES)[number]
 
@@ -30,6 +35,10 @@ export const SCOPE_MIN_ROLE: Record<Scope, Role> = {
   'content:read': 'viewer',
   'content:write': 'editor',
   'content:publish': 'editor',
+  // A project member can already see private files on the Media page, so a
+  // signed-in viewer satisfies it — consistent with every other scope, which
+  // reconciles with roles rather than shutting the dashboard out.
+  'assets:private': 'viewer',
 }
 
 /** The two kinds of key: one for the management API, one for delivery. */
@@ -38,11 +47,17 @@ export const KEY_KINDS = ['cli', 'delivery'] as const
 export type KeyKind = (typeof KEY_KINDS)[number]
 
 /**
- * The only scope a delivery key may hold.
+ * The scopes a delivery key may hold.
  *
  * A delivery key is embedded in a website or an app, where anyone can read it
  * out of a bundle. It is bound to one environment and can only read published
  * content; anything else would make a public string into a way to change the
  * project.
+ *
+ * `assets:private` is the one relaxation, and it is never granted by default:
+ * with it, delivery signs the private assets a document points at, and without
+ * it the same answer carries their metadata and a null url. Off by default is
+ * what makes `private` mean something — a scope every bundle key held would be
+ * worth little more than the 128 random bits of an asset id already are.
  */
-export const DELIVERY_SCOPES: readonly Scope[] = ['content:read']
+export const DELIVERY_SCOPES: readonly Scope[] = ['content:read', 'assets:private']

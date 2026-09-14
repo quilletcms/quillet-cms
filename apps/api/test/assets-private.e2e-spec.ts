@@ -2,7 +2,7 @@ import { getModelToken } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
 import request from 'supertest'
 import { Asset, type AssetDocument } from '../src/assets/schemas/asset.schema'
-import { assets, createProject, registerAndLogin } from './helpers/factory'
+import { assets, createKey, createProject, registerAndLogin } from './helpers/factory'
 import { withTestApp, type TestApp } from './setup'
 
 describe('private assets', () => {
@@ -257,6 +257,33 @@ describe('private assets', () => {
       await request(ctx.app.getHttpServer())
         .get(`${pathOf(created.body.url)}?exp=1&sig=nonsense`)
         .expect(200)
+    })
+  })
+
+  describe('the assets:private scope', () => {
+    it('may be minted on a delivery key', async () => {
+      const key = await createKey(ctx.app, cookie, slug, {
+        kind: 'delivery',
+        scopes: ['content:read', 'assets:private'],
+        env: 'prod',
+      })
+      expect(key.scopes).toEqual(['content:read', 'assets:private'])
+    })
+
+    it('is not granted by default', async () => {
+      const key = await createKey(ctx.app, cookie, slug, { kind: 'delivery', env: 'prod' })
+      expect(key.scopes).toEqual(['content:read'])
+    })
+
+    it('still refuses a write scope on a delivery key, in a sentence that reads', async () => {
+      const refused = await request(ctx.app.getHttpServer())
+        .post(`/api/v1/projects/${slug}/keys`)
+        .set('Cookie', cookie)
+        .send({ name: 'Bad', kind: 'delivery', scopes: ['content:write'], env: 'prod' })
+        .expect(422)
+      expect(refused.body.fields.scopes).toBe(
+        'A delivery key may only have the content:read and assets:private scopes.',
+      )
     })
   })
 })
