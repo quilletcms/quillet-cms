@@ -54,6 +54,10 @@ function MediaPage() {
   const [layout, setLayout] = useLayoutChoice(project.slug)
   const [q, setQ] = useState('')
   const [type, setType] = useState<TypeFilter>('all')
+  // A filter over what is already here, unlike `uploadVisibility` below, which
+  // describes files that do not exist yet. Labelled "Show" for that reason:
+  // one screen, two different questions about the same word.
+  const [shown, setShown] = useState<'all' | AssetVisibility>('all')
   // Deferred rather than debounced: the box stays responsive and the listing
   // follows a beat behind, which is what a search box over a network wants.
   const deferredQ = useDeferredValue(q.trim().slice(0, MAX_QUERY))
@@ -61,6 +65,7 @@ function MediaPage() {
   const assets = useAssets(project.slug, {
     ...(deferredQ ? { q: deferredQ } : {}),
     ...(mime ? { mime: [mime] } : {}),
+    ...(shown === 'all' ? {} : { visibility: shown }),
   })
   // The file whose sheet is open, held as the whole view the tile already has:
   // the sheet draws from it at once and the fetch behind it only matters if
@@ -81,7 +86,7 @@ function MediaPage() {
 
   useBreadcrumb([{ label: 'Media' }])
 
-  const filtered = deferredQ !== '' || type !== 'all'
+  const filtered = deferredQ !== '' || type !== 'all' || shown !== 'all'
   const empty = assets.isSuccess && assets.items.length === 0
   /**
    * Whether there is a listing for a control to act on at all.
@@ -198,6 +203,20 @@ function MediaPage() {
               ))}
             </NativeSelect>
           </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="media-shown" className="text-xs font-medium text-muted-foreground">
+              Show
+            </label>
+            <NativeSelect
+              id="media-shown"
+              value={shown}
+              onChange={(event) => setShown(event.target.value as 'all' | AssetVisibility)}
+            >
+              <option value="all">All files</option>
+              <option value="public">Public</option>
+              <option value="private">Private</option>
+            </NativeSelect>
+          </div>
           <LayoutToggle value={layout} onChange={setLayout} />
         </div>
       ) : null}
@@ -238,13 +257,14 @@ function MediaPage() {
       ) : empty && filtered ? (
         <EmptyState
           title="No files match"
-          description={noMatchDescription(deferredQ, type)}
+          description={noMatchDescription(deferredQ, type, shown)}
           action={
             <Button
               variant="outline"
               onClick={() => {
                 setQ('')
                 setType('all')
+                setShown('all')
                 searchRef.current?.focus()
               }}
             >
@@ -255,7 +275,7 @@ function MediaPage() {
       ) : empty ? (
         <EmptyState
           title="No files yet"
-          description="Upload images, PDFs and other files here, then place them in documents from the editor. Every uploaded file is public to anyone with its link."
+          description="Upload images, PDFs and other files here, then place them in documents from the editor. Files are public by default — anyone with the link can open one. Make a file private to serve it only through a link that expires."
           action={uploadControls}
         />
       ) : layout === 'grid' ? (

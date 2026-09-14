@@ -71,7 +71,7 @@ describe('the media page', () => {
     expect(await screen.findByText('No files yet')).toBeInTheDocument()
     expect(
       screen.getByText(
-        'Upload images, PDFs and other files here, then place them in documents from the editor. Every uploaded file is public to anyone with its link.',
+        'Upload images, PDFs and other files here, then place them in documents from the editor. Files are public by default — anyone with the link can open one. Make a file private to serve it only through a link that expires.',
       ),
     ).toBeInTheDocument()
     // One "Upload files" in the empty state and none in the header: the empty
@@ -325,5 +325,35 @@ describe('the media page', () => {
       new File([fx.pngBytes], 'secret.png', { type: 'image/png' }),
     ])
     await waitFor(() => expect(seen).toEqual(['private']))
+  })
+})
+
+describe('visibility', () => {
+  it('badges a private file and leaves a public one unbadged', async () => {
+    state.assets[0].visibility = 'private'
+    await renderRoute('/p/acme/media')
+    const tile = await screen.findByRole('button', { name: 'dot.png' })
+    expect(within(tile).getByText('Private')).toBeInTheDocument()
+    // And in the description, or a screen reader hears every file the same.
+    expect(tile).toHaveAccessibleDescription(/Private/)
+  })
+
+  it('filters the listing by visibility', async () => {
+    state.assets[0].visibility = 'private'
+    await renderRoute('/p/acme/media')
+    await userEvent.selectOptions(await screen.findByLabelText('Show'), 'private')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'dot.png' })).toBeInTheDocument())
+    await userEvent.selectOptions(screen.getByLabelText('Show'), 'public')
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'dot.png' })).not.toBeInTheDocument(),
+    )
+  })
+
+  it('no longer claims every file is public', async () => {
+    state.assets = []
+    state.assetBytes = 0
+    await renderRoute('/p/acme/media')
+    expect(await screen.findByText(/Files are public by default/)).toBeInTheDocument()
+    expect(screen.queryByText(/Every uploaded file is public/)).not.toBeInTheDocument()
   })
 })

@@ -2,8 +2,9 @@ import { useId } from 'react'
 import { cn } from 'cn'
 import { File as FileIcon, FileText, Film, Music, Type, type LucideIcon } from 'lucide-react'
 import { variantUrl, type AssetView } from '@/api/hooks/assets'
+import { Badge } from '@/components/ui/badge'
 import { extensionOf, familyOf } from '@/lib/mime'
-import { assetMeta, hasPicture, TILE_WIDTH } from './asset-meta'
+import { assetMeta, hasPicture, isPrivate, TILE_WIDTH } from './asset-meta'
 
 const ICONS: Record<string, LucideIcon> = {
   document: FileText,
@@ -56,6 +57,25 @@ export function AssetThumb({ asset, className }: { asset: AssetView; className?:
 export const TILE_FRAME =
   'flex w-full flex-col gap-1.5 rounded-xl border bg-card p-2 transition-colors'
 
+/**
+ * The corner mark on a private file, for the two surfaces that draw a file as
+ * a picture card. Nothing marks a public one: public is the norm, and a badge
+ * on every card is a badge that says nothing.
+ *
+ * Positioned absolutely, so whatever renders it owns a `relative` box — and it
+ * is never the accessible name of anything: the word reaches assistive
+ * technology through `assetMeta`, and a second copy here would announce every
+ * private file twice.
+ */
+export function PrivateBadge({ asset }: { asset: AssetView }) {
+  if (!isPrivate(asset)) return null
+  return (
+    <Badge variant="secondary" className="absolute right-1.5 top-1.5">
+      Private
+    </Badge>
+  )
+}
+
 interface AssetTileProps {
   asset: AssetView
   onOpen: (asset: AssetView) => void
@@ -80,8 +100,9 @@ export function AssetTile({ asset, onOpen }: AssetTileProps) {
         'text-left outline-none hover:border-ring/40 hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50',
       )}
     >
-      <div className="aspect-[4/3] w-full overflow-hidden rounded-lg bg-muted">
+      <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-muted">
         <AssetThumb asset={asset} />
+        <PrivateBadge asset={asset} />
       </div>
       <span id={`${id}-name`} className="truncate text-sm font-medium">
         {asset.name}

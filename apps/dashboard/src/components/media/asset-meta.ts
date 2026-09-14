@@ -5,12 +5,28 @@ import type { TypeFilter } from '@/lib/mime'
 /** The width a tile's picture is asked at (spec §9.1). */
 export const TILE_WIDTH = 320
 
-/** `471 KB · 2400 × 1350`, or the size alone for a file with no dimensions. */
+/**
+ * `471 KB · 2400 × 1350`, or the size alone for a file with no dimensions —
+ * and `· Private` where it applies.
+ *
+ * The badge on the tile is a picture, and the tile is described by this string:
+ * without the word here a screen reader hears every file the same.
+ */
 export function assetMeta(asset: AssetView): string {
   const size = formatBytes(asset.size)
-  return asset.width !== null && asset.height !== null
-    ? `${size} · ${asset.width} × ${asset.height}`
-    : size
+  const measured =
+    asset.width !== null && asset.height !== null
+      ? `${size} · ${asset.width} × ${asset.height}`
+      : size
+  return asset.visibility === 'private' ? `${measured} · Private` : measured
+}
+
+/**
+ * Whether a file wears a badge. Only private does: public is the norm, and a
+ * badge on every row is a badge that says nothing.
+ */
+export function isPrivate(asset: AssetView): boolean {
+  return asset.visibility === 'private'
 }
 
 /** Whether a tile can draw the file itself: an image the browser can show. */
@@ -24,10 +40,15 @@ export function hasPicture(asset: AssetView): boolean {
  * Shared by the Media page and the picker: both empty for the same reasons and
  * a person should not be told about it in two different sentences.
  */
-export function noMatchDescription(q: string, type: TypeFilter): string {
+export function noMatchDescription(
+  q: string,
+  type: TypeFilter,
+  visibility: 'all' | 'public' | 'private' = 'all',
+): string {
   const called = q ? ` called “${q}”` : ''
   const ofType = type === 'all' ? '' : ' of that type'
-  return `Nothing here is${called}${ofType}.`
+  const privacy = visibility === 'all' ? '' : ` that is ${visibility}`
+  return `Nothing here is${called}${ofType}${privacy}.`
 }
 
 /**

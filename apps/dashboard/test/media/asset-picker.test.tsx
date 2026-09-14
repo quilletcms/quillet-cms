@@ -402,4 +402,12 @@ describe('the asset picker', () => {
       expect(within(dialog).getByRole('option', { name: 'dropped.png' })).toBeInTheDocument(),
     )
   })
+
+  it('badges a private file in the picker too', async () => {
+    state.assets[0].visibility = 'private'
+    renderPicker()
+    const dialog = await screen.findByRole('dialog')
+    const option = await within(dialog).findByRole('option', { name: /dot\.png/ })
+    expect(within(option).getByText('Private')).toBeInTheDocument()
+  })
 })
