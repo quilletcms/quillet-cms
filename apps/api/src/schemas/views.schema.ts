@@ -57,6 +57,8 @@ export const schemaSummarySchema = z
     embeds: z.array(z.string()),
     /** `x-quillet.singleton`: one instance, at `_singletons/<name>`. */
     singleton: z.boolean(),
+    /** `x-quillet.page`: the component describes a page, with SEO and blocks. */
+    page: z.boolean(),
   })
   .meta({ description: 'One schema, its draft and published versions, and its usage.' })
 
