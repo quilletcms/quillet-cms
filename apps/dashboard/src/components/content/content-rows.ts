@@ -1,0 +1,114 @@
+import { kindOf, type ContentKind } from '@/lib/content-kind'
+import type { components } from '@/api/schema'
+
+type DocumentView = components['schemas']['DocumentView']
+
+/** One document in the index, whatever locales it exists in. */
+export interface ContentRow {
+  key: string
+  title: string | null
+  /** Every locale it exists in, sorted. */
+  locales: string[]
+  kind: ContentKind
+  /** The component an instance answers to, or `null`. */
+  component: string | null
+  version: number | null
+  createdAt: string
+  updatedAt: string
+}
+
+/**
+ * The listing as one row per document (spec §5.1).
+ *
+ * `version`, `createdAt` and `updatedAt` are per locale in the API, so a
+ * collapsed row has to choose one: the project's default locale, or the first
+ * locale that exists when there is no default-locale row at all — a document
+ * written only as a translation is still a document.
+ *
+ * The known cost is in the spec: a translation edited more recently than its
+ * default locale makes the row understate its Updated time. The Locales column
+ * is what says so; a cleverer rule would make two columns describe two
+ * different locales, which is worse.
+ */
+export function contentRows(items: DocumentView[], defaultLocale: string): ContentRow[] {
+  const byKey = new Map<string, { row: ContentRow; pinned: boolean }>()
+  for (const item of items) {
+    const pinned = item.locale === defaultLocale
+    const held = byKey.get(item.key)
+    if (held === undefined) {
+      const kind = kindOf(item)
+      byKey.set(item.key, {
+        pinned,
+        row: {
+          key: item.key,
+          title: item.title,
+          locales: [item.locale],
+          kind,
+          component: kind === 'instance' ? item.effectiveSchema : null,
+          version: item.version,
+          createdAt: item.createdAt,
+          updatedAt: item.updatedAt,
+        },
+      })
+      continue
+    }
+    held.row.locales = [...held.row.locales, item.locale].sort()
+    if (held.pinned || !pinned) continue
+    // The default locale arrived second: its numbers replace the stand-in's.
+    held.pinned = true
+    held.row.title = item.title
+    held.row.version = item.version
+    held.row.createdAt = item.createdAt
+    held.row.updatedAt = item.updatedAt
+  }
+  return [...byKey.values()].map((held) => held.row)
+}
+
+export type SortKey = 'title' | 'key' | 'version' | 'createdAt' | 'updatedAt'
+export type SortDir = 'asc' | 'desc'
+
+/** An index is read to find what changed (spec §5.4). */
+export const DEFAULT_SORT: SortKey = 'updatedAt'
+export const DEFAULT_DIR: SortDir = 'desc'
+
+/** The rows a search and a kind leave, in the order they came. */
+export function narrow(
+  rows: readonly ContentRow[],
+  q: string,
+  type: ContentKind | null,
+): ContentRow[] {
+  const needle = q.trim().toLowerCase()
+  return rows.filter((row) => {
+    if (type !== null && row.kind !== type) return false
+    if (needle === '') return true
+    return (
+      row.key.toLowerCase().includes(needle) || (row.title ?? '').toLowerCase().includes(needle)
+    )
+  })
+}
+
+/**
+ * The rows in one column's order, as a new array — the caller's is left alone,
+ * because it is a memo everything else on the screen is reading.
+ *
+ * An untitled row sorts last whichever way the Title column points: it has no
+ * title, rather than one that happens to sort early, and flipping the column
+ * must not make emptiness the answer to "which is first".
+ */
+export function order(rows: readonly ContentRow[], sort: SortKey, dir: SortDir): ContentRow[] {
+  const sign = dir === 'asc' ? 1 : -1
+  return [...rows].sort((a, b) => {
+    if (sort === 'title') {
+      const left = a.title ?? ''
+      const right = b.title ?? ''
+      if (left === '' || right === '') {
+        if (left === '' && right === '') return a.key.localeCompare(b.key)
+        return left === '' ? 1 : -1
+      }
+      return sign * left.localeCompare(right)
+    }
+    if (sort === 'key') return sign * a.key.localeCompare(b.key)
+    if (sort === 'version') return sign * ((a.version ?? 0) - (b.version ?? 0))
+    return sign * a[sort].localeCompare(b[sort])
+  })
+}
