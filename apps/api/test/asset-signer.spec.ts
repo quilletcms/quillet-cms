@@ -1,3 +1,4 @@
+import { createHmac, hkdfSync } from 'node:crypto'
 import { AssetSigner, SIGNATURE_WINDOW_SECONDS } from '../src/assets/asset-signer'
 
 const PROJECT = '65f0000000000000000000aa'
@@ -80,10 +81,37 @@ describe('verification', () => {
 describe('the key', () => {
   const now = new Date('2026-09-14T00:00:00.000Z')
 
-  it('is not the session secret itself', () => {
+  /**
+   * A golden vector, not a shape check: it recomputes the whole derivation —
+   * HKDF-SHA256, no salt, the `quillet.asset-signature.v1` info string, 32
+   * bytes — independently of `asset-signer.ts`, using constants written out
+   * here rather than imported from it. Importing them would make the test
+   * agree with whatever the module says, which is exactly the hole this
+   * closes: a `sig` is only 43 base64url characters, so an assertion that it
+   * merely *excludes* the session secret's own ~50-character encoding passes
+   * for `this.key = Buffer.from(sessionSecret, 'utf8')` too — a dropped HKDF
+   * with every other test still green.
+   */
+  it('derives the key by HKDF from the session secret, not by using it directly', () => {
     const secret = 'a-session-secret-of-at-least-32-chars'
-    const { sig } = signerWith(secret).sign(PROJECT, ASSET, now)
-    expect(sig).not.toContain(Buffer.from(secret, 'utf8').toString('base64url'))
+    const derivedKey = Buffer.from(
+      hkdfSync(
+        'sha256',
+        Buffer.from(secret, 'utf8'),
+        Buffer.alloc(0),
+        'quillet.asset-signature.v1',
+        32,
+      ),
+    )
+    const { exp, sig } = signerWith(secret).sign(PROJECT, ASSET, now)
+    expect(sig).toBe(
+      createHmac('sha256', derivedKey).update(`${PROJECT}.${ASSET}.${exp}`).digest('base64url'),
+    )
+    expect(sig).not.toBe(
+      createHmac('sha256', Buffer.from(secret, 'utf8'))
+        .update(`${PROJECT}.${ASSET}.${exp}`)
+        .digest('base64url'),
+    )
   })
 
   it('differs when the session secret differs', () => {

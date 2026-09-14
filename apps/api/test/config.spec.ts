@@ -103,6 +103,7 @@ describe('parseConfig', () => {
     expect(assets.diskRoot).toBe(resolve(apiDirectory(), 'data/assets'))
     expect(assets.s3).toBeNull()
     expect(assets.publicUrl).toBeNull()
+    expect(assets.signingSecret).toBeNull()
     expect(assets.maxBytes).toBe(25 * 1024 * 1024)
     expect(assets.projectQuotaBytes).toBe(5 * 1024 * 1024 * 1024)
     expect(assets.mimeAllowlist).toEqual([
@@ -202,6 +203,24 @@ describe('parseConfig', () => {
     )
     expect(() => parseConfig({ ...valid, ASSET_MIME_ALLOWLIST: 'png' })).toThrow(
       /ASSET_MIME_ALLOWLIST/,
+    )
+  })
+
+  /**
+   * `''` has to mean the same thing as leaving the variable out entirely — a
+   * `.env` copied from the template and then blanked, not deleted, is the
+   * documented way to derive the key from SESSION_SECRET instead of
+   * overriding it. Anything shorter than 32 characters is still refused, `''`
+   * included only through the explicit `z.literal('')` branch, not because
+   * the length check was loosened.
+   */
+  it('treats a blank ASSET_SIGNING_SECRET as unset, and still refuses a short one', () => {
+    expect(parseConfig({ ...valid, ASSET_SIGNING_SECRET: '' }).assets.signingSecret).toBeNull()
+    expect(
+      parseConfig({ ...valid, ASSET_SIGNING_SECRET: 'x'.repeat(32) }).assets.signingSecret,
+    ).toBe('x'.repeat(32))
+    expect(() => parseConfig({ ...valid, ASSET_SIGNING_SECRET: 'x'.repeat(31) })).toThrow(
+      /ASSET_SIGNING_SECRET/,
     )
   })
 

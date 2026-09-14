@@ -145,7 +145,13 @@ const shape = z.object({
     .default(''),
   // Overrides the key derived from SESSION_SECRET for signing private asset
   // URLs, so an operator can rotate asset links without logging anyone out.
-  ASSET_SIGNING_SECRET: z.string().min(32, 'must be at least 32 characters').optional(),
+  // `''` is treated as unset, the way ASSET_PUBLIC_URL is just above — so a
+  // deployment that wants to derive the key can blank this rather than delete
+  // it, and `env-example.spec.ts`'s "every variable gets a value" rule and an
+  // actually-unset override are not in tension.
+  ASSET_SIGNING_SECRET: z
+    .union([z.literal(''), z.string().min(32, 'must be at least 32 characters')])
+    .optional(),
   ASSET_MAX_BYTES: byteSize('25mb'),
   // `0` is unlimited.
   ASSET_PROJECT_QUOTA_BYTES: byteSize('5gb'),
@@ -339,7 +345,7 @@ export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
             }
           : null,
       publicUrl: v.ASSET_PUBLIC_URL || null,
-      signingSecret: v.ASSET_SIGNING_SECRET ?? null,
+      signingSecret: v.ASSET_SIGNING_SECRET || null,
       maxBytes: v.ASSET_MAX_BYTES,
       projectQuotaBytes: v.ASSET_PROJECT_QUOTA_BYTES,
       mimeAllowlist: v.ASSET_MIME_ALLOWLIST,
