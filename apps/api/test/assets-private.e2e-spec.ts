@@ -423,5 +423,35 @@ describe('private assets', () => {
       expect(withoutScope.body.content.hero.url).not.toContain('sig=')
       expect(withoutScope.body.content.hero.visibility).toBe('public')
     })
+
+    it('never serves one key the other key’s cached answer', async () => {
+      const client = assets(ctx.app, cookie, blockSlug)
+      const asset = await client.upload('rotated.jpg', { visibility: 'private' }).expect(201)
+      await publishDocumentPointingAt(asset.body.id as string, 'cached-page')
+
+      const scoped = await createKey(ctx.app, cookie, blockSlug, {
+        kind: 'delivery',
+        scopes: ['content:read', 'assets:private'],
+        env: 'prod',
+      })
+      const plain = await createKey(ctx.app, cookie, blockSlug, {
+        kind: 'delivery',
+        scopes: ['content:read'],
+        env: 'prod',
+      })
+      const asScoped = delivery(ctx.app, blockSlug, 'prod', basicAuth(scoped.keyId, scoped.secret))
+      const asPlain = delivery(ctx.app, blockSlug, 'prod', basicAuth(plain.keyId, plain.secret))
+
+      // The scoped key populates the entry first.
+      await asScoped.content('cached-page').expect(200)
+      const plainAnswer = await asPlain.content('cached-page').expect(200)
+      expect(plainAnswer.body.content.hero.url).toBeNull()
+
+      // And the other order, on a second document, so neither direction leaks.
+      await publishDocumentPointingAt(asset.body.id as string, 'cached-page-2')
+      await asPlain.content('cached-page-2').expect(200)
+      const scopedAnswer = await asScoped.content('cached-page-2').expect(200)
+      expect(scopedAnswer.body.content.hero.url).toMatch(/[?&]sig=/)
+    })
   })
 })

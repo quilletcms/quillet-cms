@@ -158,7 +158,7 @@ export class DeliveryController {
           // The depth is part of the key: `refs=0` and `refs=3` are two
           // different bodies for one document, and sharing an entry would
           // serve whichever of them was read first.
-          this.cache.contentKey(ctx.projectId, ctx.envId, key, locale, refs),
+          this.cache.contentKey(ctx.projectId, ctx.envId, key, locale, refs, ctx.signPrivateAssets),
           produce,
         )
     if (!document) throw new NotFoundException(NOT_FOUND)
