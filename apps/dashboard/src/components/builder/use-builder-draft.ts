@@ -108,6 +108,14 @@ interface Options {
   urlEnv: string | undefined
   /** The document the component is, or `null` for one that does not exist yet. */
   doc: DocumentView | null
+  /**
+   * What a new component starts from instead of `newComponent()`'s empty one —
+   * `pageSeedSchema()` for `/components/new?kind=page`. Ignored once `doc` is
+   * not `null`: an existing component's own body is always the authority, and
+   * a seed reaching this far on an edit screen would be a body silently
+   * overwritten out from under it.
+   */
+  seed?: Record<string, unknown>
 }
 
 export interface BuilderDraft {
@@ -149,7 +157,15 @@ export interface BuilderDraft {
  * a person half-way through typing `{"type":"objec` in the JSON tab would
  * otherwise have the builder's model rewritten under their hands.
  */
-export function useBuilderDraft({ slug, env, locale, name, urlEnv, doc }: Options): BuilderDraft {
+export function useBuilderDraft({
+  slug,
+  env,
+  locale,
+  name,
+  urlEnv,
+  doc,
+  seed,
+}: Options): BuilderDraft {
   const navigate = useNavigate()
   const put = usePutDocument(slug, env)
 
@@ -157,7 +173,7 @@ export function useBuilderDraft({ slug, env, locale, name, urlEnv, doc }: Option
   // authority while the Builder tab is. One `source` says which, so nothing has
   // to guess which of two states is stale.
   const initial = useMemo(() => {
-    const content = doc?.content ?? emitSchema(newComponent())
+    const content = doc?.content ?? seed ?? emitSchema(newComponent())
     const parsed = parseSchema(content)
     return {
       content,

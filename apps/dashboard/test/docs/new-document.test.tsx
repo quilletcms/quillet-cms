@@ -342,7 +342,12 @@ describe('the New menu, and pages', () => {
     // The menu entry hides nothing: it says why there is no form yet, rather
     // than being missing for a reason nobody can see.
     expect(within(dialog).queryByRole('combobox', { name: 'Component' })).toBeNull()
-    expect(within(dialog).getByRole('link', { name: 'New page component' })).toBeInTheDocument()
+    // RULING 24: repointed at the seeded route, not the generic one — the
+    // builder it opens starts with the SEO group already there.
+    expect(within(dialog).getByRole('link', { name: 'New page component' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('kind=page'),
+    )
   })
 
   it('offers only page components when the kind is Page', async () => {

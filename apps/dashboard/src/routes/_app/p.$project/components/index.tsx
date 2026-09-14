@@ -6,6 +6,12 @@ import { ComponentsTable } from '@/components/components/components-table'
 import { DownloadTypesButton } from '@/components/components/download-types-button'
 import { useBreadcrumb } from '@/components/shell/use-shell-slots'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Banner } from '@/components/states/banner'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
@@ -41,25 +47,45 @@ function ComponentsPage() {
   const items = schemas.data?.items ?? []
 
   /**
-   * The one door to a new component (§3.1), and a link rather than a dialog.
+   * The one door to a new component (§3.1), and a menu of links rather than a
+   * dialog.
    *
    * The builder route *is* what the spec names, and it is strictly the better
    * door: somebody builds the whole shape and then decides, which a modal
-   * asking only for a name cannot offer. It used to have no handle — nothing in
-   * the dashboard navigated to it — so the dialog stood in for it; the dialog
-   * is gone and this is the handle.
+   * asking only for a name cannot offer. Component and Page open the same
+   * route — Page carries `?kind=page` (Task 4), which is the seed that starts
+   * the builder with the SEO group already there rather than a plain empty
+   * draft.
    */
   const newComponent = (
-    <Button asChild size="sm">
-      <Link
-        to="/p/$project/components/new"
-        params={{ project: project.slug }}
-        search={{ env: urlEnv }}
-      >
-        <Plus aria-hidden="true" />
-        New component
-      </Link>
-    </Button>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button size="sm">
+          <Plus aria-hidden="true" />
+          New
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem asChild>
+          <Link
+            to="/p/$project/components/new"
+            params={{ project: project.slug }}
+            search={{ env: urlEnv }}
+          >
+            Component
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link
+            to="/p/$project/components/new"
+            params={{ project: project.slug }}
+            search={{ env: urlEnv, kind: 'page' }}
+          >
+            Page
+          </Link>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 
   return (

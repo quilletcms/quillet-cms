@@ -19,6 +19,7 @@ function oneField(type: BuilderType, over: Partial<BuilderField> = {}): BuilderC
     description: '',
     preview: '',
     singleton: false,
+    page: false,
     fields: [{ ...newField(), id: 'f1', name: 'headline', type, ...over }],
   }
 }
@@ -31,6 +32,7 @@ describe('what the builder emits', () => {
         description: 'The block at the top of a landing page.',
         preview: 'headline',
         singleton: false,
+        page: false,
         fields: [
           { ...newField(), id: 'f1', name: 'headline', type: 'text', required: true },
           { ...newField(), id: 'f2', name: 'blurb', type: 'longtext' },
@@ -222,6 +224,7 @@ describe('what the builder emits', () => {
       description: '',
       preview: '',
       singleton: false,
+      page: false,
       fields: [
         { ...newField(), id: 'f1', name: 'zebra', type: 'text', required: true },
         { ...newField(), id: 'f2', name: 'apple', type: 'text', required: true },
@@ -235,6 +238,25 @@ describe('what the builder emits', () => {
       order: ['headline'],
       singleton: true,
     })
+  })
+
+  // Task 4: a page component opened on the Builder tab and saved must stay
+  // one — `x-quillet.page` has no control of its own, so `page` on
+  // `BuilderComponent` exists only to carry it through `emit → parse → emit`
+  // unchanged, the same way `singleton` already does.
+  it('emits and reads back a page flag, unlike a plain component', () => {
+    const once = emitSchema({ ...oneField('text'), page: true })
+    expect(once['x-quillet']).toMatchObject({ page: true })
+
+    const parsed = parseSchema(once)
+    expect(parsed).toMatchObject({ buildable: true })
+    if (parsed.buildable !== true) return
+    expect(parsed.component.page).toBe(true)
+    expect(emitSchema(parsed.component)).toEqual(once)
+
+    expect(
+      (emitSchema(oneField('text'))['x-quillet'] as Record<string, unknown>).page,
+    ).toBeUndefined()
   })
 
   it('emits a schema the form rule can draw, for every type it offers', () => {
@@ -282,6 +304,7 @@ describe('reading a schema back', () => {
       description: 'At the top.',
       preview: 'headline',
       singleton: true,
+      page: false,
       fields: [
         {
           ...newField(),
@@ -401,6 +424,7 @@ describe('reading a schema back', () => {
       description: '',
       preview: '',
       singleton: false,
+      page: false,
       fields: [
         {
           ...newField(),

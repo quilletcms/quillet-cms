@@ -40,12 +40,16 @@ describe('the door to a new component', () => {
     for (const [id, document] of state.documents) {
       if (document.key.startsWith('_schemas/')) state.documents.delete(id)
     }
+    const user = userEvent.setup()
     await renderRoute(path)
 
     await screen.findByText('No components yet')
+    // Task 4: the single "New component" link became a menu of two, Component
+    // and Page — the second seeded (below).
+    await user.click(screen.getByRole('button', { name: 'New' }))
     // A link, because it goes to an address: the builder route is somewhere a
     // person can be sent back to, which is the whole of §3.1's reason for it.
-    expect(screen.getByRole('link', { name: 'New component' })).toHaveAttribute(
+    expect(screen.getByRole('menuitem', { name: 'Component' })).toHaveAttribute(
       'href',
       expect.stringContaining(newPath),
     )
@@ -55,12 +59,32 @@ describe('the door to a new component', () => {
     const user = userEvent.setup()
     const { router } = await renderRoute(path)
 
-    await user.click(await screen.findByRole('link', { name: 'New component' }))
+    await user.click(await screen.findByRole('button', { name: 'New' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Component' }))
 
     await waitFor(() => expect(router.state.location.pathname).toBe(newPath))
     // Enabled and focused, which is the difference between this screen and the
     // one that edits a component that exists.
     expect(await screen.findByLabelText('Name')).toBeEnabled()
+  })
+
+  it('opens the seeded builder from the Page entry', async () => {
+    const user = userEvent.setup()
+    const { router } = await renderRoute(path)
+
+    await user.click(await screen.findByRole('button', { name: 'New' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Page' }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(newPath))
+    expect(router.state.location.search).toMatchObject({ kind: 'page' })
+    // The seed opens on the Builder tab, already holding the SEO group —
+    // collapsed like any other row (§3.3), and never a blocked Save
+    // (RULING 23).
+    expect(screen.getByRole('tab', { name: 'Builder' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByRole('listitem', { name: /^seo,/ })).toBeInTheDocument()
+    // No blocks yet (RULING 23): the notice says so, and does not block Save.
+    expect(screen.getByText(/no blocks/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
   })
 
   it('puts the server’s casing refusal under the Name box', async () => {
