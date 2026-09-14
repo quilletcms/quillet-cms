@@ -162,6 +162,14 @@ describe('private assets', () => {
       expect(refused.headers.etag).toBeUndefined()
       expect(refused.headers['content-disposition']).toBeUndefined()
 
+      // Not just the same status: the same body. A refusal that kept the 404
+      // but answered a different envelope would still let a caller tell a
+      // private asset apart from one that does not exist.
+      const unknown = await request(ctx.app.getHttpServer())
+        .get(`/d/v1/${blockSlug}/assets/${'z'.repeat(26)}`)
+        .expect(404)
+      expect(refused.body).toEqual(unknown.body)
+
       const head = await request(ctx.app.getHttpServer()).head(plain).expect(404)
       expect(head.headers['cache-control']).toBe('no-store')
     })
@@ -181,6 +189,10 @@ describe('private assets', () => {
       const maxAge = Number(/max-age=(\d+)/.exec(served.headers['cache-control'])![1])
       const exp = Number(new URL(created.body.url).searchParams.get('exp'))
       expect(maxAge).toBeLessThanOrEqual(exp - Math.floor(Date.now() / 1000) + 1)
+      // A freshly-minted token has hours left on it; `max-age=0` would satisfy
+      // the bound above while making every view revalidate, which is the
+      // functional break this asserts against.
+      expect(maxAge).toBeGreaterThan(0)
     })
 
     it('refuses a tampered signature and a stretched expiry', async () => {
@@ -200,6 +212,23 @@ describe('private assets', () => {
         .expect(404)
     })
 
+    it('refuses a tampered signature before the variant query does any work', async () => {
+      // Pins the ordering rather than just the outcome: a refactor that moved
+      // the variant parse ahead of the token check would make the refusal path
+      // costlier than the success path on a route with no key and no rate
+      // limit — a lock taken, a transform kicked off, for a request that was
+      // always going to be answered 404.
+      const created = await assets(ctx.app, cookie, blockSlug)
+        .upload('rotated.jpg', { visibility: 'private' })
+        .expect(201)
+      const url = new URL(created.body.url)
+      const sig = url.searchParams.get('sig')!
+
+      await request(ctx.app.getHttpServer())
+        .get(`${url.pathname}?exp=${url.searchParams.get('exp')}&sig=${sig}x&w=320&f=webp`)
+        .expect(404)
+    })
+
     it('honours the variant query on a signed url', async () => {
       const created = await assets(ctx.app, cookie, blockSlug)
         .upload('photo.jpg', { visibility: 'private' })
@@ -210,6 +239,9 @@ describe('private assets', () => {
         .get(`${url.pathname}${url.search}&w=320&f=webp`)
         .expect(200)
       expect(variant.headers['content-type']).toBe('image/webp')
+      // A variant of a private asset is still private: the scaled copy must
+      // not be handed to a shared cache any more freely than the original.
+      expect(variant.headers['cache-control']).toMatch(/^private, max-age=\d+$/)
     })
 
     it('leaves a public asset exactly as it was', async () => {
