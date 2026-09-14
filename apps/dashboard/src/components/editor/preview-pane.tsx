@@ -1,4 +1,4 @@
-import { memo, useEffect, useState, type ReactNode } from 'react'
+import { memo, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { SeoCards } from '@/components/preview/seo-cards'
 import { PreviewFrame, PREVIEW_WIDTHS, type PreviewWidth } from '@/lib/preview/frame'
 import { readSeo } from '@/lib/preview/seo'
@@ -13,6 +13,36 @@ export interface PreviewPaneProps {
   slug: string
   /** The document's own key: `readSeo`'s fallback title, and the Google card's fallback URL. */
   documentKey: string
+  /**
+   * Called with a block's index when its `.qp-block` is clicked in the
+   * preview (Task 7) — the form's side of the click-through scrolls to it and
+   * highlights it. Omitted where there is no form beside this pane to point at.
+   */
+  onBlockClick?: (index: number) => void
+  /**
+   * The `data-block` index to outline in the preview, driven by hovering the
+   * matching block on the form (Task 7); `null` or omitted outlines nothing.
+   */
+  highlightBlock?: number | null
+}
+
+/**
+ * The block index a click landed on, or `null` for a click that missed every
+ * `.qp-block`.
+ *
+ * `event.target` is a node of the *iframe's* document, not this one — a
+ * separate realm with its own `Element` constructor, so `instanceof Element`
+ * against this document's global would misreport it as not an element at
+ * all. Duck-typing `closest` sidesteps that entirely.
+ */
+function blockIndexAt(target: EventTarget | null): number | null {
+  const element = target as { closest?: (selector: string) => Element | null } | null
+  const block = element?.closest?.('.qp-block')
+  if (block === null || block === undefined) return null
+  const raw = block.getAttribute('data-block')
+  if (raw === null) return null
+  const index = Number(raw)
+  return Number.isNaN(index) ? null : index
 }
 
 /** How long a keystroke waits before the preview redraws (Task 6). */
@@ -119,19 +149,61 @@ function WidthPicker({
  * page itself whenever `readSeo` finds a group, on any component that has one
  * — not only a page's.
  */
-export function PreviewPane({ fields, body, slug, documentKey }: PreviewPaneProps): ReactNode {
+export function PreviewPane({
+  fields,
+  body,
+  slug,
+  documentKey,
+  onBlockClick,
+  highlightBlock,
+}: PreviewPaneProps): ReactNode {
   const debounced = useDebounced(body, DEBOUNCE_MS)
   const [width, setWidth] = useState<PreviewWidth>('desktop')
   const seo = readSeo(fields, debounced)
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  // The other half of the click-through (Task 7): a plain React `onClick`, not
+  // a manually attached native listener. `.qp-block` is drawn by a portal into
+  // the iframe's document, but a portal stays part of the *React* tree it was
+  // created from, so React still delegates the event here — confirmed in real
+  // Chromium (design note, Task 7 brief); nothing about the sandbox forbids it,
+  // because the code that runs is this component's, not the frame's own.
+  function onClick(event: MouseEvent<HTMLDivElement>): void {
+    if (onBlockClick === undefined) return
+    const index = blockIndexAt(event.target)
+    if (index !== null) onBlockClick(index)
+  }
+
+  // Outlining a hovered block (Task 7's other direction) is done by toggling a
+  // class on the frame's own DOM rather than by threading the index through
+  // `RenderedPreview`: the renderer draws one field's slice of the body at a
+  // time behind a memo boundary keyed on that slice (above), and a highlight
+  // that came and went with every hover would have to bust that memo for the
+  // whole document on every mouse move. Direct DOM manipulation from outside
+  // is exactly what the sandbox still allows — it is script *inside* the frame
+  // that is forbidden, not the parent reaching in.
+  useEffect(() => {
+    const root = rootRef.current
+    if (root === null) return
+    for (const block of root.querySelectorAll<HTMLElement>('.qp-block')) {
+      const active =
+        highlightBlock !== null && highlightBlock !== undefined
+          ? block.dataset.block === String(highlightBlock)
+          : false
+      block.classList.toggle('qp-block-active', active)
+    }
+  }, [highlightBlock, debounced])
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <WidthPicker value={width} onChange={setWidth} />
       <PreviewFrame width={width}>
-        {seo === null ? null : <SeoCards seo={seo} documentKey={documentKey} slug={slug} />}
-        {fields.map((field) => (
-          <MemoField key={field.name} field={field} value={debounced[field.name]} slug={slug} />
-        ))}
+        <div ref={rootRef} onClick={onClick}>
+          {seo === null ? null : <SeoCards seo={seo} documentKey={documentKey} slug={slug} />}
+          {fields.map((field) => (
+            <MemoField key={field.name} field={field} value={debounced[field.name]} slug={slug} />
+          ))}
+        </div>
       </PreviewFrame>
     </div>
   )

@@ -140,8 +140,11 @@ body {
 
 .qp-group { margin: 0 0 1.5rem; }
 .qp-blocks { display: flex; flex-direction: column; gap: 3rem; }
-.qp-block { scroll-margin-top: 1rem; }
+.qp-block { scroll-margin-top: 1rem; cursor: pointer; border-radius: 0.75rem; }
 .qp-block-unknown { border: 1px dashed var(--qp-line); border-radius: 0.75rem; padding: 1rem; }
+
+/* Which block a hover on the form is pointing at (Task 7, click-through). */
+.qp-block-active { outline: 2px solid var(--qp-accent); outline-offset: 0.5rem; }
 
 .qp-ref { font-size: 0.875rem; color: var(--qp-muted); margin: 0 0 1rem; }
 .qp-code {
