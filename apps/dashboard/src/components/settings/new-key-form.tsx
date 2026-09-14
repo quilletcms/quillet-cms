@@ -1,7 +1,7 @@
 import { useId } from 'react'
 import { Controller } from 'react-hook-form'
 import { z } from 'zod'
-import { SCOPES, useCreateKey } from '@/api/hooks/keys'
+import { CLI_SCOPES, SCOPES, useCreateKey } from '@/api/hooks/keys'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
 import { useApiForm } from '@/components/form/use-api-form'
@@ -95,9 +95,15 @@ const schema = z
   .transform((values): CreateBody => ({
     name: values.name,
     kind: values.kind,
-    // A delivery key reads and does nothing else — that is what makes it safe
-    // to ship inside a site. The checkbox says so and the payload enforces it.
-    scopes: values.kind === 'delivery' ? ['content:read'] : values.scopes,
+    // A delivery key always reads, and reads nothing else unless somebody
+    // deliberately ticks `assets:private` — the one scope that decides whether
+    // delivery hands this key signed URLs for private files.
+    scopes:
+      values.kind === 'delivery'
+        ? values.scopes.includes('assets:private')
+          ? ['content:read', 'assets:private']
+          : ['content:read']
+        : values.scopes,
     // Absent rather than empty: a CLI key that names no environment works
     // across all of them, and the API expresses that by the field not being
     // there. A delivery key is refused without one, which `superRefine` above
@@ -180,6 +186,14 @@ export function NewKeyForm({ slug, environments, onMinted }: NewKeyFormProps) {
                         // Back to the kind that may span all of them, and back
                         // to the answer somebody gets by not choosing.
                         form.setValue('env', '')
+                        // `assets:private` only exists on the delivery branch's
+                        // checkbox: strip it here too, or a value ticked there
+                        // survives into a CLI key's payload having never been
+                        // offered — let alone chosen — on this kind.
+                        form.setValue(
+                          'scopes',
+                          form.getValues('scopes').filter((scope) => scope !== 'assets:private'),
+                        )
                       }
                     }}
                     onBlur={field.onBlur}
@@ -234,6 +248,30 @@ export function NewKeyForm({ slug, environments, onMinted }: NewKeyFormProps) {
             <input type="checkbox" checked disabled readOnly />
             content:read
           </label>
+          <Controller
+            control={form.control}
+            name="scopes"
+            render={({ field }) => (
+              <label className="flex items-center gap-2 font-mono text-sm">
+                <input
+                  type="checkbox"
+                  checked={field.value.includes('assets:private')}
+                  onChange={(event) =>
+                    field.onChange(
+                      event.target.checked ? ['content:read', 'assets:private'] : ['content:read'],
+                    )
+                  }
+                  onBlur={field.onBlur}
+                />
+                assets:private
+              </label>
+            )}
+          />
+          <p className="text-muted-foreground text-sm">
+            With this ticked, the key can read the project&apos;s private files. A delivery key
+            ships inside a website or an app, where anyone can read it out of the bundle — tick this
+            only for a key whose reach you are content with.
+          </p>
         </FieldSet>
       ) : (
         <Controller
@@ -250,7 +288,7 @@ export function NewKeyForm({ slug, environments, onMinted }: NewKeyFormProps) {
             >
               <FieldLegend variant="label">Scopes</FieldLegend>
               <div className="flex flex-col gap-2">
-                {SCOPES.map((scope) => (
+                {CLI_SCOPES.map((scope) => (
                   <label key={scope} className="flex items-center gap-2 font-mono text-sm">
                     <input
                       type="checkbox"
@@ -259,10 +297,10 @@ export function NewKeyForm({ slug, environments, onMinted }: NewKeyFormProps) {
                         const held = new Set(field.value)
                         if (held.has(scope)) held.delete(scope)
                         else held.add(scope)
-                        // Rebuilt from `SCOPES` rather than appended to, so the
-                        // list a key is created with reads in the order the
+                        // Rebuilt from `CLI_SCOPES` rather than appended to, so
+                        // the list a key is created with reads in the order the
                         // scopes escalate however they were ticked.
-                        field.onChange(SCOPES.filter((one) => held.has(one)))
+                        field.onChange(CLI_SCOPES.filter((one) => held.has(one)))
                       }}
                       onBlur={field.onBlur}
                     />
