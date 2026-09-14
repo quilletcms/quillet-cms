@@ -196,11 +196,15 @@ describe('the detail sheet', () => {
     const writeText = stubClipboard()
     const sheet = await openSheet()
     // Settled first: the Used by panel's own status region is the wait, and
-    // the announcement below is the only one left once it has gone.
+    // the announcement below is the only one left in the Details region once
+    // it has gone. Scoped to that region rather than the whole sheet: Task 13
+    // added a visibility control whose own help text is a second, permanent
+    // `role="status"` elsewhere in the sheet.
     await within(sheet).findByText('Not used by any document.')
+    const details = within(sheet).getByRole('region', { name: 'Details' })
     await userEvent.click(within(sheet).getByRole('button', { name: 'Copy URL' }))
     expect(writeText).toHaveBeenCalledWith(state.assets[0].url)
-    expect(await within(sheet).findByRole('status')).toHaveTextContent('Copied')
+    expect(await within(details).findByRole('status')).toHaveTextContent('Copied')
     await userEvent.click(within(sheet).getByRole('button', { name: 'Copy as JSON' }))
     expect(writeText).toHaveBeenLastCalledWith(`{ "$asset": "${state.assets[0].id}" }`)
   })
@@ -351,5 +355,38 @@ describe('the detail sheet', () => {
       'This file is used by documents; remove it from them first. staging · pages/about.',
     )
     expect(dialog).toBeInTheDocument()
+  })
+})
+
+describe('visibility', () => {
+  // Scoped to the sheet throughout: the Media page's header (Task 12) already
+  // has its own upload-time `VisibilityToggle`, labelled "Visibility" too, so
+  // an unscoped `screen.getByLabelText('Visibility')` matches that control
+  // instead of the sheet's and silently tests the wrong thing.
+  it('warns before making a public file private, naming what cannot be recalled', async () => {
+    const sheet = await openSheet()
+    await userEvent.selectOptions(within(sheet).getByLabelText('Visibility'), 'private')
+    expect(within(sheet).getByRole('alert')).toHaveTextContent(
+      /link stops working straight away.*cached copies.*up to a year/i,
+    )
+  })
+
+  it('does not warn going the other way, where nothing is lost', async () => {
+    state.assets[0].visibility = 'private'
+    const sheet = await openSheet()
+    await userEvent.selectOptions(within(sheet).getByLabelText('Visibility'), 'public')
+    expect(within(sheet).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('does not warn until the choice actually moves', async () => {
+    const sheet = await openSheet()
+    expect(within(sheet).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('saves the new visibility', async () => {
+    const sheet = await openSheet()
+    await userEvent.selectOptions(within(sheet).getByLabelText('Visibility'), 'private')
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(state.assets[0].visibility).toBe('private'))
   })
 })
