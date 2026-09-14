@@ -19,8 +19,13 @@ import type { components } from '@/api/schema'
 
 type DocumentView = components['schemas']['DocumentView']
 
-/** The two views of one draft (§3.1). */
-export type BuilderTab = 'builder' | 'json'
+/**
+ * The two views of one draft, and the list of what is made from it (§3.1).
+ *
+ * `instances` is the odd one and deliberately so: it is not a view of the
+ * draft at all, which is why the force below leaves it alone.
+ */
+export type BuilderTab = 'builder' | 'json' | 'instances'
 
 /**
  * The two panels the Builder/JSON tabs control.
@@ -32,12 +37,14 @@ export type BuilderTab = 'builder' | 'json'
 export const BUILDER_PANELS: Record<BuilderTab, string> = {
   builder: 'component-builder',
   json: 'component-json',
+  instances: 'component-instances',
 }
 
 /** The tabs, in the order they are drawn — the builder first, because it is the point. */
 export const BUILDER_TABS: readonly { value: BuilderTab; label: string }[] = [
   { value: 'builder', label: 'Builder' },
   { value: 'json', label: 'JSON' },
+  { value: 'instances', label: 'Instances' },
 ]
 
 /** Where one component's choice of tab is remembered, per project and environment. */
@@ -258,10 +265,21 @@ export function useBuilderDraft({ slug, env, locale, name, urlEnv, doc }: Option
     return result.buildable ? null : result.reason
   }, [source, text])
 
-  const tab: BuilderTab = blocked !== null ? 'json' : chosen
+  // The force is between Builder and JSON only. Instances is not a view of the
+  // draft, and being unable to reach it because the schema text is mid-edit
+  // would be a new dead end in place of the old one.
+  const tab: BuilderTab = blocked !== null && chosen === 'builder' ? 'json' : chosen
 
   const chooseTab = useCallback(
     (next: BuilderTab) => {
+      if (next === 'instances') {
+        // Nothing to serialise and nothing to parse: this is a view of what is
+        // made from the component, not of the component. Not remembered
+        // either — it is somewhere you go, not somewhere you should land by
+        // default on a screen whose point is the fields.
+        setChosen('instances')
+        return
+      }
       if (next === 'json') {
         // Builder → JSON: what the builder holds, serialised.
         if (source === 'model') setText(JSON.stringify(emitSchema(component), null, 2))

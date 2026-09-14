@@ -22,6 +22,13 @@ export interface JsonEditorApi {
    * puts focus back in the text.
    */
   insertText: (text: string) => void
+  /**
+   * The column the cursor sits at, so what is written can be indented to it.
+   *
+   * A one-line insert can ignore this; a pretty-printed object cannot, or it
+   * lands ragged against the JSON around it.
+   */
+  columnAtCursor: () => number
 }
 
 /**
@@ -264,7 +271,17 @@ export function JsonEditor({
     view.focus()
   }, [])
 
-  const api = useMemo(() => ({ focusAt, insertText }), [focusAt, insertText])
+  const columnAtCursor = useCallback(() => {
+    const view = viewRef.current
+    if (!view) return 0
+    const head = view.state.selection.main.head
+    return head - view.state.doc.lineAt(head).from
+  }, [])
+
+  const api = useMemo(
+    () => ({ focusAt, insertText, columnAtCursor }),
+    [focusAt, insertText, columnAtCursor],
+  )
 
   useEffect(() => {
     onReady?.(api)

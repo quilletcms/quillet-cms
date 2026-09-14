@@ -62,34 +62,39 @@ export function DocumentTree({ project, env, urlEnv, prefix, openKey }: Document
     () => buildTree(documents.items, prefix),
     [documents.items, prefix],
   )
+  /**
+   * Content, and only content (spec §5.1).
+   *
+   * `_schemas/` holds components, reached from the Components screen, and
+   * `_singletons/` holds the one instance each singleton has, reached from its
+   * component's instances cell. Both are the system's own folders, and a tree
+   * that filed them beside somebody's pages was answering a question nobody
+   * asked it — and counting them in "3 documents", which is worse.
+   */
+  const content = useMemo(() => folders.filter((f) => !isReservedFolder(f.path)), [folders])
 
   // One pass for every folder on screen rather than a request started by each
   // row as it renders, which would be a fan of waterfalls one render apart.
-  const paths = useMemo(() => folders.map((folder) => folder.path), [folders])
+  const paths = useMemo(() => content.map((folder) => folder.path), [content])
   const metas = useFolderMetas(project.slug, env, paths, project.defaultLocale)
   const here = useFolderMeta(project.slug, env, prefix, project.defaultLocale)
 
   // Plain rather than memoised: it is a sort of what is already on screen, and
   // the folder titles it depends on live inside `useQueries`' result array,
   // which is a fresh array on every render anyway.
-  const named = folders.map((folder, index) => ({
+  const named = content.map((folder, index) => ({
     folder,
     meta: metas[index]?.data ?? null,
     label: metas[index]?.data?.title ?? folder.name,
   }))
-  // The reserved folders first, then order ascending with the unordered last,
-  // then the folder's own name — the rule delivery lists by (`byOrderThen`,
-  // spec §5.2), because the tree and the public site must not disagree about
-  // what comes first.
+  // Order ascending with the unordered last, then the folder's own name — the
+  // rule delivery lists by (`byOrderThen`, spec §5.2), because the tree and the
+  // public site must not disagree about what comes first.
   //
-  // `_schemas/` and `_singletons/` are lifted out of that rule rather than
-  // left to fall where their leading underscore puts them: they are the
-  // system's own folders, they take no `_index` of their own, and one folder
-  // somebody ordered first would otherwise sit above them — which reads as
-  // though the system's folders were content somebody had filed.
+  // No exception any more. The clause that pinned `_schemas/` and
+  // `_singletons/` above everything went with the folders themselves: there is
+  // nothing here now that is not content.
   named.sort((a, b) => {
-    const leftReserved = isReservedFolder(a.folder.path)
-    if (leftReserved !== isReservedFolder(b.folder.path)) return leftReserved ? -1 : 1
     const left = a.meta?.order ?? null
     const right = b.meta?.order ?? null
     if (left !== right) {
@@ -224,7 +229,7 @@ export function DocumentTree({ project, env, urlEnv, prefix, openKey }: Document
             open its menu.
           </span>
 
-          <div role="tree" aria-label="Documents" className="flex flex-col">
+          <div role="tree" aria-label="Content" className="flex flex-col">
             {rows.map((row, index) =>
               row.kind === 'folder' ? (
                 <FolderRow

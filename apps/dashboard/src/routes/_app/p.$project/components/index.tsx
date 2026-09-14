@@ -4,7 +4,6 @@ import { Plus } from 'lucide-react'
 import { useSchemas } from '@/api/hooks/schemas'
 import { ComponentsTable } from '@/components/components/components-table'
 import { DownloadTypesButton } from '@/components/components/download-types-button'
-import { InstancesSheet } from '@/components/components/instances-sheet'
 import { useBreadcrumb } from '@/components/shell/use-shell-slots'
 import { Button } from '@/components/ui/button'
 import { Banner } from '@/components/states/banner'
@@ -37,10 +36,6 @@ function ComponentsPage() {
   const schemas = useSchemas(project.slug, env.key)
   // A failed download is about the page rather than about any field (§9.2).
   const [failure, setFailure] = useState<string | null>(null)
-  // Which component's instances are open; one sheet for the whole table, so
-  // the request is made once per opening rather than once per row on render.
-  const [instances, setInstances] = useState<{ name: string; label: string } | null>(null)
-
   useBreadcrumb([{ label: 'Components' }])
 
   const items = schemas.data?.items ?? []
@@ -103,22 +98,7 @@ function ComponentsPage() {
           env={env.key}
           urlEnv={urlEnv}
           items={items}
-          onOpenInstances={setInstances}
           onFailure={setFailure}
-        />
-      )}
-
-      {instances === null ? null : (
-        <InstancesSheet
-          slug={project.slug}
-          env={env.key}
-          urlEnv={urlEnv}
-          name={instances.name}
-          label={instances.label}
-          open
-          onOpenChange={(open) => {
-            if (!open) setInstances(null)
-          }}
         />
       )}
     </div>

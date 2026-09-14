@@ -8,7 +8,7 @@ describe('the project sections', () => {
     const sections = await screen.findByRole('navigation', { name: 'Project sections' })
     const links = within(sections).getAllByRole('link')
     expect(links.map((link) => link.textContent)).toEqual([
-      'Documents',
+      'Content',
       'Media',
       'Components',
       'Settings',

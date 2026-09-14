@@ -4,7 +4,8 @@ import { useAllDocuments, useFolderMeta } from '@/api/hooks/documents'
 import { NewDocumentDialog } from '@/components/docs/new-document-dialog'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
-import { prefixSegments } from '@/lib/tree'
+import { isReservedFolder, prefixSegments } from '@/lib/tree'
+import { folderOf } from '@/lib/key'
 
 const shell = getRouteApi('/_app/p/$project')
 const docs = getRouteApi('/_app/p/$project/docs')
@@ -17,7 +18,7 @@ export const Route = createFileRoute('/_app/p/$project/docs/')({
  * What the content area says when no document is open: which folder is in view,
  * what it is for, and how much is in it.
  *
- * The "New document" button lives here whenever the folder has anything in it,
+ * The "New" button lives here whenever the folder has anything in it,
  * and moves into the tree's empty state when it does not — so there is exactly
  * one of it on screen, and it is always next to the emptiness it would fill.
  */
@@ -29,13 +30,22 @@ function FolderSummary() {
 
   // Distinct keys, not rows: a document in three locales is one document, which
   // is what the tree shows and therefore what a count of it has to mean.
+  //
+  // And content only, for the same reason (spec §5.1): the tree no longer files
+  // `_schemas/` and `_singletons/` beside somebody's pages, so a count that
+  // still added them up would be counting things nobody can see here.
   const count = useMemo(
-    () => new Set(documents.items.map((item) => item.key)).size,
+    () =>
+      new Set(
+        documents.items
+          .filter((item) => !isReservedFolder(folderOf(item.key)))
+          .map((item) => item.key),
+      ).size,
     [documents.items],
   )
 
   const here = prefixSegments(prefix).at(-1)?.name
-  const title = folder.data?.title ?? here ?? 'Documents'
+  const title = folder.data?.title ?? here ?? 'Content'
 
   return (
     <div className="flex max-w-prose flex-col gap-4">
