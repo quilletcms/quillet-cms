@@ -51,7 +51,11 @@ describe('SeoCards', () => {
     )
 
     expect(screen.getByText('64 / 60')).toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent(/cut/i)
+    // Both counters carry a live region — one mounted per counter, always,
+    // toggling only its text (M10) — so it is the *content* of one of them
+    // that says the title is over, not whether the role exists at all.
+    const statuses = screen.getAllByRole('status')
+    expect(statuses.some((status) => /cut/i.test(status.textContent ?? ''))).toBe(true)
   })
 
   it('does not warn under the limit', () => {
@@ -64,7 +68,12 @@ describe('SeoCards', () => {
     )
 
     expect(screen.getByText('13 / 60')).toBeInTheDocument()
-    expect(screen.queryByRole('status')).toBeNull()
+    // Present either way (M10) — a live region inserted at the same moment
+    // its text appears is announced unreliably — but empty while both
+    // counters are under their limit.
+    for (const status of screen.getAllByRole('status')) {
+      expect(status).toHaveTextContent('')
+    }
   })
 
   it('says a noIndex page is excluded', () => {

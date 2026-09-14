@@ -37,21 +37,19 @@ function Counter({ value, limit }: { value: string | null; limit: number }) {
   const length = value?.length ?? 0
   const over = length > limit
   return (
-    <div className="flex items-center gap-2 text-xs">
-      <span
-        className={
-          over
-            ? 'font-medium tabular-nums text-amber-700 dark:text-amber-400'
-            : 'tabular-nums text-muted-foreground'
-        }
-      >
+    <div className="qp-seo-counter">
+      <span className={over ? 'qp-seo-count-over' : 'qp-seo-count'}>
         {length} / {limit}
       </span>
-      {over ? (
-        <span role="status" className="text-amber-700 dark:text-amber-400">
-          May be cut off in search results.
-        </span>
-      ) : null}
+      {/* Rendered whenever there is a count, and always with the same DOM
+          node: a live region mounted at the same moment its text appears is
+          announced unreliably — a person only hears it if the screen reader
+          happened to already be watching that spot in the tree. Present from
+          the start with an empty announcement, it is a change to an existing
+          node either way. */}
+      <span role="status" className="qp-seo-warn">
+        {over ? 'May be cut off in search results.' : ''}
+      </span>
     </div>
   )
 }
@@ -67,7 +65,7 @@ function TitleSlot({
   className: string
 }) {
   if (seo.title === null) {
-    return <p className="text-muted-foreground">{documentKey}</p>
+    return <p className="qp-seo-muted">{documentKey}</p>
   }
   return <p className={className}>{seo.title}</p>
 }
@@ -77,14 +75,10 @@ function SocialImage({ slug, id }: { slug: string; id: string | null }) {
   const asset = useAsset(slug, id ?? '', { enabled: id !== null })
   if (id === null) return null
   if (asset.isError || asset.data === undefined) {
-    return <div className="h-20 w-32 shrink-0 rounded bg-muted" aria-hidden="true" />
+    return <div className="qp-seo-og-image qp-seo-og-image-empty" aria-hidden="true" />
   }
   return (
-    <img
-      src={asset.data.url}
-      alt={asset.data.alt || 'Social image'}
-      className="h-20 w-32 shrink-0 rounded border object-cover"
-    />
+    <img src={asset.data.url} alt={asset.data.alt || 'Social image'} className="qp-seo-og-image" />
   )
 }
 
@@ -93,42 +87,40 @@ function SocialImage({ slug, id }: { slug: string; id: string | null }) {
  *
  * Draws with any subset of the five present: §3.4 makes SEO schema rather
  * than columns, so nothing here may assume a field the schema left out.
+ *
+ * Styled with `qp-seo-*` classes rather than the dashboard's own Tailwind
+ * (I1): both call sites (`preview-pane.tsx`, `preview-tab.tsx`) portal these
+ * cards into the sandboxed preview frame, whose only stylesheet is
+ * `preview.css` — Tailwind's utility classes never reach in, so a card styled
+ * with them drew with no border, no muted grey, no amber warning and an
+ * `ogImage` at its natural size rather than the fixed box design §6 shows.
  */
 export function SeoCards({ seo, documentKey, slug }: SeoCardsProps): ReactNode {
   const url = displayUrl(seo, documentKey)
   const domain = domainOf(url)
 
   return (
-    <div className="flex flex-col gap-4">
-      <section
-        data-tone={seo.noIndex ? 'excluded' : undefined}
-        className="flex flex-col gap-2 rounded-lg border p-4 data-[tone=excluded]:opacity-70"
-      >
-        <h3 className="text-xs font-medium text-muted-foreground">Google result</h3>
-        <div className="flex flex-col gap-0.5">
-          <p className="text-sm text-muted-foreground">{url}</p>
-          <TitleSlot
-            seo={seo}
-            documentKey={documentKey}
-            className="text-lg text-blue-700 dark:text-blue-400"
-          />
-          <p className="text-sm text-muted-foreground">{seo.description}</p>
+    <div className="qp-seo">
+      <section data-tone={seo.noIndex ? 'excluded' : undefined} className="qp-seo-card">
+        <h3 className="qp-seo-label">Google result</h3>
+        <div className="qp-seo-lines">
+          <p className="qp-seo-url">{url}</p>
+          <TitleSlot seo={seo} documentKey={documentKey} className="qp-seo-title-google" />
+          <p className="qp-seo-desc">{seo.description}</p>
         </div>
-        {seo.noIndex ? (
-          <p className="text-sm font-medium text-muted-foreground">Excluded from search results.</p>
-        ) : null}
-        <div className="flex flex-col gap-1 border-t pt-2">
+        {seo.noIndex ? <p className="qp-seo-excluded">Excluded from search results.</p> : null}
+        <div className="qp-seo-counters">
           <Counter value={seo.title} limit={SEO_TITLE_LIMIT} />
           <Counter value={seo.description} limit={SEO_DESCRIPTION_LIMIT} />
         </div>
       </section>
 
-      <section className="flex gap-3 rounded-lg border p-4">
+      <section className="qp-seo-card qp-seo-og">
         <SocialImage slug={slug} id={seo.ogImage} />
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <p className="text-xs tracking-wide text-muted-foreground uppercase">{domain}</p>
-          <TitleSlot seo={seo} documentKey={documentKey} className="text-sm font-medium" />
-          <p className="text-xs text-muted-foreground">{seo.description}</p>
+        <div className="qp-seo-og-body">
+          <p className="qp-seo-domain">{domain}</p>
+          <TitleSlot seo={seo} documentKey={documentKey} className="qp-seo-title-og" />
+          <p className="qp-seo-desc">{seo.description}</p>
         </div>
       </section>
     </div>

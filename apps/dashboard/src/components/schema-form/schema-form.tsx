@@ -63,13 +63,16 @@ export interface FormContext {
    */
   hideShared: boolean
   /**
-   * The block index a click in the preview pane last pointed at (Task 7): the
-   * one block list on the form this document has scrolls to it and outlines
-   * it. `null` once nothing has been clicked, or there is no preview pane.
+   * The block a click in the preview pane last pointed at — keyed by
+   * `blockKey(name, index)` (`render.tsx`) so a document with more than one
+   * block list still tells them apart. Each `BlockListField` on the form
+   * reads its own share of this key and ignores the rest (`block-list-field.tsx`'s
+   * `blockIndexIn`). `null` once nothing has been clicked, or there is no
+   * preview pane.
    */
-  activeBlock: number | null
-  /** Told which block, by index, the form is hovering — or `null` on the way out. */
-  onHoverBlock: (index: number | null) => void
+  activeBlock: string | null
+  /** Told which block, by key, the form is hovering — or `null` on the way out. */
+  onHoverBlock: (key: string | null) => void
 }
 
 interface SchemaFormProps {
@@ -88,10 +91,10 @@ interface SchemaFormProps {
   onChange: (next: Content) => void
   /** Everything wrong with the body, from the browser and from the server. */
   problems: Problem[]
-  /** The click-through's incoming half (Task 7) — see `FormContext.activeBlock`. */
-  activeBlock?: number | null
-  /** The click-through's outgoing half (Task 7) — see `FormContext.onHoverBlock`. */
-  onHoverBlock?: (index: number | null) => void
+  /** The click-through's incoming half — see `FormContext.activeBlock`. */
+  activeBlock?: string | null
+  /** The click-through's outgoing half — see `FormContext.onHoverBlock`. */
+  onHoverBlock?: (key: string | null) => void
 }
 
 /**

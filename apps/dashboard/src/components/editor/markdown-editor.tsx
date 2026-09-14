@@ -13,8 +13,12 @@ import { useMediaQuery } from '@/lib/use-media-query'
  * Below this the two panes stop being readable side by side — each would be
  * around 40 characters wide, which is neither a place to write nor a preview
  * worth looking at.
+ *
+ * Exported because `document-editor.tsx` switches its own two panes — the
+ * form and the live preview — at the identical width, and a second copy of
+ * the same number is one that can silently stop matching this one.
  */
-const NARROW = '(max-width: 1024px)'
+export const NARROW = '(max-width: 1024px)'
 
 interface MarkdownEditorProps {
   value: string

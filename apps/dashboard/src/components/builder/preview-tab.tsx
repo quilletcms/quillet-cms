@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useDocument } from '@/api/hooks/documents'
 import { useValidateSchema } from '@/api/hooks/schemas'
+import { SeoCards } from '@/components/preview/seo-cards'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -11,9 +12,10 @@ import {
 } from '@/components/ui/select'
 import { instanceLabel } from '@/lib/components'
 import { isObject } from '@/lib/json-schema-problems'
-import { PreviewFrame, PREVIEW_WIDTHS, type PreviewWidth } from '@/lib/preview/frame'
+import { PreviewFrame, WidthPicker, type PreviewWidth } from '@/lib/preview/frame'
 import { placeholderBody } from '@/lib/preview/placeholder'
 import { RenderedPreview } from '@/lib/preview/render'
+import { readSeo } from '@/lib/preview/seo'
 import { analyseSchema } from '@/lib/schema-form/simple-schema'
 
 /** What the preview is drawn from: synthetic content, or one instance. */
@@ -102,6 +104,12 @@ export function PreviewTab({ schema, refs, slug, env, name }: PreviewTabProps) {
     if (chosen === undefined) return placeholderBody(fields)
     return isObject(chosenDoc.data?.content) ? chosenDoc.data.content : {}
   }, [chosen, chosenDoc.data, fields])
+  const seo = readSeo(fields, body)
+  // There is no document here to name the way `documentKey` does on the live
+  // pane — this is a component, previewed before anything is written against
+  // it — so the card's fallback URL is built from whichever instance is
+  // chosen, or the component's own name while there is none of either.
+  const documentKey = chosen?.key ?? name ?? 'preview'
 
   if (analysis.simple === false) {
     return (
@@ -131,9 +139,15 @@ export function PreviewTab({ schema, refs, slug, env, name }: PreviewTabProps) {
             </SelectContent>
           </Select>
         </div>
-        <PreviewWidthPicker value={width} onChange={setWidth} />
+        <WidthPicker value={width} onChange={setWidth} />
       </div>
       <PreviewFrame width={width}>
+        {/* Drawn above the page here too (design §6), the same as the live
+            pane — a group with the SEO role is never body content
+            (`render.tsx`'s `Field`), so without this the builder's own
+            Preview tab was the one screen that could never show the cards
+            at all. */}
+        {seo === null ? null : <SeoCards seo={seo} documentKey={documentKey} slug={slug} />}
         <RenderedPreview
           fields={fields}
           body={body}
@@ -141,60 +155,6 @@ export function PreviewTab({ schema, refs, slug, env, name }: PreviewTabProps) {
           slug={slug}
         />
       </PreviewFrame>
-    </div>
-  )
-}
-
-/**
- * The three device widths, as a radio group rather than a tablist (RULING 7):
- * choosing one narrows the same frame, it does not swap panels, so `Tabs`
- * would misdescribe the control — and there is no `ToggleGroup` primitive in
- * this dashboard to reach for instead. Modelled on `ModeToggle` in
- * `instances-list.tsx`, the pattern this codebase already uses for a small,
- * mutually exclusive choice.
- */
-function PreviewWidthPicker({
-  value,
-  onChange,
-}: {
-  value: PreviewWidth
-  onChange: (next: PreviewWidth) => void
-}) {
-  return (
-    <div
-      role="radiogroup"
-      aria-label="Preview width"
-      className="flex w-fit rounded-lg border p-0.5"
-    >
-      {PREVIEW_WIDTHS.map((entry) => (
-        <button
-          key={entry.value}
-          type="button"
-          role="radio"
-          aria-checked={value === entry.value}
-          tabIndex={value === entry.value ? 0 : -1}
-          onClick={() => onChange(entry.value)}
-          onKeyDown={(event) => {
-            const at = PREVIEW_WIDTHS.findIndex((option) => option.value === entry.value)
-            const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
-            if (step === 0) return
-            event.preventDefault()
-            const next = PREVIEW_WIDTHS[(at + step + PREVIEW_WIDTHS.length) % PREVIEW_WIDTHS.length]
-            onChange(next.value)
-            const sibling =
-              event.currentTarget[step === 1 ? 'nextElementSibling' : 'previousElementSibling']
-            if (sibling instanceof HTMLElement) sibling.focus()
-          }}
-          className={[
-            'rounded-md px-3 py-1 text-sm outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50',
-            value === entry.value
-              ? 'bg-muted font-medium text-foreground'
-              : 'text-muted-foreground hover:text-foreground',
-          ].join(' ')}
-        >
-          {entry.label}
-        </button>
-      ))}
     </div>
   )
 }

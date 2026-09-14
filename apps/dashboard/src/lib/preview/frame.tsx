@@ -19,6 +19,73 @@ export const PREVIEW_WIDTHS: readonly { value: PreviewWidth; label: string; px: 
   ]
 
 /**
+ * The three device widths, as a radio group rather than a tablist: choosing
+ * one narrows the same frame, it does not swap panels, so `Tabs` would
+ * misdescribe the control — and there is no `ToggleGroup` primitive in this
+ * dashboard to reach for instead. Modelled on `ModeToggle` in
+ * `instances-list.tsx`, the pattern this codebase already uses for a small,
+ * mutually exclusive choice.
+ *
+ * One control for both the builder's Preview tab and the document editor's
+ * live pane (I3): the two used to be pasted copies that quietly drifted apart
+ * — the pane's had no roving `tabIndex` and no `onKeyDown`, so its three
+ * buttons were all tab stops and its arrow keys did nothing, while the
+ * identical-looking control in the builder was arrow-navigable.
+ */
+export function WidthPicker({
+  value,
+  onChange,
+}: {
+  value: PreviewWidth
+  onChange: (next: PreviewWidth) => void
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Preview width"
+      className="flex w-fit rounded-lg border p-0.5"
+    >
+      {PREVIEW_WIDTHS.map((entry, index) => (
+        <button
+          key={entry.value}
+          type="button"
+          role="radio"
+          aria-checked={value === entry.value}
+          tabIndex={value === entry.value ? 0 : -1}
+          onClick={() => onChange(entry.value)}
+          onKeyDown={(event) => {
+            const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+            if (step === 0) return
+            event.preventDefault()
+            const nextIndex = (index + step + PREVIEW_WIDTHS.length) % PREVIEW_WIDTHS.length
+            onChange(PREVIEW_WIDTHS[nextIndex].value)
+            // By position rather than by walking the DOM from the button that
+            // was focused: the previous copy of this control (`preview-tab.tsx`,
+            // before I3) read `nextElementSibling`/`previousElementSibling` off
+            // the button whose *value* had just changed, which is `null` on the
+            // last button wrapping to the first — the value wrapped but focus
+            // stayed behind on a `tabIndex={-1}` element. Reading the sibling
+            // list itself instead of the DOM's neighbour relation always has an
+            // entry at the wrapped index.
+            const group = event.currentTarget.parentElement
+            const target = group?.children[nextIndex]
+            if (target instanceof HTMLElement) target.focus()
+          }}
+          className={[
+            'rounded-md px-3 py-1 text-sm outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50',
+            value === entry.value
+              ? 'bg-muted font-medium text-foreground'
+              : 'text-muted-foreground hover:text-foreground',
+          ].join(' ')}
+        >
+          {entry.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/**
  * An isolated document to draw a preview in (design §5.4).
  *
  * Three things the dashboard's own DOM cannot give: no Tailwind reaching in, a
@@ -40,18 +107,18 @@ export function PreviewFrame({
 }): ReactNode {
   const ref = useRef<HTMLIFrameElement>(null)
   const [body, setBody] = useState<HTMLElement | null>(null)
-  // Read off the *dashboard's* document, not the frame's own — that is the
-  // whole fix (M2): the frame is a second document and starts every load with
-  // neither the `.dark` class nor the choice behind it, so without this a
-  // Dark choice on a light OS drew a white preview of somebody's own site.
+  // Read off the *dashboard's* document, not the frame's own: the frame is a
+  // second document and starts every load with neither the `.dark` class nor
+  // the choice behind it, so without this a Dark choice on a light OS drew a
+  // white preview of somebody's own site.
   const dark = useIsDark()
 
   // A function rather than inline in the effect, because it has to run twice:
   // once for the document the iframe already has, and again on `onLoad` if
-  // that document is ever replaced (M3) — `about:blank` on the way to its
-  // real load, or a reload the browser decides to do on its own. Idempotent
-  // by the same `qp-style` guard either way, so running it twice for one
-  // document does no more work the second time.
+  // that document is ever replaced — `about:blank` on the way to its real
+  // load, or a reload the browser decides to do on its own. Idempotent by the
+  // same `qp-style` guard either way, so running it twice for one document
+  // does no more work the second time.
   const setup = useCallback(() => {
     const doc = ref.current?.contentDocument
     if (doc === null || doc === undefined) return
