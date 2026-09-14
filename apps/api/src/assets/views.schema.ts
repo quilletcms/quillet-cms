@@ -14,7 +14,8 @@ export const assetVariantsSchema = z
     description:
       'The scaled copies this image can be asked for: the configured widths that are ' +
       'not above its own, and the four output formats. Enough to build a `srcset` ' +
-      'without knowing the deployment’s configuration.',
+      'without knowing the deployment’s configuration. Append `?w=` and `?f=` with `&`, ' +
+      'not a second `?`: a private asset’s `url` already carries `?exp=…&sig=…`.',
   })
 
 /** `AssetView`, as it arrives on the wire. */
@@ -88,7 +89,8 @@ export const inlinedAssetSchema = z
     description:
       'An asset as delivery inlines it: everything a page needs to draw an `<img>`, ' +
       'and nothing that describes the upload. `url` is `null` on a private asset when ' +
-      'the key does not hold the `assets:private` scope.',
+      'the key does not hold the `assets:private` scope. A private `url` already carries ' +
+      '`?exp=…&sig=…`; add `?w=`/`?f=` with `&`, not a second `?`.',
   })
 
 /** `AssetReferenceUse`: one place in one document that points at the asset. */

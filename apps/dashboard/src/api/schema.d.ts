@@ -724,7 +724,7 @@ export interface components {
             bytes: number;
             quotaBytes: number | null;
         };
-        /** @description The scaled copies this image can be asked for: the configured widths that are not above its own, and the four output formats. Enough to build a `srcset` without knowing the deployment’s configuration. */
+        /** @description The scaled copies this image can be asked for: the configured widths that are not above its own, and the four output formats. Enough to build a `srcset` without knowing the deployment’s configuration. Append `?w=` and `?f=` with `&`, not a second `?`: a private asset’s `url` already carries `?exp=…&sig=…`. */
         AssetVariants: {
             widths: number[];
             formats: ("webp" | "avif" | "jpeg" | "png")[];
@@ -930,7 +930,7 @@ export interface components {
                 locale: string;
             }[];
         };
-        /** @description An asset as delivery inlines it: everything a page needs to draw an `<img>`, and nothing that describes the upload. `url` is `null` on a private asset when the key does not hold the `assets:private` scope. */
+        /** @description An asset as delivery inlines it: everything a page needs to draw an `<img>`, and nothing that describes the upload. `url` is `null` on a private asset when the key does not hold the `assets:private` scope. A private `url` already carries `?exp=…&sig=…`; add `?w=`/`?f=` with `&`, not a second `?`. */
         InlinedAsset: {
             id: string;
             url: string | null;
@@ -4050,10 +4050,14 @@ export interface operations {
     "delivery.asset": {
         parameters: {
             query?: {
-                /** @description One of the configured widths (`ASSET_IMAGE_WIDTHS`). At or above the image’s own width serves the image’s width — never an upscale. */
+                /** @description One of the configured widths (`ASSET_IMAGE_WIDTHS`). At or above the image’s own width serves the image’s width — never an upscale. A private asset’s `url` already carries `?exp=…&sig=…`; append this with `&`, not a second `?`. */
                 w?: string;
                 /** @description One of `webp`, `avif`, `jpeg`, `png`. Absent keeps the original’s format; a GIF becomes `png`. */
                 f?: string;
+                /** @description Minted by the API as part of a private asset’s `url`. Required to read a private file; ignored on a public one. Never construct this yourself. */
+                exp?: string;
+                /** @description Minted by the API as part of a private asset’s `url`. Required to read a private file; ignored on a public one. Never construct this yourself. */
+                sig?: string;
             };
             header?: {
                 /** @description The strong ETag this client holds, or `*`. */
@@ -4076,7 +4080,7 @@ export interface operations {
                 headers: {
                     /** @description Strong: the sha256 of the bytes served, with a `-w{width}-{format}` suffix on a variant. */
                     ETag?: string;
-                    /** @description `public, max-age=31536000, immutable`: the bytes at this URL never change. */
+                    /** @description `public, max-age=31536000, immutable` on a public asset: the bytes at this URL never change. `private, max-age=<seconds left on the token>` on a private one: the URL itself expires, so a shared cache must not hold it. */
                     "Cache-Control"?: string;
                     /** @description `inline` for images, PDFs, video and audio; `attachment` for everything else. Carries the asset’s name. */
                     "Content-Disposition"?: string;
@@ -4095,7 +4099,7 @@ export interface operations {
                 headers: {
                     /** @description Strong: the sha256 of the bytes served, with a `-w{width}-{format}` suffix on a variant. */
                     ETag?: string;
-                    /** @description `public, max-age=31536000, immutable`: the bytes at this URL never change. */
+                    /** @description `public, max-age=31536000, immutable` on a public asset: the bytes at this URL never change. `private, max-age=<seconds left on the token>` on a private one: the URL itself expires, so a shared cache must not hold it. */
                     "Cache-Control"?: string;
                     /** @description `inline` for images, PDFs, video and audio; `attachment` for everything else. Carries the asset’s name. */
                     "Content-Disposition"?: string;
@@ -4116,7 +4120,7 @@ export interface operations {
                 headers: {
                     /** @description Strong: the sha256 of the bytes served, with a `-w{width}-{format}` suffix on a variant. */
                     ETag?: string;
-                    /** @description `public, max-age=31536000, immutable`: the bytes at this URL never change. */
+                    /** @description `public, max-age=31536000, immutable` on a public asset: the bytes at this URL never change. `private, max-age=<seconds left on the token>` on a private one: the URL itself expires, so a shared cache must not hold it. */
                     "Cache-Control"?: string;
                     /** @description `inline` for images, PDFs, video and audio; `attachment` for everything else. Carries the asset’s name. */
                     "Content-Disposition"?: string;

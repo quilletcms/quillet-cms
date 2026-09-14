@@ -53,7 +53,10 @@ const BYTES_HEADERS = {
     schema: { type: 'string' },
   },
   'Cache-Control': {
-    description: '`public, max-age=31536000, immutable`: the bytes at this URL never change.',
+    description:
+      '`public, max-age=31536000, immutable` on a public asset: the bytes at this URL ' +
+      'never change. `private, max-age=<seconds left on the token>` on a private one: the ' +
+      'URL itself expires, so a shared cache must not hold it.',
     schema: { type: 'string' },
   },
   'Content-Disposition': {
