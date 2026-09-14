@@ -174,3 +174,15 @@ describe('the Instances tab', () => {
     expect(await screen.findByRole('tabpanel', { name: /Instances/ })).toBeInTheDocument()
   })
 })
+
+it('offers to make the first instance from the panel that says there are none', async () => {
+  give('cta', { type: 'object', properties: { label: { type: 'string' } }, required: ['label'] })
+  await renderRoute(`${builderPath('cta')}?tab=instances`)
+  const panel = await screen.findByRole('tabpanel', { name: /Instances/ })
+  expect(await within(panel).findByText('No instances yet')).toBeInTheDocument()
+
+  // The action, where the emptiness is: a panel that says "none" and offers
+  // nothing is the dead end this whole tab replaced.
+  await userEvent.click(within(panel).getByRole('button', { name: 'New instance' }))
+  expect(await screen.findByRole('dialog', { name: /New instance of/ })).toBeInTheDocument()
+})

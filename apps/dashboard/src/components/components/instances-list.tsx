@@ -6,6 +6,8 @@ import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { NewInstanceDialog } from './new-instance-dialog'
 import { cn } from 'cn'
 import { folderOf } from '@/lib/key'
 import { instanceLabel } from '@/lib/components'
@@ -13,6 +15,8 @@ import { documentPath } from '@/lib/tree'
 import type { components } from '@/api/schema'
 
 type ValidateResult = components['schemas']['ValidateResult']
+type ProjectView = components['schemas']['ProjectView']
+type SchemaSummary = components['schemas']['SchemaSummary']
 
 /** What one answer names, as the route caps it (`MAX_VALIDATED` in the API). */
 const CAP = 500
@@ -24,13 +28,20 @@ const MODES: { value: SchemaMode; label: string }[] = [
 ]
 
 interface InstancesListProps {
-  slug: string
+  project: ProjectView
   /** The environment the instances live in. */
   env: string
   /** The `?env=` the URL carries, so a link out of here stays put. */
   urlEnv: string | undefined
   /** The component, as the API knows it. */
   name: string
+  /**
+   * The component's own row, where the library has read it.
+   *
+   * Only for the action: making an instance needs the summary, and a panel that
+   * could not offer it would be the dead end this list replaced.
+   */
+  item?: SchemaSummary
 }
 
 /**
@@ -46,7 +57,9 @@ interface InstancesListProps {
  * way past. Which is also why the caller mounts this only when its panel is on
  * show.
  */
-export function InstancesList({ slug, env, urlEnv, name }: InstancesListProps) {
+export function InstancesList({ project, env, urlEnv, name, item }: InstancesListProps) {
+  const slug = project.slug
+  const [creating, setCreating] = useState(false)
   const [mode, setMode] = useState<SchemaMode>('current')
   const validate = useValidateSchema(slug, env)
   const { mutate, reset } = validate
@@ -67,6 +80,17 @@ export function InstancesList({ slug, env, urlEnv, name }: InstancesListProps) {
         <ModeToggle value={mode} onChange={setMode} />
       </div>
 
+      {item === undefined || item.singleton ? null : (
+        <NewInstanceDialog
+          project={project}
+          env={env}
+          urlEnv={urlEnv}
+          item={item}
+          open={creating}
+          onOpenChange={setCreating}
+        />
+      )}
+
       {validate.isError ? (
         <ErrorState
           error={validate.error}
@@ -83,6 +107,14 @@ export function InstancesList({ slug, env, urlEnv, name }: InstancesListProps) {
           title="No instances yet"
           description="An instance is a document made from this component. Create one, or make this component a folder's default, and every one of them is listed here."
           className="m-4"
+          // The action where the emptiness is. A singleton has no second
+          // instance to make, so it is offered nothing here — its one instance
+          // is reached from the library's own cell.
+          action={
+            item === undefined || item.singleton ? undefined : (
+              <Button onClick={() => setCreating(true)}>New instance</Button>
+            )
+          }
         />
       ) : (
         <>
