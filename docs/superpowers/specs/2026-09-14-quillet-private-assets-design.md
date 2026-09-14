@@ -20,7 +20,7 @@ The bucket does not change. It was already private with no ACL on any object, an
 
 ## 2. Vocabulary
 
-- **Visibility** — a property of the asset row, `public` or `private`. Not a property of the bytes, which are identical either way, and not a property of the storage key, which does not change.
+- **Visibility** — a property of the asset row, `public` or `private`. Not a property of the bytes, which are identical either way, and not a property of the storage key, which does not change. It travels on the delivered payload (§6.1.1) as well as on `AssetView`.
 - **Token** — the `exp` and `sig` query parameters that together open a private asset.
 - **Window** — the six-hour bucket an `exp` is rounded into, and the reason two mints a minute apart produce the same URL.
 - **`assets:private`** — the new scope. A delivery key that holds it receives signed URLs for private assets; one that does not receives the asset's metadata with a null `url`.
@@ -178,11 +178,21 @@ With those, `inlineAssets` chooses per row:
 | private | yes | a signed URL |
 | private | no | `null` |
 
-A private asset the caller may not read keeps everything else — `id`, `name`, `mime`, `size`, `width`, `height`, `alt`, `variants` — and loses only the URL. The alternative, dropping it from the payload and reporting it in `_meta.assets` as missing, was rejected: a page that can still render alt text, reserve the right box with the known dimensions and show a placeholder degrades better than one handed a hole, and `missing` already means something else on that route — a pointer to an asset that is not there at all.
+A private asset the caller may not read keeps everything else — `id`, `name`, `mime`, `size`, `width`, `height`, `alt`, `variants`, `visibility` — and loses only the URL. The alternative, dropping it from the payload and reporting it in `_meta.assets` as missing, was rejected: a page that can still render alt text, reserve the right box with the known dimensions and show a placeholder degrades better than one handed a hole, and `missing` already means something else on that route — a pointer to an asset that is not there at all.
 
-`InlinedAsset['url']` becomes `string | null` and `inlinedAssetSchema.url` becomes nullable. That is a wire contract change on a published schema. It is the smallest one available: the field stays, its type widens, and a consumer that never uses private assets never sees a null.
+### 6.1.1 The delivered payload says what the file is
 
-`_meta.assets` gains nothing. It reports where each pointer was resolved, and that is unchanged.
+`InlinedAsset` — the object delivery writes where a `{ "$asset": … }` pointer stood — carries three things about a file, and only one of them is new:
+
+- **A reference to the file.** `id`, as it always has. Unchanged, and stored on the document besides: `documents.assets[]` holds the distinct ids of every pointer in the body, written on each save by `assetIdsOf()` and indexed as `{ projectId, assets }`. Nothing here changes it.
+- **Image dimensions, when it is an image.** `width`, `height` and `animated`, as they always have. Probed by `sharp` at upload in the pass that applies EXIF orientation, and `null` for anything that is not a raster image — so "when it is an image" is already the behaviour rather than a condition to add.
+- **The privacy level.** `visibility: 'public' | 'private'`, **new**. This is the gap: the field was on `AssetView` (§7.3), which only the management API returns, so a consuming site had no way to be told what it was rendering.
+
+It is present whatever the caller's scopes are. A caller without `assets:private` therefore reads `visibility: "private"` beside `url: null` and knows exactly why the URL is missing, instead of inferring it from an absence — which is the difference between a site that renders a deliberate placeholder and one that reports a broken image.
+
+Two wire contract changes, both on `inlinedAssetSchema`: `url` widens to nullable, and `visibility` is added. The first is the smallest change available — the field stays and its type widens, and a consumer that never uses private assets never sees a null. The second is purely additive.
+
+`_meta.assets` gains nothing. It reports *where* each pointer was resolved, not what the file is, and that is unchanged.
 
 ### 6.2 The scope
 
@@ -311,6 +321,8 @@ Stated once, plainly, because the v1 design's §10 was careful to do the same ab
 - A signed URL with `?w=640&f=webp` serves the variant; the signature is not invalidated by the query.
 - The private answer carries `private, max-age=…`, no `immutable`, and a `max-age` that does not outlive `exp`.
 - Delivery inlines a signed URL for a key with `assets:private` and `url: null` for one without, with every other field present in both.
+- The inlined payload carries `visibility` on public and private assets alike, and carries it for the unscoped caller too — `visibility: "private"` beside `url: null`.
+- The inlined payload carries `width`/`height` for an image and nulls for a PDF, and `id` matches the pointer, so §6.1.1's three guarantees are asserted together.
 - **The cache separation:** a scoped key populates the cache, an unscoped key for the same document and locale gets `url: null` rather than the scoped key's payload, and the reverse order also holds.
 - A public → private flip makes the plain URL 404 on the next request; private → public makes it 200; a signed URL survives the second flip.
 - Dedup: uploading the bytes of a public asset as `private` returns 200 with the existing asset still `public`.
@@ -332,6 +344,8 @@ Order within it: schema and signer, then the bytes route, then delivery and the 
 
 - **Per-project default visibility.** The default is global and it is `public` (§7.1). A project-level override is the natural next step and needs a project setting, its UI and a second place the answer comes from; none of that is needed to answer the ticket.
 - **Per-reader authorisation.** §10.
+- **A schema-declared privacy level.** An `x-quillet.visibility` keyword letting a file property demand that its slot hold a private file (a gated PDF field) or a public one, gated on write beside `accept` and `maxBytes`. Considered and deferred: the ticket asks for files to *carry* a privacy level, which §6.1.1 does, and constraining the slots that may hold them is a separate feature with its own write-path gate, builder UI and failure messages.
+- **Visibility in the stored reference.** `documents.assets[]` keeps bare ids rather than `{ id, visibility }`. Storing it would let a publish-time check ask whether a public page points at a private file without loading the asset rows; nothing asks for that check yet, and a denormalised copy of a mutable field is a second place for it to be wrong.
 - **Folder- or tag-level visibility.** Assets have neither folders nor tags; slice 3 deferred both.
 - **Revocation of an individual token.** §4.1 — the stateless design trades it away deliberately, and flipping the asset is the control.
 - **Shortening public assets' cache lifetime.** §7.2.
