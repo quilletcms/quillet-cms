@@ -62,6 +62,84 @@ describe('the field list', () => {
     expect(added).toHaveAttribute('aria-label', 'New field, Text')
   })
 
+  it('keeps a field’s edits and closes the row on Save', async () => {
+    give('hero', HERO)
+    const user = userEvent.setup()
+    await renderRoute(builderPath('hero'))
+    const row = await screen.findByRole('listitem', { name: /^headline/ })
+
+    await user.click(within(row).getByRole('button', { name: 'Edit headline' }))
+    await user.type(within(row).getByLabelText('Label'), 'Headline text')
+    await user.click(within(row).getByRole('button', { name: 'Save headline' }))
+
+    expect(within(row).queryByLabelText('Name')).toBeNull()
+    expect(within(row).getByText('Headline text')).toBeInTheDocument()
+    expect(within(row).getByRole('button', { name: 'Edit headline' })).toHaveFocus()
+  })
+
+  it('puts the field back as it was and closes the row on Cancel', async () => {
+    give('hero', HERO)
+    const user = userEvent.setup()
+    await renderRoute(builderPath('hero'))
+    const row = await screen.findByRole('listitem', { name: /^headline/ })
+
+    await user.click(within(row).getByRole('button', { name: 'Edit headline' }))
+    await user.type(within(row).getByLabelText('Label'), 'Headline text')
+    await user.click(within(row).getByRole('button', { name: 'Cancel headline' }))
+
+    expect(within(row).queryByLabelText('Name')).toBeNull()
+    expect(within(row).getByText('headline')).toBeInTheDocument()
+
+    await user.click(within(row).getByRole('button', { name: 'Edit headline' }))
+    expect(within(row).getByLabelText('Label')).toHaveValue('')
+  })
+
+  it('puts the cursor in the name box of a row somebody opened', async () => {
+    give('hero', HERO)
+    const user = userEvent.setup()
+    await renderRoute(builderPath('hero'))
+    const row = await screen.findByRole('listitem', { name: /^headline/ })
+
+    await user.click(within(row).getByRole('button', { name: 'Edit headline' }))
+
+    expect(within(row).getByLabelText('Name')).toHaveFocus()
+  })
+
+  it('removes a row that was never kept when its Cancel is pressed', async () => {
+    give('hero', HERO)
+    const user = userEvent.setup()
+    await renderRoute(builderPath('hero'))
+    await screen.findByRole('list', { name: 'Fields' })
+    const before = rows().length
+
+    await user.click(screen.getByRole('button', { name: 'Add field' }))
+    await user.click(within(rows().at(-1)!).getByRole('button', { name: 'Cancel the new field' }))
+
+    // Nothing to put back and nothing to confirm: Cancel undoes the Add.
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(rows()).toHaveLength(before)
+  })
+
+  it('reverts rather than removes a row that was added and then kept', async () => {
+    give('hero', HERO)
+    const user = userEvent.setup()
+    await renderRoute(builderPath('hero'))
+    await screen.findByRole('list', { name: 'Fields' })
+    const before = rows().length
+
+    await user.click(screen.getByRole('button', { name: 'Add field' }))
+    const added = rows().at(-1)!
+    await user.type(within(added).getByLabelText('Name'), 'subtitle')
+    await user.click(within(added).getByRole('button', { name: 'Save subtitle' }))
+
+    await user.click(within(added).getByRole('button', { name: 'Edit subtitle' }))
+    await user.type(within(added).getByLabelText('Label'), 'Subtitle')
+    await user.click(within(added).getByRole('button', { name: 'Cancel subtitle' }))
+
+    expect(rows()).toHaveLength(before + 1)
+    expect(within(added).getByText('subtitle')).toBeInTheDocument()
+  })
+
   it('removes an empty row without asking', async () => {
     give('hero', HERO)
     const user = userEvent.setup()
