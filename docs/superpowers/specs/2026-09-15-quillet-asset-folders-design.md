@@ -14,18 +14,18 @@ Out of scope: tags; per-folder settings or permissions; folder ordering; bulk mu
 
 ## 2. Vocabulary
 
-- **Folder** — a row in a new `folders` collection, project-scoped, with a name and a parent. Not derived from anything; it exists because somebody made it.
+- **Folder** — a row in a new `asset_folders` collection, project-scoped, with a name and a parent. Not derived from anything; it exists because somebody made it.
 - **Root** — the absence of a folder, spelled `null`. Not a row. Every asset uploaded before this design is at the root and stays there.
 - **Depth** — a root-level folder is depth 1. The cap is 5.
 - **Empty** — a folder holding no assets and no child folders. Only an empty folder can be deleted.
 
 ## 3. Data model
 
-### 3.1 `folders`
+### 3.1 `asset_folders`
 
 ```ts
-@Schema({ collection: 'folders', timestamps: true })
-export class Folder {
+@Schema({ collection: 'asset_folders', timestamps: true })
+export class AssetFolder {
   @Prop({ type: SchemaTypes.ObjectId, required: true })
   projectId!: Types.ObjectId
 
@@ -57,10 +57,18 @@ export class Folder {
 
 // Two folders may not share a name in one place. The root is `parentId: null`,
 // and Mongo treats nulls as equal for a unique index, so the root is covered.
-FolderSchema.index({ projectId: 1, parentId: 1, name: 1 }, { unique: true })
+AssetFolderSchema.index({ projectId: 1, parentId: 1, name: 1 }, { unique: true })
 // The listing, and the emptiness check a delete performs.
-FolderSchema.index({ projectId: 1, parentId: 1 })
+AssetFolderSchema.index({ projectId: 1, parentId: 1 })
 ```
+
+### 3.1.1 Why `AssetFolder` and not `Folder`
+
+**"Folder" already means something else here.** `documents/folders.service.ts` exports a `FoldersService` about folders that are *derived* — a document at `marketing/landing/hero` is in folder `marketing/landing` because its key says so, with settings living in a reserved `_index` document. Those folders are not rows and never were.
+
+A second `FoldersService` would be an outright class-name collision, and a second unqualified "folder" in the vocabulary would be worse: every future reader of a function called `folderOf` would have to work out which kind. So the model is `AssetFolder`, the collection `asset_folders`, the service `AssetFoldersService`, and the whole thing lives under `apps/api/src/assets/folders/` — owned by assets, named so it cannot be mistaken for the document tree.
+
+The wire contract keeps the shorter word: the route is `/folders` under the project's asset surface and the view is `FolderView`, because from a caller's position inside `…/projects/:project/` there is no ambiguity to resolve.
 
 ### 3.2 The one field on `assets`
 
@@ -121,7 +129,7 @@ Uniqueness is per-parent, not per-project: `brand/logos` and `press/logos` are t
 
 ## 5. Management API
 
-All five routes sit under `api/v1/projects/:project`, behind `ActorGuard` and `ProjectRoleGuard`, with the same role and scope requirements as the asset routes they sit beside: reading needs `viewer`, writing needs `editor` and `content:write`.
+All five routes sit under `api/v1/projects/:project/folders`, behind `ActorGuard` and `ProjectRoleGuard`, with the same role and scope requirements as the asset routes they sit beside: reading needs `viewer`, writing needs `editor` and `content:write`.
 
 ### 5.1 `GET /folders`
 
@@ -188,6 +196,12 @@ That is what makes "authors only" a sound boundary rather than a shortcut. If a 
 - **Asset picker.** The same breadcrumb and folder tiles, so choosing an image from the editor can browse rather than scroll. The picker's own upload lands in the folder being browsed, matching the Media page.
 - **Empty states.** An empty folder gets its own: "Nothing in this folder" with the upload offered, distinct from the project-wide "No files yet" that already exists. A project with no folders shows no breadcrumb and no folder row at all — the page looks exactly as it does today until somebody makes a folder.
 - **Deleting a folder** shows what is inside when the API refuses, rather than a bare error: the counts the envelope carries, and a sentence saying to empty it first.
+
+## 8.1 Indexes must be migrated, not assumed
+
+Production runs with `autoIndex` off: indexes come from `npm run migrate`, which boots the whole `AppModule` and calls `syncIndexes()` on **every model the connection knows**. Registering `AssetFolder` through `MongooseModule.forFeature` is therefore all the migration needs — there is no hand-written index list to extend in `scripts/migrate.ts`.
+
+What does need extending is `apps/api/test/migrate.spec.ts`, which asserts the exact index set per collection and, for `assets`, asserts there are **no unexpected ones**. Both the new `asset_folders` entry and the new `(projectId, folderId, createdAt, _id)` index on `assets` go in its `EXPECTED` map, and the unique sibling-name index goes in its `UNIQUE` list. Without that the suite fails; more importantly, the assertion is the record of what a production database is supposed to look like.
 
 ## 9. Testing
 
