@@ -2949,6 +2949,181 @@ MSG
 
 ---
 
+
+---
+
+### Task 15: The dashboard can grant `assets:private` on a delivery key
+
+**Added mid-execution (ruling T7-A), because the plan had no task for it.** Task 7 put `assets:private` in the API, but the dashboard keeps its *own* hand-maintained scope list and **hardcodes** a delivery key's scopes to `['content:read']` in three places. Without this task the scope is ungrantable from the only UI that mints keys, and the branch's headline capability — a gated site opting one key in — is reachable only by calling the API by hand.
+
+**Files:**
+- Modify: `apps/dashboard/src/api/hooks/keys.ts`
+- Modify: `apps/dashboard/src/components/settings/new-key-form.tsx`
+- Modify: `apps/dashboard/test/settings/keys.test.tsx`
+
+**Interfaces:**
+- Consumes: `assets:private` in the regenerated `schema.d.ts` (Task 10), and the API rule from Task 7 that a delivery key may hold `content:read` and `assets:private` and nothing else.
+- Produces: `CLI_SCOPES` exported from `api/hooks/keys.ts` — the scopes a CLI key's checkbox list offers.
+
+- [ ] **Step 1: Write the failing test**
+
+Append to `apps/dashboard/test/settings/keys.test.tsx`, following that file's existing helpers for opening the new-key form:
+
+```tsx
+describe('assets:private', () => {
+  it('is offered on a delivery key, unticked, and is sent only when ticked', async () => {
+    const bodies: unknown[] = []
+    server.use(
+      http.post('/api/v1/projects/:project/keys', async ({ request }) => {
+        bodies.push(await request.json())
+        return HttpResponse.json(fx.mintedKey(), { status: 201 })
+      }),
+    )
+
+    await openNewKeyForm()
+    await userEvent.selectOptions(screen.getByLabelText('Kind'), 'delivery')
+
+    const optIn = screen.getByRole('checkbox', { name: /assets:private/ })
+    expect(optIn).not.toBeChecked()
+
+    await userEvent.type(screen.getByLabelText('Name'), 'Gated site')
+    await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect((bodies[0] as { scopes: string[] }).scopes).toEqual(['content:read'])
+
+    await openNewKeyForm()
+    await userEvent.selectOptions(screen.getByLabelText('Kind'), 'delivery')
+    await userEvent.type(screen.getByLabelText('Name'), 'Gated site 2')
+    await userEvent.click(screen.getByRole('checkbox', { name: /assets:private/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
+    await waitFor(() => expect(bodies).toHaveLength(2))
+    expect((bodies[1] as { scopes: string[] }).scopes).toEqual(['content:read', 'assets:private'])
+  })
+
+  it('is not offered on a CLI key, where it grants nothing', async () => {
+    await openNewKeyForm()
+    expect(screen.getByLabelText('Kind')).toHaveValue('cli')
+    expect(screen.queryByRole('checkbox', { name: /assets:private/ })).not.toBeInTheDocument()
+  })
+
+  it('does not survive switching a delivery key back to CLI', async () => {
+    await openNewKeyForm()
+    await userEvent.selectOptions(screen.getByLabelText('Kind'), 'delivery')
+    await userEvent.click(screen.getByRole('checkbox', { name: /assets:private/ }))
+    await userEvent.selectOptions(screen.getByLabelText('Kind'), 'cli')
+    await userEvent.selectOptions(screen.getByLabelText('Kind'), 'delivery')
+    expect(screen.getByRole('checkbox', { name: /assets:private/ })).not.toBeChecked()
+  })
+})
+```
+
+Use the field labels, the submit button's name and the form-opening helper that this suite already uses — read the top of the file first and match them rather than the guesses above.
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `npm test -w apps/dashboard -- keys`
+Expected: FAIL — there is no `assets:private` checkbox.
+
+- [ ] **Step 3: Split the scope lists**
+
+In `apps/dashboard/src/api/hooks/keys.ts`, the hand-maintained list currently serves two different questions. Separate them:
+
+```ts
+/** Every scope the API knows. Mirrors `SCOPES` in the API's `keys/scopes.ts`. */
+export const SCOPES = ['content:read', 'content:write', 'content:publish', 'assets:private'] as const
+
+/**
+ * The scopes a CLI key's checkbox list offers.
+ *
+ * `assets:private` is deliberately absent: it decides whether *delivery* hands
+ * back signed URLs for private assets, and grants a CLI key nothing at all. A
+ * checkbox that does nothing is worse than no checkbox.
+ */
+export const CLI_SCOPES = ['content:read', 'content:write', 'content:publish'] as const
+```
+
+- [ ] **Step 4: Offer it on a delivery key, and send it only when ticked**
+
+In `apps/dashboard/src/components/settings/new-key-form.tsx`:
+
+Change the CLI checkbox list to map `CLI_SCOPES` instead of `SCOPES` (both the `.map` and the `SCOPES.filter(...)` rebuild inside `onChange`), importing `CLI_SCOPES` alongside `SCOPES`. The zod schema stays `z.array(z.enum(SCOPES))`, so the field can still carry `assets:private`.
+
+In the transform, stop hardcoding and let the opt-in through — `content:read` is still always present, so the payload cannot lose it:
+
+```ts
+    // A delivery key always reads, and reads nothing else unless somebody
+    // deliberately ticks `assets:private` — the one scope that decides whether
+    // delivery hands this key signed URLs for private files.
+    scopes:
+      values.kind === 'delivery'
+        ? values.scopes.includes('assets:private')
+          ? ['content:read', 'assets:private']
+          : ['content:read']
+        : values.scopes,
+```
+
+In the `kind === 'delivery'` branch of the markup, add the opt-in below the locked `content:read` row, inside the same `FieldSet`:
+
+```tsx
+          <Controller
+            control={form.control}
+            name="scopes"
+            render={({ field }) => (
+              <label className="flex items-center gap-2 font-mono text-sm">
+                <input
+                  type="checkbox"
+                  checked={field.value.includes('assets:private')}
+                  onChange={(event) =>
+                    field.onChange(
+                      event.target.checked ? ['content:read', 'assets:private'] : ['content:read'],
+                    )
+                  }
+                  onBlur={field.onBlur}
+                />
+                assets:private
+              </label>
+            )}
+          />
+```
+
+and a sentence under the fieldset saying what ticking it means, in the file's own voice — something that carries the real trade: with it, this key can read the project's private files; a delivery key ships inside a website where anyone can read it out of the bundle, so tick it only for a key whose reach you are content with.
+
+The existing reset to `['content:read']` when the kind changes (already in the file) is what makes the third test pass; confirm it still runs rather than adding a second reset.
+
+- [ ] **Step 5: Run the tests**
+
+Run: `npm test -w apps/dashboard -- keys`
+Expected: PASS
+
+Run: `npm test -w apps/dashboard`
+Expected: PASS
+
+Run: `npm run lint`
+Expected: PASS
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add apps/dashboard
+git commit -F - <<'MSG'
+feat(dashboard): let a delivery key opt in to assets:private
+
+The scope existed in the API but not in the only UI that mints keys: the
+dashboard kept its own scope list and hardcoded a delivery key's scopes
+to content:read in three places, so the branch's headline capability — a
+gated site opting one key in — was reachable only by calling the API by
+hand.
+
+Unticked by default, and offered only on a delivery key: the scope
+decides whether delivery hands back signed URLs for private files and
+grants a CLI key nothing, and a checkbox that does nothing is worse than
+no checkbox.
+
+Co-Authored-By: <the model writing this commit, per your session's system reminder> <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01F6UUcdcV8jmQQdEV415KfG
+MSG
+```
+
 ## Final verification
 
 Run these in order from the repo root, after Task 13. Every one must pass before the branch is offered for merge.
@@ -2969,3 +3144,4 @@ Then walk the spec's §14 by hand against a dev server with `ASSET_BACKEND=s3` p
 - [ ] A delivery key without `assets:private` resolving a document that points at the file gets `url: null` with `alt`, `width`, `height`, `variants` and `visibility` intact; the same key granted the scope gets a signed URL; neither is served the other's cached payload
 - [ ] The Media page shows the file with a `Private` badge and renders its thumbnail; flipping it to public shows no warning, flipping back shows the caveat
 - [ ] Every asset uploaded before this branch is still `public` and still served at its unsigned URL
+- [ ] A delivery key can be minted from the dashboard with `assets:private` ticked, and one minted without it does not carry the scope
