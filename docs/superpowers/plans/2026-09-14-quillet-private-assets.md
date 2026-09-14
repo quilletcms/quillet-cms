@@ -642,7 +642,7 @@ Pass the field through:
     )
 ```
 
-- [ ] **Step 8: Run the tests**
+- [ ] **Step 7: Run the tests**
 
 Run: `npm test -w apps/api -- assets-private`
 Expected: PASS
@@ -775,7 +775,7 @@ In `apps/api/src/assets/assets.service.ts`'s `list`, after the `mime` clause:
     }
 ```
 
-- [ ] **Step 6: Run the tests**
+- [ ] **Step 5: Run the tests**
 
 Run: `npm test -w apps/api -- assets-private`
 Expected: PASS
@@ -1235,7 +1235,7 @@ In `apps/api/src/assets/assets.service.ts`, replace `view`:
   }
 ```
 
-- [ ] **Step 5: Run the tests**
+- [ ] **Step 4: Run the tests**
 
 Run: `npm test -w apps/api -- assets-private`
 Expected: PASS
@@ -1243,7 +1243,7 @@ Expected: PASS
 Run: `npm test -w apps/api`
 Expected: PASS
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
 git add apps/api
@@ -1513,13 +1513,13 @@ Append to `apps/api/test/assets-private.e2e-spec.ts`. Add `createKey` to the fac
       const key = await createKey(ctx.app, cookie, slug, {
         kind: 'delivery',
         scopes: ['content:read', 'assets:private'],
-        env: 'main',
+        env: 'prod',
       })
       expect(key.scopes).toEqual(['content:read', 'assets:private'])
     })
 
     it('is not granted by default', async () => {
-      const key = await createKey(ctx.app, cookie, slug, { kind: 'delivery', env: 'main' })
+      const key = await createKey(ctx.app, cookie, slug, { kind: 'delivery', env: 'prod' })
       expect(key.scopes).toEqual(['content:read'])
     })
 
@@ -1527,7 +1527,7 @@ Append to `apps/api/test/assets-private.e2e-spec.ts`. Add `createKey` to the fac
       const refused = await request(ctx.app.getHttpServer())
         .post(`/api/v1/projects/${slug}/keys`)
         .set('Cookie', cookie)
-        .send({ name: 'Bad', kind: 'delivery', scopes: ['content:write'], env: 'main' })
+        .send({ name: 'Bad', kind: 'delivery', scopes: ['content:write'], env: 'prod' })
         .expect(422)
       expect(refused.body.fields.scopes).toBe(
         'A delivery key may only have the content:read and assets:private scopes.',
@@ -1646,18 +1646,18 @@ Append to `apps/api/test/assets-private.e2e-spec.ts`. Add `basicAuth`, `delivery
       const scoped = await createKey(ctx.app, cookie, slug, {
         kind: 'delivery',
         scopes: ['content:read', 'assets:private'],
-        env: 'main',
+        env: 'prod',
       })
       const plain = await createKey(ctx.app, cookie, slug, {
         kind: 'delivery',
         scopes: ['content:read'],
-        env: 'main',
+        env: 'prod',
       })
 
       const withScope = await delivery(
         ctx.app,
         slug,
-        'main',
+        'prod',
         basicAuth(scoped.keyId, scoped.secret),
       )
         .content('hero-page')
@@ -1665,12 +1665,12 @@ Append to `apps/api/test/assets-private.e2e-spec.ts`. Add `basicAuth`, `delivery
       const signed = withScope.body.content.hero
       expect(signed.url).toMatch(/[?&]sig=/)
       expect(signed.visibility).toBe('private')
-      expect(signed.width).toBe(1200)
+      expect(signed.width).toBe(2400)
 
       const withoutScope = await delivery(
         ctx.app,
         slug,
-        'main',
+        'prod',
         basicAuth(plain.keyId, plain.secret),
       )
         .content('hero-page')
@@ -1681,7 +1681,7 @@ Append to `apps/api/test/assets-private.e2e-spec.ts`. Add `basicAuth`, `delivery
       // right size with the right words rather than reporting a broken image.
       expect(withheld.visibility).toBe('private')
       expect(withheld.id).toBe(asset.body.id)
-      expect(withheld.width).toBe(1200)
+      expect(withheld.width).toBe(2400)
       expect(withheld.height).toBe(withheld.height)
       expect(withheld.variants).not.toBeNull()
     })
@@ -1693,9 +1693,9 @@ Append to `apps/api/test/assets-private.e2e-spec.ts`. Add `basicAuth`, `delivery
       const plain = await createKey(ctx.app, cookie, slug, {
         kind: 'delivery',
         scopes: ['content:read'],
-        env: 'main',
+        env: 'prod',
       })
-      const answer = await delivery(ctx.app, slug, 'main', basicAuth(plain.keyId, plain.secret))
+      const answer = await delivery(ctx.app, slug, 'prod', basicAuth(plain.keyId, plain.secret))
         .content('public-page')
         .expect(200)
       expect(answer.body.content.hero.url).not.toContain('sig=')
@@ -1803,7 +1803,7 @@ Expected: PASS
 Run: `npm test -w apps/api`
 Expected: PASS
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
 git add apps/api
@@ -1852,15 +1852,15 @@ Append to `apps/api/test/assets-private.e2e-spec.ts`, inside the `what delivery 
       const scoped = await createKey(ctx.app, cookie, slug, {
         kind: 'delivery',
         scopes: ['content:read', 'assets:private'],
-        env: 'main',
+        env: 'prod',
       })
       const plain = await createKey(ctx.app, cookie, slug, {
         kind: 'delivery',
         scopes: ['content:read'],
-        env: 'main',
+        env: 'prod',
       })
-      const asScoped = delivery(ctx.app, slug, 'main', basicAuth(scoped.keyId, scoped.secret))
-      const asPlain = delivery(ctx.app, slug, 'main', basicAuth(plain.keyId, plain.secret))
+      const asScoped = delivery(ctx.app, slug, 'prod', basicAuth(scoped.keyId, scoped.secret))
+      const asPlain = delivery(ctx.app, slug, 'prod', basicAuth(plain.keyId, plain.secret))
 
       // The scoped key populates the entry first.
       await asScoped.content('cached-page').expect(200)
@@ -2008,7 +2008,19 @@ but it is a capacity note for any deployment where private files are hot.
 Run: `npm run openapi && npm run api:types`
 Expected: `apps/dashboard/src/api/schema.d.ts` gains `visibility` on `AssetView` and `InlinedAsset`, `url: string | null` on `InlinedAsset`, `assets:private` in the key-scope enum, and the `visibility` upload part and list parameter.
 
-- [ ] **Step 4: Verify everything still builds**
+- [ ] **Step 4: Give the dashboard's fixture a visibility**
+
+Regenerating the types makes `AssetView.visibility` **required**, and `fx.assetView` does not supply one — so the tree now carries a type error until it does. Vitest transpiles without typechecking, so the suite may well pass while `tsc` does not; the fixture is fixed here, in the same commit that makes it necessary, rather than in the next task.
+
+In `apps/dashboard/test/msw/fixtures.ts`, add to the object `assetView` returns, after `alt`:
+
+```ts
+      visibility: 'public',
+```
+
+`public` is what a seeded file is, and what every existing test that reads a fixture already assumes.
+
+- [ ] **Step 5: Verify everything still builds**
 
 Run: `npm run lint`
 Expected: PASS
@@ -2017,12 +2029,15 @@ Run: `npm test -w apps/api`
 Expected: PASS
 
 Run: `npm test -w apps/dashboard`
-Expected: PASS — the dashboard does not read the new fields yet, and the widened `InlinedAsset.url` is not referenced there.
+Expected: PASS
 
-- [ ] **Step 5: Commit**
+Run: `npm run build`
+Expected: PASS — this is the step that actually typechecks the dashboard (`tsc -p tsconfig.json`), and the reason the fixture was fixed above rather than left to the next task.
+
+- [ ] **Step 6: Commit**
 
 ```bash
-git add docs README.md openapi.json apps/dashboard/src/api/schema.d.ts
+git add docs README.md openapi.json apps/dashboard/src/api/schema.d.ts apps/dashboard/test/msw/fixtures.ts
 git commit -F - <<'MSG'
 docs(assets): supersede the v1 "nothing is private" section
 
@@ -2045,13 +2060,12 @@ MSG
 ### Task 11: Teach the API double about visibility
 
 **Files:**
-- Modify: `apps/dashboard/test/msw/fixtures.ts`
 - Modify: `apps/dashboard/test/msw/handlers.ts`
 - Modify: `apps/dashboard/src/api/hooks/assets.ts`
 - Modify: `apps/dashboard/test/media/upload-queue.test.tsx`
 
 **Interfaces:**
-- Consumes: the regenerated `schema.d.ts` (Task 10) — `AssetView.visibility` is now required, so `fx.assetView` will not compile until it supplies one.
+- Consumes: the regenerated `schema.d.ts` and the `fx.assetView` default `visibility: 'public'`, both from Task 10.
 - Produces: `UploadArgs.visibility?: 'public' | 'private'` on `useUploadAsset`; the double honours the `visibility` upload part, the `visibility` patch field and the `visibility` list parameter.
 
 **Note on where dashboard tests live.** Vitest is configured with `include: ['test/**/*.test.{ts,tsx}']` (`apps/dashboard/vitest.config.ts`). A test placed beside its component under `src/` is never run. Every dashboard test in this plan goes under `apps/dashboard/test/media/`, and imports `renderWithProviders` / `renderRoute` from `../render`, `fx` from `../msw/fixtures` and `state` from `../msw/state`, exactly as `test/media/asset-sheet.test.tsx` already does.
@@ -2103,19 +2117,9 @@ Read the top of `upload-queue.test.tsx` and reuse whatever it already imports fo
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `npm test -w apps/dashboard -- upload-queue`
-Expected: FAIL — `useUploadQueue` takes no `visibility`, and TypeScript rejects `visibility` on `fx.assetView`.
+Expected: FAIL — `useUploadQueue` takes no `visibility` option, so nothing is ever appended to the form and `seen` stays empty.
 
-- [ ] **Step 3: Give the fixture a default**
-
-In `apps/dashboard/test/msw/fixtures.ts`, add to the object `assetView` returns, after `alt`:
-
-```ts
-      visibility: 'public',
-```
-
-`AssetView.visibility` is required after Task 10, so every fixture needs one, and `public` is what a seeded file is.
-
-- [ ] **Step 4: Honour the part, the field and the parameter in the double**
+- [ ] **Step 3: Honour the part, the field and the parameter in the double**
 
 In `apps/dashboard/test/msw/handlers.ts`:
 
@@ -2186,7 +2190,7 @@ and add one link to the filter chain, after the `mime` filter:
       .filter((asset) => visibility === null || asset.visibility === visibility)
 ```
 
-- [ ] **Step 5: Send it from the hook**
+- [ ] **Step 4: Send it from the hook**
 
 In `apps/dashboard/src/api/hooks/assets.ts`, add `visibility` to `UploadArgs`:
 
@@ -2205,7 +2209,7 @@ and destructure and append it in `useUploadAsset`'s `mutationFn`:
       if (visibility !== undefined) form.append('visibility', visibility)
 ```
 
-- [ ] **Step 6: Carry it through the queue**
+- [ ] **Step 5: Carry it through the queue**
 
 In `apps/dashboard/src/components/media/use-upload-queue.ts`, add to `Options`:
 
@@ -2232,7 +2236,7 @@ and pass it in `send`:
       signal: controller.signal,
 ```
 
-- [ ] **Step 7: Run the tests**
+- [ ] **Step 6: Run the tests**
 
 Run: `npm test -w apps/dashboard -- upload-queue`
 Expected: PASS
@@ -2240,7 +2244,7 @@ Expected: PASS
 Run: `npm test -w apps/dashboard`
 Expected: PASS
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
 git add apps/dashboard
@@ -2606,7 +2610,7 @@ Expected: PASS
 Run: `npm test -w apps/dashboard`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 4: Commit**
 
 ```bash
 git add apps/dashboard
