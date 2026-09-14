@@ -1,33 +1,15 @@
 import { useId, useMemo, useState } from 'react'
 import { cn } from 'cn'
 import { ChevronsUpDown, X } from 'lucide-react'
-import { useAllDocuments } from '@/api/hooks/documents'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { isIndexKey, isSchemaKey } from '@/lib/key'
+import { ANY, matching, nameOf, useRefCandidates, type Candidate } from './ref-candidates'
 import type { FieldWiring } from '@/components/form/field'
-
-/** What `x-quillet.ref` says when any document at all will do. */
-const ANY = '*'
 
 /** What the list says instead of options, in the three states that have none. */
 export const LOADING = 'Loading documents…'
 export const FAILED = 'Could not load documents.'
 export const NO_MATCH = 'No documents match.'
-
-/** One document somebody could point at. */
-interface Candidate {
-  key: string
-  /** The document's own title, or `''` when it has none: then the key is it. */
-  title: string
-  /** Whether that title came from the default locale, which settles ties. */
-  pinned: boolean
-}
-
-/** What an option shows as its first line. */
-function nameOf(candidate: Candidate): string {
-  return candidate.title || candidate.key
-}
 
 interface RefPickerProps {
   slug: string
@@ -80,7 +62,7 @@ export function RefPicker({
   wiring,
   required,
 }: RefPickerProps) {
-  const documents = useAllDocuments(slug, env, '')
+  const documents = useRefCandidates({ slug, env, defaultLocale, documentKey, target })
   const baseId = useId()
   const listId = `${baseId}-listbox`
   const hintId = `${baseId}-hint`
@@ -103,53 +85,12 @@ export function RefPicker({
    */
   const [active, setActive] = useState<number | null>(null)
 
-  const candidates = useMemo(() => {
-    const byKey = new Map<string, Candidate>()
-    for (const item of documents.items) {
-      if (item.type !== 'json') continue
-      // Neither holds content a reference could resolve: an `_index` is a
-      // folder's settings and a `_schemas/…` body is a rule.
-      if (isIndexKey(item.key) || isSchemaKey(item.key)) continue
-      if (target !== ANY && item.effectiveSchema !== target) continue
-      // A body that pointed at itself would be inlined into itself until
-      // delivery ran out of depth — the API cuts the cycle and does not refuse
-      // it, so the offer is what has to stop.
-      if (item.key === documentKey) continue
-      // The listing is one row per locale and this is a list of documents: a
-      // reference names no locale, so the same key must not be offered twice.
-      // The name shown is the default locale's title where there is one — the
-      // same document called `Hero` in English and `Held` in German is offered
-      // under the name the project is written in — and any other locale's only
-      // for a document that has not been titled there.
-      const pinned = item.locale === defaultLocale
-      const held = byKey.get(item.key)
-      if (held === undefined) {
-        byKey.set(item.key, { key: item.key, title: item.title ?? '', pinned })
-        continue
-      }
-      if (held.pinned) continue
-      // Pinned only by a title: the default locale having no title of its own
-      // is exactly when another locale's is worth showing.
-      if (pinned && item.title) {
-        held.title = item.title
-        held.pinned = true
-      } else if (held.title === '' && item.title) held.title = item.title
-    }
-    return [...byKey.values()]
-  }, [documents.items, defaultLocale, documentKey, target])
+  const { candidates } = documents
 
   const chosen = candidates.find((candidate) => candidate.key === value) ?? null
   const text = typed ?? (chosen === null ? value : nameOf(chosen))
 
-  const matches = useMemo(() => {
-    const needle = (typed ?? '').trim().toLowerCase()
-    if (needle === '') return candidates
-    return candidates.filter(
-      (candidate) =>
-        candidate.key.toLowerCase().includes(needle) ||
-        candidate.title.toLowerCase().includes(needle),
-    )
-  }, [candidates, typed])
+  const matches = useMemo(() => matching(candidates, typed ?? ''), [candidates, typed])
 
   // Open with nothing to offer is not expanded: there is no list to point
   // `aria-controls` at, and saying otherwise would announce a listbox that is

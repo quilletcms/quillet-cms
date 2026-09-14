@@ -220,3 +220,45 @@ test('says who uses a hero, and will not let it be deleted while they do', async
     (await openRowMenu(page, 'spring')).getByRole('menuitem', { name: 'Delete (Del)' }),
   ).not.toHaveAttribute('aria-disabled', 'true')
 })
+
+test('the JSON view inserts a reference at the cursor', async ({ page }) => {
+  test.slow()
+  const slug = await aProjectWithHeroes(page.request)
+  await page.goto(`/p/${slug}/docs/pages/home`)
+  // The page's schema is simple, so it opens as a form; this is about the
+  // other view, which is the one with no field to pick a reference in.
+  await page.getByRole('tab', { name: 'JSON' }).click()
+  const editor = page.getByRole('textbox', { name: 'Document content' })
+  await editor.click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type('{"title": "Home", "hero": ')
+
+  await page.getByRole('button', { name: 'Insert component…' }).click()
+  const picker = page.getByRole('dialog', { name: 'Choose a document' })
+  const list = picker.getByRole('listbox', { name: 'Documents' })
+  // Every json document a reference resolves to and nothing else: the hero,
+  // but not the two `_index` bodies, not the schemas, and not this page —
+  // which would be inlined into itself until delivery ran out of depth.
+  await expect(list.getByRole('option')).toHaveCount(1)
+  await expect(list.getByRole('option')).toContainText('heroes/spring')
+  // The component beside the name, which is what makes a row an instance.
+  await expect(list.getByRole('option')).toContainText('hero')
+  await expectToFit(page)
+  await axeIsClean(page)
+
+  // From the keyboard: the list is the tab stop, and an opened dialog has
+  // nothing armed — so Enter alone writes nothing.
+  await list.focus()
+  await page.keyboard.press('Enter')
+  await expect(picker).toBeVisible()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+
+  await expect(editor).toContainText('"hero": { "$ref": "heroes/spring" }')
+  // And the person is back in the text they were typing in, not on the button
+  // they passed through.
+  await expect(editor).toBeFocused()
+
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Saved.')).toBeVisible()
+})
