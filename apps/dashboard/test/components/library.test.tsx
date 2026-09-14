@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { fx } from '../msw/fixtures'
@@ -110,7 +110,8 @@ describe('the components page', () => {
     expect(within(page).getByText('v1')).toBeInTheDocument()
     expect(within(page).getByText('Not published')).toBeInTheDocument()
     // Both locales of `landing/spring` are bound to it.
-    expect(within(page).getByRole('button', { name: '2 instances' })).toBeInTheDocument()
+    // A link now, to the component's own Instances tab.
+    expect(within(page).getByRole('link', { name: '2 instances' })).toBeInTheDocument()
   })
 
   it('calls a titleless component by its name, and says when nothing uses it', async () => {
@@ -171,7 +172,7 @@ describe('the components page', () => {
     onlyComponent({ documents: 2000 })
     await renderRoute(path)
 
-    expect(await screen.findByRole('button', { name: '2000+ instances' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: '2000+ instances' })).toBeInTheDocument()
   })
 
   it('shows an em dash for a component with no version at all', async () => {
@@ -224,5 +225,37 @@ describe('the components page', () => {
       'page',
     )
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('Components')
+  })
+})
+
+/**
+ * The instances cell is a way in at every count (spec §3.4).
+ *
+ * It used to be a button above zero and grey text at zero — so the one moment
+ * somebody goes looking for instances, because they have none and wonder why,
+ * was the one moment the cell did nothing.
+ */
+describe('the instances cell', () => {
+  it('links to the tab even when there are none', async () => {
+    const { router } = await renderRoute(path)
+    await screen.findByRole('table', { name: 'Components' })
+
+    // `cta` has no instances in the seed: the dead end this closes.
+    await userEvent.click(within(row('cta')).getByRole('link', { name: 'No instances' }))
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/p/${fx.project.slug}/components/cta`),
+    )
+    expect(router.state.location.search).toEqual(expect.objectContaining({ tab: 'instances' }))
+  })
+
+  it('links to the same tab when there are some', async () => {
+    const { router } = await renderRoute(path)
+    await screen.findByRole('table', { name: 'Components' })
+
+    await userEvent.click(within(row('Page')).getByRole('link', { name: '2 instances' }))
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/p/${fx.project.slug}/components/page`),
+    )
+    expect(router.state.location.search).toEqual(expect.objectContaining({ tab: 'instances' }))
   })
 })

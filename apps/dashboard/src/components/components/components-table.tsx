@@ -35,7 +35,6 @@ interface ComponentsTableProps {
   urlEnv: string | undefined
   items: SchemaSummary[]
   /** Opens the one Instances sheet the page holds, on this component. */
-  onOpenInstances: (instances: { name: string; label: string }) => void
   /** Where a failure that is about the page rather than a field goes (§9.2). */
   onFailure: (message: string | null) => void
 }
@@ -81,14 +80,7 @@ function instancesText(count: number): string {
  * table's own name: it is what a screen reader announces on entering it, and
  * what the list of tables on a page is made of.
  */
-export function ComponentsTable({
-  project,
-  env,
-  urlEnv,
-  items,
-  onOpenInstances,
-  onFailure,
-}: ComponentsTableProps) {
+export function ComponentsTable({ project, env, urlEnv, items, onFailure }: ComponentsTableProps) {
   const singletons = useSingletonInstances(project.slug, env)
   // Whichever component bodies happen to be in the cache, for the one delete
   // reason the listing cannot answer on its own (§6.5). Never fetched for it:
@@ -171,7 +163,6 @@ export function ComponentsTable({
                     item={item}
                     singleton={singletons.keys.has(singletonKeyOf(item.name))}
                     known={singletons.ready}
-                    onOpen={() => onOpenInstances({ name: item.name, label })}
                   />
                 </td>
                 <td className="px-4 py-2 text-right align-top">
@@ -242,31 +233,51 @@ function InstancesCell({
   item,
   singleton,
   known,
-  onOpen,
-}: CellProps & { singleton: boolean; known: boolean; onOpen: () => void }) {
-  if (item.singleton) {
-    if (!known) return <span className="text-muted-foreground">Singleton</span>
-    if (!singleton) {
-      return <span className="text-muted-foreground">Singleton · not created yet</span>
-    }
+}: CellProps & { singleton: boolean; known: boolean }) {
+  const label = instancesLabel(item, singleton, known)
+  /**
+   * A singleton that exists goes to its one instance; everything else goes to
+   * the component's Instances tab.
+   *
+   * The direct link is kept because it is the better destination — a tab
+   * listing exactly one row is a hop for nothing — and because §5.1 takes
+   * `_singletons/` out of the tree, which makes this the way there.
+   */
+  if (item.singleton && known && singleton) {
     return (
       <Link
         to={documentPath(project.slug, singletonKeyOf(item.name))}
         search={{ env: urlEnv, locale: project.defaultLocale, prefix: `${SINGLETONS_SEGMENT}/` }}
         className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
       >
-        Singleton
+        {label}
       </Link>
     )
   }
-  if (item.documents === 0) {
-    return <span className="text-muted-foreground">No instances</span>
-  }
+  /**
+   * Otherwise the tab, whatever the count — and that is the point of it: the
+   * one moment somebody goes looking for instances is when they have none and
+   * wonder why, and this cell used to be grey text exactly then.
+   */
   return (
-    <Button variant="link" size="sm" className="h-auto p-0" onClick={onOpen}>
-      {instancesText(item.documents)}
-    </Button>
+    <Link
+      to="/p/$project/components/$name"
+      params={{ project: project.slug, name: item.name }}
+      search={{ env: urlEnv, tab: 'instances' as const }}
+      className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+    >
+      {label}
+    </Link>
   )
+}
+
+/** The sentence the cell links under, by what the listing says (§6.6). */
+function instancesLabel(item: SchemaSummary, singleton: boolean, known: boolean): string {
+  if (item.singleton) {
+    if (!known) return 'Singleton'
+    return singleton ? 'Singleton' : 'Singleton · not created yet'
+  }
+  return item.documents === 0 ? 'No instances' : instancesText(item.documents)
 }
 
 /**
