@@ -192,6 +192,15 @@ export function DocumentEditor({
   const previewChoice = usePreviewChoice(slug, env, doc.key, kind === 'page')
   const narrow = useMediaQuery(PREVIEW_NARROW)
 
+  // The click-through between the form and the preview (Task 7): which block
+  // a click in the preview last pointed the form at, and which block a hover
+  // on the form is pointing the preview at. Held here, the one ancestor both
+  // `SchemaForm` and `PreviewPane` already sit under, rather than in either —
+  // neither panel is the other's parent, so nothing lower down could hold a
+  // fact both of them need to agree on.
+  const [activeBlock, setActiveBlock] = useState<number | null>(null)
+  const [hoveredFormBlock, setHoveredFormBlock] = useState<number | null>(null)
+
   // The editor's remote control, for the problem list to send somebody to a
   // marker. A ref because nothing renders differently for having it.
   const editor = useRef<JsonEditorApi | null>(null)
@@ -347,6 +356,8 @@ export function DocumentEditor({
                 // Back through the draft, which is the one place a document
                 // becomes text: the form never holds a body of its own.
                 onChange={(next) => void draft.applyJson(() => next)}
+                activeBlock={activeBlock}
+                onHoverBlock={setHoveredFormBlock}
               />
             ) : null}
           </div>
@@ -593,6 +604,8 @@ export function DocumentEditor({
                   body={isObject(draft.content) ? draft.content : {}}
                   slug={slug}
                   documentKey={doc.key}
+                  onBlockClick={setActiveBlock}
+                  highlightBlock={hoveredFormBlock}
                 />
               )}
             </TabsContent>
@@ -606,6 +619,8 @@ export function DocumentEditor({
                 body={isObject(draft.content) ? draft.content : {}}
                 slug={slug}
                 documentKey={doc.key}
+                onBlockClick={setActiveBlock}
+                highlightBlock={hoveredFormBlock}
               />
             )}
           </div>

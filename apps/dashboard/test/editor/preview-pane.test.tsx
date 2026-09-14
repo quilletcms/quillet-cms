@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { fx } from '../msw/fixtures'
 import { documentId, state } from '../msw/state'
@@ -115,5 +115,88 @@ describe('the live pane', () => {
 
     await renderRoute(`/p/${fx.project.slug}/content/pages/about`)
     expect(screen.queryByTitle('Preview')).toBeNull()
+  })
+})
+
+/**
+ * A page with two blocks — `landing-page` re-shaped with `blocks` rather than
+ * `headline` — for the click-through (Task 7): each direction needs a block
+ * on screen at both ends, which `seedPage`'s single field has nothing of.
+ * Seeded locally, same reason as `seedPage` (WATCH OUT above).
+ */
+function seedPageWithBlocks() {
+  state.documents.set(
+    documentId('_schemas/landing-page', 'en-US'),
+    fx.documentView({ key: '_schemas/landing-page', title: null, content: fx.landingPageSchema }),
+  )
+  state.documents.set(
+    documentId('pages/about', 'en-US'),
+    fx.documentView({
+      key: 'pages/about',
+      title: 'About',
+      schema: 'landing-page',
+      content: {
+        title: 'About',
+        seo: {},
+        blocks: [
+          { _component: 'hero', title: 'Spring sale' },
+          { _component: 'cta', label: 'Buy now' },
+        ],
+      },
+      preview: 'About',
+    }),
+  )
+}
+
+describe('the click-through (Task 7)', () => {
+  it('clicking a block in the preview scrolls the form to it and highlights it', async () => {
+    const scrollIntoView = vi
+      .spyOn(Element.prototype, 'scrollIntoView')
+      .mockImplementation(() => {})
+    seedPageWithBlocks()
+    await renderRoute(`/p/${fx.project.slug}/content/pages/about`)
+    const frame = (await screen.findByTitle('Preview')) as HTMLIFrameElement
+    await waitFor(() => {
+      expect(frame.contentDocument?.querySelectorAll('.qp-block')).toHaveLength(2)
+    })
+    // The second block's row — `cta`, "block 2 of 2" — is the one a click on
+    // the *second* `.qp-block` (`data-block="1"`) should point the form at.
+    const row = screen.getByRole('group', { name: /block 2 of 2/ })
+
+    const previewBlocks = frame.contentDocument!.querySelectorAll('.qp-block')
+    fireEvent.click(previewBlocks[1]!)
+
+    await waitFor(() => {
+      expect(row.className).toContain('ring-2')
+    })
+    expect(scrollIntoView).toHaveBeenCalled()
+    scrollIntoView.mockRestore()
+  })
+
+  it('hovering a block on the form outlines it in the preview', async () => {
+    seedPageWithBlocks()
+    await renderRoute(`/p/${fx.project.slug}/content/pages/about`)
+    const frame = (await screen.findByTitle('Preview')) as HTMLIFrameElement
+    await waitFor(() => {
+      expect(frame.contentDocument?.querySelectorAll('.qp-block')).toHaveLength(2)
+    })
+    const firstRow = screen.getByRole('group', { name: /block 1 of 2/ })
+
+    fireEvent.mouseEnter(firstRow)
+
+    await waitFor(() => {
+      const active = frame.contentDocument!.querySelector('[data-block="0"]')
+      expect(active).toHaveClass('qp-block-active')
+    })
+    expect(frame.contentDocument!.querySelector('[data-block="1"]')).not.toHaveClass(
+      'qp-block-active',
+    )
+
+    fireEvent.mouseLeave(firstRow)
+
+    await waitFor(() => {
+      const noLongerActive = frame.contentDocument!.querySelector('[data-block="0"]')
+      expect(noLongerActive).not.toHaveClass('qp-block-active')
+    })
   })
 })
