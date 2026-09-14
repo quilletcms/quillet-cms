@@ -1110,7 +1110,7 @@ export const handlers: RequestHandler[] = [
           fields: fieldCountOf(body),
           embeds: embedsOf(body),
           singleton: isSingletonSchema(body),
-          page: false,
+          page: isPageSchema(body),
         }
       }),
     }
@@ -1783,6 +1783,17 @@ function fieldCountOf(schema: unknown): number {
 /** Whether the component says it has exactly one instance (§6.6). */
 function isSingletonSchema(schema: unknown): boolean {
   return rootOf(rootOf(schema)['x-quillet']).singleton === true
+}
+
+/**
+ * Whether the component describes a page rather than a piece of one
+ * (`x-quillet.ts:226`) — read the same way `isSingletonSchema` reads its own
+ * flag, and computed here for the same reason: a `SchemaSummary` this double
+ * hands out has to be a real answer, or every msw-backed test of a plan that
+ * reads it sees "nothing is a page" regardless of what a schema says.
+ */
+function isPageSchema(schema: unknown): boolean {
+  return rootOf(rootOf(schema)['x-quillet']).page === true
 }
 
 /**
