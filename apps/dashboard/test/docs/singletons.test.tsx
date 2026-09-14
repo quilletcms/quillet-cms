@@ -32,18 +32,27 @@ describe('a singleton in the tree', () => {
     expect(within(await tree()).getByRole('img', { name: 'Singleton' })).toBeInTheDocument()
   })
 
-  it('lists the singletons folder beside the components one, both reserved', async () => {
-    // A folder somebody made, ordered first by its own settings: without a rule
-    // of its own the reserved pair would sit below it, which is the one thing
-    // the ordering is there to stop.
+  it('is not in the tree, which holds content only', async () => {
+    // The pair used to be pinned above everything, so that a folder somebody
+    // ordered first could not sit over them. They are not here at all now
+    // (spec §5.1): components are reached from the Components screen, and a
+    // singleton's instance from its component's instances cell.
     seed(fx.documentView({ key: 'docs/_index', content: { title: 'Documentation', order: 1 } }))
     await renderRoute(`/p/${fx.project.slug}/docs`)
 
     const folders = within(await tree())
       .getAllByRole('treeitem')
       .map((row) => row.getAttribute('aria-label'))
-    expect(folders.slice(0, 2)).toEqual(['_schemas', '_singletons'])
+    expect(folders).not.toContain('_schemas')
+    expect(folders).not.toContain('_singletons')
     expect(folders).toContain('Documentation')
+  })
+
+  it('is still there when the URL names it, so nothing is stranded', async () => {
+    // The folder is hidden from the tree, not removed: a link to it — from a
+    // component's instances cell, or a bookmark — still opens on its contents.
+    await renderRoute(`/p/${fx.project.slug}/docs?prefix=_singletons/`)
+    expect(within(await tree()).getByRole('treeitem', { name: 'settings' })).toBeInTheDocument()
   })
 
   it('cannot be renamed or deleted from the tree', async () => {

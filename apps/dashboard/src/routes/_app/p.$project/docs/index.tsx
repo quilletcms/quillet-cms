@@ -4,7 +4,8 @@ import { useAllDocuments, useFolderMeta } from '@/api/hooks/documents'
 import { NewDocumentDialog } from '@/components/docs/new-document-dialog'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
-import { prefixSegments } from '@/lib/tree'
+import { isReservedFolder, prefixSegments } from '@/lib/tree'
+import { folderOf } from '@/lib/key'
 
 const shell = getRouteApi('/_app/p/$project')
 const docs = getRouteApi('/_app/p/$project/docs')
@@ -29,8 +30,17 @@ function FolderSummary() {
 
   // Distinct keys, not rows: a document in three locales is one document, which
   // is what the tree shows and therefore what a count of it has to mean.
+  //
+  // And content only, for the same reason (spec §5.1): the tree no longer files
+  // `_schemas/` and `_singletons/` beside somebody's pages, so a count that
+  // still added them up would be counting things nobody can see here.
   const count = useMemo(
-    () => new Set(documents.items.map((item) => item.key)).size,
+    () =>
+      new Set(
+        documents.items
+          .filter((item) => !isReservedFolder(folderOf(item.key)))
+          .map((item) => item.key),
+      ).size,
     [documents.items],
   )
 

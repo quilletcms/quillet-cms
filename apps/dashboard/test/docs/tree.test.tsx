@@ -70,12 +70,10 @@ describe('the document tree', () => {
     await screen.findByRole('treeitem', { name: /Documentation/ })
 
     // `docs/` is named by its `_index`; `landing/`'s names no title of its own
-    // and so keeps its key, and `_schemas/` and `notes/` have none at all.
-    // `_schemas/` comes first because it is reserved, above even the folder
-    // that asked for `order: 1`; the rest sort by order with the unordered
-    // last.
+    // and so keeps its key, and `notes/` has none at all. They sort by order
+    // with the unordered last — delivery's rule, with no exception in it now
+    // that the system's own folders are not here to need one.
     expect(items().map((item) => item.textContent)).toEqual([
-      '_schemas4',
       'Documentation2',
       'landing2',
       'notes2',
@@ -224,7 +222,6 @@ describe('the document tree', () => {
       await renderRoute(`/p/acme/docs?prefix=${prefix}`)
       expect(await screen.findByRole('treeitem', { name: /Documentation/ })).toBeInTheDocument()
       expect(items().map((item) => item.textContent)).toEqual([
-        '_schemas4',
         'Documentation2',
         'landing2',
         'notes2',
@@ -319,10 +316,10 @@ describe('the document tree keyboard', () => {
     expect(items()[0]).toHaveFocus()
 
     // Right opens the folder the focus is on, which is what "expand" means when
-    // the level in view is the URL. The first row is `_schemas/`, which sorts
-    // above the folders somebody made.
+    // the level in view is the URL. The first row is `docs/`, the lowest order
+    // among the folders somebody made.
     await userEvent.keyboard('{ArrowRight}')
-    await waitFor(() => expect(router.state.location.search).toEqual({ prefix: '_schemas/' }))
+    await waitFor(() => expect(router.state.location.search).toEqual({ prefix: 'docs/' }))
   })
 
   it('goes up to the containing folder with the left arrow', async () => {
@@ -489,8 +486,8 @@ describe('the document tree keyboard', () => {
     await waitFor(() => expect(rows[1]).toHaveAttribute('tabindex', '0'))
     await userEvent.keyboard('{ArrowRight}')
 
-    // The tab stop is per level: the second row of `_schemas/` was never the
-    // row anybody was on.
+    // The tab stop is per level: the second row of the folder just opened was
+    // never the row anybody was on.
     const inner = await screen.findAllByRole('treeitem')
     await waitFor(() => expect(inner[0]).toHaveAttribute('tabindex', '0'))
     expect(inner[1]).toHaveAttribute('tabindex', '-1')
@@ -751,5 +748,23 @@ describe('where focus goes when a row is gone', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/p/acme/docs/landing/hero-2'))
     await waitFor(() => expect(screen.getByRole('treeitem', { name: 'hero-2' })).toHaveFocus())
     expect(screen.getByRole('treeitem', { name: 'hero-2' })).toHaveAttribute('aria-current', 'page')
+  })
+})
+
+/**
+ * The tree holds content, and only content (spec §5.1).
+ *
+ * `_schemas/` is reached from Components and `_singletons/` from a component's
+ * own instances cell — both are the system's folders, and a tree that filed
+ * them beside somebody's pages was answering a question nobody asked it.
+ */
+describe('content only', () => {
+  it('leaves the system’s own folders out', async () => {
+    await renderRoute('/p/acme/docs')
+    await screen.findByRole('treeitem', { name: /Documentation/ })
+    expect(within(tree()).queryByRole('treeitem', { name: /_schemas/ })).toBeNull()
+    expect(within(tree()).queryByRole('treeitem', { name: /_singletons/ })).toBeNull()
+    // And content is untouched.
+    expect(within(tree()).getByRole('treeitem', { name: /landing/ })).toBeInTheDocument()
   })
 })
