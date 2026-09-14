@@ -442,8 +442,11 @@ describe('private assets', () => {
       const asScoped = delivery(ctx.app, blockSlug, 'prod', basicAuth(scoped.keyId, scoped.secret))
       const asPlain = delivery(ctx.app, blockSlug, 'prod', basicAuth(plain.keyId, plain.secret))
 
-      // The scoped key populates the entry first.
-      await asScoped.content('cached-page').expect(200)
+      // The scoped key populates the entry first. Assert it actually signed —
+      // otherwise a regression that stopped signing for everyone would still
+      // leave the plain read's `url` null, and look like this leak was closed.
+      const scopedFirst = await asScoped.content('cached-page').expect(200)
+      expect(scopedFirst.body.content.hero.url).toMatch(/[?&]sig=/)
       const plainAnswer = await asPlain.content('cached-page').expect(200)
       expect(plainAnswer.body.content.hero.url).toBeNull()
 

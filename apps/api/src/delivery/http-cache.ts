@@ -5,12 +5,15 @@ import { ifNoneMatches } from '../common/http/if-none-match'
  * What a shared cache — a CDN, a reverse proxy, a browser — may do with an
  * answer about what is live now.
  *
- * `public` because the content is public: it is the same for every reader, and
- * the credential in the `Authorization` header selects the *environment*, not
- * the audience. Short in the browser and longer at the edge, because the edge
- * is the copy an invalidation can reach and a browser's is not; and
- * `stale-while-revalidate` so a reader whose copy has just expired gets the old
- * page instantly while the fetch happens behind them.
+ * `public` because a shared cache is meant to hold this, not because every
+ * reader gets an identical body: the credential in the `Authorization` header
+ * selects the *environment*, and — since `assets:private` — also which asset
+ * urls the body carries, which is exactly why `Vary: Authorization` below is
+ * load-bearing rather than defensive. Short in the browser and longer at the
+ * edge, because the edge is the copy an invalidation can reach and a
+ * browser's is not; and `stale-while-revalidate` so a reader whose copy has
+ * just expired gets the old page instantly while the fetch happens behind
+ * them.
  */
 const LIVE = 'public, max-age=60, s-maxage=300, stale-while-revalidate=60'
 
