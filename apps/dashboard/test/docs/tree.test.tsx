@@ -768,3 +768,30 @@ describe('content only', () => {
     expect(within(tree()).getByRole('treeitem', { name: /landing/ })).toBeInTheDocument()
   })
 })
+
+/**
+ * A row says what it is (spec §5.2).
+ *
+ * From `effectiveSchema`, which the listing already carries — so this costs no
+ * request of its own, and the answer is the API's rather than a second opinion
+ * derived here.
+ */
+describe('a row’s component', () => {
+  it('names the component a row answers to, and nothing when it answers to none', async () => {
+    await renderRoute('/p/acme/docs?prefix=landing%2F')
+    // `landing/spring` is bound by its own row; `landing/hero` inherits
+    // `hero` from the folder. Both are instances and both say so.
+    const spring = await screen.findByRole('treeitem', { name: 'spring' })
+    expect(within(spring).getByText('page')).toBeInTheDocument()
+    // `landing/hero` is called `hero` and is an instance of `hero`, so the row
+    // says it twice on purpose: its name, and what it answers to.
+    expect(
+      within(screen.getByRole('treeitem', { name: 'hero' })).getAllByText('hero'),
+    ).toHaveLength(2)
+
+    await renderRoute('/p/acme/docs?prefix=notes%2F')
+    const old = await screen.findByRole('treeitem', { name: 'old_index' })
+    expect(within(old).queryByText('page')).toBeNull()
+    expect(within(old).queryByText('hero')).toBeNull()
+  })
+})
