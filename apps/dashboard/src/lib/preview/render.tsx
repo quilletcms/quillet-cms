@@ -3,8 +3,8 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useAsset } from '@/api/hooks/assets'
 import { isObject } from '@/lib/json-schema-problems'
-import { COMPONENT_KEY, type FieldSpec } from '@/lib/schema-form/field-spec'
-import { RichText } from './richtext'
+import { COMPONENT_KEY, type FieldSpec, type Role } from '@/lib/schema-form/field-spec'
+import { keepsThisSite, RichText } from './richtext'
 import { rolesIn } from './roles'
 
 /**
@@ -17,6 +17,13 @@ import { rolesIn } from './roles'
  */
 export type PreviewMode = 'placeholder' | 'content'
 
+/**
+ * What `RenderedPreview` needs to draw one component's body: the schema to
+ * draw it against, the body itself, whether that body is real or a stand-in,
+ * and the project an asset request is scoped to. Exported so the frame that
+ * hosts the preview can type its own props against exactly this shape rather
+ * than a second one kept in sync by hand.
+ */
 export interface RenderedPreviewProps {
   fields: FieldSpec[]
   body: Record<string, unknown>
@@ -28,6 +35,9 @@ export interface RenderedPreviewProps {
 /** How deep in the component tree a heading sits, which decides its level. */
 type Depth = number
 
+/** An `asset` field specifically — what `PlaceholderBox` and `AssetMark` draw. */
+type AssetField = Extract<FieldSpec, { kind: 'asset' }>
+
 /** What a field with no value draws, so a missing one is visible (§5.3). */
 function EmptyMark({ field }: { field: FieldSpec }) {
   return (
@@ -37,15 +47,26 @@ function EmptyMark({ field }: { field: FieldSpec }) {
   )
 }
 
-/** A grey box standing in for an image nobody has chosen (§5.5). */
-function PlaceholderBox({ field }: { field: FieldSpec }) {
+/**
+ * What an unchosen asset stands in for (§5.5), shaped like what its kind will
+ * actually draw (§5.2): an image and a video are both a 16:9 frame, so a
+ * generated box reads as a plausible one of either. A file is not a frame at
+ * all — forcing it into 16:9 was drawing mostly empty space around a name —
+ * so it gets the same chip its real content mode does.
+ */
+function PlaceholderBox({ field }: { field: AssetField }) {
+  const testId = `preview-placeholder-${field.name}`
+  const label = `${field.label} placeholder`
+  if (field.media === 'file') {
+    return (
+      <div className="qp-media qp-file-chip" data-testid={testId} role="img" aria-label={label}>
+        {field.label}
+      </div>
+    )
+  }
+  const treatment = field.media === 'video' ? 'qp-media-video' : 'qp-media-placeholder'
   return (
-    <div
-      className="qp-media qp-media-placeholder"
-      data-testid={`preview-placeholder-${field.name}`}
-      role="img"
-      aria-label={`${field.label} placeholder`}
-    />
+    <div className={`qp-media ${treatment}`} data-testid={testId} role="img" aria-label={label} />
   )
 }
 
@@ -56,14 +77,32 @@ function PlaceholderBox({ field }: { field: FieldSpec }) {
  * loop — which is the rule React has, and also the shape that lets one missing
  * asset draw as a gap without the rest of the page waiting on it.
  */
-function AssetMark({ slug, id, field }: { slug: string; id: string; field: FieldSpec }) {
+function AssetMark({ slug, id, field }: { slug: string; id: string; field: AssetField }) {
   const asset = useAsset(slug, id)
+  // M5: an asset that failed to load — deleted, or no longer in reach — must
+  // not sit on the loading hatch forever. That is exactly the gap `EmptyMark`
+  // already draws for a field the body names nothing for.
+  if (asset.isError) return <EmptyMark field={field} />
   if (asset.data === undefined) return <div className="qp-media qp-media-loading" />
   // `||` rather than `??`: an asset whose alt text was cleared to `''` must
   // still fall back to the field's label, matching the idiom `asset-preview.tsx`
   // uses for the same reason — `??` would leave an empty alt, which announces
   // to a screen reader as decorative.
-  return <img className="qp-media" src={asset.data.url} alt={asset.data.alt || field.label} />
+  const alt = asset.data.alt || field.label
+  // S1: an asset draws per kind (§5.2). An `<img>` for a video or a file is
+  // not a preview of either — it is a broken image, which is a worse lie than
+  // no preview at all.
+  if (field.media === 'file') {
+    return (
+      <div className="qp-media qp-file-chip" role="img" aria-label={field.label}>
+        {field.label}
+      </div>
+    )
+  }
+  if (field.media === 'video') {
+    return <div className="qp-media qp-media-video" role="img" aria-label={alt} />
+  }
+  return <img className="qp-media" src={asset.data.url} alt={alt} />
 }
 
 /** The value at a field, or `undefined` where the body says nothing. */
@@ -72,134 +111,18 @@ function valueAt(body: Record<string, unknown>, name: string): unknown {
   return value === null || value === '' ? undefined : value
 }
 
-/** One field, drawn as its role says (§5.2). */
-function Field({
-  field,
-  role,
-  body,
-  mode,
-  slug,
-  depth,
-}: {
-  field: FieldSpec
-  role: string | null
-  body: Record<string, unknown>
-  mode: PreviewMode
-  slug: string
-  depth: Depth
-}): ReactNode {
-  if (role === 'hidden') return null
-
-  // Structure first: these go *into* something rather than drawing a value.
-  if (field.kind === 'group' || field.kind === 'component') {
-    const inner = valueAt(body, field.name)
-    return (
-      <section className="qp-group">
-        <Fields
-          fields={field.fields}
-          body={isObject(inner) ? inner : {}}
-          mode={mode}
-          slug={slug}
-          depth={depth + 1}
-        />
-      </section>
-    )
-  }
-
-  if (field.kind === 'blocks') {
-    const items = valueAt(body, field.name)
-    if (!Array.isArray(items)) return mode === 'content' ? <EmptyMark field={field} /> : null
-    return (
-      <div className="qp-blocks">
-        {items.map((item, index) => {
-          const named = isObject(item) ? item[COMPONENT_KEY] : undefined
-          const block = field.blocks.find((entry) => entry.component === named)
-          if (block === undefined) {
-            return (
-              <section className="qp-block qp-block-unknown" key={index}>
-                <p className="qp-empty">
-                  {typeof named === 'string'
-                    ? `A ${named} block, which this list no longer allows.`
-                    : 'A block that does not say which component it is.'}
-                </p>
-              </section>
-            )
-          }
-          return (
-            <section className="qp-block" key={index} data-block={String(index)}>
-              <Fields
-                fields={block.fields}
-                body={isObject(item) ? item : {}}
-                mode={mode}
-                slug={slug}
-                depth={depth + 1}
-              />
-            </section>
-          )
-        })}
-      </div>
-    )
-  }
-
-  if (field.kind === 'ref') {
-    const value = valueAt(body, field.name)
-    const key = isObject(value) && typeof value.$ref === 'string' ? value.$ref : null
-    return <p className="qp-ref">{key === null ? field.label : `→ ${key}`}</p>
-  }
-
-  if (field.kind === 'asset') {
-    if (mode === 'placeholder') return <PlaceholderBox field={field} />
-    const value = valueAt(body, field.name)
-    const id = isObject(value) && typeof value.$asset === 'string' ? value.$asset : null
-    if (id === null) return <EmptyMark field={field} />
-    return <AssetMark slug={slug} id={id} field={field} />
-  }
-
-  const value = valueAt(body, field.name)
-  if (value === undefined) return mode === 'content' ? <EmptyMark field={field} /> : null
-
-  if (field.kind === 'richtext')
-    return (
-      <div className="qp-prose">
-        <RichText html={String(value)} />
-      </div>
-    )
-  if (field.kind === 'code')
-    return (
-      <pre className="qp-code">
-        <code>{String(value)}</code>
-      </pre>
-    )
-  if (field.kind === 'link') {
-    const label = isObject(value) && typeof value.label === 'string' ? value.label : 'Learn more'
-    const href = isObject(value) && typeof value.href === 'string' ? value.href : undefined
-    return (
-      <p className="qp-actions">
-        <a className="qp-action" href={href}>
-          {label}
-        </a>
-      </p>
-    )
-  }
-  if (field.kind === 'array') {
-    const items = Array.isArray(value) ? value : []
-    return (
-      <ul className="qp-chips">
-        {items.map((item, index) => (
-          <li key={index}>{String(item)}</li>
-        ))}
-      </ul>
-    )
-  }
-  if (field.kind === 'boolean') {
-    return (
-      <p className="qp-meta">
-        <span className="qp-pill">{field.label}</span>
-      </p>
-    )
-  }
-
-  const text = String(value)
+/**
+ * A `string` or `number` field with no shape of its own, drawn as its role
+ * says (§5.2) — the one dispatch that still turns on inference rather than on
+ * the kind alone, because either kind can be a heading, an eyebrow, meta or
+ * plain body text depending on where it sits and what the schema says.
+ */
+function roleText(
+  role: Role | null,
+  text: string,
+  depth: Depth,
+  field: Extract<FieldSpec, { kind: 'string' | 'number' }>,
+): ReactNode {
   switch (role) {
     case 'heading':
       // `h1` only at the very top: a block's heading is a heading *within* a
@@ -208,9 +131,12 @@ function Field({
     case 'eyebrow':
       return <p className="qp-eyebrow">{text}</p>
     case 'action':
+      // I2: the same check a stored link's `href` is drawn through (§5.4) — a
+      // `javascript:` draft previews as inert text, not a working button, and
+      // that is also the truth: `links.ts` would refuse to store it.
       return (
         <p className="qp-actions">
-          <a className="qp-action" href={text}>
+          <a className="qp-action" href={keepsThisSite(text) ? text : undefined}>
             {text}
           </a>
         </p>
@@ -227,6 +153,185 @@ function Field({
         )
       }
       return <p className="qp-body">{text}</p>
+  }
+}
+
+/**
+ * One field, drawn as its kind says it is shaped (§5.1).
+ *
+ * A `switch` over `FieldSpec['kind']` with no `default`: the union is closed
+ * on purpose (`field-spec.ts`), and the point of closing it is that a kind
+ * added later fails to compile here rather than falling through to whatever
+ * the last `case` happened to be. `roles.ts` already draws its dispatch this
+ * way; this is the same discipline applied to drawing rather than to naming.
+ */
+function Field({
+  field,
+  role,
+  body,
+  mode,
+  slug,
+  depth,
+}: {
+  field: FieldSpec
+  role: Role | null
+  body: Record<string, unknown>
+  mode: PreviewMode
+  slug: string
+  depth: Depth
+}): ReactNode {
+  if (role === 'hidden') return null
+
+  switch (field.kind) {
+    // Structure first: these go *into* something rather than drawing a value.
+    case 'group':
+    case 'component': {
+      const inner = valueAt(body, field.name)
+      return (
+        <section className="qp-group">
+          <Fields
+            fields={field.fields}
+            body={isObject(inner) ? inner : {}}
+            mode={mode}
+            slug={slug}
+            depth={depth + 1}
+          />
+        </section>
+      )
+    }
+
+    case 'blocks': {
+      const items = valueAt(body, field.name)
+      const list = Array.isArray(items) ? items : []
+      // M4: an empty list is exactly as much a gap as a missing one — an
+      // invisible wrapper `<div>` gives nobody a way to tell "no blocks yet"
+      // from "the component forgot to draw here".
+      if (list.length === 0) return mode === 'content' ? <EmptyMark field={field} /> : null
+      return (
+        <div className="qp-blocks">
+          {list.map((item, index) => {
+            const named = isObject(item) ? item[COMPONENT_KEY] : undefined
+            const block = field.blocks.find((entry) => entry.component === named)
+            if (block === undefined) {
+              return (
+                <section className="qp-block qp-block-unknown" key={index}>
+                  <p className="qp-empty">
+                    {typeof named === 'string'
+                      ? `A ${named} block, which this list no longer allows.`
+                      : 'A block that does not say which component it is.'}
+                  </p>
+                </section>
+              )
+            }
+            return (
+              <section className="qp-block" key={index} data-block={String(index)}>
+                <Fields
+                  fields={block.fields}
+                  body={isObject(item) ? item : {}}
+                  mode={mode}
+                  slug={slug}
+                  depth={depth + 1}
+                />
+              </section>
+            )
+          })}
+        </div>
+      )
+    }
+
+    case 'ref': {
+      const value = valueAt(body, field.name)
+      const key = isObject(value) && typeof value.$ref === 'string' ? value.$ref : null
+      // M4: no target is a gap in content mode (§5.3), not quiet muted text
+      // that reads as though something had been drawn.
+      if (key === null) return mode === 'content' ? <EmptyMark field={field} /> : null
+      return <p className="qp-ref">→ {key}</p>
+    }
+
+    case 'asset': {
+      if (mode === 'placeholder') return <PlaceholderBox field={field} />
+      const value = valueAt(body, field.name)
+      const id = isObject(value) && typeof value.$asset === 'string' ? value.$asset : null
+      if (id === null) return <EmptyMark field={field} />
+      return <AssetMark slug={slug} id={id} field={field} />
+    }
+
+    case 'richtext': {
+      const value = valueAt(body, field.name)
+      if (value === undefined) return mode === 'content' ? <EmptyMark field={field} /> : null
+      return (
+        <div className="qp-prose">
+          <RichText html={String(value)} />
+        </div>
+      )
+    }
+
+    case 'code': {
+      const value = valueAt(body, field.name)
+      if (value === undefined) return mode === 'content' ? <EmptyMark field={field} /> : null
+      return (
+        <pre className="qp-code">
+          <code>{String(value)}</code>
+        </pre>
+      )
+    }
+
+    case 'link': {
+      const value = valueAt(body, field.name)
+      if (value === undefined) return mode === 'content' ? <EmptyMark field={field} /> : null
+      const label = isObject(value) && typeof value.label === 'string' ? value.label : 'Learn more'
+      const rawHref = isObject(value) && typeof value.href === 'string' ? value.href : undefined
+      // I2: the same allow-list a stored rich-text link is drawn through — a
+      // `javascript:` draft previews as inert text, not a working button.
+      const href = rawHref !== undefined && keepsThisSite(rawHref) ? rawHref : undefined
+      return (
+        <p className="qp-actions">
+          <a className="qp-action" href={href}>
+            {label}
+          </a>
+        </p>
+      )
+    }
+
+    case 'array': {
+      const value = valueAt(body, field.name)
+      if (value === undefined) return mode === 'content' ? <EmptyMark field={field} /> : null
+      const items = Array.isArray(value) ? value : []
+      return (
+        <ul className="qp-chips">
+          {items.map((item, index) => (
+            <li key={index}>{String(item)}</li>
+          ))}
+        </ul>
+      )
+    }
+
+    case 'boolean': {
+      const value = valueAt(body, field.name)
+      if (value === undefined) return mode === 'content' ? <EmptyMark field={field} /> : null
+      // I1: `true` and `false` must not draw the identical pill — a preview
+      // that shows the same pill either way is lying about the one thing a
+      // boolean can say. Chosen treatment: `true` draws the pill, `false`
+      // draws nothing, matching how an unset flag usually reads on a real
+      // page — its absence, not a label contradicting it.
+      return value === true ? (
+        <p className="qp-meta">
+          <span className="qp-pill">{field.label}</span>
+        </p>
+      ) : null
+    }
+
+    case 'number': {
+      const value = valueAt(body, field.name)
+      if (value === undefined) return mode === 'content' ? <EmptyMark field={field} /> : null
+      return roleText(role, String(value), depth, field)
+    }
+
+    case 'string': {
+      const value = valueAt(body, field.name)
+      if (value === undefined) return mode === 'content' ? <EmptyMark field={field} /> : null
+      return roleText(role, String(value), depth, field)
+    }
   }
 }
 
