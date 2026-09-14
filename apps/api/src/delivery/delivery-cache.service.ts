@@ -81,9 +81,24 @@ export class DeliveryCacheService {
    * `depth` is the inline depth the read asked for, and is in the key for the
    * same reason: at 0 the body still carries its `{ $ref }` objects and at 3 it
    * carries the documents they name.
+   *
+   * The trailing flag is not decoration. A signed URL is baked into the payload,
+   * so two delivery keys of one environment — one holding `assets:private`, one
+   * not — would otherwise share an entry, and whichever missed first would
+   * populate it for both: an unscoped key served signed URLs. It is *appended*
+   * rather than inserted, so `q:c:{projectId}:*`, `q:c:{projectId}:{envId}:*`
+   * and `q:c:{projectId}:{envId}:{key}:*` all still match by prefix and
+   * invalidation is untouched.
    */
-  contentKey(projectId: string, envId: string, key: string, locale: string, depth: number): string {
-    return `q:c:${projectId}:${envId}:${key}:${locale}:${depth}`
+  contentKey(
+    projectId: string,
+    envId: string,
+    key: string,
+    locale: string,
+    depth: number,
+    signPrivateAssets: boolean,
+  ): string {
+    return `q:c:${projectId}:${envId}:${key}:${locale}:${depth}:${signPrivateAssets ? 1 : 0}`
   }
 
   /**
@@ -210,13 +225,17 @@ export class DeliveryCacheService {
   }
 
   /**
-   * Every content entry of `keys` — locales times depths — in chunked
-   * `UNLINK`s.
+   * Every content entry of `keys` — locales times depths times whether the
+   * entry carries private urls — in chunked `UNLINK`s.
    *
    * Shared by both referrer purges, and the reason neither of them scans: a key
-   * owns one entry per locale per inline depth, all of which this can spell out
-   * from the project's locale set, so the whole purge is a couple of commands
-   * however many keys are in range.
+   * owns one entry per locale per inline depth per caller kind, all of which
+   * this can spell out from the project's locale set, so the whole purge is a
+   * couple of commands however many keys are in range.
+   *
+   * Both spellings, because a referrer is cached once per caller kind: naming
+   * only one would leave the other stale until the TTL, serving a document
+   * that no longer exists as published.
    */
   private async purgeKeys(projectId: string, envId: string, referrers: string[]): Promise<void> {
     if (referrers.length === 0) return
@@ -229,7 +248,8 @@ export class DeliveryCacheService {
     for (const referrer of referrers) {
       for (const locale of locales) {
         for (let depth = 0; depth <= MAX_REF_DEPTH; depth++) {
-          keys.push(this.contentKey(projectId, envId, referrer, locale, depth))
+          keys.push(this.contentKey(projectId, envId, referrer, locale, depth, false))
+          keys.push(this.contentKey(projectId, envId, referrer, locale, depth, true))
         }
       }
     }

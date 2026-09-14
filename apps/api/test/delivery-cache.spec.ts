@@ -25,8 +25,8 @@ describe('the delivery cache', () => {
 
   describe('keys', () => {
     it('scopes content keys by project, environment, key, locale and reference depth', () => {
-      expect(cache.contentKey('p1', 'e1', 'landing/hero', 'de-DE', 3)).toBe(
-        'q:c:p1:e1:landing/hero:de-DE:3',
+      expect(cache.contentKey('p1', 'e1', 'landing/hero', 'de-DE', 3, false)).toBe(
+        'q:c:p1:e1:landing/hero:de-DE:3:0',
       )
     })
 
@@ -34,9 +34,20 @@ describe('the delivery cache', () => {
       // Two different answers to two different questions: at depth 0 the body
       // still carries `{ $ref }` objects, and at depth 3 it carries the
       // documents they point at.
-      expect(cache.contentKey('p1', 'e1', 'landing/hero', 'en-US', 0)).not.toBe(
-        cache.contentKey('p1', 'e1', 'landing/hero', 'en-US', 3),
+      expect(cache.contentKey('p1', 'e1', 'landing/hero', 'en-US', 0, false)).not.toBe(
+        cache.contentKey('p1', 'e1', 'landing/hero', 'en-US', 3, false),
       )
+    })
+
+    it('keys a scoped answer apart from an unscoped one', () => {
+      expect(cache.contentKey('p', 'e', 'k', 'en', 0, true)).not.toBe(
+        cache.contentKey('p', 'e', 'k', 'en', 0, false),
+      )
+    })
+
+    it('leaves every purge pattern matching by prefix', () => {
+      expect(cache.contentKey('p', 'e', 'k', 'en', 0, true)).toMatch(/^q:c:p:e:k:/)
+      expect(cache.contentKey('p', 'e', 'k', 'en', 0, false)).toMatch(/^q:c:p:e:k:/)
     })
 
     it('embeds the environment generation in list keys so one INCR orphans them all', async () => {
@@ -103,8 +114,8 @@ describe('the delivery cache', () => {
 
   describe('invalidateEnvironment', () => {
     it('forgets one environment’s content and retires its listings, leaving the others alone', async () => {
-      const gone = cache.contentKey('p1', 'e1', 'landing/hero', 'en-US', 0)
-      const kept = cache.contentKey('p1', 'e2', 'landing/hero', 'en-US', 0)
+      const gone = cache.contentKey('p1', 'e1', 'landing/hero', 'en-US', 0, false)
+      const kept = cache.contentKey('p1', 'e2', 'landing/hero', 'en-US', 0, false)
       await redis.set(gone, '{}')
       await redis.set(kept, '{}')
       const before = await cache.generation('e1')
@@ -140,8 +151,8 @@ describe('the delivery cache', () => {
     }
 
     /** A warm content entry for `key`, at the depth a default read uses. */
-    const warm = (key: string) => redis.set(`q:c:${projectId}:${envId}:${key}:en-US:3`, 'x')
-    const cached = (key: string) => redis.exists(`q:c:${projectId}:${envId}:${key}:en-US:3`)
+    const warm = (key: string) => redis.set(`q:c:${projectId}:${envId}:${key}:en-US:3:0`, 'x')
+    const cached = (key: string) => redis.exists(`q:c:${projectId}:${envId}:${key}:en-US:3:0`)
 
     beforeAll(async () => {
       documents = harness.app.get(getModelToken(Document.name))
@@ -179,11 +190,11 @@ describe('the delivery cache', () => {
         await cache.invalidateReferrers(projectId, envId, 'named/leaf')
 
         // Three referrers across the two hops, each owning one entry per
-        // locale per inline depth: 3 × 2 × 6.
+        // locale per inline depth per caller kind: 3 × 2 × 6 × 2.
         const deleted = unlink.mock.calls.flat()
-        expect(deleted).toHaveLength(36)
-        expect(new Set(deleted).size).toBe(36)
-        expect(deleted).toContain(`q:c:${projectId}:${envId}:named/c:de-DE:5`)
+        expect(deleted).toHaveLength(72)
+        expect(new Set(deleted).size).toBe(72)
+        expect(deleted).toContain(`q:c:${projectId}:${envId}:named/c:de-DE:5:1`)
         // A `SCAN` here walks a keyspace holding every live session, and would
         // do it once per referrer, inside the publish the caller is waiting on.
         expect(scan).not.toHaveBeenCalled()
@@ -276,9 +287,9 @@ describe('the delivery cache', () => {
     }
 
     const warm = (envId: string, key: string, project = projectId) =>
-      redis.set(`q:c:${project}:${envId}:${key}:en-US:3`, 'x')
+      redis.set(`q:c:${project}:${envId}:${key}:en-US:3:0`, 'x')
     const cached = (envId: string, key: string, project = projectId) =>
-      redis.exists(`q:c:${project}:${envId}:${key}:en-US:3`)
+      redis.exists(`q:c:${project}:${envId}:${key}:en-US:3:0`)
 
     beforeAll(async () => {
       documents = harness.app.get(getModelToken(Document.name))
@@ -405,7 +416,7 @@ describe('the delivery cache', () => {
         // referrer owns are one per locale per inline depth and can be named.
         expect(scan).not.toHaveBeenCalled()
         const deleted = unlink.mock.calls.flat()
-        expect(deleted).toContain(`q:c:${projectId}:${mainId}:named/holder:de-DE:5`)
+        expect(deleted).toContain(`q:c:${projectId}:${mainId}:named/holder:de-DE:5:1`)
       } finally {
         scan.mockRestore()
         unlink.mockRestore()

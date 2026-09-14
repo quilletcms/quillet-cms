@@ -335,7 +335,7 @@ describe('the delivery api', () => {
 
     it('serves the second read from the cache, without touching mongo', async () => {
       await fx.d.content('landing/hero', { locale: 'en-US' }).expect(200)
-      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/hero:en-US:3`)).toBe(1)
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/hero:en-US:3:0`)).toBe(1)
 
       const resolve = jest.spyOn(app.get(ResolverService), 'resolve')
       try {
@@ -375,7 +375,7 @@ describe('the delivery api', () => {
       // Straight after the response, with nothing waited on: the publish awaits
       // its subscribers, so a 200 is already a promise that the cache has
       // forgotten every locale of the key.
-      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/hero:de-DE:3`)).toBe(0)
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/hero:de-DE:3:0`)).toBe(0)
 
       const res = await fx.d.content('landing/hero', { locale: 'de-DE' }).expect(200)
       expect(res.body.content.cta).toBe('New CTA')
@@ -384,12 +384,12 @@ describe('the delivery api', () => {
     it('reflects an unpublish immediately', async () => {
       await live('landing/temp', 'en-US', { v: 1 })
       await fx.d.content('landing/temp').expect(200)
-      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/temp:en-US:3`)).toBe(1)
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/temp:en-US:3:0`)).toBe(1)
 
       await fx.api.unpublish([{ key: 'landing/temp', locale: 'en-US' }]).expect(200)
       // Taking a page down has to reach the cache exactly as putting one up
       // does, or a withdrawn page would stay readable until the TTL expired.
-      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/temp:en-US:3`)).toBe(0)
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/temp:en-US:3:0`)).toBe(0)
       await fx.d.content('landing/temp').expect(404)
     })
 
@@ -399,7 +399,7 @@ describe('the delivery api', () => {
       // `?at=` read bypasses redis in both directions, so a suite that only
       // ever pinned would prove nothing about invalidation at all.
       await fx.d.content('landing/doomed').expect(200)
-      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/doomed:en-US:3`)).toBe(1)
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/doomed:en-US:3:0`)).toBe(1)
       const before = await fx.d.list({ prefix: 'landing/' }).expect(200)
       expect(before.body.items.map((item: { key: string }) => item.key)).toContain('landing/doomed')
 
@@ -407,7 +407,7 @@ describe('the delivery api', () => {
 
       // Deleting is as urgent as unpublishing: the document is gone, and a
       // cached copy of it would outlive it for the whole hour of the TTL.
-      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/doomed:en-US:3`)).toBe(0)
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/doomed:en-US:3:0`)).toBe(0)
       await fx.d.content('landing/doomed').expect(404)
       const after = await fx.d.list({ prefix: 'landing/' }).expect(200)
       expect(after.body.items.map((item: { key: string }) => item.key)).not.toContain(
@@ -418,7 +418,7 @@ describe('the delivery api', () => {
     it('reflects a deletion pushed through sync/bulk the same way', async () => {
       await live('landing/pushed', 'en-US', { v: 1 })
       await fx.d.content('landing/pushed').expect(200)
-      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/pushed:en-US:3`)).toBe(1)
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/pushed:en-US:3:0`)).toBe(1)
       const before = await fx.d.list({ prefix: 'landing/' }).expect(200)
       expect(before.body.items.map((item: { key: string }) => item.key)).toContain('landing/pushed')
 
@@ -426,7 +426,7 @@ describe('the delivery api', () => {
         .bulk({ documents: [], deletions: [{ key: 'landing/pushed', locale: 'en-US' }] })
         .expect(200)
 
-      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/pushed:en-US:3`)).toBe(0)
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:landing/pushed:en-US:3:0`)).toBe(0)
       await fx.d.content('landing/pushed').expect(404)
       const after = await fx.d.list({ prefix: 'landing/' }).expect(200)
       expect(after.body.items.map((item: { key: string }) => item.key)).not.toContain(
@@ -955,8 +955,8 @@ describe('the delivery api', () => {
       await fx.d.content('pages/chain', { refs: 1 }).expect(200)
       await fx.d.content('pages/chain').expect(200)
       expect((await redis.keys('q:c:*:pages/chain:en-US:*')).sort()).toEqual([
-        `q:c:${fx.projectId}:${fx.envId}:pages/chain:en-US:1`,
-        `q:c:${fx.projectId}:${fx.envId}:pages/chain:en-US:3`,
+        `q:c:${fx.projectId}:${fx.envId}:pages/chain:en-US:1:0`,
+        `q:c:${fx.projectId}:${fx.envId}:pages/chain:en-US:3:0`,
       ])
     })
 
@@ -979,7 +979,7 @@ describe('the delivery api', () => {
     it('follows a publish two hops up the chain of referrers', async () => {
       const before = await fx.d.content('pages/deep').expect(200)
       expect(before.body.content).toEqual({ mid: { leaf: { title: 'Leaf' } } })
-      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:pages/deep:en-US:3`)).toBe(1)
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:pages/deep:en-US:3:0`)).toBe(1)
 
       await fx.api
         .put('components/leaf', 'en-US', { type: 'json', content: { title: 'Leaf 2' } })
@@ -988,7 +988,7 @@ describe('the delivery api', () => {
 
       // `pages/deep` does not name `components/leaf` at all: it is reached only
       // by asking who points at `components/mid`, which is the second hop.
-      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:pages/deep:en-US:3`)).toBe(0)
+      expect(await redis.exists(`q:c:${fx.projectId}:${fx.envId}:pages/deep:en-US:3:0`)).toBe(0)
       const after = await fx.d.content('pages/deep').expect(200)
       expect(after.body.content).toEqual({ mid: { leaf: { title: 'Leaf 2' } } })
     })
