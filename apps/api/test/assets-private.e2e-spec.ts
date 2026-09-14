@@ -1,3 +1,6 @@
+import { getModelToken } from '@nestjs/mongoose'
+import type { Model } from 'mongoose'
+import { Asset, type AssetDocument } from '../src/assets/schemas/asset.schema'
 import { assets, createProject, registerAndLogin } from './helpers/factory'
 import { withTestApp, type TestApp } from './setup'
 
@@ -74,6 +77,34 @@ describe('private assets', () => {
     it('refuses a visibility that is neither', async () => {
       const refused = await assets(ctx.app, cookie, slug).list({ visibility: 'secret' }).expect(422)
       expect(refused.body.fields.visibility).toBe('Choose public or private.')
+    })
+
+    it('returns public assets and excludes private ones, the mirror of the private-only case', async () => {
+      const client = assets(ctx.app, cookie, slug)
+      const pub = await client.upload('animated.gif').expect(201)
+      const priv = await client.upload('animated.webp', { visibility: 'private' }).expect(201)
+
+      const publicOnly = await client.list({ visibility: 'public' }).expect(200)
+      const ids = publicOnly.body.items.map((item: { id: string }) => item.id)
+      expect(ids).toContain(pub.body.id)
+      expect(ids).not.toContain(priv.body.id)
+    })
+
+    it('treats a row with no visibility field at all as public — the case the $or exists for', async () => {
+      const client = assets(ctx.app, cookie, slug)
+      const legacy = await client.upload('animated-rotated.webp').expect(201)
+      // Simulates a row written before this branch: no `visibility` at all,
+      // not an explicit `'public'`.
+      const rows = ctx.app.get<Model<AssetDocument>>(getModelToken(Asset.name))
+      await rows.updateOne({ _id: legacy.body.id }, { $unset: { visibility: 1 } }).exec()
+
+      const publicOnly = await client.list({ visibility: 'public' }).expect(200)
+      expect(publicOnly.body.items.map((item: { id: string }) => item.id)).toContain(legacy.body.id)
+
+      const privateOnly = await client.list({ visibility: 'private' }).expect(200)
+      expect(privateOnly.body.items.map((item: { id: string }) => item.id)).not.toContain(
+        legacy.body.id,
+      )
     })
   })
 })
