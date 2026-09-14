@@ -55,4 +55,25 @@ describe('private assets', () => {
     expect(again.body.id).toBe(first.body.id)
     expect(again.body.visibility).toBe('public')
   })
+
+  describe('the listing filter', () => {
+    it('returns only the visibility asked for, and composes with the type filter', async () => {
+      const client = assets(ctx.app, cookie, slug)
+      const pub = await client.upload('clean.svg').expect(201)
+      const priv = await client.upload('rotated.jpg', { visibility: 'private' }).expect(201)
+
+      const privateOnly = await client.list({ visibility: 'private' }).expect(200)
+      const ids = privateOnly.body.items.map((item: { id: string }) => item.id)
+      expect(ids).toContain(priv.body.id)
+      expect(ids).not.toContain(pub.body.id)
+
+      const narrowed = await client.list({ visibility: 'private', mime: 'image/png' }).expect(200)
+      expect(narrowed.body.items.map((item: { id: string }) => item.id)).not.toContain(priv.body.id)
+    })
+
+    it('refuses a visibility that is neither', async () => {
+      const refused = await assets(ctx.app, cookie, slug).list({ visibility: 'secret' }).expect(422)
+      expect(refused.body.fields.visibility).toBe('Choose public or private.')
+    })
+  })
 })

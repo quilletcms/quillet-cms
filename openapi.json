@@ -1016,6 +1016,19 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "visibility",
+            "required": false,
+            "in": "query",
+            "description": "`public` or `private`. Absent returns both.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "public",
+                "private"
+              ]
+            }
           }
         ],
         "responses": {
