@@ -12,6 +12,20 @@ import type { VariantFormat } from '../assets/views'
 /** A year, and never revalidated: the bytes at an asset URL are the bytes (§6.1). */
 export const ASSET_CACHE_CONTROL = 'public, max-age=31536000, immutable'
 
+/**
+ * What a private asset's bytes may be cached as: exactly as long as the token
+ * that opened them, and never by a shared cache.
+ *
+ * `private` rather than `public` even though the token is in the URL, so a
+ * URL-keyed cache would in fact be safe: an edge that ignored the expiry would
+ * be serving bytes nobody may read any more, and an edge is the one copy this
+ * API cannot reach. No `immutable`, because the URL demonstrably does change.
+ */
+export function privateCacheControl(exp: number, now: Date = new Date()): string {
+  const seconds = Math.max(0, Math.floor(exp - now.getTime() / 1000))
+  return `private, max-age=${seconds}`
+}
+
 /** Even an SVG that slipped past the scanner cannot run script, load a remote resource, or reach this origin (§7.5). */
 export const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 

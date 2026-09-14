@@ -1,5 +1,6 @@
 import { getModelToken } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
+import request from 'supertest'
 import { Asset, type AssetDocument } from '../src/assets/schemas/asset.schema'
 import { assets, createProject, registerAndLogin } from './helpers/factory'
 import { withTestApp, type TestApp } from './setup'
@@ -133,6 +134,97 @@ describe('private assets', () => {
       // The same window, so byte-identical: this is what keeps an ETag stable.
       expect(one.body.url).toBe(created.body.url)
       expect(listed.url).toBe(created.body.url)
+    })
+  })
+
+  describe('the bytes route', () => {
+    /** The path and query of a management URL, which is what supertest takes. */
+    const pathOf = (url: string): string => new URL(url).pathname + new URL(url).search
+
+    // Its own project: `pixel.png`, `wide.png`, `photo.jpg`, `still.gif` and
+    // `clean.svg` are all already stored on the file's shared `slug`, at
+    // whatever visibility their earlier test gave them, and dedup on
+    // `(projectId, sha256)` would hand this block someone else's asset — 200
+    // with its original visibility — instead of a fresh 201 of its own.
+    let blockSlug: string
+    beforeAll(async () => {
+      blockSlug = (await createProject(ctx.app, cookie)).slug
+    })
+
+    it('refuses an unsigned request for a private asset with the same 404 as an unknown id', async () => {
+      const created = await assets(ctx.app, cookie, blockSlug)
+        .upload('pixel.png', { visibility: 'private' })
+        .expect(201)
+      const plain = pathOf(created.body.url).split('?')[0]
+
+      const refused = await request(ctx.app.getHttpServer()).get(plain).expect(404)
+      expect(refused.headers['cache-control']).toBe('no-store')
+      expect(refused.headers.etag).toBeUndefined()
+      expect(refused.headers['content-disposition']).toBeUndefined()
+
+      const head = await request(ctx.app.getHttpServer()).head(plain).expect(404)
+      expect(head.headers['cache-control']).toBe('no-store')
+    })
+
+    it('serves a signed request, privately cached and never immutable', async () => {
+      const created = await assets(ctx.app, cookie, blockSlug)
+        .upload('wide.png', { visibility: 'private' })
+        .expect(201)
+
+      const served = await request(ctx.app.getHttpServer())
+        .get(pathOf(created.body.url))
+        .expect(200)
+      expect(served.headers['cache-control']).toMatch(/^private, max-age=\d+$/)
+      expect(served.headers['cache-control']).not.toContain('immutable')
+      expect(served.headers.etag).toBeDefined()
+
+      const maxAge = Number(/max-age=(\d+)/.exec(served.headers['cache-control'])![1])
+      const exp = Number(new URL(created.body.url).searchParams.get('exp'))
+      expect(maxAge).toBeLessThanOrEqual(exp - Math.floor(Date.now() / 1000) + 1)
+    })
+
+    it('refuses a tampered signature and a stretched expiry', async () => {
+      const created = await assets(ctx.app, cookie, blockSlug)
+        .upload('noise.jpg', { visibility: 'private' })
+        .expect(201)
+      const url = new URL(created.body.url)
+      const sig = url.searchParams.get('sig')!
+      const exp = url.searchParams.get('exp')!
+      const base = url.pathname
+
+      await request(ctx.app.getHttpServer())
+        .get(`${base}?exp=${exp}&sig=${sig.slice(0, -1)}${sig.endsWith('A') ? 'B' : 'A'}`)
+        .expect(404)
+      await request(ctx.app.getHttpServer())
+        .get(`${base}?exp=${Number(exp) + 3600}&sig=${sig}`)
+        .expect(404)
+    })
+
+    it('honours the variant query on a signed url', async () => {
+      const created = await assets(ctx.app, cookie, blockSlug)
+        .upload('photo.jpg', { visibility: 'private' })
+        .expect(201)
+      const url = new URL(created.body.url)
+
+      const variant = await request(ctx.app.getHttpServer())
+        .get(`${url.pathname}${url.search}&w=320&f=webp`)
+        .expect(200)
+      expect(variant.headers['content-type']).toBe('image/webp')
+    })
+
+    it('leaves a public asset exactly as it was', async () => {
+      const created = await assets(ctx.app, cookie, blockSlug).upload('clean.svg').expect(201)
+      const served = await request(ctx.app.getHttpServer())
+        .get(pathOf(created.body.url))
+        .expect(200)
+      expect(served.headers['cache-control']).toBe('public, max-age=31536000, immutable')
+    })
+
+    it('serves a public asset that carries a token, ignoring it', async () => {
+      const created = await assets(ctx.app, cookie, blockSlug).upload('still.gif').expect(201)
+      await request(ctx.app.getHttpServer())
+        .get(`${pathOf(created.body.url)}?exp=1&sig=nonsense`)
+        .expect(200)
     })
   })
 })
