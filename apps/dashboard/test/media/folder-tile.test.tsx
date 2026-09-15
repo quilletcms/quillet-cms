@@ -108,17 +108,15 @@ describe('FolderTile', () => {
   /**
    * `manageable={false}` is what the picker leans on for "no internal move
    * here" (spec §10) — not the coincidence that it also happens to pass no
-   * `onMoveInto`/`onFilesDropped`. So this drags an asset onto a tile that
-   * *is* handed both handlers while `manageable` is off, and pins that the
-   * gate itself refuses the drop: no highlight while the drag is over it, and
-   * neither handler fires on release. A caller that flips `manageable` back
-   * on later gets a tile that starts taking the offer, without this test
-   * having to change.
+   * `onMoveInto`. So this drags an asset onto a tile that *is* handed that
+   * handler while `manageable` is off, and pins that the gate itself refuses
+   * the drop: no highlight while the drag is over it, and nothing fires on
+   * release. A caller that flips `manageable` back on later gets a tile that
+   * starts taking the offer, without this test having to change.
    */
   it('takes no internal-move drop while not manageable, even when handlers are offered', () => {
     const asset = fx.assetView()
     const onMoveInto = vi.fn()
-    const onFilesDropped = vi.fn()
     const brand = fx.folderView({ name: 'Brand' })
 
     render(
@@ -130,7 +128,6 @@ describe('FolderTile', () => {
           slug={fx.project.slug}
           manageable={false}
           onMoveInto={onMoveInto}
-          onFilesDropped={onFilesDropped}
         />
       </>,
     )
@@ -147,36 +144,36 @@ describe('FolderTile', () => {
     fireEvent.dragEnd(source, { dataTransfer: data })
 
     expect(onMoveInto).not.toHaveBeenCalled()
-    expect(onFilesDropped).not.toHaveBeenCalled()
   })
 
   /**
-   * The other half of the gate: `manageable` turns off management — delete,
-   * an internal move, being dragged — but an OS file dropped here is an
-   * upload, which the picker's `manageable={false}` tiles still offer (spec
-   * §6.4). This is the boundary Task 10's fix over-reached on, gating
-   * `onFiles` on `manageable` too and leaving the picker's folder tiles
-   * unable to take a file drop at all; this test pins the fix the other way,
-   * the same way the test above pins the internal-move refusal.
+   * A folder tile takes no dropped file, on either surface.
+   *
+   * It used to: a drop here opened the upload dialog with this folder already
+   * chosen, and `manageable` deliberately did *not* gate it, because that was
+   * an upload rather than management. That whole affordance is gone — an
+   * upload is started from the dialog and nowhere else — so what this pins is
+   * the absence, on a tile with every capability turned on.
    */
-  it('still takes an OS file drop while not manageable', () => {
-    const onFilesDropped = vi.fn()
+  it('takes no OS file drop at all — a folder tile is not an upload target', async () => {
     const brand = fx.folderView({ name: 'Brand' })
     const files = [new File(['x'], 'dropped.png', { type: 'image/png' })]
+    const onMoveInto = vi.fn()
 
-    render(
-      <FolderTile
-        folder={brand}
-        onOpen={vi.fn()}
-        slug={fx.project.slug}
-        manageable={false}
-        onFilesDropped={onFilesDropped}
-      />,
+    // Fully manageable — providers because that renders the actions menu,
+    // whose delete mutation wants a QueryClient. The point is that even the
+    // tile with every capability turned on takes no file.
+    renderWithProviders(
+      <FolderTile folder={brand} onOpen={vi.fn()} slug={fx.project.slug} onMoveInto={onMoveInto} />,
     )
 
     const target = screen.getByTestId('folder-tile')
+    fireEvent.dragEnter(target, { dataTransfer: { files, types: ['Files'] } })
     fireEvent.drop(target, { dataTransfer: { files, types: ['Files'] } })
 
-    expect(onFilesDropped).toHaveBeenCalledWith(files)
+    // Not even on a fully manageable tile: an upload is started from the
+    // dialog, and a listing is not a place files land.
+    expect(onMoveInto).not.toHaveBeenCalled()
+    expect(target.className).not.toContain(DROP_OVER.split(' ')[0])
   })
 })

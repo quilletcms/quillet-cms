@@ -182,21 +182,13 @@ describe('dropping on a breadcrumb', () => {
     await waitFor(() => expect(folderNamed('Logos').parentId).toBeNull())
   })
 
-  it('opens the upload dialog pointing at the crumb', async () => {
+  it('takes no file dropped on a crumb — uploads start in the dialog only', async () => {
     await openMedia()
     await userEvent.click(screen.getByRole('button', { name: 'Brand' }))
     const crumb = screen.getByRole('button', { name: 'All files' })
-    const transfer = { files: [png2('dropped.png')], types: ['Files'] }
-    crumb.dispatchEvent(
-      Object.assign(new Event('drop', { bubbles: true, cancelable: true }), {
-        dataTransfer: transfer,
-      }),
-    )
-    await screen.findByRole('dialog', { name: 'Upload files' })
-    expect(screen.getByRole('treeitem', { name: 'No folder' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    )
+    fireEvent.drop(crumb, { dataTransfer: { files: [png2('dropped.png')], types: ['Files'] } })
+    await settle()
+    expect(screen.queryByRole('dialog', { name: 'Upload files' })).toBeNull()
   })
 
   it('does not offer the crumb you are already standing on', async () => {

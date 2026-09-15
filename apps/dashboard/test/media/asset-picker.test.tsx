@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { AssetPicker } from '@/components/media/asset-picker'
@@ -40,13 +40,30 @@ function renderPicker(props: Partial<Parameters<typeof AssetPicker>[0]> = {}) {
   return { chosen, ...renderWithProviders(<Harness />) }
 }
 
-/** A drop of real files on a target, which jsdom has no helper for. */
+/**
+ * Open the picker's nested upload dialog and put files into it.
+ *
+ * The picker has no file input of its own any more — its Upload button opens
+ * an empty dialog and the files are chosen inside that.
+ */
+async function openUploadDialog(...chosen: File[]) {
+  await userEvent.click(screen.getByRole('button', { name: 'Upload' }))
+  const upload = await screen.findByRole('dialog', { name: 'Upload files' })
+  if (chosen.length > 0) {
+    await userEvent.upload(upload.querySelector('input[type="file"]') as HTMLInputElement, chosen)
+  }
+  return upload
+}
+
+/**
+ * A drop of real files on a target, which jsdom has no helper for.
+ *
+ * `fireEvent` rather than a hand-built `dispatchEvent`: the upload dialog is
+ * a nested Radix dialog in its own portal, and a raw event's `dataTransfer`
+ * does not reach React's handler there.
+ */
 function drop(zone: HTMLElement, files: File[]): void {
-  zone.dispatchEvent(
-    Object.assign(new Event('drop', { bubbles: true, cancelable: true }), {
-      dataTransfer: { files, types: ['Files'] },
-    }),
-  )
+  fireEvent.drop(zone, { dataTransfer: { files, types: ['Files'] } })
 }
 
 // The listeners above are per-test and msw keeps them across one, so a later
@@ -239,9 +256,7 @@ describe('the asset picker', () => {
     const { chosen } = renderPicker()
     const dialog = await screen.findByRole('dialog')
     await within(dialog).findByRole('listbox')
-    const input = dialog.querySelector('input[type="file"]') as HTMLInputElement
-    await userEvent.upload(input, new File([fx.pngBytes2x2], 'fresh.png', { type: 'image/png' }))
-    await screen.findByRole('dialog', { name: 'Upload files' })
+    await openUploadDialog(new File([fx.pngBytes2x2], 'fresh.png', { type: 'image/png' }))
     await userEvent.click(screen.getByRole('button', { name: 'Upload 1 file' }))
     await waitFor(() =>
       expect(within(dialog).getByRole('option', { name: 'fresh.png' })).toHaveAttribute(
@@ -255,10 +270,8 @@ describe('the asset picker', () => {
 
   it('uploads through the same dialog, on top of the picker, and leaves the picker open', async () => {
     renderPicker()
-    const dialog = await screen.findByRole('dialog', { name: 'Choose a file' })
-    const input = dialog.querySelector('input[type="file"]') as HTMLInputElement
-    await userEvent.upload(input, new File([fx.pngBytes2x2], 'hero.png', { type: 'image/png' }))
-    await screen.findByRole('dialog', { name: 'Upload files' })
+    await screen.findByRole('dialog', { name: 'Choose a file' })
+    await openUploadDialog(new File([fx.pngBytes2x2], 'hero.png', { type: 'image/png' }))
     await userEvent.click(screen.getByRole('button', { name: 'Upload 1 file' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Upload files' })).toBeNull())
     // The picker is still there, now listing the file that just landed.
@@ -278,9 +291,9 @@ describe('the asset picker', () => {
     renderPicker()
     const dialog = await screen.findByRole('dialog')
     await within(dialog).findByRole('listbox')
-    const input = dialog.querySelector('input[type="file"]') as HTMLInputElement
-    await userEvent.upload(input, new File([fx.pngBytes2x2], 'secret.png', { type: 'image/png' }))
-    const upload = await screen.findByRole('dialog', { name: 'Upload files' })
+    const upload = await openUploadDialog(
+      new File([fx.pngBytes2x2], 'secret.png', { type: 'image/png' }),
+    )
     await userEvent.selectOptions(within(upload).getByLabelText('Visibility'), 'private')
     await userEvent.click(within(upload).getByRole('button', { name: 'Upload 1 file' }))
     await waitFor(() => expect(seen).toEqual(['private']))
@@ -292,18 +305,17 @@ describe('the asset picker', () => {
     const dialog = await screen.findByRole('dialog')
     await within(dialog).findByRole('listbox')
     const before = seen.length
-    // Dropped rather than chosen: the Upload button's own `accept` already
-    // keeps a PDF out of the file chooser, so a drop is the way a refused file
-    // actually reaches the upload dialog this opens.
-    const zone = within(dialog).getByTestId('picker-drop-target')
-    drop(zone, [
+    // Dropped into the upload dialog rather than chosen through its Add
+    // files button, whose own `accept` would keep a PDF out of the chooser —
+    // a drop is how a refused file actually reaches the rows.
+    const upload = await openUploadDialog()
+    drop(within(upload).getByTestId('upload-dialog-drop-target'), [
       new File([fx.pdfBytes], 'logo.pdf', { type: 'application/pdf' }),
       new File([new Uint8Array(101)], 'hero.png', { type: 'image/png' }),
     ])
     // The field's own `accept` and `maxBytes` travel with the dialog (spec
     // §9.4) — this is the picker's one wire onto them. The refusal sentences
     // themselves are `upload-dialog.test.tsx`'s to cover.
-    const upload = await screen.findByRole('dialog', { name: 'Upload files' })
     const [pdf, big] = within(upload).getAllByRole('listitem')
     expect(within(pdf).getByRole('alert')).toHaveTextContent('"logo.pdf" is not one of: image/png.')
     expect(within(big).getByRole('alert')).toHaveTextContent(
@@ -327,10 +339,10 @@ describe('the asset picker', () => {
     // And the pre-flight refuses the wrong family in the API's own sentence
     // (§8.3), which words `video` exactly as it words `image` — inside the
     // upload dialog this drop opens, since `widget` travels there too.
-    drop(within(dialog).getByTestId('picker-drop-target'), [
+    const upload = await openUploadDialog()
+    drop(within(upload).getByTestId('upload-dialog-drop-target'), [
       new File([fx.pngBytes2x2], 'dot.png', { type: 'image/png' }),
     ])
-    const upload = await screen.findByRole('dialog', { name: 'Upload files' })
     const row = within(upload).getByRole('listitem')
     expect(within(row).getByRole('alert')).toHaveTextContent('"dot.png" is not a video.')
   })
@@ -429,21 +441,25 @@ describe('the asset picker', () => {
     expect(within(state_).getByRole('button', { name: 'Load more' })).toBeInTheDocument()
   })
 
-  it('is a drop target too', async () => {
+  it('takes no dropped file itself — its upload dialog is the drop target', async () => {
     renderPicker()
     const dialog = await screen.findByRole('dialog')
     await within(dialog).findByRole('listbox')
-    const zone = within(dialog).getByTestId('picker-drop-target')
     const files = [new File([fx.pngBytes2x2], 'dropped.png', { type: 'image/png' })]
-    zone.dispatchEvent(
-      Object.assign(new Event('dragenter', { bubbles: true }), {
-        dataTransfer: { files, types: ['Files'] },
-      }),
-    )
-    expect(await within(dialog).findByText('Drop files to upload')).toBeInTheDocument()
+
+    // At the listing: nothing happens, and no overlay offers anything.
+    drop(within(dialog).getByRole('listbox'), files)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(screen.queryByRole('dialog', { name: 'Upload files' })).toBeNull()
+    expect(within(dialog).queryByText(/^Drop files/)).toBeNull()
+
+    // Into the dialog the Upload button opens, it does.
+    const upload = await openUploadDialog()
+    const zone = within(upload).getByTestId('upload-dialog-drop-target')
+    fireEvent.dragEnter(zone, { dataTransfer: { files, types: ['Files'] } })
+    expect(await within(upload).findByText('Drop files here')).toBeInTheDocument()
     drop(zone, files)
-    await screen.findByRole('dialog', { name: 'Upload files' })
-    await userEvent.click(screen.getByRole('button', { name: 'Upload 1 file' }))
+    await userEvent.click(within(upload).getByRole('button', { name: 'Upload 1 file' }))
     await waitFor(() =>
       expect(within(dialog).getByRole('option', { name: 'dropped.png' })).toBeInTheDocument(),
     )
@@ -537,12 +553,7 @@ describe('the asset picker', () => {
     const dialog = await screen.findByRole('dialog')
     await within(dialog).findByRole('listbox')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Brand' }))
-    const input = dialog.querySelector('input[type="file"]') as HTMLInputElement
-    await userEvent.upload(
-      input,
-      new File([fx.pngBytes2x2], 'in-folder.png', { type: 'image/png' }),
-    )
-    await screen.findByRole('dialog', { name: 'Upload files' })
+    await openUploadDialog(new File([fx.pngBytes2x2], 'in-folder.png', { type: 'image/png' }))
     await userEvent.click(screen.getByRole('button', { name: 'Upload 1 file' }))
     const brand = state.folders.find((folder) => folder.name === 'Brand')!
     await waitFor(() => expect(sent).toEqual([brand.id]))
@@ -637,14 +648,14 @@ describe('the asset picker', () => {
    * this suite caught it because nothing dropped on a tile rather than on the
    * dialog's own drop zone.
    */
-  it('opens the upload dialog pointed at the folder a file was dropped on', async () => {
+  it('takes no file dropped on one of its folder tiles', async () => {
     renderPicker()
     const dialog = await screen.findByRole('dialog')
     const brandTile = (await within(dialog).findByRole('button', { name: 'Brand' })).closest(
       '[data-testid="folder-tile"]',
     ) as HTMLElement
     drop(brandTile, [new File([fx.pngBytes2x2], 'dropped.png', { type: 'image/png' })])
-    await screen.findByRole('dialog', { name: 'Upload files' })
-    expect(screen.getByRole('treeitem', { name: 'Brand' })).toHaveAttribute('aria-selected', 'true')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(screen.queryByRole('dialog', { name: 'Upload files' })).toBeNull()
   })
 })

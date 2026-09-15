@@ -10,26 +10,31 @@ interface DropZoneProps {
 }
 
 /**
- * Whether a drag carries files from outside the page, rather than text, a
- * link, or one of this page's own tiles.
+ * Whether a drag carries files from outside the browser, rather than text, a
+ * link, or one of the library's own tiles.
  *
  * `Files` is the browser's own entry and nothing but an OS drag has it: a tile
  * picked up by `use-drag-move.ts` carries `application/x-quillet-asset` or
- * `application/x-quillet-folder` and nothing else, so dragging a file across
- * the page never raises this overlay.
+ * `application/x-quillet-folder` and nothing else. Those drags are moves
+ * within the library and have nothing to say to this component.
  */
 function carriesFiles(event: DragEvent): boolean {
   return Array.from(event.dataTransfer?.types ?? []).includes('Files')
 }
 
 /**
- * Its children as a drop target (spec §9.1): the whole page, or the whole
- * picker. A counter rather than a flag, because `dragleave` fires on every
- * child the pointer crosses and a flag would flicker the overlay off over
- * every tile.
+ * Its children as a drop target for files from outside the browser.
  *
- * Purely additive: nothing here is the only way to upload, so the overlay
- * is `aria-hidden` and a keyboard user is served by the button beside it.
+ * One consumer: the upload dialog's body. The Media page and the picker each
+ * had one of these and no longer do — dropping a file on a listing started an
+ * upload nobody had asked for, so starting one is now a deliberate act and
+ * this is the only surface that takes a dropped file.
+ *
+ * A counter rather than a flag, because `dragleave` fires on every child the
+ * pointer crosses and a flag would flicker the overlay off over every row.
+ *
+ * The overlay is `aria-hidden`: it is a hint for a gesture only a pointer can
+ * make, and the Add files button beside it is what serves everybody else.
  */
 export function DropZone({ onFiles, children, className, 'data-testid': testId }: DropZoneProps) {
   const [over, setOver] = useState(false)
@@ -69,7 +74,7 @@ export function DropZone({ onFiles, children, className, 'data-testid': testId }
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl border-2 border-dashed border-ring bg-background/85 text-lg font-medium"
         >
-          Drop files to upload
+          Drop files here
         </div>
       ) : null}
     </div>

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
@@ -18,14 +18,27 @@ const png2 = (name = 'two.png') => new File([fx.pngBytes2x2], name, { type: 'ima
 /** Enough of a JPEG for the sniff — the double never decodes one. */
 const JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0xff, 0xd9])
 
-/** The page with the hidden input Playwright's file chooser and this both feed. */
 async function openMedia() {
   const utils = await renderRoute('/p/acme/media')
   await screen.findByRole('list', { name: 'Files' })
-  const input = screen
-    .getByTestId('media-drop-target')
-    .querySelector('input[type="file"]') as HTMLInputElement
-  return { ...utils, input }
+  return utils
+}
+
+/**
+ * Open the upload dialog and put files into it.
+ *
+ * The page has no file input of its own any more: the button opens an empty
+ * dialog and the files are chosen inside it, so every upload test goes
+ * through here.
+ */
+async function openUploadDialog(...chosen: File[]) {
+  await userEvent.click(screen.getByRole('button', { name: 'Upload files' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Upload files' })
+  if (chosen.length > 0) {
+    const input = dialog.querySelector('input[type="file"]') as HTMLInputElement
+    await userEvent.upload(input, chosen)
+  }
+  return dialog
 }
 
 describe('the media page', () => {
@@ -266,28 +279,27 @@ describe('the media page', () => {
     }
   })
 
-  it('opens the file dialog from the button, on an input that takes several files', async () => {
-    await renderRoute('/p/acme/media')
-    await screen.findByRole('list', { name: 'Files' })
-    const input = screen.getByTestId('media-file-input') as HTMLInputElement
-
-    let opened = 0
-    input.addEventListener('click', () => {
-      opened += 1
-    })
+  it('opens an empty upload dialog from the button, choosing no files on the way', async () => {
+    await openMedia()
     await userEvent.click(screen.getByRole('button', { name: 'Upload files' }))
-    expect(opened).toBe(1)
+
+    const dialog = await screen.findByRole('dialog', { name: 'Upload files' })
+    // Empty: no rows, the prompt in their place, and nothing to send.
+    expect(within(dialog).queryAllByRole('listitem')).toHaveLength(0)
+    expect(
+      within(dialog).getByText('Drop files here, or choose them with Add files.'),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /^Upload \d+ file/ })).toBeDisabled()
+  })
+
+  it('adds files chosen inside the dialog, with their bytes', async () => {
+    await openMedia()
+    const dialog = await openUploadDialog()
+    const input = dialog.querySelector('input[type="file"]') as HTMLInputElement
 
     // The realm patch in `test/setup.ts` is what makes this work at all: a
     // file picked in a test has to arrive with its name *and* its bytes, or
     // every upload test downstream passes while sending nothing.
-    //
-    // Read off the `change` the page reads, rather than off the input after
-    // it: the page's own `onChange` (`media.tsx`) clears the value there so
-    // the same file can be picked twice running — the queue never touched
-    // this input and, since the dialog replaced it, no longer does anything
-    // with the file path at all — and this listener is on the input itself,
-    // so it has the selection before React's delegated one at the root does.
     let chosen: File[] = []
     input.addEventListener('change', () => {
       chosen = [...(input.files ?? [])]
@@ -298,7 +310,10 @@ describe('the media page', () => {
     ])
     expect(chosen.map((file) => file.name)).toEqual(['one.png', 'two.png'])
     expect((await chosen[0].arrayBuffer()).byteLength).toBe(fx.pngBytes.length)
+    // Cleared by the dialog's own `onChange`, so the same file can be picked
+    // twice running.
     expect(input.value).toBe('')
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(2)
   })
 })
 
@@ -309,14 +324,13 @@ describe('uploading through the dialog', () => {
   afterEach(() => server.events.removeAllListeners())
 
   it('opens the dialog for a chosen file and uploads nothing until it is confirmed', async () => {
-    const { input } = await openMedia()
+    await openMedia()
     let posted = 0
     server.events.on('request:start', ({ request }) => {
       if (request.method === 'POST') posted += 1
     })
 
-    await userEvent.upload(input, png2('hero.png'))
-    await screen.findByRole('dialog', { name: 'Upload files' })
+    await openUploadDialog(png2('hero.png'))
     expect(posted).toBe(0)
     expect(screen.queryByRole('region', { name: 'Uploads' })).toBeNull()
 
@@ -327,13 +341,12 @@ describe('uploading through the dialog', () => {
   })
 
   it('lets the API name a file whose own name says nothing', async () => {
-    const { input } = await openMedia()
+    await openMedia()
     // Whitespace and a control character: a name §3.1 cleans away to nothing,
     // which is what sends the API to its `upload<ext>` fallback — the panel
     // and the dialog both call it `Unnamed file` (`rowName`/`UNNAMED`) until
     // the API's own name comes back.
-    await userEvent.upload(input, new File([JPEG_BYTES], '  ', { type: 'image/jpeg' }))
-    await screen.findByRole('dialog', { name: 'Upload files' })
+    await openUploadDialog(new File([JPEG_BYTES], '  ', { type: 'image/jpeg' }))
     await userEvent.click(screen.getByRole('button', { name: 'Upload 1 file' }))
     const row = await screen.findByRole('listitem', { name: 'Unnamed file' })
     await waitFor(() => expect(within(row).getByText('Uploaded')).toBeInTheDocument())
@@ -345,54 +358,38 @@ describe('uploading through the dialog', () => {
     )
   })
 
-  it('opens the dialog for a drop over the page, and says so while dragging', async () => {
+  it('takes no dropped file at all — the page is not a drop target', async () => {
     await openMedia()
-    const target = screen.getByTestId('media-drop-target')
-    const transfer = { files: [png2('dropped.png')], types: ['Files'] }
-    target.dispatchEvent(
-      Object.assign(new Event('dragenter', { bubbles: true }), { dataTransfer: transfer }),
-    )
-    expect(await screen.findByText('Drop files to upload')).toBeInTheDocument()
-    target.dispatchEvent(
-      Object.assign(new Event('drop', { bubbles: true, cancelable: true }), {
-        dataTransfer: transfer,
-      }),
-    )
-    const dialog = await screen.findByRole('dialog', { name: 'Upload files' })
-    expect(within(dialog).getByText('dropped.png')).toBeInTheDocument()
-    expect(screen.queryByText('Drop files to upload')).toBeNull()
-  })
+    let posted = 0
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'POST') posted += 1
+    })
 
-  it('ignores a drag that carries no files, and a drop of none', async () => {
-    await openMedia()
-    const target = screen.getByTestId('media-drop-target')
-    const text = { files: [], types: ['text/plain'] }
-    target.dispatchEvent(
-      Object.assign(new Event('dragenter', { bubbles: true }), { dataTransfer: text }),
-    )
-    expect(screen.queryByText('Drop files to upload')).toBeNull()
-    target.dispatchEvent(
-      Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer: text }),
-    )
-    expect(screen.queryByRole('dialog', { name: 'Upload files' })).toBeNull()
-  })
-
-  it('keeps the overlay up while the pointer crosses the tiles under it', async () => {
-    await openMedia()
-    const target = screen.getByTestId('media-drop-target')
-    const transfer = { files: [png2('dropped.png')], types: ['Files'] }
-    const drag = (type: string) =>
+    // Aimed at the grid, the folder tiles and the breadcrumb in turn: the
+    // three places that used to take a file. An upload is a deliberate act
+    // now, and the dialog is the only surface that starts one.
+    const targets = [
+      files(),
+      screen.getByRole('button', { name: 'Brand' }).closest('[data-testid="folder-tile"]')!,
+      screen.getByRole('button', { name: 'All files' }),
+    ]
+    for (const target of targets) {
+      const transfer = { files: [png2('dropped.png')], types: ['Files'] }
       target.dispatchEvent(
-        Object.assign(new Event(type, { bubbles: true }), { dataTransfer: transfer }),
+        Object.assign(new Event('dragenter', { bubbles: true }), { dataTransfer: transfer }),
       )
-    drag('dragenter')
-    expect(await screen.findByText('Drop files to upload')).toBeInTheDocument()
-    // Onto a tile: one `dragenter` before the `dragleave` of what was left.
-    drag('dragenter')
-    drag('dragleave')
-    expect(screen.getByText('Drop files to upload')).toBeInTheDocument()
-    drag('dragleave')
-    await waitFor(() => expect(screen.queryByText('Drop files to upload')).toBeNull())
+      target.dispatchEvent(
+        Object.assign(new Event('drop', { bubbles: true, cancelable: true }), {
+          dataTransfer: transfer,
+        }),
+      )
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(screen.queryByRole('dialog', { name: 'Upload files' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Uploads' })).toBeNull()
+    expect(screen.queryByText(/^Drop files/)).toBeNull()
+    expect(posted).toBe(0)
   })
 
   it('offers the upload from the empty state too', async () => {
@@ -403,25 +400,20 @@ describe('uploading through the dialog', () => {
     // listing is still in flight, and that one is replaced by this one the
     // moment the page learns there is nothing to list.
     await screen.findByText('No files yet')
-    const button = screen.getByRole('button', { name: 'Upload files' })
-    const click = vi.spyOn(HTMLInputElement.prototype, 'click')
-    await userEvent.click(button)
-    expect(click).toHaveBeenCalled()
-    click.mockRestore()
+    await userEvent.click(screen.getByRole('button', { name: 'Upload files' }))
+    expect(await screen.findByRole('dialog', { name: 'Upload files' })).toBeInTheDocument()
   })
 
   it('starts the dialog pointing at the folder being viewed', async () => {
-    const { input } = await openMedia()
+    await openMedia()
     await userEvent.click(screen.getByRole('button', { name: 'Brand' }))
-    await userEvent.upload(input, png2('hero.png'))
-    await screen.findByRole('dialog', { name: 'Upload files' })
+    await openUploadDialog(png2('hero.png'))
     expect(screen.getByRole('treeitem', { name: 'Brand' })).toHaveAttribute('aria-selected', 'true')
   })
 
   it('files an upload where the dialog says, not where the page stands', async () => {
-    const { input } = await openMedia()
-    await userEvent.upload(input, png2('hero.png'))
-    await screen.findByRole('dialog', { name: 'Upload files' })
+    await openMedia()
+    await openUploadDialog(png2('hero.png'))
     await userEvent.click(screen.getByRole('treeitem', { name: 'Brand' }))
     await userEvent.click(screen.getByRole('button', { name: 'Upload 1 file' }))
     await waitFor(() => {

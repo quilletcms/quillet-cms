@@ -26,11 +26,6 @@ interface FolderTileProps {
    * dragging one of its folders would only ever be the start of a move it
    * cannot finish. Only empty folders can actually be destroyed, which makes
    * this a question of what the dialog is *for* rather than of damage.
-   *
-   * What it does *not* gate: an OS file dropped onto this tile. That is an
-   * upload, not management (spec §6.4), and the picker's whole contract is
-   * choosing or adding a file — so `onFilesDropped` stays live regardless of
-   * `manageable`, the one drop-target capability the picker's tiles keep.
    */
   manageable?: boolean
   /** Something from this page was dropped on this folder. Absent: no moves here. */
@@ -41,8 +36,6 @@ interface FolderTileProps {
    * cycle and depth rules, so a folder that cannot take one never lights up.
    */
   canMoveInto?: (payload: DragPayload) => boolean
-  /** Files from outside were dropped on this folder. */
-  onFilesDropped?: (files: File[]) => void
   /**
    * The project's folders, flat. Read only by `FolderActions`' move dialog,
    * for the tree it offers — nobody else here has a use for the whole list,
@@ -83,17 +76,12 @@ export function FolderTile({
   manageable = true,
   onMoveInto,
   canMoveInto,
-  onFilesDropped,
   folders = [],
 }: FolderTileProps) {
   const target = useDropTarget({
     accepts: (payload) =>
       manageable && onMoveInto !== undefined && (canMoveInto === undefined || canMoveInto(payload)),
     onMove: (payload) => onMoveInto?.(payload),
-    // Not gated on `manageable`: dropping files onto a folder is an upload,
-    // not management, and the picker offers uploads (spec §6.4) even where
-    // it offers no internal move and no delete.
-    ...(onFilesDropped ? { onFiles: onFilesDropped } : {}),
   })
   const source = useDragSource({ kind: 'folder', id: folder.id })
 
