@@ -815,3 +815,76 @@ describe('a multipart body that ends early', () => {
     })
   })
 })
+
+describe('folders', () => {
+  let harness: TestApp
+  let app: INestApplication
+  let cookie: string[]
+  let folderSlug: string
+  let brandId: string
+
+  beforeAll(async () => {
+    harness = await withTestApp()
+    app = harness.app
+    const session = await registerAndLogin(app)
+    cookie = session.cookie
+    folderSlug = (await createProject(app, cookie)).slug
+    const made = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${folderSlug}/folders`)
+      .set('Cookie', cookie)
+      .send({ name: 'Brand' })
+      .expect(201)
+    brandId = made.body.id as string
+  })
+  afterAll(() => harness?.close())
+
+  it('uploads into a folder, and to the root by default', async () => {
+    const client = assets(app, cookie, folderSlug)
+    const inFolder = await client.upload('pixel.png', { folder: brandId }).expect(201)
+    expect(inFolder.body.folderId).toBe(brandId)
+
+    const atRoot = await client.upload('wide.png').expect(201)
+    expect(atRoot.body.folderId).toBeNull()
+  })
+
+  it('refuses an upload naming a folder that is not there', async () => {
+    const refused = await assets(app, cookie, folderSlug)
+      .upload('noise.jpg', { folder: '65f0000000000000000000aa' })
+      .expect(422)
+    expect(refused.body.fields.folder).toBe('No such folder.')
+  })
+
+  it('filters the listing by folder, and composes with the other filters', async () => {
+    const client = assets(app, cookie, folderSlug)
+    const inFolder = await client.upload('photo.jpg', { folder: brandId }).expect(201)
+
+    const listed = await client.list({ folder: brandId }).expect(200)
+    expect(listed.body.items.map((i: { id: string }) => i.id)).toContain(inFolder.body.id)
+
+    const root = await client.list({ folder: 'root' }).expect(200)
+    expect(root.body.items.map((i: { id: string }) => i.id)).not.toContain(inFolder.body.id)
+
+    // photo.jpg is a JPEG, so a PNG filter inside the same folder excludes it.
+    const narrowed = await client.list({ folder: brandId, mime: 'image/png' }).expect(200)
+    expect(narrowed.body.items.map((i: { id: string }) => i.id)).not.toContain(inFolder.body.id)
+  })
+
+  it('moves a file with PATCH, and back to the root', async () => {
+    const client = assets(app, cookie, folderSlug)
+    const made = await client.upload('still.gif').expect(201)
+
+    const moved = await client.patch(made.body.id, { folderId: brandId }).expect(200)
+    expect(moved.body.folderId).toBe(brandId)
+
+    const home = await client.patch(made.body.id, { folderId: null }).expect(200)
+    expect(home.body.folderId).toBeNull()
+  })
+
+  it('keeps dedup’s promise: the same bytes return the existing asset, unmoved', async () => {
+    const client = assets(app, cookie, folderSlug)
+    const first = await client.upload('sample.pdf').expect(201)
+    const again = await client.upload('sample.pdf', { folder: brandId }).expect(200)
+    expect(again.body.id).toBe(first.body.id)
+    expect(again.body.folderId).toBeNull()
+  })
+})

@@ -25,9 +25,12 @@ import { MAX_ALT_LENGTH, normaliseAssetName, normalisedNameOrNull } from './asse
 import { collectAssetReferences } from './asset-references'
 import { AssetUrls } from './asset-urls'
 import { ASSET_CHANGED, type AssetChangedEvent } from './assets.events'
+import { AssetFoldersService } from './folders/asset-folders.service'
+import { NO_SUCH_FOLDER } from './folders/inputs'
 import { isProbed, isStrippable, probeImage, stripRaster } from './image-probe'
 import {
   BAD_VISIBILITY,
+  COULD_NOT_LIST,
   COULD_NOT_SAVE,
   COULD_NOT_UPLOAD,
   encodeAssetCursor,
@@ -82,6 +85,9 @@ export class AssetsService {
     private readonly config: ConfigService,
     private readonly urls: AssetUrls,
     private readonly events: EventEmitter2,
+    // One-directional: `AssetFoldersService` never imports this service, so
+    // there is no cycle.
+    private readonly folders: AssetFoldersService,
   ) {}
 
   /**
@@ -112,6 +118,7 @@ export class AssetsService {
     file: UploadFile,
     alt: string | undefined,
     visibility: string | undefined,
+    folder: string | undefined,
   ): Promise<{ view: AssetView; created: boolean }> {
     if (alt !== undefined && alt.length > MAX_ALT_LENGTH) {
       throw new FieldValidationException(
@@ -128,6 +135,16 @@ export class AssetsService {
       throw new FieldValidationException({ visibility: BAD_VISIBILITY }, COULD_NOT_UPLOAD)
     }
     const chosen = (visibility ?? 'public') as AssetVisibility
+    // Resolved before anything is stored, beside the visibility check, so
+    // every reason a multipart upload can be refused lives in one place. The
+    // canonical id off the resolved document, never the caller's raw string:
+    // Mongoose casts an ObjectId hex string case-insensitively, so a caller
+    // could otherwise store a folder id spelled differently from how the
+    // folder itself is stored.
+    const folderId =
+      folder !== undefined
+        ? await this.resolvedFolderId(ctx, folder, 'folder', COULD_NOT_UPLOAD)
+        : null
     const temps = [file.path]
     try {
       const { assets: settings } = this.config.get()
@@ -244,6 +261,7 @@ export class AssetsService {
           animated,
           alt: alt ?? null,
           visibility: chosen,
+          folderId,
           storageKey: key,
           createdBy: actorRef(ctx.actor),
         })
@@ -286,6 +304,16 @@ export class AssetsService {
     if (query.visibility === 'public') {
       clauses.push({ $or: [{ visibility: 'public' }, { visibility: { $exists: false } }] })
     }
+    // A row written before this field existed has no value and IS at the root,
+    // so the root filter has to take those too — the same reasoning the public
+    // visibility filter two clauses above uses.
+    if (query.folder === 'root') {
+      clauses.push({ $or: [{ folderId: null }, { folderId: { $exists: false } }] })
+    } else if (query.folder !== null) {
+      clauses.push({
+        folderId: await this.resolvedFolderId(ctx, query.folder, 'folder', COULD_NOT_LIST),
+      })
+    }
     if (query.cursor) {
       const { createdAt, id } = query.cursor
       clauses.push({ $or: [{ createdAt: { $lt: createdAt } }, { createdAt, _id: { $lt: id } }] })
@@ -311,6 +339,32 @@ export class AssetsService {
           ? encodeAssetCursor({ createdAt: last.createdAt, id: last._id })
           : null,
       usage: { bytes: project?.assetBytes ?? 0, quotaBytes: quota > 0 ? quota : null },
+    }
+  }
+
+  /**
+   * The canonical id of a folder named on an upload's `folder` part or a
+   * listing's `folder` query parameter, or a field-validation 422 for one
+   * that is malformed or unknown — never the bare 404 `assertExists` throws,
+   * and never the raw request string: a `new Types.ObjectId(...)` on an
+   * unresolved string would 500 on a malformed id, and comparing the raw
+   * string against the `folderId` column would silently match nothing
+   * against a well-formed but differently-cased id.
+   */
+  private async resolvedFolderId(
+    ctx: AssetContext,
+    id: string,
+    field: 'folder' | 'folderId',
+    couldNotMessage: string,
+  ): Promise<Types.ObjectId> {
+    try {
+      const found = await this.folders.assertExists(ctx.project._id, id)
+      return found._id
+    } catch (err) {
+      if (err instanceof NotFoundException) {
+        throw new FieldValidationException({ [field]: NO_SUCH_FOLDER }, couldNotMessage)
+      }
+      throw err
     }
   }
 
@@ -365,6 +419,12 @@ export class AssetsService {
     }
     if (input.alt !== undefined) asset.alt = input.alt
     if (input.visibility !== undefined) asset.visibility = input.visibility
+    if (input.folderId !== undefined) {
+      asset.folderId =
+        input.folderId === null
+          ? null
+          : await this.resolvedFolderId(ctx, input.folderId, 'folderId', COULD_NOT_SAVE)
+    }
     await asset.save()
     await this.announce(ctx, asset._id)
     return this.view(ctx, asset)

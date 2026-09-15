@@ -938,6 +938,9 @@ describe('assets in content', () => {
   /** The owner's asset client for the project the documents live in. */
   let media: AssetsClient
   let d: DeliveryClient
+  /** The owner's session and the project's slug, for the one test that also manages folders. */
+  let ownerCookie: string[]
+  let slug: string
 
   beforeAll(async () => {
     harness = await withTestApp()
@@ -952,11 +955,23 @@ describe('assets in content', () => {
       scopes: ['content:read'],
       env: 'prod',
     })
+    ownerCookie = cookie
+    slug = project.slug
     api = docs(app, cookie, project.slug, 'prod')
     media = assets(app, cookie, project.slug)
     d = delivery(app, project.slug, 'prod', basicAuth(key.keyId, key.secret))
   })
   afterAll(() => harness?.close())
+
+  /** Creates an asset folder through the real endpoint, returning its id. */
+  async function createFolder(name: string): Promise<{ id: string }> {
+    const made = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${slug}/folders`)
+      .set('Cookie', ownerCookie)
+      .send({ name })
+      .expect(201)
+    return made.body as { id: string }
+  }
 
   /** Saves and publishes one document, so a fixture is one line per locale. */
   async function live(key: string, locale: string, content: unknown): Promise<void> {
@@ -1093,6 +1108,29 @@ describe('assets in content', () => {
     expect(
       (await read('pages/about', { locale: 'de-DE' }).expect(200)).body.content.logo.image.alt,
     ).toBe('After')
+  })
+
+  /**
+   * §7's claim, and §9's named test for it: content points at an asset by id,
+   * never by path, so moving one between folders cannot break a reference,
+   * invalidate a delivery cache entry, or change a byte a reader receives.
+   * Folders are an authoring concept (§5) and never reach the delivered
+   * payload at all.
+   */
+  it('a file moved between folders resolves unchanged for a reader', async () => {
+    const png = (await media.upload('rotated.jpg').expect(201)).body
+    await live('pages/mover', 'en-US', { hero: { $asset: png.id } })
+    const before = await read('pages/mover').expect(200)
+    const inlined = before.body.content.hero
+
+    const folder = await createFolder('Brand')
+
+    await media.patch(png.id, { folderId: folder.id }).expect(200)
+
+    const after = await read('pages/mover').expect(200)
+    expect(after.body.content.hero.id).toBe(inlined.id)
+    expect(after.body.content.hero.url).toBe(inlined.url)
+    expect(after.body.content.hero).not.toHaveProperty('folderId')
   })
 
   it('reports a deleted asset as missing on the next read, cached or pinned', async () => {

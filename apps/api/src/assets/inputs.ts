@@ -56,6 +56,10 @@ export const listAssetsQuerySchema = z.object({
     .enum(ASSET_VISIBILITIES, BAD_VISIBILITY)
     .optional()
     .meta({ description: '`public` or `private`. Absent returns both.' }),
+  folder: z
+    .string()
+    .optional()
+    .meta({ description: 'A folder id, or `root`. Absent returns every file in the project.' }),
 })
 
 export type ListAssetsQuery = {
@@ -64,6 +68,7 @@ export type ListAssetsQuery = {
   limit: number
   cursor: AssetCursor | null
   visibility: AssetVisibility | null
+  folder: string | null
 }
 export type AssetCursor = { createdAt: Date; id: string }
 
@@ -76,6 +81,7 @@ export function parseListAssetsQuery(raw: unknown): ListAssetsQuery {
     limit: parsed.data.limit,
     cursor: decodeAssetCursor(parsed.data.cursor),
     visibility: parsed.data.visibility ?? null,
+    folder: parsed.data.folder ?? null,
   }
 }
 
@@ -113,6 +119,7 @@ export const patchAssetSchema = z.strictObject({
     .nullable()
     .optional(),
   visibility: z.enum(ASSET_VISIBILITIES, BAD_VISIBILITY).optional(),
+  folderId: z.string().nullable().optional(),
 })
 export type PatchAssetInput = z.infer<typeof patchAssetSchema>
 
