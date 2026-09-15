@@ -305,7 +305,11 @@ function MediaPage() {
         <ul aria-label="Folders" className={TILE_COLUMNS}>
           {childFolders.map((folder) => (
             <li key={folder.id}>
-              <FolderTile folder={folder} onOpen={(next) => setFolderId(next.id)} />
+              <FolderTile
+                folder={folder}
+                onOpen={(next) => setFolderId(next.id)}
+                slug={project.slug}
+              />
             </li>
           ))}
         </ul>
