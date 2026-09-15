@@ -76,13 +76,15 @@ describe('FolderTile', () => {
   })
 
   // The nested-button bug this shape exists to avoid, pinned the other way
-  // round: pressing the delete affordance must not also open the folder, the
-  // way a `<button>` inside a `<button>` would have made unavoidable.
+  // round: pressing the actions menu — and choosing Delete from it — must not
+  // also open the folder, the way a `<button>` inside a `<button>` would have
+  // made unavoidable.
   it('offers a delete affordance of its own, named after the folder, that does not open it', async () => {
     const onOpen = vi.fn()
     const brand = fx.folderView({ name: 'Brand' })
     renderWithProviders(<FolderTile folder={brand} onOpen={onOpen} slug={fx.project.slug} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Delete Brand' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for Brand' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
     expect(onOpen).not.toHaveBeenCalled()
     const dialog = await screen.findByRole('dialog', { name: 'Delete this folder?' })
     expect(dialog).toHaveTextContent('Brand')
@@ -98,7 +100,7 @@ describe('FolderTile', () => {
     renderWithProviders(
       <FolderTile folder={brand} onOpen={onOpen} slug={fx.project.slug} manageable={false} />,
     )
-    expect(screen.queryByRole('button', { name: 'Delete Brand' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Actions for Brand' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Brand' }))
     expect(onOpen).toHaveBeenCalledWith(brand)
   })
