@@ -480,7 +480,8 @@ describe('browsing folders', () => {
   // would also pass against a tile that had lost the affordance everywhere.
   it('offers a delete affordance on the folder tiles of the Media page', async () => {
     await renderRoute('/p/acme/media')
-    expect(await screen.findByRole('button', { name: 'Delete Brand' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Actions for Brand' }))
+    expect(await screen.findByRole('menuitem', { name: 'Delete' })).toBeInTheDocument()
   })
 
   // Task 8, spec §8: a refused delete says what is inside rather than a bare
@@ -492,7 +493,8 @@ describe('browsing folders', () => {
     const brand = state.folders.find((f) => f.name === 'Brand')!
     state.assets[0].folderId = brand.id
     await renderRoute('/p/acme/media')
-    await userEvent.click(await screen.findByRole('button', { name: 'Delete Brand' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Actions for Brand' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(/1 file/)
   })

@@ -1,17 +1,14 @@
-import { useState } from 'react'
 import { cn } from 'cn'
-import { Folder, Trash2 } from 'lucide-react'
-import { folderInUseMessage } from '@/api/errors'
-import { useDeleteFolder, type FolderView } from '@/api/hooks/folders'
-import { ConfirmDialog } from '@/components/confirm-dialog'
-import { Button } from '@/components/ui/button'
+import { Folder } from 'lucide-react'
+import type { FolderView } from '@/api/hooks/folders'
 import { TILE_FRAME, TILE_HOVER, TILE_THUMB } from './asset-tile'
+import { FolderActions } from './folder-actions'
 import { DROP_OVER, dragSourceProps, useDropTarget, type DragPayload } from './use-drag-move'
 
 interface FolderTileProps {
   folder: FolderView
   onOpen: (folder: FolderView) => void
-  /** For the delete affordance's own mutation — the project this folder is in. */
+  /** For the actions menu's own mutations — the project this folder is in. */
   slug: string
   /**
    * Whether this tile offers to *manage* the folder: delete it, take an
@@ -46,6 +43,14 @@ interface FolderTileProps {
   canMoveInto?: (payload: DragPayload) => boolean
   /** Files from outside were dropped on this folder. */
   onFilesDropped?: (files: File[]) => void
+  /**
+   * The project's folders, flat. Read only by `FolderActions`' move dialog,
+   * for the tree it offers — nobody else here has a use for the whole list,
+   * so the picker, which never renders `FolderActions`, does not have to
+   * assemble one just to pass it through. Defaults to `[]` for exactly that
+   * caller.
+   */
+  folders?: FolderView[]
 }
 
 /**
@@ -54,24 +59,22 @@ interface FolderTileProps {
  * so the grid reads as one thing rather than two kinds of card glued
  * together.
  *
- * Not a single `<button>` any more: opening the folder and deleting it are two
+ * Not a single `<button>` any more: opening the folder and managing it are two
  * different actions, and a button cannot nest inside a button. The open
  * button carries the thumbnail and the name — named by the folder's own name,
- * the way it always was — and the delete button sits over its corner, its own
- * tab stop, revealed on hover or focus rather than permanently on screen: a
- * folder somebody is not looking at has no reason to show a way to destroy it.
+ * the way it always was — and the `⋯` menu sits over its corner, its own tab
+ * stop, revealed on hover or focus rather than permanently on screen: a
+ * folder somebody is not looking at has no reason to show a way to change it.
  *
- * Named `Delete <folder name>` through `aria-label` rather than through
- * visible text, the same trade `environments-panel.tsx` makes for its own
- * per-row delete: several of these sit on one screen, and "Delete" alone
- * would give a screen reader the same name for every one of them.
+ * The whole menu — rename, move, delete — is `FolderActions`, named
+ * `Actions for <folder name>` there for the reason its own doc comment gives.
  *
- * The delete half is `manageable`'s to offer; see the prop for why the picker
- * turns it off — the same flag that keeps this tile from taking an internal
- * move, and from being picked up as the start of one. The wrapper `<div>`
- * carries the drag source: the browser starts a drag from wherever
- * `draggable` sits, and a draggable wrapper around a plain button does not
- * stop the button's own click from reaching it.
+ * The menu is `manageable`'s to offer; see the prop for why the picker turns
+ * it off — the same flag that keeps this tile from taking an internal move,
+ * and from being picked up as the start of one. The wrapper `<div>` carries
+ * the drag source: the browser starts a drag from wherever `draggable` sits,
+ * and a draggable wrapper around a plain button does not stop the button's
+ * own click from reaching it.
  */
 export function FolderTile({
   folder,
@@ -81,6 +84,7 @@ export function FolderTile({
   onMoveInto,
   canMoveInto,
   onFilesDropped,
+  folders = [],
 }: FolderTileProps) {
   const target = useDropTarget({
     accepts: (payload) =>
@@ -123,66 +127,7 @@ export function FolderTile({
         </div>
         <span className="truncate text-sm font-medium">{folder.name}</span>
       </button>
-      {manageable ? <DeleteFolder folder={folder} slug={slug} /> : null}
+      {manageable ? <FolderActions folder={folder} slug={slug} folders={folders} /> : null}
     </div>
-  )
-}
-
-/**
- * The delete half, as a component of its own rather than a branch inside the
- * tile.
- *
- * The mutation and the two pieces of dialog state are hooks, so a branch
- * cannot skip them: written inline they were created on every picker tile too,
- * where `manageable` is `false` and nothing can ever open the dialog. Moving
- * them behind the same condition that renders the button is what actually
- * makes the picker's tile cost nothing.
- */
-function DeleteFolder({ folder, slug }: { folder: FolderView; slug: string }) {
-  const remove = useDeleteFolder(slug)
-  const [open, setOpen] = useState(false)
-  const [failure, setFailure] = useState<string | null>(null)
-
-  return (
-    <ConfirmDialog
-      trigger={
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Delete ${folder.name}`}
-          className="absolute top-1.5 right-1.5 opacity-0 group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
-        >
-          <Trash2 aria-hidden="true" />
-        </Button>
-      }
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next)
-        // A dialog reopened on last time's refusal would be reporting an
-        // attempt nobody has made yet.
-        if (!next) setFailure(null)
-      }}
-      title="Delete this folder?"
-      target={folder.name}
-      description="This cannot be undone."
-      error={failure}
-      confirmLabel="Delete"
-      destructive
-      onConfirm={async () => {
-        setFailure(null)
-        try {
-          await remove.mutateAsync(folder.id)
-        } catch (error) {
-          // The counts, not just "not empty": "empty it first" means nothing
-          // until you know what is still inside. Handed the raw error rather
-          // than guarded with `isApiError` first: `folderInUseMessage` already
-          // answers `copy.somethingWentWrong` for anything that is not an
-          // `ApiError`, so the guard here was the same branch written twice.
-          setFailure(folderInUseMessage(error))
-          throw error
-        }
-      }}
-    />
   )
 }

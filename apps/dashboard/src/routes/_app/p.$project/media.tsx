@@ -335,6 +335,7 @@ function MediaPage() {
                   setFolderId(next.id)
                 }}
                 slug={project.slug}
+                folders={allFolders}
                 onMoveInto={(payload) => moveInto(payload, folder.id)}
                 canMoveInto={(payload) => canMoveInto(payload, folder.id)}
                 onFilesDropped={(files) => openUpload(files, folder.id)}

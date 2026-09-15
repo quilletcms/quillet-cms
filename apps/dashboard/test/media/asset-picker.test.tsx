@@ -603,6 +603,13 @@ describe('the asset picker', () => {
     expect(within(dialog).queryByRole('button', { name: /^Delete/ })).toBeNull()
   })
 
+  it('manages no folders: a dialog for choosing a file offers no menu on one', async () => {
+    renderPicker()
+    const dialog = await screen.findByRole('dialog')
+    await within(dialog).findByRole('button', { name: 'Brand' })
+    expect(within(dialog).queryByRole('button', { name: /^Actions for / })).toBeNull()
+  })
+
   it('badges a private file in the picker too, and says so to a screen reader', async () => {
     state.assets[0].visibility = 'private'
     renderPicker()
