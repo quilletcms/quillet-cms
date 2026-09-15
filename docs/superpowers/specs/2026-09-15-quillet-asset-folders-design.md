@@ -204,6 +204,14 @@ That is what makes "authors only" a sound boundary rather than a shortcut. If a 
 
 - **Media page.** A breadcrumb above the grid, folder tiles before the file tiles, and a "New folder" control beside the upload. The upload lands in whatever folder is being viewed — which means the existing upload controls need the current folder, not a new choice. Navigating into a folder re-runs the listing with `?folder=`.
 - **Asset sheet.** A folder picker, so one file can be moved. A `<select>` of the flat folder list with its paths rendered, not a tree widget: moving a file is a rare, deliberate act, and a select is reachable by keyboard and by screen reader without a custom widget's worth of ARIA.
+
+> **Amended 2026-09-15** by
+> `2026-09-15-quillet-media-file-structure-design.md`. This still holds for the
+> asset sheet, which keeps its `<select>` unchanged. What that design adds is a
+> tree in the two dialogs whose whole job is choosing a folder — the upload
+> dialog and Move to… — where the flattened paths are the thing being read
+> rather than a detail beside other work.
+
 - **Asset picker.** The same breadcrumb and folder tiles, so choosing an image from the editor can browse rather than scroll. The picker's own upload lands in the folder being browsed, matching the Media page.
 - **Empty states.** An empty folder gets its own: "Nothing in this folder" with the upload offered, distinct from the project-wide "No files yet" that already exists. A project with no folders shows no breadcrumb and no folder row at all — the page looks exactly as it does today until somebody makes a folder.
 - **Deleting a folder** shows what is inside when the API refuses, rather than a bare error: the counts the envelope carries, and a sentence saying to empty it first.
