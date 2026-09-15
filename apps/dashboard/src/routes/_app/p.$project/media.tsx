@@ -17,10 +17,11 @@ import { FolderBreadcrumb } from '@/components/media/folder-breadcrumb'
 import { FolderTile } from '@/components/media/folder-tile'
 import { LayoutToggle } from '@/components/media/layout-toggle'
 import { NewFolder } from '@/components/media/new-folder'
+import { UploadDialog } from '@/components/media/upload-dialog'
 import { UploadPanel } from '@/components/media/upload-panel'
 import { useLayoutChoice } from '@/components/media/use-layout-choice'
 import { useUploadQueue } from '@/components/media/use-upload-queue'
-import { VisibilityToggle, type AssetVisibility } from '@/components/media/visibility-toggle'
+import { type AssetVisibility } from '@/components/media/visibility-toggle'
 import { useBreadcrumb } from '@/components/shell/use-shell-slots'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
@@ -97,16 +98,20 @@ function MediaPage() {
   const [open, setOpen] = useState<AssetView | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
-  // What the *next* upload goes up as. Not a filter: it describes files that do
-  // not exist yet, which is why it sits with the upload button rather than with
-  // the search box.
-  const [uploadVisibility, setUploadVisibility] = useState<AssetVisibility>('public')
+  // What the dialog is about to ask about: the files somebody chose or
+  // dropped, and where the gesture said they should go. `null` is "no dialog".
+  // The files and the destination travel together because a drop on a folder
+  // tile decides both at once (spec §3.1).
+  const [pending, setPending] = useState<{ files: File[]; folderId: string | null } | null>(null)
+  const openUpload = (files: File[], into: string | null = folderId) => {
+    if (files.length > 0) setPending({ files, folderId: into })
+  }
   // No `onUploaded`: `useUploadAsset` already invalidates `['assets', slug]`,
   // so a finished upload refreshes the listing on its own with the asset first,
   // because the API orders by upload time. A dedup's asset keeps its original
   // place — the listing is a keyset on `createdAt` and the record is unchanged
   // — and its row is what says so.
-  const queue = useUploadQueue({ slug: project.slug, visibility: uploadVisibility, folderId })
+  const queue = useUploadQueue({ slug: project.slug })
 
   useBreadcrumb([{ label: 'Media' }])
 
@@ -148,11 +153,6 @@ function MediaPage() {
   // filter row, which a brand-new project never renders.
   const uploadControls = (
     <div className="flex items-end gap-3">
-      <VisibilityToggle
-        id="media-upload-visibility"
-        value={uploadVisibility}
-        onChange={setUploadVisibility}
-      />
       {uploadButton}
       <NewFolder slug={project.slug} parentId={folderId} />
     </div>
@@ -174,7 +174,7 @@ function MediaPage() {
     // scrolling `main`'s content box, which is exactly what fits inside its
     // padding — so it never adds a scrollbar of its own.
     <DropZone
-      onFiles={queue.add}
+      onFiles={(files) => openUpload(files)}
       data-testid="media-drop-target"
       className="mx-auto flex min-h-full w-full max-w-6xl flex-col gap-6"
     >
@@ -280,7 +280,7 @@ function MediaPage() {
         aria-hidden="true"
         tabIndex={-1}
         onChange={(event) => {
-          queue.add(Array.from(event.target.files ?? []))
+          openUpload(Array.from(event.target.files ?? []))
           // So the same file can be chosen twice in a row: a `change` only
           // fires when the value changes, and a refused file is exactly the
           // one somebody fixes and picks again.
@@ -342,9 +342,8 @@ function MediaPage() {
         // holds whatever is filed elsewhere: "No files yet" here would be
         // false the moment any other folder had a file in it. No action of its
         // own — `listable` is true here, so the header above is already
-        // offering the Upload, the privacy it goes up with and New folder, and
-        // a second copy would put a second element on `media-upload-visibility`
-        // and give a screen reader two identically named buttons for one job.
+        // offering Upload and New folder, and a second copy would give a
+        // screen reader two identically named buttons for one job.
         <EmptyState
           title="Nothing in this folder"
           description="Upload files while this folder is open and they land in it, or drop them anywhere on this page. Everything filed elsewhere is still under All files."
@@ -359,6 +358,20 @@ function MediaPage() {
         <AssetGrid {...listProps} />
       ) : (
         <AssetTable {...listProps} />
+      )}
+
+      {pending === null ? null : (
+        <UploadDialog
+          slug={project.slug}
+          open
+          onOpenChange={(next) => {
+            if (!next) setPending(null)
+          }}
+          files={pending.files}
+          defaultFolderId={pending.folderId}
+          folders={allFolders}
+          onConfirm={queue.add}
+        />
       )}
 
       <AssetSheet

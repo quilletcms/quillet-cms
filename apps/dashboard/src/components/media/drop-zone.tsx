@@ -9,7 +9,15 @@ interface DropZoneProps {
   'data-testid'?: string
 }
 
-/** Whether a drag carries files, rather than text or a link from the page. */
+/**
+ * Whether a drag carries files from outside the page, rather than text, a
+ * link, or one of this page's own tiles.
+ *
+ * `Files` is the browser's own entry and nothing but an OS drag has it: a tile
+ * picked up by `use-drag-move.ts` carries `application/x-quillet-asset` or
+ * `application/x-quillet-folder` and nothing else, so dragging a file across
+ * the page never raises this overlay.
+ */
 function carriesFiles(event: DragEvent): boolean {
   return Array.from(event.dataTransfer?.types ?? []).includes('Files')
 }
@@ -61,7 +69,7 @@ export function DropZone({ onFiles, children, className, 'data-testid': testId }
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl border-2 border-dashed border-ring bg-background/85 text-lg font-medium"
         >
-          Drop to upload
+          Drop files to upload
         </div>
       ) : null}
     </div>

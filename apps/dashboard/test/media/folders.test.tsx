@@ -339,6 +339,8 @@ describe('browsing folders', () => {
       screen.getByTestId('media-file-input'),
       new File([fx.pngBytes], 'in-folder.png', { type: 'image/png' }),
     )
+    await screen.findByRole('dialog', { name: 'Upload files' })
+    await userEvent.click(screen.getByRole('button', { name: 'Upload 1 file' }))
     const brand = state.folders.find((f) => f.name === 'Brand')!
     await waitFor(() => expect(seen).toEqual([brand.id]))
   })
@@ -413,6 +415,8 @@ describe('browsing folders', () => {
       screen.getByTestId('media-file-input'),
       new File([fx.pngBytes], 'late.png', { type: 'image/png' }),
     )
+    await screen.findByRole('dialog', { name: 'Upload files' })
+    await userEvent.click(screen.getByRole('button', { name: 'Upload 1 file' }))
     const retry = await screen.findByRole('button', { name: 'Retry late.png' })
 
     // Away from Brand, and only then the second attempt.
