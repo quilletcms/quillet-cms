@@ -315,10 +315,11 @@ export class AssetsService {
     // case that does NOT need the `$exists` arm the visibility filter two
     // clauses above carries — `visibility: 'public'` is a real value, so a row
     // without the field genuinely does not match it and that `$or` is
-    // load-bearing. This deviates from §6's spelling deliberately: the two
-    // select exactly the same rows, and a plain equality can serve as the
-    // second prefix key of `{projectId, folderId, createdAt, _id}` for the
-    // sorted scan, which an `$or` cannot.
+    // load-bearing. §6 prescribed the `$or` here too in its first draft and
+    // has since been amended to this: the two select exactly the same rows,
+    // and a plain equality can serve as the second prefix key of
+    // `{projectId, folderId, createdAt, _id}` for the sorted scan, which an
+    // `$or` cannot.
     if (query.folder === 'root') {
       clauses.push({ folderId: null })
     } else if (query.folder !== null) {

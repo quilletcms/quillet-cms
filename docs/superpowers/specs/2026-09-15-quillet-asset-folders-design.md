@@ -188,7 +188,7 @@ Dedup is untouched and keeps the promise it already makes: uploading bytes the p
 
 The alternative — a search that always spans the project and shows each result's path — is defensible and is what some media libraries do. It is not taken here because every other control on that page filters what is in front of you, and one control that silently means something else is the kind of inconsistency people learn by being surprised. If project-wide search turns out to be wanted, it is a later addition with its own affordance, not a reinterpretation of this one.
 
-The `public` half of the visibility filter keeps its `$exists: false` arm; `folder=root` is spelled the same way, `{ $or: [{ folderId: null }, { folderId: { $exists: false } }] }`, for exactly the same reason — a row written before this design has no field, and it *is* at the root.
+The `public` half of the visibility filter keeps its `$exists: false` arm, because `visibility: 'public'` is a real value and a row written before that field existed genuinely does not match it. `folder=root` is **not** spelled the same way. A first draft of this section prescribed `{ $or: [{ folderId: null }, { folderId: { $exists: false } }] }` for the same stated reason, and null is the one case where the `$exists` arm is not needed: in MongoDB an equality to `null` already matches a missing field as well as a stored one, so the two forms select identical documents — verified against a real mongod, including a row written before the field existed. The plain `{ folderId: null }` is what the code uses and what this spec prescribes, because it can serve as the second prefix key of `{projectId, folderId, createdAt, _id}` for the sorted scan and an `$or` cannot.
 
 ## 7. What folders deliberately do not touch
 
