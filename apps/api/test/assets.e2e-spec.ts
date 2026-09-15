@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
 import { getModelToken } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
 import { readFileSync } from 'node:fs'
@@ -10,6 +11,7 @@ import { join } from 'node:path'
 import sharp from 'sharp'
 import request from 'supertest'
 import { ASSET_ID_PATTERN } from '../src/assets/asset-id'
+import { ASSET_CHANGED } from '../src/assets/assets.events'
 import { Asset, type AssetDocument } from '../src/assets/schemas/asset.schema'
 import { ASSET_STORE, type AssetStore } from '../src/assets/store/asset-store'
 import { UNSAFE_SVG } from '../src/assets/svg-scanner'
@@ -1006,6 +1008,28 @@ describe('folders', () => {
     const again = await client.upload('sample.pdf', { folder: brandId }).expect(200)
     expect(again.body.id).toBe(first.body.id)
     expect(again.body.folderId).toBeNull()
+  })
+
+  /**
+   * §7: a folder is an authoring concept and `toInlinedAsset` never emits it,
+   * so a move that changes nothing else re-resolves to a byte-identical
+   * payload. Announcing it would purge every referring document's delivery
+   * cache entry for a change no reader can see.
+   */
+  it('announces a patch only when a delivery-visible field changed', async () => {
+    const client = assets(app, cookie, folderSlug)
+    const asset = await client.upload(await swatch('#22aa66'), { folder: brandId }).expect(201)
+    const emitAsync = jest.spyOn(app.get(EventEmitter2), 'emitAsync')
+    try {
+      await client.patch(asset.body.id, { folderId: null }).expect(200)
+      expect(emitAsync.mock.calls.filter(([name]) => name === ASSET_CHANGED)).toEqual([])
+
+      // A patch that also carries a delivery-visible field still announces.
+      await client.patch(asset.body.id, { folderId: brandId, alt: 'Moved' }).expect(200)
+      expect(emitAsync.mock.calls.filter(([name]) => name === ASSET_CHANGED)).toHaveLength(1)
+    } finally {
+      emitAsync.mockRestore()
+    }
   })
 
   /**
