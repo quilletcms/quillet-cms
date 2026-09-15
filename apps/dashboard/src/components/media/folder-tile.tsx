@@ -1,28 +1,92 @@
+import { useState } from 'react'
 import { cn } from 'cn'
-import { Folder } from 'lucide-react'
-import type { FolderView } from '@/api/hooks/folders'
-import { TILE_BUTTON, TILE_THUMB } from './asset-tile'
+import { Folder, Trash2 } from 'lucide-react'
+import { folderInUseMessage, isApiError } from '@/api/errors'
+import { useDeleteFolder, type FolderView } from '@/api/hooks/folders'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { Button } from '@/components/ui/button'
+import { copy } from '@/lib/copy'
+import { TILE_FRAME, TILE_THUMB } from './asset-tile'
 
 interface FolderTileProps {
   folder: FolderView
   onOpen: (folder: FolderView) => void
+  /** For the delete affordance's own mutation — the project this folder is in. */
+  slug: string
 }
 
 /**
- * One folder as a button, drawn in the same frame a file is (`TILE_BUTTON`
- * and `TILE_THUMB` from `asset-tile.tsx`, both of them shared rather than
- * copied) so the grid reads as one thing rather than two kinds of card glued
- * together. Named by the folder's own name — the text is the button's
- * accessible name with nothing else competing for it, unlike `AssetTile`,
- * which has a size-and-dimensions line to keep out of the name.
+ * One folder as a card, drawn in the same frame a file is (`TILE_FRAME` and
+ * `TILE_THUMB` from `asset-tile.tsx`, both of them shared rather than copied)
+ * so the grid reads as one thing rather than two kinds of card glued
+ * together.
+ *
+ * Not a single `<button>` any more: opening the folder and deleting it are two
+ * different actions, and a button cannot nest inside a button. The open
+ * button carries the thumbnail and the name — named by the folder's own name,
+ * the way it always was — and the delete button sits over its corner, its own
+ * tab stop, revealed on hover or focus rather than permanently on screen: a
+ * folder somebody is not looking at has no reason to show a way to destroy it.
+ *
+ * Named `Delete <folder name>` through `aria-label` rather than through
+ * visible text, the same trade `environments-panel.tsx` makes for its own
+ * per-row delete: several of these sit on one screen, and "Delete" alone
+ * would give a screen reader the same name for every one of them.
  */
-export function FolderTile({ folder, onOpen }: FolderTileProps) {
+export function FolderTile({ folder, onOpen, slug }: FolderTileProps) {
+  const remove = useDeleteFolder(slug)
+  const [open, setOpen] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+
   return (
-    <button type="button" onClick={() => onOpen(folder)} className={TILE_BUTTON}>
-      <div className={cn('flex items-center justify-center', TILE_THUMB)}>
-        <Folder aria-hidden="true" className="size-8 text-foreground/60" />
-      </div>
-      <span className="truncate text-sm font-medium">{folder.name}</span>
-    </button>
+    <div data-testid="folder-tile" className={cn(TILE_FRAME, 'group/folder relative')}>
+      <button
+        type="button"
+        onClick={() => onOpen(folder)}
+        className="flex w-full flex-col gap-1.5 rounded-lg text-left outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        <div className={cn('flex items-center justify-center', TILE_THUMB)}>
+          <Folder aria-hidden="true" className="size-8 text-foreground/60" />
+        </div>
+        <span className="truncate text-sm font-medium">{folder.name}</span>
+      </button>
+      <ConfirmDialog
+        trigger={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Delete ${folder.name}`}
+            className="absolute top-1.5 right-1.5 opacity-0 group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+          >
+            <Trash2 aria-hidden="true" />
+          </Button>
+        }
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next)
+          // A dialog reopened on last time's refusal would be reporting an
+          // attempt nobody has made yet.
+          if (!next) setFailure(null)
+        }}
+        title="Delete this folder?"
+        target={folder.name}
+        description="This cannot be undone."
+        error={failure}
+        confirmLabel="Delete"
+        destructive
+        onConfirm={async () => {
+          setFailure(null)
+          try {
+            await remove.mutateAsync(folder.id)
+          } catch (error) {
+            // The counts, not just "not empty": "empty it first" means
+            // nothing until you know what is still inside.
+            setFailure(isApiError(error) ? folderInUseMessage(error) : copy.somethingWentWrong)
+            throw error
+          }
+        }}
+      />
+    </div>
   )
 }

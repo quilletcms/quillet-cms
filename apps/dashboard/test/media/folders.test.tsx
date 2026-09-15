@@ -469,4 +469,18 @@ describe('browsing folders', () => {
     const list = await screen.findByRole('list', { name: 'Files' })
     expect(within(list).getByRole('button', { name: 'dot.png' })).toBeInTheDocument()
   })
+
+  // Task 8, spec §8: a refused delete says what is inside rather than a bare
+  // "not empty" — the counts are already in the envelope (`contains`), and
+  // "empty it first" means nothing until you know what to empty. `1 file`
+  // rather than an exclusion-only assertion, so this cannot be passing
+  // because the sentence is generic and happens to contain a digit.
+  it('says what is inside when a folder will not delete', async () => {
+    const brand = state.folders.find((f) => f.name === 'Brand')!
+    state.assets[0].folderId = brand.id
+    await renderRoute('/p/acme/media')
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Brand' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/1 file/)
+  })
 })
