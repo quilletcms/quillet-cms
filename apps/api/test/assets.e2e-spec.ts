@@ -1065,18 +1065,22 @@ describe('folders', () => {
     ['the alt is too long', { alt: 'a'.repeat(501) }],
     ['the visibility is not one of ours', { visibility: 'sideways' }],
     ['the folder is not there', { folder: UNKNOWN_FOLDER }],
-  ])('removes the spooled upload when %s', async (_, parts) => {
-    const client = assets(app, cookie, folderSlug)
-    const before = await spooled()
+  ])(
+    'removes the spooled upload when %s',
+    async (_, parts) => {
+      const client = assets(app, cookie, folderSlug)
+      const before = await spooled()
 
-    await client.upload('wide.png', parts).expect(422)
+      await client.upload('wide.png', parts).expect(422)
 
-    let leaked: string[] = []
-    for (let attempt = 0; attempt < 200; attempt++) {
-      leaked = [...(await spooled())].filter((name) => !before.has(name))
-      if (leaked.length === 0) break
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    }
-    expect(leaked).toEqual([])
-  }, 20_000)
+      let leaked: string[] = []
+      for (let attempt = 0; attempt < 200; attempt++) {
+        leaked = [...(await spooled())].filter((name) => !before.has(name))
+        if (leaked.length === 0) break
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      expect(leaked).toEqual([])
+    },
+    20_000,
+  )
 })

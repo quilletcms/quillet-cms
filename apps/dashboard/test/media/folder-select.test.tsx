@@ -81,9 +81,7 @@ describe('FolderSelect', () => {
   it('keeps the root at the top and hands back null when it is chosen', async () => {
     const onChange = vi.fn()
     const { folders, brandLogos } = sameLeafNameTwice()
-    render(
-      <FolderSelect folders={folders} value={brandLogos.id} onChange={onChange} id="folder" />,
-    )
+    render(<FolderSelect folders={folders} value={brandLogos.id} onChange={onChange} id="folder" />)
 
     expect(labels()[0]).toBe('No folder')
     await userEvent.selectOptions(screen.getByLabelText('Folder'), '')
