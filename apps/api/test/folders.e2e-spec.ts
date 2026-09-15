@@ -20,6 +20,20 @@ import { withTestApp, type TestApp } from './setup'
  */
 type WithTreeOf = { treeOf: (projectId: Types.ObjectId) => Promise<unknown> }
 
+/**
+ * The same trick for the delete's own window.
+ *
+ * `remove` counts what a folder holds, deletes it, then counts again. The
+ * thing worth landing a competing write on is the gap between the first count
+ * and the delete, and `contentsOf` is the only seam either side of it.
+ */
+type WithContentsOf = {
+  contentsOf: (
+    projectId: Types.ObjectId,
+    folderId: Types.ObjectId,
+  ) => Promise<{ files: number; folders: number }>
+}
+
 describe('asset folders', () => {
   let ctx: TestApp
   let cookie: string[]
@@ -225,5 +239,73 @@ describe('asset folders', () => {
     const after = await folders.findById(x.body.id).exec()
     expect(after?.name).toBe('UndoX')
     expect(after?.parentId).toBeNull()
+  })
+
+  /**
+   * Item A3: `remove` counts, deletes, and counts again.
+   *
+   * A folder created under this one between the first count and the delete
+   * would otherwise survive as an orphan — holding a `parentId` that names no
+   * row, so invisible on every screen that computes children by `parentId`,
+   * and still occupying a sibling-name slot under the unique index. A
+   * transaction does not close it: the delete and the competing insert touch
+   * different documents and conflict over nothing.
+   */
+  it('puts a folder back when a child lands between the emptiness check and the delete', async () => {
+    const service = ctx.app.get(AssetFoldersService)
+    const folders = ctx.app.get<Model<AssetFolderDocument>>(getModelToken(AssetFolder.name))
+    const doomed = await create({ name: 'RaceDelete' }).expect(201)
+    const original = await folders.findById(doomed.body.id).exec()
+
+    const view = service as unknown as WithContentsOf
+    const realContentsOf = view.contentsOf
+    let reads = 0
+    view.contentsOf = async (projectId: Types.ObjectId, folderId: Types.ObjectId) => {
+      const counts = await realContentsOf.call(service, projectId, folderId)
+      // After the emptiness check has already passed — it saw nothing inside —
+      // and before the delete, which is where a concurrent writer would land.
+      if (++reads === 1) {
+        await folders.create({
+          projectId,
+          name: 'Smuggled',
+          parentId: doomed.body.id,
+          createdBy: 'user:racer',
+        })
+      }
+      return counts
+    }
+
+    try {
+      const refused = await remove(doomed.body.id).expect(409)
+      expect(refused.body.message).toBe('This folder is not empty.')
+      // The counts the post-write check found, not the empty ones the first
+      // check saw: a refusal reporting `{files: 0, folders: 0}` would be
+      // telling the caller to empty a folder it had just called empty.
+      expect(refused.body.contains).toEqual({ files: 0, folders: 1 })
+      expect(reads).toBe(2)
+    } finally {
+      delete (view as Partial<WithContentsOf>).contentsOf
+    }
+
+    // The same document back, id included — the child's `parentId` names it,
+    // and a folder restored under a fresh id would leave that child orphaned
+    // exactly as the delete did.
+    const after = await folders.findById(doomed.body.id).exec()
+    expect(after?.name).toBe('RaceDelete')
+    expect(after?.parentId).toBeNull()
+    // Restored, not re-made: putting a row back is not an edit of it, and a
+    // refreshed `updatedAt` would say somebody changed this folder when what
+    // happened is that nothing did.
+    expect(after?.createdAt).toEqual(original?.createdAt)
+    expect(after?.updatedAt).toEqual(original?.updatedAt)
+
+    // And it is reachable the way every screen reaches it: as the parent of
+    // the row that survived the window.
+    const child = await folders.findOne({ name: 'Smuggled' }).exec()
+    expect(String(child?.parentId)).toBe(doomed.body.id)
+
+    // It is genuinely still deletable, which an orphan's parent would not be.
+    await folders.deleteOne({ _id: child?._id }).exec()
+    await remove(doomed.body.id).expect(204)
   })
 })
