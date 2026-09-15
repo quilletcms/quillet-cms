@@ -1,3 +1,4 @@
+import { MAX_FOLDER_DEPTH } from '../src/assets/folders/folder-name'
 import { ancestorsOf, depthOf, heightOf, type FolderNode } from '../src/assets/folders/tree'
 
 /** `a` at the root, `b` inside it, `c` inside `b`, and `d` at the root. */
@@ -32,8 +33,52 @@ describe('ancestorsOf', () => {
     expect(ancestorsOf('a', byId)).toEqual([])
   })
 
-  it('never includes the folder itself, which is what a cycle check asks', () => {
+  it('never includes the folder itself when the tree is a real tree', () => {
     expect(ancestorsOf('a', byId)).not.toContain('a')
+    expect(ancestorsOf('c', byId)).not.toContain('c')
+  })
+})
+
+/**
+ * The half the post-write guard depends on. That guard asks
+ * `ancestorsOf(folderId).includes(folderId)`, so on a cyclic tree this function
+ * must do the opposite of what it does on a legal one: report the folder as its
+ * own ancestor. It must also terminate, on a cycle of any length — the walk was
+ * once bounded by a link budget of `MAX_FOLDER_DEPTH + 1`, which terminates but
+ * runs out before coming back round to the start on a longer cycle, so the
+ * guard saw nothing and left the cycle committed.
+ */
+describe('ancestorsOf on a cyclic byId', () => {
+  const cyclic = (nodes: FolderNode[]) => new Map(nodes.map((n) => [n.id, n]))
+
+  it('reports a folder in a two-folder cycle as its own ancestor', () => {
+    // The shape two concurrent moves produce: x under y, y under x.
+    const byIdCycle = cyclic([
+      { id: 'x', parentId: 'y' },
+      { id: 'y', parentId: 'x' },
+    ])
+    expect(ancestorsOf('x', byIdCycle)).toContain('x')
+    expect(ancestorsOf('y', byIdCycle)).toContain('y')
+  })
+
+  it('reports a folder that is its own parent as its own ancestor', () => {
+    expect(ancestorsOf('x', cyclic([{ id: 'x', parentId: 'x' }]))).toContain('x')
+  })
+
+  it('sees a cycle longer than the old MAX_FOLDER_DEPTH + 1 link budget', () => {
+    // Nine folders in a ring, so the walk from `f0` needs nine links to come
+    // back to `f0` — three more than the budget the old walk stopped at.
+    const ring = Array.from({ length: 9 }, (_, i) => ({
+      id: `f${i}`,
+      parentId: `f${(i + 1) % 9}`,
+    }))
+    expect(ring.length).toBeGreaterThan(MAX_FOLDER_DEPTH + 1)
+
+    let ancestors: string[] = []
+    expect(() => {
+      ancestors = ancestorsOf('f0', cyclic(ring))
+    }).not.toThrow()
+    expect(ancestors).toContain('f0')
   })
 })
 
