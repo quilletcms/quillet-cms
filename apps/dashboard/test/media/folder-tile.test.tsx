@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AssetTile, TILE_FRAME, TILE_HOVER } from '@/components/media/asset-tile'
 import { FolderTile } from '@/components/media/folder-tile'
+import { DROP_OVER } from '@/components/media/use-drag-move'
+import { dataTransfer } from '../builder/world'
 import { fx } from '../msw/fixtures'
 import { renderWithProviders } from '../render'
 
@@ -99,5 +101,50 @@ describe('FolderTile', () => {
     expect(screen.queryByRole('button', { name: 'Delete Brand' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Brand' }))
     expect(onOpen).toHaveBeenCalledWith(brand)
+  })
+
+  /**
+   * `manageable={false}` is what the picker leans on for "no internal move
+   * here" (spec §10) — not the coincidence that it also happens to pass no
+   * `onMoveInto`/`onFilesDropped`. So this drags an asset onto a tile that
+   * *is* handed both handlers while `manageable` is off, and pins that the
+   * gate itself refuses the drop: no highlight while the drag is over it, and
+   * neither handler fires on release. A caller that flips `manageable` back
+   * on later gets a tile that starts taking the offer, without this test
+   * having to change.
+   */
+  it('takes no internal-move drop while not manageable, even when handlers are offered', () => {
+    const asset = fx.assetView()
+    const onMoveInto = vi.fn()
+    const onFilesDropped = vi.fn()
+    const brand = fx.folderView({ name: 'Brand' })
+
+    render(
+      <>
+        <AssetTile asset={asset} onOpen={vi.fn()} draggable />
+        <FolderTile
+          folder={brand}
+          onOpen={vi.fn()}
+          slug={fx.project.slug}
+          manageable={false}
+          onMoveInto={onMoveInto}
+          onFilesDropped={onFilesDropped}
+        />
+      </>,
+    )
+
+    const source = screen.getByRole('button', { name: new RegExp(asset.name) })
+    const target = screen.getByTestId('folder-tile')
+    const data = dataTransfer()
+
+    fireEvent.dragStart(source, { dataTransfer: data })
+    fireEvent.dragEnter(target, { dataTransfer: data })
+    fireEvent.dragOver(target, { dataTransfer: data })
+    for (const cls of DROP_OVER.split(' ')) expect(target).not.toHaveClass(cls)
+    fireEvent.drop(target, { dataTransfer: data })
+    fireEvent.dragEnd(source, { dataTransfer: data })
+
+    expect(onMoveInto).not.toHaveBeenCalled()
+    expect(onFilesDropped).not.toHaveBeenCalled()
   })
 })
