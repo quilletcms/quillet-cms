@@ -15,6 +15,9 @@ const files = () => screen.getByRole('list', { name: 'Files' })
 
 const png2 = (name = 'two.png') => new File([fx.pngBytes2x2], name, { type: 'image/png' })
 
+/** Enough of a JPEG for the sniff — the double never decodes one. */
+const JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0xff, 0xd9])
+
 /** The page with the hidden input Playwright's file chooser and this both feed. */
 async function openMedia() {
   const utils = await renderRoute('/p/acme/media')
@@ -319,6 +322,25 @@ describe('uploading through the dialog', () => {
     const row = await screen.findByRole('listitem', { name: 'hero.png' })
     await waitFor(() => expect(within(row).getByText('Uploaded')).toBeInTheDocument())
     expect(screen.queryByRole('dialog', { name: 'Upload files' })).toBeNull()
+  })
+
+  it('lets the API name a file whose own name says nothing', async () => {
+    const { input } = await openMedia()
+    // Whitespace and a control character: a name §3.1 cleans away to nothing,
+    // which is what sends the API to its `upload<ext>` fallback — the panel
+    // and the dialog both call it `Unnamed file` (`rowName`/`UNNAMED`) until
+    // the API's own name comes back.
+    await userEvent.upload(input, new File([JPEG_BYTES], '  ', { type: 'image/jpeg' }))
+    await screen.findByRole('dialog', { name: 'Upload files' })
+    await userEvent.click(screen.getByRole('button', { name: 'Upload 1 file' }))
+    const row = await screen.findByRole('listitem', { name: 'Unnamed file' })
+    await waitFor(() => expect(within(row).getByText('Uploaded')).toBeInTheDocument())
+    // `.jpg`, the one spelling the double's `normaliseName` writes for
+    // `image/jpeg` (`test/msw/handlers.ts`'s `EXTENSIONS` map) — never `.jpeg`.
+    const list = screen.getByRole('list', { name: 'Files' })
+    await waitFor(() =>
+      expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent('upload.jpg'),
+    )
   })
 
   it('opens the dialog for a drop over the page, and says so while dragging', async () => {
