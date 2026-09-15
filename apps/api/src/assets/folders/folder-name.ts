@@ -22,23 +22,49 @@ export const nameTooLong = (max: number): string => `Use at most ${max} characte
  */
 const CONTROL = /\p{Cc}/gu
 
+/** Either a usable name, or which of the three rules refused it. */
+type FolderNameCheck = { ok: true; name: string } | { ok: false; problem: string }
+
 /**
- * A folder's name as it is stored, or `null` when nothing usable survives.
- *
- * `null` rather than a thrown error, so the caller decides which sentence the
- * failure earns — the service turns it into a field message, and a test can
- * ask the question without a try/catch.
+ * The one place a raw name is cleaned and judged. Both public functions below
+ * are thin views onto this, so the cleaning logic — and the order the three
+ * rules are checked in — exists exactly once.
  *
  * A slash refuses rather than strips, which is the one place this differs from
  * `normaliseAssetName`: that one takes the basename over a slash because an
  * upload's filename legitimately carries a path, while a folder name carrying
  * one is somebody expecting a tree this model does not build.
  */
-export function normaliseFolderName(raw: string): string | null {
-  if (typeof raw !== 'string') return null
-  if (raw.includes('/') || raw.includes('\\')) return null
+function checkFolderName(raw: string): FolderNameCheck {
+  if (typeof raw !== 'string') return { ok: false, problem: NAME_REQUIRED }
+  if (raw.includes('/') || raw.includes('\\')) return { ok: false, problem: NAME_HAS_SLASH }
   const cleaned = raw.normalize('NFC').replace(CONTROL, '').replace(/\s+/g, ' ').trim()
-  if (cleaned === '') return null
-  if (cleaned.length > MAX_NAME_LENGTH) return null
-  return cleaned
+  if (cleaned === '') return { ok: false, problem: NAME_REQUIRED }
+  if (cleaned.length > MAX_NAME_LENGTH) {
+    return { ok: false, problem: nameTooLong(MAX_NAME_LENGTH) }
+  }
+  return { ok: true, name: cleaned }
+}
+
+/**
+ * A folder's name as it is stored, or `null` when nothing usable survives.
+ *
+ * `null` rather than a thrown error, so the caller decides which sentence the
+ * failure earns — the service turns it into a field message, and a test can
+ * ask the question without a try/catch.
+ */
+export function normaliseFolderName(raw: string): string | null {
+  const checked = checkFolderName(raw)
+  return checked.ok ? checked.name : null
+}
+
+/**
+ * Why a raw name was refused: a slash, a length past the bound, or nothing
+ * usable left over — checked in that order, so a name that is *both* too
+ * long and otherwise fine is refused for its length rather than "Enter a
+ * name.", and a slash is never reported as anything else.
+ */
+export function folderNameProblem(raw: string): string {
+  const checked = checkFolderName(raw)
+  return checked.ok ? NAME_REQUIRED : checked.problem
 }

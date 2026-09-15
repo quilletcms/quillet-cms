@@ -93,7 +93,7 @@ export class AssetFoldersController {
     return this.folders.create(contextOf(req), parsed.data)
   }
 
-  @Patch(':id')
+  @Patch(':folderId')
   @RequireRole('editor')
   @RequireScope('content:write')
   @ApiRoute({
@@ -104,7 +104,7 @@ export class AssetFoldersController {
       'once the call completes. Refused if the move would nest a folder inside ' +
       'itself, inside its own descendant, or past 5 levels deep.',
     auth: [SESSION_AUTH, KEY_AUTH],
-    params: ['project', 'id'],
+    params: ['project', 'folderId'],
     body: patchFolderSchema,
     status: 200,
     response: view('FolderView'),
@@ -113,17 +113,17 @@ export class AssetFoldersController {
   })
   async patch(
     @Req() req: Request,
-    @Param('id') id: string,
+    @Param('folderId') folderId: string,
     @Body() body: unknown,
   ): Promise<FolderView> {
     const parsed = patchFolderSchema.safeParse(body)
     if (!parsed.success) {
       throw new FieldValidationException(zodToFields(parsed.error), COULD_NOT_SAVE_FOLDER)
     }
-    return this.folders.patch(contextOf(req), id, parsed.data)
+    return this.folders.patch(contextOf(req), folderId, parsed.data)
   }
 
-  @Delete(':id')
+  @Delete(':folderId')
   @HttpCode(204)
   @RequireRole('editor')
   @RequireScope('content:write')
@@ -134,12 +134,12 @@ export class AssetFoldersController {
       'Refused with 409 `in_use` while the folder holds any file or subfolder — ' +
       'nothing recurses, so a folder is only ever deleted once it is empty.',
     auth: [SESSION_AUTH, KEY_AUTH],
-    params: ['project', 'id'],
+    params: ['project', 'folderId'],
     status: 204,
     responseDescription: 'The folder is gone.',
     errors: ['forbidden', 'notFound', 'inUse'],
   })
-  async remove(@Req() req: Request, @Param('id') id: string): Promise<void> {
-    await this.folders.remove(contextOf(req), id)
+  async remove(@Req() req: Request, @Param('folderId') folderId: string): Promise<void> {
+    await this.folders.remove(contextOf(req), folderId)
   }
 }

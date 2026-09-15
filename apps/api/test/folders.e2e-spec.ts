@@ -1,4 +1,5 @@
 import request from 'supertest'
+import { MAX_NAME_LENGTH } from '../src/assets/asset-name'
 import { createProject, registerAndLogin } from './helpers/factory'
 import { withTestApp, type TestApp } from './setup'
 
@@ -76,6 +77,21 @@ describe('asset folders', () => {
     await patch(a.body.id, { parentId: b.body.id }).expect(422)
   })
 
+  it('refuses a move into itself even when the id is spelled in a different case', async () => {
+    // Mongoose accepts an ObjectId hex string in either case, so the
+    // self/ancestor check has to compare against the canonical id the
+    // document was resolved to — not the raw string the caller sent.
+    const a = await create({ name: 'CaseA' }).expect(201)
+    const upper = (a.body.id as string).toUpperCase()
+    const intoSelf = await patch(a.body.id, { parentId: upper }).expect(422)
+    expect(intoSelf.body.fields.parentId).toBe('A folder cannot be moved inside itself.')
+  })
+
+  it('refuses a name past the length bound with its own message, not "Enter a name."', async () => {
+    const tooLong = await create({ name: 'a'.repeat(MAX_NAME_LENGTH + 1) }).expect(422)
+    expect(tooLong.body.fields.name).toBe(`Use at most ${MAX_NAME_LENGTH} characters.`)
+  })
+
   it('refuses past the depth cap, on create and on move', async () => {
     let parentId: string | null = null
     const chain: string[] = []
@@ -116,5 +132,36 @@ describe('asset folders', () => {
       .set('Cookie', cookie)
       .send({ name: 'Theirs' })
       .expect(404)
+  })
+
+  it('never leaves a cycle behind two moves racing to land on each other', async () => {
+    const x = await create({ name: 'RaceX' }).expect(201)
+    const y = await create({ name: 'RaceY' }).expect(201)
+
+    // Dispatched together so their reads are likely to interleave: each may
+    // see the other still at the root and pass its own pre-write ancestry
+    // check before either write commits. Whatever order the two writes and
+    // the two post-write checks actually land in, neither request may finish
+    // having produced a cycle — the one thing this pair of moves would
+    // otherwise do silently.
+    const [toY, toX] = await Promise.all([
+      patch(x.body.id, { parentId: y.body.id }),
+      patch(y.body.id, { parentId: x.body.id }),
+    ])
+    for (const res of [toY, toX]) expect([200, 422]).toContain(res.status)
+
+    // Whatever the outcome, walking up from either one must reach a folder
+    // with no parent — the property a cycle would break.
+    const all = await list().expect(200)
+    const byParentId = new Map<string, string | null>(
+      all.body.items.map((f: { id: string; parentId: string | null }) => [f.id, f.parentId]),
+    )
+    const reachesRoot = (start: string): boolean => {
+      let at: string | null = start
+      for (let steps = 0; steps < 10 && at !== null; steps++) at = byParentId.get(at) ?? null
+      return at === null
+    }
+    expect(reachesRoot(x.body.id)).toBe(true)
+    expect(reachesRoot(y.body.id)).toBe(true)
   })
 })
