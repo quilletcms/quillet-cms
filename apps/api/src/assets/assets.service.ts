@@ -143,11 +143,18 @@ export class AssetsService {
       }
       const chosen = (visibility ?? 'public') as AssetVisibility
       // Resolved before anything is stored, beside the visibility check, so
-      // every reason a multipart upload can be refused lives in one place. The
-      // canonical id off the resolved document, never the caller's raw string:
-      // Mongoose casts an ObjectId hex string case-insensitively, so a caller
-      // could otherwise store a folder id spelled differently from how the
-      // folder itself is stored.
+      // every reason a multipart upload can be refused lives in one place.
+      //
+      // The canonical id off the resolved document rather than the caller's
+      // raw string, and NOT because the raw string would store something
+      // different: `Asset.folderId` is a schema-typed `ObjectId` path, so
+      // Mongoose casts on the way into the document it is handed to and a
+      // shouted hex id lands stored exactly as this one does. What the
+      // resolved id buys is that `resolvedFolderId`'s declared
+      // `Promise<Types.ObjectId>` is honest, and that the first consumer to
+      // put this value somewhere Mongoose does NOT cast — a plain comparison,
+      // a `Map` key, a log line — gets the stored spelling rather than the
+      // caller's. Today every consumer passes through a typed slot.
       const folderId =
         folder !== undefined
           ? await this.resolvedFolderId(ctx, folder, 'folder', COULD_NOT_UPLOAD)
@@ -359,10 +366,23 @@ export class AssetsService {
    * The canonical id of a folder named on an upload's `folder` part or a
    * listing's `folder` query parameter, or a field-validation 422 for one
    * that is malformed or unknown — never the bare 404 `assertExists` throws,
-   * and never the raw request string: a `new Types.ObjectId(...)` on an
-   * unresolved string would 500 on a malformed id, and comparing the raw
-   * string against the `folderId` column would silently match nothing
-   * against a well-formed but differently-cased id.
+   * and never the raw request string.
+   *
+   * Two different reasons, only one of which is about matching. A
+   * `new Types.ObjectId(...)` on an unresolved string would 500 on a
+   * malformed id, which is what the malformed-id test pins. The raw string
+   * would NOT, however, silently match nothing: `Asset.folderId` is a
+   * schema-typed `ObjectId` path, so Mongoose casts it on document
+   * construction, on assignment and in the query filter at `.exec()` — a
+   * shouted hex id resolves the same rows and stores the same value.
+   * Returning `found._id` is what makes this function's declared
+   * `Promise<Types.ObjectId>` true, and what keeps it correct for the first
+   * caller that puts the value somewhere no schema casts it. Every caller
+   * today passes through a typed slot.
+   *
+   * (`AssetFoldersService.patch` is the case where the spelling genuinely
+   * does decide the answer: there the id is compared with `===` and used as a
+   * `Map` key, in plain JavaScript, where nothing casts.)
    */
   private async resolvedFolderId(
     ctx: AssetContext,
