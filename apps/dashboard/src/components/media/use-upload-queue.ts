@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { isApiError } from '@/api/errors'
-import { useAssetMaxBytes, useUploadAsset, type AssetView } from '@/api/hooks/assets'
+import { useUploadAsset, type AssetView } from '@/api/hooks/assets'
 import { copy } from '@/lib/copy'
-import type { FileWidget } from '@/lib/mime'
-import { refuseUpload, rowName } from './upload-checks'
+import { rowName } from './upload-checks'
+import type { QueuedUpload } from './upload-dialog'
 
-// Re-exported for the panel and the tests that already read them from here.
-// Task 7 moves those readers to `upload-checks` and drops this line.
-export { rowName, overCapMessage, UNNAMED } from './upload-checks'
+export type { QueuedUpload } from './upload-dialog'
 
 /** How many files go up at once (spec §9.2): enough to fill a connection, few enough never to trip the limiter. */
 const CONCURRENCY = 2
@@ -42,6 +40,12 @@ export interface UploadRow {
    * queued to wherever the page has since scrolled to.
    */
   folderId?: string | null
+  /**
+   * What the dialog's alt box held, fixed when `add()` created the row — the
+   * same capture-at-enqueue rule `visibility` and `folderId` follow. `retry()`
+   * replays it for free.
+   */
+  alt?: string
 }
 
 /**
@@ -78,16 +82,6 @@ interface Options {
   slug: string
   /** Every file that landed — new or already here — as it lands. */
   onUploaded?: (asset: AssetView, existed: boolean) => void
-  /** The field's own type list (§8.2), checked against the declared type before sending. */
-  accept?: string[]
-  /** The field's own size bound (§8.2), which is never the deployment's cap. */
-  maxBytes?: number
-  /** Which widget is asking, for the sentence when a type is refused with no `accept`. */
-  widget?: FileWidget
-  /** The privacy every file in this batch goes up with. Unset lets the API default. */
-  visibility?: 'public' | 'private'
-  /** The folder every file in this batch goes up into. Unset uploads to the root. */
-  folderId?: string | null
 }
 
 /**
@@ -102,27 +96,16 @@ interface Options {
  * breath as its request opens, which is what makes "two at a time" a fact
  * rather than a race against React's next commit.
  *
- * The pre-flight refusals happen before a byte is sent, in the sentences the
- * API would have used: the deployment's cap, so the one number it set is
- * honoured on both ends, and — where the picker was opened by a field — that
- * field's own `accept` and `maxBytes` (§8.3), so nobody spends the project's
- * quota on a file the next save would refuse. Everything else is the server's verdict, placed under the file it
- * is about — `fields.file` for a 422, the envelope's `message` for a 413 or a
- * 409, because on an upload there is only one thing a refusal can be about.
+ * Nothing here refuses a file: the upload dialog is the gate, and the server's
+ * verdict is placed under the file it is about — `fields.file` for a 422, the
+ * envelope's `message` for a 413 or a 409, because on an upload there is only
+ * one thing a refusal can be about.
  *
  * Every row on the wire owns an `AbortController`, so Dismiss and leaving the
  * page both stop the request rather than letting a file nobody is waiting for
  * go on uploading itself.
  */
-export function useUploadQueue({
-  slug,
-  onUploaded,
-  accept,
-  maxBytes,
-  widget,
-  visibility,
-  folderId,
-}: Options) {
+export function useUploadQueue({ slug, onUploaded }: Options) {
   const [rows, setRows] = useState<UploadRow[]>([])
   // The same rows, readable without waiting for a render. Every write goes
   // through `commit`, so the two never disagree.
@@ -130,7 +113,6 @@ export function useUploadQueue({
   // Only `mutateAsync`, which the observer binds once: the mutation object
   // itself is a new value on every render and nothing here wants one.
   const { mutateAsync } = useUploadAsset(slug)
-  const cap = useAssetMaxBytes(slug)
   const inFlight = useRef(0)
   /** The controller of every row on the wire, by row id. */
   const open = useRef(new Map<string, AbortController>())
@@ -165,6 +147,7 @@ export function useUploadQueue({
     patch(row.id, { status: 'uploading' })
     mutateAsync({
       file: row.file,
+      alt: row.alt,
       visibility: row.visibility,
       folderId: row.folderId,
       signal: controller.signal,
@@ -193,24 +176,27 @@ export function useUploadQueue({
     inFlight.current -= 1
   }
 
-  function add(files: File[]) {
-    const fresh: UploadRow[] = files.map((file) => {
-      const name = rowName(file)
-      const message = refuseUpload(file, name, { cap, accept, maxBytes, widget })
-      return {
-        id: `u${(nextRow += 1)}`,
-        file,
-        name,
-        status: message === null ? 'queued' : 'failed',
-        progress: 0,
-        message,
-        // Nothing about the same bytes changes on a second try.
-        retryable: false,
-        // Fixed now, at enqueue: see `UploadRow.visibility` and `UploadRow.folderId`.
-        visibility,
-        folderId,
-      }
-    })
+  /**
+   * Rows for files somebody has already decided about.
+   *
+   * No checks here any more: the upload dialog is the gate (spec §3.1), and it
+   * is the only thing that calls this. A second copy of the refusals in the
+   * sender would be a branch nothing could ever take.
+   */
+  function add(items: QueuedUpload[]) {
+    const fresh: UploadRow[] = items.map(({ file, alt, visibility, folderId }) => ({
+      id: `u${(nextRow += 1)}`,
+      file,
+      name: rowName(file),
+      status: 'queued',
+      progress: 0,
+      message: null,
+      retryable: false,
+      // Fixed now, at enqueue: see `UploadRow.visibility`.
+      visibility,
+      folderId,
+      alt,
+    }))
     commit([...queue.current, ...fresh])
     pump()
   }
