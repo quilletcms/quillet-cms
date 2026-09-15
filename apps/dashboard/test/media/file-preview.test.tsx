@@ -1,3 +1,4 @@
+import { StrictMode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { TypeGlyph } from '@/components/media/asset-tile'
@@ -28,6 +29,33 @@ describe('useFilePreview', () => {
     render(<Preview file={pdf} />)
     expect(screen.getByText('no preview')).toBeInTheDocument()
     expect(create).not.toHaveBeenCalled()
+  })
+
+  // The app renders under <StrictMode> (src/main.tsx), which double-invokes
+  // effects — mount, cleanup, remount — in development. A version of this
+  // hook that minted the URL in `useMemo` and revoked it from a separate
+  // effect handed the page the *first* of the two URLs StrictMode creates,
+  // after that one had already been revoked: a broken image, and a leaked
+  // second blob for the life of the tab. Creating and revoking in the same
+  // effect invocation is what this test is pinning down.
+  it('never hands the page a URL that has already been revoked, under StrictMode', () => {
+    let made = 0
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:made-${++made}`)
+    const revoked: string[] = []
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url: string) => {
+      revoked.push(url)
+    })
+    const png = new File([new Uint8Array(1)], 'hero.png', { type: 'image/png' })
+
+    render(
+      <StrictMode>
+        <Preview file={png} />
+      </StrictMode>,
+    )
+
+    const src = screen.getByTestId('preview').getAttribute('src')
+    expect(src).not.toBeNull()
+    expect(revoked).not.toContain(src)
   })
 })
 
