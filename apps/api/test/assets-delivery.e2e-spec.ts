@@ -520,7 +520,7 @@ describe('delivering asset bytes', () => {
 
     it('waits for the replica holding the transform lock, and serves what it wrote', async () => {
       const key = variantKey(await projectOf(wide.id), wide.id, 320, 'webp')
-      await harness.redis.set(`q:av:${wide.id}:320.webp`, '1', 'EX', 30, 'NX')
+      await harness.redis.set(`av:${wide.id}:320.webp`, '1', 'EX', 30, 'NX')
       // "The other replica" finishes 300 ms later with a 1×1 webp of its own.
       const theirs = await sharp({
         create: { width: 1, height: 1, channels: 3, background: '#000' },
@@ -535,7 +535,7 @@ describe('delivering asset bytes', () => {
       )
       const res = await bytesOf(fx.slug, wide.id, '?w=320&f=webp').expect(200)
       expect(Buffer.from(res.body).equals(theirs)).toBe(true)
-      await harness.redis.del(`q:av:${wide.id}:320.webp`)
+      await harness.redis.del(`av:${wide.id}:320.webp`)
       await rm(path, { force: true })
     })
 
@@ -543,10 +543,10 @@ describe('delivering asset bytes', () => {
       // A replica that died mid-transform leaves its lock to expire. The next
       // reader takes it over and makes the variant, so a stuck lock costs the
       // URL its TTL and never its availability.
-      await harness.redis.set(`q:av:${photo.id}:320.jpeg`, '1', 'EX', 1, 'NX')
+      await harness.redis.set(`av:${photo.id}:320.jpeg`, '1', 'EX', 1, 'NX')
       const res = await bytesOf(fx.slug, photo.id, '?w=320&f=jpeg').expect(200)
       expect((await sharp(Buffer.from(res.body)).metadata()).width).toBe(320)
-      await harness.redis.del(`q:av:${photo.id}:320.jpeg`)
+      await harness.redis.del(`av:${photo.id}:320.jpeg`)
     }, 15_000)
 
     /**
@@ -560,7 +560,7 @@ describe('delivering asset bytes', () => {
       const service = app.get(VariantsService) as unknown as { waitMs: number }
       const budget = service.waitMs
       service.waitMs = 500
-      await harness.redis.set(`q:av:${photo.id}:640.webp`, '1', 'EX', 30, 'NX')
+      await harness.redis.set(`av:${photo.id}:640.webp`, '1', 'EX', 30, 'NX')
       try {
         const res = await bytesOf(fx.slug, photo.id, '?w=640&f=webp').expect(503)
         expect(res.body).toEqual({
@@ -575,7 +575,7 @@ describe('delivering asset bytes', () => {
         ).toBeNull()
       } finally {
         service.waitMs = budget
-        await harness.redis.del(`q:av:${photo.id}:640.webp`)
+        await harness.redis.del(`av:${photo.id}:640.webp`)
       }
     }, 15_000)
 

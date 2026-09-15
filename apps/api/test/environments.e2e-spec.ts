@@ -25,7 +25,7 @@ import {
   type TestKey,
   type TestProject,
 } from './helpers/factory'
-import { withTestApp } from './setup'
+import { withTestApp, testKeys } from './setup'
 
 describe('environment deletion', () => {
   let ctx: Awaited<ReturnType<typeof withTestApp>>
@@ -226,8 +226,8 @@ describe('environment deletion', () => {
       basicAuth(boundDelivery.keyId, boundDelivery.secret),
     )
     await site.content('landing/hero', { locale: 'en-US' }).expect(200)
-    expect(await ctx.redis.keys(`q:c:${project.id}:${stagingId}:*`)).not.toEqual([])
-    const generationBefore = Number((await ctx.redis.get(`q:gen:${stagingId}`)) ?? 0)
+    expect(await testKeys(ctx.redis, `c:${project.id}:${stagingId}:*`)).not.toEqual([])
+    const generationBefore = Number((await ctx.redis.get(`gen:${stagingId}`)) ?? 0)
 
     const res = await http()
       .delete(`/api/v1/projects/${project.slug}/environments/staging`)
@@ -295,8 +295,8 @@ describe('environment deletion', () => {
     await site.content('landing/hero', { locale: 'en-US' }).expect(401)
 
     // And the cache no longer holds an answer for it.
-    expect(await ctx.redis.keys(`q:c:${project.id}:${stagingId}:*`)).toEqual([])
-    expect(Number(await ctx.redis.get(`q:gen:${stagingId}`))).toBe(generationBefore + 1)
+    expect(await testKeys(ctx.redis, `c:${project.id}:${stagingId}:*`)).toEqual([])
+    expect(Number(await ctx.redis.get(`gen:${stagingId}`))).toBe(generationBefore + 1)
   })
 
   it('deleting twice answers 404 the second time', async () => {

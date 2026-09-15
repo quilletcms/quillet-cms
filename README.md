@@ -83,16 +83,24 @@ had unrelated containers on 6379, 6380 and 9000. `REDIS_URL` and
 `ASSET_S3_ENDPOINT` in `.env.example` match. Tests take the same defaults and
 can be pointed elsewhere with `TEST_REDIS_URL` and `TEST_S3_ENDPOINT`.
 
-**Two suite runs must not share one Redis.** Sessions, rate-limit counters and
-the delivery and transform locks all live in Redis under fixed key prefixes, and
-the test harness flushes the database it is given — so a second run started
-beside the first wipes its data mid-flight. It does not fail as a collision:
-it fails as **spurious `401`s and `429`s** in suites that have nothing to do with
-either run, because a session was flushed out from under a request or a
-rate-limit counter was reset or inflated by the other. Give each concurrent run
-its own Redis with `TEST_REDIS_URL` — a second published port, or at least a
-different database number — and the same applies to two worktrees running
-`npm test -w apps/api` at the same time.
+**Two suite runs can share one Redis.** Everything Quillet writes there —
+sessions, rate-limit counters, the delivery cache, the transform locks — lives
+under `REDIS_KEY_PREFIX`, and the test harness gives each _run_ a namespace of
+its own (`q:t<random>w<worker>:`) rather than a database. Cleanup between suites
+deletes that namespace and nothing else, so a second run started beside the
+first cannot touch it, whatever database either was pointed at.
+
+This used to be the other way round, and the advice here used to be wrong in a
+way worth knowing about if you are reading an older branch: the harness replaced
+the database in `TEST_REDIS_URL` with the Jest worker number and then flushed
+it, so "give the other run a different database number" did nothing at all —
+worker 1 of both runs landed on database 1 regardless. It never failed as a
+visible collision; it failed as **spurious `401`s and `429`s** in suites with
+nothing to do with either run, because a session had been flushed out from under
+a request or a counter reset by the other one.
+
+`TEST_REDIS_URL` is still honoured in full, database included, if you would
+rather keep runs on separate databases or separate servers anyway.
 
 MinIO's images come from `quay.io/minio/*` rather than Docker Hub, which no
 longer serves `minio/minio` anonymously. The credentials are fixed at
@@ -1535,6 +1543,7 @@ the two in step.
 | `PORT`                                  | `3000`  | Port the API listens on.                                                                                                                                 |
 | `MONGO_URI`                             | —       | Mongo connection string. Must be a replica set: `sync/bulk` is a transaction.                                                                            |
 | `REDIS_URL`                             | —       | Sessions, rate limit counters, delivery cache.                                                                                                           |
+| `REDIS_KEY_PREFIX`                      | `q:`    | What every Redis key begins with. Change it only to share one Redis between installations that must not see each other.                                  |
 | `SESSION_SECRET`                        | —       | Signs the session cookie; rotating it invalidates every session. At least 32 characters.                                                                 |
 | `BASE_URL`                              | —       | Where this deployment is reachable.                                                                                                                      |
 | `LOG_LEVEL`                             | `info`  | `debug`, `info`, `warn` or `error`. One JSON object per line on stdout.                                                                                  |
