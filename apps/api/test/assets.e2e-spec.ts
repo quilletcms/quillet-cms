@@ -823,6 +823,28 @@ describe('folders', () => {
   let folderSlug: string
   let brandId: string
 
+  /** Well formed, and no folder has it. */
+  const UNKNOWN_FOLDER = '65f0000000000000000000aa'
+  /** Not an ObjectId at all: this one is refused by `assertExists`'s validity check. */
+  const MALFORMED_FOLDER = 'not-an-id'
+
+  const idsOf = (res: { body: { items: { id: string }[] } }): string[] =>
+    res.body.items.map((item) => item.id)
+
+  /**
+   * A tiny PNG of exactly this colour, as an upload part. Dedup is on the
+   * bytes, so a test that needs an asset of its own asks for a colour no other
+   * test in this block uses rather than racing the fixtures for a free one.
+   */
+  async function swatch(colour: string): Promise<[Buffer, string]> {
+    const bytes = await sharp({
+      create: { width: 4, height: 4, channels: 3, background: colour },
+    })
+      .png()
+      .toBuffer()
+    return [bytes, `swatch${colour.slice(1)}.png`]
+  }
+
   beforeAll(async () => {
     harness = await withTestApp()
     app = harness.app
@@ -849,24 +871,99 @@ describe('folders', () => {
 
   it('refuses an upload naming a folder that is not there', async () => {
     const refused = await assets(app, cookie, folderSlug)
-      .upload('noise.jpg', { folder: '65f0000000000000000000aa' })
+      .upload('noise.jpg', { folder: UNKNOWN_FOLDER })
       .expect(422)
     expect(refused.body.fields.folder).toBe('No such folder.')
+    expect(refused.body.message).toBe('Could not upload the file.')
+  })
+
+  it('refuses a listing naming a folder that is not there', async () => {
+    const refused = await assets(app, cookie, folderSlug).list({ folder: UNKNOWN_FOLDER })
+    expect(refused.status).toBe(422)
+    expect(refused.body.fields.folder).toBe('No such folder.')
+    expect(refused.body.message).toBe('Could not list the files.')
+  })
+
+  it('refuses a move into a folder that is not there', async () => {
+    const client = assets(app, cookie, folderSlug)
+    const made = await client.upload('animated.gif').expect(201)
+    const refused = await client.patch(made.body.id, { folderId: UNKNOWN_FOLDER }).expect(422)
+    expect(refused.body.fields.folderId).toBe('No such folder.')
+    expect(refused.body.message).toBe('Could not save the file.')
+  })
+
+  /**
+   * A well-formed id that misses and an id that is not an ObjectId at all take
+   * different routes through `assertExists` — a lookup that finds nothing, and
+   * the validity check before it. Both owe the caller the same 422; the second
+   * is the one that would otherwise be a 500 from a cast.
+   */
+  it('refuses a folder id that is not an id at all, on every path', async () => {
+    const client = assets(app, cookie, folderSlug)
+    const made = await client.upload('animated.webp').expect(201)
+
+    const uploaded = await client.upload('huge.png', { folder: MALFORMED_FOLDER }).expect(422)
+    expect(uploaded.body.fields.folder).toBe('No such folder.')
+    expect(uploaded.body.message).toBe('Could not upload the file.')
+
+    const listed = await client.list({ folder: MALFORMED_FOLDER })
+    expect(listed.status).toBe(422)
+    expect(listed.body.fields.folder).toBe('No such folder.')
+    expect(listed.body.message).toBe('Could not list the files.')
+
+    const moved = await client.patch(made.body.id, { folderId: MALFORMED_FOLDER }).expect(422)
+    expect(moved.body.fields.folderId).toBe('No such folder.')
+    expect(moved.body.message).toBe('Could not save the file.')
+  })
+
+  /**
+   * The Task 4 Critical, one layer up: Mongoose casts an ObjectId hex string
+   * case-insensitively, so `assertExists` happily resolves an id the caller
+   * shouted — and anything downstream that keeps the caller's raw string then
+   * compares or stores a value that matches nothing. Every path has to carry
+   * the canonical id off the resolved document.
+   */
+  it('resolves a folder id spelled in a different case, on every path', async () => {
+    const client = assets(app, cookie, folderSlug)
+    const shouted = brandId.toUpperCase()
+    expect(shouted).not.toBe(brandId)
+
+    const uploaded = await client.upload('rotated.jpg', { folder: shouted }).expect(201)
+    expect(uploaded.body.folderId).toBe(brandId)
+
+    const listed = await client.list({ folder: shouted }).expect(200)
+    expect(idsOf(listed)).toContain(uploaded.body.id)
+
+    const atRoot = await client.upload('animated-rotated.webp').expect(201)
+    const moved = await client.patch(atRoot.body.id, { folderId: shouted }).expect(200)
+    expect(moved.body.folderId).toBe(brandId)
   })
 
   it('filters the listing by folder, and composes with the other filters', async () => {
     const client = assets(app, cookie, folderSlug)
     const inFolder = await client.upload('photo.jpg', { folder: brandId }).expect(201)
+    const pngInFolder = await client
+      .upload(await swatch('#cc3366'), { folder: brandId })
+      .expect(201)
+    const atRoot = await client.upload('clean.svg').expect(201)
 
     const listed = await client.list({ folder: brandId }).expect(200)
-    expect(listed.body.items.map((i: { id: string }) => i.id)).toContain(inFolder.body.id)
+    expect(idsOf(listed)).toContain(inFolder.body.id)
+    expect(idsOf(listed)).not.toContain(atRoot.body.id)
 
+    // Both halves, deliberately: an exclusion on its own also passes on an
+    // empty page, so a root clause that matched *nothing* would look right.
     const root = await client.list({ folder: 'root' }).expect(200)
-    expect(root.body.items.map((i: { id: string }) => i.id)).not.toContain(inFolder.body.id)
+    expect(idsOf(root)).toContain(atRoot.body.id)
+    expect(idsOf(root)).not.toContain(inFolder.body.id)
 
-    // photo.jpg is a JPEG, so a PNG filter inside the same folder excludes it.
+    // photo.jpg is a JPEG, so a PNG filter inside the same folder excludes it
+    // — while the swatch, which is inside the folder and is a PNG, survives
+    // both clauses. Same reason as above: an exclusion alone cannot tell a
+    // composed filter from one that returns nothing at all.
     const narrowed = await client.list({ folder: brandId, mime: 'image/png' }).expect(200)
-    expect(narrowed.body.items.map((i: { id: string }) => i.id)).not.toContain(inFolder.body.id)
+    expect(idsOf(narrowed)).toContain(pngInFolder.body.id)
+    expect(idsOf(narrowed)).not.toContain(inFolder.body.id)
   })
 
   it('moves a file with PATCH, and back to the root', async () => {
