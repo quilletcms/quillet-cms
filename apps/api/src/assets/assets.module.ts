@@ -13,6 +13,7 @@ import { AssetSigner } from './asset-signer'
 import { AssetUrls } from './asset-urls'
 import { AssetsController } from './assets.controller'
 import { AssetsService } from './assets.service'
+import { AssetFoldersController } from './folders/asset-folders.controller'
 import { AssetFoldersService } from './folders/asset-folders.service'
 import { AssetFolder, AssetFolderSchema } from './folders/schemas/asset-folder.schema'
 import { Asset, AssetSchema, type AssetDocument } from './schemas/asset.schema'
@@ -48,7 +49,7 @@ import { VariantsService } from './variants.service'
       { name: DocumentVersion.name, schema: DocumentVersionSchema },
     ]),
   ],
-  controllers: [AssetsController],
+  controllers: [AssetsController, AssetFoldersController],
   providers: [
     assetStoreProvider,
     AssetsService,

@@ -9,6 +9,7 @@ import {
   assetViewSchema,
   inlinedAssetSchema,
 } from '../assets/views.schema'
+import { folderListSchema, folderViewSchema } from '../assets/folders/views.schema'
 import { userViewSchema } from '../auth/views.schema'
 import {
   deliveryFolderMetaSchema,
@@ -86,6 +87,8 @@ export const RESPONSE_VIEWS = {
   EnvironmentDeletion: environmentDeletionSchema,
   EnvironmentDetailView: environmentDetailViewSchema,
   EnvironmentView: environmentViewSchema,
+  FolderList: folderListSchema,
+  FolderView: folderViewSchema,
   InlinedAsset: inlinedAssetSchema,
   KeyView: keyViewSchema,
   Liveness: livenessSchema,
