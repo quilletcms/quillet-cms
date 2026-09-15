@@ -1,8 +1,8 @@
-import { useRef, useState, type KeyboardEvent } from 'react'
 import { cn } from 'cn'
 import { ChevronRight, Folder, FolderOpen } from 'lucide-react'
 import type { FolderView } from '@/api/hooks/folders'
 import { useFolderTree, type TreeRow } from './use-folder-tree'
+import { useTreeRoving } from './use-tree-roving'
 
 export interface FolderTreeProps {
   /** The project's folders, flat — the same list `useFolders` hands back. */
@@ -27,8 +27,10 @@ export interface FolderTreeProps {
  * tree.
  *
  * One tab stop for the whole widget, moved by the arrows — the roving
- * `tabIndex` the ARIA tree pattern asks for. A dialog whose tree cost one tab
- * press per folder would be a dialog nobody tabs past.
+ * `tabIndex` the ARIA tree pattern asks for, in `use-tree-roving.ts` because
+ * the sidebar's navigation tree asks the same keys the same question. What is
+ * not shared is this widget: a picker marks a chosen row `aria-selected` and
+ * can refuse rows, and the sidebar does neither.
  *
  * `docs/tree.tsx` is deliberately not reused. That tree shows one level at a
  * time keyed on a URL prefix, where the right arrow *navigates* and replaces
@@ -37,72 +39,13 @@ export interface FolderTreeProps {
  */
 export function FolderTree({ folders, value, onChange, label, refuse }: FolderTreeProps) {
   const { rows, toggle } = useFolderTree({ folders, value, refuse })
-  const [active, setActive] = useState(0)
-  const items = useRef<(HTMLDivElement | null)[]>([])
-
-  // A row can vanish under the tab stop when a folder is collapsed.
-  const at = rows.length === 0 ? 0 : Math.min(active, rows.length - 1)
-
-  const move = (index: number) => {
-    const next = Math.max(0, Math.min(index, rows.length - 1))
-    setActive(next)
-    items.current[next]?.focus()
-  }
 
   const choose = (row: TreeRow) => {
     if (row.disabledReason !== null) return
     onChange(row.id)
   }
 
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>, index: number, row: TreeRow) => {
-    switch (event.key) {
-      case 'ArrowDown':
-        event.preventDefault()
-        move(index + 1)
-        break
-      case 'ArrowUp':
-        event.preventDefault()
-        move(index - 1)
-        break
-      case 'Home':
-        event.preventDefault()
-        move(0)
-        break
-      case 'End':
-        event.preventDefault()
-        move(rows.length - 1)
-        break
-      case 'ArrowRight':
-        event.preventDefault()
-        // Closed: open it. Already open: step into it, which is always the
-        // very next visible row, because that is what "open" put there.
-        if (row.hasChildren && !row.expanded) toggle(row.id)
-        else if (row.expanded) move(index + 1)
-        break
-      case 'ArrowLeft':
-        event.preventDefault()
-        // Open: close it. Otherwise out to the row that contains it — the
-        // nearest row above at a shallower depth.
-        if (row.expanded) {
-          toggle(row.id)
-          break
-        }
-        for (let up = index - 1; up >= 0; up -= 1) {
-          if (rows[up].depth < row.depth) {
-            move(up)
-            break
-          }
-        }
-        break
-      case 'Enter':
-      case ' ':
-        event.preventDefault()
-        choose(row)
-        break
-      default:
-        break
-    }
-  }
+  const rowProps = useTreeRoving({ rows, toggle, onActivate: choose })
 
   return (
     <div role="tree" aria-label={label} className="max-h-64 overflow-y-auto rounded-lg border p-1">
@@ -110,12 +53,10 @@ export function FolderTree({ folders, value, onChange, label, refuse }: FolderTr
         const selected = row.id === value
         const disabled = row.disabledReason !== null
         const Glyph = row.expanded ? FolderOpen : Folder
+        const { tabbable, ...spread } = { ...rowProps(index) }
         return (
           <div
             key={row.id ?? 'root'}
-            ref={(node) => {
-              items.current[index] = node
-            }}
             role="treeitem"
             aria-label={row.name}
             aria-level={row.depth + 1}
@@ -125,9 +66,8 @@ export function FolderTree({ folders, value, onChange, label, refuse }: FolderTr
             {...(row.hasChildren ? { 'aria-expanded': row.expanded } : {})}
             {...(disabled ? { 'aria-disabled': true } : {})}
             {...(disabled ? { 'aria-describedby': `${rowId(row)}-why` } : {})}
-            tabIndex={index === at ? 0 : -1}
-            onFocus={() => setActive(index)}
-            onKeyDown={(event) => onKeyDown(event, index, row)}
+            {...spread}
+            tabIndex={tabbable ? 0 : -1}
             onClick={() => choose(row)}
             style={{ paddingLeft: `${row.depth * 16 + 4}px` }}
             className={cn(

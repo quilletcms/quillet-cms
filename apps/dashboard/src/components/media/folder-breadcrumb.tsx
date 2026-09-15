@@ -13,8 +13,6 @@ interface FolderBreadcrumbProps {
   onMoveInto?: (payload: DragPayload, into: string | null) => void
   /** Whether that crumb would take that drag. Absent: it takes any of them. */
   canMoveInto?: (payload: DragPayload, into: string | null) => boolean
-  /** Files from outside were dropped on a crumb. */
-  onFilesDropped?: (files: File[], into: string | null) => void
 }
 
 const crumbClass =
@@ -27,7 +25,6 @@ const crumbClass =
  * a `useDropTarget` hook, and a hook cannot be called from inside a loop body.
  *
  * `accepts` folds `onMoveInto` in as well as `canMoveInto`: a crumb offered no
- * `onMoveInto` at all — the picker's, which passes only `onFilesDropped` —
  * takes no internal move regardless of what `canMoveInto` would have said,
  * the same way `FolderTile` reads `manageable`.
  *
@@ -46,7 +43,6 @@ function Crumb({
   onNavigate,
   onMoveInto,
   canMoveInto,
-  onFilesDropped,
 }: {
   label: string
   into: string | null
@@ -54,13 +50,11 @@ function Crumb({
   onNavigate: (id: string | null) => void
   onMoveInto?: (payload: DragPayload, into: string | null) => void
   canMoveInto?: (payload: DragPayload, into: string | null) => boolean
-  onFilesDropped?: (files: File[], into: string | null) => void
 }) {
   const target = useDropTarget({
     accepts: (payload) =>
       onMoveInto !== undefined && (canMoveInto === undefined || canMoveInto(payload, into)),
     onMove: (payload) => onMoveInto?.(payload, into),
-    ...(onFilesDropped ? { onFiles: (files: File[]) => onFilesDropped(files, into) } : {}),
   })
   return (
     <button
@@ -112,7 +106,6 @@ export function FolderBreadcrumb({
   onNavigate,
   onMoveInto,
   canMoveInto,
-  onFilesDropped,
 }: FolderBreadcrumbProps) {
   const byId = new Map(folders.map((folder) => [folder.id, folder]))
   const chain: FolderView[] = []
@@ -142,7 +135,6 @@ export function FolderBreadcrumb({
             onNavigate={onNavigate}
             onMoveInto={onMoveInto}
             canMoveInto={canMoveInto}
-            onFilesDropped={onFilesDropped}
           />
         </li>
         {chain.map((folder, index) => {
@@ -161,7 +153,6 @@ export function FolderBreadcrumb({
                   onNavigate={onNavigate}
                   onMoveInto={onMoveInto}
                   canMoveInto={canMoveInto}
-                  onFilesDropped={onFilesDropped}
                 />
               )}
             </li>

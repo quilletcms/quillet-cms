@@ -3,27 +3,21 @@ import { createFileRoute, getRouteApi } from '@tanstack/react-router'
 import { Upload } from 'lucide-react'
 import { useAssets, type AssetView } from '@/api/hooks/assets'
 import { useFolders } from '@/api/hooks/folders'
-import {
-  AssetGrid,
-  AssetGridSkeleton,
-  TILE_COLUMNS,
-  type AssetListProps,
-} from '@/components/media/asset-grid'
+import { AssetGrid, AssetGridSkeleton, type AssetListProps } from '@/components/media/asset-grid'
 import { noMatchDescription } from '@/components/media/asset-meta'
 import { AssetSheet } from '@/components/media/asset-sheet'
 import { AssetTable } from '@/components/media/asset-table'
-import { DropZone } from '@/components/media/drop-zone'
 import { FolderBreadcrumb } from '@/components/media/folder-breadcrumb'
-import { FolderTile } from '@/components/media/folder-tile'
+import { FolderNav } from '@/components/media/folder-nav'
 import { LayoutToggle } from '@/components/media/layout-toggle'
 import { MoveAlert } from '@/components/media/move-alert'
-import { NewFolder } from '@/components/media/new-folder'
 import { UploadDialog } from '@/components/media/upload-dialog'
 import { UploadPanel } from '@/components/media/upload-panel'
 import { useLayoutChoice } from '@/components/media/use-layout-choice'
 import { useMoveInto } from '@/components/media/use-move-into'
 import { useUploadQueue } from '@/components/media/use-upload-queue'
 import { type AssetVisibility } from '@/components/media/visibility-toggle'
+import { SidebarSlot } from '@/components/shell/slots'
 import { useBreadcrumb } from '@/components/shell/use-shell-slots'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
@@ -81,10 +75,6 @@ function MediaPage() {
   const [folderId, setFolderId] = useState<string | null>(null)
   const folders = useFolders(project.slug)
   const allFolders = folders.data?.items ?? []
-  // Direct children only, the same one level a `folder=<id>` filter reaches:
-  // a tile stands for a folder, not its whole subtree, so Logos does not
-  // appear a second time once its parent Brand is already showing it.
-  const childFolders = allFolders.filter((folder) => folder.parentId === folderId)
   // Deferred rather than debounced: the box stays responsive and the listing
   // follows a beat behind, which is what a search box over a network wants.
   const deferredQ = useDeferredValue(q.trim().slice(0, MAX_QUERY))
@@ -100,15 +90,10 @@ function MediaPage() {
   // somebody else has changed the file since.
   const [open, setOpen] = useState<AssetView | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
-  const fileInput = useRef<HTMLInputElement>(null)
-  // What the dialog is about to ask about: the files somebody chose or
-  // dropped, and where the gesture said they should go. `null` is "no dialog".
-  // The files and the destination travel together because a drop on a folder
-  // tile decides both at once (spec §3.1).
-  const [pending, setPending] = useState<{ files: File[]; folderId: string | null } | null>(null)
-  const openUpload = (files: File[], into: string | null = folderId) => {
-    if (files.length > 0) setPending({ files, folderId: into })
-  }
+  // The folder a pending upload would land in, or `null` for no dialog. Only a
+  // destination: the dialog opens empty and the files are chosen inside it, so
+  // this page never holds a `File` and never starts an upload of its own.
+  const [uploadInto, setUploadInto] = useState<string | null | undefined>(undefined)
   // No `onUploaded`: `useUploadAsset` already invalidates `['assets', slug]`,
   // so a finished upload refreshes the listing on its own with the asset first,
   // because the API orders by upload time. A dedup's asset keeps its original
@@ -150,7 +135,7 @@ function MediaPage() {
   const listable = !assets.isError && !(empty && !filtered && !inFolder)
 
   const uploadButton = (
-    <Button onClick={() => fileInput.current?.click()}>
+    <Button onClick={() => setUploadInto(folderId)}>
       <Upload aria-hidden="true" />
       Upload files
     </Button>
@@ -160,12 +145,7 @@ function MediaPage() {
   // `listable` and the empty state when not — so the choice is reachable
   // before a project's first upload rather than being penned inside the
   // filter row, which a brand-new project never renders.
-  const uploadControls = (
-    <div className="flex items-end gap-3">
-      {uploadButton}
-      <NewFolder slug={project.slug} parentId={folderId} />
-    </div>
-  )
+  const uploadControls = <div className="flex items-end gap-3">{uploadButton}</div>
 
   const listProps: AssetListProps = {
     assets: assets.items,
@@ -177,16 +157,10 @@ function MediaPage() {
   }
 
   return (
-    // `min-h-full` so the target is the screen and not just the tiles: a
-    // project with three files draws a grid a fifth of the way down the page,
-    // and a drop into the room under it has to land somewhere. 100% of the
-    // scrolling `main`'s content box, which is exactly what fits inside its
-    // padding — so it never adds a scrollbar of its own.
-    <DropZone
-      onFiles={(files) => openUpload(files)}
-      data-testid="media-drop-target"
-      className="mx-auto flex min-h-full w-full max-w-6xl flex-col gap-6"
-    >
+    // `min-h-full` is 100% of the scrolling `main`'s content box, which is
+    // exactly what fits inside its padding — so it never adds a scrollbar of
+    // its own.
+    <div className="mx-auto flex min-h-full w-full max-w-6xl flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="font-heading text-2xl font-semibold">Media</h1>
@@ -219,6 +193,23 @@ function MediaPage() {
           (spec §8). The condition is the project's folders rather than the
           current position — a project *with* folders shows the crumb while
           "All files" is showing too, which is what makes it the way back. */}
+      {/* The project's folder structure, in the shell's sidebar — the same
+          portal the Content route mounts its document tree through. The
+          content area below is only ever content. */}
+      <SidebarSlot>
+        <FolderNav
+          slug={project.slug}
+          folders={allFolders}
+          at={folderId}
+          onNavigate={(next) => {
+            clearRefusal()
+            setFolderId(next)
+          }}
+          onMoveInto={moveInto}
+          canMoveInto={canMoveInto}
+        />
+      </SidebarSlot>
+
       {allFolders.length > 0 ? (
         <FolderBreadcrumb
           folders={allFolders}
@@ -229,7 +220,6 @@ function MediaPage() {
           }}
           onMoveInto={moveInto}
           canMoveInto={canMoveInto}
-          onFilesDropped={(files, into) => openUpload(files, into)}
         />
       ) : null}
 
@@ -291,26 +281,6 @@ function MediaPage() {
         </div>
       ) : null}
 
-      {/* `multiple` because a folder of files is the ordinary case. Hidden
-          rather than `sr-only`: the button above is the control, and a second
-          tab stop would be the same thing twice. */}
-      <input
-        ref={fileInput}
-        data-testid="media-file-input"
-        type="file"
-        multiple
-        hidden
-        aria-hidden="true"
-        tabIndex={-1}
-        onChange={(event) => {
-          openUpload(Array.from(event.target.files ?? []))
-          // So the same file can be chosen twice in a row: a `change` only
-          // fires when the value changes, and a refused file is exactly the
-          // one somebody fixes and picks again.
-          event.target.value = ''
-        }}
-      />
-
       {/* Above the grid and below the filters: the queue is about what is
           arriving, and what is arriving belongs in front of what is here. */}
       <UploadPanel
@@ -319,31 +289,6 @@ function MediaPage() {
         onDismiss={queue.dismiss}
         onRetry={queue.retry}
       />
-
-      {/* The folders directly inside the one being viewed, before the files:
-          a place to go is offered before what is already here. Absent when
-          there are none, rather than an empty `<ul>` a screen reader would
-          announce as "list, 0 items" for no reason. */}
-      {childFolders.length > 0 ? (
-        <ul aria-label="Folders" className={TILE_COLUMNS}>
-          {childFolders.map((folder) => (
-            <li key={folder.id}>
-              <FolderTile
-                folder={folder}
-                onOpen={(next) => {
-                  clearRefusal()
-                  setFolderId(next.id)
-                }}
-                slug={project.slug}
-                folders={allFolders}
-                onMoveInto={(payload) => moveInto(payload, folder.id)}
-                canMoveInto={(payload) => canMoveInto(payload, folder.id)}
-                onFilesDropped={(files) => openUpload(files, folder.id)}
-              />
-            </li>
-          ))}
-        </ul>
-      ) : null}
 
       {assets.isPending ? (
         <AssetGridSkeleton label="Loading files" />
@@ -390,15 +335,14 @@ function MediaPage() {
         <AssetTable {...listProps} />
       )}
 
-      {pending === null ? null : (
+      {uploadInto === undefined ? null : (
         <UploadDialog
           slug={project.slug}
           open
           onOpenChange={(next) => {
-            if (!next) setPending(null)
+            if (!next) setUploadInto(undefined)
           }}
-          files={pending.files}
-          defaultFolderId={pending.folderId}
+          defaultFolderId={uploadInto}
           folders={allFolders}
           onConfirm={queue.add}
         />
@@ -412,6 +356,6 @@ function MediaPage() {
           if (!next) setOpen(null)
         }}
       />
-    </DropZone>
+    </div>
   )
 }

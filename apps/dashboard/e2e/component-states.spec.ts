@@ -671,13 +671,12 @@ test.describe('the media page', () => {
   test('with the upload queue, one refused', async ({ page }) => {
     const { slug } = await aProjectWithFiles(page.request)
     await page.goto(`/p/${slug}/media`)
-    const chooser = page.waitForEvent('filechooser')
     await page.getByRole('button', { name: 'Upload files' }).click()
-    await (
-      await chooser
-    ).setFiles([path.join(FIXTURES, 'logo.svg'), path.join(FIXTURES, 'not-an-image.png')])
     const dialog = page.getByRole('dialog', { name: 'Upload files' })
     await expect(dialog).toBeVisible()
+    await dialog
+      .locator('input[type="file"]')
+      .setInputFiles([path.join(FIXTURES, 'logo.svg'), path.join(FIXTURES, 'not-an-image.png')])
     await dialog.getByRole('button', { name: /^Upload \d+ file/ }).click()
     await expect(
       page.getByRole('listitem', { name: 'logo.svg' }).getByText('Uploaded'),

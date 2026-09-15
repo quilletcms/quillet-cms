@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { api } from '@/api/client'
@@ -88,6 +88,22 @@ async function listedWith(query: string) {
   // a `TypeError` where it means to report the status the double answered.
   const page = (await response.json()) as { items?: { name: string }[] }
   return { status: response.status, names: (page.items ?? []).map((asset) => asset.name).sort() }
+}
+
+/**
+ * Open the upload dialog from the page's button, add files, and confirm.
+ *
+ * The page has no file input of its own: an upload is started deliberately,
+ * inside the dialog.
+ */
+/** A folder's row in the shell sidebar, which is where folders live now. */
+const folderRow = (name: string) => screen.getByRole('treeitem', { name })
+
+async function uploadThrough(...files: File[]) {
+  await userEvent.click(screen.getByRole('button', { name: 'Upload files' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Upload files' })
+  await userEvent.upload(dialog.querySelector('input[type="file"]') as HTMLInputElement, files)
+  await userEvent.click(within(dialog).getByRole('button', { name: /^Upload \d+ file/ }))
 }
 
 describe('the folders double', () => {
@@ -316,12 +332,18 @@ describe('the folders double', () => {
 })
 
 describe('browsing folders', () => {
-  it('shows folder tiles at the root and navigates into one', async () => {
+  it('shows the structure in the sidebar and navigates into a folder', async () => {
     await renderRoute('/p/acme/media')
-    await userEvent.click(await screen.findByRole('button', { name: 'Brand' }))
-    // Inside Brand: its child is there, and the breadcrumb offers the way back.
-    expect(await screen.findByRole('button', { name: 'Logos' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('treeitem', { name: 'Brand' }))
+
+    // The row marks where you are, and the breadcrumb still offers the way back.
+    expect(folderRow('Brand')).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('button', { name: 'All files' })).toBeInTheDocument()
+
+    // The child is in the tree, folded away until Brand is unfolded — the
+    // structure is on screen whether or not you have walked into it.
+    fireEvent.keyDown(folderRow('Brand'), { key: 'ArrowRight' })
+    expect(folderRow('Logos')).toBeInTheDocument()
   })
 
   it('uploads into the folder being viewed', async () => {
@@ -334,20 +356,15 @@ describe('browsing folders', () => {
       }),
     )
     await renderRoute('/p/acme/media')
-    await userEvent.click(await screen.findByRole('button', { name: 'Brand' }))
-    await userEvent.upload(
-      screen.getByTestId('media-file-input'),
-      new File([fx.pngBytes], 'in-folder.png', { type: 'image/png' }),
-    )
-    await screen.findByRole('dialog', { name: 'Upload files' })
-    await userEvent.click(screen.getByRole('button', { name: 'Upload 1 file' }))
+    await userEvent.click(await screen.findByRole('treeitem', { name: 'Brand' }))
+    await uploadThrough(new File([fx.pngBytes], 'in-folder.png', { type: 'image/png' }))
     const brand = state.folders.find((f) => f.name === 'Brand')!
     await waitFor(() => expect(seen).toEqual([brand.id]))
   })
 
   it('creates a folder inside the folder being viewed', async () => {
     await renderRoute('/p/acme/media')
-    await userEvent.click(await screen.findByRole('button', { name: 'Brand' }))
+    await userEvent.click(await screen.findByRole('treeitem', { name: 'Brand' }))
     await userEvent.click(screen.getByRole('button', { name: 'New folder' }))
     await userEvent.type(screen.getByLabelText('Name'), 'Icons')
     await userEvent.click(screen.getByRole('button', { name: 'Create' }))
@@ -376,7 +393,7 @@ describe('browsing folders', () => {
     const brand = state.folders.find((f) => f.name === 'Brand')!
     state.assets[0].folderId = brand.id
     await renderRoute('/p/acme/media')
-    await userEvent.click(await screen.findByRole('button', { name: 'Brand' }))
+    await userEvent.click(await screen.findByRole('treeitem', { name: 'Brand' }))
     const list = await screen.findByRole('list', { name: 'Files' })
     expect(await within(list).findByRole('button', { name: 'dot.png' })).toBeInTheDocument()
     expect(within(list).queryByRole('button', { name: 'note.pdf' })).not.toBeInTheDocument()
@@ -410,13 +427,8 @@ describe('browsing folders', () => {
       }),
     )
     await renderRoute('/p/acme/media')
-    await userEvent.click(await screen.findByRole('button', { name: 'Brand' }))
-    await userEvent.upload(
-      screen.getByTestId('media-file-input'),
-      new File([fx.pngBytes], 'late.png', { type: 'image/png' }),
-    )
-    await screen.findByRole('dialog', { name: 'Upload files' })
-    await userEvent.click(screen.getByRole('button', { name: 'Upload 1 file' }))
+    await userEvent.click(await screen.findByRole('treeitem', { name: 'Brand' }))
+    await uploadThrough(new File([fx.pngBytes], 'late.png', { type: 'image/png' }))
     const retry = await screen.findByRole('button', { name: 'Retry late.png' })
 
     // Away from Brand, and only then the second attempt.
@@ -445,7 +457,7 @@ describe('browsing folders', () => {
   // something that only appears once you are already lost.
   it('shows the breadcrumb on a project that has folders, even at "All files"', async () => {
     await renderRoute('/p/acme/media')
-    await screen.findByRole('button', { name: 'Brand' })
+    await screen.findByRole('treeitem', { name: 'Brand' })
     const path = screen.getByRole('navigation', { name: 'Folder path' })
     expect(within(path).getByText('All files')).toHaveAttribute('aria-current', 'page')
   })
@@ -458,7 +470,7 @@ describe('browsing folders', () => {
   it('says the folder is empty rather than the project, and keeps the controls', async () => {
     chain(['Empty'])
     await renderRoute('/p/acme/media')
-    await userEvent.click(await screen.findByRole('button', { name: 'Empty' }))
+    await userEvent.click(await screen.findByRole('treeitem', { name: 'Empty' }))
 
     expect(await screen.findByText('Nothing in this folder')).toBeInTheDocument()
     expect(screen.queryByText('No files yet')).toBeNull()
