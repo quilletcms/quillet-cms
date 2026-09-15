@@ -21,7 +21,7 @@ export class SessionStore {
   constructor(@Inject(REDIS) private readonly redis: Redis) {}
 
   private key(token: string) {
-    return `q:session:${token}`
+    return `session:${token}`
   }
 
   async create(userId: string): Promise<string> {

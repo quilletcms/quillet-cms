@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
-import type Redis from 'ioredis'
 import { Types, type Model } from 'mongoose'
+import type Redis from 'ioredis'
 import { REDIS } from '../db/redis.module'
 import { MAX_REF_DEPTH } from '../documents/resolved'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
@@ -86,8 +86,8 @@ export class DeliveryCacheService {
    * so two delivery keys of one environment — one holding `assets:private`, one
    * not — would otherwise share an entry, and whichever missed first would
    * populate it for both: an unscoped key served signed URLs. It is *appended*
-   * rather than inserted, so `q:c:{projectId}:*`, `q:c:{projectId}:{envId}:*`
-   * and `q:c:{projectId}:{envId}:{key}:*` all still match by prefix and
+   * rather than inserted, so `c:{projectId}:*`, `c:{projectId}:{envId}:*`
+   * and `c:{projectId}:{envId}:{key}:*` all still match by prefix and
    * invalidation is untouched.
    */
   contentKey(
@@ -98,7 +98,7 @@ export class DeliveryCacheService {
     depth: number,
     signPrivateAssets: boolean,
   ): string {
-    return `q:c:${projectId}:${envId}:${key}:${locale}:${depth}:${signPrivateAssets ? 1 : 0}`
+    return `c:${projectId}:${envId}:${key}:${locale}:${depth}:${signPrivateAssets ? 1 : 0}`
   }
 
   /**
@@ -110,7 +110,7 @@ export class DeliveryCacheService {
    * an invalidation undone by a key quietly expiring.
    */
   async generation(envId: string): Promise<number> {
-    return Number((await this.redis.get(`q:gen:${envId}`)) ?? 0)
+    return Number((await this.redis.get(`gen:${envId}`)) ?? 0)
   }
 
   /**
@@ -133,12 +133,12 @@ export class DeliveryCacheService {
     tags: string[] = [],
   ): Promise<string> {
     const generation = await this.generation(envId)
-    return `q:l2:${projectId}:${envId}:${generation}:${prefix}:${depth}:${locale}:${tags.join(',')}`
+    return `l2:${projectId}:${envId}:${generation}:${prefix}:${depth}:${locale}:${tags.join(',')}`
   }
 
   /** Retires every listing of the environment at once. */
   async bumpGeneration(envId: string): Promise<void> {
-    await this.redis.incr(`q:gen:${envId}`)
+    await this.redis.incr(`gen:${envId}`)
   }
 
   /**
@@ -354,7 +354,7 @@ export class DeliveryCacheService {
    * listing retired.
    */
   async invalidateProject(projectId: string, envIds: string[]): Promise<void> {
-    await this.purge(`q:c:${projectId}:*`)
+    await this.purge(`c:${projectId}:*`)
     for (const envId of envIds) await this.bumpGeneration(envId)
   }
 
@@ -370,7 +370,7 @@ export class DeliveryCacheService {
    * recycled id start at zero under listings that never expired.
    */
   async invalidateEnvironment(projectId: string, envId: string): Promise<void> {
-    await this.purge(`q:c:${projectId}:${envId}:*`)
+    await this.purge(`c:${projectId}:${envId}:*`)
     await this.bumpGeneration(envId)
   }
 
@@ -379,16 +379,30 @@ export class DeliveryCacheService {
    *
    * `SCAN` rather than `KEYS`: this runs on the same Redis that holds every
    * session, and `KEYS` blocks the server for the length of the keyspace.
+   *
+   * The one method that has to know the namespace exists. Everywhere else the
+   * client's `keyPrefix` puts it on and takes it off again, but `MATCH` is a
+   * pattern rather than a key, so ioredis leaves it alone — an unprefixed
+   * pattern would match nothing, and the keys `SCAN` answers with come back
+   * *with* the prefix, which `del` would then add a second time. So it goes on
+   * by hand here and comes off again before the delete.
    */
   private async purge(pattern: string): Promise<void> {
+    const prefix = this.redis.options.keyPrefix ?? ''
     const keys: string[] = []
     let cursor = '0'
     do {
-      const [next, batch] = await this.redis.scan(cursor, 'MATCH', pattern, 'COUNT', SCAN_COUNT)
+      const [next, batch] = await this.redis.scan(
+        cursor,
+        'MATCH',
+        `${prefix}${pattern}`,
+        'COUNT',
+        SCAN_COUNT,
+      )
       cursor = next
       keys.push(...batch)
     } while (cursor !== '0')
-    if (keys.length > 0) await this.redis.del(...keys)
+    if (keys.length > 0) await this.redis.del(...keys.map((key) => key.slice(prefix.length)))
   }
 
   /**
@@ -432,5 +446,5 @@ export class DeliveryCacheService {
  * `landing/hero` would also take `landing/heroine`.
  */
 function contentPattern(projectId: string, envId: string, key: string): string {
-  return `q:c:${projectId}:${envId}:${key}:*`
+  return `c:${projectId}:${envId}:${key}:*`
 }

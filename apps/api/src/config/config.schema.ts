@@ -78,6 +78,17 @@ const shape = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   MONGO_URI: z.url(),
   REDIS_URL: z.url(),
+  // What every key this application writes to Redis begins with. It is the
+  // whole of Quillet's namespace, not a prefix in front of one: `q:` is what
+  // every deployment has used, and moving it moves the sessions, the rate-limit
+  // counters, the delivery cache and the transform locks together.
+  //
+  // A setting rather than a constant because a Redis is often shared — by two
+  // Quillets on one managed instance, and by two test runs on one container,
+  // which is what it was added for. Two runs under one namespace flush each
+  // other's data out mid-flight; under namespaces of their own they cannot see
+  // each other at all.
+  REDIS_KEY_PREFIX: z.string().min(1).default('q:'),
   SESSION_SECRET: z.string().min(32, 'must be at least 32 characters'),
   BASE_URL: z.url(),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
@@ -248,6 +259,8 @@ export type AppConfig = {
   port: number
   mongoUri: string
   redisUrl: string
+  /** Every Redis key this process writes starts with this. Never empty. */
+  redisKeyPrefix: string
   sessionSecret: string
   baseUrl: string
   logLevel: 'debug' | 'info' | 'warn' | 'error'
@@ -341,6 +354,7 @@ export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
     port: v.PORT,
     mongoUri: v.MONGO_URI,
     redisUrl: v.REDIS_URL,
+    redisKeyPrefix: v.REDIS_KEY_PREFIX,
     sessionSecret: v.SESSION_SECRET,
     baseUrl: v.BASE_URL,
     logLevel: v.LOG_LEVEL,

@@ -5,6 +5,7 @@
     "PORT",
     "MONGO_URI",
     "REDIS_URL",
+    "REDIS_KEY_PREFIX",
     "SESSION_SECRET",
     "BASE_URL",
     "LOG_LEVEL",

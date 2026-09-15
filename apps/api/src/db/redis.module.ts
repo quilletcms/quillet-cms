@@ -13,7 +13,18 @@ export const REDIS = Symbol('REDIS')
       useFactory: (config: ConfigService) =>
         // `maxRetriesPerRequest: 1` keeps a readiness `ping()` from queueing
         // forever while the server is unreachable — it rejects instead.
-        new Redis(config.get().redisUrl, { maxRetriesPerRequest: 1, lazyConnect: false }),
+        //
+        // `keyPrefix` is what every key in this process is written under, so
+        // no caller spells the namespace itself — see `REDIS_KEY_PREFIX`. One
+        // exception, and it is ioredis's rather than ours: the `MATCH`
+        // argument of `SCAN` is not a key and is left alone, so the one place
+        // that scans adds the prefix by hand
+        // (`DeliveryCacheService.purge`).
+        new Redis(config.get().redisUrl, {
+          keyPrefix: config.get().redisKeyPrefix,
+          maxRetriesPerRequest: 1,
+          lazyConnect: false,
+        }),
     },
   ],
   exports: [REDIS],

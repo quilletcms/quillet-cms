@@ -199,8 +199,8 @@ describe('the transform queue', () => {
     // And the cross-replica lock too, or every other replica would wait out its
     // thirty seconds for a file this one already failed to write.
     expect(lock).toEqual([
-      'set q:av:aaaaaaaaaaaaaaaaaaaaaaaaaa:320.webp',
-      'release q:av:aaaaaaaaaaaaaaaaaaaaaaaaaa:320.webp',
+      'set av:aaaaaaaaaaaaaaaaaaaaaaaaaa:320.webp',
+      'release av:aaaaaaaaaaaaaaaaaaaaaaaaaa:320.webp',
     ])
   })
 
@@ -212,7 +212,7 @@ describe('the transform queue', () => {
       TransformBusyException,
     )
     expect(slotsOf(service)).toBe(service.maxPending)
-    expect(lock.at(-1)).toBe('release q:av:aaaaaaaaaaaaaaaaaaaaaaaaaa:320.webp')
+    expect(lock.at(-1)).toBe('release av:aaaaaaaaaaaaaaaaaaaaaaaaaa:320.webp')
   })
 
   /**
@@ -409,7 +409,7 @@ describe('the variant store and lock', () => {
    */
   it('deletes only its own lock, never whoever holds it now', async () => {
     const held = new Map<string, string>()
-    const lock = 'q:av:cccccccccccccccccccccccccc:640.webp'
+    const lock = 'av:cccccccccccccccccccccccccc:640.webp'
     let ownedAtTakeover: string | undefined
     const store = {
       head: async () => null,
