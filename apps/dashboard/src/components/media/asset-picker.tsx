@@ -30,9 +30,9 @@ import { AssetThumb, PrivateBadge, TILE_FRAME, TILE_THUMB } from './asset-tile'
 import { DropZone } from './drop-zone'
 import { FolderBreadcrumb } from './folder-breadcrumb'
 import { FolderTile } from './folder-tile'
+import { UploadDialog } from './upload-dialog'
 import { UploadPanel } from './upload-panel'
 import { useUploadQueue } from './use-upload-queue'
-import { VisibilityToggle, type AssetVisibility } from './visibility-toggle'
 
 /** The API caps `q` at 100 characters; sending more is a 422 about nothing. */
 const MAX_QUERY = 100
@@ -211,21 +211,20 @@ function PickerBody({
   const [active, setActive] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const uploadButton = useRef<HTMLButtonElement>(null)
-  // What the *next* upload from this dialog goes up as — the same choice the
-  // Media page offers, so an author gating a page from the editor is never
-  // stuck with a public file and no way to say otherwise (spec §9).
-  const [uploadVisibility, setUploadVisibility] = useState<AssetVisibility>('public')
-  const queue = useUploadQueue({
-    slug,
-    widget,
-    accept,
-    maxBytes,
-    visibility: uploadVisibility,
-    // The folder being browsed, matching the Media page: an upload from this
-    // dialog lands where the person is looking, not always at the root.
-    folderId,
-    onUploaded: (asset) => setActive(asset.id),
-  })
+  // The files somebody chose or dropped, waiting on the upload dialog; `null`
+  // is "no dialog". Just the files, unlike the Media page's `pending`, which
+  // also carries a destination: this dialog has one drop target, not a grid
+  // of folder tiles to drop onto, so an upload from here always goes to the
+  // folder being browsed — read straight off `folderId` below.
+  const [pending, setPending] = useState<File[] | null>(null)
+  const openUpload = (files: File[]) => {
+    if (files.length > 0) setPending(files)
+  }
+  // No `onUploaded` here would leave a freshly uploaded file unselected: the
+  // Media page skips it because its own listing refresh is enough, but this
+  // dialog's whole point is picking one file, so the one that just landed
+  // becomes the highlight (spec §9.4).
+  const queue = useUploadQueue({ slug, onUploaded: (asset) => setActive(asset.id) })
 
   const empty = assets.isSuccess && items.length === 0
   /** What the person set, and can therefore clear: the box and the select. */
@@ -360,11 +359,6 @@ function PickerBody({
         {/* The only offer a project with no files in it has, so it is the
             whole row rather than the end of one. */}
         <div className={cn('flex items-end gap-3', bare && 'ml-auto')}>
-          <VisibilityToggle
-            id="picker-upload-visibility"
-            value={uploadVisibility}
-            onChange={setUploadVisibility}
-          />
           <Button ref={uploadButton} variant="outline" onClick={() => fileInput.current?.click()}>
             <Upload aria-hidden="true" />
             Upload
@@ -381,7 +375,7 @@ function PickerBody({
           tabIndex={-1}
           accept={accept?.join(',') ?? (family === undefined ? undefined : `${family}*`)}
           onChange={(event) => {
-            queue.add(Array.from(event.target.files ?? []))
+            openUpload(Array.from(event.target.files ?? []))
             // So the same file can be picked twice in a row — a refused one is
             // exactly the file somebody fixes and picks again.
             event.target.value = ''
@@ -397,7 +391,7 @@ function PickerBody({
       />
 
       <DropZone
-        onFiles={queue.add}
+        onFiles={openUpload}
         data-testid="picker-drop-target"
         className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto"
       >
@@ -533,6 +527,30 @@ function PickerBody({
           </>
         )}
       </DropZone>
+
+      {/* Rendered here, inside this dialog's own `DialogContent`, rather than
+          hoisted out to a sibling: Radix stacks dialogs by mount order, so
+          this one takes focus over the picker and Escape closes it back to
+          the picker rather than closing both. `pending === null` unmounts
+          it — the same rule the Media page's version follows, and for the
+          same reason: a reopened dialog is a fresh one, and its previews are
+          object URLs nothing else here is keeping track of. */}
+      {pending === null ? null : (
+        <UploadDialog
+          slug={slug}
+          open
+          onOpenChange={(next) => {
+            if (!next) setPending(null)
+          }}
+          files={pending}
+          defaultFolderId={folderId}
+          folders={allFolders}
+          accept={accept}
+          maxBytes={maxBytes}
+          widget={widget}
+          onConfirm={queue.add}
+        />
+      )}
 
       <DialogFooter>
         <Button variant="outline" onClick={() => onOpenChange(false)}>
