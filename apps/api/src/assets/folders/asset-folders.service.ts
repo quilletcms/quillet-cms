@@ -224,16 +224,26 @@ export class AssetFoldersService {
       throw err
     }
 
-    // The ancestry check above reads the tree before this write commits, so
-    // two concurrent moves — each landing a folder under the other — can each
-    // pass it and still produce a cycle together. There is no index to catch
-    // that the way there is for a duplicate name, so it is caught by
-    // re-reading after the write instead: if this folder is now its own
-    // ancestor, the move is undone and refused. Only a move to a real parent
-    // can create a cycle, so a rename alone or a move to the root skips it.
+    // Both checks above read the tree before this write commits, so two
+    // concurrent moves can each pass them and break the rule together: one
+    // landing each folder under the other makes a cycle, and one moving a
+    // subtree under a folder another move has just pushed down makes a chain
+    // deeper than the cap. Neither has an index to catch it the way a
+    // duplicate name does, so both are caught by re-reading after the write,
+    // in one pass. Only a move to a real parent can do either, so a rename
+    // alone or a move to the root skips the whole block.
     if (input.parentId !== undefined && afterParentId !== null) {
       const after = await this.treeOf(projectId)
-      if (ancestorsOf(folderId, after.byId).includes(folderId)) {
+      // The cycle first, and the depth only if there is none. `depthOf` and
+      // `heightOf` are both bounded walks, so on a tree with a cycle in it
+      // they return a number rather than hanging — but it is a number about
+      // nothing, and "too deep" would be the wrong thing to tell a caller
+      // whose real problem is that the tree has a loop in it.
+      const cycled = ancestorsOf(folderId, after.byId).includes(folderId)
+      const tooDeep =
+        !cycled &&
+        depthOf(afterParentId, after.byId) + heightOf(folderId, after.byParent) > MAX_FOLDER_DEPTH
+      if (cycled || tooDeep) {
         // Both fields, not just the parent: the write above assigned the name
         // too, and a refusal that left the folder renamed would be telling the
         // caller the call was rejected while half of it stuck.
@@ -244,12 +254,15 @@ export class AssetFoldersService {
         } catch {
           // The restore is to a name and parent this folder held moments ago,
           // so the unique index accepted them once. Reaching here means a
-          // third request took that pair in between. The cycle is still
+          // third request took that pair in between. The bad tree is still
           // committed and this process cannot undo it, so fail loudly rather
           // than reporting the tidy refusal below.
           throw new InternalServerErrorException(COULD_NOT_UNDO_MOVE)
         }
-        throw new FieldValidationException({ parentId: WOULD_CYCLE }, COULD_NOT_SAVE_FOLDER)
+        throw new FieldValidationException(
+          { parentId: cycled ? WOULD_CYCLE : TOO_DEEP },
+          COULD_NOT_SAVE_FOLDER,
+        )
       }
     }
 
