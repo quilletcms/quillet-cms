@@ -992,6 +992,7 @@ git commit -m "feat(media): turn the flat folder list into a tree's visible rows
 Create `apps/dashboard/test/media/folder-tree.test.tsx`:
 
 ```ts
+import type { ComponentProps } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -1007,7 +1008,7 @@ const world = [
   f('shots', 'Screenshots'),
 ]
 
-function draw(overrides: Partial<React.ComponentProps<typeof FolderTree>> = {}) {
+function draw(overrides: Partial<ComponentProps<typeof FolderTree>> = {}) {
   const onChange = vi.fn()
   render(
     <FolderTree
@@ -2810,27 +2811,6 @@ describe('dragging a folder', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('will not even offer a folder that is too deep to take one', async () => {
-    // a → b → c → d is four deep; a fifth would fit, a subtree of two would not.
-    const a = fx.folderView({ name: 'a' })
-    const b = fx.folderView({ name: 'b', parentId: a.id })
-    const c = fx.folderView({ name: 'c', parentId: b.id })
-    const d = fx.folderView({ name: 'd', parentId: c.id })
-    // A two-tall subtree at the root, beside `a`.
-    const tall = fx.folderView({ name: 'tall' })
-    const under = fx.folderView({ name: 'under', parentId: tall.id })
-    state.folders.push(a, b, c, d, tall, under)
-    await openMedia()
-    // Walk down to `c`, where `d` is the only tile — then come back out and
-    // drag `tall` onto `a`, which would put `under` at depth 6.
-    const patches = countPatches()
-    dragOnto(folderTile('tall'), folderTile('a'))
-    await settle()
-    expect(patches.folders).toBe(0)
-    expect(screen.queryByRole('alert')).toBeNull()
-    expect(folderNamed('tall').parentId).toBeNull()
-  })
-
   it("says the API's own words when the name is already taken there", async () => {
     // A second `Logos` at the root. `Brand` already holds one, so moving this
     // one in collides on a rule only the database knows (spec §7.3).
@@ -2904,10 +2884,18 @@ import { fx } from '../msw/fixtures'
 const png2 = (name = 'two.png') => new File([fx.pngBytes2x2], name, { type: 'image/png' })
 ```
 
-> The depth test above leans on `MAX_FOLDER_DEPTH = 5` and on `fx.folderView`
-> minting ids. Before writing it, check that `state.folders.push(...)` before
+> **There is deliberately no depth test here, and that is a finding rather than
+> an omission.** The cap is unreachable by drag for the same structural reason
+> the descendant cycle is: making a move too deep needs a *deeper* destination
+> than the source, and a deeper folder is never on screen beside a shallower
+> one — tiles show one level, and a crumb is always an ancestor, so dropping
+> on one only ever makes things shallower. The cap is tested by
+> `folder-rules.test.ts` (Task 2) and reached in the UI only through Move to…
+> (Task 12), where the row is disabled. Do not invent a drag test for it.
+>
+> Before writing the rest, check that `state.folders.push(...)` before
 > `renderRoute` is how other tests seed folders — `folders.test.tsx` is the one
-> to copy. If the double computes depth differently from `folder-rules.ts`,
+> to copy. If the double's depth arithmetic disagrees with `folder-rules.ts`,
 > `folder-rules.test.ts` is the authority on the arithmetic and the double is
 > the authority on the API's answer; make them agree before moving on.
 
@@ -3092,10 +3080,12 @@ describe('the folder tile’s menu', () => {
     await openMedia()
     await choose('Brand', 'Move to…')
     await screen.findByRole('tree', { name: 'Move into' })
-    expect(screen.getByRole('treeitem', { name: 'Brand' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    )
+    const brand = screen.getByRole('treeitem', { name: 'Brand' })
+    expect(brand).toHaveAttribute('aria-disabled', 'true')
+    // Brand sits at the root, so the tree opens with it closed — its own
+    // subtree is the thing being asserted about, so unfold it first.
+    brand.focus()
+    await userEvent.keyboard('{ArrowRight}')
     expect(screen.getByRole('treeitem', { name: 'Logos' })).toHaveAttribute(
       'aria-disabled',
       'true',
@@ -3332,4 +3322,4 @@ for a cycle now asserts silence and no request instead.
 - **Task 10's "back to the root" test needs Task 11's crumbs.** The task says so and offers both ways to handle it.
 - **The MSW double's depth arithmetic** is asserted by `apps/dashboard/test/msw/handlers.ts`, not by this plan. Task 11 says to make `folder-rules.ts` and the double agree before moving on if they disagree.
 
-**Type consistency.** `QueuedUpload` is defined once (Task 6, `upload-dialog.ts`) and re-exported by the queue (Task 7). `DragPayload`, `ASSET_TYPE`, `FOLDER_TYPE`, `useDropTarget`, `dragSourceProps` and `DROP_OVER` all come from `use-drag-move.ts` (Task 10) and are consumed under those names in Tasks 10, 11 and 12. `moveRefusal(moved, into, folders)` keeps that argument order at all three call sites. `deletable` becomes `manageable` in exactly one task (12) and nothing later refers to the old name. `TreeRow`, `ROOT_LABEL` and `useFolderTree` are defined in Task 4 and used under those names in Task 5 only.
+**Type consistency.** `QueuedUpload` is defined once (Task 6, `upload-dialog.ts`) and re-exported by the queue (Task 7). `DragPayload`, `ASSET_TYPE`, `FOLDER_TYPE`, `useDropTarget`, `dragSourceProps` and `DROP_OVER` all come from `use-drag-move.ts` (Task 10) and are consumed under those names in Tasks 10, 11 and 12. `moveRefusal(moved, into, folders)` keeps that argument order at all three call sites. `deletable` becomes `manageable` in exactly one task (**10**, where the tile first needs it as a gate for drag and drop) and Task 12 only consumes it. `TreeRow`, `ROOT_LABEL` and `useFolderTree` are defined in Task 4 and used under those names in Task 5 only.
