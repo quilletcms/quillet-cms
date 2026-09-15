@@ -1378,12 +1378,49 @@ stops answering it at once, but a copy already cached by a CDN or a browser
 may go on being readable for as long as it was cached — up to a year, since a
 public asset is served `immutable`.
 
+**10. Folders.** A project's files can be organised into folders, so a Media
+page holding more than a screenful is something an author can browse rather
+than only search. Created, renamed, moved and deleted under
+`$API/projects/handbook/folders`:
+
+```bash
+curl -s -X POST "$API/projects/handbook/folders" -u "$CLI" \
+  -H 'Content-Type: application/json' -d '{"name":"Brand"}'
+# {"id":"66e4a1f2c9d3b7a812345678","name":"Brand","parentId":null,
+#  "createdBy":"key:qk_q8yvIwdnenT8dzVL","createdAt":"...","updatedAt":"..."}
+
+curl -s -F file=@logo.png -F folder=66e4a1f2c9d3b7a812345678 \
+  "$API/projects/handbook/assets" -u "$CLI"   # lands in Brand, not at the root
+```
+
+A file sits in exactly one folder, or at the root — named on upload by the
+`folder` part above, moved afterwards with `PATCH`'s `folderId` (`null` sends
+it back to the root) — and `?folder=<id>` (or `?folder=root`) on the listing
+shows only what is there. Folders nest five deep; a sixth level is refused
+under `parentId` with `"Folders cannot nest more than 5 deep."` A folder that
+still holds a file or a subfolder refuses to delete, naming what is inside
+rather than just refusing:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' -X DELETE \
+  "$API/projects/handbook/folders/66e4a1f2c9d3b7a812345678" -u "$CLI"
+# 409
+# {"error":"in_use","message":"This folder is not empty.",
+#  "contains":{"files":1,"folders":0}}
+```
+
+Moving a file between folders, or restructuring the tree, changes nothing a
+site receives: content points at a file by its id, never by its path, so an
+asset's folder plays no part in resolving `{ "$asset": "<id>" }` and does not
+appear on the delivered `InlinedAsset` at all. Folders are an authoring
+concept, for finding a file in the dashboard — not a delivery one.
+
 ### Not in this slice
 
 - **The dashboard's Media page**, its upload queue, the asset sheet and the
   picker: the sibling dashboard slice.
-- **Folders, tags, and video transcoding.** An asset belongs to a project and
-  nothing smaller, and a video is stored and served as it arrived.
+- **Tags and video transcoding.** A file is organised by folder (above), not
+  by label, and a video is stored and served as it arrived.
 
 ## Browser verification
 

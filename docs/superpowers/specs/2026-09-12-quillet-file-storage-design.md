@@ -10,6 +10,14 @@ An **asset** is an immutable binary — an image, a PDF, a video — uploaded on
 
 Out of scope here: private assets (every asset is public in v1 — §10); an asset's own version history (bytes are immutable and metadata is not versioned); folders or tags for assets (search by name and filter by type are enough for a first Media page); video transcoding; the CLI (deferred by the user; §13 records the shape); per-project quota overrides in the dashboard (the quota is a deployment setting).
 
+> **Narrowed on 2026-09-15** by `2026-09-15-quillet-asset-folders-design.md`,
+> which gives a project a folder tree — every asset sits in exactly one
+> folder, or at the root. Tags and video transcoding stay deferred; the
+> reasoning above is kept because it is what led here, and it stopped
+> covering folders once a Media page's type filter, visibility filter and
+> name search turned out to be ways of finding a file already known about,
+> never a way of putting one somewhere.
+
 ## 2. Concepts
 
 - **Project-scoped, not environment-scoped.** A logo is the same file on `main` and on `staging`, and a promotion between environments (slice 6) must not copy binaries. So an asset belongs to a project; only the *documents* that point at it belong to an environment. Everything else in Quillet is `(project, env, key, locale)`; an asset is `(project, id)`.
