@@ -242,6 +242,57 @@ describe('asset folders', () => {
   })
 
   /**
+   * Item A4: two concurrent moves can each pass the depth check and together
+   * produce a tree deeper than the cap. Driven deterministically through the
+   * same seam as the cycle case: the pre-write check sees a one-deep subtree
+   * and allows the move, and by the post-write read the subtree is two deep
+   * and the chain is six.
+   */
+  it('undoes a move another write made too deep between the two reads', async () => {
+    const service = ctx.app.get(AssetFoldersService)
+    const folders = ctx.app.get<Model<AssetFolderDocument>>(getModelToken(AssetFolder.name))
+
+    // A legal chain of four — the deepest thing a one-folder subtree may join.
+    let deepest: string | null = null
+    for (const name of ['Deep1', 'Deep2', 'Deep3', 'Deep4']) {
+      const made = await create({ name, parentId: deepest }).expect(201)
+      deepest = made.body.id as string
+    }
+    const mover = await create({ name: 'DeepMover' }).expect(201)
+
+    const view = service as unknown as WithTreeOf
+    const realTreeOf = view.treeOf
+    let reads = 0
+    view.treeOf = async (projectId: Types.ObjectId) => {
+      const tree = await realTreeOf.call(service, projectId)
+      if (++reads === 1) {
+        // Legal where it is written — `DeepMover` is at the root, so this
+        // child is at depth 2 — and illegal the moment the move lands.
+        await folders.create({
+          projectId,
+          name: 'DeepRider',
+          parentId: mover.body.id,
+          createdBy: 'user:racer',
+        })
+      }
+      return tree
+    }
+
+    try {
+      const refused = await patch(mover.body.id, { parentId: deepest }).expect(422)
+      expect(refused.body.fields.parentId).toBe('Folders cannot nest more than 5 deep.')
+      // Both reads happened, so this is the post-write check and not the
+      // pre-write one, which saw a subtree of height 1 and allowed the move.
+      expect(reads).toBe(2)
+    } finally {
+      delete (view as Partial<WithTreeOf>).treeOf
+    }
+
+    const after = await folders.findById(mover.body.id).exec()
+    expect(after?.parentId).toBeNull()
+  })
+
+  /**
    * Item A3: `remove` counts, deletes, and counts again.
    *
    * A folder created under this one between the first count and the delete
