@@ -23,6 +23,7 @@ export const TAGS = [
     description:
       'Files shared by every environment of a project: uploading, describing and deleting them.',
   },
+  { name: 'folders', description: 'The tree a project organises its media library into.' },
   { name: 'publishing', description: 'Deciding what the delivery API serves.' },
   { name: 'sync', description: 'Comparing and pushing a working copy — the routes the CLI calls.' },
   { name: 'delivery', description: 'The public read API: published content, one environment.' },
