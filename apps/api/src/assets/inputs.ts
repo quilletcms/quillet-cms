@@ -81,7 +81,7 @@ export function parseListAssetsQuery(raw: unknown): ListAssetsQuery {
     limit: parsed.data.limit,
     cursor: decodeAssetCursor(parsed.data.cursor),
     visibility: parsed.data.visibility ?? null,
-    folder: parsed.data.folder ?? null,
+    folder: parsed.data.folder || null,
   }
 }
 
