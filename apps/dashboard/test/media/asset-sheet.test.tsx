@@ -390,3 +390,19 @@ describe('visibility', () => {
     await waitFor(() => expect(state.assets[0].visibility).toBe('private'))
   })
 })
+
+describe('moving a file', () => {
+  // Task 8, spec §8: a select over the flat folder list rather than a tree
+  // widget — moving a file is a rare, deliberate act, and a select is
+  // reachable by keyboard and by screen reader without a custom widget's
+  // worth of ARIA. Scoped with `within(sheet)`: the page now carries several
+  // similar controls, and an unscoped query would silently match the wrong
+  // one.
+  it('moves a file to another folder from the sheet', async () => {
+    const sheet = await openSheet()
+    const brand = state.folders.find((f) => f.name === 'Brand')!
+    await userEvent.selectOptions(within(sheet).getByLabelText('Folder'), brand.id)
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(state.assets[0].folderId).toBe(brand.id))
+  })
+})
