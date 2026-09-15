@@ -299,4 +299,12 @@ describe('folderInUseMessage', () => {
     expect(folderInUseMessage(refusal(null))).toBe('This folder is not empty.')
     expect(folderInUseMessage(new Error('x'))).toBe(copy.somethingWentWrong)
   })
+
+  // Both counts zero is a different envelope from `contains: null` — the API
+  // said something, and what it said adds up to nothing to name. A sentence
+  // is still owed, so it falls back to the envelope's own rather than
+  // trailing off into "It holds . Empty it first."
+  it('says nothing about the contents when the counts add up to nothing', () => {
+    expect(folderInUseMessage(refusal({ files: 0, folders: 0 }))).toBe('This folder is not empty.')
+  })
 })
