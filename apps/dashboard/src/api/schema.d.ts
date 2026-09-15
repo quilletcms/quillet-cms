@@ -161,13 +161,13 @@ export interface paths {
         };
         /**
          * List a project’s files
-         * @description Newest first, paged with an opaque `cursor`; `q` searches names, `mime` filters by type or family and may repeat. Every page carries the project’s usage against its quota.
+         * @description Newest first, paged with an opaque `cursor`; `q` searches names, `mime` filters by type or family and may repeat, and `folder` narrows to one folder’s id or `root`. Absent, `folder` returns files at every level. Every page carries the project’s usage against its quota.
          */
         get: operations["assets.list"];
         put?: never;
         /**
          * Upload a file
-         * @description One multipart file part named `file`, an optional text part `alt`, an optional text part `visibility` (`public` by default). The type is sniffed from the bytes and must be on the allow-list; a raster image is stored after one pass that applies EXIF orientation and strips every metadata block. The same bytes already in the project answer 200 with the existing asset — nothing about it changes. Over the cap is 413; over the project’s quota is 409 `quota_exceeded`; too many uploads is 429 with `Retry-After`.
+         * @description One multipart file part named `file`, an optional text part `alt`, an optional text part `visibility` (`public` by default), and an optional text part `folder` naming the folder to upload into (absent uploads to the project root). The type is sniffed from the bytes and must be on the allow-list; a raster image is stored after one pass that applies EXIF orientation and strips every metadata block. The same bytes already in the project answer 200 with the existing asset — nothing about it changes, including its folder. Over the cap is 413; over the project’s quota is 409 `quota_exceeded`; too many uploads is 429 with `Retry-After`.
          */
         post: operations["assets.upload"];
         delete?: never;
@@ -195,8 +195,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Rename a file, change its alt text, or change its visibility
-         * @description The three mutable fields; none is versioned, and a change reaches every page that embeds the asset on its next read without a publish. `alt: null` clears it.
+         * Rename a file, change its alt text, its visibility, or its folder
+         * @description The four mutable fields; none is versioned, and a change reaches every page that embeds the asset on its next read without a publish. `alt: null` clears it; `folderId: null` moves the file back to the project root.
          */
         patch: operations["assets.patch"];
         trace?: never;
@@ -494,6 +494,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project}/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a project’s folders
+         * @description Every folder, flat, each carrying its `parentId`. Not paged: a project’s folders are made by hand and number in the dozens.
+         */
+        get: operations["folders.list"];
+        put?: never;
+        /**
+         * Create a folder
+         * @description At the root, or nested under `parentId`. Refused past 5 levels deep, and when a sibling already holds the name.
+         */
+        post: operations["folders.create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project}/folders/{folderId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a folder
+         * @description Refused with 409 `in_use` while the folder holds any file or subfolder — nothing recurses, so a folder is only ever deleted once it is empty.
+         */
+        delete: operations["folders.delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename a folder, move it, or both
+         * @description A rename and a move in one write, checked against the parent it will have once the call completes. Refused if the move would nest a folder inside itself, inside its own descendant, or past 5 levels deep.
+         */
+        patch: operations["folders.patch"];
+        trace?: never;
+    };
     "/api/v1/projects/{project}/keys": {
         parameters: {
             query?: never;
@@ -729,7 +777,7 @@ export interface components {
             widths: number[];
             formats: ("webp" | "avif" | "jpeg" | "png")[];
         };
-        /** @description One file of a project. The bytes never change — `name`, `alt` and `visibility` are the only mutable fields, and none is versioned. A `public` file’s `url` is readable by anyone who has it; a `private` file’s is signed and expires. */
+        /** @description One file of a project. The bytes never change — `name`, `alt`, `visibility` and `folderId` are the only mutable fields, and none is versioned. A `public` file’s `url` is readable by anyone who has it; a `private` file’s is signed and expires. */
         AssetView: {
             id: string;
             name: string;
@@ -742,6 +790,7 @@ export interface components {
             alt: string | null;
             /** @enum {string} */
             visibility: "public" | "private";
+            folderId: string | null;
             url: string;
             variants: components["schemas"]["AssetVariants"] | null;
             createdBy: string;
@@ -910,6 +959,27 @@ export interface components {
              * @example 2026-01-31T12:00:00.000Z
              */
             createdAt: string;
+        };
+        /** @description Every folder of the project, flat, each carrying its `parentId` — the tree is assembled by the caller. Not paged: a project’s folders are made by hand and number in the dozens, and a flat list is what a picker of move targets wants. */
+        FolderList: {
+            items: components["schemas"]["FolderView"][];
+        };
+        /** @description One folder of a project’s media library. Folders organise files for authors; nothing about them reaches the delivery API, and moving a file between them cannot change what any site receives. */
+        FolderView: {
+            id: string;
+            name: string;
+            parentId: string | null;
+            createdBy: string;
+            /**
+             * Format: date-time
+             * @example 2026-01-31T12:00:00.000Z
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @example 2026-01-31T12:00:00.000Z
+             */
+            updatedAt: string;
         };
         /** @description A batch refused entry by entry, keyed by document key. Answered by the CLI push route, so one call tells a working copy about every folder it may not write. Its code is `batch_forbidden` rather than `forbidden`, because a guard turning the actor away outright shares the same status and is a different answer. */
         ForbiddenBatch: {
@@ -1801,6 +1871,8 @@ export interface operations {
                 cursor?: string;
                 /** @description `public` or `private`. Absent returns both. */
                 visibility?: "public" | "private";
+                /** @description A folder id, or `root`. Absent returns every file in the project. */
+                folder?: string;
             };
             header?: never;
             path: {
@@ -1893,6 +1965,8 @@ export interface operations {
                      * @enum {string}
                      */
                     visibility?: "public" | "private";
+                    /** @description The id of the folder to upload into. Absent uploads to the project root. */
+                    folder?: string;
                 };
             };
         };
@@ -2155,6 +2229,7 @@ export interface operations {
                     alt?: string | null;
                     /** @enum {string} */
                     visibility?: "public" | "private";
+                    folderId?: string | null;
                 };
             };
         };
@@ -3597,6 +3672,285 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VersionPage"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "folders.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every folder of the project. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderList"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "folders.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    parentId?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The folder that was created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "folders.delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The folder’s id, as `GET /folders` reports it. */
+                folderId: string;
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The folder is gone. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Either a lost race (`conflict` — retry as you are) or a document that live content still references (`in_use` — remove those references first); the body says which. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["InUse"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "folders.patch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The folder’s id, as `GET /folders` reports it. */
+                folderId: string;
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string;
+                    parentId?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The folder as it now stands. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderView"];
                 };
             };
             /** @description No credential was sent, or the one that was is not recognised. */

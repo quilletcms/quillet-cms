@@ -61,6 +61,10 @@ const UPLOAD_BODY: SchemaObject = {
       description:
         'Who may read the bytes. A private file is served only against a signed, expiring URL. Optional.',
     },
+    folder: {
+      type: 'string',
+      description: 'The id of the folder to upload into. Absent uploads to the project root.',
+    },
   },
 }
 
@@ -93,11 +97,12 @@ export class AssetsController {
     summary: 'Upload a file',
     description:
       'One multipart file part named `file`, an optional text part `alt`, an optional text part ' +
-      '`visibility` (`public` by default). The type is sniffed from the ' +
+      '`visibility` (`public` by default), and an optional text part `folder` naming the folder to ' +
+      'upload into (absent uploads to the project root). The type is sniffed from the ' +
       'bytes and must be on the allow-list; a raster image is stored after one pass that applies EXIF ' +
       'orientation and strips every metadata block. The same bytes already in the project answer 200 with ' +
-      'the existing asset — nothing about it changes. Over the cap is 413; over the project’s quota is ' +
-      '409 `quota_exceeded`; too many uploads is 429 with `Retry-After`.',
+      'the existing asset — nothing about it changes, including its folder. Over the cap is 413; over the ' +
+      'project’s quota is 409 `quota_exceeded`; too many uploads is 429 with `Retry-After`.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project'],
     consumes: 'multipart/form-data',
@@ -152,6 +157,7 @@ export class AssetsController {
       read.file,
       read.alt,
       read.visibility,
+      read.folder,
     )
     res.status(isNew ? 201 : 200)
     return created
@@ -165,7 +171,8 @@ export class AssetsController {
     summary: 'List a project’s files',
     description:
       'Newest first, paged with an opaque `cursor`; `q` searches names, `mime` filters by type or ' +
-      'family and may repeat. Every page carries the project’s usage against its quota.',
+      'family and may repeat, and `folder` narrows to one folder’s id or `root`. Absent, `folder` ' +
+      'returns files at every level. Every page carries the project’s usage against its quota.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project'],
     query: listAssetsQuerySchema,
@@ -200,10 +207,11 @@ export class AssetsController {
   @RequireScope('content:write')
   @ApiRoute({
     id: 'assets.patch',
-    summary: 'Rename a file, change its alt text, or change its visibility',
+    summary: 'Rename a file, change its alt text, its visibility, or its folder',
     description:
-      'The three mutable fields; none is versioned, and a change reaches every page that ' +
-      'embeds the asset on its next read without a publish. `alt: null` clears it.',
+      'The four mutable fields; none is versioned, and a change reaches every page that ' +
+      'embeds the asset on its next read without a publish. `alt: null` clears it; ' +
+      '`folderId: null` moves the file back to the project root.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'id'],
     body: patchAssetSchema,

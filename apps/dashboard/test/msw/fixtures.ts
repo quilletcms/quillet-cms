@@ -466,6 +466,7 @@ export const fx = {
       animated: false,
       alt: null,
       visibility: 'public',
+      folderId: null,
       url: `${window.location.origin}/d/v1/${fx.project.slug}/assets/${id}`,
       variants: { widths: [], formats: ['webp', 'avif', 'jpeg', 'png'] },
       createdBy: 'user:u1',

@@ -510,10 +510,11 @@ export type ListAssetsQuery = {
   visibility?: string
   limit?: number | string
   cursor?: string
+  folder?: string
 }
 
 /** The optional text parts an upload may carry beside the file. */
-export type UploadParts = { alt?: string; visibility?: string }
+export type UploadParts = { alt?: string; visibility?: string; folder?: string }
 
 export type AssetsClient = {
   /** `file` is a fixture name under `test/fixtures/assets/`, or a `[Buffer, filename]` pair. */
@@ -543,6 +544,7 @@ export function assets(app: INestApplication, auth: TestAuth, projectSlug: strin
       let req = authorize(request(app.getHttpServer()).post(base), auth)
       if (parts.alt !== undefined) req = req.field('alt', parts.alt)
       if (parts.visibility !== undefined) req = req.field('visibility', parts.visibility)
+      if (parts.folder !== undefined) req = req.field('folder', parts.folder)
       return typeof file === 'string'
         ? req.attach('file', join(FIXTURES, file))
         : req.attach('file', file[0], file[1])
