@@ -1,8 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
-import type Redis from 'ioredis'
 import { Types, type Model } from 'mongoose'
-import { REDIS } from '../db/redis.module'
+import { REDIS, type RedisWithScripts } from '../db/redis.module'
 import { MAX_REF_DEPTH } from '../documents/resolved'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
 import { Project, type ProjectDocument } from '../projects/schemas/project.schema'
@@ -65,7 +64,7 @@ const UNLINK_CHUNK = 500
 @Injectable()
 export class DeliveryCacheService {
   constructor(
-    @Inject(REDIS) private readonly redis: Redis,
+    @Inject(REDIS) private readonly redis: RedisWithScripts,
     @InjectModel(Document.name) private readonly documents: Model<DocumentDocument>,
     @InjectModel(Project.name) private readonly projects: Model<ProjectDocument>,
   ) {}
@@ -86,8 +85,8 @@ export class DeliveryCacheService {
    * so two delivery keys of one environment — one holding `assets:private`, one
    * not — would otherwise share an entry, and whichever missed first would
    * populate it for both: an unscoped key served signed URLs. It is *appended*
-   * rather than inserted, so `q:c:{projectId}:*`, `q:c:{projectId}:{envId}:*`
-   * and `q:c:{projectId}:{envId}:{key}:*` all still match by prefix and
+   * rather than inserted, so `c:{projectId}:*`, `c:{projectId}:{envId}:*`
+   * and `c:{projectId}:{envId}:{key}:*` all still match by prefix and
    * invalidation is untouched.
    */
   contentKey(
@@ -98,7 +97,7 @@ export class DeliveryCacheService {
     depth: number,
     signPrivateAssets: boolean,
   ): string {
-    return `q:c:${projectId}:${envId}:${key}:${locale}:${depth}:${signPrivateAssets ? 1 : 0}`
+    return `c:${projectId}:${envId}:${key}:${locale}:${depth}:${signPrivateAssets ? 1 : 0}`
   }
 
   /**
@@ -110,7 +109,7 @@ export class DeliveryCacheService {
    * an invalidation undone by a key quietly expiring.
    */
   async generation(envId: string): Promise<number> {
-    return Number((await this.redis.get(`q:gen:${envId}`)) ?? 0)
+    return Number((await this.redis.get(`gen:${envId}`)) ?? 0)
   }
 
   /**
@@ -133,12 +132,12 @@ export class DeliveryCacheService {
     tags: string[] = [],
   ): Promise<string> {
     const generation = await this.generation(envId)
-    return `q:l2:${projectId}:${envId}:${generation}:${prefix}:${depth}:${locale}:${tags.join(',')}`
+    return `l2:${projectId}:${envId}:${generation}:${prefix}:${depth}:${locale}:${tags.join(',')}`
   }
 
   /** Retires every listing of the environment at once. */
   async bumpGeneration(envId: string): Promise<void> {
-    await this.redis.incr(`q:gen:${envId}`)
+    await this.redis.incr(`gen:${envId}`)
   }
 
   /**
@@ -354,7 +353,7 @@ export class DeliveryCacheService {
    * listing retired.
    */
   async invalidateProject(projectId: string, envIds: string[]): Promise<void> {
-    await this.purge(`q:c:${projectId}:*`)
+    await this.purge(`c:${projectId}:*`)
     for (const envId of envIds) await this.bumpGeneration(envId)
   }
 
@@ -370,7 +369,7 @@ export class DeliveryCacheService {
    * recycled id start at zero under listings that never expired.
    */
   async invalidateEnvironment(projectId: string, envId: string): Promise<void> {
-    await this.purge(`q:c:${projectId}:${envId}:*`)
+    await this.purge(`c:${projectId}:${envId}:*`)
     await this.bumpGeneration(envId)
   }
 
@@ -379,16 +378,30 @@ export class DeliveryCacheService {
    *
    * `SCAN` rather than `KEYS`: this runs on the same Redis that holds every
    * session, and `KEYS` blocks the server for the length of the keyspace.
+   *
+   * The one method that has to know the namespace exists. Everywhere else the
+   * client's `keyPrefix` puts it on and takes it off again, but `MATCH` is a
+   * pattern rather than a key, so ioredis leaves it alone — an unprefixed
+   * pattern would match nothing, and the keys `SCAN` answers with come back
+   * *with* the prefix, which `del` would then add a second time. So it goes on
+   * by hand here and comes off again before the delete.
    */
   private async purge(pattern: string): Promise<void> {
+    const prefix = this.redis.options.keyPrefix ?? ''
     const keys: string[] = []
     let cursor = '0'
     do {
-      const [next, batch] = await this.redis.scan(cursor, 'MATCH', pattern, 'COUNT', SCAN_COUNT)
+      const [next, batch] = await this.redis.scan(
+        cursor,
+        'MATCH',
+        `${prefix}${pattern}`,
+        'COUNT',
+        SCAN_COUNT,
+      )
       cursor = next
       keys.push(...batch)
     } while (cursor !== '0')
-    if (keys.length > 0) await this.redis.del(...keys)
+    if (keys.length > 0) await this.redis.del(...keys.map((key) => key.slice(prefix.length)))
   }
 
   /**
@@ -400,16 +413,18 @@ export class DeliveryCacheService {
    * live, for as long as the TTL. Publishing invalidates, but there is nothing
    * to invalidate for a key that was never in the cache under any locale.
    *
-   * The generation is read on either side of `produce`, and a value is only
-   * stored if it has not moved. That closes the wide window: a read that
-   * misses, reads Mongo, and is overtaken by a publish would otherwise have its
-   * invalidation arrive *before* its write and then store content it had
-   * already read — stale, addressable, and there for the whole TTL. What is
-   * left is one round trip wide: a publish landing between the second
-   * `generation()` and the `set()` is not seen, and that entry survives until
-   * the next invalidation or the TTL. Closing it would take a Lua script
-   * comparing and setting in one command, which is a cost on every miss for a
-   * window a publish has to hit within a millisecond.
+   * The generation is read before `produce` and compared *inside* the write, so
+   * a publish anywhere in between costs the entry rather than being stored over.
+   * That is cache-aside's losing race: a read that misses, goes to Mongo, and is
+   * overtaken by a publish would otherwise have its invalidation arrive before
+   * its own write, and then store content it had already read — stale,
+   * addressable by anyone, and there for the whole TTL.
+   *
+   * Comparing in Lua rather than in two commands here is what leaves no window
+   * at all. Redis runs a script to completion with nothing interleaved, so
+   * there is no instant between the comparison and the `SET` for a publish to
+   * land in; doing it as `GET` then `SET` left one round trip where exactly
+   * that happened, and no amount of ordering on this side could close it.
    */
   async remember<T>(envId: string, cacheKey: string, produce: () => Promise<T>): Promise<T> {
     const hit = await this.redis.get(cacheKey)
@@ -417,8 +432,14 @@ export class DeliveryCacheService {
 
     const before = await this.generation(envId)
     const value = await produce()
-    if (value !== null && (await this.generation(envId)) === before) {
-      await this.redis.set(cacheKey, JSON.stringify(value), 'EX', TTL_SECONDS)
+    if (value !== null) {
+      await this.redis.setIfGeneration(
+        `gen:${envId}`,
+        cacheKey,
+        String(before),
+        JSON.stringify(value),
+        String(TTL_SECONDS),
+      )
     }
     return value
   }
@@ -432,5 +453,5 @@ export class DeliveryCacheService {
  * `landing/hero` would also take `landing/heroine`.
  */
 function contentPattern(projectId: string, envId: string, key: string): string {
-  return `q:c:${projectId}:${envId}:${key}:*`
+  return `c:${projectId}:${envId}:${key}:*`
 }

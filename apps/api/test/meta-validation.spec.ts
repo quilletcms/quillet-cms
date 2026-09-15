@@ -70,6 +70,14 @@ describe('the pattern linter', () => {
     ['overlapping alternatives under a quantifier', '^(a|aa)+$'],
     ['a quantified group matching anything', '^(.*)*x$'],
     ['a backreference', '^(.*)\\1$'],
+    // The leading atom is only a disambiguator if the *rest* of the body
+    // cannot eat it too. In every one of these it can, so a repetition can
+    // still begin where the previous one could have ended — the shape the
+    // fixed-atom rule used to wave through.
+    ['a fixed atom its own body can also match', '^(aa*)+$'],
+    ['the same through a class', '^([a-z][a-z]*)+$'],
+    ['the same through an escape', '^(\\d\\d*)+$'],
+    ['a class whose members overlap what follows', '^([ab][b-c]*)+$'],
   ] as const
 
   it.each(REFUSED)('refuses %s', (_why, pattern) => {
@@ -93,6 +101,11 @@ describe('the pattern linter', () => {
     // Nested by star height and safe by construction: each repetition has to
     // start with a space, so two of them can never claim the same characters.
     ['a title-case name', '^[A-Z][a-z]*( [A-Z][a-z]*)*$'],
+    // The disambiguator still disambiguates when it is genuinely disjoint from
+    // the body behind it: nothing after the `-` can be a `-`, so two
+    // repetitions can never claim the same characters.
+    ['a dash-separated run of digits', '^(-[0-9]+)+$'],
+    ['a disjoint literal in front of a class', '^(:[a-z]*)+$'],
   ] as const
 
   it.each(ACCEPTED)('accepts %s', (_why, pattern) => {

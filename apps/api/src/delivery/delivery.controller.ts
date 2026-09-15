@@ -20,6 +20,7 @@ import { DeliveryCacheService } from './delivery-cache.service'
 import { DELIVERY_BASE } from './delivery.path'
 import { DeliveryQueryService } from './delivery-query.service'
 import { DeliveryKeyGuard, deliveryOf } from './guards/delivery-key.guard'
+import { DeliveryPreAuthGuard } from './guards/delivery-preauth.guard'
 import { DeliveryRateLimitGuard } from './guards/delivery-rate-limit.guard'
 import { withCacheHeaders } from './http-cache'
 import {
@@ -63,12 +64,18 @@ const CACHE_HEADERS = {
  * this exact environment. A shared base would make every future addition to the
  * management API a thing somebody had to check had not become public.
  *
- * The two guards run in order and both matter: `DeliveryKeyGuard` decides who
- * is asking, and `DeliveryRateLimitGuard` — which reads the key that guard
- * resolved — decides whether they have asked too often.
+ * The three guards run in order and each matters. `DeliveryPreAuthGuard` counts
+ * the caller's *address* and is the only one that runs before anything
+ * expensive: authenticating costs an Argon2 verification, and a stranger
+ * presenting rubbish used to be able to buy one per request for as long as they
+ * liked. `DeliveryKeyGuard` then decides who is asking, and
+ * `DeliveryRateLimitGuard` — which reads the key that guard resolved — decides
+ * whether they have asked too often. The per-key budget cannot be moved in
+ * front of the key guard, because it has no key to count against until that one
+ * has run; that is why there are two budgets rather than one.
  */
 @Controller(`${DELIVERY_BASE}/:project/:env`)
-@UseGuards(DeliveryKeyGuard, DeliveryRateLimitGuard)
+@UseGuards(DeliveryPreAuthGuard, DeliveryKeyGuard, DeliveryRateLimitGuard)
 @ApiResource('delivery')
 export class DeliveryController {
   constructor(

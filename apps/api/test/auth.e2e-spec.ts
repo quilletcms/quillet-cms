@@ -214,8 +214,8 @@ describe('auth', () => {
     const { cookie } = await registerAndLogin(ctx.app)
     const token = tokenOf(cookie[0])
 
-    expect(await ctx.redis.get(`q:session:${token}`)).toContain('userId')
+    expect(await ctx.redis.get(`session:${token}`)).toContain('userId')
     await http().post('/api/v1/auth/logout').set('Cookie', cookie).expect(204)
-    expect(await ctx.redis.get(`q:session:${token}`)).toBeNull()
+    expect(await ctx.redis.get(`session:${token}`)).toBeNull()
   })
 })

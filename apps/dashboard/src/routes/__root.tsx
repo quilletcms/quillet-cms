@@ -9,7 +9,7 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
 import { setUnauthorizedHandler } from '@/api/client'
-import { qk } from '@/api/keys'
+import { endSession } from '@/api/session'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
 import { RouteStatusPage } from '@/components/states/route-status-page'
@@ -48,7 +48,10 @@ function RootLayout() {
       // Already there, or already on the way: the redirect has been decided,
       // and a second one would overwrite the location it exists to preserve.
       if (location.pathname === '/login') return
-      queryClient.removeQueries({ queryKey: qk.me() })
+      // Everything this session fetched, not just the identity: the cache is
+      // keyed by what was asked for rather than by who asked, so anything left
+      // behind is a hit for whoever signs in next. See `endSession`.
+      void endSession(queryClient)
       void router.navigate({ to: '/login', search: { redirect: location.href } })
     })
     return () => setUnauthorizedHandler(null)
