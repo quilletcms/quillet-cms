@@ -1,6 +1,7 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../client'
 import { qk } from '../keys'
+import { beginSession, endSession } from '../session'
 import type { components } from '../schema'
 
 type UserView = components['schemas']['UserView']
@@ -32,16 +33,16 @@ export const meQuery = () =>
 export const useMe = () => useQuery(meQuery())
 
 /**
- * Signing in seeds the cache with the body the API just sent, rather than
- * invalidating and asking again: the `POST` answered with the very user the
- * `GET` would return, and a refetch here would race the navigation that follows.
+ * Signing in starts a session for whoever just authenticated and keeps nothing
+ * from whoever was in this tab before — see `beginSession`, which is also what
+ * makes the seeded `me` entry the only thing in the cache belonging to anybody.
  */
 export function useLogin() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (body: { email: string; password: string }) =>
       (await api.POST('/api/v1/auth/login', { body })).data!,
-    onSuccess: (user) => queryClient.setQueryData(qk.me(), user),
+    onSuccess: (user) => beginSession(queryClient, user),
   })
 }
 
@@ -76,6 +77,6 @@ export function useLogout() {
     mutationFn: async () => {
       await api.POST('/api/v1/auth/logout')
     },
-    onSettled: () => queryClient.clear(),
+    onSettled: () => endSession(queryClient),
   })
 }

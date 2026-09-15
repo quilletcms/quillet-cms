@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router'
 import { isApiError } from '@/api/errors'
 import { meQuery } from '@/api/hooks/auth'
+import { endSession } from '@/api/session'
 
 /**
  * Everything behind the session, and the one place that checks for it.
@@ -28,6 +29,10 @@ export const Route = createFileRoute('/_app')({
       return { me: await context.queryClient.fetchQuery(meQuery()) }
     } catch (error) {
       if (isApiError(error) && error.status === 401) {
+        // The same cleanup the app-wide 401 handler does, because this guard is
+        // the *other* way a session is discovered to be over and the cache it
+        // leaves behind is just as readable by the next person in the tab.
+        void endSession(context.queryClient)
         // `location.href` is the path with its search string, so signing in
         // returns to the exact page — filters and all — not just its route.
         throw redirect({ to: '/login', search: { redirect: location.href } })
