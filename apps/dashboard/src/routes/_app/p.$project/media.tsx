@@ -3,26 +3,21 @@ import { createFileRoute, getRouteApi } from '@tanstack/react-router'
 import { Upload } from 'lucide-react'
 import { useAssets, type AssetView } from '@/api/hooks/assets'
 import { useFolders } from '@/api/hooks/folders'
-import {
-  AssetGrid,
-  AssetGridSkeleton,
-  TILE_COLUMNS,
-  type AssetListProps,
-} from '@/components/media/asset-grid'
+import { AssetGrid, AssetGridSkeleton, type AssetListProps } from '@/components/media/asset-grid'
 import { noMatchDescription } from '@/components/media/asset-meta'
 import { AssetSheet } from '@/components/media/asset-sheet'
 import { AssetTable } from '@/components/media/asset-table'
 import { FolderBreadcrumb } from '@/components/media/folder-breadcrumb'
-import { FolderTile } from '@/components/media/folder-tile'
+import { FolderNav } from '@/components/media/folder-nav'
 import { LayoutToggle } from '@/components/media/layout-toggle'
 import { MoveAlert } from '@/components/media/move-alert'
-import { NewFolder } from '@/components/media/new-folder'
 import { UploadDialog } from '@/components/media/upload-dialog'
 import { UploadPanel } from '@/components/media/upload-panel'
 import { useLayoutChoice } from '@/components/media/use-layout-choice'
 import { useMoveInto } from '@/components/media/use-move-into'
 import { useUploadQueue } from '@/components/media/use-upload-queue'
 import { type AssetVisibility } from '@/components/media/visibility-toggle'
+import { SidebarSlot } from '@/components/shell/slots'
 import { useBreadcrumb } from '@/components/shell/use-shell-slots'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
@@ -80,10 +75,6 @@ function MediaPage() {
   const [folderId, setFolderId] = useState<string | null>(null)
   const folders = useFolders(project.slug)
   const allFolders = folders.data?.items ?? []
-  // Direct children only, the same one level a `folder=<id>` filter reaches:
-  // a tile stands for a folder, not its whole subtree, so Logos does not
-  // appear a second time once its parent Brand is already showing it.
-  const childFolders = allFolders.filter((folder) => folder.parentId === folderId)
   // Deferred rather than debounced: the box stays responsive and the listing
   // follows a beat behind, which is what a search box over a network wants.
   const deferredQ = useDeferredValue(q.trim().slice(0, MAX_QUERY))
@@ -154,12 +145,7 @@ function MediaPage() {
   // `listable` and the empty state when not — so the choice is reachable
   // before a project's first upload rather than being penned inside the
   // filter row, which a brand-new project never renders.
-  const uploadControls = (
-    <div className="flex items-end gap-3">
-      {uploadButton}
-      <NewFolder slug={project.slug} parentId={folderId} />
-    </div>
-  )
+  const uploadControls = <div className="flex items-end gap-3">{uploadButton}</div>
 
   const listProps: AssetListProps = {
     assets: assets.items,
@@ -207,6 +193,23 @@ function MediaPage() {
           (spec §8). The condition is the project's folders rather than the
           current position — a project *with* folders shows the crumb while
           "All files" is showing too, which is what makes it the way back. */}
+      {/* The project's folder structure, in the shell's sidebar — the same
+          portal the Content route mounts its document tree through. The
+          content area below is only ever content. */}
+      <SidebarSlot>
+        <FolderNav
+          slug={project.slug}
+          folders={allFolders}
+          at={folderId}
+          onNavigate={(next) => {
+            clearRefusal()
+            setFolderId(next)
+          }}
+          onMoveInto={moveInto}
+          canMoveInto={canMoveInto}
+        />
+      </SidebarSlot>
+
       {allFolders.length > 0 ? (
         <FolderBreadcrumb
           folders={allFolders}
@@ -286,30 +289,6 @@ function MediaPage() {
         onDismiss={queue.dismiss}
         onRetry={queue.retry}
       />
-
-      {/* The folders directly inside the one being viewed, before the files:
-          a place to go is offered before what is already here. Absent when
-          there are none, rather than an empty `<ul>` a screen reader would
-          announce as "list, 0 items" for no reason. */}
-      {childFolders.length > 0 ? (
-        <ul aria-label="Folders" className={TILE_COLUMNS}>
-          {childFolders.map((folder) => (
-            <li key={folder.id}>
-              <FolderTile
-                folder={folder}
-                onOpen={(next) => {
-                  clearRefusal()
-                  setFolderId(next.id)
-                }}
-                slug={project.slug}
-                folders={allFolders}
-                onMoveInto={(payload) => moveInto(payload, folder.id)}
-                canMoveInto={(payload) => canMoveInto(payload, folder.id)}
-              />
-            </li>
-          ))}
-        </ul>
-      ) : null}
 
       {assets.isPending ? (
         <AssetGridSkeleton label="Loading files" />

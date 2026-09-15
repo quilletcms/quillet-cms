@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { dataTransfer } from '../builder/world'
 import { renderRoute } from '../render'
@@ -20,9 +20,14 @@ async function openMedia() {
 /** The folder called this, from the seeded world. */
 const folderNamed = (name: string) => state.folders.find((folder) => folder.name === name)!
 
-/** A folder's card — the wrapper that carries the drop handlers, not its button. */
-const folderTile = (name: string) =>
-  screen.getByRole('button', { name }).closest('[data-testid="folder-tile"]')!
+/**
+ * A folder's row in the sidebar, which is where folders live now.
+ *
+ * The tiles that used to sit above the grid are gone: the whole structure is
+ * in the shell's sidebar, so a file can be filed into any folder without
+ * navigating to its parent first.
+ */
+const folderRow = (name: string) => screen.getByRole('treeitem', { name })
 
 /** A file's card. The tile's accessible name is the file's name plus its meta. */
 const assetTile = (name: string) => screen.getByRole('button', { name: new RegExp(name) })
@@ -77,7 +82,7 @@ describe('the drag source (spec §6.5)', () => {
 
   it('fades a folder tile between dragstart and dragend', async () => {
     await openMedia()
-    const source = folderTile('Brand')
+    const source = folderRow('Brand')
     expect(source).not.toHaveClass('opacity-50')
     const data = dataTransfer()
     fireEvent.dragStart(source, { dataTransfer: data })
@@ -90,13 +95,13 @@ describe('the drag source (spec §6.5)', () => {
 describe('dragging a file into a folder', () => {
   it('files it there', async () => {
     await openMedia()
-    dragOnto(assetTile(state.assets[0].name), folderTile('Brand'))
+    dragOnto(assetTile(state.assets[0].name), folderRow('Brand'))
     await waitFor(() => expect(state.assets[0].folderId).toBe(folderNamed('Brand').id))
   })
 
   it('carries the asset id, and nothing a browser would take for a file drag', async () => {
     await openMedia()
-    const data = dragOnto(assetTile(state.assets[0].name), folderTile('Brand'))
+    const data = dragOnto(assetTile(state.assets[0].name), folderRow('Brand'))
     expect(data.getData(ASSET_TYPE)).toBe(state.assets[0].id)
     expect([...data.types]).not.toContain('Files')
   })
@@ -105,7 +110,7 @@ describe('dragging a file into a folder', () => {
     state.assets[0].folderId = folderNamed('Brand').id
     await openMedia()
     const patches = countPatches()
-    dragOnto(assetTile(state.assets[0].name), folderTile('Brand'))
+    dragOnto(assetTile(state.assets[0].name), folderRow('Brand'))
     await settle()
     expect(patches.assets).toBe(0)
   })
@@ -132,14 +137,14 @@ describe('dragging a folder', () => {
     // A second folder at the root, so there are two tiles to drag between.
     state.folders.push(fx.folderView({ name: 'Screenshots' }))
     await openMedia()
-    dragOnto(folderTile('Screenshots'), folderTile('Brand'))
+    dragOnto(folderRow('Screenshots'), folderRow('Brand'))
     await waitFor(() => expect(folderNamed('Screenshots').parentId).toBe(folderNamed('Brand').id))
   })
 
   it('asks nothing when a folder is dropped on itself', async () => {
     await openMedia()
     const patches = countPatches()
-    dragOnto(folderTile('Brand'), folderTile('Brand'))
+    dragOnto(folderRow('Brand'), folderRow('Brand'))
     await settle()
     expect(patches.folders).toBe(0)
     // Prevented, not reported (spec §7.1): no target lit up, so nothing to say.
@@ -151,10 +156,9 @@ describe('dragging a folder', () => {
     // one in collides on a rule only the database knows (spec §7.3).
     state.folders.push(fx.folderView({ name: 'Logos' }))
     await openMedia()
-    const rootLogos = screen
-      .getAllByRole('button', { name: 'Logos' })
-      .map((button) => button.closest('[data-testid="folder-tile"]')!)[0]
-    dragOnto(rootLogos, folderTile('Brand'))
+    // Both are in the tree, but Brand's own Logos is folded away until Brand
+    // is expanded — so the one visible row named Logos is the root's.
+    dragOnto(folderRow('Logos'), folderRow('Brand'))
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'A folder of that name is already here.',
     )
@@ -163,12 +167,9 @@ describe('dragging a folder', () => {
   it('clears the refusal once the next move works', async () => {
     state.folders.push(fx.folderView({ name: 'Logos' }))
     await openMedia()
-    const rootLogos = screen
-      .getAllByRole('button', { name: 'Logos' })
-      .map((button) => button.closest('[data-testid="folder-tile"]')!)[0]
-    dragOnto(rootLogos, folderTile('Brand'))
+    dragOnto(folderRow('Logos'), folderRow('Brand'))
     expect(await screen.findByRole('alert')).toBeInTheDocument()
-    dragOnto(assetTile(state.assets[0].name), folderTile('Brand'))
+    dragOnto(assetTile(state.assets[0].name), folderRow('Brand'))
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
   })
 })
@@ -176,15 +177,16 @@ describe('dragging a folder', () => {
 describe('dropping on a breadcrumb', () => {
   it('takes a folder back to the root', async () => {
     await openMedia()
-    await userEvent.click(screen.getByRole('button', { name: 'Brand' }))
-    // Inside Brand: its Logos tile, and All files as the only crumb button.
-    dragOnto(folderTile('Logos'), screen.getByRole('button', { name: 'All files' }))
+    await userEvent.click(folderRow('Brand'))
+    // Unfold Brand so its Logos is on screen, then drag it out to the crumb.
+    fireEvent.keyDown(folderRow('Brand'), { key: 'ArrowRight' })
+    dragOnto(folderRow('Logos'), screen.getByRole('button', { name: 'All files' }))
     await waitFor(() => expect(folderNamed('Logos').parentId).toBeNull())
   })
 
   it('takes no file dropped on a crumb — uploads start in the dialog only', async () => {
     await openMedia()
-    await userEvent.click(screen.getByRole('button', { name: 'Brand' }))
+    await userEvent.click(folderRow('Brand'))
     const crumb = screen.getByRole('button', { name: 'All files' })
     fireEvent.drop(crumb, { dataTransfer: { files: [png2('dropped.png')], types: ['Files'] } })
     await settle()
@@ -193,10 +195,12 @@ describe('dropping on a breadcrumb', () => {
 
   it('does not offer the crumb you are already standing on', async () => {
     await openMedia()
-    await userEvent.click(screen.getByRole('button', { name: 'Brand' }))
-    // `Brand` is `aria-current="page"` here, a span rather than a button, so
-    // there is nothing to drop on — dropping a thing where it already is has
-    // nothing to do.
-    expect(screen.queryByRole('button', { name: 'Brand' })).toBeNull()
+    await userEvent.click(folderRow('Brand'))
+    // `Brand` is `aria-current="page"` in the breadcrumb here, a span rather
+    // than a button, so there is no crumb to drop on — dropping a thing where
+    // it already is has nothing to do. Its sidebar row is a different element
+    // and stays, which is why this asks the breadcrumb rather than the page.
+    const trail = screen.getByRole('navigation', { name: 'Folder path' })
+    expect(within(trail).queryByRole('button', { name: 'Brand' })).toBeNull()
   })
 })

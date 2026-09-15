@@ -551,14 +551,17 @@ leave a page pointing at nothing.
 
 The **Media** page (`/p/<project>/media`) is a project's files — shared by every
 environment, so the page ignores the environment switcher. Files are organized
-into folders, which appear as tiles above the file grid; a breadcrumb above
-them shows the current folder path, and each crumb navigates back up the
-tree.
+into folders, whose whole structure sits in the sidebar — the same place the
+Content page puts its document tree — with the folder being viewed marked and
+the content area holding only files. A breadcrumb above the grid shows the
+current path as well, and each crumb navigates back up.
 Files and folders already in the library are filed by dragging them onto a
-folder or a breadcrumb — that works on the Media page only, not in the asset
-picker — and every drag gesture has a keyboard equivalent. Uploading is
-deliberate: the Upload button opens an empty dialog and the files go in there,
-dropped onto it or chosen with its Add files button. Nothing on the page itself
+sidebar folder or a breadcrumb, and into any folder rather than only the one
+being viewed, because the whole structure is on screen. Dragging works on the
+Media page alone, not in the asset picker, and every drag gesture has a
+keyboard equivalent. Uploading is deliberate: the Upload button opens an empty
+dialog and the files go in there, dropped onto it or chosen with its Add files
+button. Nothing on the page itself
 takes a dropped file. In the dialog you choose a destination folder from a tree
 of the project's folders, set a Public/Private choice for the batch, and enter
 alt text for each file. The same bytes uploaded twice are one file, and
@@ -569,10 +572,11 @@ would use; a file the API will not take — an unrecognised type, an executable
 renamed `.png`, an SVG with a script in it — is refused with the API's sentence
 from `fields.file`; a full project is refused with the quota sentence. A
 project with no files yet still offers the upload controls, above an empty
-grid. A folder tile's ⋯ menu offers **Rename**, **Move to…** — which opens a
-tree picker that disables the folder itself, its descendants, and any moves
-that would breach the depth cap — and **Delete**, which is refused if the
-folder holds files or child folders, naming what is inside. A file tile opens
+grid. A folder's ⋯ menu in the sidebar offers **Rename**, **Move to…** — which
+opens a tree picker that disables the folder itself, its descendants, and any
+moves that would breach the depth cap — and **Delete**, which is refused if the
+folder holds files or child folders, naming what is inside. **New folder** sits
+at the head of the sidebar, beside the folders it makes. A file tile opens
 a sheet: the preview, the name, alt text and visibility (the three things
 about a file that change), the size and dimensions, the URL with a copy of it
 and of `{ "$asset": "<id>" }`, and **Used by** — every document in every

@@ -66,6 +66,40 @@ of gestures that *open* it has shrunk to one.
 
 ---
 
+## 1b. Amendment, 2026-09-15 — folders live in the sidebar
+
+§6 and §9 describe folders as **tiles above the file grid**, one level at a
+time. They are now a tree in the shell's sidebar, mounted through
+`SidebarSlot` — the same portal the Content route puts its document tree
+through — and the content area holds only files.
+
+What follows from that:
+
+- **The folder tiles are gone from the Media page.** Everything they carried
+  moved to the sidebar row: the `⋯` menu, and **New folder**, which now sits
+  at the head of the tree beside the folders it makes.
+- **Sidebar rows are the drop targets** that tiles used to be, and they are
+  strictly better at it: a file can be filed into *any* folder without
+  navigating to its parent first, which a one-level row of tiles could never
+  offer. Rows are drag sources too, so a folder is re-parented by dragging it.
+- **The breadcrumb stays**, path and drop targets both. The sidebar says where
+  you are in the structure; the crumb says it above the content.
+- **The root row is called "All files"**, not `ROOT_LABEL`'s "No folder".
+  Same row, two honest claims: in the dialogs it means *this file is in no
+  folder*, here it means *show me everything*. `useFolderTree` takes a
+  `rootLabel` for exactly this.
+- **`aria-current="page"`, not `aria-selected`.** The sidebar says where you
+  are; the picker says what you chose.
+- **The asset picker is unchanged** — it is a dialog with no sidebar, so it
+  still navigates by tiles. `FolderTile` survives for it, minus the drag
+  source, the move target and `manageable`, which the picker never used.
+
+The keyboard contract in §5.3 is unchanged and is now shared: it lives in
+`use-tree-roving.ts`, which both the picker and the sidebar call. Only the
+answer to Enter differs — the picker chooses, the sidebar navigates.
+
+---
+
 ## 2. Decisions taken before this document
 
 These were settled in brainstorming and are not reopened here.

@@ -383,12 +383,7 @@ function PickerBody({
           <ul aria-label="Folders" className={TILE_COLUMNS}>
             {childFolders.map((folder) => (
               <li key={folder.id}>
-                <FolderTile
-                  folder={folder}
-                  onOpen={(next) => setFolderId(next.id)}
-                  slug={slug}
-                  manageable={false}
-                />
+                <FolderTile folder={folder} onOpen={(next) => setFolderId(next.id)} />
               </li>
             ))}
           </ul>
