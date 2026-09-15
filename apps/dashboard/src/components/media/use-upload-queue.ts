@@ -25,19 +25,18 @@ export interface UploadRow {
   /** Whether trying the same file again could go differently. */
   retryable: boolean
   /**
-   * The privacy this row goes up with, fixed when `add()` created it.
-   *
-   * Captured here rather than read off `Options.visibility` at send time: the
-   * toggle is per-batch data, not a callback, so a row already queued must not
-   * change its answer because somebody flipped the control while it waited for
-   * a slot. `retry()` replays this value for free.
+   * The privacy the dialog chose for this row, fixed when `add()` copied it
+   * off the `QueuedUpload` item — the dialog decides once, synchronously, when
+   * Upload is clicked, so there is no live setting left to change out from
+   * under a row already queued. `retry()` replays this value for free.
    */
   visibility?: 'public' | 'private'
   /**
-   * The folder this row goes up into, fixed when `add()` created it — the same
-   * capture-at-enqueue rule `visibility` follows, and for the same reason:
-   * navigating to another folder mid-batch must not redirect the files still
-   * queued to wherever the page has since scrolled to.
+   * The folder the dialog chose for this row, fixed when `add()` copied it off
+   * the `QueuedUpload` item — the same capture-at-enqueue rule `visibility`
+   * follows, and for the same reason: once Upload is clicked there is no live
+   * folder choice left to redirect the rows still queued to wherever somebody
+   * has since navigated.
    */
   folderId?: string | null
   /**

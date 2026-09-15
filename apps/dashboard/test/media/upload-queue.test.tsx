@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, waitFor } from '@testing-library/react'
 import { delay, http, HttpResponse } from 'msw'
 import { fx } from '../msw/fixtures'
@@ -23,6 +23,11 @@ const uniquePng = (name: string, seed: number) =>
 /** A renamed executable: the bytes the API refuses whatever the extension says. */
 const exe = (name = 'setup.png') =>
   new File([new Uint8Array([0x4d, 0x5a, 0, 0])], name, { type: 'image/png' })
+
+// The alt-on-the-wire test below registers its own listener and msw keeps it
+// across tests, so a later test in this file would otherwise be pushing into
+// an array nobody reads.
+afterEach(() => server.events.removeAllListeners())
 
 describe('the upload queue', () => {
   it('reports a file the project already holds as a duplicate', async () => {
@@ -249,6 +254,9 @@ describe('the upload queue', () => {
     const { result } = renderHookWithProviders(() => useUploadQueue({ slug: 'acme' }))
     act(() => result.current.add([{ file: png2() }]))
     await waitFor(() => expect(result.current.rows[0].status).toBe('done'))
+    // The bar's last word: a finished row reads 100, not wherever the last
+    // progress event happened to land it.
+    expect(result.current.rows[0].progress).toBe(100)
     act(() => result.current.dismiss(result.current.rows[0].id))
     expect(result.current.rows).toHaveLength(0)
   })
