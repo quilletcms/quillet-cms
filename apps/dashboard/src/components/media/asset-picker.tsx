@@ -25,7 +25,7 @@ import {
 } from '@/lib/mime'
 import { AssetGridSkeleton, LoadMore, TILE_COLUMNS } from './asset-grid'
 import { assetMeta, fieldLimitDescription, isPrivate, noMatchDescription } from './asset-meta'
-import { AssetThumb, PrivateBadge, TILE_FRAME } from './asset-tile'
+import { AssetThumb, PrivateBadge, TILE_FRAME, TILE_THUMB } from './asset-tile'
 import { DropZone } from './drop-zone'
 import { UploadPanel } from './upload-panel'
 import { useUploadQueue } from './use-upload-queue'
@@ -447,7 +447,7 @@ function PickerBody({
                     index === at ? 'border-primary ring-2 ring-primary' : 'hover:border-ring/40',
                   )}
                 >
-                  <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-muted">
+                  <div className={cn('relative', TILE_THUMB)}>
                     <AssetThumb asset={asset} />
                     <PrivateBadge asset={asset} />
                   </div>
