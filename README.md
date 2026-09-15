@@ -1193,7 +1193,7 @@ GIF and anything that is not a raster image. `HEAD` answers everything `GET`
 does without reading the bytes, and on a variant some replica has already made
 it reads nothing either.
 
-**5. Rename it, describe it.** `name`, `alt`, `visibility` and `folder` are
+**5. Rename it, describe it.** `name`, `alt`, `visibility` and `folderId` are
 editable; the bytes and the `ETag` are not. The URL is stable for a `public`
 file, but a `private` one is re-signed on every read (see below), so it is not
 something a caller should compare or cache.
