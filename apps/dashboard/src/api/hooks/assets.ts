@@ -38,6 +38,8 @@ export interface AssetFilters {
   q?: string
   mime?: string[]
   visibility?: 'public' | 'private'
+  /** A folder id, or the literal `root`. Absent, like the API, returns every file. */
+  folder?: string
 }
 
 /**
@@ -66,6 +68,7 @@ export const assetsQuery = (slug: string, filters: AssetFilters) =>
               ...(filters.q ? { q: filters.q } : {}),
               ...(filters.mime && filters.mime.length > 0 ? { mime: filters.mime } : {}),
               ...(filters.visibility ? { visibility: filters.visibility } : {}),
+              ...(filters.folder ? { folder: filters.folder } : {}),
               ...(pageParam ? { cursor: pageParam } : {}),
             },
           },
@@ -159,6 +162,8 @@ export interface UploadArgs {
   alt?: string
   /** Omitted rather than defaulted, so the API's own default is the only one. */
   visibility?: 'public' | 'private'
+  /** The folder to upload into. Omitted, like `visibility`, uploads to the root. */
+  folderId?: string | null
   onProgress?: (loaded: number, total: number) => void
   signal?: AbortSignal
 }
@@ -181,6 +186,7 @@ export function useUploadAsset(slug: string) {
       file,
       alt,
       visibility,
+      folderId,
       onProgress,
       signal,
     }: UploadArgs): Promise<Uploaded> => {
@@ -188,6 +194,9 @@ export function useUploadAsset(slug: string) {
       form.append('file', file, file.name)
       if (alt !== undefined) form.append('alt', alt)
       if (visibility !== undefined) form.append('visibility', visibility)
+      // `null` means the root, same as leaving it out: the upload route has no
+      // spelling for "back to root" the way a patch's `folderId: null` does.
+      if (folderId !== undefined && folderId !== null) form.append('folder', folderId)
       const url = `${window.location.origin}/api/v1/projects/${encodeURIComponent(slug)}/assets`
       const response = await uploadFile(url, form, { onProgress, signal })
       if (!response.ok) throw await toApiError(response)

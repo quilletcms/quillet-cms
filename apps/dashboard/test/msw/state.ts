@@ -6,8 +6,10 @@ import {
   keyBindings,
   pdfBytes,
   resetAssetCounter,
+  resetFolderCounter,
   type DocumentView,
   type EnvironmentView,
+  type FolderView,
   type KeyView,
   type MemberView,
   type ProjectView,
@@ -74,6 +76,8 @@ export type HandlerState = {
    * the note there for why it cannot live here alone.
    */
   keyBindings: Map<string, string>
+  /** Every folder of the project's media library, in no particular order. */
+  folders: FolderView[]
   /** Every asset of the project; the handlers sort newest first. */
   assets: StoredAsset[]
   /** The project's `assetBytes` counter, kept in step by upload and delete. */
@@ -115,6 +119,13 @@ function seed(): HandlerState {
   folderDefaults.clear()
   for (const [prefix, name] of FOLDER_DEFAULTS) folderDefaults.set(prefix, name)
   keyBindings.clear()
+
+  // Ids start from the same place every time, so a test that names a folder
+  // by its id names the same one on every run.
+  resetFolderCounter()
+  const brand = fx.folderView({ name: 'Brand' })
+  const logos = fx.folderView({ name: 'Logos', parentId: brand.id })
+  const folders: FolderView[] = [brand, logos]
 
   // Ids and stand-in hashes start from the same place every time, so a test
   // that names an asset by its id names the same one on every run.
@@ -249,6 +260,7 @@ function seed(): HandlerState {
     // reads that object, and a copy would let a test arrange a key binding the
     // fixtures never see.
     keyBindings,
+    folders,
     assets,
     assetBytes: assets.reduce((sum, asset) => sum + asset.size, 0),
     quotaBytes: 5 * 1024 ** 3,

@@ -46,10 +46,16 @@ export const qk = {
    */
   assets: (
     slug: string,
-    filters: { q?: string; mime?: string[]; visibility?: 'public' | 'private' },
+    filters: { q?: string; mime?: string[]; visibility?: 'public' | 'private'; folder?: string },
   ) => ['assets', slug, filters] as const,
   asset: (slug: string, id: string) => ['asset', slug, id] as const,
   assetReferences: (slug: string, id: string) => ['asset-references', slug, id] as const,
+  /**
+   * A project's folders: one flat list, not filtered or paged — a project's
+   * folders are made by hand and number in the dozens, and every screen that
+   * shows them (a picker, a sidebar tree) wants the whole thing.
+   */
+  folders: (slug: string) => ['folders', slug] as const,
   keys: (slug: string) => ['keys', slug] as const,
   members: (slug: string) => ['members', slug] as const,
 }
