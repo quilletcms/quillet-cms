@@ -17,7 +17,7 @@ export interface DragPayload {
  * `dragover` but never its *id*, and "this folder cannot go inside itself"
  * needs the id to decide how the target should look before anybody lets go.
  *
- * Every same-document drag passes through `dragSourceProps` below, so this is
+ * Every same-document drag passes through `useDragSource` below, so this is
  * always populated for exactly the drags whose id we want. The `drop` handler
  * still re-reads `dataTransfer` and trusts that: this is for appearances.
  */
@@ -27,20 +27,38 @@ export function draggingNow(): DragPayload | null {
   return dragging
 }
 
-/** What an element spreads to be picked up. */
-export function dragSourceProps(payload: DragPayload) {
+/**
+ * What an element spreads to be picked up, plus whether it is the thing being
+ * dragged right now (spec §6.5: `opacity-50` on the drag source).
+ *
+ * A hook rather than a plain function, because "is this the element being
+ * dragged" is state a component has to render from — `dragging` above is a
+ * module-level variable precisely so a *target* can read it without a
+ * re-render, but a *source* fading itself needs the opposite: a render each
+ * time the answer changes. `onDragStart`/`onDragEnd` still own the module
+ * variable exactly as before; this only adds the local state a caller's
+ * `className` can key off.
+ */
+export function useDragSource(payload: DragPayload) {
+  const [active, setActive] = useState(false)
   return {
-    draggable: true as const,
-    onDragStart: (event: DragEvent<HTMLElement>) => {
-      dragging = payload
-      const type = payload.kind === 'asset' ? ASSET_TYPE : FOLDER_TYPE
-      // Safari refuses to start a drag that sets nothing, and the type is what
-      // every target reads to tell our drags from an OS file drop.
-      event.dataTransfer.setData(type, payload.id)
-      event.dataTransfer.effectAllowed = 'move'
-    },
-    onDragEnd: () => {
-      dragging = null
+    /** True from `dragstart` on this element until its `dragend`. */
+    active,
+    props: {
+      draggable: true as const,
+      onDragStart: (event: DragEvent<HTMLElement>) => {
+        dragging = payload
+        setActive(true)
+        const type = payload.kind === 'asset' ? ASSET_TYPE : FOLDER_TYPE
+        // Safari refuses to start a drag that sets nothing, and the type is
+        // what every target reads to tell our drags from an OS file drop.
+        event.dataTransfer.setData(type, payload.id)
+        event.dataTransfer.effectAllowed = 'move'
+      },
+      onDragEnd: () => {
+        dragging = null
+        setActive(false)
+      },
     },
   }
 }

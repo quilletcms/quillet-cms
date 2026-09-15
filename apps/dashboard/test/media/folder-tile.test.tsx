@@ -69,8 +69,8 @@ describe('FolderTile', () => {
     const brand = fx.folderView({ name: 'Brand' })
     renderWithProviders(<FolderTile folder={brand} onOpen={onOpen} slug={fx.project.slug} />)
     // The glyph is decorative, so the name is the whole accessible name — an
-    // exact match, so this cannot be satisfied by the delete button's own
-    // "Delete Brand".
+    // exact match, so this cannot be satisfied by the actions menu's own
+    // "Actions for Brand".
     await userEvent.click(screen.getByRole('button', { name: 'Brand' }))
     expect(onOpen).toHaveBeenCalledWith(brand)
   })

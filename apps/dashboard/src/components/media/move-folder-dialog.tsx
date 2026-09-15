@@ -31,6 +31,13 @@ interface MoveFolderDialogProps {
  * and anything that would push the subtree past the cap. A target that is
  * disabled cannot be chosen, so the only refusal this dialog ever has to
  * *report* is the one the database owns — a name already taken there.
+ *
+ * Fresh every time it opens — a cancelled pick, or last time's refusal, is
+ * not where the next move should start, and `into` has to start from this
+ * folder's *current* parent even when a drag moved it since the last time
+ * this dialog was open — because `FolderActions` mounts this component only
+ * while it is open, the way it mounts `UploadDialog`. There is no `open` prop
+ * this component can go from `false` to `true` on: mounting *is* the reset.
  */
 export function MoveFolderDialog({
   folder,
@@ -58,18 +65,7 @@ export function MoveFolderDialog({
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        // Fresh every time it opens: a cancelled pick, or last time's
-        // refusal, is not where the next move should start.
-        if (next) {
-          setInto(folder.parentId)
-          setFailure(null)
-        }
-        onOpenChange(next)
-      }}
-    >
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Move folder</DialogTitle>

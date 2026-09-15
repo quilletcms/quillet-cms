@@ -1,5 +1,4 @@
 import { useId } from 'react'
-import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { formatBytes } from '@/lib/format-bytes'
@@ -38,14 +37,16 @@ export function UploadRow({ file, name, refusal, alt, onAlt, onRemove }: UploadR
 
   return (
     <li className="flex items-start gap-3 border-b p-3 last:border-b-0">
-      <div className={cn('w-20 shrink-0', TILE_THUMB)}>
-        {preview === null ? (
-          <TypeGlyph mime={file.type} name={file.name} />
-        ) : (
-          // Decorative: the row is already named by the file's name, and
-          // reading the picture as well would announce the file twice.
-          <img src={preview} alt="" role="presentation" className="size-full object-contain" />
-        )}
+      <div className="w-20 shrink-0">
+        <div className={TILE_THUMB}>
+          {preview === null ? (
+            <TypeGlyph mime={file.type} name={file.name} />
+          ) : (
+            // Decorative: the row is already named by the file's name, and
+            // reading the picture as well would announce the file twice.
+            <img src={preview} alt="" role="presentation" className="size-full object-contain" />
+          )}
+        </div>
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex items-baseline gap-2">

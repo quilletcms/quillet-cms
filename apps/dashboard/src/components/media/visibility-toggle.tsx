@@ -16,8 +16,9 @@ const HELP: Record<AssetVisibility, string> = {
 }
 
 /**
- * Public or private, wherever a file's privacy is chosen: above the grid for a
- * batch about to be uploaded, and on the sheet for one file already here.
+ * Public or private, wherever a file's privacy is chosen: inside the upload
+ * dialog for a batch about to go up, and on the details sheet for one file
+ * already here.
  *
  * One control, so the two screens cannot come to describe the same choice in
  * two different sentences — which is what happened to the empty state's

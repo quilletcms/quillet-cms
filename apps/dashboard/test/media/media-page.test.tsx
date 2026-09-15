@@ -283,9 +283,11 @@ describe('the media page', () => {
     // every upload test downstream passes while sending nothing.
     //
     // Read off the `change` the page reads, rather than off the input after
-    // it: the queue clears the value there so the same file can be picked
-    // twice running, and this listener is on the input itself, so it has the
-    // selection before React's delegated one at the root does.
+    // it: the page's own `onChange` (`media.tsx`) clears the value there so
+    // the same file can be picked twice running — the queue never touched
+    // this input and, since the dialog replaced it, no longer does anything
+    // with the file path at all — and this listener is on the input itself,
+    // so it has the selection before React's delegated one at the root does.
     let chosen: File[] = []
     input.addEventListener('change', () => {
       chosen = [...(input.files ?? [])]

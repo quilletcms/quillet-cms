@@ -36,6 +36,13 @@ interface RenameFolderDialogProps {
  * server alone can give (the blank-and-overlong rules are `maxLength` and the
  * disabled Save below), so reading `error.fields.name` straight off the
  * caught `ApiError` says the same thing with less machinery.
+ *
+ * Fresh every time it opens — a cancelled edit, or last time's refusal, never
+ * greets the next rename somebody starts — because `FolderActions` mounts
+ * this component only while it is open, the way it mounts `UploadDialog`.
+ * There is no `open` prop this component can go from `false` to `true` on:
+ * mounting *is* the reset, so there is nothing left for `onOpenChange` to do
+ * beyond forwarding Radix's own close.
  */
 export function RenameFolderDialog({ folder, slug, open, onOpenChange }: RenameFolderDialogProps) {
   const [name, setName] = useState(folder.name)
@@ -57,18 +64,7 @@ export function RenameFolderDialog({ folder, slug, open, onOpenChange }: RenameF
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        // Fresh every time it opens, so a cancelled edit — or last time's
-        // refusal — never greets the next rename somebody starts.
-        if (next) {
-          setName(folder.name)
-          setFailure(null)
-        }
-        onOpenChange(next)
-      }}
-    >
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Rename folder</DialogTitle>

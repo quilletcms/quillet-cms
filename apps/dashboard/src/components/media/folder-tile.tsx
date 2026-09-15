@@ -3,7 +3,7 @@ import { Folder } from 'lucide-react'
 import type { FolderView } from '@/api/hooks/folders'
 import { TILE_FRAME, TILE_HOVER, TILE_THUMB } from './asset-tile'
 import { FolderActions } from './folder-actions'
-import { DROP_OVER, dragSourceProps, useDropTarget, type DragPayload } from './use-drag-move'
+import { DROP_OVER, useDragSource, useDropTarget, type DragPayload } from './use-drag-move'
 
 interface FolderTileProps {
   folder: FolderView
@@ -95,6 +95,7 @@ export function FolderTile({
     // it offers no internal move and no delete.
     ...(onFilesDropped ? { onFiles: onFilesDropped } : {}),
   })
+  const source = useDragSource({ kind: 'folder', id: folder.id })
 
   return (
     <div
@@ -113,9 +114,10 @@ export function FolderTile({
         TILE_HOVER,
         manageable && 'group/folder relative',
         target.over && DROP_OVER,
+        manageable && source.active && 'opacity-50',
       )}
       {...target.props}
-      {...(manageable ? dragSourceProps({ kind: 'folder', id: folder.id }) : {})}
+      {...(manageable ? source.props : {})}
     >
       <button
         type="button"

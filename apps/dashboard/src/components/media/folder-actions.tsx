@@ -70,14 +70,23 @@ export function FolderActions({ folder, slug, folders }: FolderActionsProps) {
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <RenameFolderDialog folder={folder} slug={slug} open={renaming} onOpenChange={setRenaming} />
-      <MoveFolderDialog
-        folder={folder}
-        slug={slug}
-        folders={folders}
-        open={moving}
-        onOpenChange={setMoving}
-      />
+      {/* Mounted only while open — the same rule `UploadDialog`'s hosts
+          follow — so each dialog's `useState` starts fresh from `folder`
+          every time somebody opens it, rather than carrying last time's
+          typed name, refusal, or (for the move tree) a `parentId` that a
+          drag has since moved on from. */}
+      {renaming ? (
+        <RenameFolderDialog folder={folder} slug={slug} open onOpenChange={setRenaming} />
+      ) : null}
+      {moving ? (
+        <MoveFolderDialog
+          folder={folder}
+          slug={slug}
+          folders={folders}
+          open
+          onOpenChange={setMoving}
+        />
+      ) : null}
       <ConfirmDialog
         open={deleting}
         onOpenChange={(next) => {

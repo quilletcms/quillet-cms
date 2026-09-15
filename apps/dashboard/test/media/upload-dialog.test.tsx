@@ -59,6 +59,19 @@ describe('the upload dialog', () => {
     expect(confirm()).toHaveAccessibleName('Upload 1 file')
   })
 
+  it('keeps each row’s preview narrow instead of letting it swallow the row', async () => {
+    // Regression: `cn('w-20 shrink-0', TILE_THUMB)` merged `w-20` and
+    // `TILE_THUMB`'s own `w-full` with tailwind-merge, which keeps the last
+    // conflicting class — so `w-full` from `TILE_THUMB` won and the preview
+    // box swallowed the row, collapsing the alt-text field beside it to zero
+    // width. jsdom never lays anything out, so only a class assertion can
+    // catch this.
+    await open([png('hero.png')])
+    const [row] = screen.getAllByRole('listitem')
+    const preview = row.firstElementChild
+    expect(preview).toHaveClass('w-20', 'shrink-0')
+  })
+
   it('sends the destination, the visibility and each row’s own alt text', async () => {
     const { onConfirm } = await open([png('hero.png'), pdf('terms.pdf')])
     await userEvent.click(screen.getByRole('treeitem', { name: 'Brand' }))
