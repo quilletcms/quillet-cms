@@ -14,6 +14,40 @@ const ICONS: Record<string, LucideIcon> = {
 }
 
 /**
+ * The stand-in for a picture: a type icon and the extension, both hidden from
+ * assistive technology because whatever draws this is already named by the
+ * file's name.
+ *
+ * Takes a mime and a name rather than an `AssetView`, so the upload dialog can
+ * draw a file that does not exist on the server yet with the same glyph the
+ * grid will draw it with once it does.
+ */
+export function TypeGlyph({
+  mime,
+  name,
+  className,
+}: {
+  mime: string
+  name: string
+  className?: string
+}) {
+  const Icon = ICONS[familyOf(mime)] ?? FileIcon
+  return (
+    <div
+      aria-hidden="true"
+      className={cn('flex size-full flex-col items-center justify-center gap-1', className)}
+    >
+      {/* `text-on-muted` rather than `text-muted-foreground`: this sits on
+          `bg-muted`, where that pairing measures 4.35:1. The token carries the
+          measurement (styles.css). The icon keeps `foreground/60` — 5.11:1,
+          and a glyph owes 3:1 rather than 4.5:1 anyway. */}
+      <Icon className="size-8 text-foreground/60" />
+      <span className="text-xs font-medium text-on-muted">{extensionOf({ name, mime })}</span>
+    </div>
+  )
+}
+
+/**
  * The picture, or the stand-in for one: a type icon and the extension, both
  * hidden from assistive technology because the name beside them already says
  * what the file is. Shared by the grid, the picker and the form field, so a
@@ -33,20 +67,7 @@ export function AssetThumb({ asset, className }: { asset: AssetView; className?:
       />
     )
   }
-  const Icon = ICONS[familyOf(asset.mime)] ?? FileIcon
-  return (
-    <div
-      aria-hidden="true"
-      className={cn('flex size-full flex-col items-center justify-center gap-1', className)}
-    >
-      {/* `text-on-muted` rather than `text-muted-foreground`: this sits on
-          `bg-muted`, where that pairing measures 4.35:1. The token carries the
-          measurement (styles.css). The icon keeps `foreground/60` — 5.11:1,
-          and a glyph owes 3:1 rather than 4.5:1 anyway. */}
-      <Icon className="size-8 text-foreground/60" />
-      <span className="text-xs font-medium text-on-muted">{extensionOf(asset)}</span>
-    </div>
-  )
+  return <TypeGlyph mime={asset.mime} name={asset.name} className={className} />
 }
 
 /**
