@@ -63,6 +63,16 @@ async function copiedText(page: Page): Promise<string> {
   return page.evaluate(() => navigator.clipboard.readText())
 }
 
+/**
+ * Confirms the dialog every upload now opens into (spec §4): nothing is sent
+ * until this is clicked, whichever gesture — the chooser or a drop — opened it.
+ */
+async function confirmUpload(page: Page): Promise<void> {
+  const dialog = page.getByRole('dialog', { name: 'Upload files' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: /^Upload \d+ file/ }).click()
+}
+
 test('uploads, describes, embeds, is refused a delete, and deletes', async ({ page, request }) => {
   test.slow()
   const slug = await aProjectWithAPage(page.request)
@@ -73,6 +83,7 @@ test('uploads, describes, embeds, is refused a delete, and deletes', async ({ pa
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Upload files' }).click()
   await (await chooser).setFiles(fixture('photo.jpg'))
+  await confirmUpload(page)
   const row = page.getByRole('listitem', { name: 'photo.jpg' })
   await expect(row.getByRole('progressbar', { name: 'Uploading photo.jpg' })).toBeVisible()
   await expect(row.getByText('Uploaded')).toBeVisible()
@@ -97,10 +108,12 @@ test('uploads, describes, embeds, is refused a delete, and deletes', async ({ pa
   )
   const target = page.getByTestId('media-drop-target')
   await target.dispatchEvent('dragenter', { dataTransfer })
-  await expect(page.getByText('Drop to upload')).toBeVisible()
+  await expect(page.getByText('Drop files to upload')).toBeVisible()
   await target.dispatchEvent('drop', { dataTransfer })
+  await confirmUpload(page)
   await expect(page.getByRole('listitem', { name: 'one.png' }).getByText('Uploaded')).toBeVisible()
   await target.dispatchEvent('drop', { dataTransfer })
+  await confirmUpload(page)
   await expect(
     page.getByRole('listitem', { name: 'one.png' }).last().getByText('Already in this project'),
   ).toBeVisible()
@@ -110,11 +123,15 @@ test('uploads, describes, embeds, is refused a delete, and deletes', async ({ pa
   const refused = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Upload files' }).click()
   await (await refused).setFiles(fixture('not-an-image.png'))
+  await confirmUpload(page)
   await expect(
     page.getByRole('listitem', { name: 'not-an-image.png' }).getByRole('alert'),
   ).toHaveText('Files of type "application/x-msdownload" are not allowed.')
 
   // --- And one over the cap never leaves the browser -----------------------
+  // Refused before the dialog's own Upload button is even enabled, so this
+  // never reaches the queue at all — the dialog's row is where the refusal
+  // shows, and Cancel is the only way out of it.
   const cap = (await page.request.get(`/api/v1/projects/${slug}`).then((r) => r.json())) as {
     limits: { assetMaxBytes: number }
   }
@@ -127,9 +144,13 @@ test('uploads, describes, embeds, is refused a delete, and deletes', async ({ pa
     mimeType: 'image/png',
     buffer: Buffer.alloc(cap.limits.assetMaxBytes + 1),
   })
-  await expect(page.getByRole('listitem', { name: 'huge.png' }).getByRole('alert')).toHaveText(
-    'Files may be at most 25 MB.',
-  )
+  const oversizeDialog = page.getByRole('dialog', { name: 'Upload files' })
+  await expect(
+    oversizeDialog.getByRole('listitem').filter({ hasText: 'huge.png' }).getByRole('alert'),
+  ).toHaveText('Files may be at most 25 MB.')
+  await expect(oversizeDialog.getByRole('button', { name: /^Upload \d+ file/ })).toBeDisabled()
+  await oversizeDialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByRole('dialog', { name: 'Upload files' })).toHaveCount(0)
 
   // --- The sheet: alt text, copy URL, the variant ---------------------------
   await tile.click()
@@ -236,6 +257,7 @@ test('a project that has filled its quota is refused under the file', async ({ p
   const first = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Upload files' }).click()
   await (await first).setFiles(padded(0x20, 700_000))
+  await confirmUpload(page)
   await expect(
     page.getByRole('listitem', { name: 'big-32.pdf' }).getByText('Uploaded'),
   ).toBeVisible()
@@ -243,6 +265,7 @@ test('a project that has filled its quota is refused under the file', async ({ p
   const second = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Upload files' }).click()
   await (await second).setFiles(padded(0x41, 700_000))
+  await confirmUpload(page)
   // The API's own sentence, under the file it is about — a 409 carries no
   // `fields`, so the envelope's `message` is what the row shows (§9.2).
   await expect(page.getByRole('listitem', { name: 'big-65.pdf' }).getByRole('alert')).toHaveText(
@@ -264,6 +287,7 @@ test('the JSON view inserts a pointer at the cursor', async ({ page }) => {
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Upload files' }).click()
   await (await chooser).setFiles(fixture('note.pdf'))
+  await confirmUpload(page)
   await expect(page.getByRole('listitem', { name: 'note.pdf' }).getByText('Uploaded')).toBeVisible()
 
   await page.goto(`/p/${slug}/content/pages/home`)

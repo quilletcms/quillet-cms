@@ -676,6 +676,9 @@ test.describe('the media page', () => {
     await (
       await chooser
     ).setFiles([path.join(FIXTURES, 'logo.svg'), path.join(FIXTURES, 'not-an-image.png')])
+    const dialog = page.getByRole('dialog', { name: 'Upload files' })
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: /^Upload \d+ file/ }).click()
     await expect(
       page.getByRole('listitem', { name: 'logo.svg' }).getByText('Uploaded'),
     ).toBeVisible()
