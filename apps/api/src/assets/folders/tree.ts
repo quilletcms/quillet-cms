@@ -43,15 +43,17 @@ export function ancestorsOf(id: string, byId: Map<string, FolderNode>): string[]
  * `byParent` is indexed over the same parent/child edges the two upward
  * walks follow in reverse, so a cycle a bug produced breaks this walk too —
  * here as unbounded recursion rather than an unbounded loop. Bounded the
- * same way, by depth rather than by trusting the stored rows.
+ * same way, by depth rather than by trusting the stored rows, via a private
+ * helper: the recursion counter is bookkeeping, not part of the contract a
+ * caller should be able to seed.
  */
-export function heightOf(
-  id: string,
-  byParent: Map<string | null, FolderNode[]>,
-  depth = 1,
-): number {
+export function heightOf(id: string, byParent: Map<string | null, FolderNode[]>): number {
+  return heightFrom(id, byParent, 1)
+}
+
+function heightFrom(id: string, byParent: Map<string | null, FolderNode[]>, depth: number): number {
   if (depth > MAX_FOLDER_DEPTH + 1) return depth
   const children = byParent.get(id) ?? []
   if (children.length === 0) return 1
-  return 1 + Math.max(...children.map((child) => heightOf(child.id, byParent, depth + 1)))
+  return 1 + Math.max(...children.map((child) => heightFrom(child.id, byParent, depth + 1)))
 }
