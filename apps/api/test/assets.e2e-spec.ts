@@ -936,8 +936,9 @@ describe('folders', () => {
   it('resolves a folder id spelled in a different case, on every path', async () => {
     const client = assets(app, cookie, folderSlug)
     const shouted = brandId.toUpperCase()
-    // That the stored spelling is canonical lower-case hex, so shouting it is
-    // by construction a spelling the API never wrote. NOT
+    // That the stored spelling is canonical lower-case hex, which is what
+    // makes shouting it a spelling the API itself would never write — for the
+    // ids that have a letter to shout, which is all but one in ~18,000. NOT
     // `expect(shouted).not.toBe(brandId)`: a 24-character hex id whose
     // characters happen to include no `a`-`f` is a perfectly legal ObjectId,
     // and roughly one run in a hundred thousand would have failed on a
