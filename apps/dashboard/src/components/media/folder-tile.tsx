@@ -6,7 +6,7 @@ import { useDeleteFolder, type FolderView } from '@/api/hooks/folders'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import { TILE_FRAME, TILE_HOVER, TILE_THUMB } from './asset-tile'
-import { DROP_OVER, useDropTarget, type DragPayload } from './use-drag-move'
+import { DROP_OVER, dragSourceProps, useDropTarget, type DragPayload } from './use-drag-move'
 
 interface FolderTileProps {
   folder: FolderView
@@ -14,19 +14,21 @@ interface FolderTileProps {
   /** For the delete affordance's own mutation — the project this folder is in. */
   slug: string
   /**
-   * Whether this tile offers to manage the folder: delete it, and take an
-   * internal move dropped onto it. `true` by default, so the Media page — the
-   * screen that manages the library — is untouched.
+   * Whether this tile offers to manage the folder: delete it, take an
+   * internal move dropped onto it, and be picked up as one itself. `true` by
+   * default, so the Media page — the screen that manages the library — is
+   * untouched.
    *
    * The picker passes `false`. A modal whose whole contract is "choose a
    * file" should not carry an irreversible verb for a sibling object the
    * person did not open it to manage, and the exposure there is asymmetric:
    * the author reaching for an image from the editor is the one most likely
    * to meet it and least likely to own the folder. The same reasoning covers
-   * the drop target: the picker offers no internal move (spec §10), so its
-   * tiles never light up for one either. Only empty folders can actually be
-   * destroyed, which makes this a question of what the dialog is *for*
-   * rather than of damage.
+   * the drop target and the drag source: the picker offers no internal move
+   * (spec §10), so its tiles never light up for one either, and dragging one
+   * of its folders would only ever be the start of a move it cannot finish.
+   * Only empty folders can actually be destroyed, which makes this a question
+   * of what the dialog is *for* rather than of damage.
    */
   manageable?: boolean
   /** Something from this page was dropped on this folder. Absent: no moves here. */
@@ -61,7 +63,10 @@ interface FolderTileProps {
  *
  * The delete half is `manageable`'s to offer; see the prop for why the picker
  * turns it off — the same flag that keeps this tile from taking an internal
- * move.
+ * move, and from being picked up as the start of one. The wrapper `<div>`
+ * carries the drag source: the browser starts a drag from wherever
+ * `draggable` sits, and a draggable wrapper around a plain button does not
+ * stop the button's own click from reaching it.
  */
 export function FolderTile({
   folder,
@@ -98,6 +103,7 @@ export function FolderTile({
         target.over && DROP_OVER,
       )}
       {...target.props}
+      {...(manageable ? dragSourceProps({ kind: 'folder', id: folder.id }) : {})}
     >
       <button
         type="button"

@@ -211,14 +211,15 @@ function PickerBody({
   const [active, setActive] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const uploadButton = useRef<HTMLButtonElement>(null)
-  // The files somebody chose or dropped, waiting on the upload dialog; `null`
-  // is "no dialog". Just the files, unlike the Media page's `pending`, which
-  // also carries a destination: this dialog has one drop target, not a grid
-  // of folder tiles to drop onto, so an upload from here always goes to the
-  // folder being browsed — read straight off `folderId` below.
-  const [pending, setPending] = useState<File[] | null>(null)
-  const openUpload = (files: File[]) => {
-    if (files.length > 0) setPending(files)
+  // The files somebody chose or dropped, waiting on the upload dialog, and
+  // where they should land; `null` is "no dialog". The destination travels
+  // with the files the same way it does on the Media page: a drop on a
+  // folder tile or a breadcrumb crumb names its own folder, and everything
+  // else — the file chooser, the page's own drop zone — defaults to the one
+  // being browsed.
+  const [pending, setPending] = useState<{ files: File[]; folderId: string | null } | null>(null)
+  const openUpload = (files: File[], into: string | null = folderId) => {
+    if (files.length > 0) setPending({ files, folderId: into })
   }
   // No `onUploaded` here would leave a freshly uploaded file unselected: the
   // Media page skips it because its own listing refresh is enough, but this
@@ -312,7 +313,12 @@ function PickerBody({
           page keeps: a project with no folders gets the dialog it had before
           folders existed. */}
       {allFolders.length > 0 ? (
-        <FolderBreadcrumb folders={allFolders} at={folderId} onNavigate={setFolderId} />
+        <FolderBreadcrumb
+          folders={allFolders}
+          at={folderId}
+          onNavigate={setFolderId}
+          onFilesDropped={(files, into) => openUpload(files, into)}
+        />
       ) : null}
 
       <div className="flex flex-wrap items-end gap-3">
@@ -416,6 +422,7 @@ function PickerBody({
                   onOpen={(next) => setFolderId(next.id)}
                   slug={slug}
                   manageable={false}
+                  onFilesDropped={(files) => openUpload(files, folder.id)}
                 />
               </li>
             ))}
@@ -543,8 +550,8 @@ function PickerBody({
           onOpenChange={(next) => {
             if (!next) setPending(null)
           }}
-          files={pending}
-          defaultFolderId={folderId}
+          files={pending.files}
+          defaultFolderId={pending.folderId}
           folders={allFolders}
           accept={accept}
           maxBytes={maxBytes}

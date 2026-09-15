@@ -227,6 +227,9 @@ function MediaPage() {
             clearRefusal()
             setFolderId(next)
           }}
+          onMoveInto={moveInto}
+          canMoveInto={canMoveInto}
+          onFilesDropped={(files, into) => openUpload(files, into)}
         />
       ) : null}
 

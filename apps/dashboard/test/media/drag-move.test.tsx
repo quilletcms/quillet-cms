@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { dataTransfer } from '../builder/world'
 import { renderRoute } from '../render'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
+import { fx } from '../msw/fixtures'
+
+const png2 = (name = 'two.png') => new File([fx.pngBytes2x2], name, { type: 'image/png' })
 
 const ASSET_TYPE = 'application/x-quillet-asset'
 
@@ -82,9 +86,7 @@ describe('dragging a file into a folder', () => {
     expect(patches.assets).toBe(0)
   })
 
-  // Needs Task 11's breadcrumb drop targets — the "All files" crumb takes no
-  // drop yet. Left in and skipped rather than deleted, per the brief.
-  it.skip('takes a file back to the root through the All files crumb', async () => {
+  it('takes a file back to the root through the All files crumb', async () => {
     state.assets[0].folderId = folderNamed('Brand').id
     await openMedia()
     dragOnto(assetTile(state.assets[0].name), screen.getByRole('button', { name: 'All files' }))
@@ -98,5 +100,87 @@ describe('dragging a file into a folder', () => {
     dragOnto(assetTile(state.assets[0].name), grid)
     await settle()
     expect(patches.assets).toBe(0)
+  })
+})
+
+describe('dragging a folder', () => {
+  it('re-parents it', async () => {
+    // A second folder at the root, so there are two tiles to drag between.
+    state.folders.push(fx.folderView({ name: 'Screenshots' }))
+    await openMedia()
+    dragOnto(folderTile('Screenshots'), folderTile('Brand'))
+    await waitFor(() => expect(folderNamed('Screenshots').parentId).toBe(folderNamed('Brand').id))
+  })
+
+  it('asks nothing when a folder is dropped on itself', async () => {
+    await openMedia()
+    const patches = countPatches()
+    dragOnto(folderTile('Brand'), folderTile('Brand'))
+    await settle()
+    expect(patches.folders).toBe(0)
+    // Prevented, not reported (spec §7.1): no target lit up, so nothing to say.
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it("says the API's own words when the name is already taken there", async () => {
+    // A second `Logos` at the root. `Brand` already holds one, so moving this
+    // one in collides on a rule only the database knows (spec §7.3).
+    state.folders.push(fx.folderView({ name: 'Logos' }))
+    await openMedia()
+    const rootLogos = screen
+      .getAllByRole('button', { name: 'Logos' })
+      .map((button) => button.closest('[data-testid="folder-tile"]')!)[0]
+    dragOnto(rootLogos, folderTile('Brand'))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'A folder of that name is already here.',
+    )
+  })
+
+  it('clears the refusal once the next move works', async () => {
+    state.folders.push(fx.folderView({ name: 'Logos' }))
+    await openMedia()
+    const rootLogos = screen
+      .getAllByRole('button', { name: 'Logos' })
+      .map((button) => button.closest('[data-testid="folder-tile"]')!)[0]
+    dragOnto(rootLogos, folderTile('Brand'))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    dragOnto(assetTile(state.assets[0].name), folderTile('Brand'))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+})
+
+describe('dropping on a breadcrumb', () => {
+  it('takes a folder back to the root', async () => {
+    await openMedia()
+    await userEvent.click(screen.getByRole('button', { name: 'Brand' }))
+    // Inside Brand: its Logos tile, and All files as the only crumb button.
+    dragOnto(folderTile('Logos'), screen.getByRole('button', { name: 'All files' }))
+    await waitFor(() => expect(folderNamed('Logos').parentId).toBeNull())
+  })
+
+  it('opens the upload dialog pointing at the crumb', async () => {
+    await openMedia()
+    await userEvent.click(screen.getByRole('button', { name: 'Brand' }))
+    const crumb = screen.getByRole('button', { name: 'All files' })
+    const transfer = { files: [png2('dropped.png')], types: ['Files'] }
+    crumb.dispatchEvent(
+      Object.assign(new Event('drop', { bubbles: true, cancelable: true }), {
+        dataTransfer: transfer,
+      }),
+    )
+    await screen.findByRole('dialog', { name: 'Upload files' })
+    expect(screen.getByRole('treeitem', { name: 'No folder' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+  })
+
+  it('does not offer the crumb you are already standing on', async () => {
+    await openMedia()
+    await userEvent.click(screen.getByRole('button', { name: 'Brand' }))
+    // `Brand` is `aria-current="page"` here, a span rather than a button, so
+    // there is nothing to drop on — dropping a thing where it already is has
+    // nothing to do.
+    expect(screen.queryByRole('button', { name: 'Brand' })).toBeNull()
   })
 })
