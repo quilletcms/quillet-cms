@@ -14,6 +14,7 @@ function row(overrides: Partial<AssetRow> = {}): AssetRow {
     animated: false,
     alt: 'A hero',
     visibility: 'public',
+    folderId: null,
     createdBy: 'user:1',
     createdAt: new Date('2026-09-14T00:00:00.000Z'),
     updatedAt: new Date('2026-09-14T00:00:00.000Z'),
