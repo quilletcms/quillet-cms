@@ -10,6 +10,7 @@ import { AssetDeliveryController } from './asset-delivery.controller'
 import { DeliveryQueryService } from './delivery-query.service'
 import { DeliveryController } from './delivery.controller'
 import { DeliveryKeyGuard } from './guards/delivery-key.guard'
+import { DeliveryPreAuthGuard } from './guards/delivery-preauth.guard'
 import { DeliveryRateLimitGuard } from './guards/delivery-rate-limit.guard'
 
 /**
@@ -43,6 +44,7 @@ import { DeliveryRateLimitGuard } from './guards/delivery-rate-limit.guard'
     DeliveryQueryService,
     DeliveryInvalidationListener,
     DeliveryKeyGuard,
+    DeliveryPreAuthGuard,
     DeliveryRateLimitGuard,
   ],
 })

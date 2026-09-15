@@ -32,3 +32,43 @@ export const DELIVERY_RATE_LIMIT_DEFAULT = 600
 
 /** The window those reads are counted in. */
 export const DELIVERY_RATE_LIMIT_WINDOW_MS_DEFAULT = 60_000
+
+/**
+ * How many delivery requests one *address* gets a minute before it is turned
+ * away — counted before the credential is looked at, and therefore before
+ * anything expensive happens.
+ *
+ * The budget above it counts per key, which it has to: a key is what was handed
+ * out, and the address of a server-rendered site is one machine. But counting
+ * per key means resolving one first, and resolving one means an Argon2
+ * verification — including for a key that does not exist, which is verified
+ * against a decoy so that a miss and a wrong secret cost the same. A caller
+ * presenting rubbish therefore never reached the per-key budget at all, and
+ * every attempt bought them a password hash on the shared CPU.
+ *
+ * So this one is per address, and its only job is to be reachable *before* that
+ * work. Set well above what a busy site behind one address actually sends —
+ * twice the per-key allowance, so a machine holding a couple of keys is nowhere
+ * near it — because it is not trying to shape legitimate traffic. It is trying
+ * to make an endless stream of invalid credentials stop being free.
+ */
+export const DELIVERY_PREAUTH_RATE_LIMIT_DEFAULT = 1_200
+
+/** The window those attempts are counted in. */
+export const DELIVERY_PREAUTH_RATE_LIMIT_WINDOW_MS_DEFAULT = 60_000
+
+/**
+ * How many key verifications may be hashing at once in one process.
+ *
+ * The budget bounds how *often* an address may ask; this bounds how much of the
+ * asking can be happening at the same moment, which is the number that decides
+ * whether the event loop and the libuv pool still have room for everything
+ * else. Argon2 is deliberately expensive — that is its whole purpose — so a
+ * burst arriving together must queue rather than all run.
+ *
+ * Four, which is libuv's own default pool size: past that the hashes are
+ * queueing inside the pool anyway, and doing it here keeps every *other* thing
+ * that pool serves — the file reads, the image transforms — from being stuck
+ * behind a stranger's failed logins.
+ */
+export const KEY_VERIFY_CONCURRENCY_DEFAULT = 4
