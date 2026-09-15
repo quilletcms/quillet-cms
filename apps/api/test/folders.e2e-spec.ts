@@ -242,6 +242,62 @@ describe('asset folders', () => {
   })
 
   /**
+   * The rollback's own failure path, driven without a mocked throw.
+   *
+   * Two competing writes, one per whole-tree read. The first lands the cycle
+   * the post-write guard will find; the second takes the root name slot the
+   * undo has to put this folder back into, so the restoring `save()` meets the
+   * real unique index. Nothing here is stubbed to throw — the index throws.
+   *
+   * What it pins is that the API does not report the tidy 422 in this case. A
+   * cycle is committed and this process could not undo it; answering "a folder
+   * cannot be moved inside itself" would tell the caller the call was rejected
+   * while a broken tree stayed behind.
+   */
+  it('fails loudly when the undo itself cannot be written', async () => {
+    const service = ctx.app.get(AssetFoldersService)
+    const folders = ctx.app.get<Model<AssetFolderDocument>>(getModelToken(AssetFolder.name))
+    const x = await create({ name: 'LoudX' }).expect(201)
+    const y = await create({ name: 'LoudY' }).expect(201)
+
+    const view = service as unknown as WithTreeOf
+    const realTreeOf = view.treeOf
+    let reads = 0
+    let squatter: Types.ObjectId | null = null
+    view.treeOf = async (projectId: Types.ObjectId) => {
+      const tree = await realTreeOf.call(service, projectId)
+      if (++reads === 1) {
+        // After the pre-write ancestry read has passed, so the move commits.
+        await folders.updateOne({ _id: y.body.id }, { $set: { parentId: x.body.id } }).exec()
+      } else if (reads === 2) {
+        // Read after the write, undo about to run: `LoudX` at the root is
+        // where this folder is going back to, and it is taken now.
+        const made = await folders.create({
+          projectId,
+          name: 'LoudX',
+          parentId: null,
+          createdBy: 'user:squatter',
+        })
+        squatter = made._id
+      }
+      return tree
+    }
+
+    try {
+      const failed = await patch(x.body.id, { parentId: y.body.id }).expect(500)
+      expect(failed.body.message).toBe('Could not undo the move. Check the folder tree.')
+      expect(reads).toBe(2)
+    } finally {
+      delete (view as Partial<WithTreeOf>).treeOf
+      // The cycle really is left behind — that is what the 500 says — so this
+      // suite's remaining state has to be put right by hand rather than by the
+      // API, which is the point.
+      if (squatter) await folders.deleteOne({ _id: squatter }).exec()
+      await folders.deleteMany({ _id: { $in: [x.body.id, y.body.id] } }).exec()
+    }
+  })
+
+  /**
    * Item A4: two concurrent moves can each pass the depth check and together
    * produce a tree deeper than the cap. Driven deterministically through the
    * same seam as the cycle case: the pre-write check sees a one-deep subtree
