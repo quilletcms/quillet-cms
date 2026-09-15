@@ -5,12 +5,47 @@ import { variantUrl, type AssetView } from '@/api/hooks/assets'
 import { Badge } from '@/components/ui/badge'
 import { extensionOf, familyOf } from '@/lib/mime'
 import { assetMeta, hasPicture, isPrivate, TILE_WIDTH } from './asset-meta'
+import { useDragSource } from './use-drag-move'
 
 const ICONS: Record<string, LucideIcon> = {
   document: FileText,
   video: Film,
   audio: Music,
   font: Type,
+}
+
+/**
+ * The stand-in for a picture: a type icon and the extension, both hidden from
+ * assistive technology because whatever draws this is already named by the
+ * file's name.
+ *
+ * Takes a mime and a name rather than an `AssetView`, so the upload dialog can
+ * draw a file that does not exist on the server yet with the same glyph the
+ * grid will draw it with once it does.
+ */
+export function TypeGlyph({
+  mime,
+  name,
+  className,
+}: {
+  mime: string
+  name: string
+  className?: string
+}) {
+  const Icon = ICONS[familyOf(mime)] ?? FileIcon
+  return (
+    <div
+      aria-hidden="true"
+      className={cn('flex size-full flex-col items-center justify-center gap-1', className)}
+    >
+      {/* `text-on-muted` rather than `text-muted-foreground`: this sits on
+          `bg-muted`, where that pairing measures 4.35:1. The token carries the
+          measurement (styles.css). The icon keeps `foreground/60` — 5.11:1,
+          and a glyph owes 3:1 rather than 4.5:1 anyway. */}
+      <Icon className="size-8 text-foreground/60" />
+      <span className="text-xs font-medium text-on-muted">{extensionOf({ name, mime })}</span>
+    </div>
+  )
 }
 
 /**
@@ -33,20 +68,7 @@ export function AssetThumb({ asset, className }: { asset: AssetView; className?:
       />
     )
   }
-  const Icon = ICONS[familyOf(asset.mime)] ?? FileIcon
-  return (
-    <div
-      aria-hidden="true"
-      className={cn('flex size-full flex-col items-center justify-center gap-1', className)}
-    >
-      {/* `text-on-muted` rather than `text-muted-foreground`: this sits on
-          `bg-muted`, where that pairing measures 4.35:1. The token carries the
-          measurement (styles.css). The icon keeps `foreground/60` — 5.11:1,
-          and a glyph owes 3:1 rather than 4.5:1 anyway. */}
-      <Icon className="size-8 text-foreground/60" />
-      <span className="text-xs font-medium text-on-muted">{extensionOf(asset)}</span>
-    </div>
-  )
+  return <TypeGlyph mime={asset.mime} name={asset.name} className={className} />
 }
 
 /**
@@ -81,10 +103,10 @@ export const TILE_HOVER = 'hover:border-ring/40 hover:bg-muted/50'
  *
  * `AssetTile` is its only consumer, and this says so rather than naming one
  * that has gone. `FolderTile` cannot take it any more: its card is a wrapper
- * `<div>` holding an open button and a delete button, so the frame and the
- * focus ring live on different elements there and no single string is right
- * for both. What the two cards still share is `TILE_FRAME` and `TILE_HOVER`,
- * which is everything the eye compares.
+ * `<div>` holding an open button and the `⋯` `FolderActions` menu, so the
+ * frame and the focus ring live on different elements there and no single
+ * string is right for both. What the two cards still share is `TILE_FRAME`
+ * and `TILE_HOVER`, which is everything the eye compares.
  */
 export const TILE_BUTTON = `${TILE_FRAME} ${TILE_HOVER} text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50`
 
@@ -118,6 +140,8 @@ export function PrivateBadge({ asset }: { asset: AssetView }) {
 interface AssetTileProps {
   asset: AssetView
   onOpen: (asset: AssetView) => void
+  /** Whether this tile can be picked up and dropped into a folder. */
+  draggable?: boolean
 }
 
 /**
@@ -126,15 +150,17 @@ interface AssetTileProps {
  * screen reader hears "hero.jpg, button, 471 KB · 2400 × 1350" and not the
  * three run together as one name.
  */
-export function AssetTile({ asset, onOpen }: AssetTileProps) {
+export function AssetTile({ asset, onOpen, draggable = false }: AssetTileProps) {
   const id = useId()
+  const source = useDragSource({ kind: 'asset', id: asset.id })
   return (
     <button
       type="button"
       aria-labelledby={`${id}-name`}
       aria-describedby={`${id}-meta`}
       onClick={() => onOpen(asset)}
-      className={TILE_BUTTON}
+      className={cn(TILE_BUTTON, draggable && source.active && 'opacity-50')}
+      {...(draggable ? source.props : {})}
     >
       <div className={cn('relative', TILE_THUMB)}>
         <AssetThumb asset={asset} />

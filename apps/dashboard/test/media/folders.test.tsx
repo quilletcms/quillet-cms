@@ -339,6 +339,8 @@ describe('browsing folders', () => {
       screen.getByTestId('media-file-input'),
       new File([fx.pngBytes], 'in-folder.png', { type: 'image/png' }),
     )
+    await screen.findByRole('dialog', { name: 'Upload files' })
+    await userEvent.click(screen.getByRole('button', { name: 'Upload 1 file' }))
     const brand = state.folders.find((f) => f.name === 'Brand')!
     await waitFor(() => expect(seen).toEqual([brand.id]))
   })
@@ -413,6 +415,8 @@ describe('browsing folders', () => {
       screen.getByTestId('media-file-input'),
       new File([fx.pngBytes], 'late.png', { type: 'image/png' }),
     )
+    await screen.findByRole('dialog', { name: 'Upload files' })
+    await userEvent.click(screen.getByRole('button', { name: 'Upload 1 file' }))
     const retry = await screen.findByRole('button', { name: 'Retry late.png' })
 
     // Away from Brand, and only then the second attempt.
@@ -476,7 +480,8 @@ describe('browsing folders', () => {
   // would also pass against a tile that had lost the affordance everywhere.
   it('offers a delete affordance on the folder tiles of the Media page', async () => {
     await renderRoute('/p/acme/media')
-    expect(await screen.findByRole('button', { name: 'Delete Brand' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Actions for Brand' }))
+    expect(await screen.findByRole('menuitem', { name: 'Delete' })).toBeInTheDocument()
   })
 
   // Task 8, spec §8: a refused delete says what is inside rather than a bare
@@ -488,7 +493,8 @@ describe('browsing folders', () => {
     const brand = state.folders.find((f) => f.name === 'Brand')!
     state.assets[0].folderId = brand.id
     await renderRoute('/p/acme/media')
-    await userEvent.click(await screen.findByRole('button', { name: 'Delete Brand' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Actions for Brand' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(/1 file/)
   })

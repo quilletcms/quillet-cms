@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AssetTile, TILE_FRAME, TILE_HOVER } from '@/components/media/asset-tile'
 import { FolderTile } from '@/components/media/folder-tile'
+import { DROP_OVER } from '@/components/media/use-drag-move'
+import { dataTransfer } from '../builder/world'
 import { fx } from '../msw/fixtures'
 import { renderWithProviders } from '../render'
 
@@ -67,37 +69,114 @@ describe('FolderTile', () => {
     const brand = fx.folderView({ name: 'Brand' })
     renderWithProviders(<FolderTile folder={brand} onOpen={onOpen} slug={fx.project.slug} />)
     // The glyph is decorative, so the name is the whole accessible name — an
-    // exact match, so this cannot be satisfied by the delete button's own
-    // "Delete Brand".
+    // exact match, so this cannot be satisfied by the actions menu's own
+    // "Actions for Brand".
     await userEvent.click(screen.getByRole('button', { name: 'Brand' }))
     expect(onOpen).toHaveBeenCalledWith(brand)
   })
 
   // The nested-button bug this shape exists to avoid, pinned the other way
-  // round: pressing the delete affordance must not also open the folder, the
-  // way a `<button>` inside a `<button>` would have made unavoidable.
+  // round: pressing the actions menu — and choosing Delete from it — must not
+  // also open the folder, the way a `<button>` inside a `<button>` would have
+  // made unavoidable.
   it('offers a delete affordance of its own, named after the folder, that does not open it', async () => {
     const onOpen = vi.fn()
     const brand = fx.folderView({ name: 'Brand' })
     renderWithProviders(<FolderTile folder={brand} onOpen={onOpen} slug={fx.project.slug} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Delete Brand' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for Brand' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
     expect(onOpen).not.toHaveBeenCalled()
     const dialog = await screen.findByRole('dialog', { name: 'Delete this folder?' })
     expect(dialog).toHaveTextContent('Brand')
   })
 
-  // `deletable` off, which is how the picker reuses this tile: the folder is
+  // `manageable` off, which is how the picker reuses this tile: the folder is
   // still a place to go, and destroying it is not on offer. Asserted on the
   // same render as the open button, so it cannot pass on a tile that drew
   // nothing at all.
-  it('leaves the delete affordance out when it is not deletable', async () => {
+  it('leaves the delete affordance out when it is not manageable', async () => {
     const onOpen = vi.fn()
     const brand = fx.folderView({ name: 'Brand' })
     renderWithProviders(
-      <FolderTile folder={brand} onOpen={onOpen} slug={fx.project.slug} deletable={false} />,
+      <FolderTile folder={brand} onOpen={onOpen} slug={fx.project.slug} manageable={false} />,
     )
-    expect(screen.queryByRole('button', { name: 'Delete Brand' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Actions for Brand' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Brand' }))
     expect(onOpen).toHaveBeenCalledWith(brand)
+  })
+
+  /**
+   * `manageable={false}` is what the picker leans on for "no internal move
+   * here" (spec §10) — not the coincidence that it also happens to pass no
+   * `onMoveInto`/`onFilesDropped`. So this drags an asset onto a tile that
+   * *is* handed both handlers while `manageable` is off, and pins that the
+   * gate itself refuses the drop: no highlight while the drag is over it, and
+   * neither handler fires on release. A caller that flips `manageable` back
+   * on later gets a tile that starts taking the offer, without this test
+   * having to change.
+   */
+  it('takes no internal-move drop while not manageable, even when handlers are offered', () => {
+    const asset = fx.assetView()
+    const onMoveInto = vi.fn()
+    const onFilesDropped = vi.fn()
+    const brand = fx.folderView({ name: 'Brand' })
+
+    render(
+      <>
+        <AssetTile asset={asset} onOpen={vi.fn()} draggable />
+        <FolderTile
+          folder={brand}
+          onOpen={vi.fn()}
+          slug={fx.project.slug}
+          manageable={false}
+          onMoveInto={onMoveInto}
+          onFilesDropped={onFilesDropped}
+        />
+      </>,
+    )
+
+    const source = screen.getByRole('button', { name: new RegExp(asset.name) })
+    const target = screen.getByTestId('folder-tile')
+    const data = dataTransfer()
+
+    fireEvent.dragStart(source, { dataTransfer: data })
+    fireEvent.dragEnter(target, { dataTransfer: data })
+    fireEvent.dragOver(target, { dataTransfer: data })
+    for (const cls of DROP_OVER.split(' ')) expect(target).not.toHaveClass(cls)
+    fireEvent.drop(target, { dataTransfer: data })
+    fireEvent.dragEnd(source, { dataTransfer: data })
+
+    expect(onMoveInto).not.toHaveBeenCalled()
+    expect(onFilesDropped).not.toHaveBeenCalled()
+  })
+
+  /**
+   * The other half of the gate: `manageable` turns off management — delete,
+   * an internal move, being dragged — but an OS file dropped here is an
+   * upload, which the picker's `manageable={false}` tiles still offer (spec
+   * §6.4). This is the boundary Task 10's fix over-reached on, gating
+   * `onFiles` on `manageable` too and leaving the picker's folder tiles
+   * unable to take a file drop at all; this test pins the fix the other way,
+   * the same way the test above pins the internal-move refusal.
+   */
+  it('still takes an OS file drop while not manageable', () => {
+    const onFilesDropped = vi.fn()
+    const brand = fx.folderView({ name: 'Brand' })
+    const files = [new File(['x'], 'dropped.png', { type: 'image/png' })]
+
+    render(
+      <FolderTile
+        folder={brand}
+        onOpen={vi.fn()}
+        slug={fx.project.slug}
+        manageable={false}
+        onFilesDropped={onFilesDropped}
+      />,
+    )
+
+    const target = screen.getByTestId('folder-tile')
+    fireEvent.drop(target, { dataTransfer: { files, types: ['Files'] } })
+
+    expect(onFilesDropped).toHaveBeenCalledWith(files)
   })
 })
