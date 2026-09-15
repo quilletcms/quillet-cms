@@ -11,6 +11,16 @@ import { copy } from '@/lib/copy'
 export type UsedBy = { key: string; locale?: string; env?: string }
 
 /**
+ * What a folder still holds, on the one refusal that counts rather than names
+ * (`in_use`, 409, on `DELETE .../folders/:id`). Every other `in_use` names its
+ * referrers through `usedBy`; a folder's refusal has nothing to name — a file
+ * and a subfolder are not documents somebody can go and edit — so the API
+ * counts them instead, and this is that count as the dashboard is willing to
+ * render it.
+ */
+export type Contains = { files: number; folders: number }
+
+/**
  * Every failure the API reports, as one exception.
  *
  * The API answers `{ error, message }` on every non-2xx, where `error` is a
@@ -45,6 +55,13 @@ export class ApiError extends Error {
      * the general thing rather than a wrong number.
      */
     readonly retryAfterSeconds?: number,
+    /**
+     * The `contains` a folder's non-empty delete answers with (§8), or `null`
+     * for every other failure and for a body that never carried one — `0` is
+     * a real count and `null` is "this envelope has nothing to say here",
+     * which is why the field is nullable rather than defaulting to zeroes.
+     */
+    readonly contains: Contains | null = null,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -107,6 +124,22 @@ function readUsedBy(value: unknown): UsedBy[] {
 }
 
 /**
+ * `contains` as we are willing to render it: both counts, or neither.
+ *
+ * The same rule as `readFields` and `readUsedBy`: a body that disagrees with
+ * the contract must produce nothing useful rather than a `NaN` in a sentence.
+ * A partial object — one count present, the other missing or the wrong type —
+ * is dropped whole, because "It holds 1 file and NaN folders." is worse than
+ * falling back to the envelope's own message.
+ */
+function readContains(value: unknown): Contains | null {
+  if (typeof value !== 'object' || value === null) return null
+  const { files, folders } = value as { files?: unknown; folders?: unknown }
+  if (typeof files !== 'number' || typeof folders !== 'number') return null
+  return { files, folders }
+}
+
+/**
  * Turns a failed `Response` into an `ApiError`. Never throws, and never
  * rejects: it is called from the one place that turns a response into an
  * exception, so a second failure there would replace a 502 the caller can
@@ -129,6 +162,7 @@ export async function toApiError(res: Response): Promise<ApiError> {
     message?: unknown
     fields?: unknown
     usedBy?: unknown
+    contains?: unknown
   }
   const code = typeof envelope.error === 'string' ? envelope.error : `http_${res.status}`
   const message =
@@ -140,6 +174,7 @@ export async function toApiError(res: Response): Promise<ApiError> {
     readFields(envelope.fields),
     readUsedBy(envelope.usedBy),
     readRetryAfter(res.headers.get('retry-after')),
+    readContains(envelope.contains),
   )
 }
 
@@ -237,6 +272,30 @@ export function componentInUseMessage(error: unknown): string {
   if (error.usedBy.length === 0) return error.message
   const places = error.usedBy.map((use) => (use.locale ? `${use.key} (${use.locale})` : use.key))
   return `${error.message} ${nameKeys(places)}.`
+}
+
+/**
+ * Why a folder cannot be deleted, with what is still inside it counted.
+ *
+ * The API's own sentence — "This folder is not empty." — says nothing about
+ * what to do next, and the referrer-naming this module's other `*InUseMessage`
+ * helpers do does not apply: a file and a subfolder are not documents with a
+ * key to name, only a count of them. So the counts are built into the
+ * sentence instead, since "empty it first" is only actionable once you know
+ * what is in there. Either count can be zero — Task 7's double refuses on a
+ * file alone or a subfolder alone — so a zero count is left out rather than
+ * printed as "0 folders".
+ */
+export function folderInUseMessage(error: unknown): string {
+  if (!isApiError(error)) return copy.somethingWentWrong
+  if (error.contains === null) return error.message
+  const { files, folders } = error.contains
+  const parts = [
+    files > 0 ? `${files} file${files === 1 ? '' : 's'}` : null,
+    folders > 0 ? `${folders} folder${folders === 1 ? '' : 's'}` : null,
+  ].filter((part): part is string => part !== null)
+  if (parts.length === 0) return error.message
+  return `${error.message} It holds ${parts.join(' and ')}. Empty it first.`
 }
 
 /**
