@@ -47,6 +47,15 @@ export const AssetFolderSchema = SchemaFactory.createForClass(AssetFolder)
 
 // Two folders may not share a name in one place. Mongo treats nulls as equal
 // for a unique index, so the root is covered by the same rule as any folder.
+//
+// The only index this collection has, and it serves every read as well. A
+// separate `{projectId, parentId}` sat here until the drift review: it is a
+// strict prefix of this one, so the emptiness check a delete performs
+// (`{projectId, parentId}`) and the whole-tree read (`{projectId}`) both use
+// this index and nothing else, with the same ascending order. `list`'s
+// `sort({name: 1})` is a blocking sort under either index — an equality on
+// `projectId` alone cannot reach the third key past an unconstrained
+// `parentId` — so the prefix bought that nothing either. It was an index
+// every folder write had to maintain for no read, which is exactly the
+// objection `test/migrate.spec.ts` raises to a sixth index on `assets`.
 AssetFolderSchema.index({ projectId: 1, parentId: 1, name: 1 }, { unique: true })
-// The listing, and the emptiness check a delete performs.
-AssetFolderSchema.index({ projectId: 1, parentId: 1 })

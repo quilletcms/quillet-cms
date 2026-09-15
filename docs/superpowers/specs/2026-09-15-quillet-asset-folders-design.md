@@ -57,10 +57,21 @@ export class AssetFolder {
 
 // Two folders may not share a name in one place. The root is `parentId: null`,
 // and Mongo treats nulls as equal for a unique index, so the root is covered.
+// One index, and it serves every read this collection has as well.
 AssetFolderSchema.index({ projectId: 1, parentId: 1, name: 1 }, { unique: true })
-// The listing, and the emptiness check a delete performs.
-AssetFolderSchema.index({ projectId: 1, parentId: 1 })
 ```
+
+**One index, not two.** An earlier draft of this section also prescribed a
+plain `{projectId: 1, parentId: 1}` for "the listing, and the emptiness check a
+delete performs". It is a strict prefix of the unique index above, in the same
+ascending order, so it serves neither: the delete's `countDocuments({projectId,
+parentId})` and `treeOf`'s `find({projectId})` both use the unique index, and
+the listing's `sort({name: 1})` is a blocking sort under either — an equality on
+`projectId` alone cannot reach the third key past an unconstrained `parentId`.
+That left an index every folder write had to maintain for no read, which is the
+objection `apps/api/test/migrate.spec.ts` already raises to a sixth index on
+`assets`. The spec is the authority on this branch, so the prescription is
+withdrawn here rather than quietly disagreed with in the code.
 
 ### 3.1.1 Why `AssetFolder` and not `Folder`
 
