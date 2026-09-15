@@ -2,6 +2,7 @@ import { useDeferredValue, useEffect, useId, useRef, useState, type KeyboardEven
 import { cn } from 'cn'
 import { Upload } from 'lucide-react'
 import { useAssets, type AssetView } from '@/api/hooks/assets'
+import { useFolders } from '@/api/hooks/folders'
 import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
 import { Button } from '@/components/ui/button'
@@ -27,6 +28,8 @@ import { AssetGridSkeleton, LoadMore, TILE_COLUMNS } from './asset-grid'
 import { assetMeta, fieldLimitDescription, isPrivate, noMatchDescription } from './asset-meta'
 import { AssetThumb, PrivateBadge, TILE_FRAME, TILE_THUMB } from './asset-tile'
 import { DropZone } from './drop-zone'
+import { FolderBreadcrumb } from './folder-breadcrumb'
+import { FolderTile } from './folder-tile'
 import { UploadPanel } from './upload-panel'
 import { useUploadQueue } from './use-upload-queue'
 import { VisibilityToggle, type AssetVisibility } from './visibility-toggle'
@@ -178,9 +181,19 @@ function PickerBody({
       : chosenFamily
         ? [chosenFamily]
         : undefined
+  // The folder being browsed, or `null` for "All files" — the same notion the
+  // Media page keeps, and for the same reason `null` is never sent as the
+  // listing's literal `root`: this dialog's own "All files" promises every
+  // file of the project, foldered or not, not only the ones sitting loose at
+  // the top.
+  const [folderId, setFolderId] = useState<string | null>(null)
+  const folders = useFolders(slug)
+  const allFolders = folders.data?.items ?? []
+  const childFolders = allFolders.filter((folder) => folder.parentId === folderId)
   const assets = useAssets(slug, {
     ...(deferredQ ? { q: deferredQ } : {}),
     ...(mime ? { mime } : {}),
+    ...(folderId ? { folder: folderId } : {}),
   })
   const items =
     maxBytes === undefined ? assets.items : assets.items.filter((asset) => asset.size <= maxBytes)
@@ -208,6 +221,9 @@ function PickerBody({
     accept,
     maxBytes,
     visibility: uploadVisibility,
+    // The folder being browsed, matching the Media page: an upload from this
+    // dialog lands where the person is looking, not always at the root.
+    folderId,
     onUploaded: (asset) => setActive(asset.id),
   })
 
@@ -235,8 +251,15 @@ function PickerBody({
    * `image/*` could never reach "No files in this project yet" at all.
    */
   const projectEmpty = (assets.usage?.bytes ?? 0) === 0
-  /** The project holds nothing at all — not "nothing matches". */
-  const bare = empty && !searched && (!constrained || projectEmpty)
+  // A folder is open — the listing is narrowed the way the search box narrows
+  // one, but by a position rather than by a query, which is why it plays the
+  // same part `inFolder` plays on the Media page: it keeps `bare` from firing
+  // over a folder that merely has nothing in it while the project holds files
+  // elsewhere, and it is the condition an empty folder's own sentence below
+  // needs to tell that apart from "nothing matches".
+  const inFolder = folderId !== null
+  /** The project holds nothing at all — not "nothing matches" and not "this folder is empty". */
+  const bare = empty && !searched && !inFolder && (!constrained || projectEmpty)
   // The one state whose action is the whole point: an empty project needs an
   // upload, so that button takes focus rather than a search box with nothing
   // to search.
@@ -285,6 +308,13 @@ function PickerBody({
         <DialogTitle>{`Choose ${WIDGET_NOUN[widget]}`}</DialogTitle>
         <DialogDescription>{describeAccept(widget, accept, maxBytes)}</DialogDescription>
       </DialogHeader>
+
+      {/* Only once the project has a folder, the same condition the Media
+          page keeps: a project with no folders gets the dialog it had before
+          folders existed. */}
+      {allFolders.length > 0 ? (
+        <FolderBreadcrumb folders={allFolders} at={folderId} onNavigate={setFolderId} />
+      ) : null}
 
       <div className="flex flex-wrap items-end gap-3">
         {/* A search box and a type over nothing at all are two controls that
@@ -371,10 +401,35 @@ function PickerBody({
         data-testid="picker-drop-target"
         className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto"
       >
+        {/* The folders directly inside the one being browsed, before the
+            files — the same order and the same shared `FolderTile` the Media
+            page draws them with, so choosing an image from the editor can
+            browse rather than scroll. Absent when there are none, rather than
+            an empty `<ul>` a screen reader would announce as "list, 0 items"
+            for no reason. */}
+        {childFolders.length > 0 ? (
+          <ul aria-label="Folders" className={TILE_COLUMNS}>
+            {childFolders.map((folder) => (
+              <li key={folder.id}>
+                <FolderTile folder={folder} onOpen={(next) => setFolderId(next.id)} slug={slug} />
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
         {assets.isPending ? (
           <AssetGridSkeleton label="Loading files" count={SKELETON_TILES} />
         ) : assets.isError ? (
           <ErrorState error={assets.error} onRetry={assets.refetch} />
+        ) : empty && inFolder && !searched && !constrained ? (
+          // A sentence about this folder rather than about the project, which
+          // may hold files filed elsewhere — the same distinction the Media
+          // page's "Nothing in this folder" draws, so a folder with nothing in
+          // it does not read as "No files match" over a search nobody ran.
+          <EmptyState
+            title="Nothing in this folder"
+            description="Upload a file while this folder is open and it lands in it, or choose a different one above."
+          />
         ) : empty ? (
           <EmptyState
             title={bare ? 'No files in this project yet — upload one.' : 'No files match'}
