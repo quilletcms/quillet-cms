@@ -48,7 +48,10 @@ export const AssetFolderSchema = SchemaFactory.createForClass(AssetFolder)
 // Two folders may not share a name in one place. Mongo treats nulls as equal
 // for a unique index, so the root is covered by the same rule as any folder.
 //
-// The only index this collection has, and it serves every read as well. A
+// The only index this collection declares, and it serves every read that is
+// not a lookup by `_id` — `assertExists` and the delete both go by id, which
+// the implicit `_id_` index serves and which `test/migrate.spec.ts` filters
+// out of what it counts. A
 // separate `{projectId, parentId}` sat here until the drift review: it is a
 // strict prefix of this one, so the emptiness check a delete performs
 // (`{projectId, parentId}`) and the whole-tree read (`{projectId}`) both use

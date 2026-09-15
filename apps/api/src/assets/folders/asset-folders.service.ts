@@ -312,6 +312,12 @@ export class AssetFoldersService {
    * the competing write touches a different one, so there is no write conflict
    * for MongoDB to abort on: both commit, and the orphan is the same orphan.
    * Re-reading after the write is what actually sees it.
+   *
+   * The second read narrows the window rather than closing it: a child landing
+   * after *it* orphans just the same. The guard is still a guard and not an
+   * invariant — the same bound `AssetsService.remove` records for its own
+   * race — but the window is now a single round trip wide instead of spanning
+   * the count, and anything that lands inside it is undone by the re-insert.
    */
   async remove(ctx: AssetContext, id: string): Promise<void> {
     const projectId = ctx.project._id

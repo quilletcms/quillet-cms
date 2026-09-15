@@ -139,10 +139,11 @@ describe('the index migration', () => {
     // an asset row would then have to maintain it.
     expect(sortedKeys(await indexesOf('assets'))).toEqual(sortedKeys(EXPECTED.assets))
     // And exactly this one on `asset_folders`, which is the assertion that
-    // keeps it at one: every query this collection has is either the whole
-    // unique key, a `{projectId, parentId}` prefix of it or a `{projectId}`
-    // one, so a second index here would be the same unpaid write the
-    // paragraph above refuses on `assets`.
+    // keeps it at one: every query this collection makes is either a lookup
+    // by `_id`, which the implicit index filtered out above already serves, or
+    // the whole unique key, a `{projectId, parentId}` prefix of it or a
+    // `{projectId}` one. So a declared second index here would be the same
+    // unpaid write the paragraph above refuses on `assets`.
     expect(sortedKeys(await indexesOf('asset_folders'))).toEqual(sortedKeys(EXPECTED.asset_folders))
     // Every model the connection knows, not only the two asserted on above:
     // the migration is the whole schema's, and a model added later must be
