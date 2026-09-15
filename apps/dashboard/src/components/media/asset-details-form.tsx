@@ -90,7 +90,7 @@ const schema = z.object({
  *
  * `folderId` is always sent, never omitted: a patch's `folderId: null` moves a
  * file back to the root and is a different instruction from leaving the field
- * out of the body entirely, so "All files" chosen from the select has to
+ * out of the body entirely, so "No folder" chosen from the select has to
  * arrive as the explicit `null` that means it, not as a field this request
  * happens not to mention.
  */
@@ -134,26 +134,35 @@ export function AssetDetailsForm({ slug, asset }: { slug: string; asset: AssetVi
       <Field control={form.control} name="alt" label="Alt text" help={altHelp(asset.mime)}>
         {(field) => <Textarea {...field} rows={3} />}
       </Field>
-      {/* Not `Field`: it always renders a `<FieldLabel>`, and `FolderSelect`
+      {/* Only once the project has a folder, the same condition the Media
+          page and the picker already keep (spec §8): until somebody makes
+          one there is a single place for a file to be, and a select whose
+          only option is "No folder" is a control that cannot change
+          anything — a third place to break the promise that the library
+          looks exactly as it did before folders existed.
+
+          Not `Field`: it always renders a `<FieldLabel>`, and `FolderSelect`
           and `VisibilityToggle` already render their own `<label>` — two
           labels for one control is worse than none. `Controller` gives the
           same value/onChange without one, the way `NewKeyForm`'s
           self-labelling `kind` radios already do. */}
-      <Controller
-        control={form.control}
-        name="folderId"
-        render={({ field }) => (
-          <FolderSelect
-            id={field.name}
-            folders={allFolders}
-            // `FolderSelect`'s own contract is `null` for the root, which
-            // reads honestly wherever it is reused; the field's `""`
-            // sentinel is this form's own affair and stops at this boundary.
-            value={field.value === '' ? null : field.value}
-            onChange={(next) => field.onChange(next ?? '')}
-          />
-        )}
-      />
+      {allFolders.length > 0 ? (
+        <Controller
+          control={form.control}
+          name="folderId"
+          render={({ field }) => (
+            <FolderSelect
+              id={field.name}
+              folders={allFolders}
+              // `FolderSelect`'s own contract is `null` for the root, which
+              // reads honestly wherever it is reused; the field's `""`
+              // sentinel is this form's own affair and stops at this boundary.
+              value={field.value === '' ? null : field.value}
+              onChange={(next) => field.onChange(next ?? '')}
+            />
+          )}
+        />
+      ) : null}
       <Controller
         control={form.control}
         name="visibility"
