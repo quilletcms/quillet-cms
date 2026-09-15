@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
@@ -27,6 +27,34 @@ function stubClipboard() {
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
   return writeText
 }
+
+/**
+ * The body of every asset PATCH the double is sent, as it went on the wire.
+ *
+ * Read off the request rather than off `state`, because the thing worth
+ * pinning here is a *distinction the state cannot show*: `folderId: null`
+ * moves a file to the root, and a body that leaves `folderId` out entirely
+ * asks for the folder not to be touched. A double that ignores an absent key
+ * leaves the same file in the same place either way, so a test that only
+ * looked at where the file ended up would pass against a patch that never
+ * sent the field.
+ */
+function watchPatchBodies(): Record<string, unknown>[] {
+  const seen: Record<string, unknown>[] = []
+  server.events.on('request:start', ({ request }) => {
+    if (request.method !== 'PATCH') return
+    if (!/\/assets\/[^/]+$/.test(new URL(request.url).pathname)) return
+    void request
+      .clone()
+      .json()
+      .then((body) => seen.push(body as Record<string, unknown>))
+  })
+  return seen
+}
+
+// The listeners above are per-test and msw keeps them across one, so a later
+// test would otherwise be pushing into an array nobody reads.
+afterEach(() => server.events.removeAllListeners())
 
 /**
  * A page in `main` pointing at the seeded PNG from two slots, and its German
@@ -404,5 +432,57 @@ describe('moving a file', () => {
     await userEvent.selectOptions(within(sheet).getByLabelText('Folder'), brand.id)
     await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(state.assets[0].folderId).toBe(brand.id))
+  })
+
+  /**
+   * The rule the `''`↔`null` sentinel in `asset-details-form.tsx` exists for,
+   * asserted on the wire.
+   *
+   * A patch's `folderId: null` means "move this file to the root"; a patch
+   * with no `folderId` at all means "leave the folder alone". They are
+   * different instructions, and the form's own comment says so — but nothing
+   * held it: spreading the field away for the root
+   * (`...(values.folderId === null ? {} : { folderId: values.folderId })`)
+   * left every media test green, because the double ignores an absent key and
+   * the file simply stays where it was.
+   *
+   * So this looks at the body, and at both halves of it: the key is present,
+   * and its value is an explicit `null`.
+   */
+  it('sends an explicit folderId: null when a file is put back in no folder', async () => {
+    const brand = state.folders.find((f) => f.name === 'Brand')!
+    state.assets[0].folderId = brand.id
+    const bodies = watchPatchBodies()
+    const sheet = await openSheet()
+    // `''` is the select's own value for the root — the sentinel the field
+    // holds, which the schema's transform turns into the `null` on the wire.
+    await userEvent.selectOptions(within(sheet).getByLabelText('Folder'), '')
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(Object.keys(bodies[0])).toContain('folderId')
+    expect(bodies[0].folderId).toBeNull()
+    // And the file really did move, so this cannot be a body nobody acted on.
+    await waitFor(() => expect(state.assets[0].folderId).toBeNull())
+  })
+
+  // Spec §8: "A project with no folders shows no breadcrumb and no folder row
+  // at all — the page looks exactly as it does today until somebody makes a
+  // folder." The Media page and the picker both keep that condition; the sheet
+  // used to draw a Folder select whose only option was the root, which is a
+  // control that cannot change anything.
+  it('draws no Folder control at all on a project that has no folders', async () => {
+    state.folders = []
+    const sheet = await openSheet()
+    // The Visibility select is right beside it and arrives on the same render,
+    // so this is not passing because the form had not drawn yet.
+    expect(within(sheet).getByLabelText('Visibility')).toBeInTheDocument()
+    expect(within(sheet).queryByLabelText('Folder')).toBeNull()
+  })
+
+  // The other half, so the test above cannot be passing vacuously because the
+  // select never renders anywhere.
+  it('draws it once the project has one', async () => {
+    const sheet = await openSheet()
+    expect(await within(sheet).findByLabelText('Folder')).toBeInTheDocument()
   })
 })
