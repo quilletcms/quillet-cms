@@ -79,11 +79,60 @@ describe('useFolderTree', () => {
     expect(result.current.rows[0].disabledReason).toBeNull()
   })
 
-  it('does not hang on a parent chain that loops', () => {
+  it('never draws a parent cycle, because neither folder is reachable from the root', () => {
     const looped = [f('x', 'X', 'y'), f('y', 'Y', 'x')]
     const { result } = renderHookWithProviders(() => useFolderTree({ folders: looped, value: 'x' }))
-    // Neither is reachable from the root, so the tree shows the root alone
-    // rather than walking round for ever.
+    // x and y each name the other as parentId, so neither has a null parentId
+    // and neither is ever reached walking down from the root — this exercises
+    // that the tree simply never draws them, not the `seen` guard inside
+    // `walk` itself. That guard is belt-and-braces for a cycle reachable from
+    // the root, which no fixture here constructs; it cannot occur through
+    // legitimate use because a folder can never be its own descendant, and it
+    // exists only in case the data on the wire is malformed.
     expect(names(result.current.rows)).toEqual(['No folder'])
+  })
+
+  it('opens the path to the value once folders arrive on a later render', () => {
+    // The real sequence: the dialog opens, `useFolders` has not resolved yet,
+    // so the first render sees no folders at all and a populated list lands
+    // on a later one. The seed-during-render block only fires on the render
+    // where `folders.length` first becomes positive, so this is the one case
+    // that actually drives it — every other test here hands it a full list
+    // from the start and never exercises the transition.
+    let folders: FolderView[] = []
+    const { result, rerender } = renderHookWithProviders(() =>
+      useFolderTree({ folders, value: 'icons' }),
+    )
+    expect(names(result.current.rows)).toEqual(['No folder'])
+
+    folders = world
+    act(() => rerender())
+    expect(names(result.current.rows)).toEqual([
+      'No folder',
+      'Brand',
+      'Logos',
+      'Icons',
+      'Screenshots',
+    ])
+  })
+
+  it('stays a single root row for an empty project, before and after a rerender', () => {
+    const folders: FolderView[] = []
+    const { result, rerender } = renderHookWithProviders(() =>
+      useFolderTree({ folders, value: null }),
+    )
+    expect(result.current.rows).toEqual([
+      expect.objectContaining({ id: null, hasChildren: false, expanded: false }),
+    ])
+
+    act(() => rerender())
+    expect(names(result.current.rows)).toEqual(['No folder'])
+  })
+
+  it('falls back to the root-only expansion when value names a folder not in the list', () => {
+    const { result } = renderHookWithProviders(() =>
+      useFolderTree({ folders: world, value: 'missing' }),
+    )
+    expect(names(result.current.rows)).toEqual(['No folder', 'Brand', 'Screenshots'])
   })
 })
