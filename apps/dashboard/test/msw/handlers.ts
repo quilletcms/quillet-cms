@@ -17,6 +17,7 @@ import {
   type DocumentPage,
   type DocumentView,
   type EnvironmentView,
+  type FolderView,
   type InUse,
   type KeyView,
   type MemberView,
@@ -91,6 +92,19 @@ const NO_SUCH_ASSET = 'No such asset.'
 const COULD_NOT_UPLOAD = 'Could not upload the file.'
 const COULD_NOT_LIST_ASSETS = 'Could not list the files.'
 const COULD_NOT_UPDATE_ASSET = 'Could not update the file.'
+/** The API's own sentences for the folder routes (`assets/folders/inputs.ts`), verbatim. */
+const NO_SUCH_FOLDER = 'No such folder.'
+const COULD_NOT_CREATE_FOLDER = 'Could not create the folder.'
+const COULD_NOT_SAVE_FOLDER = 'Could not save the folder.'
+const DUPLICATE_FOLDER_NAME = 'A folder of that name is already here.'
+/** `MAX_FOLDER_DEPTH` in `assets/folders/folder-name.ts`; a root folder is depth 1. */
+const MAX_FOLDER_DEPTH = 5
+const FOLDER_TOO_DEEP = `Folders cannot nest more than ${MAX_FOLDER_DEPTH} deep.`
+const FOLDER_WOULD_CYCLE = 'A folder cannot be moved inside itself.'
+const FOLDER_NOT_EMPTY = 'This folder is not empty.'
+const FOLDER_NAME_REQUIRED = 'Enter a name.'
+const FOLDER_NAME_HAS_SLASH = 'A folder name cannot contain a slash.'
+const MAX_FOLDER_NAME_LENGTH = 200
 const CHOOSE_A_FILE = 'Choose a file.'
 const ONE_FILE = 'Upload one file per request.'
 const NOT_RECOGNISED = 'This file type is not recognised.'
@@ -1315,11 +1329,22 @@ export const handlers: RequestHandler[] = [
     if (visibility !== null && visibility !== 'public' && visibility !== 'private') {
       return invalid({ visibility: 'Choose public or private.' }, COULD_NOT_LIST_ASSETS)
     }
+    // Absent or empty means no filter at all — both foldered and unfoldered
+    // assets — exactly as `parsed.data.folder || null` reads it on the API.
+    const folder = query.get('folder') || null
+    if (folder !== null && folder !== 'root' && !findFolder(folder)) {
+      return invalid({ folder: NO_SUCH_FOLDER }, COULD_NOT_LIST_ASSETS)
+    }
 
     const rows = assetsNewestFirst()
       .filter((asset) => matchesMime(asset.mime, mimes))
       .filter((asset) => visibility === null || asset.visibility === visibility)
       .filter((asset) => q === '' || asset.name.toLowerCase().includes(q))
+      .filter(
+        (asset) =>
+          folder === null ||
+          (folder === 'root' ? asset.folderId === null : asset.folderId === folder),
+      )
       .filter(
         (asset) =>
           after === null ||
@@ -1382,6 +1407,11 @@ export const handlers: RequestHandler[] = [
     if (visibility !== 'public' && visibility !== 'private') {
       return invalid({ visibility: 'Choose public or private.' }, COULD_NOT_UPLOAD)
     }
+    const folderPart = parts.find((part) => part.name === 'folder' && part.filename === null)
+    const folder = folderPart ? new TextDecoder().decode(folderPart.bytes) : undefined
+    if (folder !== undefined && !findFolder(folder)) {
+      return invalid({ folder: NO_SUCH_FOLDER }, COULD_NOT_UPLOAD)
+    }
     // 4. Dedup — by hash, or by bytes for a seeded row whose hash is a stand-in.
     const sha256 = await sha256Hex(bytes)
     const existing = state.assets.find(
@@ -1416,6 +1446,7 @@ export const handlers: RequestHandler[] = [
       animated: false,
       alt: alt === '' ? null : alt.slice(0, 500),
       visibility,
+      folderId: folder ?? null,
       variants: raster ? { widths: [], formats: ['webp', 'avif', 'jpeg', 'png'] } : null,
       // Later than everything seeded, so a new upload lists first.
       createdAt: new Date(Date.parse(NOW) + (state.assets.length + 1) * 60_000).toISOString(),
@@ -1451,10 +1482,11 @@ export const handlers: RequestHandler[] = [
       name?: unknown
       alt?: unknown
       visibility?: unknown
+      folderId?: unknown
     }
     const fields: Record<string, string> = {}
     for (const key of Object.keys(body)) {
-      if (key !== 'name' && key !== 'alt' && key !== 'visibility') {
+      if (key !== 'name' && key !== 'alt' && key !== 'visibility' && key !== 'folderId') {
         fields[key] = `Unknown field \`${key}\`.`
       }
     }
@@ -1477,10 +1509,18 @@ export const handlers: RequestHandler[] = [
     ) {
       fields.visibility = 'Choose public or private.'
     }
+    if (
+      body.folderId !== undefined &&
+      body.folderId !== null &&
+      (typeof body.folderId !== 'string' || !findFolder(body.folderId))
+    ) {
+      fields.folderId = NO_SUCH_FOLDER
+    }
     if (Object.keys(fields).length > 0) return invalid(fields, COULD_NOT_UPDATE_ASSET)
     if (typeof body.name === 'string') asset.name = normaliseName(body.name, asset.mime)
     if (body.alt !== undefined) asset.alt = body.alt as string | null
     if (body.visibility !== undefined) asset.visibility = body.visibility as 'public' | 'private'
+    if (body.folderId !== undefined) asset.folderId = body.folderId as string | null
     asset.updatedAt = NOW
     return HttpResponse.json(viewOfAsset(asset))
   }),
@@ -1505,6 +1545,103 @@ export const handlers: RequestHandler[] = [
     }
     state.assets = state.assets.filter((row) => row !== asset)
     state.assetBytes -= asset.size
+    return new HttpResponse(null, { status: 204 })
+  }),
+
+  // ── folders ───────────────────────────────────────────────────────────────
+  http.get('/api/v1/projects/:project/folders', ({ params }) => {
+    const denied = refuse(String(params.project), 'viewer')
+    if (denied) return denied
+    const items = [...state.folders].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    return HttpResponse.json({ items })
+  }),
+
+  http.post('/api/v1/projects/:project/folders', async ({ params, request }) => {
+    const denied = refuse(String(params.project), 'editor')
+    if (denied) return denied
+    const body = (await request.json()) as { name?: unknown; parentId?: unknown }
+    const checked = checkFolderName(body.name)
+    if (!checked.ok) return invalid({ name: checked.problem }, COULD_NOT_CREATE_FOLDER)
+    const requestedParentId = body.parentId === undefined ? null : (body.parentId as string | null)
+    let parent: FolderView | null = null
+    if (requestedParentId !== null) {
+      parent = findFolder(requestedParentId) ?? null
+      if (!parent) return envelope(404, 'not_found', NO_SUCH_FOLDER)
+    }
+    if (parent && folderDepthOf(parent.id) >= MAX_FOLDER_DEPTH) {
+      return invalid({ parentId: FOLDER_TOO_DEEP }, COULD_NOT_CREATE_FOLDER)
+    }
+    const sibling = state.folders.some(
+      (f) => f.parentId === (parent?.id ?? null) && f.name === checked.name,
+    )
+    if (sibling) return invalid({ name: DUPLICATE_FOLDER_NAME }, COULD_NOT_CREATE_FOLDER)
+    const created = fx.folderView({ name: checked.name, parentId: parent?.id ?? null })
+    state.folders.push(created)
+    return HttpResponse.json(created, { status: 201 })
+  }),
+
+  http.patch('/api/v1/projects/:project/folders/:folderId', async ({ params, request }) => {
+    const denied = refuse(String(params.project), 'editor')
+    if (denied) return denied
+    const folder = findFolder(params.folderId)
+    if (!folder) return envelope(404, 'not_found', NO_SUCH_FOLDER)
+    const body = (await request.json()) as { name?: unknown; parentId?: unknown }
+
+    // The parent this folder will have once the call completes: the given
+    // one, or the one it already has — a rename is checked against this, not
+    // the current parent, exactly as `asset-folders.service.ts` does.
+    let afterParentId: string | null = folder.parentId
+    if (body.parentId !== undefined) {
+      const requested = body.parentId as string | null
+      if (requested === null) {
+        afterParentId = null
+      } else {
+        const newParent = findFolder(requested)
+        if (!newParent) return envelope(404, 'not_found', NO_SUCH_FOLDER)
+        if (newParent.id === folder.id || folderAncestorsOf(newParent.id).includes(folder.id)) {
+          return invalid({ parentId: FOLDER_WOULD_CYCLE }, COULD_NOT_SAVE_FOLDER)
+        }
+        if (folderDepthOf(newParent.id) + folderHeightOf(folder.id) > MAX_FOLDER_DEPTH) {
+          return invalid({ parentId: FOLDER_TOO_DEEP }, COULD_NOT_SAVE_FOLDER)
+        }
+        afterParentId = newParent.id
+      }
+    }
+
+    let name = folder.name
+    if (body.name !== undefined) {
+      const checked = checkFolderName(body.name)
+      if (!checked.ok) return invalid({ name: checked.problem }, COULD_NOT_SAVE_FOLDER)
+      name = checked.name
+    }
+
+    if (body.name !== undefined || body.parentId !== undefined) {
+      const sibling = state.folders.some(
+        (f) => f !== folder && f.parentId === afterParentId && f.name === name,
+      )
+      if (sibling) return invalid({ name: DUPLICATE_FOLDER_NAME }, COULD_NOT_SAVE_FOLDER)
+    }
+
+    folder.name = name
+    folder.parentId = afterParentId
+    folder.updatedAt = NOW
+    return HttpResponse.json(folder)
+  }),
+
+  http.delete('/api/v1/projects/:project/folders/:folderId', ({ params }) => {
+    const denied = refuse(String(params.project), 'editor')
+    if (denied) return denied
+    const folder = findFolder(params.folderId)
+    if (!folder) return envelope(404, 'not_found', NO_SUCH_FOLDER)
+    const files = state.assets.filter((asset) => asset.folderId === folder.id).length
+    const folders = state.folders.filter((f) => f.parentId === folder.id).length
+    if (files > 0 || folders > 0) {
+      return HttpResponse.json(
+        { error: 'in_use', message: FOLDER_NOT_EMPTY, contains: { files, folders } },
+        { status: 409 },
+      )
+    }
+    state.folders = state.folders.filter((f) => f !== folder)
     return new HttpResponse(null, { status: 204 })
   }),
 
@@ -2634,4 +2771,64 @@ function assetUses(id: string): AssetReferences['usedBy'] {
 
 function findAsset(id: unknown): StoredAsset | undefined {
   return state.assets.find((row) => row.id === String(id))
+}
+
+function findFolder(id: unknown): FolderView | undefined {
+  return state.folders.find((row) => row.id === String(id))
+}
+
+/**
+ * The one place a raw folder name is cleaned and judged, mirroring
+ * `checkFolderName` in `assets/folders/folder-name.ts`: a slash refuses
+ * outright, then NFC-normalise, strip control characters, collapse
+ * whitespace and trim, then refuse an empty or an over-long result — in that
+ * order, so a slash is never reported as anything else.
+ */
+function checkFolderName(raw: unknown): { ok: true; name: string } | { ok: false; problem: string } {
+  if (typeof raw !== 'string') return { ok: false, problem: FOLDER_NAME_REQUIRED }
+  if (raw.includes('/') || raw.includes('\\')) return { ok: false, problem: FOLDER_NAME_HAS_SLASH }
+  const cleaned = raw
+    .normalize('NFC')
+    .replace(/\p{Cc}/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (cleaned === '') return { ok: false, problem: FOLDER_NAME_REQUIRED }
+  if (cleaned.length > MAX_FOLDER_NAME_LENGTH) {
+    return { ok: false, problem: `Use at most ${MAX_FOLDER_NAME_LENGTH} characters.` }
+  }
+  return { ok: true, name: cleaned }
+}
+
+/** How deep a folder sits, root-level being 1 — mirrors `tree.ts`'s `depthOf`. */
+function folderDepthOf(id: string): number {
+  let depth = 1
+  let at = findFolder(id)?.parentId ?? null
+  let steps = 0
+  while (at !== null && steps <= MAX_FOLDER_DEPTH + 1) {
+    depth += 1
+    at = findFolder(at)?.parentId ?? null
+    steps += 1
+  }
+  return depth
+}
+
+/** Every folder above this one, nearest first — mirrors `tree.ts`'s `ancestorsOf`. */
+function folderAncestorsOf(id: string): string[] {
+  const found: string[] = []
+  const seen = new Set<string>()
+  let at = findFolder(id)?.parentId ?? null
+  while (at !== null && !seen.has(at)) {
+    found.push(at)
+    seen.add(at)
+    at = findFolder(at)?.parentId ?? null
+  }
+  return found
+}
+
+/** How tall the subtree under a folder is, a leaf being 1 — mirrors `tree.ts`'s `heightOf`. */
+function folderHeightOf(id: string, depth = 1): number {
+  if (depth > MAX_FOLDER_DEPTH + 1) return depth
+  const children = state.folders.filter((f) => f.parentId === id)
+  if (children.length === 0) return 1
+  return 1 + Math.max(...children.map((child) => folderHeightOf(child.id, depth + 1)))
 }

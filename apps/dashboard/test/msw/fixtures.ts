@@ -22,6 +22,7 @@ export type ValidateResult = Schemas['ValidateResult']
 export type ReferencesView = Schemas['ReferencesView']
 export type ReferenceUse = Schemas['ReferenceUse']
 export type InUse = Schemas['InUse']
+export type FolderView = Schemas['FolderView']
 export type AssetView = Schemas['AssetView']
 export type AssetPage =
   paths['/api/v1/projects/{project}/assets']['get']['responses'][200]['content']['application/json']
@@ -76,6 +77,24 @@ export function assetId(seed: number): string {
 let nextAsset = 100
 export function resetAssetCounter(): void {
   nextAsset = 100
+}
+
+/** A folder id as the API mints one: 24 characters of lower-case hex, from a seed. */
+export function folderId(seed: number): string {
+  const hex = '0123456789abcdef'
+  let out = ''
+  let n = (seed * 2654435761) >>> 0
+  for (let i = 0; i < 24; i++) {
+    out += hex[(n + i * 7) % 16]
+    n = (Math.floor(n / 3) + i * 31) >>> 0
+  }
+  return out
+}
+
+/** The counter `folderView` mints ids from; reset with the fixtures. */
+let nextFolder = 100
+export function resetFolderCounter(): void {
+  nextFolder = 100
 }
 
 /**
@@ -473,6 +492,25 @@ export const fx = {
       createdAt: NOW,
       updatedAt: NOW,
       ...overrides,
+    }
+  },
+
+  /**
+   * A folder of the media library, with a fresh id per call unless one is
+   * pinned. At the root by default — `parentId: null` — because most callers
+   * that want a subfolder are already holding the parent they nest it under.
+   */
+  folderView(overrides: Partial<FolderView> = {}): FolderView {
+    nextFolder += 1
+    const id = overrides.id ?? folderId(nextFolder)
+    return {
+      name: 'Folder',
+      parentId: null,
+      createdBy: 'user:u1',
+      createdAt: NOW,
+      updatedAt: NOW,
+      ...overrides,
+      id,
     }
   },
 
