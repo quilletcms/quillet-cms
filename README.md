@@ -541,7 +541,37 @@ the tree's rename and delete are taken away with the reason on the button — a
 rename is a copy and a delete, and the API refuses both with a 409 rather than
 leave a page pointing at nothing.
 
-The **Media** page (`/p/<project>/media`) is a project's files — shared by every environment, so the page ignores the environment switcher. Files are organized into folders, which appear as tiles above the file grid; a breadcrumb above them shows the current folder path, and each breadcrumb crumb is a link back up. Files and folders are filed by dragging them onto a folder or a breadcrumb crumb — every drag gesture has a keyboard equivalent. Uploading with the button or by dropping anywhere on the page opens a dialog where you choose a destination folder from a tree of the project's folders, set a Public/Private choice for the batch, and enter alt text for each file; a file the API will not take — an unrecognised type, an executable renamed `.png`, an SVG with a script in it — is refused with the API's sentence from `fields.file` before the dialog closes, or a full project with the quota sentence. The same bytes uploaded twice are one file, and the row says so. A folder tile's ⋯ menu offers **Rename**, **Move to…** — opening the same tree picker — and **Delete**, which is refused if the folder holds files or child folders, naming what is inside. A file tile opens a sheet: the preview, the name, alt text and visibility (the three things about a file that change), the size and dimensions, the URL with a copy of it and of `{ "$asset": "<id>" }`, and **Used by** — every document in every environment that embeds the file, each a link. Flipping a file from public to private warns that a cached copy elsewhere may go on being readable for up to a year, even though the origin stops answering at once. Delete is taken away while Used by is not empty, with the reason on the button; the API's 409 is what refuses, and the dashboard says it early.
+The **Media** page (`/p/<project>/media`) is a project's files — shared by every
+environment, so the page ignores the environment switcher. Files are organized
+into folders, which appear as tiles above the file grid; a breadcrumb above
+them shows the current folder path, and each crumb above the current folder is
+a link back up, while the current folder's crumb is not. Files and folders can
+be filed by dragging them onto a folder or a breadcrumb — drag works on the
+Media page only, not in the asset picker — and every drag gesture has a
+keyboard equivalent. Uploading with the button or by dropping anywhere on the
+page opens a dialog where you choose a destination folder from a tree of the
+project's folders, set a Public/Private choice for the batch, and enter alt
+text for each file. Destinations a folder cannot move to — itself, its own
+descendants, or moves that would breach the depth cap — are greyed out in the
+tree. The same bytes uploaded twice are one file, and the row says so. After
+the dialog closes, uploads proceed two at a time, each with a progress bar and,
+if refused, the reason under it: a file over the deployment's cap is refused
+before a byte is sent, in the same sentence the API would use; a file the API
+will not take — an unrecognised type, an executable renamed `.png`, an SVG
+with a script in it — is refused with the API's sentence from `fields.file`;
+a full project is refused with the quota sentence. A project with no files yet
+still offers the upload controls, above an empty grid. A folder tile's ⋯ menu
+offers **Rename**, **Move to…** — which opens the same tree picker with the
+same disabled-row logic — and **Delete**, which is refused if the folder holds
+files or child folders, naming what is inside. A file tile opens a sheet: the
+preview, the name, alt text and visibility (the three things about a file that
+change), the size and dimensions, the URL with a copy of it and of
+`{ "$asset": "<id>" }`, and **Used by** — every document in every environment
+that embeds the file, each a link. Flipping a file from public to private warns
+that a cached copy elsewhere may go on being readable for up to a year, even
+though the origin stops answering at once. Delete is taken away while Used by
+is not empty, with the reason on the button; the API's 409 is what refuses, and
+the dashboard says it early.
 
 In the editor, a schema property marked `x-quillet.widget: "image"` or `"file"`
 is drawn as a field holding the chosen file's thumbnail, name and size, with
