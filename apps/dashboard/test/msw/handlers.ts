@@ -1500,8 +1500,13 @@ export const handlers: RequestHandler[] = [
     }
     const fields: Record<string, string> = {}
     for (const key of Object.keys(body)) {
+      // `UNKNOWN_FIELD`, not the backtick-quoted sentence: `patchAssetSchema`
+      // is a `z.strictObject`, so this goes through `zodToFields` and reads
+      // "Unknown field." The quoted one belongs to a JSON schema's
+      // `additionalProperties` — see the constant, and the document handler
+      // that legitimately uses it.
       if (key !== 'name' && key !== 'alt' && key !== 'visibility' && key !== 'folderId') {
-        fields[key] = `Unknown field \`${key}\`.`
+        fields[key] = UNKNOWN_FIELD
       }
     }
     if (body.name !== undefined) {
