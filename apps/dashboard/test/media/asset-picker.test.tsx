@@ -426,6 +426,115 @@ describe('the asset picker', () => {
   })
 
   /**
+   * Spec §9: the picker's navigation is one of the required dashboard tests,
+   * and it had none — this file did not contain the word "folder". The review
+   * gutted the picker's whole folder wiring (the `FolderBreadcrumb`, the
+   * `folder:` parameter on `useAssets`, `folderId` on `useUploadQueue`) and
+   * 332 of 332 tests still passed.
+   *
+   * This is the first of those three: going in and coming back out, with the
+   * listing following. The files are asserted as well as the tiles, because
+   * the breadcrumb and the filter are separate wires and a dialog that draws
+   * the crumb while listing the whole project is the more confusing of the
+   * two failures.
+   */
+  it('browses into a folder and back out through the breadcrumb, with the files following', async () => {
+    const brand = state.folders.find((folder) => folder.name === 'Brand')!
+    state.assets[0].folderId = brand.id
+    renderPicker()
+    const dialog = await screen.findByRole('dialog')
+    const list = await within(dialog).findByRole('listbox', { name: 'Files' })
+
+    // At the top: the crumb says where you are, and the folder is a tile.
+    const names = () =>
+      within(list)
+        .getAllByRole('option')
+        .map((option) => option.getAttribute('aria-label'))
+    expect(
+      within(within(dialog).getByRole('navigation', { name: 'Folder path' })).getByText(
+        'All files',
+      ),
+    ).toHaveAttribute('aria-current', 'page')
+    expect(names()).toEqual(['dot.png', 'note.pdf'])
+
+    // Into Brand: its own child is offered, the crumb moves, and the listing
+    // narrows to what is directly inside.
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Brand' }))
+    expect(await within(dialog).findByRole('button', { name: 'Logos' })).toBeInTheDocument()
+    expect(
+      within(within(dialog).getByRole('navigation', { name: 'Folder path' })).getByText('Brand'),
+    ).toHaveAttribute('aria-current', 'page')
+    await waitFor(() => expect(names()).toEqual(['dot.png']))
+
+    // And back out, which is the half a crumb exists for.
+    await userEvent.click(
+      within(within(dialog).getByRole('navigation', { name: 'Folder path' })).getByRole('button', {
+        name: 'All files',
+      }),
+    )
+    await waitFor(() => expect(names()).toEqual(['dot.png', 'note.pdf']))
+    expect(within(dialog).getByRole('button', { name: 'Brand' })).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: 'Logos' })).toBeNull()
+  })
+
+  // The second wire: an upload from this dialog lands where the person is
+  // looking, matching the Media page. `folderId` was removed from the
+  // `useUploadQueue` call in the review and nothing noticed.
+  it("uploads into the folder it is browsing, not always at the project's root", async () => {
+    const sent: (string | null)[] = []
+    server.use(
+      http.post(ASSETS, async ({ request }) => {
+        const form = await request.formData()
+        sent.push(form.get('folder') as string | null)
+        return HttpResponse.json(fx.assetView(), { status: 201 })
+      }),
+    )
+    renderPicker()
+    const dialog = await screen.findByRole('dialog')
+    await within(dialog).findByRole('listbox')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Brand' }))
+    const input = dialog.querySelector('input[type="file"]') as HTMLInputElement
+    await userEvent.upload(
+      input,
+      new File([fx.pngBytes2x2], 'in-folder.png', { type: 'image/png' }),
+    )
+    const brand = state.folders.find((folder) => folder.name === 'Brand')!
+    await waitFor(() => expect(sent).toEqual([brand.id]))
+  })
+
+  /**
+   * The third: "All files" is this dialog's own promise of every file of the
+   * project, and the API's `folder=root` means only the files in no folder at
+   * all. They are not the same view, and `folder: folderId ?? 'root'` — the
+   * conflation this branch has now warned about three times — passed the whole
+   * suite when the review introduced it.
+   *
+   * Asserted on the wire *and* on the screen: the parameter has to be absent
+   * rather than `root`, because a listing that sends `root` would also be
+   * consistent with a dialog that simply had nothing filed anywhere.
+   */
+  it('asks for no folder at all under "All files", which is not the root folder', async () => {
+    const brand = state.folders.find((folder) => folder.name === 'Brand')!
+    state.assets[0].folderId = brand.id
+    const seen = watchListings()
+    renderPicker()
+    const dialog = await screen.findByRole('dialog')
+    const list = await within(dialog).findByRole('listbox', { name: 'Files' })
+
+    expect(seen.length).toBeGreaterThan(0)
+    for (const search of seen) {
+      expect(new URLSearchParams(search).has('folder')).toBe(false)
+    }
+    // The promise that distinction keeps: a file does not vanish from the view
+    // whose name says it holds everything the moment it is filed.
+    expect(
+      within(list)
+        .getAllByRole('option')
+        .map((option) => option.getAttribute('aria-label')),
+    ).toEqual(['dot.png', 'note.pdf'])
+  })
+
+  /**
    * Task 8 review: `FolderTile` carries its own delete affordance and the
    * picker reuses the component as it stands, so a dialog whose entire
    * contract is "choose a file" was offering an irreversible verb for a
