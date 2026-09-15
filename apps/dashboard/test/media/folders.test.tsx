@@ -379,4 +379,51 @@ describe('browsing folders', () => {
     expect(await within(list).findByRole('button', { name: 'dot.png' })).toBeInTheDocument()
     expect(within(list).queryByRole('button', { name: 'note.pdf' })).not.toBeInTheDocument()
   })
+
+  // Spec §8: a project that has never made a folder gets the page it had
+  // before folders existed — no "Folder path" landmark for a screen reader to
+  // find, and no crumb saying "All files" about the only view there is.
+  it('shows no breadcrumb at all while the project has no folders', async () => {
+    state.folders = []
+    await renderRoute('/p/acme/media')
+    // The listing is what says the page has finished arriving; the folders
+    // query went out with it.
+    await screen.findByRole('list', { name: 'Files' })
+    expect(screen.queryByRole('navigation', { name: 'Folder path' })).toBeNull()
+  })
+
+  // The other half, so the test above cannot be passing because the breadcrumb
+  // never renders at all: the condition is on the project's folders, not on the
+  // current position, which is what makes the crumb a way back rather than
+  // something that only appears once you are already lost.
+  it('shows the breadcrumb on a project that has folders, even at "All files"', async () => {
+    await renderRoute('/p/acme/media')
+    await screen.findByRole('button', { name: 'Brand' })
+    const path = screen.getByRole('navigation', { name: 'Folder path' })
+    expect(within(path).getByText('All files')).toHaveAttribute('aria-current', 'page')
+  })
+
+  // Spec §8: an empty folder gets its own sentence, and the upload offered.
+  // "No files yet" here would be a statement about the whole project, which
+  // holds two files elsewhere — and the branch that says it also took the
+  // search box, the Type, the layout and the Upload off the screen on the way
+  // in, so the upload the spec asks to be offered was the thing that vanished.
+  it('says the folder is empty rather than the project, and keeps the controls', async () => {
+    chain(['Empty'])
+    await renderRoute('/p/acme/media')
+    await userEvent.click(await screen.findByRole('button', { name: 'Empty' }))
+
+    expect(await screen.findByText('Nothing in this folder')).toBeInTheDocument()
+    expect(screen.queryByText('No files yet')).toBeNull()
+
+    expect(screen.getByRole('button', { name: 'Upload files' })).toBeInTheDocument()
+    expect(screen.getByRole('searchbox', { name: 'Search by name' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Type' })).toBeInTheDocument()
+    expect(screen.getByRole('radiogroup', { name: 'Layout' })).toBeInTheDocument()
+
+    // And the way out still lists what the project does have.
+    await userEvent.click(screen.getByRole('button', { name: 'All files' }))
+    const list = await screen.findByRole('list', { name: 'Files' })
+    expect(within(list).getByRole('button', { name: 'dot.png' })).toBeInTheDocument()
+  })
 })

@@ -111,6 +111,11 @@ function MediaPage() {
   useBreadcrumb([{ label: 'Media' }])
 
   const filtered = deferredQ !== '' || type !== 'all' || shown !== 'all'
+  // A folder is open — the listing is narrowed the way the search box narrows
+  // one, but by a position rather than by a query, which is why it is not part
+  // of `filtered`: what gets somebody out of here is the breadcrumb, not the
+  // Clear filters button.
+  const inFolder = folderId !== null
   const empty = assets.isSuccess && assets.items.length === 0
   /**
    * Whether there is a listing for a control to act on at all.
@@ -120,8 +125,15 @@ function MediaPage() {
    * under a search box, a Type and a layout that could not change anything,
    * and an Upload whose result the page had no way to show. The usage line was
    * already suppressed here; the rest of the row belongs with it.
+   *
+   * What it guards against is a project with nothing in it at all — not a
+   * folder with nothing in it, which is why `inFolder` keeps the row on
+   * screen. Without it, walking into an empty folder took the search box, the
+   * Type, the layout and the Upload away and gave them back on the way out;
+   * and the Upload is the one control an empty folder exists to be filled by,
+   * so it is the last thing that should go missing there.
    */
-  const listable = !assets.isError && !(empty && !filtered)
+  const listable = !assets.isError && !(empty && !filtered && !inFolder)
 
   const uploadButton = (
     <Button onClick={() => fileInput.current?.click()}>
@@ -192,7 +204,15 @@ function MediaPage() {
         {listable ? uploadControls : null}
       </div>
 
-      <FolderBreadcrumb folders={allFolders} at={folderId} onNavigate={setFolderId} />
+      {/* Only once the project has a folder: until somebody makes one there is
+          a single place for a file to be, and a "Folder path" landmark whose
+          one crumb reads "All files" is a navigation with nowhere to go
+          (spec §8). The condition is the project's folders rather than the
+          current position — a project *with* folders shows the crumb while
+          "All files" is showing too, which is what makes it the way back. */}
+      {allFolders.length > 0 ? (
+        <FolderBreadcrumb folders={allFolders} at={folderId} onNavigate={setFolderId} />
+      ) : null}
 
       {/* A search box, a type and a layout over nothing at all — or over a
           listing that never arrived — are three controls that cannot change
@@ -312,6 +332,18 @@ function MediaPage() {
               Clear filters
             </Button>
           }
+        />
+      ) : empty && inFolder ? (
+        // A sentence about this folder rather than about the project, which
+        // holds whatever is filed elsewhere: "No files yet" here would be
+        // false the moment any other folder had a file in it. No action of its
+        // own — `listable` is true here, so the header above is already
+        // offering the Upload, the privacy it goes up with and New folder, and
+        // a second copy would put a second element on `media-upload-visibility`
+        // and give a screen reader two identically named buttons for one job.
+        <EmptyState
+          title="Nothing in this folder"
+          description="Upload files while this folder is open and they land in it, or drop them anywhere on this page. Everything filed elsewhere is still under All files."
         />
       ) : empty ? (
         <EmptyState
