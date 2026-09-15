@@ -1193,10 +1193,10 @@ GIF and anything that is not a raster image. `HEAD` answers everything `GET`
 does without reading the bytes, and on a variant some replica has already made
 it reads nothing either.
 
-**5. Rename it, describe it.** `name`, `alt` and `visibility` are editable; the
-bytes and the `ETag` are not. The URL is stable for a `public` file, but a
-`private` one is re-signed on every read (see below), so it is not something a
-caller should compare or cache.
+**5. Rename it, describe it.** `name`, `alt`, `visibility` and `folder` are
+editable; the bytes and the `ETag` are not. The URL is stable for a `public`
+file, but a `private` one is re-signed on every read (see below), so it is not
+something a caller should compare or cache.
 
 ```bash
 curl -s -X PATCH "$API/projects/handbook/assets/dtvjcecnm6oavf6hxet3z5klky" -u "$CLI" \
@@ -1390,7 +1390,9 @@ curl -s -X POST "$API/projects/handbook/folders" -u "$CLI" \
 #  "createdBy":"key:qk_q8yvIwdnenT8dzVL","createdAt":"...","updatedAt":"..."}
 
 curl -s -F file=@logo.png -F folder=66e4a1f2c9d3b7a812345678 \
-  "$API/projects/handbook/assets" -u "$CLI"   # lands in Brand, not at the root
+  "$API/projects/handbook/assets" -u "$CLI"
+# lands in Brand, not at the root — unless those bytes are already in the
+# project, in which case this returns the existing file where it already sits
 ```
 
 A file sits in exactly one folder, or at the root — named on upload by the
@@ -1398,13 +1400,11 @@ A file sits in exactly one folder, or at the root — named on upload by the
 it back to the root) — and `?folder=<id>` (or `?folder=root`) on the listing
 shows only what is there. Folders nest five deep; a sixth level is refused
 under `parentId` with `"Folders cannot nest more than 5 deep."` A folder that
-still holds a file or a subfolder refuses to delete, naming what is inside
-rather than just refusing:
+still holds a file or a subfolder refuses to delete with a 409 `in_use`,
+naming what is inside rather than just refusing:
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' -X DELETE \
-  "$API/projects/handbook/folders/66e4a1f2c9d3b7a812345678" -u "$CLI"
-# 409
+curl -s -X DELETE "$API/projects/handbook/folders/66e4a1f2c9d3b7a812345678" -u "$CLI"
 # {"error":"in_use","message":"This folder is not empty.",
 #  "contains":{"files":1,"folders":0}}
 ```

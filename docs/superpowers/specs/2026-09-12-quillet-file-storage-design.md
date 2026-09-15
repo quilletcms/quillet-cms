@@ -10,13 +10,7 @@ An **asset** is an immutable binary — an image, a PDF, a video — uploaded on
 
 Out of scope here: private assets (every asset is public in v1 — §10); an asset's own version history (bytes are immutable and metadata is not versioned); folders or tags for assets (search by name and filter by type are enough for a first Media page); video transcoding; the CLI (deferred by the user; §13 records the shape); per-project quota overrides in the dashboard (the quota is a deployment setting).
 
-> **Narrowed on 2026-09-15** by `2026-09-15-quillet-asset-folders-design.md`,
-> which gives a project a folder tree — every asset sits in exactly one
-> folder, or at the root. Tags and video transcoding stay deferred; the
-> reasoning above is kept because it is what led here, and it stopped
-> covering folders once a Media page's type filter, visibility filter and
-> name search turned out to be ways of finding a file already known about,
-> never a way of putting one somewhere.
+> **Narrowed on 2026-09-15** by `2026-09-15-quillet-asset-folders-design.md`, which gives a project a folder tree — every asset sits in exactly one folder, or at the root. Tags and video transcoding stay deferred; the reasoning above is kept because it is what led here, and it stopped covering folders once a Media page's type filter, visibility filter and name search turned out to be ways of finding a file already known about, never a way of putting one somewhere.
 
 ## 2. Concepts
 
@@ -550,7 +544,7 @@ Out of scope: the user deferred the CLI. The shape it will take, so nothing here
 | `x-quillet` shape | `widget: image \| file`, `accept`, `maxBytes` on object properties (§8.2). |
 | Generated type names | `Asset` and `ResolvedAsset`; `asset`, `resolved-asset` reserved (§8.4). |
 | S3 testing | MinIO from compose behind `TEST_S3_ENDPOINT`, skipping visibly when absent, plus the disk run of the same contract suite (§11). |
-| Dashboard scope | Media page, upload queue, detail sheet, picker, form field, JSON insert; no folders, no tags, no quota editing (§9). |
+| Dashboard scope | Media page, upload queue, detail sheet, picker, form field, JSON insert; no tags, no quota editing (§9). |
 | Cap in the dashboard | `ProjectView.limits.assetMaxBytes`, one additive field (§9.2). |
 | Readiness | Unchanged; storage checked at boot only (§4.5). |
 | Ingress body size | Follows `assetMaxBytes` (§4.6, §12). |
