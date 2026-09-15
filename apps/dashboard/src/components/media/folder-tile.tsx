@@ -5,7 +5,7 @@ import { folderInUseMessage } from '@/api/errors'
 import { useDeleteFolder, type FolderView } from '@/api/hooks/folders'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Button } from '@/components/ui/button'
-import { TILE_FRAME, TILE_THUMB } from './asset-tile'
+import { TILE_FRAME, TILE_HOVER, TILE_THUMB } from './asset-tile'
 
 interface FolderTileProps {
   folder: FolderView
@@ -49,65 +49,90 @@ interface FolderTileProps {
  * turns it off.
  */
 export function FolderTile({ folder, onOpen, slug, deletable = true }: FolderTileProps) {
-  const remove = useDeleteFolder(slug)
-  const [open, setOpen] = useState(false)
-  const [failure, setFailure] = useState<string | null>(null)
-
   return (
-    <div data-testid="folder-tile" className={cn(TILE_FRAME, 'group/folder relative')}>
+    <div
+      data-testid="folder-tile"
+      // `TILE_HOVER` on the wrapper and not on the button below, because the
+      // wrapper is what carries `TILE_FRAME`'s border — the class that had
+      // drifted was `hover:border-ring/40`, and a border tint has to sit on
+      // the element that has the border. It also means a pointer anywhere on
+      // the card tints the whole card, which is what a file tile does.
+      //
+      // `group/folder relative` only when there is something to delete: the
+      // group has no target otherwise, and nothing is positioned against the
+      // `relative` box.
+      className={cn(TILE_FRAME, TILE_HOVER, deletable && 'group/folder relative')}
+    >
       <button
         type="button"
         onClick={() => onOpen(folder)}
-        className="flex w-full flex-col gap-1.5 rounded-lg text-left outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="flex w-full flex-col gap-1.5 rounded-lg text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
       >
         <div className={cn('flex items-center justify-center', TILE_THUMB)}>
           <Folder aria-hidden="true" className="size-8 text-foreground/60" />
         </div>
         <span className="truncate text-sm font-medium">{folder.name}</span>
       </button>
-      {deletable ? (
-        <ConfirmDialog
-          trigger={
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Delete ${folder.name}`}
-              className="absolute top-1.5 right-1.5 opacity-0 group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
-            >
-              <Trash2 aria-hidden="true" />
-            </Button>
-          }
-          open={open}
-          onOpenChange={(next) => {
-            setOpen(next)
-            // A dialog reopened on last time's refusal would be reporting an
-            // attempt nobody has made yet.
-            if (!next) setFailure(null)
-          }}
-          title="Delete this folder?"
-          target={folder.name}
-          description="This cannot be undone."
-          error={failure}
-          confirmLabel="Delete"
-          destructive
-          onConfirm={async () => {
-            setFailure(null)
-            try {
-              await remove.mutateAsync(folder.id)
-            } catch (error) {
-              // The counts, not just "not empty": "empty it first" means
-              // nothing until you know what is still inside. Handed the raw
-              // error rather than guarded with `isApiError` first:
-              // `folderInUseMessage` already answers `copy.somethingWentWrong`
-              // for anything that is not an `ApiError`, so the guard here was
-              // the same branch written twice.
-              setFailure(folderInUseMessage(error))
-              throw error
-            }
-          }}
-        />
-      ) : null}
+      {deletable ? <DeleteFolder folder={folder} slug={slug} /> : null}
     </div>
+  )
+}
+
+/**
+ * The delete half, as a component of its own rather than a branch inside the
+ * tile.
+ *
+ * The mutation and the two pieces of dialog state are hooks, so a branch
+ * cannot skip them: written inline they were created on every picker tile too,
+ * where `deletable` is `false` and nothing can ever open the dialog. Moving
+ * them behind the same condition that renders the button is what actually
+ * makes the picker's tile cost nothing.
+ */
+function DeleteFolder({ folder, slug }: { folder: FolderView; slug: string }) {
+  const remove = useDeleteFolder(slug)
+  const [open, setOpen] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+
+  return (
+    <ConfirmDialog
+      trigger={
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Delete ${folder.name}`}
+          className="absolute top-1.5 right-1.5 opacity-0 group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+        >
+          <Trash2 aria-hidden="true" />
+        </Button>
+      }
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        // A dialog reopened on last time's refusal would be reporting an
+        // attempt nobody has made yet.
+        if (!next) setFailure(null)
+      }}
+      title="Delete this folder?"
+      target={folder.name}
+      description="This cannot be undone."
+      error={failure}
+      confirmLabel="Delete"
+      destructive
+      onConfirm={async () => {
+        setFailure(null)
+        try {
+          await remove.mutateAsync(folder.id)
+        } catch (error) {
+          // The counts, not just "not empty": "empty it first" means nothing
+          // until you know what is still inside. Handed the raw error rather
+          // than guarded with `isApiError` first: `folderInUseMessage` already
+          // answers `copy.somethingWentWrong` for anything that is not an
+          // `ApiError`, so the guard here was the same branch written twice.
+          setFailure(folderInUseMessage(error))
+          throw error
+        }
+      }}
+    />
   )
 }
