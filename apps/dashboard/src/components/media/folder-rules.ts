@@ -26,6 +26,9 @@ export function ancestorIds(id: string | null, folders: FolderView[]): string[] 
   const byId = index(folders)
   const found: string[] = []
   const seen = new Set<string>()
+  // Seed with the starting id so it does not appear in its own ancestors,
+  // even when the parent chain is corrupt and loops back to it. This ensures
+  // depthOf reports a bounded value for self-referencing folders.
   if (id !== null) seen.add(id)
   let at = id === null ? null : (byId.get(id)?.parentId ?? null)
   while (at !== null && !seen.has(at)) {
@@ -39,11 +42,16 @@ export function ancestorIds(id: string | null, folders: FolderView[]): string[] 
 /** Everything under a folder, the folder itself excluded. */
 export function descendantIds(id: string, folders: FolderView[]): Set<string> {
   const found = new Set<string>()
+  // Seed the seen set with the pivot so that even if the tree cycles back to it,
+  // the pivot is never added to descendants, honoring the contract. This also
+  // ensures the walk terminates on cyclic trees.
+  const seen = new Set<string>([id])
   const queue = [id]
   while (queue.length > 0) {
     const at = queue.pop()!
     for (const child of childrenOf(at, folders)) {
-      if (found.has(child.id)) continue
+      if (seen.has(child.id)) continue
+      seen.add(child.id)
       found.add(child.id)
       queue.push(child.id)
     }

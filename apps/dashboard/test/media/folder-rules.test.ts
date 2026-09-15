@@ -55,12 +55,30 @@ describe('ancestorIds', () => {
     expect(ancestorIds('brand', world)).toEqual([])
     expect(ancestorIds(null, world)).toEqual([])
   })
+
+  it('excludes the pivot even when the parent chain loops back to it', () => {
+    const looped = [
+      { id: 'x', name: 'x', parentId: 'y' },
+      { id: 'y', name: 'y', parentId: 'x' },
+    ] as FolderView[]
+    expect(ancestorIds('x', looped)).toEqual(['y'])
+  })
 })
 
 describe('descendantIds', () => {
   it('names everything under a folder but not the folder', () => {
     expect([...descendantIds('brand', world)].sort()).toEqual(['icons', 'logos'])
     expect([...descendantIds('icons', world)]).toEqual([])
+  })
+
+  it('excludes the pivot and terminates on cyclic trees', () => {
+    const looped = [
+      { id: 'x', name: 'x', parentId: 'y' },
+      { id: 'y', name: 'y', parentId: 'x' },
+    ] as FolderView[]
+    const descendants = descendantIds('x', looped)
+    expect(descendants.has('x')).toBe(false)
+    expect([...descendants]).toEqual(['y'])
   })
 })
 
