@@ -58,6 +58,26 @@ export const TILE_FRAME =
   'flex w-full flex-col gap-1.5 rounded-xl border bg-card p-2 transition-colors'
 
 /**
+ * The frame plus what a tile that is a *button* adds: left-aligned text, the
+ * hover tint and the focus ring. The picker's option is not one — it is
+ * selected rather than pressed, and marks itself with a `primary` border and
+ * ring — so it takes `TILE_FRAME` alone and states its own.
+ *
+ * Shared by `AssetTile` and `FolderTile` because the design intent is that a
+ * folder and a file read as the same card: two copies of these classes is two
+ * things that can drift apart, and nothing but the eye would notice.
+ */
+export const TILE_BUTTON = `${TILE_FRAME} text-left outline-none hover:border-ring/40 hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50`
+
+/**
+ * The box above the name: the picture of a file, or the icon standing in for
+ * one — and, on a folder tile, the folder glyph. Whoever draws it adds what
+ * they need around it (`relative` for the private badge, `flex` to centre a
+ * glyph) and keeps the shape, which is the part that has to match.
+ */
+export const TILE_THUMB = 'aspect-[4/3] w-full overflow-hidden rounded-lg bg-muted'
+
+/**
  * The corner mark on a private file, for the two surfaces that draw a file as
  * a picture card. Nothing marks a public one: public is the norm, and a badge
  * on every card is a badge that says nothing.
@@ -95,12 +115,9 @@ export function AssetTile({ asset, onOpen }: AssetTileProps) {
       aria-labelledby={`${id}-name`}
       aria-describedby={`${id}-meta`}
       onClick={() => onOpen(asset)}
-      className={cn(
-        TILE_FRAME,
-        'text-left outline-none hover:border-ring/40 hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50',
-      )}
+      className={TILE_BUTTON}
     >
-      <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-muted">
+      <div className={cn('relative', TILE_THUMB)}>
         <AssetThumb asset={asset} />
         <PrivateBadge asset={asset} />
       </div>
