@@ -95,9 +95,13 @@ export class AssetFoldersService {
 
   async create(ctx: AssetContext, input: CreateFolderInput): Promise<FolderView> {
     // `normaliseFolderName` only answers whether a name survives cleaning;
-    // `folderNameProblem` re-asks the same shared check for *which* rule
-    // refused it. The pair exists so a slash-only name is reported as a slash
-    // rather than as the generic "empty" it also collapses to.
+    // `folderNameProblem` re-asks the same shared check for *which* of the
+    // three rules refused it, so the caller is told the rule rather than one
+    // generic sentence covering all of them. A slash is the case worth
+    // spelling out, because cleaning does not remove one — `'/'` cleans to
+    // `'/'`, and `'  /  '` to `'/'`, neither of them empty. The slash rule is
+    // therefore not a kinder message for a name that would have been refused
+    // anyway; without it `'/'` would be a perfectly acceptable folder name.
     const name = normaliseFolderName(input.name)
     if (name === null) {
       throw new FieldValidationException(
