@@ -554,12 +554,22 @@ function checkPattern(pattern: string, path: string[], fields: FieldErrors): voi
  * 1. A group under a repetition whose body can match the same text in more than
  *    one way — `(a+)+`, `(a*)*`, `(.*)*`, `(a|aa)+`. The one nesting that is
  *    let through is a group whose every repetition must begin with a fixed
- *    single character, as `( [A-Z][a-z]*)*` must begin with a space: two
+ *    single character *that the rest of the body cannot also consume*, as
+ *    `( [A-Z][a-z]*)*` must begin with a space and holds no other space: two
  *    repetitions can then never claim the same characters, so there is nothing
- *    to backtrack between.
+ *    to backtrack between. The second half of that is not a detail — `(aa*)+`
+ *    begins with a fixed `a` and is exponential anyway, because the `a*` behind
+ *    it can eat the `a` the next repetition would have started on.
  * 2. A backreference, anywhere. It re-matches text already consumed, which is
  *    outside what a linear-time engine can express at all — and is the reason a
  *    future move to RE2 would have to refuse these regardless.
+ *
+ * **This is a denylist, and should be read as one.** It refuses the shapes
+ * somebody thought of; the 2026-09-15 review found one that nobody had
+ * (`(aa*)+`, fixed above), and the next one is refused by nothing here. The
+ * engine-level fix — Ajv compiling every `pattern` with RE2 — is written up in
+ * `docs/regex-engine.md`, including what it would break, which is why it has
+ * not simply been done.
  */
 export function mayBacktrack(pattern: string): boolean {
   const groups: number[] = []
@@ -646,7 +656,13 @@ const META = '^$.*+?()[]{}|'
 function ambiguous(body: string): boolean {
   if (hasTopLevelAlternation(body)) return true
   if (!hasQuantifier(body)) return false
-  return !startsWithFixedAtom(body)
+  const lead = leadingAtom(body)
+  if (!lead) return true
+  // A fixed atom in front only separates repetitions if nothing *behind* it can
+  // consume the same character. `(aa*)+` has both — a fixed `a`, and an `a*`
+  // that can eat one too — so a second repetition can still begin where the
+  // first could have stopped, which is the whole exponential shape.
+  return reachesInto(body.slice(lead.end), lead.ranges)
 }
 
 /** A `|` outside every group and character class of `body`. */
@@ -699,36 +715,229 @@ function hasQuantifier(body: string): boolean {
   return false
 }
 
-/**
- * Whether `body` begins with exactly one character it always has to consume.
- *
- * The disambiguator: with one in front, the second repetition of a body cannot
- * begin where the first one could have ended, so there is no choice for the
- * engine to explore. A leading atom that is itself optional or repeated, an
- * anchor, a group, or an escape whose width this does not care to work out
- * (`\u{…}`, `\p{…}`) all count as no disambiguator at all.
- */
-function startsWithFixedAtom(body: string): boolean {
-  const first = body[0]
-  if (first === undefined) return false
+/** A span of code points some atom can match, inclusive at both ends. */
+type Range = [low: number, high: number]
 
+/**
+ * What one atom can match: its spans, or `null` for "not worked out".
+ *
+ * `null` is the conservative answer and always ends in a refusal — a negated
+ * class, a property escape, a code-point escape. Membership of those is a
+ * computation this deliberately does not do, and a gate that guessed would be
+ * guessing in the direction that costs the shared event loop.
+ */
+type Charset = Range[] | null
+
+/** `\d`, and the digits of every class that spells one out. */
+const DIGIT_RANGES: Range[] = [[0x30, 0x39]]
+
+/** `\w`: ASCII letters, digits and the underscore. */
+const WORD_RANGES: Range[] = [
+  [0x30, 0x39],
+  [0x41, 0x5a],
+  [0x5f, 0x5f],
+  [0x61, 0x7a],
+]
+
+/** `\s`, as ECMAScript defines it — the Unicode spaces included. */
+const SPACE_RANGES: Range[] = [
+  [0x09, 0x0d],
+  [0x20, 0x20],
+  [0xa0, 0xa0],
+  [0x1680, 0x1680],
+  [0x2000, 0x200a],
+  [0x2028, 0x2029],
+  [0x202f, 0x202f],
+  [0x205f, 0x205f],
+  [0x3000, 0x3000],
+  [0xfeff, 0xfeff],
+]
+
+/**
+ * The one character `body` always has to consume first, and where it ends.
+ *
+ * The disambiguator, when there is one: with a fixed atom in front, a
+ * repetition has a definite place to start. `null` when there is no such atom
+ * — an anchor, a group, a bare metacharacter, a zero-width escape, or an atom
+ * that is itself optional or repeated — and `null` too when what it matches is
+ * not worked out, because `ambiguous` cannot compare a set it does not have.
+ */
+function leadingAtom(body: string): { ranges: Range[]; end: number } | null {
+  const first = body[0]
+  if (first === undefined) return null
+
+  let ranges: Charset
   let after: number
   if (first === '[') {
     after = classEnd(body)
-    if (after === -1) return false
+    if (after === -1) return null
+    ranges = classRanges(body.slice(0, after))
   } else if (first === '\\') {
     const next = body[1]
     // Zero-width: a word boundary consumes nothing, so it separates nothing.
-    if (next === undefined || next === 'b' || next === 'B') return false
+    if (next === undefined || next === 'b' || next === 'B') return null
     after = 2
+    ranges = escapeRanges(next)
   } else if (!META.includes(first)) {
     after = 1
+    ranges = [[first.codePointAt(0)!, first.codePointAt(0)!]]
   } else {
-    return false
+    return null
   }
 
   const quantifier = body[after]
-  return !(quantifier === '*' || quantifier === '+' || quantifier === '?' || quantifier === '{')
+  if (quantifier === '*' || quantifier === '+' || quantifier === '?' || quantifier === '{') {
+    return null
+  }
+  return ranges === null ? null : { ranges, end: after }
+}
+
+/**
+ * Whether anything in `rest` can consume a character `lead` can consume.
+ *
+ * Every atom counts, at any depth and whether or not it is quantified: working
+ * out which positions a repetition boundary can actually fall on is the
+ * analysis this does not do, and the cheap conservative answer is the one a
+ * schema author can act on — they are holding a pattern they can still
+ * rewrite. An atom whose membership is `null` counts as reaching, because it
+ * might.
+ */
+function reachesInto(rest: string, lead: Range[]): boolean {
+  for (let index = 0; index < rest.length; index++) {
+    const char = rest[index]
+    if (char === '[') {
+      const end = classEnd(rest.slice(index))
+      if (end === -1) return true
+      if (overlaps(classRanges(rest.slice(index, index + end)), lead)) return true
+      index += end - 1
+      continue
+    }
+    if (char === '\\') {
+      const next = rest[index + 1]
+      if (next === undefined) return true
+      // A word boundary consumes nothing, so it can claim nothing.
+      if (next !== 'b' && next !== 'B' && overlaps(escapeRanges(next), lead)) return true
+      index += 1
+      continue
+    }
+    // Anything at all, so it reaches whatever `lead` is.
+    if (char === '.') return true
+    if (char === '(') {
+      // `(?:`, `(?=`, `(?<name>`: syntax, not characters to be matched. The
+      // body inside is walked like the rest of it.
+      const prefix = GROUP_PREFIX.exec(rest.slice(index + 1))
+      if (prefix) index += prefix[0].length
+      continue
+    }
+    if (char === '{') {
+      // `{2,3}` is a count, and its digits are not atoms. A brace that does not
+      // spell a count is a literal one, which `lead` can never be — `{` is in
+      // `META`, so `leadingAtom` refused it.
+      const close = rest.indexOf('}', index)
+      if (close !== -1 && /^\d*(?:,\d*)?$/.test(rest.slice(index + 1, close))) index = close
+      continue
+    }
+    // The rest of the syntax: anchors, quantifiers, the closers.
+    if ('^$*+?)|'.includes(char)) continue
+    if (overlaps([[char.codePointAt(0)!, char.codePointAt(0)!]], lead)) return true
+  }
+  return false
+}
+
+/** Whether `set` and `lead` share a code point. `null` might, so it does. */
+function overlaps(set: Charset, lead: Range[]): boolean {
+  if (set === null) return true
+  return set.some(([low, high]) =>
+    lead.some(([leadLow, leadHigh]) => low <= leadHigh && leadLow <= high),
+  )
+}
+
+/**
+ * What the class `text` — `[a-z]`, `[ab]`, `[\d_]` — can match.
+ *
+ * A negated class is `null` rather than its complement: "everything but these"
+ * overlaps almost anything, and spelling that out as ranges would be a lot of
+ * arithmetic to reach the answer `null` already gives.
+ */
+function classRanges(text: string): Charset {
+  if (text[1] === '^') return null
+
+  const ranges: Range[] = []
+  let index = 1
+  while (index < text.length && text[index] !== ']') {
+    const low = memberAt(text, index)
+    if (!low) return null
+    index = low.end
+    // `a-z`, but only when both ends are single characters and the `-` is not
+    // the last thing in the class (where it is a literal dash).
+    if (text[index] === '-' && text[index + 1] !== ']' && index + 1 < text.length) {
+      const high = memberAt(text, index + 1)
+      if (!high || !single(low.ranges) || !single(high.ranges)) return null
+      ranges.push([low.ranges[0][0], high.ranges[0][1]])
+      index = high.end
+      continue
+    }
+    ranges.push(...low.ranges)
+  }
+  return ranges
+}
+
+/** One member of a character class, and where it ends. */
+function memberAt(text: string, index: number): { ranges: Range[]; end: number } | null {
+  if (text[index] === '\\') {
+    const next = text[index + 1]
+    if (next === undefined) return null
+    const ranges = escapeRanges(next)
+    return ranges === null ? null : { ranges, end: index + 2 }
+  }
+  const code = text.codePointAt(index)
+  if (code === undefined) return null
+  return { ranges: [[code, code]], end: index + String.fromCodePoint(code).length }
+}
+
+/** Whether `ranges` is exactly one code point, as a range's end has to be. */
+function single(ranges: Range[]): boolean {
+  return ranges.length === 1 && ranges[0][0] === ranges[0][1]
+}
+
+/** What the escape `\<char>` can match, or `null` where that is not worked out. */
+function escapeRanges(char: string): Charset {
+  switch (char) {
+    case 'd':
+      return DIGIT_RANGES
+    case 'w':
+      return WORD_RANGES
+    case 's':
+      return SPACE_RANGES
+    case 'n':
+      return [[0x0a, 0x0a]]
+    case 'r':
+      return [[0x0d, 0x0d]]
+    case 't':
+      return [[0x09, 0x09]]
+    case 'f':
+      return [[0x0c, 0x0c]]
+    case 'v':
+      return [[0x0b, 0x0b]]
+    // The negated forms, the property and code-point escapes, and a digit —
+    // which is an octal escape inside a class and a backreference outside one,
+    // and `mayBacktrack` has already refused the latter.
+    case 'D':
+    case 'W':
+    case 'S':
+    case 'p':
+    case 'P':
+    case 'u':
+    case 'x':
+    case 'c':
+      return null
+    default: {
+      if (char >= '0' && char <= '9') return null
+      // An escaped metacharacter is the metacharacter itself.
+      const code = char.codePointAt(0)!
+      return [[code, code]]
+    }
+  }
 }
 
 /** The index just past the `]` of the class `body` opens with, or `-1`. */
