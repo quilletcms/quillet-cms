@@ -370,7 +370,7 @@ describe('uploading through the dialog', () => {
     // now, and the dialog is the only surface that starts one.
     const targets = [
       files(),
-      screen.getByRole('button', { name: 'Brand' }).closest('[data-testid="folder-tile"]')!,
+      screen.getByRole('treeitem', { name: 'Brand' }),
       screen.getByRole('button', { name: 'All files' }),
     ]
     for (const target of targets) {
@@ -406,7 +406,7 @@ describe('uploading through the dialog', () => {
 
   it('starts the dialog pointing at the folder being viewed', async () => {
     await openMedia()
-    await userEvent.click(screen.getByRole('button', { name: 'Brand' }))
+    await userEvent.click(await screen.findByRole('treeitem', { name: 'Brand' }))
     await openUploadDialog(png2('hero.png'))
     expect(screen.getByRole('treeitem', { name: 'Brand' })).toHaveAttribute('aria-selected', 'true')
   })
