@@ -966,6 +966,21 @@ describe('folders', () => {
     expect(idsOf(narrowed)).not.toContain(inFolder.body.id)
   })
 
+  /**
+   * The dashboard builds this query string from form state, where "no folder
+   * chosen" is the empty string — which has to mean the same as sending
+   * nothing at all, exactly as an empty `q` does.
+   */
+  it('treats an empty folder parameter as no filter', async () => {
+    const client = assets(app, cookie, folderSlug)
+    const inFolder = await client.upload(await swatch('#1188ee'), { folder: brandId }).expect(201)
+    const atRoot = await client.upload(await swatch('#ee8811')).expect(201)
+
+    // Absent and empty answer the same page: everything, wherever it lives.
+    const listed = await client.list({ folder: '' }).expect(200)
+    expect(idsOf(listed)).toEqual(expect.arrayContaining([inFolder.body.id, atRoot.body.id]))
+  })
+
   it('moves a file with PATCH, and back to the root', async () => {
     const client = assets(app, cookie, folderSlug)
     const made = await client.upload('still.gif').expect(201)
