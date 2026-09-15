@@ -3,6 +3,7 @@ import {
   ApiError,
   assetInUseMessage,
   componentInUseMessage,
+  folderInUseMessage,
   inUseMessage,
   isApiError,
   toApiError,
@@ -233,5 +234,69 @@ describe('componentInUseMessage', () => {
 
   it('has something to say about a failure that is not an API refusal', () => {
     expect(componentInUseMessage(new Error('offline'))).toBe('Could not delete this component.')
+  })
+})
+
+/**
+ * The one `in_use` that counts rather than names: a folder's non-empty
+ * delete (Task 8, spec §8) has no referrers to list, only a file count and a
+ * subfolder count, so it is `contains` rather than `usedBy` that carries the
+ * refusal's substance.
+ */
+describe('a folder in-use refusal', () => {
+  const notEmpty = (contains: unknown) =>
+    new Response(
+      JSON.stringify({ error: 'in_use', message: 'This folder is not empty.', contains }),
+      { status: 409, headers: { 'content-type': 'application/json' } },
+    )
+
+  it('carries the counts the API named', async () => {
+    const err = await toApiError(notEmpty({ files: 1, folders: 2 }))
+    expect(err.code).toBe('in_use')
+    expect(err.contains).toEqual({ files: 1, folders: 2 })
+  })
+
+  it('is a real zero rather than nothing to say, so it is still rendered', async () => {
+    const err = await toApiError(notEmpty({ files: 0, folders: 3 }))
+    expect(err.contains).toEqual({ files: 0, folders: 3 })
+  })
+
+  it('drops a body that disagrees with the contract rather than passing NaN through', async () => {
+    expect((await toApiError(notEmpty({ files: 1 }))).contains).toBeNull()
+    expect((await toApiError(notEmpty({ files: '1', folders: 2 }))).contains).toBeNull()
+    expect((await toApiError(notEmpty(null))).contains).toBeNull()
+  })
+
+  it('is null on every other failure', async () => {
+    expect((await toApiError(new Response(null, { status: 500 }))).contains).toBeNull()
+    expect(new ApiError(404, 'not_found', 'Nope', {}).contains).toBeNull()
+  })
+})
+
+describe('folderInUseMessage', () => {
+  const refusal = (contains: { files: number; folders: number } | null) =>
+    new ApiError(409, 'in_use', 'This folder is not empty.', {}, [], undefined, contains)
+
+  it('counts a file and a subfolder together', () => {
+    expect(folderInUseMessage(refusal({ files: 1, folders: 2 }))).toBe(
+      'This folder is not empty. It holds 1 file and 2 folders. Empty it first.',
+    )
+  })
+
+  it('pluralises each count on its own, and leaves out whichever is zero', () => {
+    expect(folderInUseMessage(refusal({ files: 1, folders: 0 }))).toBe(
+      'This folder is not empty. It holds 1 file. Empty it first.',
+    )
+    expect(folderInUseMessage(refusal({ files: 0, folders: 1 }))).toBe(
+      'This folder is not empty. It holds 1 folder. Empty it first.',
+    )
+    expect(folderInUseMessage(refusal({ files: 3, folders: 5 }))).toBe(
+      'This folder is not empty. It holds 3 files and 5 folders. Empty it first.',
+    )
+  })
+
+  it('is the plain message where there is no count to add, and the fallback for a stray error', () => {
+    expect(folderInUseMessage(refusal(null))).toBe('This folder is not empty.')
+    expect(folderInUseMessage(new Error('x'))).toBe(copy.somethingWentWrong)
   })
 })
