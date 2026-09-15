@@ -1,9 +1,6 @@
 import { ChevronRight } from 'lucide-react'
 import type { FolderView } from '@/api/hooks/folders'
 
-/** `MAX_FOLDER_DEPTH` in `assets/folders/folder-name.ts`; a root folder is depth 1. */
-const MAX_FOLDER_DEPTH = 5
-
 interface FolderBreadcrumbProps {
   /** The project's folders, flat — the same list `useFolders` hands back. */
   folders: FolderView[]
@@ -25,21 +22,29 @@ const crumbClass =
  * hears which one that is the same way a sighted reader sees it — a plain
  * `<span>` alone would say "Brand" and nothing about it being where you are.
  *
- * Walks the parent chain the same way the API does, bounded by
- * `MAX_FOLDER_DEPTH`: a folder whose `parentId` cannot be found (a bad id, or
- * a cycle that should never exist) stops the walk rather than looping it.
+ * Walks the parent chain the same way the API's own `ancestorsOf` does
+ * (`apps/api/src/assets/folders/tree.ts`): bounded by what it has already
+ * seen, not by a link budget. A budget of `MAX_FOLDER_DEPTH` links is exact on
+ * a legal tree and blind either way on a broken one — it permitted a sixth
+ * crumb for a cap of five, and on a cycle (which the API refuses to create, so
+ * this is defence in depth) it walked round and round until it ran out,
+ * drawing the same folder several times under the same React key. A visited
+ * set stops the first time the walk comes back to something already in the
+ * chain, on a cycle of any length, and never fires early on a legal tree,
+ * where nothing repeats. A `parentId` that names no folder at all still stops
+ * it too.
  */
 export function FolderBreadcrumb({ folders, at, onNavigate }: FolderBreadcrumbProps) {
   const byId = new Map(folders.map((folder) => [folder.id, folder]))
   const chain: FolderView[] = []
+  const seen = new Set<string>()
   let cursor = at
-  let steps = 0
-  while (cursor !== null && steps <= MAX_FOLDER_DEPTH) {
+  while (cursor !== null && !seen.has(cursor)) {
     const folder = byId.get(cursor)
     if (!folder) break
+    seen.add(cursor)
     chain.unshift(folder)
     cursor = folder.parentId
-    steps += 1
   }
 
   return (
@@ -71,11 +76,7 @@ export function FolderBreadcrumb({ folders, at, onNavigate }: FolderBreadcrumbPr
                   {folder.name}
                 </span>
               ) : (
-                <button
-                  type="button"
-                  className={crumbClass}
-                  onClick={() => onNavigate(folder.id)}
-                >
+                <button type="button" className={crumbClass} onClick={() => onNavigate(folder.id)}>
                   {folder.name}
                 </button>
               )}
