@@ -1118,14 +1118,14 @@ describe('assets in content', () => {
    * payload at all.
    */
   it('a file moved between folders resolves unchanged for a reader', async () => {
-    const png = (await media.upload('rotated.jpg').expect(201)).body
-    await live('pages/mover', 'en-US', { hero: { $asset: png.id } })
+    const jpg = (await media.upload('rotated.jpg').expect(201)).body
+    await live('pages/mover', 'en-US', { hero: { $asset: jpg.id } })
     const before = await read('pages/mover').expect(200)
     const inlined = before.body.content.hero
 
     const folder = await createFolder('Brand')
 
-    await media.patch(png.id, { folderId: folder.id }).expect(200)
+    await media.patch(jpg.id, { folderId: folder.id }).expect(200)
 
     const after = await read('pages/mover').expect(200)
     expect(after.body.content.hero.id).toBe(inlined.id)
