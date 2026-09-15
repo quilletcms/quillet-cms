@@ -61,3 +61,29 @@ describe('the rule these answer together', () => {
     expect(depthOf('c', byId) + heightOf('d', byParent)).toBeLessThanOrEqual(5)
   })
 })
+
+// Not part of the brief's fixture: `byParent` is indexed over the same
+// parent/child edges `depthOf`/`ancestorsOf` walk upward, so a cycle in the
+// stored rows — a bug or a hand-edited database, same as those two guard
+// against — breaks the downward walk too. Without a depth-bounded guard,
+// `heightOf` recurses forever on a cycle and blows the call stack instead of
+// returning; this defends the guard so a refactor that drops it fails loudly
+// here instead of only under a corrupted database in production.
+describe('heightOf with a cyclic byParent', () => {
+  it('terminates and returns a bounded number rather than throwing', () => {
+    const cyclic: FolderNode[] = [
+      { id: 'a', parentId: 'b' },
+      { id: 'b', parentId: 'a' },
+    ]
+    const cyclicByParent = new Map<string | null, FolderNode[]>()
+    for (const n of cyclic) {
+      cyclicByParent.set(n.parentId, [...(cyclicByParent.get(n.parentId) ?? []), n])
+    }
+
+    let result = -1
+    expect(() => {
+      result = heightOf('a', cyclicByParent)
+    }).not.toThrow()
+    expect(Number.isFinite(result)).toBe(true)
+  })
+})
