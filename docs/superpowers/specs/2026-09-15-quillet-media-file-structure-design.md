@@ -35,14 +35,79 @@ than a flat list of slash-joined paths.
 
 ---
 
+## 1a. Amendment, 2026-09-15 — uploads start in the dialog, nowhere else
+
+Everything below about **where an upload begins** was superseded the day it
+shipped. As built, three gestures opened the dialog: the Upload button, a drop
+anywhere on the page, and a drop onto a folder tile or a breadcrumb crumb.
+That last pair is what made the trouble — a listing that accepts a dropped
+file starts an upload whenever a drag goes slightly wrong, and the page-level
+zone made the whole screen that hazard.
+
+What is true now:
+
+- The Upload button opens the dialog **empty and immediately**. There is no OS
+  file chooser in front of it, and neither the Media page nor the asset picker
+  has a file input of its own.
+- Files are added **inside** the dialog: dropped onto it, or chosen with its
+  Add files button. It has an empty state saying so.
+- **No surface outside the dialog takes a dropped file.** Not the page
+  background, not a folder tile, not a crumb. `DropZone` has exactly one
+  consumer, the dialog's own body.
+
+What is unchanged: everything about *moving* things already in the library.
+Dragging an asset onto a folder, a folder onto a folder, or either onto a
+crumb all work as §6 and §7 describe. `use-drag-move.ts`, `use-move-into.ts`,
+`folder-rules.ts` and `MoveAlert` are untouched.
+
+Read §3.1, §4, §6.4 and §9 with that in mind: their reasoning about the
+dialog's contents, the refusals and the move rules all stands; only the list
+of gestures that *open* it has shrunk to one.
+
+---
+
+## 1b. Amendment, 2026-09-15 — folders live in the sidebar
+
+§6 and §9 describe folders as **tiles above the file grid**, one level at a
+time. They are now a tree in the shell's sidebar, mounted through
+`SidebarSlot` — the same portal the Content route puts its document tree
+through — and the content area holds only files.
+
+What follows from that:
+
+- **The folder tiles are gone from the Media page.** Everything they carried
+  moved to the sidebar row: the `⋯` menu, and **New folder**, which now sits
+  at the head of the tree beside the folders it makes.
+- **Sidebar rows are the drop targets** that tiles used to be, and they are
+  strictly better at it: a file can be filed into *any* folder without
+  navigating to its parent first, which a one-level row of tiles could never
+  offer. Rows are drag sources too, so a folder is re-parented by dragging it.
+- **The breadcrumb stays**, path and drop targets both. The sidebar says where
+  you are in the structure; the crumb says it above the content.
+- **The root row is called "All files"**, not `ROOT_LABEL`'s "No folder".
+  Same row, two honest claims: in the dialogs it means *this file is in no
+  folder*, here it means *show me everything*. `useFolderTree` takes a
+  `rootLabel` for exactly this.
+- **`aria-current="page"`, not `aria-selected`.** The sidebar says where you
+  are; the picker says what you chose.
+- **The asset picker is unchanged** — it is a dialog with no sidebar, so it
+  still navigates by tiles. `FolderTile` survives for it, minus the drag
+  source, the move target and `manageable`, which the picker never used.
+
+The keyboard contract in §5.3 is unchanged and is now shared: it lives in
+`use-tree-roving.ts`, which both the picker and the sidebar call. Only the
+answer to Enter differs — the picker chooses, the sidebar navigates.
+
+---
+
 ## 2. Decisions taken before this document
 
 These were settled in brainstorming and are not reopened here.
 
 | Question | Decision |
 |---|---|
-| Dropping OS files on the page | Opens the upload dialog with those files loaded. Nothing uploads until the dialog is confirmed. |
-| Dropping OS files on a folder tile | Same, with that folder pre-selected as the destination. |
+| Dropping OS files on the page | ~~Opens the upload dialog with those files loaded.~~ **Superseded (§1a): the page takes no dropped file at all.** |
+| Dropping OS files on a folder tile | ~~Same, with that folder pre-selected.~~ **Superseded (§1a): a folder tile takes no dropped file.** |
 | Drag scope | Files **and** folders. An asset onto a folder files it; a folder onto a folder re-parents it. |
 | Dialog settings | One destination folder and one visibility for the whole batch; alt text per file; a preview per file. |
 | Tree placement | Upload dialog and the "Move to…" dialog. The asset sheet keeps its flat `<select>`. |
@@ -425,7 +490,7 @@ should *look* while a drag is overhead.
 | Folder tile | `PATCH /assets/:id { folderId: <tile> }` | `PATCH /folders/:id { parentId: <tile> }` | Opens the dialog, destination pre-set to `<tile>` |
 | Breadcrumb crumb | `PATCH /assets/:id { folderId: <crumb> }` | `PATCH /folders/:id { parentId: <crumb> }` | Opens the dialog, destination pre-set to `<crumb>` |
 | "All files" crumb | `{ folderId: null }` | `{ parentId: null }` | Opens the dialog, destination `null` |
-| Page background | — | — | Opens the dialog, destination = the open folder |
+| Page background | — | — | **Nothing (§1a)** |
 
 Breadcrumb crumbs are targets because otherwise nothing can move *up* by
 drag: from inside `Brand / Logos` there is no tile for `Brand` on screen. This

@@ -30,6 +30,15 @@ export interface TreeRow {
 
 interface Options {
   folders: FolderView[]
+  /**
+   * What the root row is called. Defaults to `ROOT_LABEL`.
+   *
+   * The sidebar overrides it with "All files", because there the root means
+   * *show me everything* — the unfiltered view the Media page has always
+   * called that — while in the dialogs it means *this file is in no folder*.
+   * Same row, two honestly different claims; see `ROOT_LABEL`.
+   */
+  rootLabel?: string
   /** What the tree opened pointing at — the path to it starts open. */
   value: string | null
   /** Why a folder cannot be chosen. Only the root is never asked about. */
@@ -47,7 +56,7 @@ interface Options {
  * Only rows whose every ancestor is open are emitted, which is what makes this
  * an unfolding tree rather than an indented list of everything.
  */
-export function useFolderTree({ folders, value, refuse }: Options): {
+export function useFolderTree({ folders, value, refuse, rootLabel = ROOT_LABEL }: Options): {
   rows: TreeRow[]
   toggle: (id: string | null) => void
 } {
@@ -101,7 +110,7 @@ export function useFolderTree({ folders, value, refuse }: Options): {
   const rootOpen = expanded.has(null)
   rows.push({
     id: null,
-    name: ROOT_LABEL,
+    name: rootLabel,
     depth: 0,
     hasChildren: top.length > 0,
     expanded: rootOpen && top.length > 0,

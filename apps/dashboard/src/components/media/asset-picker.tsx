@@ -27,7 +27,6 @@ import {
 import { AssetGridSkeleton, LoadMore, TILE_COLUMNS } from './asset-grid'
 import { assetMeta, fieldLimitDescription, isPrivate, noMatchDescription } from './asset-meta'
 import { AssetThumb, PrivateBadge, TILE_FRAME, TILE_THUMB } from './asset-tile'
-import { DropZone } from './drop-zone'
 import { FolderBreadcrumb } from './folder-breadcrumb'
 import { FolderTile } from './folder-tile'
 import { UploadDialog } from './upload-dialog'
@@ -209,18 +208,11 @@ function PickerBody({
    * gone simply goes with it.
    */
   const [active, setActive] = useState<string | null>(null)
-  const fileInput = useRef<HTMLInputElement>(null)
   const uploadButton = useRef<HTMLButtonElement>(null)
-  // The files somebody chose or dropped, waiting on the upload dialog, and
-  // where they should land; `null` is "no dialog". The destination travels
-  // with the files the same way it does on the Media page: a drop on a
-  // folder tile or a breadcrumb crumb names its own folder, and everything
-  // else — the file chooser, the page's own drop zone — defaults to the one
-  // being browsed.
-  const [pending, setPending] = useState<{ files: File[]; folderId: string | null } | null>(null)
-  const openUpload = (files: File[], into: string | null = folderId) => {
-    if (files.length > 0) setPending({ files, folderId: into })
-  }
+  // The folder a pending upload would land in, or `undefined` for no dialog.
+  // Only a destination: the dialog opens empty and files are chosen inside it,
+  // the same way the Media page does it.
+  const [uploadInto, setUploadInto] = useState<string | null | undefined>(undefined)
   // No `onUploaded` here would leave a freshly uploaded file unselected: the
   // Media page skips it because its own listing refresh is enough, but this
   // dialog's whole point is picking one file, so the one that just landed
@@ -313,12 +305,7 @@ function PickerBody({
           page keeps: a project with no folders gets the dialog it had before
           folders existed. */}
       {allFolders.length > 0 ? (
-        <FolderBreadcrumb
-          folders={allFolders}
-          at={folderId}
-          onNavigate={setFolderId}
-          onFilesDropped={(files, into) => openUpload(files, into)}
-        />
+        <FolderBreadcrumb folders={allFolders} at={folderId} onNavigate={setFolderId} />
       ) : null}
 
       <div className="flex flex-wrap items-end gap-3">
@@ -365,28 +352,11 @@ function PickerBody({
         {/* The only offer a project with no files in it has, so it is the
             whole row rather than the end of one. */}
         <div className={cn('flex items-end gap-3', bare && 'ml-auto')}>
-          <Button ref={uploadButton} variant="outline" onClick={() => fileInput.current?.click()}>
+          <Button ref={uploadButton} variant="outline" onClick={() => setUploadInto(folderId)}>
             <Upload aria-hidden="true" />
             Upload
           </Button>
         </div>
-        {/* One file, not `multiple`: the dialog is here to answer one field.
-            Hidden rather than `sr-only`, because the button beside it is the
-            control and a second tab stop would be the same thing twice. */}
-        <input
-          ref={fileInput}
-          type="file"
-          hidden
-          aria-hidden="true"
-          tabIndex={-1}
-          accept={accept?.join(',') ?? (family === undefined ? undefined : `${family}*`)}
-          onChange={(event) => {
-            openUpload(Array.from(event.target.files ?? []))
-            // So the same file can be picked twice in a row — a refused one is
-            // exactly the file somebody fixes and picks again.
-            event.target.value = ''
-          }}
-        />
       </div>
 
       <UploadPanel
@@ -396,11 +366,7 @@ function PickerBody({
         onRetry={queue.retry}
       />
 
-      <DropZone
-        onFiles={openUpload}
-        data-testid="picker-drop-target"
-        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto"
-      >
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
         {/* The folders directly inside the one being browsed, before the
             files — the same order and the same shared `FolderTile` the Media
             page draws them with, so choosing an image from the editor can
@@ -417,13 +383,7 @@ function PickerBody({
           <ul aria-label="Folders" className={TILE_COLUMNS}>
             {childFolders.map((folder) => (
               <li key={folder.id}>
-                <FolderTile
-                  folder={folder}
-                  onOpen={(next) => setFolderId(next.id)}
-                  slug={slug}
-                  manageable={false}
-                  onFilesDropped={(files) => openUpload(files, folder.id)}
-                />
+                <FolderTile folder={folder} onOpen={(next) => setFolderId(next.id)} />
               </li>
             ))}
           </ul>
@@ -534,24 +494,23 @@ function PickerBody({
             />
           </>
         )}
-      </DropZone>
+      </div>
 
       {/* Rendered here, inside this dialog's own `DialogContent`, rather than
           hoisted out to a sibling: Radix stacks dialogs by mount order, so
           this one takes focus over the picker and Escape closes it back to
-          the picker rather than closing both. `pending === null` unmounts
-          it — the same rule the Media page's version follows, and for the
-          same reason: a reopened dialog is a fresh one, and its previews are
-          object URLs nothing else here is keeping track of. */}
-      {pending === null ? null : (
+          the picker rather than closing both. An `undefined` destination
+          unmounts it — the same rule the Media page's version follows, and
+          for the same reason: a reopened dialog is a fresh one, and its
+          previews are object URLs nothing else here is keeping track of. */}
+      {uploadInto === undefined ? null : (
         <UploadDialog
           slug={slug}
           open
           onOpenChange={(next) => {
-            if (!next) setPending(null)
+            if (!next) setUploadInto(undefined)
           }}
-          files={pending.files}
-          defaultFolderId={pending.folderId}
+          defaultFolderId={uploadInto}
           folders={allFolders}
           accept={accept}
           maxBytes={maxBytes}

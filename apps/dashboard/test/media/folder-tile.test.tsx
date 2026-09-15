@@ -39,21 +39,14 @@ describe('FolderTile', () => {
    * `cn(TILE_FRAME, 'shadow-lg')` still carries every shared class and still
    * passes. An exact comparison would catch it and there is nothing exact to
    * compare against — the file card legitimately adds the focus ring a button
-   * needs, and the folder card the `group/folder relative` its delete overlay
-   * sits in.
+   * needs.
    */
   it('is drawn in the same frame a file is, and tints like one', () => {
     const file = render(<AssetTile asset={fx.assetView()} onOpen={vi.fn()} />)
     const fileClasses = screen.getByRole('button').className.split(' ')
     file.unmount()
 
-    renderWithProviders(
-      <FolderTile
-        folder={fx.folderView({ name: 'Brand' })}
-        onOpen={vi.fn()}
-        slug={fx.project.slug}
-      />,
-    )
+    renderWithProviders(<FolderTile folder={fx.folderView({ name: 'Brand' })} onOpen={vi.fn()} />)
     const frame = screen.getByTestId('folder-tile')
     for (const cls of `${TILE_FRAME} ${TILE_HOVER}`.split(' ')) {
       // Both sides read off the rendered DOM, which is the point: the
@@ -67,116 +60,34 @@ describe('FolderTile', () => {
   it('is named by the folder, and hands it back on a click', async () => {
     const onOpen = vi.fn()
     const brand = fx.folderView({ name: 'Brand' })
-    renderWithProviders(<FolderTile folder={brand} onOpen={onOpen} slug={fx.project.slug} />)
-    // The glyph is decorative, so the name is the whole accessible name — an
-    // exact match, so this cannot be satisfied by the actions menu's own
-    // "Actions for Brand".
-    await userEvent.click(screen.getByRole('button', { name: 'Brand' }))
-    expect(onOpen).toHaveBeenCalledWith(brand)
-  })
-
-  // The nested-button bug this shape exists to avoid, pinned the other way
-  // round: pressing the actions menu — and choosing Delete from it — must not
-  // also open the folder, the way a `<button>` inside a `<button>` would have
-  // made unavoidable.
-  it('offers a delete affordance of its own, named after the folder, that does not open it', async () => {
-    const onOpen = vi.fn()
-    const brand = fx.folderView({ name: 'Brand' })
-    renderWithProviders(<FolderTile folder={brand} onOpen={onOpen} slug={fx.project.slug} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Actions for Brand' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
-    expect(onOpen).not.toHaveBeenCalled()
-    const dialog = await screen.findByRole('dialog', { name: 'Delete this folder?' })
-    expect(dialog).toHaveTextContent('Brand')
-  })
-
-  // `manageable` off, which is how the picker reuses this tile: the folder is
-  // still a place to go, and destroying it is not on offer. Asserted on the
-  // same render as the open button, so it cannot pass on a tile that drew
-  // nothing at all.
-  it('leaves the delete affordance out when it is not manageable', async () => {
-    const onOpen = vi.fn()
-    const brand = fx.folderView({ name: 'Brand' })
-    renderWithProviders(
-      <FolderTile folder={brand} onOpen={onOpen} slug={fx.project.slug} manageable={false} />,
-    )
-    expect(screen.queryByRole('button', { name: 'Actions for Brand' })).toBeNull()
+    renderWithProviders(<FolderTile folder={brand} onOpen={onOpen} />)
+    // The glyph is decorative, so the name is the whole accessible name.
     await userEvent.click(screen.getByRole('button', { name: 'Brand' }))
     expect(onOpen).toHaveBeenCalledWith(brand)
   })
 
   /**
-   * `manageable={false}` is what the picker leans on for "no internal move
-   * here" (spec §10) — not the coincidence that it also happens to pass no
-   * `onMoveInto`/`onFilesDropped`. So this drags an asset onto a tile that
-   * *is* handed both handlers while `manageable` is off, and pins that the
-   * gate itself refuses the drop: no highlight while the drag is over it, and
-   * neither handler fires on release. A caller that flips `manageable` back
-   * on later gets a tile that starts taking the offer, without this test
-   * having to change.
+   * A tile is a way in and nothing else.
+   *
+   * It used to carry a `⋯` menu, a drop target and a drag source, back when
+   * the Media page drew folders as tiles. That page shows the structure in
+   * the shell's sidebar now, where all three live and are covered by
+   * `folder-nav.test.tsx`; the asset picker is the only caller left, and it
+   * never wanted any of them. This pins the absence, because a capability
+   * that creeps back onto a "choose a file" dialog is exactly the kind of
+   * thing nobody notices.
    */
-  it('takes no internal-move drop while not manageable, even when handlers are offered', () => {
-    const asset = fx.assetView()
-    const onMoveInto = vi.fn()
-    const onFilesDropped = vi.fn()
+  it('offers no menu, takes no drop, and cannot be picked up', () => {
     const brand = fx.folderView({ name: 'Brand' })
+    renderWithProviders(<FolderTile folder={brand} onOpen={vi.fn()} />)
+    const frame = screen.getByTestId('folder-tile')
 
-    render(
-      <>
-        <AssetTile asset={asset} onOpen={vi.fn()} draggable />
-        <FolderTile
-          folder={brand}
-          onOpen={vi.fn()}
-          slug={fx.project.slug}
-          manageable={false}
-          onMoveInto={onMoveInto}
-          onFilesDropped={onFilesDropped}
-        />
-      </>,
-    )
+    expect(screen.queryByRole('button', { name: /^Actions for/ })).toBeNull()
+    expect(frame).not.toHaveAttribute('draggable')
 
-    const source = screen.getByRole('button', { name: new RegExp(asset.name) })
-    const target = screen.getByTestId('folder-tile')
     const data = dataTransfer()
-
-    fireEvent.dragStart(source, { dataTransfer: data })
-    fireEvent.dragEnter(target, { dataTransfer: data })
-    fireEvent.dragOver(target, { dataTransfer: data })
-    for (const cls of DROP_OVER.split(' ')) expect(target).not.toHaveClass(cls)
-    fireEvent.drop(target, { dataTransfer: data })
-    fireEvent.dragEnd(source, { dataTransfer: data })
-
-    expect(onMoveInto).not.toHaveBeenCalled()
-    expect(onFilesDropped).not.toHaveBeenCalled()
-  })
-
-  /**
-   * The other half of the gate: `manageable` turns off management — delete,
-   * an internal move, being dragged — but an OS file dropped here is an
-   * upload, which the picker's `manageable={false}` tiles still offer (spec
-   * §6.4). This is the boundary Task 10's fix over-reached on, gating
-   * `onFiles` on `manageable` too and leaving the picker's folder tiles
-   * unable to take a file drop at all; this test pins the fix the other way,
-   * the same way the test above pins the internal-move refusal.
-   */
-  it('still takes an OS file drop while not manageable', () => {
-    const onFilesDropped = vi.fn()
-    const brand = fx.folderView({ name: 'Brand' })
-    const files = [new File(['x'], 'dropped.png', { type: 'image/png' })]
-
-    render(
-      <FolderTile
-        folder={brand}
-        onOpen={vi.fn()}
-        slug={fx.project.slug}
-        manageable={false}
-        onFilesDropped={onFilesDropped}
-      />,
-    )
-
-    const target = screen.getByTestId('folder-tile')
-    fireEvent.drop(target, { dataTransfer: { files, types: ['Files'] } })
-
-    expect(onFilesDropped).toHaveBeenCalledWith(files)
+    fireEvent.dragEnter(frame, { dataTransfer: data })
+    fireEvent.dragOver(frame, { dataTransfer: data })
+    for (const cls of DROP_OVER.split(' ')) expect(frame).not.toHaveClass(cls)
   })
 })

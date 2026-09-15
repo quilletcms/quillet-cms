@@ -19,7 +19,7 @@ async function choose(folder: string, item: string) {
   await userEvent.click(await screen.findByRole('menuitem', { name: item }))
 }
 
-describe('the folder tile’s menu', () => {
+describe('the folder row’s menu', () => {
   it('offers rename, move and delete', async () => {
     await openMedia()
     await userEvent.click(menuFor('Brand'))
@@ -38,7 +38,7 @@ describe('the folder tile’s menu', () => {
     await waitFor(() =>
       expect(state.folders.some((folder) => folder.name === 'Branding')).toBe(true),
     )
-    expect(await screen.findByRole('button', { name: 'Branding' })).toBeInTheDocument()
+    expect(await screen.findByRole('treeitem', { name: 'Branding' })).toBeInTheDocument()
   })
 
   it('does not remember a cancelled rename when reopened', async () => {
