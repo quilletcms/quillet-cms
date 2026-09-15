@@ -380,6 +380,49 @@ describe('browsing folders', () => {
     expect(within(list).queryByRole('button', { name: 'note.pdf' })).not.toBeInTheDocument()
   })
 
+  /**
+   * A queued upload lands where it was dropped, not where the person has since
+   * navigated to (`UploadRow.folderId`). Nothing pinned that rule: mutating
+   * `send()` to read the *current* `folderId` left all 103 `test/media` tests
+   * green.
+   *
+   * Pinned through Retry because that is the one path that sends an
+   * already-enqueued row from a later render. The scheduler's other callers
+   * re-enter through `pump()` captured in the `.then` of the request that
+   * freed the slot — the closure of the render the row was queued in — so a
+   * send-time read would still see the old folder there and pass by accident.
+   * Retry is handed to the panel fresh on every render, so it is the one call
+   * that genuinely arrives with the new folder in scope.
+   */
+  it('uploads a retried row into the folder it was dropped into, not the one now open', async () => {
+    const seen: (string | null)[] = []
+    server.use(
+      http.post('/api/v1/projects/:project/assets', async ({ request }) => {
+        const form = await request.formData()
+        seen.push(form.get('folder') as string | null)
+        // The first try fails in a way `refusal()` calls retryable; the second
+        // is the one this test is about.
+        return seen.length === 1
+          ? HttpResponse.json({ error: 'internal', message: 'Broke.' }, { status: 500 })
+          : HttpResponse.json(fx.assetView(), { status: 201 })
+      }),
+    )
+    await renderRoute('/p/acme/media')
+    await userEvent.click(await screen.findByRole('button', { name: 'Brand' }))
+    await userEvent.upload(
+      screen.getByTestId('media-file-input'),
+      new File([fx.pngBytes], 'late.png', { type: 'image/png' }),
+    )
+    const retry = await screen.findByRole('button', { name: 'Retry late.png' })
+
+    // Away from Brand, and only then the second attempt.
+    await userEvent.click(screen.getByRole('button', { name: 'All files' }))
+    await userEvent.click(retry)
+
+    const brand = folderNamed('Brand')
+    await waitFor(() => expect(seen).toEqual([brand.id, brand.id]))
+  })
+
   // Spec §8: a project that has never made a folder gets the page it had
   // before folders existed — no "Folder path" landmark for a screen reader to
   // find, and no crumb saying "All files" about the only view there is.
