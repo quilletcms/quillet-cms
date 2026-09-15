@@ -74,9 +74,9 @@ export function FolderTile({
 }: FolderTileProps) {
   const target = useDropTarget({
     accepts: (payload) =>
-      onMoveInto !== undefined && (canMoveInto === undefined || canMoveInto(payload)),
+      manageable && onMoveInto !== undefined && (canMoveInto === undefined || canMoveInto(payload)),
     onMove: (payload) => onMoveInto?.(payload),
-    ...(onFilesDropped ? { onFiles: onFilesDropped } : {}),
+    ...(manageable && onFilesDropped ? { onFiles: onFilesDropped } : {}),
   })
 
   return (
