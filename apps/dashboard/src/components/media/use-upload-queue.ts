@@ -31,6 +31,13 @@ export interface UploadRow {
    * a slot. `retry()` replays this value for free.
    */
   visibility?: 'public' | 'private'
+  /**
+   * The folder this row goes up into, fixed when `add()` created it — the same
+   * capture-at-enqueue rule `visibility` follows, and for the same reason:
+   * navigating to another folder mid-batch must not redirect the files still
+   * queued to wherever the page has since scrolled to.
+   */
+  folderId?: string | null
 }
 
 /**
@@ -155,6 +162,8 @@ interface Options {
   widget?: FileWidget
   /** The privacy every file in this batch goes up with. Unset lets the API default. */
   visibility?: 'public' | 'private'
+  /** The folder every file in this batch goes up into. Unset uploads to the root. */
+  folderId?: string | null
 }
 
 /**
@@ -188,6 +197,7 @@ export function useUploadQueue({
   maxBytes,
   widget,
   visibility,
+  folderId,
 }: Options) {
   const [rows, setRows] = useState<UploadRow[]>([])
   // The same rows, readable without waiting for a render. Every write goes
@@ -232,6 +242,7 @@ export function useUploadQueue({
     mutateAsync({
       file: row.file,
       visibility: row.visibility,
+      folderId: row.folderId,
       signal: controller.signal,
       onProgress: (loaded, total) =>
         patch(row.id, { progress: total > 0 ? Math.round((loaded / total) * 100) : 0 }),
@@ -276,8 +287,9 @@ export function useUploadQueue({
         message,
         // Nothing about the same bytes changes on a second try.
         retryable: false,
-        // Fixed now, at enqueue: see `UploadRow.visibility`.
+        // Fixed now, at enqueue: see `UploadRow.visibility` and `UploadRow.folderId`.
         visibility,
+        folderId,
       }
     })
     commit([...queue.current, ...fresh])

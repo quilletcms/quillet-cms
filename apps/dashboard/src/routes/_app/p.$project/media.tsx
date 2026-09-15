@@ -2,12 +2,21 @@ import { useDeferredValue, useRef, useState } from 'react'
 import { createFileRoute, getRouteApi } from '@tanstack/react-router'
 import { Upload } from 'lucide-react'
 import { useAssets, type AssetView } from '@/api/hooks/assets'
-import { AssetGrid, AssetGridSkeleton, type AssetListProps } from '@/components/media/asset-grid'
+import { useFolders } from '@/api/hooks/folders'
+import {
+  AssetGrid,
+  AssetGridSkeleton,
+  TILE_COLUMNS,
+  type AssetListProps,
+} from '@/components/media/asset-grid'
 import { noMatchDescription } from '@/components/media/asset-meta'
 import { AssetSheet } from '@/components/media/asset-sheet'
 import { AssetTable } from '@/components/media/asset-table'
 import { DropZone } from '@/components/media/drop-zone'
+import { FolderBreadcrumb } from '@/components/media/folder-breadcrumb'
+import { FolderTile } from '@/components/media/folder-tile'
 import { LayoutToggle } from '@/components/media/layout-toggle'
+import { NewFolder } from '@/components/media/new-folder'
 import { UploadPanel } from '@/components/media/upload-panel'
 import { useLayoutChoice } from '@/components/media/use-layout-choice'
 import { useUploadQueue } from '@/components/media/use-upload-queue'
@@ -58,6 +67,20 @@ function MediaPage() {
   // describes files that do not exist yet. Labelled "Show" for that reason:
   // one screen, two different questions about the same word.
   const [shown, setShown] = useState<'all' | AssetVisibility>('all')
+  // The folder being viewed, or `null` for "All files" — the top of the
+  // breadcrumb and the page's own starting point. `null` here is deliberately
+  // *not* sent to the API as the literal `root`: `root` asks for only the
+  // unfoldered files, and "All files" is a promise this page already makes in
+  // its own copy ("Files shared by every environment of this project") — a
+  // file tucked inside a folder has to stay reachable in the plain view a
+  // search is run against, and not only after drilling down to find it.
+  const [folderId, setFolderId] = useState<string | null>(null)
+  const folders = useFolders(project.slug)
+  const allFolders = folders.data?.items ?? []
+  // Direct children only, the same one level a `folder=<id>` filter reaches:
+  // a tile stands for a folder, not its whole subtree, so Logos does not
+  // appear a second time once its parent Brand is already showing it.
+  const childFolders = allFolders.filter((folder) => folder.parentId === folderId)
   // Deferred rather than debounced: the box stays responsive and the listing
   // follows a beat behind, which is what a search box over a network wants.
   const deferredQ = useDeferredValue(q.trim().slice(0, MAX_QUERY))
@@ -66,6 +89,7 @@ function MediaPage() {
     ...(deferredQ ? { q: deferredQ } : {}),
     ...(mime ? { mime: [mime] } : {}),
     ...(shown === 'all' ? {} : { visibility: shown }),
+    ...(folderId ? { folder: folderId } : {}),
   })
   // The file whose sheet is open, held as the whole view the tile already has:
   // the sheet draws from it at once and the fetch behind it only matters if
@@ -82,7 +106,7 @@ function MediaPage() {
   // because the API orders by upload time. A dedup's asset keeps its original
   // place — the listing is a keyset on `createdAt` and the record is unchanged
   // — and its row is what says so.
-  const queue = useUploadQueue({ slug: project.slug, visibility: uploadVisibility })
+  const queue = useUploadQueue({ slug: project.slug, visibility: uploadVisibility, folderId })
 
   useBreadcrumb([{ label: 'Media' }])
 
@@ -118,6 +142,7 @@ function MediaPage() {
         onChange={setUploadVisibility}
       />
       {uploadButton}
+      <NewFolder slug={project.slug} parentId={folderId} />
     </div>
   )
 
@@ -166,6 +191,8 @@ function MediaPage() {
             project holds nothing at all, and the error state offers none. */}
         {listable ? uploadControls : null}
       </div>
+
+      <FolderBreadcrumb folders={allFolders} at={folderId} onNavigate={setFolderId} />
 
       {/* A search box, a type and a layout over nothing at all — or over a
           listing that never arrived — are three controls that cannot change
@@ -249,6 +276,20 @@ function MediaPage() {
         onDismiss={queue.dismiss}
         onRetry={queue.retry}
       />
+
+      {/* The folders directly inside the one being viewed, before the files:
+          a place to go is offered before what is already here. Absent when
+          there are none, rather than an empty `<ul>` a screen reader would
+          announce as "list, 0 items" for no reason. */}
+      {childFolders.length > 0 ? (
+        <ul aria-label="Folders" className={TILE_COLUMNS}>
+          {childFolders.map((folder) => (
+            <li key={folder.id}>
+              <FolderTile folder={folder} onOpen={(next) => setFolderId(next.id)} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
 
       {assets.isPending ? (
         <AssetGridSkeleton label="Loading files" />
