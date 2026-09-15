@@ -15,6 +15,7 @@ import { folderNameProblem, MAX_FOLDER_DEPTH, normaliseFolderName } from './fold
 import {
   COULD_NOT_CREATE_FOLDER,
   COULD_NOT_SAVE_FOLDER,
+  COULD_NOT_UNDO_DELETE,
   COULD_NOT_UNDO_MOVE,
   DUPLICATE_NAME,
   NO_SUCH_FOLDER,
@@ -27,6 +28,20 @@ import {
 import { AssetFolder, type AssetFolderDocument } from './schemas/asset-folder.schema'
 import { ancestorsOf, depthOf, heightOf, type FolderNode } from './tree'
 import { toFolderView, type FolderList, type FolderView } from './views'
+
+/**
+ * The 409 a delete answers when the folder is not empty, with the counts the
+ * dashboard shows instead of a bare "not empty" — "empty it first" means
+ * nothing until you know what is still inside.
+ *
+ * A function rather than two copies of the literal because `remove` raises it
+ * from two places, before the delete and after it, and the two have to be the
+ * same refusal: a caller cannot tell which check caught it, and should not
+ * have to.
+ */
+function notEmpty(contains: { files: number; folders: number }): ConflictException {
+  return new ConflictException({ error: 'in_use', message: NOT_EMPTY, contains })
+}
 
 @Injectable()
 export class AssetFoldersService {
@@ -242,24 +257,84 @@ export class AssetFoldersService {
   }
 
   /**
+   * What a folder holds, in the two kinds a delete has to refuse over.
+   *
+   * One helper rather than the pair written twice, because `remove` asks this
+   * question before the delete and again after it, and the two askings have to
+   * be the same question — a post-write check that counted something slightly
+   * different from the pre-write one would be comparing two numbers that were
+   * never about the same thing.
+   */
+  private async contentsOf(projectId: Types.ObjectId, folderId: Types.ObjectId) {
+    const [files, folders] = await Promise.all([
+      this.assets.countDocuments({ projectId, folderId }).exec(),
+      this.folders.countDocuments({ projectId, parentId: folderId }).exec(),
+    ])
+    return { files, folders }
+  }
+
+  /**
    * Deletes an empty folder. Never recurses: asset deletion is permanent and
    * frees quota, so a recursive folder delete would be the one call in this
    * API able to destroy a campaign's images in a click.
+   *
+   * Checked, deleted, then checked again — the same shape the cycle guard in
+   * `patch` uses, and for the same reason. The emptiness check reads before
+   * the delete commits, so a folder created or a file moved *under* this one
+   * in between survives a delete that was told the place was empty, holding a
+   * `parentId`/`folderId` that names a row which no longer exists.
+   *
+   * For an asset that is recoverable: it still appears under "All files" and
+   * the sheet can re-file it. For a folder it is not. Every screen computes a
+   * folder's children as `parentId === <some folder on screen>`, and no folder
+   * on screen has the deleted id — so the orphan and its whole subtree are
+   * unreachable, unrenamable and undeletable, while still occupying a
+   * sibling-name slot under the unique index.
+   *
+   * A transaction would not close this. The delete touches one document and
+   * the competing write touches a different one, so there is no write conflict
+   * for MongoDB to abort on: both commit, and the orphan is the same orphan.
+   * Re-reading after the write is what actually sees it.
    */
   async remove(ctx: AssetContext, id: string): Promise<void> {
     const projectId = ctx.project._id
     const folder = await this.assertExists(projectId, id)
-    const [files, folders] = await Promise.all([
-      this.assets.countDocuments({ projectId, folderId: folder._id }).exec(),
-      this.folders.countDocuments({ projectId, parentId: folder._id }).exec(),
-    ])
-    if (files > 0 || folders > 0) {
-      throw new ConflictException({
-        error: 'in_use',
-        message: NOT_EMPTY,
-        contains: { files, folders },
-      })
-    }
+    const before = await this.contentsOf(projectId, folder._id)
+    if (before.files > 0 || before.folders > 0) throw notEmpty(before)
+
     await this.folders.deleteOne({ _id: folder._id }).exec()
+
+    const after = await this.contentsOf(projectId, folder._id)
+    if (after.files > 0 || after.folders > 0) {
+      // The same document back, not a new folder that looks like it: the
+      // children pointing at this id have to find the row they name, and a
+      // fresh `_id` would leave them orphaned exactly as the delete did.
+      // `timestamps: false` so putting a row back is not recorded as editing
+      // it — this folder was not touched, it was restored.
+      try {
+        await this.folders.create(
+          [
+            {
+              _id: folder._id,
+              projectId: folder.projectId,
+              name: folder.name,
+              parentId: folder.parentId,
+              createdBy: folder.createdBy,
+              createdAt: folder.createdAt,
+              updatedAt: folder.updatedAt,
+            },
+          ],
+          { timestamps: false },
+        )
+      } catch {
+        // The folder held this name under this parent moments ago, so the
+        // unique index accepted it once; reaching here means a third request
+        // took the pair in between. The delete is committed and this process
+        // cannot undo it, so fail loudly rather than reporting the tidy
+        // refusal below as though nothing had been lost.
+        throw new InternalServerErrorException(COULD_NOT_UNDO_DELETE)
+      }
+      throw notEmpty(after)
+    }
   }
 }
