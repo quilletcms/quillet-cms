@@ -234,12 +234,14 @@ describe('the asset picker', () => {
     expect(await within(dialog).findByText('No files match')).toBeInTheDocument()
   })
 
-  it('uploads in place, highlights what arrived, and shows a refusal under its row', async () => {
+  it('uploads through the dialog, highlights what arrives, and lets Choose take it', async () => {
     const { chosen } = renderPicker()
     const dialog = await screen.findByRole('dialog')
     await within(dialog).findByRole('listbox')
     const input = dialog.querySelector('input[type="file"]') as HTMLInputElement
     await userEvent.upload(input, new File([fx.pngBytes2x2], 'fresh.png', { type: 'image/png' }))
+    await screen.findByRole('dialog', { name: 'Upload files' })
+    await userEvent.click(screen.getByRole('button', { name: 'Upload 1 file' }))
     await waitFor(() =>
       expect(within(dialog).getByRole('option', { name: 'fresh.png' })).toHaveAttribute(
         'aria-selected',
@@ -248,6 +250,18 @@ describe('the asset picker', () => {
     )
     await userEvent.click(within(dialog).getByRole('button', { name: 'Choose' }))
     expect(chosen.map((asset) => asset.name)).toEqual(['fresh.png'])
+  })
+
+  it('uploads through the same dialog, on top of the picker, and leaves the picker open', async () => {
+    renderPicker()
+    const dialog = await screen.findByRole('dialog', { name: 'Choose a file' })
+    const input = dialog.querySelector('input[type="file"]') as HTMLInputElement
+    await userEvent.upload(input, new File([fx.pngBytes2x2], 'hero.png', { type: 'image/png' }))
+    await screen.findByRole('dialog', { name: 'Upload files' })
+    await userEvent.click(screen.getByRole('button', { name: 'Upload 1 file' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Upload files' })).toBeNull())
+    // The picker is still there, now listing the file that just landed.
+    expect(await screen.findByRole('dialog', { name: /Choose/ })).toBeInTheDocument()
   })
 
   it('offers the same Public/Private choice as the Media page, and uploads at it', async () => {
@@ -263,9 +277,11 @@ describe('the asset picker', () => {
     renderPicker()
     const dialog = await screen.findByRole('dialog')
     await within(dialog).findByRole('listbox')
-    await userEvent.selectOptions(within(dialog).getByLabelText('Visibility'), 'private')
     const input = dialog.querySelector('input[type="file"]') as HTMLInputElement
     await userEvent.upload(input, new File([fx.pngBytes2x2], 'secret.png', { type: 'image/png' }))
+    const upload = await screen.findByRole('dialog', { name: 'Upload files' })
+    await userEvent.selectOptions(within(upload).getByLabelText('Visibility'), 'private')
+    await userEvent.click(within(upload).getByRole('button', { name: 'Upload 1 file' }))
     await waitFor(() => expect(seen).toEqual(['private']))
   })
 
@@ -277,15 +293,18 @@ describe('the asset picker', () => {
     const before = seen.length
     // Dropped rather than chosen: the Upload button's own `accept` already
     // keeps a PDF out of the file chooser, so a drop is the way a refused file
-    // actually reaches the queue.
+    // actually reaches the upload dialog this opens.
     const zone = within(dialog).getByTestId('picker-drop-target')
     drop(zone, [
       new File([fx.pdfBytes], 'logo.pdf', { type: 'application/pdf' }),
       new File([new Uint8Array(101)], 'hero.png', { type: 'image/png' }),
     ])
-    const pdf = await within(dialog).findByRole('listitem', { name: 'logo.pdf' })
+    // The field's own `accept` and `maxBytes` travel with the dialog (spec
+    // §9.4) — this is the picker's one wire onto them. The refusal sentences
+    // themselves are `upload-dialog.test.tsx`'s to cover.
+    const upload = await screen.findByRole('dialog', { name: 'Upload files' })
+    const [pdf, big] = within(upload).getAllByRole('listitem')
     expect(within(pdf).getByRole('alert')).toHaveTextContent('"logo.pdf" is not one of: image/png.')
-    const big = await within(dialog).findByRole('listitem', { name: 'hero.png' })
     expect(within(big).getByRole('alert')).toHaveTextContent(
       '"hero.png" is 101 B; this field allows at most 100 B.',
     )
@@ -305,11 +324,13 @@ describe('the asset picker', () => {
     expect(within(dialog).queryByRole('combobox', { name: 'Type' })).toBeNull()
 
     // And the pre-flight refuses the wrong family in the API's own sentence
-    // (§8.3), which words `video` exactly as it words `image`.
+    // (§8.3), which words `video` exactly as it words `image` — inside the
+    // upload dialog this drop opens, since `widget` travels there too.
     drop(within(dialog).getByTestId('picker-drop-target'), [
       new File([fx.pngBytes2x2], 'dot.png', { type: 'image/png' }),
     ])
-    const row = await within(dialog).findByRole('listitem', { name: 'dot.png' })
+    const upload = await screen.findByRole('dialog', { name: 'Upload files' })
+    const row = within(upload).getByRole('listitem')
     expect(within(row).getByRole('alert')).toHaveTextContent('"dot.png" is not a video.')
   })
 
@@ -418,8 +439,10 @@ describe('the asset picker', () => {
         dataTransfer: { files, types: ['Files'] },
       }),
     )
-    expect(await within(dialog).findByText('Drop to upload')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Drop files to upload')).toBeInTheDocument()
     drop(zone, files)
+    await screen.findByRole('dialog', { name: 'Upload files' })
+    await userEvent.click(screen.getByRole('button', { name: 'Upload 1 file' }))
     await waitFor(() =>
       expect(within(dialog).getByRole('option', { name: 'dropped.png' })).toBeInTheDocument(),
     )
@@ -518,6 +541,8 @@ describe('the asset picker', () => {
       input,
       new File([fx.pngBytes2x2], 'in-folder.png', { type: 'image/png' }),
     )
+    await screen.findByRole('dialog', { name: 'Upload files' })
+    await userEvent.click(screen.getByRole('button', { name: 'Upload 1 file' }))
     const brand = state.folders.find((folder) => folder.name === 'Brand')!
     await waitFor(() => expect(sent).toEqual([brand.id]))
   })
