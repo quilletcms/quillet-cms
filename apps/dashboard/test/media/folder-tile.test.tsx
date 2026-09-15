@@ -86,15 +86,15 @@ describe('FolderTile', () => {
     expect(dialog).toHaveTextContent('Brand')
   })
 
-  // `deletable` off, which is how the picker reuses this tile: the folder is
+  // `manageable` off, which is how the picker reuses this tile: the folder is
   // still a place to go, and destroying it is not on offer. Asserted on the
   // same render as the open button, so it cannot pass on a tile that drew
   // nothing at all.
-  it('leaves the delete affordance out when it is not deletable', async () => {
+  it('leaves the delete affordance out when it is not manageable', async () => {
     const onOpen = vi.fn()
     const brand = fx.folderView({ name: 'Brand' })
     renderWithProviders(
-      <FolderTile folder={brand} onOpen={onOpen} slug={fx.project.slug} deletable={false} />,
+      <FolderTile folder={brand} onOpen={onOpen} slug={fx.project.slug} manageable={false} />,
     )
     expect(screen.queryByRole('button', { name: 'Delete Brand' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Brand' }))

@@ -6,6 +6,7 @@ import { useDeleteFolder, type FolderView } from '@/api/hooks/folders'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Button } from '@/components/ui/button'
 import { TILE_FRAME, TILE_HOVER, TILE_THUMB } from './asset-tile'
+import { DROP_OVER, useDropTarget, type DragPayload } from './use-drag-move'
 
 interface FolderTileProps {
   folder: FolderView
@@ -13,18 +14,31 @@ interface FolderTileProps {
   /** For the delete affordance's own mutation — the project this folder is in. */
   slug: string
   /**
-   * Whether this tile offers to delete the folder. `true` by default, so the
-   * Media page — the screen that manages the library — is untouched.
+   * Whether this tile offers to manage the folder: delete it, and take an
+   * internal move dropped onto it. `true` by default, so the Media page — the
+   * screen that manages the library — is untouched.
    *
    * The picker passes `false`. A modal whose whole contract is "choose a
    * file" should not carry an irreversible verb for a sibling object the
    * person did not open it to manage, and the exposure there is asymmetric:
    * the author reaching for an image from the editor is the one most likely
-   * to meet it and least likely to own the folder. Only empty folders can
-   * actually be destroyed, which makes this a question of what the dialog is
-   * *for* rather than of damage.
+   * to meet it and least likely to own the folder. The same reasoning covers
+   * the drop target: the picker offers no internal move (spec §10), so its
+   * tiles never light up for one either. Only empty folders can actually be
+   * destroyed, which makes this a question of what the dialog is *for*
+   * rather than of damage.
    */
-  deletable?: boolean
+  manageable?: boolean
+  /** Something from this page was dropped on this folder. Absent: no moves here. */
+  onMoveInto?: (payload: DragPayload) => void
+  /**
+   * Whether this folder would take that drag. Absent means it takes any move
+   * `onMoveInto` is offered for; the Media page answers with the client's own
+   * cycle and depth rules, so a folder that cannot take one never lights up.
+   */
+  canMoveInto?: (payload: DragPayload) => boolean
+  /** Files from outside were dropped on this folder. */
+  onFilesDropped?: (files: File[]) => void
 }
 
 /**
@@ -45,10 +59,26 @@ interface FolderTileProps {
  * per-row delete: several of these sit on one screen, and "Delete" alone
  * would give a screen reader the same name for every one of them.
  *
- * The delete half is `deletable`'s to offer; see the prop for why the picker
- * turns it off.
+ * The delete half is `manageable`'s to offer; see the prop for why the picker
+ * turns it off — the same flag that keeps this tile from taking an internal
+ * move.
  */
-export function FolderTile({ folder, onOpen, slug, deletable = true }: FolderTileProps) {
+export function FolderTile({
+  folder,
+  onOpen,
+  slug,
+  manageable = true,
+  onMoveInto,
+  canMoveInto,
+  onFilesDropped,
+}: FolderTileProps) {
+  const target = useDropTarget({
+    accepts: (payload) =>
+      onMoveInto !== undefined && (canMoveInto === undefined || canMoveInto(payload)),
+    onMove: (payload) => onMoveInto?.(payload),
+    ...(onFilesDropped ? { onFiles: onFilesDropped } : {}),
+  })
+
   return (
     <div
       data-testid="folder-tile"
@@ -61,7 +91,13 @@ export function FolderTile({ folder, onOpen, slug, deletable = true }: FolderTil
       // `group/folder relative` only when there is something to delete: the
       // group has no target otherwise, and nothing is positioned against the
       // `relative` box.
-      className={cn(TILE_FRAME, TILE_HOVER, deletable && 'group/folder relative')}
+      className={cn(
+        TILE_FRAME,
+        TILE_HOVER,
+        manageable && 'group/folder relative',
+        target.over && DROP_OVER,
+      )}
+      {...target.props}
     >
       <button
         type="button"
@@ -73,7 +109,7 @@ export function FolderTile({ folder, onOpen, slug, deletable = true }: FolderTil
         </div>
         <span className="truncate text-sm font-medium">{folder.name}</span>
       </button>
-      {deletable ? <DeleteFolder folder={folder} slug={slug} /> : null}
+      {manageable ? <DeleteFolder folder={folder} slug={slug} /> : null}
     </div>
   )
 }
@@ -84,7 +120,7 @@ export function FolderTile({ folder, onOpen, slug, deletable = true }: FolderTil
  *
  * The mutation and the two pieces of dialog state are hooks, so a branch
  * cannot skip them: written inline they were created on every picker tile too,
- * where `deletable` is `false` and nothing can ever open the dialog. Moving
+ * where `manageable` is `false` and nothing can ever open the dialog. Moving
  * them behind the same condition that renders the button is what actually
  * makes the picker's tile cost nothing.
  */

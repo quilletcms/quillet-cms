@@ -5,6 +5,7 @@ import { variantUrl, type AssetView } from '@/api/hooks/assets'
 import { Badge } from '@/components/ui/badge'
 import { extensionOf, familyOf } from '@/lib/mime'
 import { assetMeta, hasPicture, isPrivate, TILE_WIDTH } from './asset-meta'
+import { dragSourceProps } from './use-drag-move'
 
 const ICONS: Record<string, LucideIcon> = {
   document: FileText,
@@ -139,6 +140,8 @@ export function PrivateBadge({ asset }: { asset: AssetView }) {
 interface AssetTileProps {
   asset: AssetView
   onOpen: (asset: AssetView) => void
+  /** Whether this tile can be picked up and dropped into a folder. */
+  draggable?: boolean
 }
 
 /**
@@ -147,7 +150,7 @@ interface AssetTileProps {
  * screen reader hears "hero.jpg, button, 471 KB · 2400 × 1350" and not the
  * three run together as one name.
  */
-export function AssetTile({ asset, onOpen }: AssetTileProps) {
+export function AssetTile({ asset, onOpen, draggable = false }: AssetTileProps) {
   const id = useId()
   return (
     <button
@@ -156,6 +159,7 @@ export function AssetTile({ asset, onOpen }: AssetTileProps) {
       aria-describedby={`${id}-meta`}
       onClick={() => onOpen(asset)}
       className={TILE_BUTTON}
+      {...(draggable ? dragSourceProps({ kind: 'asset', id: asset.id }) : {})}
     >
       <div className={cn('relative', TILE_THUMB)}>
         <AssetThumb asset={asset} />
