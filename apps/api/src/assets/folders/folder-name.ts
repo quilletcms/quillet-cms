@@ -59,10 +59,12 @@ export function normaliseFolderName(raw: string): string | null {
 }
 
 /**
- * Why a raw name was refused: a slash, a length past the bound, or nothing
- * usable left over — checked in that order, so a name that is *both* too
- * long and otherwise fine is refused for its length rather than "Enter a
- * name.", and a slash is never reported as anything else.
+ * Why a raw name was refused: a slash, nothing usable left over, or a length
+ * past the bound — checked in that order, so a slash is never reported as
+ * anything else, and a name that cleans away to nothing is "Enter a name."
+ * even when the raw string was also far past the length bound. For a name
+ * that is both blank and overlong, "Enter a name." is the more useful of the
+ * two sentences: it names the thing the caller has to do something about.
  */
 export function folderNameProblem(raw: string): string {
   const checked = checkFolderName(raw)
