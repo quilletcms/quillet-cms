@@ -3274,6 +3274,98 @@ git commit -m "docs(media): say that files are filed by dragging them now"
 
 ---
 
+### Task 14: Repair the browser suite
+
+**Files:**
+- Modify: `apps/dashboard/e2e/media.spec.ts`
+- Modify: any other `apps/dashboard/e2e/*.spec.ts` that uploads a file or asserts the drop overlay's copy
+
+**Added after Task 9**, which surfaced the gap: this plan never mentioned the
+Playwright suite, and `npm test` does not run it (`vitest run` only), so nine
+tasks landed against a green suite that never exercised these files. The
+branch breaks them in at least three ways — `Upload files` now opens a dialog
+that must be confirmed before anything is sent, the drop overlay reads "Drop
+files to upload" rather than "Drop to upload", and the visibility toggle has
+left the page for the dialog.
+
+`npm run build` runs `tsc -p tsconfig.e2e.json`, so a *type* error in these
+files is already caught. Stale selectors, stale copy and stale flows are not
+type errors, which is exactly why they survived.
+
+Placed last so it sees the final state of every surface: Tasks 10 to 12 change
+the Media page again, and repairing the browser suite before them would mean
+repairing it twice.
+
+**Interfaces:**
+- Consumes: the finished Media page and asset picker.
+- Produces: nothing other code reads.
+
+- [ ] **Step 1: Find every stale interaction**
+
+Read `apps/dashboard/e2e/media.spec.ts` in full, then search the whole `e2e`
+directory for the three known breakages:
+
+```bash
+grep -rn "Drop to upload\|Upload files\|media-upload-visibility" apps/dashboard/e2e/
+```
+
+List what you find before changing anything. Other specs (`a11y.spec.ts`,
+`flow.spec.ts`, `references.spec.ts`) may upload a file as a fixture step
+rather than as the thing under test; those count too.
+
+- [ ] **Step 2: Bring each interaction up to date**
+
+Every `Upload files` click now needs the dialog step after it. The shape, in
+Playwright:
+
+```ts
+await page.getByRole('button', { name: 'Upload files' }).click()
+await page.locator('input[type="file"]').setInputFiles(fixture)
+await expect(page.getByRole('dialog', { name: 'Upload files' })).toBeVisible()
+await page.getByRole('button', { name: /^Upload \d+ file/ }).click()
+```
+
+Where a spec chose a visibility before uploading, that choice now lives inside
+the dialog — set it there, on the dialog's own `Visibility` select, not on the
+page. Where a spec asserts `Drop to upload`, change it to `Drop files to
+upload`.
+
+Do not add new coverage for the drag-to-file or folder-menu features this
+branch adds. This task restores what the branch broke; new browser coverage
+for new features is its own decision, not a repair.
+
+- [ ] **Step 3: Type-check**
+
+```bash
+npm run build --workspace apps/dashboard
+```
+Expected: PASS. This runs `tsc -p tsconfig.e2e.json` over the spec files.
+
+- [ ] **Step 4: Run the browser suite if the environment allows**
+
+```bash
+npm run e2e --workspace apps/dashboard -- media.spec.ts --project=wide
+```
+
+Playwright's `webServer` starts the API and Vite itself, but the stack also
+needs Mongo and Redis from `docker compose`, and the config expects the ports
+the main checkout holds. If they are not up, or the run fails for a reason
+that is plainly environmental (a port in use, a container not running, a
+registration timing out), **say so plainly in your report and do not fake a
+pass**. A specific honest "could not run, here is the error" is worth more
+than a claim nobody can check. The type-check in Step 3 is the gate this task
+is actually held to.
+
+- [ ] **Step 5: Commit**
+
+```bash
+npm run lint
+git add apps/dashboard/e2e/
+git commit -m "test(media): teach the browser suite that uploading opens a dialog"
+```
+
+---
+
 ## Self-Review
 
 **Spec coverage.**
