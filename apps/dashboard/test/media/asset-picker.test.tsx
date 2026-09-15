@@ -477,6 +477,26 @@ describe('the asset picker', () => {
     expect(within(dialog).queryByRole('button', { name: 'Logos' })).toBeNull()
   })
 
+  /**
+   * The third wire, and the one the A2 sweep turned up: the picker has its own
+   * "Nothing in this folder", added by this branch, and no test read it.
+   *
+   * It matters because the fallback beside it is "No files match", which is a
+   * sentence about a search — and nobody ran one. `Logos` is seeded empty, so
+   * this is the picker standing inside a folder with nothing in it and no
+   * query, filter or field constraint in play, which is exactly the branch's
+   * condition.
+   */
+  it('says the folder is empty rather than that nothing matched, inside the picker', async () => {
+    renderPicker()
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Brand' }))
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Logos' }))
+
+    expect(await within(dialog).findByText('Nothing in this folder')).toBeInTheDocument()
+    expect(within(dialog).queryByText('No files match')).toBeNull()
+  })
+
   // The second wire: an upload from this dialog lands where the person is
   // looking, matching the Media page. `folderId` was removed from the
   // `useUploadQueue` call in the review and nothing noticed.
