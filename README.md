@@ -561,15 +561,15 @@ project with no files yet still offers the upload controls, above an empty
 grid. A folder tile's ⋯ menu offers **Rename**, **Move to…** — which opens a
 tree picker that disables the folder itself, its descendants, and any moves
 that would breach the depth cap — and **Delete**, which is refused if the
-folder holds files or child folders, naming what is inside. A file tile opens a sheet: the
-preview, the name, alt text and visibility (the three things about a file that
-change), the size and dimensions, the URL with a copy of it and of
-`{ "$asset": "<id>" }`, and **Used by** — every document in every environment
-that embeds the file, each a link. Flipping a file from public to private warns
-that a cached copy elsewhere may go on being readable for up to a year, even
-though the origin stops answering at once. Delete is taken away while Used by
-is not empty, with the reason on the button; the API's 409 is what refuses, and
-the dashboard says it early.
+folder holds files or child folders, naming what is inside. A file tile opens
+a sheet: the preview, the name, alt text and visibility (the three things
+about a file that change), the size and dimensions, the URL with a copy of it
+and of `{ "$asset": "<id>" }`, and **Used by** — every document in every
+environment that embeds the file, each a link. Flipping a file from public to
+private warns that a cached copy elsewhere may go on being readable for up to a
+year, even though the origin stops answering at once. Delete is taken away
+while Used by is not empty, with the reason on the button; the API's 409 is
+what refuses, and the dashboard says it early.
 
 In the editor, a schema property marked `x-quillet.widget: "image"` or `"file"`
 is drawn as a field holding the chosen file's thumbnail, name and size, with
