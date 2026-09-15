@@ -16,7 +16,8 @@ import type { AppConfig } from '../../config/config.schema'
  */
 export type RateLimitOptions = {
   /**
-   * The whole identity of one budget, appended to `q:ratelimit:`.
+   * The whole identity of one budget, appended to `ratelimit:` (which the
+   * client's own `keyPrefix` puts under the installation's namespace).
    *
    * It has to namespace itself: two budgets that produced the same string would
    * share one counter, and spending one would lock the other out. The auth
@@ -99,7 +100,7 @@ export class RateLimitGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const config = this.config.get()
     const req = context.switchToHttp().getRequest<Request>()
-    const key = `q:ratelimit:${this.options.keyOf(req, context)}`
+    const key = `ratelimit:${this.options.keyOf(req, context)}`
 
     const windowMs = this.options.windowMs(config)
     const hits = await this.count(key, windowMs)

@@ -197,7 +197,7 @@ export class VariantsService {
     const found = await this.fromStore(key)
     if (found) return found
 
-    const lock = `q:av:${asset._id}:${variant.width}.${variant.format}`
+    const lock = `av:${asset._id}:${variant.width}.${variant.format}`
     // A token rather than a flag, so the lock is released with a
     // compare-and-delete: a transform that outran `LOCK_TTL_SECONDS` would
     // otherwise delete whichever replica holds the lock *now*, letting a third

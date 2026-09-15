@@ -55,16 +55,83 @@ export type TestAppOptions = {
 }
 
 /**
- * The Redis database this worker owns. Jest runs test files in parallel, so a
- * shared database would mean one suite's `flushdb()` wiping another's data
- * mid-test. `JEST_WORKER_ID` is 1-based and Redis ships with 16 databases
- * (0-15), so worker N gets database N — which is why `jest.config.js` caps
- * `maxWorkers` at 15. Outside Jest (no worker id) we fall back to database 1.
+ * The Redis this run was pointed at — database and all, exactly as given.
+ *
+ * It used to overwrite the database with `JEST_WORKER_ID` and then `flushdb()`
+ * it, which quietly made the README's advice ("give the second run a different
+ * database number") do nothing at all: worker 1 of both runs landed on database
+ * 1 whatever the URL said, and each flushed the other's sessions, rate-limit
+ * counters and caches out from under it. The symptom was never a collision —
+ * it was spurious 401s and 429s in suites that had nothing to do with either
+ * run.
+ *
+ * What isolates a run now is `testKeyPrefix`, not the database, so the database
+ * is left where the operator put it.
  */
 export function testRedisUrl(): string {
-  const url = new URL(process.env.TEST_REDIS_URL ?? 'redis://localhost:6381')
-  url.pathname = `/${process.env.JEST_WORKER_ID ?? '1'}`
-  return url.toString()
+  return (process.env.TEST_REDIS_URL ?? 'redis://localhost:6381').toString()
+}
+
+/**
+ * The Redis key namespace this *run* owns, worker by worker.
+ *
+ * Two things have to be true at once. Two jest workers must not share one
+ * namespace, because they run at the same time — hence the worker id. And two
+ * whole runs must not share one either, however they were started and whatever
+ * database they were pointed at — hence the random token, drawn once per
+ * process.
+ *
+ * Under `q:` so that a stray key is still recognisably Quillet's to whoever
+ * finds it, and so a human clearing up after a killed run can `SCAN q:t*`.
+ */
+const RUN_TOKEN = randomBytes(4).toString('hex')
+
+export function testKeyPrefix(): string {
+  return `q:t${RUN_TOKEN}w${process.env.JEST_WORKER_ID ?? '1'}:`
+}
+
+/**
+ * Deletes every key this run's namespace holds, and nothing else.
+ *
+ * The replacement for `flushdb()`, which took the whole database — every other
+ * run's data on it included. `SCAN` rather than `KEYS` for the reason the
+ * delivery cache gives: this is a Redis somebody else's sessions may be living
+ * on, and `KEYS` blocks the server for the length of the keyspace.
+ */
+/**
+ * The keys in this run's namespace matching `pattern`, named the way the rest
+ * of a test names them — without the prefix.
+ *
+ * A suite cannot call `redis.keys('c:*')` itself: ioredis puts the namespace on
+ * keys but not on the `MATCH` of a scan, so the bare pattern would find
+ * nothing, and what a scan *answers* with carries the prefix that `del` would
+ * then add again. Both halves are handled here, so a suite passes the same
+ * spelling to this as it passes to `get` and `set`.
+ */
+export async function testKeys(redis: Redis, pattern: string): Promise<string[]> {
+  const prefix = testKeyPrefix()
+  const found: string[] = []
+  let cursor = '0'
+  do {
+    const [next, batch] = await redis.scan(cursor, 'MATCH', `${prefix}${pattern}`, 'COUNT', 500)
+    cursor = next
+    found.push(...batch.map((key) => key.slice(prefix.length)))
+  } while (cursor !== '0')
+  return found
+}
+
+async function purgeNamespace(redis: Redis): Promise<void> {
+  const prefix = testKeyPrefix()
+  let cursor = '0'
+  const keys: string[] = []
+  do {
+    const [next, batch] = await redis.scan(cursor, 'MATCH', `${prefix}*`, 'COUNT', 500)
+    cursor = next
+    keys.push(...batch)
+  } while (cursor !== '0')
+  // The client carries the prefix itself, so `del` must be handed the keys
+  // without it or it would look for them under the prefix twice over.
+  if (keys.length > 0) await redis.del(...keys.map((key) => key.slice(prefix.length)))
 }
 
 /** How many databases this file has taken, for a name a human can place. */
@@ -107,6 +174,7 @@ export function testMongoUri(): string {
 const HARNESS_ENV = [
   'MONGO_URI',
   'REDIS_URL',
+  'REDIS_KEY_PREFIX',
   'SESSION_SECRET',
   'BASE_URL',
   'TRUST_PROXY',
@@ -162,6 +230,7 @@ export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp
       {
         MONGO_URI: testMongoUri(),
         REDIS_URL: testRedisUrl(),
+        REDIS_KEY_PREFIX: testKeyPrefix(),
         SESSION_SECRET: 'x'.repeat(32),
         BASE_URL: 'http://localhost:3000',
         // Effectively unlimited: a suite creating fixtures must not trip the
@@ -226,8 +295,10 @@ export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp
     const booted = app
     const root = assetRoot
     const redis = booted.get<Redis>(REDIS)
-    // Flushing this worker's own database gives every suite a clean cache.
-    await redis.flushdb()
+    // Clearing this run's own namespace gives every suite a clean cache — and,
+    // unlike the `flushdb()` this replaces, leaves every other run on the
+    // server untouched.
+    await purgeNamespace(redis)
 
     return {
       app: booted,

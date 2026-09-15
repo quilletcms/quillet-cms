@@ -3,7 +3,9 @@ import { InjectModel } from '@nestjs/mongoose'
 import * as argon2 from 'argon2'
 import { Types, type Model } from 'mongoose'
 import { randomBytes } from 'node:crypto'
+import { ConfigService } from '../config/config.module'
 import { FieldValidationException } from '../common/errors/field-error'
+import { Semaphore } from '../common/semaphore'
 import { ApiKey, type ApiKeyDocument } from './schemas/api-key.schema'
 import { DELIVERY_SCOPES, type KeyKind, type Scope } from './scopes'
 
@@ -19,6 +21,21 @@ const COULD_NOT_CREATE = 'Could not create the API key.'
  */
 const KEY_ID_BYTES = 12
 const SECRET_BYTES = 32
+
+/**
+ * How stale `lastUsedAt` is allowed to get before it is written again.
+ *
+ * It used to be written on every authenticated request, which on the delivery
+ * API is a database write per read — on the busiest surface there is, for a
+ * field nobody reads more precisely than "today". A minute's resolution answers
+ * every question anyone actually asks of it ("is this key still in use?",
+ * "which of these can we revoke?") and turns a burst of a thousand reads into
+ * one write.
+ *
+ * The comparison is against the value already loaded, so it costs nothing: the
+ * row had to be fetched to verify the secret against it either way.
+ */
+const LAST_USED_RESOLUTION_MS = 60_000
 
 /** What the controller has already shaped and checked before minting. */
 export type MintInput = {
@@ -40,7 +57,31 @@ export class KeysService {
    */
   private decoy: Promise<string> | null = null
 
-  constructor(@InjectModel(ApiKey.name) private readonly keys: Model<ApiKeyDocument>) {}
+  /**
+   * How many secrets may be hashing at once.
+   *
+   * Argon2 is expensive on purpose, and `verify` is reachable by anyone who can
+   * reach a key-authenticated route. The budget in front of those routes bounds
+   * how *often* a stranger may ask; this bounds how much of the asking can be
+   * happening at one moment, so a burst that fits inside the budget still
+   * cannot put an unbounded number of hashes into libuv's pool and leave every
+   * file read and image transform queued behind them.
+   *
+   * It queues rather than refusing: the callers are already behind a request
+   * budget, so the queue is bounded by it, and refusing would turn a burst into
+   * errors for requests that would have been served a few milliseconds later.
+   */
+  private readonly hashing: Semaphore
+
+  /** When this process last wrote `lastUsedAt` for a key. See `recordUse`. */
+  private readonly noted = new Map<string, number>()
+
+  constructor(
+    @InjectModel(ApiKey.name) private readonly keys: Model<ApiKeyDocument>,
+    config: ConfigService,
+  ) {
+    this.hashing = new Semaphore(config.get().keyVerifyConcurrency)
+  }
 
   /**
    * Mints a key and returns its one and only secret alongside the row.
@@ -105,21 +146,59 @@ export class KeysService {
   async verify(keyId: string, secret: string): Promise<ApiKeyDocument | null> {
     const key = await this.keys.findOne({ keyId, revokedAt: null }).exec()
     if (!key || (key.expiresAt && key.expiresAt.getTime() <= Date.now())) {
-      await argon2.verify(await this.decoyHash(), secret).catch(() => false)
+      // Through the same gate as a real verification, and it has to be: a decoy
+      // that skipped the queue would come back sooner than a genuine miss under
+      // load, and the whole reason the decoy exists is that the two must be
+      // indistinguishable by how long they took.
+      const decoy = await this.decoyHash()
+      await this.hashing.run(() => argon2.verify(decoy, secret)).catch(() => false)
       return null
     }
-    if (!(await argon2.verify(key.secretHash, secret).catch(() => false))) return null
+    const ok = await this.hashing
+      .run(() => argon2.verify(key.secretHash, secret))
+      .catch(() => false)
+    if (!ok) return null
 
-    // Deliberately not awaited, and deliberately swallowed. `lastUsedAt` is
-    // telemetry: a slow or unavailable write must never add latency to an
-    // authenticated request, and must never turn one into a 500. An unhandled
-    // rejection here would take the process down with it, hence the `catch`.
+    this.recordUse(key)
+    return key
+  }
+
+  /**
+   * Notes that `key` was used, at a minute's resolution.
+   *
+   * Deliberately not awaited, and deliberately swallowed. `lastUsedAt` is
+   * telemetry: a slow or unavailable write must never add latency to an
+   * authenticated request, and must never turn one into a 500. An unhandled
+   * rejection here would take the process down with it, hence the `catch`.
+   *
+   * Skipped entirely when the value is already recent enough, which is what
+   * keeps a busy delivery key from costing one write per read.
+   *
+   * "Recent enough" is the later of what the row says and what this process has
+   * already sent, and it needs both. The row alone is not enough because the
+   * write is not awaited: the next request's `findOne` can easily overtake it
+   * and read the old value, so a burst would write two or three times before
+   * one of them landed. What this process last sent closes that, and is the
+   * honest unit anyway — two replicas each writing once a window, rather than
+   * once between them, is the right trade for a field whose whole purpose is to
+   * be approximately right.
+   *
+   * The map holds one timestamp per key that has successfully authenticated, so
+   * it is bounded by the number of keys that actually exist — a caller cannot
+   * grow it by guessing, because a failed verification never reaches here.
+   */
+  private recordUse(key: ApiKeyDocument): void {
+    const now = Date.now()
+    const last = Math.max(key.lastUsedAt?.getTime() ?? 0, this.noted.get(key.keyId) ?? 0)
+    if (now - last < LAST_USED_RESOLUTION_MS) return
+
+    const stamp = new Date(now)
+    this.noted.set(key.keyId, now)
+    key.lastUsedAt = stamp
     void this.keys
-      .updateOne({ _id: key._id }, { $set: { lastUsedAt: new Date() } })
+      .updateOne({ _id: key._id }, { $set: { lastUsedAt: stamp } })
       .exec()
       .catch(() => {})
-
-    return key
   }
 
   /**

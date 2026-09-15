@@ -3,8 +3,11 @@ import { isAssetKey } from '../assets/store/asset-store'
 import {
   AUTH_RATE_LIMIT_DEFAULT,
   AUTH_RATE_LIMIT_WINDOW_MS_DEFAULT,
+  DELIVERY_PREAUTH_RATE_LIMIT_DEFAULT,
+  DELIVERY_PREAUTH_RATE_LIMIT_WINDOW_MS_DEFAULT,
   DELIVERY_RATE_LIMIT_DEFAULT,
   DELIVERY_RATE_LIMIT_WINDOW_MS_DEFAULT,
+  KEY_VERIFY_CONCURRENCY_DEFAULT,
 } from '../auth/rate-limit'
 import { parseByteSize } from '../common/bytes'
 import { DASHBOARD_DIST_DEFAULT, resolveAgainstApi } from '../dashboard/dashboard.config'
@@ -75,6 +78,17 @@ const shape = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   MONGO_URI: z.url(),
   REDIS_URL: z.url(),
+  // What every key this application writes to Redis begins with. It is the
+  // whole of Quillet's namespace, not a prefix in front of one: `q:` is what
+  // every deployment has used, and moving it moves the sessions, the rate-limit
+  // counters, the delivery cache and the transform locks together.
+  //
+  // A setting rather than a constant because a Redis is often shared — by two
+  // Quillets on one managed instance, and by two test runs on one container,
+  // which is what it was added for. Two runs under one namespace flush each
+  // other's data out mid-flight; under namespaces of their own they cannot see
+  // each other at all.
+  REDIS_KEY_PREFIX: z.string().min(1).default('q:'),
   SESSION_SECRET: z.string().min(32, 'must be at least 32 characters'),
   BASE_URL: z.url(),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
@@ -91,6 +105,24 @@ const shape = z.object({
     .positive()
     .default(AUTH_RATE_LIMIT_WINDOW_MS_DEFAULT),
   // Counted per delivery key rather than per address — see `rate-limit.ts`.
+  // Counted per address, and reached before the credential is verified — see
+  // `DELIVERY_PREAUTH_RATE_LIMIT_DEFAULT`.
+  DELIVERY_PREAUTH_RATE_LIMIT: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(DELIVERY_PREAUTH_RATE_LIMIT_DEFAULT),
+  DELIVERY_PREAUTH_RATE_LIMIT_WINDOW_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(DELIVERY_PREAUTH_RATE_LIMIT_WINDOW_MS_DEFAULT),
+  // How many Argon2 verifications may run at once in this process.
+  KEY_VERIFY_CONCURRENCY: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(KEY_VERIFY_CONCURRENCY_DEFAULT),
   DELIVERY_RATE_LIMIT: z.coerce.number().int().positive().default(DELIVERY_RATE_LIMIT_DEFAULT),
   DELIVERY_RATE_LIMIT_WINDOW_MS: z.coerce
     .number()
@@ -227,12 +259,18 @@ export type AppConfig = {
   port: number
   mongoUri: string
   redisUrl: string
+  /** Every Redis key this process writes starts with this. Never empty. */
+  redisKeyPrefix: string
   sessionSecret: string
   baseUrl: string
   logLevel: 'debug' | 'info' | 'warn' | 'error'
   trustProxy: number
   authRateLimit: number
   authRateLimitWindowMs: number
+  deliveryPreAuthRateLimit: number
+  deliveryPreAuthRateLimitWindowMs: number
+  /** How many key verifications may hash at once in this process. */
+  keyVerifyConcurrency: number
   deliveryRateLimit: number
   deliveryRateLimitWindowMs: number
   jsonBodyLimit: string
@@ -316,12 +354,16 @@ export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
     port: v.PORT,
     mongoUri: v.MONGO_URI,
     redisUrl: v.REDIS_URL,
+    redisKeyPrefix: v.REDIS_KEY_PREFIX,
     sessionSecret: v.SESSION_SECRET,
     baseUrl: v.BASE_URL,
     logLevel: v.LOG_LEVEL,
     trustProxy: v.TRUST_PROXY,
     authRateLimit: v.AUTH_RATE_LIMIT,
     authRateLimitWindowMs: v.AUTH_RATE_LIMIT_WINDOW_MS,
+    deliveryPreAuthRateLimit: v.DELIVERY_PREAUTH_RATE_LIMIT,
+    deliveryPreAuthRateLimitWindowMs: v.DELIVERY_PREAUTH_RATE_LIMIT_WINDOW_MS,
+    keyVerifyConcurrency: v.KEY_VERIFY_CONCURRENCY,
     deliveryRateLimit: v.DELIVERY_RATE_LIMIT,
     deliveryRateLimitWindowMs: v.DELIVERY_RATE_LIMIT_WINDOW_MS,
     jsonBodyLimit: v.JSON_BODY_LIMIT,

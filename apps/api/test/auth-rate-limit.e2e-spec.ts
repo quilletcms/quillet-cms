@@ -1,6 +1,6 @@
 import request from 'supertest'
 import { registerAndLogin } from './helpers/factory'
-import { withTestApp } from './setup'
+import { testKeys, withTestApp } from './setup'
 
 /**
  * Each block boots its own application, because the throttler counts per
@@ -54,7 +54,7 @@ describe('auth rate limiting', () => {
   it('refuses the request when the counter cannot be read, rather than waving it through', async () => {
     // The key the previous tests have been counting against, whatever address
     // this machine's loopback resolves to.
-    const [key] = await ctx.redis.keys('q:ratelimit:AuthController.login:*')
+    const [key] = await testKeys(ctx.redis, 'ratelimit:AuthController.login:*')
     expect(key).toBeDefined()
 
     // A list where an integer belongs: `INCR` fails with WRONGTYPE, inside a
@@ -87,8 +87,8 @@ describe('auth rate limiting behind a trusted proxy', () => {
       .send({ email: 'nobody@example.com', password: PASSWORD })
       .expect(401)
 
-    expect(await ctx.redis.keys('q:ratelimit:AuthController.login:*')).toEqual([
-      `q:ratelimit:AuthController.login:${FORWARDED_FOR}`,
+    expect(await testKeys(ctx.redis, 'ratelimit:AuthController.login:*')).toEqual([
+      `ratelimit:AuthController.login:${FORWARDED_FOR}`,
     ])
   })
 })
@@ -112,7 +112,7 @@ describe('auth rate limiting with no proxy configured', () => {
       .send({ email: 'nobody@example.com', password: PASSWORD })
       .expect(401)
 
-    const keys = await ctx.redis.keys('q:ratelimit:AuthController.login:*')
+    const keys = await testKeys(ctx.redis, 'ratelimit:AuthController.login:*')
     expect(keys).toHaveLength(1)
     expect(keys[0]).not.toContain(FORWARDED_FOR)
     expect(keys[0]).toMatch(/(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/)
