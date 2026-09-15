@@ -367,7 +367,7 @@ export class AssetsService {
     ctx: AssetContext,
     id: string,
     field: 'folder' | 'folderId',
-    couldNotMessage: string,
+    couldNotMessage: typeof COULD_NOT_LIST | typeof COULD_NOT_SAVE | typeof COULD_NOT_UPLOAD,
   ): Promise<Types.ObjectId> {
     try {
       const found = await this.folders.assertExists(ctx.project._id, id)
@@ -438,7 +438,15 @@ export class AssetsService {
           : await this.resolvedFolderId(ctx, input.folderId, 'folderId', COULD_NOT_SAVE)
     }
     await asset.save()
-    await this.announce(ctx, asset._id)
+    // Only for a field a reader can see. `toInlinedAsset` emits name, alt and
+    // visibility and deliberately not `folderId` (§5: folders are an authoring
+    // concept), so a move re-resolves to a byte-identical payload — and
+    // announcing it would purge every referring document's delivery cache
+    // entry for nothing, which is exactly what §7 says a folder cannot do. A
+    // patch carrying a folder *and* one of these still announces.
+    const seenByReaders =
+      input.name !== undefined || input.alt !== undefined || input.visibility !== undefined
+    if (seenByReaders) await this.announce(ctx, asset._id)
     return this.view(ctx, asset)
   }
 
