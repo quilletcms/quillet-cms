@@ -64,9 +64,10 @@ function MediaPage() {
   const [layout, setLayout] = useLayoutChoice(project.slug)
   const [q, setQ] = useState('')
   const [type, setType] = useState<TypeFilter>('all')
-  // A filter over what is already here, unlike `uploadVisibility` below, which
-  // describes files that do not exist yet. Labelled "Show" for that reason:
-  // one screen, two different questions about the same word.
+  // A filter over what is already here, unlike the privacy choice made in the
+  // upload dialog, which describes files that do not exist yet. Labelled
+  // "Show" for that reason: one screen, two different questions about the
+  // same word.
   const [shown, setShown] = useState<'all' | AssetVisibility>('all')
   // The folder being viewed, or `null` for "All files" — the top of the
   // breadcrumb and the page's own starting point. `null` here is deliberately
