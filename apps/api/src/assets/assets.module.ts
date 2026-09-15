@@ -13,6 +13,7 @@ import { AssetSigner } from './asset-signer'
 import { AssetUrls } from './asset-urls'
 import { AssetsController } from './assets.controller'
 import { AssetsService } from './assets.service'
+import { AssetFoldersService } from './folders/asset-folders.service'
 import { AssetFolder, AssetFolderSchema } from './folders/schemas/asset-folder.schema'
 import { Asset, AssetSchema, type AssetDocument } from './schemas/asset.schema'
 import { ASSET_STORE, type AssetStore } from './store/asset-store'
@@ -51,12 +52,21 @@ import { VariantsService } from './variants.service'
   providers: [
     assetStoreProvider,
     AssetsService,
+    AssetFoldersService,
     AssetUrls,
     AssetSigner,
     AssetUploadRateLimitGuard,
     VariantsService,
   ],
-  exports: [ASSET_STORE, AssetsService, AssetUrls, AssetSigner, VariantsService, MongooseModule],
+  exports: [
+    ASSET_STORE,
+    AssetsService,
+    AssetFoldersService,
+    AssetUrls,
+    AssetSigner,
+    VariantsService,
+    MongooseModule,
+  ],
 })
 export class AssetsModule implements OnApplicationBootstrap {
   constructor(
