@@ -63,6 +63,30 @@ afterEach(() => server.events.removeAllListeners())
 /** Long enough for a request this test says must not exist to have been made. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 
+describe('the drag source (spec §6.5)', () => {
+  it('fades a file tile between dragstart and dragend', async () => {
+    await openMedia()
+    const source = assetTile(state.assets[0].name)
+    expect(source).not.toHaveClass('opacity-50')
+    const data = dataTransfer()
+    fireEvent.dragStart(source, { dataTransfer: data })
+    expect(source).toHaveClass('opacity-50')
+    fireEvent.dragEnd(source, { dataTransfer: data })
+    expect(source).not.toHaveClass('opacity-50')
+  })
+
+  it('fades a folder tile between dragstart and dragend', async () => {
+    await openMedia()
+    const source = folderTile('Brand')
+    expect(source).not.toHaveClass('opacity-50')
+    const data = dataTransfer()
+    fireEvent.dragStart(source, { dataTransfer: data })
+    expect(source).toHaveClass('opacity-50')
+    fireEvent.dragEnd(source, { dataTransfer: data })
+    expect(source).not.toHaveClass('opacity-50')
+  })
+})
+
 describe('dragging a file into a folder', () => {
   it('files it there', async () => {
     await openMedia()

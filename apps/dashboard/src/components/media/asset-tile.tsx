@@ -5,7 +5,7 @@ import { variantUrl, type AssetView } from '@/api/hooks/assets'
 import { Badge } from '@/components/ui/badge'
 import { extensionOf, familyOf } from '@/lib/mime'
 import { assetMeta, hasPicture, isPrivate, TILE_WIDTH } from './asset-meta'
-import { dragSourceProps } from './use-drag-move'
+import { useDragSource } from './use-drag-move'
 
 const ICONS: Record<string, LucideIcon> = {
   document: FileText,
@@ -103,10 +103,10 @@ export const TILE_HOVER = 'hover:border-ring/40 hover:bg-muted/50'
  *
  * `AssetTile` is its only consumer, and this says so rather than naming one
  * that has gone. `FolderTile` cannot take it any more: its card is a wrapper
- * `<div>` holding an open button and a delete button, so the frame and the
- * focus ring live on different elements there and no single string is right
- * for both. What the two cards still share is `TILE_FRAME` and `TILE_HOVER`,
- * which is everything the eye compares.
+ * `<div>` holding an open button and the `⋯` `FolderActions` menu, so the
+ * frame and the focus ring live on different elements there and no single
+ * string is right for both. What the two cards still share is `TILE_FRAME`
+ * and `TILE_HOVER`, which is everything the eye compares.
  */
 export const TILE_BUTTON = `${TILE_FRAME} ${TILE_HOVER} text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50`
 
@@ -152,14 +152,15 @@ interface AssetTileProps {
  */
 export function AssetTile({ asset, onOpen, draggable = false }: AssetTileProps) {
   const id = useId()
+  const source = useDragSource({ kind: 'asset', id: asset.id })
   return (
     <button
       type="button"
       aria-labelledby={`${id}-name`}
       aria-describedby={`${id}-meta`}
       onClick={() => onOpen(asset)}
-      className={TILE_BUTTON}
-      {...(draggable ? dragSourceProps({ kind: 'asset', id: asset.id }) : {})}
+      className={cn(TILE_BUTTON, draggable && source.active && 'opacity-50')}
+      {...(draggable ? source.props : {})}
     >
       <div className={cn('relative', TILE_THUMB)}>
         <AssetThumb asset={asset} />

@@ -136,7 +136,8 @@ describe('the asset picker', () => {
     expect(within(dialog).queryByRole('combobox', { name: 'Type' })).toBeNull()
     expect(within(dialog).getByText('Showing image files.')).toBeInTheDocument()
     // Scoped to the listbox, not the whole dialog: the Visibility control
-    // beside Upload is a `<select>` too, and its own `<option>`s are not files.
+    // inside the nested upload dialog is a `<select>` too, and its own
+    // `<option>`s are not files.
     expect(
       within(list)
         .getAllByRole('option')

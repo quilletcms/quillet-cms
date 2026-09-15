@@ -6,11 +6,18 @@ import { moveRefusal } from './folder-rules'
 import type { DragPayload } from './use-drag-move'
 
 /**
- * Filing something somewhere, however the gesture arrived (spec §6.4, §7).
+ * Filing something by dragging it (spec §6.4, §7) — the page's own alert
+ * (`MoveAlert`) reports what this hook's `refusal` holds.
  *
- * One place for both mutations, the no-op, the two refusals the client can
- * compute and the one it can only be told. A drag and a menu item reach the
- * same code, so a refusal reads the same either way.
+ * The "Move to…" menu item does *not* reach this code: `MoveFolderDialog`
+ * holds its own `useUpdateFolder` and reports through its own `Banner`,
+ * because spec §7.4 wants the refusal sentence inside the dialog rather than
+ * on the page behind it. The two surfaces read alike because both format
+ * their message with the same `errorMessage` and refuse the same client-side
+ * cases through the same `folder-rules` — not because they share one mutation
+ * path. The paths genuinely differ: this hook returns early, doing nothing,
+ * when a folder is dropped on the parent it is already in; `MoveFolderDialog`
+ * has no such shortcut and sends the no-op PATCH anyway.
  *
  * Nothing is optimistic. Both mutations invalidate their query and the grid
  * redraws from the server's answer: a move is one small request, and a tile

@@ -41,6 +41,35 @@ describe('the folder tile’s menu', () => {
     expect(await screen.findByRole('button', { name: 'Branding' })).toBeInTheDocument()
   })
 
+  it('does not remember a cancelled rename when reopened', async () => {
+    await openMedia()
+    await choose('Brand', 'Rename')
+    const box = await screen.findByLabelText('Name')
+    await userEvent.clear(box)
+    await userEvent.type(box, 'Brandingg')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await choose('Brand', 'Rename')
+    expect(await screen.findByLabelText('Name')).toHaveValue('Brand')
+  })
+
+  it('does not show a stale refusal when the rename dialog reopens', async () => {
+    // A sibling of `Brand`, so renaming onto it collides.
+    state.folders.push(fx.folderView({ name: 'Archive' }))
+    await openMedia()
+    await choose('Brand', 'Rename')
+    const box = await screen.findByLabelText('Name')
+    await userEvent.clear(box)
+    await userEvent.type(box, 'Archive')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('A folder of that name is already here.')).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await choose('Brand', 'Rename')
+    await screen.findByLabelText('Name')
+    expect(screen.queryByText('A folder of that name is already here.')).toBeNull()
+  })
+
   it("says the API's own words when the new name is taken, and stays open", async () => {
     // A sibling of `Brand`, so renaming onto it collides. `Logos` would not:
     // it is *inside* Brand, and the rule is about siblings.
@@ -69,6 +98,27 @@ describe('the folder tile’s menu', () => {
     expect(screen.getByRole('treeitem', { name: 'Logos' })).toHaveAttribute('aria-disabled', 'true')
     // The root always takes anything back.
     expect(screen.getByRole('treeitem', { name: 'No folder' })).not.toHaveAttribute('aria-disabled')
+  })
+
+  it('does not remember an unsaved destination pick when the move dialog reopens', async () => {
+    state.folders.push(fx.folderView({ name: 'Archive' }))
+    await openMedia()
+    await choose('Archive', 'Move to…')
+    await screen.findByRole('tree', { name: 'Move into' })
+    expect(screen.getByRole('treeitem', { name: 'No folder' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await userEvent.click(screen.getByRole('treeitem', { name: 'Brand' }))
+    expect(screen.getByRole('treeitem', { name: 'Brand' })).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await choose('Archive', 'Move to…')
+    await screen.findByRole('tree', { name: 'Move into' })
+    expect(screen.getByRole('treeitem', { name: 'No folder' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
   })
 
   it('moves a folder through the tree', async () => {
