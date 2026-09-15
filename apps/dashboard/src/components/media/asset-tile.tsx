@@ -58,16 +58,35 @@ export const TILE_FRAME =
   'flex w-full flex-col gap-1.5 rounded-xl border bg-card p-2 transition-colors'
 
 /**
- * The frame plus what a tile that is a *button* adds: left-aligned text, the
- * hover tint and the focus ring. The picker's option is not one — it is
+ * How a tile answers a pointer, as one string both kinds of card use.
+ *
+ * Extracted out of `TILE_BUTTON` because it had already drifted. `FolderTile`
+ * shared that whole constant until the tile was split into a wrapper and an
+ * inner button — a button cannot nest inside a button, and the delete
+ * affordance has to be a sibling — after which a file card tinted its border
+ * on hover and a folder card did not. This is the half that genuinely has to
+ * match, so it is the half that is shared.
+ *
+ * It goes on whichever element owns the border: `AssetTile`'s button, and
+ * `FolderTile`'s *wrapper* rather than its inner button, so a pointer anywhere
+ * on the folder card tints the whole of it the way it does on a file card.
+ */
+export const TILE_HOVER = 'hover:border-ring/40 hover:bg-muted/50'
+
+/**
+ * The frame plus what a tile that is a *button* adds: the hover response,
+ * left-aligned text and the focus ring. The picker's option is not one — it is
  * selected rather than pressed, and marks itself with a `primary` border and
  * ring — so it takes `TILE_FRAME` alone and states its own.
  *
- * Shared by `AssetTile` and `FolderTile` because the design intent is that a
- * folder and a file read as the same card: two copies of these classes is two
- * things that can drift apart, and nothing but the eye would notice.
+ * `AssetTile` is its only consumer, and this says so rather than naming one
+ * that has gone. `FolderTile` cannot take it any more: its card is a wrapper
+ * `<div>` holding an open button and a delete button, so the frame and the
+ * focus ring live on different elements there and no single string is right
+ * for both. What the two cards still share is `TILE_FRAME` and `TILE_HOVER`,
+ * which is everything the eye compares.
  */
-export const TILE_BUTTON = `${TILE_FRAME} text-left outline-none hover:border-ring/40 hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50`
+export const TILE_BUTTON = `${TILE_FRAME} ${TILE_HOVER} text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50`
 
 /**
  * The box above the name: the picture of a file, or the icon standing in for
