@@ -91,7 +91,14 @@ const HEAD_MOVED =
 const NO_SUCH_ASSET = 'No such asset.'
 const COULD_NOT_UPLOAD = 'Could not upload the file.'
 const COULD_NOT_LIST_ASSETS = 'Could not list the files.'
-const COULD_NOT_UPDATE_ASSET = 'Could not update the file.'
+/**
+ * The asset PATCH's own sentence, as `assets.controller.ts` and
+ * `assets.service.ts` both spell it: `COULD_NOT_SAVE`, not the "update" the
+ * double used to say. Task 8 renders this refusal to a person, so a double
+ * that said something else would have the screen's copy tested against a
+ * sentence the server never sends.
+ */
+const COULD_NOT_SAVE_ASSET = 'Could not save the file.'
 /** The API's own sentences for the folder routes (`assets/folders/inputs.ts`), verbatim. */
 const NO_SUCH_FOLDER = 'No such folder.'
 const COULD_NOT_CREATE_FOLDER = 'Could not create the folder.'
@@ -102,6 +109,13 @@ const MAX_FOLDER_DEPTH = 5
 const FOLDER_TOO_DEEP = `Folders cannot nest more than ${MAX_FOLDER_DEPTH} deep.`
 const FOLDER_WOULD_CYCLE = 'A folder cannot be moved inside itself.'
 const FOLDER_NOT_EMPTY = 'This folder is not empty.'
+/**
+ * What `zodToFields` files an `unrecognized_keys` issue under, one key at a
+ * time (`common/errors/field-error.ts`). Not the API's *other* unknown-field
+ * sentence — `humanise.ts`'s backtick-quoted one — which belongs to a JSON
+ * schema's `additionalProperties`, not to a strict request body.
+ */
+const UNKNOWN_FIELD = 'Unknown field.'
 const FOLDER_NAME_REQUIRED = 'Enter a name.'
 const FOLDER_NAME_HAS_SLASH = 'A folder name cannot contain a slash.'
 const MAX_FOLDER_NAME_LENGTH = 200
@@ -1516,7 +1530,7 @@ export const handlers: RequestHandler[] = [
     ) {
       fields.folderId = NO_SUCH_FOLDER
     }
-    if (Object.keys(fields).length > 0) return invalid(fields, COULD_NOT_UPDATE_ASSET)
+    if (Object.keys(fields).length > 0) return invalid(fields, COULD_NOT_SAVE_ASSET)
     if (typeof body.name === 'string') asset.name = normaliseName(body.name, asset.mime)
     if (body.alt !== undefined) asset.alt = body.alt as string | null
     if (body.visibility !== undefined) asset.visibility = body.visibility as 'public' | 'private'
@@ -1560,6 +1574,8 @@ export const handlers: RequestHandler[] = [
     const denied = refuse(String(params.project), 'editor')
     if (denied) return denied
     const body = (await request.json()) as { name?: unknown; parentId?: unknown }
+    const unknown = unknownFolderFields(body)
+    if (Object.keys(unknown).length > 0) return invalid(unknown, COULD_NOT_CREATE_FOLDER)
     const checked = checkFolderName(body.name)
     if (!checked.ok) return invalid({ name: checked.problem }, COULD_NOT_CREATE_FOLDER)
     const requestedParentId = body.parentId === undefined ? null : (body.parentId as string | null)
@@ -1586,6 +1602,8 @@ export const handlers: RequestHandler[] = [
     const folder = findFolder(params.folderId)
     if (!folder) return envelope(404, 'not_found', NO_SUCH_FOLDER)
     const body = (await request.json()) as { name?: unknown; parentId?: unknown }
+    const unknown = unknownFolderFields(body)
+    if (Object.keys(unknown).length > 0) return invalid(unknown, COULD_NOT_SAVE_FOLDER)
 
     // The parent this folder will have once the call completes: the given
     // one, or the one it already has — a rename is checked against this, not
@@ -2775,6 +2793,23 @@ function findAsset(id: unknown): StoredAsset | undefined {
 
 function findFolder(id: unknown): FolderView | undefined {
   return state.folders.find((row) => row.id === String(id))
+}
+
+/**
+ * The fields of a folder body the API has no place for.
+ *
+ * `createFolderSchema` and `patchFolderSchema` are both `z.strictObject`, so
+ * an unknown key is refused at the controller before any rule of the service
+ * runs — one message per offending key, under the key it is about, exactly as
+ * `zodToFields` splits the single `unrecognized_keys` issue zod raises.
+ */
+function unknownFolderFields(body: unknown): Record<string, string> {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return {}
+  const fields: Record<string, string> = {}
+  for (const key of Object.keys(body)) {
+    if (key !== 'name' && key !== 'parentId') fields[key] = UNKNOWN_FIELD
+  }
+  return fields
 }
 
 /**
