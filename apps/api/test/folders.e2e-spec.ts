@@ -1,7 +1,24 @@
+import { getModelToken } from '@nestjs/mongoose'
+import type { Model, Types } from 'mongoose'
 import request from 'supertest'
 import { MAX_NAME_LENGTH } from '../src/assets/asset-name'
+import { AssetFoldersService } from '../src/assets/folders/asset-folders.service'
+import {
+  AssetFolder,
+  type AssetFolderDocument,
+} from '../src/assets/folders/schemas/asset-folder.schema'
 import { createProject, registerAndLogin } from './helpers/factory'
 import { withTestApp, type TestApp } from './setup'
+
+/**
+ * A view of the service that names its private whole-tree read.
+ *
+ * The rollback test below has to land a write inside the window between that
+ * read and the post-write re-read, and that window has no seam a test can
+ * reach from outside. Typed as `unknown` in and out: this suite only has to
+ * pass the tree through untouched, never to look at it.
+ */
+type WithTreeOf = { treeOf: (projectId: Types.ObjectId) => Promise<unknown> }
 
 describe('asset folders', () => {
   let ctx: TestApp
@@ -163,5 +180,50 @@ describe('asset folders', () => {
     }
     expect(reachesRoot(x.body.id)).toBe(true)
     expect(reachesRoot(y.body.id)).toBe(true)
+  })
+
+  it('undoes the name as well as the parent when the post-write guard fires', async () => {
+    // The race above is the real thing but cannot be aimed: on most runs the
+    // two writes do not interleave and no rollback happens at all. This drives
+    // the same window deterministically instead, by landing the competing move
+    // between the two whole-tree reads of one request — which is exactly where
+    // a concurrent writer would have landed it.
+    const service = ctx.app.get(AssetFoldersService)
+    const folders = ctx.app.get<Model<AssetFolderDocument>>(getModelToken(AssetFolder.name))
+    const x = await create({ name: 'UndoX' }).expect(201)
+    const y = await create({ name: 'UndoY' }).expect(201)
+
+    const view = service as unknown as WithTreeOf
+    const realTreeOf = view.treeOf
+    let reads = 0
+    view.treeOf = async (projectId: Types.ObjectId) => {
+      const tree = await realTreeOf.call(service, projectId)
+      // After the pre-write ancestry read has already passed — it saw UndoY at
+      // the root — and before the post-write re-read, which will not.
+      if (++reads === 1) {
+        await folders.updateOne({ _id: y.body.id }, { $set: { parentId: x.body.id } }).exec()
+      }
+      return tree
+    }
+
+    try {
+      const refused = await patch(x.body.id, {
+        name: 'UndoRenamed',
+        parentId: y.body.id,
+      }).expect(422)
+      expect(refused.body.fields.parentId).toBe('A folder cannot be moved inside itself.')
+      // Both reads happened, so the refusal is the post-write guard's and not
+      // some earlier check that never reached the rollback.
+      expect(reads).toBe(2)
+    } finally {
+      delete (view as Partial<WithTreeOf>).treeOf
+    }
+
+    // The whole write is undone, not half of it. A refusal that restored the
+    // parent and kept the new name would tell the caller the call was rejected
+    // while the rename stuck.
+    const after = await folders.findById(x.body.id).exec()
+    expect(after?.name).toBe('UndoX')
+    expect(after?.parentId).toBeNull()
   })
 })

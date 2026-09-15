@@ -1,4 +1,9 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common'
+import {
+  ConflictException,
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
 import { actorRef } from '../../auth/actor'
@@ -10,6 +15,7 @@ import { folderNameProblem, MAX_FOLDER_DEPTH, normaliseFolderName } from './fold
 import {
   COULD_NOT_CREATE_FOLDER,
   COULD_NOT_SAVE_FOLDER,
+  COULD_NOT_UNDO_MOVE,
   DUPLICATE_NAME,
   NO_SUCH_FOLDER,
   NOT_EMPTY,
@@ -73,9 +79,10 @@ export class AssetFoldersService {
   }
 
   async create(ctx: AssetContext, input: CreateFolderInput): Promise<FolderView> {
-    // The slash is checked before asking `normaliseFolderName` at all, so the
-    // message names the rule actually hit rather than the generic "empty"
-    // one a slash-only name also collapses to.
+    // `normaliseFolderName` only answers whether a name survives cleaning;
+    // `folderNameProblem` re-asks the same shared check for *which* rule
+    // refused it. The pair exists so a slash-only name is reported as a slash
+    // rather than as the generic "empty" it also collapses to.
     const name = normaliseFolderName(input.name)
     if (name === null) {
       throw new FieldValidationException(
@@ -125,7 +132,11 @@ export class AssetFoldersService {
     const projectId = ctx.project._id
     const folder = await this.assertExists(projectId, id)
     const folderId = String(folder._id)
+    // Both halves of what a write below may have to put back. `patch` assigns
+    // the name and the parent together, so anything that undoes the write has
+    // to restore the pair — see the post-write guard at the end.
     const originalParentId = folder.parentId
+    const originalName = folder.name
     const { byId, byParent } = await this.treeOf(projectId)
 
     // The parent this folder will have once this call completes: the given
@@ -208,8 +219,21 @@ export class AssetFoldersService {
     if (input.parentId !== undefined && afterParentId !== null) {
       const after = await this.treeOf(projectId)
       if (ancestorsOf(folderId, after.byId).includes(folderId)) {
+        // Both fields, not just the parent: the write above assigned the name
+        // too, and a refusal that left the folder renamed would be telling the
+        // caller the call was rejected while half of it stuck.
         folder.parentId = originalParentId
-        await folder.save()
+        folder.name = originalName
+        try {
+          await folder.save()
+        } catch {
+          // The restore is to a name and parent this folder held moments ago,
+          // so the unique index accepted them once. Reaching here means a
+          // third request took that pair in between. The cycle is still
+          // committed and this process cannot undo it, so fail loudly rather
+          // than reporting the tidy refusal below.
+          throw new InternalServerErrorException(COULD_NOT_UNDO_MOVE)
+        }
         throw new FieldValidationException({ parentId: WOULD_CYCLE }, COULD_NOT_SAVE_FOLDER)
       }
     }
