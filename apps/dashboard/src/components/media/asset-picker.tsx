@@ -406,12 +406,22 @@ function PickerBody({
             page draws them with, so choosing an image from the editor can
             browse rather than scroll. Absent when there are none, rather than
             an empty `<ul>` a screen reader would announce as "list, 0 items"
-            for no reason. */}
+            for no reason.
+
+            `deletable={false}`: this dialog's whole contract is "choose a
+            file", and an irreversible verb for a sibling object nobody opened
+            it to manage does not belong in it. The Media page is where a
+            folder is managed and keeps the affordance. */}
         {childFolders.length > 0 ? (
           <ul aria-label="Folders" className={TILE_COLUMNS}>
             {childFolders.map((folder) => (
               <li key={folder.id}>
-                <FolderTile folder={folder} onOpen={(next) => setFolderId(next.id)} slug={slug} />
+                <FolderTile
+                  folder={folder}
+                  onOpen={(next) => setFolderId(next.id)}
+                  slug={slug}
+                  deletable={false}
+                />
               </li>
             ))}
           </ul>

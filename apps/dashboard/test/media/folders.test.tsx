@@ -470,6 +470,15 @@ describe('browsing folders', () => {
     expect(within(list).getByRole('button', { name: 'dot.png' })).toBeInTheDocument()
   })
 
+  // The half `asset-picker.test.tsx` pairs with: the affordance is gated off
+  // in the picker, and the Media page — the screen a folder is actually
+  // managed from — is where it stays. Without this, "no delete in the picker"
+  // would also pass against a tile that had lost the affordance everywhere.
+  it('offers a delete affordance on the folder tiles of the Media page', async () => {
+    await renderRoute('/p/acme/media')
+    expect(await screen.findByRole('button', { name: 'Delete Brand' })).toBeInTheDocument()
+  })
+
   // Task 8, spec §8: a refused delete says what is inside rather than a bare
   // "not empty" — the counts are already in the envelope (`contains`), and
   // "empty it first" means nothing until you know what to empty. `1 file`
