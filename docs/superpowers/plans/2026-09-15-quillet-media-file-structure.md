@@ -1245,7 +1245,7 @@ export function FolderTree({ folders, value, onChange, label, refuse }: FolderTr
         const Glyph = row.expanded ? FolderOpen : Folder
         return (
           <div
-            key={row.id ?? ' root'}
+            key={row.id ?? 'root'}
             ref={(node) => {
               items.current[index] = node
             }}
