@@ -41,7 +41,7 @@ const ROUTES = [
   '/api/v1/projects/{project}/envs/{env}/unpublish',
   '/api/v1/projects/{project}/envs/{env}/versions/{key}',
   '/api/v1/projects/{project}/folders',
-  '/api/v1/projects/{project}/folders/{id}',
+  '/api/v1/projects/{project}/folders/{folderId}',
   '/api/v1/projects/{project}/keys',
   '/api/v1/projects/{project}/keys/{keyId}',
   '/api/v1/projects/{project}/members',

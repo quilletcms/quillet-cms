@@ -6,7 +6,7 @@ import { FieldValidationException } from '../../common/errors/field-error'
 import { isDuplicateKeyOn } from '../../db/duplicate-key'
 import type { AssetContext } from '../assets.service'
 import { Asset, type AssetDocument } from '../schemas/asset.schema'
-import { MAX_FOLDER_DEPTH, NAME_HAS_SLASH, NAME_REQUIRED, normaliseFolderName } from './folder-name'
+import { folderNameProblem, MAX_FOLDER_DEPTH, normaliseFolderName } from './folder-name'
 import {
   COULD_NOT_CREATE_FOLDER,
   COULD_NOT_SAVE_FOLDER,
@@ -21,11 +21,6 @@ import {
 import { AssetFolder, type AssetFolderDocument } from './schemas/asset-folder.schema'
 import { ancestorsOf, depthOf, heightOf, type FolderNode } from './tree'
 import { toFolderView, type FolderList, type FolderView } from './views'
-
-/** The field message for a raw name, checked in the order that names the rule actually hit. */
-function nameMessage(raw: string): string {
-  return raw.includes('/') || raw.includes('\\') ? NAME_HAS_SLASH : NAME_REQUIRED
-}
 
 @Injectable()
 export class AssetFoldersService {
@@ -83,7 +78,10 @@ export class AssetFoldersService {
     // one a slash-only name also collapses to.
     const name = normaliseFolderName(input.name)
     if (name === null) {
-      throw new FieldValidationException({ name: nameMessage(input.name) }, COULD_NOT_CREATE_FOLDER)
+      throw new FieldValidationException(
+        { name: folderNameProblem(input.name) },
+        COULD_NOT_CREATE_FOLDER,
+      )
     }
 
     const requestedParentId = input.parentId ?? null
@@ -127,6 +125,7 @@ export class AssetFoldersService {
     const projectId = ctx.project._id
     const folder = await this.assertExists(projectId, id)
     const folderId = String(folder._id)
+    const originalParentId = folder.parentId
     const { byId, byParent } = await this.treeOf(projectId)
 
     // The parent this folder will have once this call completes: the given
@@ -137,9 +136,19 @@ export class AssetFoldersService {
     let newParent: AssetFolderDocument | null = null
 
     if (input.parentId !== undefined) {
-      afterParentId = input.parentId
-      if (afterParentId !== null) {
-        newParent = await this.assertExists(projectId, afterParentId)
+      const requested = input.parentId
+      if (requested === null) {
+        afterParentId = null
+      } else {
+        newParent = await this.assertExists(projectId, requested)
+        // The canonical id the document was resolved to, not the raw request
+        // string: Mongoose accepts an ObjectId hex string in either case, so
+        // a caller can name an existing id spelled differently from how it
+        // is stored. Every comparison below — against `folderId` and against
+        // the `byId`/`byParent` map keys, which are always `String(doc._id)`
+        // — has to agree with that spelling, or a same-id comparison in a
+        // different case silently misses and the cycle guard never fires.
+        afterParentId = String(newParent._id)
         if (afterParentId === folderId || ancestorsOf(afterParentId, byId).includes(folderId)) {
           throw new FieldValidationException({ parentId: WOULD_CYCLE }, COULD_NOT_SAVE_FOLDER)
         }
@@ -153,7 +162,10 @@ export class AssetFoldersService {
     if (input.name !== undefined) {
       const normalised = normaliseFolderName(input.name)
       if (normalised === null) {
-        throw new FieldValidationException({ name: nameMessage(input.name) }, COULD_NOT_SAVE_FOLDER)
+        throw new FieldValidationException(
+          { name: folderNameProblem(input.name) },
+          COULD_NOT_SAVE_FOLDER,
+        )
       }
       name = normalised
     }
@@ -185,6 +197,23 @@ export class AssetFoldersService {
       }
       throw err
     }
+
+    // The ancestry check above reads the tree before this write commits, so
+    // two concurrent moves — each landing a folder under the other — can each
+    // pass it and still produce a cycle together. There is no index to catch
+    // that the way there is for a duplicate name, so it is caught by
+    // re-reading after the write instead: if this folder is now its own
+    // ancestor, the move is undone and refused. Only a move to a real parent
+    // can create a cycle, so a rename alone or a move to the root skips it.
+    if (input.parentId !== undefined && afterParentId !== null) {
+      const after = await this.treeOf(projectId)
+      if (ancestorsOf(folderId, after.byId).includes(folderId)) {
+        folder.parentId = originalParentId
+        await folder.save()
+        throw new FieldValidationException({ parentId: WOULD_CYCLE }, COULD_NOT_SAVE_FOLDER)
+      }
+    }
+
     return toFolderView(folder)
   }
 
