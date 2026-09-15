@@ -90,6 +90,19 @@ async function listedWith(query: string) {
   return { status: response.status, names: (page.items ?? []).map((asset) => asset.name).sort() }
 }
 
+/**
+ * Open the upload dialog from the page's button, add files, and confirm.
+ *
+ * The page has no file input of its own: an upload is started deliberately,
+ * inside the dialog.
+ */
+async function uploadThrough(...files: File[]) {
+  await userEvent.click(screen.getByRole('button', { name: 'Upload files' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Upload files' })
+  await userEvent.upload(dialog.querySelector('input[type="file"]') as HTMLInputElement, files)
+  await userEvent.click(within(dialog).getByRole('button', { name: /^Upload \d+ file/ }))
+}
+
 describe('the folders double', () => {
   it('lists the seeded folders', async () => {
     const { result } = renderHookWithProviders(() => useFolders('acme'))
@@ -335,12 +348,7 @@ describe('browsing folders', () => {
     )
     await renderRoute('/p/acme/media')
     await userEvent.click(await screen.findByRole('button', { name: 'Brand' }))
-    await userEvent.upload(
-      screen.getByTestId('media-file-input'),
-      new File([fx.pngBytes], 'in-folder.png', { type: 'image/png' }),
-    )
-    await screen.findByRole('dialog', { name: 'Upload files' })
-    await userEvent.click(screen.getByRole('button', { name: 'Upload 1 file' }))
+    await uploadThrough(new File([fx.pngBytes], 'in-folder.png', { type: 'image/png' }))
     const brand = state.folders.find((f) => f.name === 'Brand')!
     await waitFor(() => expect(seen).toEqual([brand.id]))
   })
@@ -411,12 +419,7 @@ describe('browsing folders', () => {
     )
     await renderRoute('/p/acme/media')
     await userEvent.click(await screen.findByRole('button', { name: 'Brand' }))
-    await userEvent.upload(
-      screen.getByTestId('media-file-input'),
-      new File([fx.pngBytes], 'late.png', { type: 'image/png' }),
-    )
-    await screen.findByRole('dialog', { name: 'Upload files' })
-    await userEvent.click(screen.getByRole('button', { name: 'Upload 1 file' }))
+    await uploadThrough(new File([fx.pngBytes], 'late.png', { type: 'image/png' }))
     const retry = await screen.findByRole('button', { name: 'Retry late.png' })
 
     // Away from Brand, and only then the second attempt.

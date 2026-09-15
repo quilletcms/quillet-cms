@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { FolderView } from '@/api/hooks/folders'
 import { UploadDialog, type QueuedUpload } from '@/components/media/upload-dialog'
@@ -24,6 +24,12 @@ const huge = (name: string) => {
   return made
 }
 
+/**
+ * The dialog, with `files` already added through its own Add files input.
+ *
+ * It opens empty — nothing hands it files any more — so every test that wants
+ * rows puts them in the way a person does.
+ */
 async function open(files: File[], overrides: Record<string, unknown> = {}) {
   const onConfirm = vi.fn<(items: QueuedUpload[]) => void>()
   const onOpenChange = vi.fn()
@@ -32,20 +38,44 @@ async function open(files: File[], overrides: Record<string, unknown> = {}) {
       slug="acme"
       open
       onOpenChange={onOpenChange}
-      files={files}
       defaultFolderId={null}
       folders={folders}
       onConfirm={onConfirm}
       {...overrides}
     />,
   )
-  await screen.findByRole('dialog', { name: 'Upload files' })
-  return { onConfirm, onOpenChange }
+  const dialog = await screen.findByRole('dialog', { name: 'Upload files' })
+  if (files.length > 0) {
+    await userEvent.upload(dialog.querySelector('input[type="file"]') as HTMLInputElement, files)
+  }
+  return { onConfirm, onOpenChange, dialog }
 }
 
 const confirm = () => screen.getByRole('button', { name: /^Upload \d+ file/ })
 
 describe('the upload dialog', () => {
+  it('opens empty, says so, and offers nothing to send', async () => {
+    await open([])
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0)
+    expect(screen.getByText('Drop files here, or choose them with Add files.')).toBeInTheDocument()
+    expect(screen.getByText('Nothing to upload yet.')).toBeInTheDocument()
+    expect(confirm()).toBeDisabled()
+  })
+
+  it('takes files dropped onto it, and says so while one is overhead', async () => {
+    const { dialog } = await open([])
+    const zone = within(dialog).getByTestId('upload-dialog-drop-target')
+    const files = [png('dropped.png')]
+
+    fireEvent.dragEnter(zone, { dataTransfer: { files, types: ['Files'] } })
+    expect(await within(dialog).findByText('Drop files here')).toBeInTheDocument()
+
+    fireEvent.drop(zone, { dataTransfer: { files, types: ['Files'] } })
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1))
+    expect(within(screen.getByRole('listitem')).getByText('dropped.png')).toBeInTheDocument()
+    expect(within(dialog).queryByText('Drop files here')).toBeNull()
+  })
+
   it('lists a row per file and counts them on the button', async () => {
     await open([png('hero.png'), pdf('terms.pdf')])
     const rows = screen.getAllByRole('listitem')

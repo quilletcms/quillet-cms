@@ -552,13 +552,16 @@ leave a page pointing at nothing.
 The **Media** page (`/p/<project>/media`) is a project's files — shared by every
 environment, so the page ignores the environment switcher. Files are organized
 into folders, which appear as tiles above the file grid; a breadcrumb above
-them shows the current folder path and each crumb can navigate back up the tree.
-Files and folders can be filed by dragging them onto a folder or a breadcrumb —
-drag works on the Media page only, not in the asset picker — and every drag
-gesture has a keyboard equivalent. Uploading with the button or by dropping
-anywhere on the page opens a dialog where you choose a destination folder from
-a tree of the project's folders, set a Public/Private choice for the batch, and
-enter alt text for each file. The same bytes uploaded twice are one file, and
+them shows the current folder path, and each crumb navigates back up the
+tree.
+Files and folders already in the library are filed by dragging them onto a
+folder or a breadcrumb — that works on the Media page only, not in the asset
+picker — and every drag gesture has a keyboard equivalent. Uploading is
+deliberate: the Upload button opens an empty dialog and the files go in there,
+dropped onto it or chosen with its Add files button. Nothing on the page itself
+takes a dropped file. In the dialog you choose a destination folder from a tree
+of the project's folders, set a Public/Private choice for the batch, and enter
+alt text for each file. The same bytes uploaded twice are one file, and
 the row says so. After the dialog closes, uploads proceed two at a time, each
 with a progress bar and, if refused, the reason under it: a file over the
 deployment's cap is refused before a byte is sent, in the same sentence the API

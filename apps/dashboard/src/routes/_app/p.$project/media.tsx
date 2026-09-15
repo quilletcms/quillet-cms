@@ -12,7 +12,6 @@ import {
 import { noMatchDescription } from '@/components/media/asset-meta'
 import { AssetSheet } from '@/components/media/asset-sheet'
 import { AssetTable } from '@/components/media/asset-table'
-import { DropZone } from '@/components/media/drop-zone'
 import { FolderBreadcrumb } from '@/components/media/folder-breadcrumb'
 import { FolderTile } from '@/components/media/folder-tile'
 import { LayoutToggle } from '@/components/media/layout-toggle'
@@ -100,15 +99,10 @@ function MediaPage() {
   // somebody else has changed the file since.
   const [open, setOpen] = useState<AssetView | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
-  const fileInput = useRef<HTMLInputElement>(null)
-  // What the dialog is about to ask about: the files somebody chose or
-  // dropped, and where the gesture said they should go. `null` is "no dialog".
-  // The files and the destination travel together because a drop on a folder
-  // tile decides both at once (spec §3.1).
-  const [pending, setPending] = useState<{ files: File[]; folderId: string | null } | null>(null)
-  const openUpload = (files: File[], into: string | null = folderId) => {
-    if (files.length > 0) setPending({ files, folderId: into })
-  }
+  // The folder a pending upload would land in, or `null` for no dialog. Only a
+  // destination: the dialog opens empty and the files are chosen inside it, so
+  // this page never holds a `File` and never starts an upload of its own.
+  const [uploadInto, setUploadInto] = useState<string | null | undefined>(undefined)
   // No `onUploaded`: `useUploadAsset` already invalidates `['assets', slug]`,
   // so a finished upload refreshes the listing on its own with the asset first,
   // because the API orders by upload time. A dedup's asset keeps its original
@@ -150,7 +144,7 @@ function MediaPage() {
   const listable = !assets.isError && !(empty && !filtered && !inFolder)
 
   const uploadButton = (
-    <Button onClick={() => fileInput.current?.click()}>
+    <Button onClick={() => setUploadInto(folderId)}>
       <Upload aria-hidden="true" />
       Upload files
     </Button>
@@ -177,16 +171,10 @@ function MediaPage() {
   }
 
   return (
-    // `min-h-full` so the target is the screen and not just the tiles: a
-    // project with three files draws a grid a fifth of the way down the page,
-    // and a drop into the room under it has to land somewhere. 100% of the
-    // scrolling `main`'s content box, which is exactly what fits inside its
-    // padding — so it never adds a scrollbar of its own.
-    <DropZone
-      onFiles={(files) => openUpload(files)}
-      data-testid="media-drop-target"
-      className="mx-auto flex min-h-full w-full max-w-6xl flex-col gap-6"
-    >
+    // `min-h-full` is 100% of the scrolling `main`'s content box, which is
+    // exactly what fits inside its padding — so it never adds a scrollbar of
+    // its own.
+    <div className="mx-auto flex min-h-full w-full max-w-6xl flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="font-heading text-2xl font-semibold">Media</h1>
@@ -229,7 +217,6 @@ function MediaPage() {
           }}
           onMoveInto={moveInto}
           canMoveInto={canMoveInto}
-          onFilesDropped={(files, into) => openUpload(files, into)}
         />
       ) : null}
 
@@ -291,26 +278,6 @@ function MediaPage() {
         </div>
       ) : null}
 
-      {/* `multiple` because a folder of files is the ordinary case. Hidden
-          rather than `sr-only`: the button above is the control, and a second
-          tab stop would be the same thing twice. */}
-      <input
-        ref={fileInput}
-        data-testid="media-file-input"
-        type="file"
-        multiple
-        hidden
-        aria-hidden="true"
-        tabIndex={-1}
-        onChange={(event) => {
-          openUpload(Array.from(event.target.files ?? []))
-          // So the same file can be chosen twice in a row: a `change` only
-          // fires when the value changes, and a refused file is exactly the
-          // one somebody fixes and picks again.
-          event.target.value = ''
-        }}
-      />
-
       {/* Above the grid and below the filters: the queue is about what is
           arriving, and what is arriving belongs in front of what is here. */}
       <UploadPanel
@@ -338,7 +305,6 @@ function MediaPage() {
                 folders={allFolders}
                 onMoveInto={(payload) => moveInto(payload, folder.id)}
                 canMoveInto={(payload) => canMoveInto(payload, folder.id)}
-                onFilesDropped={(files) => openUpload(files, folder.id)}
               />
             </li>
           ))}
@@ -390,15 +356,14 @@ function MediaPage() {
         <AssetTable {...listProps} />
       )}
 
-      {pending === null ? null : (
+      {uploadInto === undefined ? null : (
         <UploadDialog
           slug={project.slug}
           open
           onOpenChange={(next) => {
-            if (!next) setPending(null)
+            if (!next) setUploadInto(undefined)
           }}
-          files={pending.files}
-          defaultFolderId={pending.folderId}
+          defaultFolderId={uploadInto}
           folders={allFolders}
           onConfirm={queue.add}
         />
@@ -412,6 +377,6 @@ function MediaPage() {
           if (!next) setOpen(null)
         }}
       />
-    </DropZone>
+    </div>
   )
 }
