@@ -105,7 +105,7 @@ export function FolderTile({
       // the element that has the border. It also means a pointer anywhere on
       // the card tints the whole card, which is what a file tile does.
       //
-      // `group/folder relative` only when there is something to delete: the
+      // `group/folder relative` only when there is something to manage: the
       // group has no target otherwise, and nothing is positioned against the
       // `relative` box.
       className={cn(
