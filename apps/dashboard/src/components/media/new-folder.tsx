@@ -32,11 +32,7 @@ interface NewFolderProps {
  * gives it a friendlier home).
  */
 const schema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1, 'Enter a name.')
-    .max(200, 'Use at most 200 characters.'),
+  name: z.string().trim().min(1, 'Enter a name.').max(200, 'Use at most 200 characters.'),
 })
 
 /**

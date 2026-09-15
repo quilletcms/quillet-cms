@@ -46,13 +46,7 @@ export function useCreateFolder(slug: string) {
 export function useUpdateFolder(slug: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({
-      id,
-      body,
-    }: {
-      id: string
-      body: PatchFolderBody
-    }): Promise<FolderView> =>
+    mutationFn: async ({ id, body }: { id: string; body: PatchFolderBody }): Promise<FolderView> =>
       (await api.PATCH(ONE, { params: { path: { project: slug, folderId: id } }, body })).data!,
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: qk.folders(slug) }),
   })
