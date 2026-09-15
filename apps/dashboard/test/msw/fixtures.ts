@@ -61,16 +61,27 @@ export const pdfBytes = new TextEncoder().encode(
   '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n',
 )
 
-/** An asset id as the API mints one: 26 characters of lower-case base32, from a seed. */
-export function assetId(seed: number): string {
-  const alphabet = 'abcdefghijklmnopqrstuvwxyz234567'
+/**
+ * A stable, seed-derived id of a given length over a given alphabet.
+ *
+ * The ids the API mints differ only in those two things — base32 and 26 for an
+ * asset, hex and 24 for a folder — so they are one function here rather than
+ * two copies of the same arithmetic that could drift apart. Same value for the
+ * same seed on every run, which is what lets a test name a seeded row by id.
+ */
+function idFromSeed(seed: number, alphabet: string, length: number): string {
   let out = ''
   let n = (seed * 2654435761) >>> 0
-  for (let i = 0; i < 26; i++) {
-    out += alphabet[(n + i * 7) % 32]
+  for (let i = 0; i < length; i++) {
+    out += alphabet[(n + i * 7) % alphabet.length]
     n = (Math.floor(n / 3) + i * 31) >>> 0
   }
   return out
+}
+
+/** An asset id as the API mints one: 26 characters of lower-case base32, from a seed. */
+export function assetId(seed: number): string {
+  return idFromSeed(seed, 'abcdefghijklmnopqrstuvwxyz234567', 26)
 }
 
 /** The counter `storedAsset` mints ids and hashes from; reset with the fixtures. */
@@ -79,16 +90,13 @@ export function resetAssetCounter(): void {
   nextAsset = 100
 }
 
-/** A folder id as the API mints one: 24 characters of lower-case hex, from a seed. */
-export function folderId(seed: number): string {
-  const hex = '0123456789abcdef'
-  let out = ''
-  let n = (seed * 2654435761) >>> 0
-  for (let i = 0; i < 24; i++) {
-    out += hex[(n + i * 7) % 16]
-    n = (Math.floor(n / 3) + i * 31) >>> 0
-  }
-  return out
+/**
+ * A folder id as the API mints one: 24 characters of lower-case hex, from a
+ * seed. Not exported, unlike `assetId`: `folderView` below is the only place
+ * a folder id is minted, and a test that wants one holds the folder.
+ */
+function folderId(seed: number): string {
+  return idFromSeed(seed, '0123456789abcdef', 24)
 }
 
 /** The counter `folderView` mints ids from; reset with the fixtures. */
