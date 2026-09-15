@@ -21,7 +21,11 @@ describe('FolderTile', () => {
     file.unmount()
 
     renderWithProviders(
-      <FolderTile folder={fx.folderView({ name: 'Brand' })} onOpen={vi.fn()} slug={fx.project.slug} />,
+      <FolderTile
+        folder={fx.folderView({ name: 'Brand' })}
+        onOpen={vi.fn()}
+        slug={fx.project.slug}
+      />,
     )
     const frame = screen.getByTestId('folder-tile')
     for (const cls of TILE_FRAME.split(' ')) {

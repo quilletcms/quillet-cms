@@ -1566,7 +1566,9 @@ export const handlers: RequestHandler[] = [
   http.get('/api/v1/projects/:project/folders', ({ params }) => {
     const denied = refuse(String(params.project), 'viewer')
     if (denied) return denied
-    const items = [...state.folders].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    const items = [...state.folders].sort((a, b) =>
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+    )
     return HttpResponse.json({ items })
   }),
 
@@ -2819,7 +2821,9 @@ function unknownFolderFields(body: unknown): Record<string, string> {
  * whitespace and trim, then refuse an empty or an over-long result — in that
  * order, so a slash is never reported as anything else.
  */
-function checkFolderName(raw: unknown): { ok: true; name: string } | { ok: false; problem: string } {
+function checkFolderName(
+  raw: unknown,
+): { ok: true; name: string } | { ok: false; problem: string } {
   if (typeof raw !== 'string') return { ok: false, problem: FOLDER_NAME_REQUIRED }
   if (raw.includes('/') || raw.includes('\\')) return { ok: false, problem: FOLDER_NAME_HAS_SLASH }
   const cleaned = raw
