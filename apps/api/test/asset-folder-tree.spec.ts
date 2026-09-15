@@ -67,12 +67,18 @@ describe('ancestorsOf on a cyclic byId', () => {
 
   it('sees a cycle longer than the old MAX_FOLDER_DEPTH + 1 link budget', () => {
     // Nine folders in a ring, so the walk from `f0` needs nine links to come
-    // back to `f0` — three more than the budget the old walk stopped at.
+    // back to `f0` — two more than the old walk could take. Its condition was
+    // `found.length <= MAX_FOLDER_DEPTH + 1`, which pushes while the list
+    // holds 0 to 6 entries and so takes up to SEVEN links: a seven-ring was
+    // already caught, eight is the smallest one it misses, and this uses nine
+    // to sit clear of the boundary.
     const ring = Array.from({ length: 9 }, (_, i) => ({
       id: `f${i}`,
       parentId: `f${(i + 1) % 9}`,
     }))
-    expect(ring.length).toBeGreaterThan(MAX_FOLDER_DEPTH + 1)
+    // Past the seven links, not past the six the budget expression names —
+    // the bound that matters is how many entries the old loop could push.
+    expect(ring.length).toBeGreaterThan(MAX_FOLDER_DEPTH + 2)
 
     let ancestors: string[] = []
     expect(() => {

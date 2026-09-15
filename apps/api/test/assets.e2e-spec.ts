@@ -936,7 +936,13 @@ describe('folders', () => {
   it('resolves a folder id spelled in a different case, on every path', async () => {
     const client = assets(app, cookie, folderSlug)
     const shouted = brandId.toUpperCase()
-    expect(shouted).not.toBe(brandId)
+    // That the stored spelling is canonical lower-case hex, so shouting it is
+    // by construction a spelling the API never wrote. NOT
+    // `expect(shouted).not.toBe(brandId)`: a 24-character hex id whose
+    // characters happen to include no `a`-`f` is a perfectly legal ObjectId,
+    // and roughly one run in a hundred thousand would have failed on a
+    // difference that was never there to find.
+    expect(brandId).toMatch(/^[0-9a-f]{24}$/)
 
     const uploaded = await client.upload('rotated.jpg', { folder: shouted }).expect(201)
     expect(uploaded.body.folderId).toBe(brandId)
@@ -1043,6 +1049,17 @@ describe('folders', () => {
    * directory is shared with the other three Jest workers: a concurrent
    * upload's spool appears and is removed within milliseconds, while the leak
    * this guards against is permanent. The poll is what tells the two apart.
+   *
+   * The budget is ten seconds and not the two it started at. Two is plenty for
+   * this request's own spool — it is gone before the 422 is written — but the
+   * files being waited on may belong to another worker, and "within
+   * milliseconds" is the common case rather than the bound: a worker spooling
+   * a large upload behind a loaded box holds one for longer than that. This
+   * assertion cannot false-PASS, so a longer wait costs nothing but the time a
+   * genuine leak takes to report, and it buys a gate that is read rather than
+   * re-run. The `it` carries a timeout of its own to sit above the budget,
+   * which is what `jest.config.js` means by "the one genuinely long test asks
+   * for a timeout of its own".
    */
   it.each<[string, { alt?: string; visibility?: string; folder?: string }]>([
     ['the alt is too long', { alt: 'a'.repeat(501) }],
@@ -1055,11 +1072,11 @@ describe('folders', () => {
     await client.upload('wide.png', parts).expect(422)
 
     let leaked: string[] = []
-    for (let attempt = 0; attempt < 40; attempt++) {
+    for (let attempt = 0; attempt < 200; attempt++) {
       leaked = [...(await spooled())].filter((name) => !before.has(name))
       if (leaked.length === 0) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     expect(leaked).toEqual([])
-  })
+  }, 20_000)
 })
