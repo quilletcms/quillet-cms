@@ -76,7 +76,21 @@ export function LoadMore({
  * a screen reader announces "list, 24 items" on the way in and the arrow keys
  * are the browser's own.
  */
-export function AssetGrid({ assets, onOpen, busy, ...paging }: AssetListProps) {
+export function AssetGrid({
+  assets,
+  onOpen,
+  busy,
+  draggable,
+  ...paging
+}: AssetListProps & {
+  /**
+   * Whether a tile can be picked up and dropped into a folder. Its own prop
+   * rather than part of `AssetListProps` — which `AssetTable` also takes, and
+   * a table row is never a drag source (spec §10) — so a table can never
+   * receive it by accident.
+   */
+  draggable?: boolean
+}) {
   return (
     <div className="flex flex-col gap-4">
       <ul
@@ -86,7 +100,7 @@ export function AssetGrid({ assets, onOpen, busy, ...paging }: AssetListProps) {
       >
         {assets.map((asset) => (
           <li key={asset.id}>
-            <AssetTile asset={asset} onOpen={onOpen} />
+            <AssetTile asset={asset} onOpen={onOpen} draggable={draggable} />
           </li>
         ))}
       </ul>

@@ -402,10 +402,11 @@ function PickerBody({
             an empty `<ul>` a screen reader would announce as "list, 0 items"
             for no reason.
 
-            `deletable={false}`: this dialog's whole contract is "choose a
+            `manageable={false}`: this dialog's whole contract is "choose a
             file", and an irreversible verb for a sibling object nobody opened
-            it to manage does not belong in it. The Media page is where a
-            folder is managed and keeps the affordance. */}
+            it to manage does not belong in it — nor does an internal move,
+            which this picker offers nowhere at all. The Media page is where a
+            folder is managed and keeps both affordances. */}
         {childFolders.length > 0 ? (
           <ul aria-label="Folders" className={TILE_COLUMNS}>
             {childFolders.map((folder) => (
@@ -414,7 +415,7 @@ function PickerBody({
                   folder={folder}
                   onOpen={(next) => setFolderId(next.id)}
                   slug={slug}
-                  deletable={false}
+                  manageable={false}
                 />
               </li>
             ))}

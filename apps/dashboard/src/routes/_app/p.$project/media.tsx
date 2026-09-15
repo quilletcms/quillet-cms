@@ -16,10 +16,12 @@ import { DropZone } from '@/components/media/drop-zone'
 import { FolderBreadcrumb } from '@/components/media/folder-breadcrumb'
 import { FolderTile } from '@/components/media/folder-tile'
 import { LayoutToggle } from '@/components/media/layout-toggle'
+import { MoveAlert } from '@/components/media/move-alert'
 import { NewFolder } from '@/components/media/new-folder'
 import { UploadDialog } from '@/components/media/upload-dialog'
 import { UploadPanel } from '@/components/media/upload-panel'
 import { useLayoutChoice } from '@/components/media/use-layout-choice'
+import { useMoveInto } from '@/components/media/use-move-into'
 import { useUploadQueue } from '@/components/media/use-upload-queue'
 import { type AssetVisibility } from '@/components/media/visibility-toggle'
 import { useBreadcrumb } from '@/components/shell/use-shell-slots'
@@ -113,6 +115,12 @@ function MediaPage() {
   // place — the listing is a keyset on `createdAt` and the record is unchanged
   // — and its row is what says so.
   const queue = useUploadQueue({ slug: project.slug })
+
+  const { moveInto, canMoveInto, refusal, clearRefusal } = useMoveInto(
+    project.slug,
+    allFolders,
+    (id) => assets.items.find((asset) => asset.id === id)?.folderId,
+  )
 
   useBreadcrumb([{ label: 'Media' }])
 
@@ -212,8 +220,19 @@ function MediaPage() {
           current position — a project *with* folders shows the crumb while
           "All files" is showing too, which is what makes it the way back. */}
       {allFolders.length > 0 ? (
-        <FolderBreadcrumb folders={allFolders} at={folderId} onNavigate={setFolderId} />
+        <FolderBreadcrumb
+          folders={allFolders}
+          at={folderId}
+          onNavigate={(next) => {
+            clearRefusal()
+            setFolderId(next)
+          }}
+        />
       ) : null}
+
+      {/* The last move's refusal, if it had one — cleared the moment somebody
+          walks somewhere else, since the sentence was about where they were. */}
+      <MoveAlert message={refusal} />
 
       {/* A search box, a type and a layout over nothing at all — or over a
           listing that never arrived — are three controls that cannot change
@@ -308,8 +327,14 @@ function MediaPage() {
             <li key={folder.id}>
               <FolderTile
                 folder={folder}
-                onOpen={(next) => setFolderId(next.id)}
+                onOpen={(next) => {
+                  clearRefusal()
+                  setFolderId(next.id)
+                }}
                 slug={project.slug}
+                onMoveInto={(payload) => moveInto(payload, folder.id)}
+                canMoveInto={(payload) => canMoveInto(payload, folder.id)}
+                onFilesDropped={(files) => openUpload(files, folder.id)}
               />
             </li>
           ))}
@@ -356,7 +381,7 @@ function MediaPage() {
           action={uploadControls}
         />
       ) : layout === 'grid' ? (
-        <AssetGrid {...listProps} />
+        <AssetGrid {...listProps} draggable />
       ) : (
         <AssetTable {...listProps} />
       )}
