@@ -3,8 +3,11 @@ import { isAssetKey } from '../assets/store/asset-store'
 import {
   AUTH_RATE_LIMIT_DEFAULT,
   AUTH_RATE_LIMIT_WINDOW_MS_DEFAULT,
+  DELIVERY_PREAUTH_RATE_LIMIT_DEFAULT,
+  DELIVERY_PREAUTH_RATE_LIMIT_WINDOW_MS_DEFAULT,
   DELIVERY_RATE_LIMIT_DEFAULT,
   DELIVERY_RATE_LIMIT_WINDOW_MS_DEFAULT,
+  KEY_VERIFY_CONCURRENCY_DEFAULT,
 } from '../auth/rate-limit'
 import { parseByteSize } from '../common/bytes'
 import { DASHBOARD_DIST_DEFAULT, resolveAgainstApi } from '../dashboard/dashboard.config'
@@ -91,6 +94,24 @@ const shape = z.object({
     .positive()
     .default(AUTH_RATE_LIMIT_WINDOW_MS_DEFAULT),
   // Counted per delivery key rather than per address — see `rate-limit.ts`.
+  // Counted per address, and reached before the credential is verified — see
+  // `DELIVERY_PREAUTH_RATE_LIMIT_DEFAULT`.
+  DELIVERY_PREAUTH_RATE_LIMIT: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(DELIVERY_PREAUTH_RATE_LIMIT_DEFAULT),
+  DELIVERY_PREAUTH_RATE_LIMIT_WINDOW_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(DELIVERY_PREAUTH_RATE_LIMIT_WINDOW_MS_DEFAULT),
+  // How many Argon2 verifications may run at once in this process.
+  KEY_VERIFY_CONCURRENCY: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(KEY_VERIFY_CONCURRENCY_DEFAULT),
   DELIVERY_RATE_LIMIT: z.coerce.number().int().positive().default(DELIVERY_RATE_LIMIT_DEFAULT),
   DELIVERY_RATE_LIMIT_WINDOW_MS: z.coerce
     .number()
@@ -233,6 +254,10 @@ export type AppConfig = {
   trustProxy: number
   authRateLimit: number
   authRateLimitWindowMs: number
+  deliveryPreAuthRateLimit: number
+  deliveryPreAuthRateLimitWindowMs: number
+  /** How many key verifications may hash at once in this process. */
+  keyVerifyConcurrency: number
   deliveryRateLimit: number
   deliveryRateLimitWindowMs: number
   jsonBodyLimit: string
@@ -322,6 +347,9 @@ export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
     trustProxy: v.TRUST_PROXY,
     authRateLimit: v.AUTH_RATE_LIMIT,
     authRateLimitWindowMs: v.AUTH_RATE_LIMIT_WINDOW_MS,
+    deliveryPreAuthRateLimit: v.DELIVERY_PREAUTH_RATE_LIMIT,
+    deliveryPreAuthRateLimitWindowMs: v.DELIVERY_PREAUTH_RATE_LIMIT_WINDOW_MS,
+    keyVerifyConcurrency: v.KEY_VERIFY_CONCURRENCY,
     deliveryRateLimit: v.DELIVERY_RATE_LIMIT,
     deliveryRateLimitWindowMs: v.DELIVERY_RATE_LIMIT_WINDOW_MS,
     jsonBodyLimit: v.JSON_BODY_LIMIT,

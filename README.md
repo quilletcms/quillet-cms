@@ -1530,21 +1530,24 @@ with all of the offending names listed, rather than failing on the first
 request. [`.env.example`](.env.example) is the authoritative list — a test keeps
 the two in step.
 
-| Variable                        | Default | What it does                                                                                                                                             |
-| ------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PORT`                          | `3000`  | Port the API listens on.                                                                                                                                 |
-| `MONGO_URI`                     | —       | Mongo connection string. Must be a replica set: `sync/bulk` is a transaction.                                                                            |
-| `REDIS_URL`                     | —       | Sessions, rate limit counters, delivery cache.                                                                                                           |
-| `SESSION_SECRET`                | —       | Signs the session cookie; rotating it invalidates every session. At least 32 characters.                                                                 |
-| `BASE_URL`                      | —       | Where this deployment is reachable.                                                                                                                      |
-| `LOG_LEVEL`                     | `info`  | `debug`, `info`, `warn` or `error`. One JSON object per line on stdout.                                                                                  |
-| `TRUST_PROXY`                   | `0`     | How many proxies sit in front. A hop count, never `true`.                                                                                                |
-| `AUTH_RATE_LIMIT`               | `10`    | Sign-in and registration attempts per address per window.                                                                                                |
-| `AUTH_RATE_LIMIT_WINDOW_MS`     | `60000` | Length of that window.                                                                                                                                   |
-| `DELIVERY_RATE_LIMIT`           | `600`   | Delivery reads per key per window.                                                                                                                       |
-| `DELIVERY_RATE_LIMIT_WINDOW_MS` | `60000` | Length of that window.                                                                                                                                   |
-| `JSON_BODY_LIMIT`               | `10mb`  | Largest request body read. Over it is a 413.                                                                                                             |
-| `SHUTDOWN_GRACE_MS`             | `10000` | How long a shutdown waits for in-flight requests. It also caps how long a reader waits for a variant somebody else is making — see the deployment notes. |
+| Variable                                | Default | What it does                                                                                                                                             |
+| --------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`                                  | `3000`  | Port the API listens on.                                                                                                                                 |
+| `MONGO_URI`                             | —       | Mongo connection string. Must be a replica set: `sync/bulk` is a transaction.                                                                            |
+| `REDIS_URL`                             | —       | Sessions, rate limit counters, delivery cache.                                                                                                           |
+| `SESSION_SECRET`                        | —       | Signs the session cookie; rotating it invalidates every session. At least 32 characters.                                                                 |
+| `BASE_URL`                              | —       | Where this deployment is reachable.                                                                                                                      |
+| `LOG_LEVEL`                             | `info`  | `debug`, `info`, `warn` or `error`. One JSON object per line on stdout.                                                                                  |
+| `TRUST_PROXY`                           | `0`     | How many proxies sit in front. A hop count, never `true`.                                                                                                |
+| `AUTH_RATE_LIMIT`                       | `10`    | Sign-in and registration attempts per address per window.                                                                                                |
+| `AUTH_RATE_LIMIT_WINDOW_MS`             | `60000` | Length of that window.                                                                                                                                   |
+| `DELIVERY_RATE_LIMIT`                   | `600`   | Delivery reads per key per window.                                                                                                                       |
+| `DELIVERY_RATE_LIMIT_WINDOW_MS`         | `60000` | Length of that window.                                                                                                                                   |
+| `DELIVERY_PREAUTH_RATE_LIMIT`           | `1200`  | Delivery requests per **address** per window, counted before the key is verified. Only as accurate as `TRUST_PROXY`.                                     |
+| `DELIVERY_PREAUTH_RATE_LIMIT_WINDOW_MS` | `60000` | Length of that window.                                                                                                                                   |
+| `KEY_VERIFY_CONCURRENCY`                | `4`     | How many API key verifications may hash at once in one process.                                                                                          |
+| `JSON_BODY_LIMIT`                       | `10mb`  | Largest request body read. Over it is a 413.                                                                                                             |
+| `SHUTDOWN_GRACE_MS`                     | `10000` | How long a shutdown waits for in-flight requests. It also caps how long a reader waits for a variant somebody else is making — see the deployment notes. |
 
 Assets have a group of their own. The five `ASSET_S3_*` variables are read
 **only** when `ASSET_BACKEND=s3`, and are then required together — under `disk`
