@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { isApiError } from '@/api/errors'
-import { useAssetMaxBytes, useUploadAsset, type AssetView } from '@/api/hooks/assets'
+import { useUploadAsset, type AssetView } from '@/api/hooks/assets'
 import { copy } from '@/lib/copy'
-import { formatBytes } from '@/lib/format-bytes'
-import { WIDGET_FAMILY, WIDGET_NOUN, type FileWidget } from '@/lib/mime'
+import { rowName } from './upload-checks'
+import type { QueuedUpload } from './upload-dialog'
+
+export type { QueuedUpload } from './upload-dialog'
 
 /** How many files go up at once (spec §9.2): enough to fill a connection, few enough never to trip the limiter. */
 const CONCURRENCY = 2
@@ -23,21 +25,26 @@ export interface UploadRow {
   /** Whether trying the same file again could go differently. */
   retryable: boolean
   /**
-   * The privacy this row goes up with, fixed when `add()` created it.
-   *
-   * Captured here rather than read off `Options.visibility` at send time: the
-   * toggle is per-batch data, not a callback, so a row already queued must not
-   * change its answer because somebody flipped the control while it waited for
-   * a slot. `retry()` replays this value for free.
+   * The privacy the dialog chose for this row, fixed when `add()` copied it
+   * off the `QueuedUpload` item — the dialog decides once, synchronously, when
+   * Upload is clicked, so there is no live setting left to change out from
+   * under a row already queued. `retry()` replays this value for free.
    */
   visibility?: 'public' | 'private'
   /**
-   * The folder this row goes up into, fixed when `add()` created it — the same
-   * capture-at-enqueue rule `visibility` follows, and for the same reason:
-   * navigating to another folder mid-batch must not redirect the files still
-   * queued to wherever the page has since scrolled to.
+   * The folder the dialog chose for this row, fixed when `add()` copied it off
+   * the `QueuedUpload` item — the same capture-at-enqueue rule `visibility`
+   * follows, and for the same reason: once Upload is clicked there is no live
+   * folder choice left to redirect the rows still queued to wherever somebody
+   * has since navigated.
    */
   folderId?: string | null
+  /**
+   * What the dialog's alt box held, fixed when `add()` created the row — the
+   * same capture-at-enqueue rule `visibility` and `folderId` follow. `retry()`
+   * replays it for free.
+   */
+  alt?: string
 }
 
 /**
@@ -68,102 +75,12 @@ function inWords(seconds: number | undefined): string {
 /** The sentence at the default window, which is the one spec §9.2 quotes. */
 export const TOO_MANY = tooManyMessage()
 
-/**
- * What a row is called when its file is not.
- *
- * A file can reach a drop target with nothing usable for a name — empty, or
- * whitespace and control characters that §3.1 cleans away to nothing — and the
- * API is what names it on the way in (`upload.jpg`). That name does not exist
- * yet while the row is waiting, and a blank row label is a row a screen reader
- * cannot announce and a Dismiss button cannot be told apart by, so the panel
- * says this until the grid says the real one.
- */
-export const UNNAMED = 'Unnamed file'
-
-/**
- * What the panel calls a file: its own name as §3.1 will leave it.
- *
- * The cleaning half of the API's normalisation and no more — the panel is
- * showing a name, not minting one, so the extension a nameless upload ends up
- * with stays the API's business. What it buys is that a row never shows
- * characters the stored name will not have, and never shows nothing at all.
- */
-export function rowName(file: File): string {
-  return (
-    file.name
-      .replace(/\p{Cc}/gu, '')
-      .replace(/\s+/g, ' ')
-      .trim() || UNNAMED
-  )
-}
-
-/** What a file over the cap is refused with, before any request (spec §9.2). */
-export function overCapMessage(maxBytes: number): string {
-  return `Files may be at most ${formatBytes(maxBytes)}.`
-}
-
-/** Whether a declared type answers one entry of an `accept` list: `image/*` or `image/png`. */
-function matches(type: string, pattern: string): boolean {
-  return pattern.endsWith('/*') ? type.startsWith(pattern.slice(0, -1)) : type === pattern
-}
-
-/**
- * What the field itself would refuse, in the API's own sentences (§8.3).
- *
- * The picker checks this before a byte goes up, so nobody uploads a file into
- * a project only to be told by the next save that the field cannot hold it —
- * and the wording is the server's, so the two answers never read as two
- * different problems.
- *
- * The file's declared type is a courtesy: a browser guesses it from the
- * extension, and the server's sniff is what actually decides. An unnamed type
- * is therefore let through rather than refused on a guess nobody made.
- */
-function fieldRefusal(
-  file: File,
-  name: string,
-  widget: FileWidget | undefined,
-  accept: string[] | undefined,
-  maxBytes: number | undefined,
-): string | null {
-  const declared = file.type
-  const pinned = accept !== undefined && accept.length > 0
-  if (declared !== '') {
-    if (pinned && !accept.some((type) => matches(declared, type))) {
-      return `"${name}" is not one of: ${accept.join(', ')}.`
-    }
-    if (!pinned && widget !== undefined) {
-      // The family the widget pins, where it pins one: `image` and `video`
-      // both do, and the API words those two refusals from one rule (§8.3),
-      // so this words them from one too.
-      const family = WIDGET_FAMILY[widget]
-      if (family !== undefined && !declared.startsWith(family)) {
-        return `"${name}" is not ${WIDGET_NOUN[widget]}.`
-      }
-    }
-  }
-  if (maxBytes !== undefined && file.size > maxBytes) {
-    return `"${name}" is ${formatBytes(file.size)}; this field allows at most ${formatBytes(maxBytes)}.`
-  }
-  return null
-}
-
 let nextRow = 0
 
 interface Options {
   slug: string
   /** Every file that landed — new or already here — as it lands. */
   onUploaded?: (asset: AssetView, existed: boolean) => void
-  /** The field's own type list (§8.2), checked against the declared type before sending. */
-  accept?: string[]
-  /** The field's own size bound (§8.2), which is never the deployment's cap. */
-  maxBytes?: number
-  /** Which widget is asking, for the sentence when a type is refused with no `accept`. */
-  widget?: FileWidget
-  /** The privacy every file in this batch goes up with. Unset lets the API default. */
-  visibility?: 'public' | 'private'
-  /** The folder every file in this batch goes up into. Unset uploads to the root. */
-  folderId?: string | null
 }
 
 /**
@@ -178,27 +95,16 @@ interface Options {
  * breath as its request opens, which is what makes "two at a time" a fact
  * rather than a race against React's next commit.
  *
- * The pre-flight refusals happen before a byte is sent, in the sentences the
- * API would have used: the deployment's cap, so the one number it set is
- * honoured on both ends, and — where the picker was opened by a field — that
- * field's own `accept` and `maxBytes` (§8.3), so nobody spends the project's
- * quota on a file the next save would refuse. Everything else is the server's verdict, placed under the file it
- * is about — `fields.file` for a 422, the envelope's `message` for a 413 or a
- * 409, because on an upload there is only one thing a refusal can be about.
+ * Nothing here refuses a file: the upload dialog is the gate, and the server's
+ * verdict is placed under the file it is about — `fields.file` for a 422, the
+ * envelope's `message` for a 413 or a 409, because on an upload there is only
+ * one thing a refusal can be about.
  *
  * Every row on the wire owns an `AbortController`, so Dismiss and leaving the
  * page both stop the request rather than letting a file nobody is waiting for
  * go on uploading itself.
  */
-export function useUploadQueue({
-  slug,
-  onUploaded,
-  accept,
-  maxBytes,
-  widget,
-  visibility,
-  folderId,
-}: Options) {
+export function useUploadQueue({ slug, onUploaded }: Options) {
   const [rows, setRows] = useState<UploadRow[]>([])
   // The same rows, readable without waiting for a render. Every write goes
   // through `commit`, so the two never disagree.
@@ -206,7 +112,6 @@ export function useUploadQueue({
   // Only `mutateAsync`, which the observer binds once: the mutation object
   // itself is a new value on every render and nothing here wants one.
   const { mutateAsync } = useUploadAsset(slug)
-  const cap = useAssetMaxBytes(slug)
   const inFlight = useRef(0)
   /** The controller of every row on the wire, by row id. */
   const open = useRef(new Map<string, AbortController>())
@@ -241,6 +146,7 @@ export function useUploadQueue({
     patch(row.id, { status: 'uploading' })
     mutateAsync({
       file: row.file,
+      alt: row.alt,
       visibility: row.visibility,
       folderId: row.folderId,
       signal: controller.signal,
@@ -269,29 +175,27 @@ export function useUploadQueue({
     inFlight.current -= 1
   }
 
-  function add(files: File[]) {
-    const fresh: UploadRow[] = files.map((file) => {
-      const name = rowName(file)
-      // The deployment's cap first: it is the one refusal that is true of the
-      // whole project, so a file over it is over it whichever field asked.
-      const message =
-        cap !== undefined && file.size > cap
-          ? overCapMessage(cap)
-          : fieldRefusal(file, name, widget, accept, maxBytes)
-      return {
-        id: `u${(nextRow += 1)}`,
-        file,
-        name,
-        status: message === null ? 'queued' : 'failed',
-        progress: 0,
-        message,
-        // Nothing about the same bytes changes on a second try.
-        retryable: false,
-        // Fixed now, at enqueue: see `UploadRow.visibility` and `UploadRow.folderId`.
-        visibility,
-        folderId,
-      }
-    })
+  /**
+   * Rows for files somebody has already decided about.
+   *
+   * No checks here any more: the upload dialog is the gate (spec §3.1), and it
+   * is the only thing that calls this. A second copy of the refusals in the
+   * sender would be a branch nothing could ever take.
+   */
+  function add(items: QueuedUpload[]) {
+    const fresh: UploadRow[] = items.map(({ file, alt, visibility, folderId }) => ({
+      id: `u${(nextRow += 1)}`,
+      file,
+      name: rowName(file),
+      status: 'queued',
+      progress: 0,
+      message: null,
+      retryable: false,
+      // Fixed now, at enqueue: see `UploadRow.visibility`.
+      visibility,
+      folderId,
+      alt,
+    }))
     commit([...queue.current, ...fresh])
     pump()
   }
