@@ -616,4 +616,27 @@ describe('the asset picker', () => {
     const publicOption = within(dialog).getByRole('option', { name: 'note.pdf' })
     expect(publicOption).toHaveAccessibleName('note.pdf')
   })
+
+  /**
+   * `manageable={false}` turns off delete, an internal move, and being
+   * dragged — but an OS file dropped on a folder tile is an upload, which
+   * this picker offers everywhere else, so its folder tiles keep taking one
+   * (`folder-tile.test.tsx` pins the boundary at the component's own level).
+   * This is the wiring end to end: a file dropped directly on the `Brand`
+   * tile has to open the upload dialog pointed at `Brand`, not at whatever
+   * folder the picker happens to be browsing — which is what silently broke
+   * when Task 10's fix gated `onFiles` on `manageable` too, and nothing in
+   * this suite caught it because nothing dropped on a tile rather than on the
+   * dialog's own drop zone.
+   */
+  it('opens the upload dialog pointed at the folder a file was dropped on', async () => {
+    renderPicker()
+    const dialog = await screen.findByRole('dialog')
+    const brandTile = (await within(dialog).findByRole('button', { name: 'Brand' })).closest(
+      '[data-testid="folder-tile"]',
+    ) as HTMLElement
+    drop(brandTile, [new File([fx.pngBytes2x2], 'dropped.png', { type: 'image/png' })])
+    await screen.findByRole('dialog', { name: 'Upload files' })
+    expect(screen.getByRole('treeitem', { name: 'Brand' })).toHaveAttribute('aria-selected', 'true')
+  })
 })

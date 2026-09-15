@@ -14,7 +14,7 @@ interface FolderTileProps {
   /** For the delete affordance's own mutation — the project this folder is in. */
   slug: string
   /**
-   * Whether this tile offers to manage the folder: delete it, take an
+   * Whether this tile offers to *manage* the folder: delete it, take an
    * internal move dropped onto it, and be picked up as one itself. `true` by
    * default, so the Media page — the screen that manages the library — is
    * untouched.
@@ -24,11 +24,16 @@ interface FolderTileProps {
    * person did not open it to manage, and the exposure there is asymmetric:
    * the author reaching for an image from the editor is the one most likely
    * to meet it and least likely to own the folder. The same reasoning covers
-   * the drop target and the drag source: the picker offers no internal move
-   * (spec §10), so its tiles never light up for one either, and dragging one
-   * of its folders would only ever be the start of a move it cannot finish.
-   * Only empty folders can actually be destroyed, which makes this a question
-   * of what the dialog is *for* rather than of damage.
+   * the drop target and the drag source for an internal move: the picker
+   * offers none (spec §10), so its tiles never light up for one either, and
+   * dragging one of its folders would only ever be the start of a move it
+   * cannot finish. Only empty folders can actually be destroyed, which makes
+   * this a question of what the dialog is *for* rather than of damage.
+   *
+   * What it does *not* gate: an OS file dropped onto this tile. That is an
+   * upload, not management (spec §6.4), and the picker's whole contract is
+   * choosing or adding a file — so `onFilesDropped` stays live regardless of
+   * `manageable`, the one drop-target capability the picker's tiles keep.
    */
   manageable?: boolean
   /** Something from this page was dropped on this folder. Absent: no moves here. */
@@ -81,7 +86,10 @@ export function FolderTile({
     accepts: (payload) =>
       manageable && onMoveInto !== undefined && (canMoveInto === undefined || canMoveInto(payload)),
     onMove: (payload) => onMoveInto?.(payload),
-    ...(manageable && onFilesDropped ? { onFiles: onFilesDropped } : {}),
+    // Not gated on `manageable`: dropping files onto a folder is an upload,
+    // not management, and the picker offers uploads (spec §6.4) even where
+    // it offers no internal move and no delete.
+    ...(onFilesDropped ? { onFiles: onFilesDropped } : {}),
   })
 
   return (

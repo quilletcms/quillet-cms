@@ -147,4 +147,34 @@ describe('FolderTile', () => {
     expect(onMoveInto).not.toHaveBeenCalled()
     expect(onFilesDropped).not.toHaveBeenCalled()
   })
+
+  /**
+   * The other half of the gate: `manageable` turns off management — delete,
+   * an internal move, being dragged — but an OS file dropped here is an
+   * upload, which the picker's `manageable={false}` tiles still offer (spec
+   * §6.4). This is the boundary Task 10's fix over-reached on, gating
+   * `onFiles` on `manageable` too and leaving the picker's folder tiles
+   * unable to take a file drop at all; this test pins the fix the other way,
+   * the same way the test above pins the internal-move refusal.
+   */
+  it('still takes an OS file drop while not manageable', () => {
+    const onFilesDropped = vi.fn()
+    const brand = fx.folderView({ name: 'Brand' })
+    const files = [new File(['x'], 'dropped.png', { type: 'image/png' })]
+
+    render(
+      <FolderTile
+        folder={brand}
+        onOpen={vi.fn()}
+        slug={fx.project.slug}
+        manageable={false}
+        onFilesDropped={onFilesDropped}
+      />,
+    )
+
+    const target = screen.getByTestId('folder-tile')
+    fireEvent.drop(target, { dataTransfer: { files, types: ['Files'] } })
+
+    expect(onFilesDropped).toHaveBeenCalledWith(files)
+  })
 })
