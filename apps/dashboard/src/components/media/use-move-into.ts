@@ -1,8 +1,7 @@
 import { useCallback, useState } from 'react'
-import { isApiError } from '@/api/errors'
+import { errorMessage } from '@/api/errors'
 import { useUpdateAsset } from '@/api/hooks/assets'
 import { useUpdateFolder, type FolderView } from '@/api/hooks/folders'
-import { copy } from '@/lib/copy'
 import { moveRefusal } from './folder-rules'
 import type { DragPayload } from './use-drag-move'
 
@@ -58,7 +57,7 @@ export function useMoveInto(
         if (already !== undefined && already === into) return
         patchAsset.mutate(
           { id: payload.id, body: { folderId: into } },
-          { onError: (error) => setRefusal(sentence(error)) },
+          { onError: (error) => setRefusal(errorMessage(error)) },
         )
         return
       }
@@ -68,7 +67,7 @@ export function useMoveInto(
       if (moved.parentId === into) return
       patchFolder.mutate(
         { id: payload.id, body: { parentId: into } },
-        { onError: (error) => setRefusal(sentence(error)) },
+        { onError: (error) => setRefusal(errorMessage(error)) },
       )
     },
     [assetFolderId, folders, patchAsset, patchFolder],
@@ -76,6 +75,3 @@ export function useMoveInto(
 
   return { moveInto, canMoveInto, refusal, clearRefusal }
 }
-
-/** The API's own words, or the general apology for anything that is not an answer. */
-const sentence = (error: unknown) => (isApiError(error) ? error.message : copy.somethingWentWrong)
