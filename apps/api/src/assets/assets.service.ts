@@ -305,10 +305,17 @@ export class AssetsService {
       clauses.push({ $or: [{ visibility: 'public' }, { visibility: { $exists: false } }] })
     }
     // A row written before this field existed has no value and IS at the root,
-    // so the root filter has to take those too — the same reasoning the public
-    // visibility filter two clauses above uses.
+    // and `{ folderId: null }` already takes it: in MongoDB an equality to
+    // `null` matches a missing field as well as a stored one. Null is the one
+    // case that does NOT need the `$exists` arm the visibility filter two
+    // clauses above carries — `visibility: 'public'` is a real value, so a row
+    // without the field genuinely does not match it and that `$or` is
+    // load-bearing. This deviates from §6's spelling deliberately: the two
+    // select exactly the same rows, and a plain equality can serve as the
+    // second prefix key of `{projectId, folderId, createdAt, _id}` for the
+    // sorted scan, which an `$or` cannot.
     if (query.folder === 'root') {
-      clauses.push({ $or: [{ folderId: null }, { folderId: { $exists: false } }] })
+      clauses.push({ folderId: null })
     } else if (query.folder !== null) {
       clauses.push({
         folderId: await this.resolvedFolderId(ctx, query.folder, 'folder', COULD_NOT_LIST),
