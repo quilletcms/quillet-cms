@@ -1,11 +1,10 @@
 import { useState } from 'react'
 import { cn } from 'cn'
 import { Folder, Trash2 } from 'lucide-react'
-import { folderInUseMessage, isApiError } from '@/api/errors'
+import { folderInUseMessage } from '@/api/errors'
 import { useDeleteFolder, type FolderView } from '@/api/hooks/folders'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Button } from '@/components/ui/button'
-import { copy } from '@/lib/copy'
 import { TILE_FRAME, TILE_THUMB } from './asset-tile'
 
 interface FolderTileProps {
@@ -13,6 +12,19 @@ interface FolderTileProps {
   onOpen: (folder: FolderView) => void
   /** For the delete affordance's own mutation — the project this folder is in. */
   slug: string
+  /**
+   * Whether this tile offers to delete the folder. `true` by default, so the
+   * Media page — the screen that manages the library — is untouched.
+   *
+   * The picker passes `false`. A modal whose whole contract is "choose a
+   * file" should not carry an irreversible verb for a sibling object the
+   * person did not open it to manage, and the exposure there is asymmetric:
+   * the author reaching for an image from the editor is the one most likely
+   * to meet it and least likely to own the folder. Only empty folders can
+   * actually be destroyed, which makes this a question of what the dialog is
+   * *for* rather than of damage.
+   */
+  deletable?: boolean
 }
 
 /**
@@ -32,8 +44,11 @@ interface FolderTileProps {
  * visible text, the same trade `environments-panel.tsx` makes for its own
  * per-row delete: several of these sit on one screen, and "Delete" alone
  * would give a screen reader the same name for every one of them.
+ *
+ * The delete half is `deletable`'s to offer; see the prop for why the picker
+ * turns it off.
  */
-export function FolderTile({ folder, onOpen, slug }: FolderTileProps) {
+export function FolderTile({ folder, onOpen, slug, deletable = true }: FolderTileProps) {
   const remove = useDeleteFolder(slug)
   const [open, setOpen] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
@@ -50,43 +65,49 @@ export function FolderTile({ folder, onOpen, slug }: FolderTileProps) {
         </div>
         <span className="truncate text-sm font-medium">{folder.name}</span>
       </button>
-      <ConfirmDialog
-        trigger={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Delete ${folder.name}`}
-            className="absolute top-1.5 right-1.5 opacity-0 group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
-          >
-            <Trash2 aria-hidden="true" />
-          </Button>
-        }
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next)
-          // A dialog reopened on last time's refusal would be reporting an
-          // attempt nobody has made yet.
-          if (!next) setFailure(null)
-        }}
-        title="Delete this folder?"
-        target={folder.name}
-        description="This cannot be undone."
-        error={failure}
-        confirmLabel="Delete"
-        destructive
-        onConfirm={async () => {
-          setFailure(null)
-          try {
-            await remove.mutateAsync(folder.id)
-          } catch (error) {
-            // The counts, not just "not empty": "empty it first" means
-            // nothing until you know what is still inside.
-            setFailure(isApiError(error) ? folderInUseMessage(error) : copy.somethingWentWrong)
-            throw error
+      {deletable ? (
+        <ConfirmDialog
+          trigger={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Delete ${folder.name}`}
+              className="absolute top-1.5 right-1.5 opacity-0 group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+            >
+              <Trash2 aria-hidden="true" />
+            </Button>
           }
-        }}
-      />
+          open={open}
+          onOpenChange={(next) => {
+            setOpen(next)
+            // A dialog reopened on last time's refusal would be reporting an
+            // attempt nobody has made yet.
+            if (!next) setFailure(null)
+          }}
+          title="Delete this folder?"
+          target={folder.name}
+          description="This cannot be undone."
+          error={failure}
+          confirmLabel="Delete"
+          destructive
+          onConfirm={async () => {
+            setFailure(null)
+            try {
+              await remove.mutateAsync(folder.id)
+            } catch (error) {
+              // The counts, not just "not empty": "empty it first" means
+              // nothing until you know what is still inside. Handed the raw
+              // error rather than guarded with `isApiError` first:
+              // `folderInUseMessage` already answers `copy.somethingWentWrong`
+              // for anything that is not an `ApiError`, so the guard here was
+              // the same branch written twice.
+              setFailure(folderInUseMessage(error))
+              throw error
+            }
+          }}
+        />
+      ) : null}
     </div>
   )
 }

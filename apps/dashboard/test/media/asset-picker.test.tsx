@@ -425,6 +425,30 @@ describe('the asset picker', () => {
     )
   })
 
+  /**
+   * Task 8 review: `FolderTile` carries its own delete affordance and the
+   * picker reuses the component as it stands, so a dialog whose entire
+   * contract is "choose a file" was offering an irreversible verb for a
+   * sibling object nobody opened it to manage. Only *empty* folders can
+   * actually be destroyed, and the confirmation is sound — it is the offer
+   * itself that does not belong here, and the exposure is asymmetric: the
+   * author reaching for an image from the editor is the person most likely to
+   * meet it and least likely to own the folder.
+   *
+   * The Media page keeps the affordance; `folders.test.tsx` holds that half,
+   * so this is not a control that has simply been deleted.
+   */
+  it('offers no way to delete a folder from a dialog opened to choose a file', async () => {
+    renderPicker()
+    const dialog = await screen.findByRole('dialog')
+    // The tile itself is there — this is a picker that browses folders, not
+    // one that has stopped drawing them.
+    expect(await within(dialog).findByRole('button', { name: 'Brand' })).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: 'Delete Brand' })).toBeNull()
+    // And nothing else in the dialog offers it either, under any name.
+    expect(within(dialog).queryByRole('button', { name: /^Delete/ })).toBeNull()
+  })
+
   it('badges a private file in the picker too, and says so to a screen reader', async () => {
     state.assets[0].visibility = 'private'
     renderPicker()
