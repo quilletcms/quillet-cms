@@ -474,6 +474,26 @@ describe('the delivery cache', () => {
       expect(await redis.exists('c:p1:e1:landing/hero:en-US:3')).toBe(0)
     })
 
+    it('does not store an answer the environment has already moved past', async () => {
+      // The other half of the same race, and the half two round trips could not
+      // see: the publish lands after the generation was read, so the number
+      // `remember` is holding is already out of date. Comparing it on this side
+      // compared it against itself and stored anyway; the comparison now
+      // happens inside Redis, against the counter as it actually stands.
+      await redis.incr('gen:e1')
+      jest.spyOn(cache, 'generation').mockResolvedValue(0)
+
+      const value = await cache.remember('e1', 'c:p1:e1:landing/hero:en-US:3', async () => ({
+        n: 1,
+      }))
+
+      // The caller still gets the answer it asked for — it is only *caching* it
+      // that the publish took away.
+      expect(value).toEqual({ n: 1 })
+      expect(await redis.exists('c:p1:e1:landing/hero:en-US:3')).toBe(0)
+      jest.restoreAllMocks()
+    })
+
     it('never caches a miss: a document published a second later must appear', async () => {
       expect(
         await cache.remember('e1', 'c:p1:e1:landing/hero:en-US:3', async () => null),

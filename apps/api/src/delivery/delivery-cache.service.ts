@@ -1,8 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
-import type Redis from 'ioredis'
-import { REDIS } from '../db/redis.module'
+import { REDIS, type RedisWithScripts } from '../db/redis.module'
 import { MAX_REF_DEPTH } from '../documents/resolved'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
 import { Project, type ProjectDocument } from '../projects/schemas/project.schema'
@@ -65,7 +64,7 @@ const UNLINK_CHUNK = 500
 @Injectable()
 export class DeliveryCacheService {
   constructor(
-    @Inject(REDIS) private readonly redis: Redis,
+    @Inject(REDIS) private readonly redis: RedisWithScripts,
     @InjectModel(Document.name) private readonly documents: Model<DocumentDocument>,
     @InjectModel(Project.name) private readonly projects: Model<ProjectDocument>,
   ) {}
@@ -414,16 +413,18 @@ export class DeliveryCacheService {
    * live, for as long as the TTL. Publishing invalidates, but there is nothing
    * to invalidate for a key that was never in the cache under any locale.
    *
-   * The generation is read on either side of `produce`, and a value is only
-   * stored if it has not moved. That closes the wide window: a read that
-   * misses, reads Mongo, and is overtaken by a publish would otherwise have its
-   * invalidation arrive *before* its write and then store content it had
-   * already read — stale, addressable, and there for the whole TTL. What is
-   * left is one round trip wide: a publish landing between the second
-   * `generation()` and the `set()` is not seen, and that entry survives until
-   * the next invalidation or the TTL. Closing it would take a Lua script
-   * comparing and setting in one command, which is a cost on every miss for a
-   * window a publish has to hit within a millisecond.
+   * The generation is read before `produce` and compared *inside* the write, so
+   * a publish anywhere in between costs the entry rather than being stored over.
+   * That is cache-aside's losing race: a read that misses, goes to Mongo, and is
+   * overtaken by a publish would otherwise have its invalidation arrive before
+   * its own write, and then store content it had already read — stale,
+   * addressable by anyone, and there for the whole TTL.
+   *
+   * Comparing in Lua rather than in two commands here is what leaves no window
+   * at all. Redis runs a script to completion with nothing interleaved, so
+   * there is no instant between the comparison and the `SET` for a publish to
+   * land in; doing it as `GET` then `SET` left one round trip where exactly
+   * that happened, and no amount of ordering on this side could close it.
    */
   async remember<T>(envId: string, cacheKey: string, produce: () => Promise<T>): Promise<T> {
     const hit = await this.redis.get(cacheKey)
@@ -431,8 +432,14 @@ export class DeliveryCacheService {
 
     const before = await this.generation(envId)
     const value = await produce()
-    if (value !== null && (await this.generation(envId)) === before) {
-      await this.redis.set(cacheKey, JSON.stringify(value), 'EX', TTL_SECONDS)
+    if (value !== null) {
+      await this.redis.setIfGeneration(
+        `gen:${envId}`,
+        cacheKey,
+        String(before),
+        JSON.stringify(value),
+        String(TTL_SECONDS),
+      )
     }
     return value
   }
