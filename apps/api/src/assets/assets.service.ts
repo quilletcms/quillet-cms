@@ -120,33 +120,38 @@ export class AssetsService {
     visibility: string | undefined,
     folder: string | undefined,
   ): Promise<{ view: AssetView; created: boolean }> {
-    if (alt !== undefined && alt.length > MAX_ALT_LENGTH) {
-      throw new FieldValidationException(
-        { alt: `Use at most ${MAX_ALT_LENGTH} characters.` },
-        COULD_NOT_UPLOAD,
-      )
-    }
-    // Judged here rather than in `readUpload`, so every reason a multipart
-    // upload can be refused lives in one place.
-    if (
-      visibility !== undefined &&
-      !(ASSET_VISIBILITIES as readonly string[]).includes(visibility)
-    ) {
-      throw new FieldValidationException({ visibility: BAD_VISIBILITY }, COULD_NOT_UPLOAD)
-    }
-    const chosen = (visibility ?? 'public') as AssetVisibility
-    // Resolved before anything is stored, beside the visibility check, so
-    // every reason a multipart upload can be refused lives in one place. The
-    // canonical id off the resolved document, never the caller's raw string:
-    // Mongoose casts an ObjectId hex string case-insensitively, so a caller
-    // could otherwise store a folder id spelled differently from how the
-    // folder itself is stored.
-    const folderId =
-      folder !== undefined
-        ? await this.resolvedFolderId(ctx, folder, 'folder', COULD_NOT_UPLOAD)
-        : null
+    // Opened before the *first* refusal, not after the last one. The three
+    // checks below all throw, and the only thing this `finally` does is remove
+    // temp files — so a throw from outside it left the spooled body, up to
+    // `maxBytes` of it, in `os.tmpdir()` for good. `readUpload` does not cover
+    // that either: it cleans up only for the outcomes it refuses itself.
     const temps = [file.path]
     try {
+      if (alt !== undefined && alt.length > MAX_ALT_LENGTH) {
+        throw new FieldValidationException(
+          { alt: `Use at most ${MAX_ALT_LENGTH} characters.` },
+          COULD_NOT_UPLOAD,
+        )
+      }
+      // Judged here rather than in `readUpload`, so every reason a multipart
+      // upload can be refused lives in one place.
+      if (
+        visibility !== undefined &&
+        !(ASSET_VISIBILITIES as readonly string[]).includes(visibility)
+      ) {
+        throw new FieldValidationException({ visibility: BAD_VISIBILITY }, COULD_NOT_UPLOAD)
+      }
+      const chosen = (visibility ?? 'public') as AssetVisibility
+      // Resolved before anything is stored, beside the visibility check, so
+      // every reason a multipart upload can be refused lives in one place. The
+      // canonical id off the resolved document, never the caller's raw string:
+      // Mongoose casts an ObjectId hex string case-insensitively, so a caller
+      // could otherwise store a folder id spelled differently from how the
+      // folder itself is stored.
+      const folderId =
+        folder !== undefined
+          ? await this.resolvedFolderId(ctx, folder, 'folder', COULD_NOT_UPLOAD)
+          : null
       const { assets: settings } = this.config.get()
 
       // 3. Sniff.

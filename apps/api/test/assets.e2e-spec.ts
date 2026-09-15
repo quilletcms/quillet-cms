@@ -2,8 +2,10 @@ import type { INestApplication } from '@nestjs/common'
 import { getModelToken } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
 import { readFileSync } from 'node:fs'
+import { readdir } from 'node:fs/promises'
 import { request as httpRequest } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import request from 'supertest'
@@ -831,6 +833,12 @@ describe('folders', () => {
   const idsOf = (res: { body: { items: { id: string }[] } }): string[] =>
     res.body.items.map((item) => item.id)
 
+  /** The upload spools currently sitting in `os.tmpdir()`. */
+  async function spooled(): Promise<Set<string>> {
+    const names = await readdir(tmpdir())
+    return new Set(names.filter((name) => name.startsWith('quillet-upload-')))
+  }
+
   /**
    * A tiny PNG of exactly this colour, as an upload part. Dedup is on the
    * bytes, so a test that needs an asset of its own asks for a colour no other
@@ -998,5 +1006,36 @@ describe('folders', () => {
     const again = await client.upload('sample.pdf', { folder: brandId }).expect(200)
     expect(again.body.id).toBe(first.body.id)
     expect(again.body.folderId).toBeNull()
+  })
+
+  /**
+   * Every refusal `upload()` can raise before it has stored anything still owes
+   * the caller the same thing: the spooled body removed. The folder check is
+   * the one that made this matter — it is the first to need a database round
+   * trip, and a dashboard holding a folder id another author has deleted fires
+   * it in ordinary use.
+   *
+   * Asserted as "nothing NEW survives" rather than a count, because the temp
+   * directory is shared with the other three Jest workers: a concurrent
+   * upload's spool appears and is removed within milliseconds, while the leak
+   * this guards against is permanent. The poll is what tells the two apart.
+   */
+  it.each<[string, { alt?: string; visibility?: string; folder?: string }]>([
+    ['the alt is too long', { alt: 'a'.repeat(501) }],
+    ['the visibility is not one of ours', { visibility: 'sideways' }],
+    ['the folder is not there', { folder: UNKNOWN_FOLDER }],
+  ])('removes the spooled upload when %s', async (_, parts) => {
+    const client = assets(app, cookie, folderSlug)
+    const before = await spooled()
+
+    await client.upload('wide.png', parts).expect(422)
+
+    let leaked: string[] = []
+    for (let attempt = 0; attempt < 40; attempt++) {
+      leaked = [...(await spooled())].filter((name) => !before.has(name))
+      if (leaked.length === 0) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    expect(leaked).toEqual([])
   })
 })
