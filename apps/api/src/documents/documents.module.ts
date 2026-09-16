@@ -23,6 +23,7 @@ import {
   type DocumentVersionDocument,
 } from './schemas/document-version.schema'
 import { Document, DocumentSchema, type DocumentDocument } from './schemas/document.schema'
+import { TranslationsService } from './translations.service'
 
 /**
  * The content core: documents, their immutable versions, and the folder rules
@@ -71,6 +72,7 @@ import { Document, DocumentSchema, type DocumentDocument } from './schemas/docum
     PublishingService,
     ResolverService,
     SchemaValidationService,
+    TranslationsService,
     EnvironmentParamGuard,
   ],
   exports: [

@@ -412,6 +412,24 @@ export type PublishImpactView = {
   problems: Record<string, string>
 }
 
+/** `TranslationStatus`: how complete one locale of a key is, measured on the draft. */
+export type TranslationStatus = {
+  locale: string
+  /** `source` for the default locale; `missing` no row; `partial` inherits something; `translated` inherits nothing. */
+  state: 'source' | 'missing' | 'partial' | 'translated'
+  /** Dotted paths inherited from the default locale; empty unless `partial`. Shared paths are never listed. */
+  fallbacks: string[]
+  version: number | null
+  publishedVersion: number | null
+}
+
+/** `TranslationsView`: every project locale of one key, in the project's order. */
+export type TranslationsView = {
+  key: string
+  defaultLocale: string
+  locales: TranslationStatus[]
+}
+
 /** One entry of a document's history. Immutable, so there is nothing to hide. */
 export type DocumentVersionView = {
   number: number
