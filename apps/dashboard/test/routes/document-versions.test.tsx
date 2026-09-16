@@ -86,8 +86,18 @@ function recordUnpublish(): { body: unknown } {
   return recorded
 }
 
+/**
+ * The two steps a publish now takes: the top bar asks, and the confirmation is
+ * where it is actually agreed to (feature review F1). The button waits for the
+ * summary, so the click waits for the button.
+ */
 async function publish() {
   await userEvent.click(within(topBar()).getByRole('button', { name: 'Publish' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Publish this document?' })
+  const confirm = within(dialog).getByRole('button', { name: 'Publish' })
+  await waitFor(() => expect(confirm).toBeEnabled())
+  await userEvent.click(confirm)
+  return dialog
 }
 
 /**
@@ -112,6 +122,9 @@ describe('publishing from the top bar', () => {
     expect(state.documents.get(documentId('landing/hero', 'de-DE'))?.publishedVersion).toBeNull()
 
     // And the history agrees, which is the other half of what a publish moves.
+    // Once the confirmation is out of the way: it closes on a publish that
+    // went through, and the sheet is the next dialog on screen.
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await userEvent.click(within(topBar()).getByRole('button', { name: 'History' }))
     const sheet = await screen.findByRole('dialog')
     expect(within(within(sheet).getByRole('listitem')).getByText('Published')).toBeInTheDocument()
@@ -273,15 +286,30 @@ describe('publishing from the top bar', () => {
     expect(screen.queryAllByRole('alert', { hidden: true })).toHaveLength(1)
   })
 
-  it('puts a refusal in a page-level banner and leaves the pill telling the truth', async () => {
+  it('keeps a refused publish in front of the person who asked for it', async () => {
     state.role = 'viewer'
     await renderRoute(HERO)
     await screen.findByRole('textbox', { name: 'Document content' })
 
-    await publish()
+    const dialog = await publish()
 
-    expect(await screen.findByText('This needs the editor role.')).toBeInTheDocument()
-    expect(within(topBar()).getByText('Draft')).toBeInTheDocument()
+    // In the dialog, not behind it: the modal hides the page from sight and
+    // from assistive technology alike, so a banner back there would be no
+    // answer at all — the same rule the unpublish refusal follows.
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'This needs the editor role.',
+    )
+    expect(dialog).toBeInTheDocument()
+    // And the pill is untouched by it: it says what the API last reported,
+    // which after a failed publish is still the truth. `hidden: true` on both
+    // of these, because the modal marks the whole page behind it aria-hidden
+    // and a default query would find neither the top bar nor a banner there.
+    expect(
+      within(screen.getByRole('banner', { hidden: true })).getByText('Draft'),
+    ).toBeInTheDocument()
+    // Answered once: the page-level banner is gone with the reason for it.
+    expect(screen.queryByText('Could not change what is published')).toBeNull()
+    expect(screen.queryAllByRole('alert', { hidden: true })).toHaveLength(1)
   })
 })
 
