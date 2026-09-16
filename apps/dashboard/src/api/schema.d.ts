@@ -1329,18 +1329,20 @@ export interface components {
             error: "unavailable";
             message: string;
         };
+        /** @description One locale of a key: whether it exists, and what it still inherits. */
+        TranslationStatus: {
+            locale: string;
+            /** @enum {string} */
+            state: "source" | "missing" | "partial" | "translated";
+            fallbacks: string[];
+            version: number | null;
+            publishedVersion: number | null;
+        };
         /** @description Every locale the project has, in its order, and how complete each is for this key — measured on the *current* versions, which is what the dashboard edits, with the same merge a save and a publish use. `source` is the default locale; `missing` is a locale with no row; `partial` inherits at least one translatable field; `translated` inherits none. Fields the component shares across locales (`translatable: false`) are never counted as missing. Markdown and text documents are `missing` or `translated`, never `partial`. */
         TranslationsView: {
             key: string;
             defaultLocale: string;
-            locales: {
-                locale: string;
-                /** @enum {string} */
-                state: "source" | "missing" | "partial" | "translated";
-                fallbacks: string[];
-                version: number | null;
-                publishedVersion: number | null;
-            }[];
+            locales: components["schemas"]["TranslationStatus"][];
         };
         /** @description A person, as they may be shown to a client. */
         UserView: {

@@ -8027,6 +8027,46 @@
         "additionalProperties": false,
         "description": "The asset store was reachable at boot and is not now, so the bytes were neither written nor removed. Nothing was half-applied. Transient."
       },
+      "TranslationStatus": {
+        "type": "object",
+        "properties": {
+          "locale": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "source",
+              "missing",
+              "partial",
+              "translated"
+            ]
+          },
+          "fallbacks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "version": {
+            "nullable": true,
+            "type": "number"
+          },
+          "publishedVersion": {
+            "nullable": true,
+            "type": "number"
+          }
+        },
+        "required": [
+          "locale",
+          "state",
+          "fallbacks",
+          "version",
+          "publishedVersion"
+        ],
+        "additionalProperties": false,
+        "description": "One locale of a key: whether it exists, and what it still inherits."
+      },
       "TranslationsView": {
         "type": "object",
         "properties": {
@@ -8039,44 +8079,7 @@
           "locales": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "locale": {
-                  "type": "string"
-                },
-                "state": {
-                  "type": "string",
-                  "enum": [
-                    "source",
-                    "missing",
-                    "partial",
-                    "translated"
-                  ]
-                },
-                "fallbacks": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "version": {
-                  "nullable": true,
-                  "type": "number"
-                },
-                "publishedVersion": {
-                  "nullable": true,
-                  "type": "number"
-                }
-              },
-              "required": [
-                "locale",
-                "state",
-                "fallbacks",
-                "version",
-                "publishedVersion"
-              ],
-              "additionalProperties": false,
-              "description": "One locale of a key: whether it exists, and what it still inherits."
+              "$ref": "#/components/schemas/TranslationStatus"
             }
           }
         },
