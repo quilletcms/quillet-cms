@@ -30,6 +30,7 @@ import {
   publishResultSchema,
   referencesViewSchema,
   referenceUseSchema,
+  translationStatusSchema,
   translationsViewSchema,
   versionPageSchema,
 } from '../documents/views.schema'
@@ -112,6 +113,7 @@ export const RESPONSE_VIEWS = {
   ResolvedReference: resolvedReferenceSchema,
   SchemaSummary: schemaSummarySchema,
   SchemasView: schemasViewSchema,
+  TranslationStatus: translationStatusSchema,
   TranslationsView: translationsViewSchema,
   UserView: userViewSchema,
   ValidateResponse: validateResponseSchema,

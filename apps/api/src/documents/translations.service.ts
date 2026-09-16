@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
 import { SchemasService } from '../schemas/schemas.service'
-import { mergedBody } from './bases'
+import { defaultLocaleBodies, hasLiveBase, mergedBody, type LocaleBases } from './bases'
 import { scopeOf, type ContentContext } from './context'
 import { FoldersService } from './folders.service'
 import { NO_SUCH_DOCUMENT, parseRequestKey } from './inputs'
@@ -12,7 +12,6 @@ import { Document, type DocumentDocument } from './schemas/document.schema'
 import {
   effectiveSchemaOf,
   NO_KEY_BINDING,
-  type KeyBinding,
   type TranslationsView,
   type TranslationStatus,
 } from './views'
@@ -24,8 +23,6 @@ export const COULD_NOT_LIST_TRANSLATIONS = 'Could not list the translations.'
 type Row = {
   locale: string
   type: string
-  schemaName?: string | null
-  boundSchema?: string | null
   currentVersionId?: Types.ObjectId | null
   publishedVersionId?: Types.ObjectId | null
 }
@@ -63,14 +60,7 @@ export class TranslationsService {
         key: parsed.key,
         deletedAt: null,
       })
-      .select({
-        locale: 1,
-        type: 1,
-        schemaName: 1,
-        boundSchema: 1,
-        currentVersionId: 1,
-        publishedVersionId: 1,
-      })
+      .select({ locale: 1, type: 1, currentVersionId: 1, publishedVersionId: 1 })
       .lean<Row[]>()
       .exec()
     if (rows.length === 0) throw new NotFoundException(NO_SUCH_DOCUMENT)
@@ -94,8 +84,21 @@ export class TranslationsService {
     const contentOf = (id: Types.ObjectId | null | undefined): unknown =>
       id ? versionOf.get(String(id))?.content : undefined
 
-    const source = byLocale.get(defaultLocale)
-    const shared = await this.sharedPathsFor(ctx, parsed.key, source)
+    // The default locale's body *and* the key's binding, from the one reader a
+    // save and a publish resolve a translation with: the row is read without a
+    // `deletedAt` clause there, because a soft-deleted row no longer has a body
+    // to merge over but is still where the key's binding is written down
+    // (`defaultLocaleBindings`). Deriving either half from the live-only query
+    // above would be a second reader of that rule, and the second reader is how
+    // this has gone wrong before.
+    const bases = await defaultLocaleBodies(
+      { documents: this.documents, versions: this.versions },
+      ctx,
+      [parsed.key],
+      'current',
+    )
+    const hasBase = hasLiveBase(bases, parsed.key)
+    const shared = await this.sharedPathsFor(ctx, parsed.key, bases)
 
     const locales = ctx.project.locales.map((locale): TranslationStatus => {
       const row = byLocale.get(locale)
@@ -108,11 +111,12 @@ export class TranslationsService {
       }
       if (locale === defaultLocale) return { locale, state: 'source', fallbacks: [], ...numbers }
       if (row.type !== 'json') return { locale, state: 'translated', fallbacks: [], ...numbers }
-      // A key with no default-locale row has nothing to inherit from; `mergedBody`
-      // answers that with `null` fallbacks, which is "nothing inherited" here.
+      // A key with no live default-locale row has nothing to inherit from;
+      // `mergedBody` answers that with `null` fallbacks, which is "nothing
+      // inherited" here.
       const { fallbacks } = mergedBody(
-        source !== undefined,
-        contentOf(source?.currentVersionId),
+        hasBase,
+        bases.get(parsed.key)?.content,
         contentOf(row.currentVersionId),
         shared,
       )
@@ -135,26 +139,26 @@ export class TranslationsService {
   private async sharedPathsFor(
     ctx: ContentContext,
     key: string,
-    source: Row | undefined,
+    bases: LocaleBases,
   ): Promise<SharedPaths> {
+    // No live base is no merge at all (`mergedBody`), so there is nothing for a
+    // shared path to be kept out of — and two queries not to make for a key
+    // that only exists in translation.
+    if (!hasLiveBase(bases, key)) return NO_SHARED_PATHS
     const settings = await this.folders.effectiveSettingsFor(
       ctx.project._id,
       ctx.environment._id,
       [key],
       ctx.project.defaultLocale,
     )
-    const binding: KeyBinding = source
-      ? { schemaName: source.schemaName ?? null, boundSchema: source.boundSchema ?? null }
-      : NO_KEY_BINDING
+    // The document half says nothing of its own on purpose: what is being
+    // resolved is the *key's* schema, and the key's binding is the only place
+    // that is written down. Repeating it on both arguments would be one rule
+    // with two readers again.
     const { effectiveSchema } = effectiveSchemaOf(
-      {
-        key,
-        type: 'json',
-        schemaName: source?.schemaName ?? null,
-        boundSchema: source?.boundSchema ?? null,
-      },
+      { key, type: 'json', schemaName: null, boundSchema: null },
       settings.get(key)?.defaultSchema ?? null,
-      binding,
+      bases.get(key)?.binding ?? NO_KEY_BINDING,
     )
     if (effectiveSchema === null) return NO_SHARED_PATHS
     return this.schemas.sharedPaths(scopeOf(ctx), effectiveSchema, 'current')
