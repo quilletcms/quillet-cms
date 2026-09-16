@@ -2711,6 +2711,131 @@
         ]
       }
     },
+    "/api/v1/projects/{project}/envs/{env}/publish-impact/{key}": {
+      "get": {
+        "description": "What `publish` would do to this one document, without doing it: every check the publish runs is run inside a transaction that is then rolled back, so `problems` is exactly the 422 a publish would answer with, keyed without the `documents.N.` entry prefix, and empty when the publish would go through. `affects` lists the live documents whose *published* body inlines this key, two hops deep — the distance the delivery cache forgets on a publish. Publishing a translation reaches only pages in that locale; publishing the default locale reaches every locale, and `fallbackLocales` names the ones with no live translation of their own, which are served this version whole. Under `publish-impact/` rather than `documents/{key}/impact`, for the reason `versions/` is: a suffix after a wildcard key is ambiguous with a legal key. Refusals that are not about the content — a key that names nothing, a folder a sync source owns — are answered as the publish answers them.",
+        "operationId": "publishing.impact",
+        "parameters": [
+          {
+            "name": "locale",
+            "required": false,
+            "in": "query",
+            "description": "One of the project’s locales. Defaults to the project’s default.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug, as it was created — never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          },
+          {
+            "name": "env",
+            "required": true,
+            "in": "path",
+            "description": "The environment’s key within the project.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "prod"
+            }
+          },
+          {
+            "name": "key",
+            "required": true,
+            "in": "path",
+            "description": "The document key: a slash-separated path, substituted into the URL as written. Lowercase letters, digits, hyphens and underscores per segment.",
+            "style": "simple",
+            "allowReserved": true,
+            "schema": {
+              "type": "string",
+              "example": "docs/guides/intro"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the publish would change, and why it would be refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishImpactView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "basic": []
+          }
+        ],
+        "summary": "Preview what publishing a document would change",
+        "tags": [
+          "publishing"
+        ]
+      }
+    },
     "/api/v1/projects/{project}/envs/{env}/references/{key}": {
       "get": {
         "description": "Every live document in the environment whose current version points at this key, once per place it does. This is what the dashboard’s “Used by” panel reads, and what makes a refused delete actionable. A key that holds nothing still answers: the question is about the referrers. Under `references/` rather than `documents/{key}/references`, for the reason `versions/` is: a suffix after a wildcard key is ambiguous with the perfectly legal key `docs/references`. A link’s `ref` is reported here too, at the link’s own path. `preview` is the value of the component’s `x-quillet.preview` field in the *referrer’s* current body, trimmed and cut to 120 characters, or `null`. It is derived on every save from the schema version the save was measured against: changing a component’s preview field relabels an instance on its next save, not on the change. The dashboard labels an instance `preview ?? title ?? key`.",
@@ -7279,6 +7404,75 @@
         ],
         "additionalProperties": false,
         "description": "A project: its slug, its locales and its settings. `role` is the caller’s own membership rather than a fact about the project — `null` for an API key, which holds scopes and no role."
+      },
+      "PublishImpactView": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "published",
+              "unchanged"
+            ]
+          },
+          "affects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "locale": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "locale"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "affectsTruncated": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "fallbackLocales": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "problems": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "key",
+          "locale",
+          "version",
+          "status",
+          "affects",
+          "fallbackLocales",
+          "problems"
+        ],
+        "additionalProperties": false,
+        "description": "What publishing this document would do, computed by running every check the publish runs and then rolling back. `affects` lists live documents whose *published* body inlines this key, two hops deep — the same distance the delivery cache forgets on a publish. A draft that dropped a reference its live version still holds is the one case this misses, because `refs[]` follows the draft. `fallbackLocales` is only ever non-empty when the default locale is being published. `problems` empty means the publish would go through."
       },
       "PublishResponse": {
         "type": "object",

@@ -334,6 +334,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project}/envs/{env}/publish-impact/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview what publishing a document would change
+         * @description What `publish` would do to this one document, without doing it: every check the publish runs is run inside a transaction that is then rolled back, so `problems` is exactly the 422 a publish would answer with, keyed without the `documents.N.` entry prefix, and empty when the publish would go through. `affects` lists the live documents whose *published* body inlines this key, two hops deep — the distance the delivery cache forgets on a publish. Publishing a translation reaches only pages in that locale; publishing the default locale reaches every locale, and `fallbackLocales` names the ones with no live translation of their own, which are served this version whole. Under `publish-impact/` rather than `documents/{key}/impact`, for the reason `versions/` is: a suffix after a wildcard key is ambiguous with a legal key. Refusals that are not about the content — a key that names nothing, a folder a sync source owns — are answered as the publish answers them.
+         */
+        get: operations["publishing.impact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project}/envs/{env}/references/{key}": {
         parameters: {
             query?: never;
@@ -1146,6 +1166,24 @@ export interface components {
             /** @enum {string|null} */
             role: "viewer" | "editor" | "owner" | null;
             limits: components["schemas"]["ProjectLimits"];
+        };
+        /** @description What publishing this document would do, computed by running every check the publish runs and then rolling back. `affects` lists live documents whose *published* body inlines this key, two hops deep — the same distance the delivery cache forgets on a publish. A draft that dropped a reference its live version still holds is the one case this misses, because `refs[]` follows the draft. `fallbackLocales` is only ever non-empty when the default locale is being published. `problems` empty means the publish would go through. */
+        PublishImpactView: {
+            key: string;
+            locale: string;
+            version: number;
+            /** @enum {string} */
+            status: "published" | "unchanged";
+            affects: {
+                key: string;
+                locale: string;
+            }[];
+            /** @enum {boolean} */
+            affectsTruncated?: true;
+            fallbackLocales: string[];
+            problems: {
+                [key: string]: string;
+            };
         };
         /** @description The state of every document in the batch after the call. */
         PublishResponse: {
@@ -3025,6 +3063,81 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Conflict"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "publishing.impact": {
+        parameters: {
+            query?: {
+                /** @description One of the project’s locales. Defaults to the project’s default. */
+                locale?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
+                /** @description The document key: a slash-separated path, substituted into the URL as written. Lowercase letters, digits, hyphens and underscores per segment. */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the publish would change, and why it would be refused. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishImpactView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             /** @description The request was understood and refused, field by field. */

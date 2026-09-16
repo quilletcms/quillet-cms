@@ -383,6 +383,35 @@ export type ReferenceUse = {
  */
 export type ReferencesView = { usedBy: ReferenceUse[] }
 
+/** One live document a publish would change, by identity. */
+export type AffectedDocument = { key: string; locale: string }
+
+/** `PublishImpactView`: what publishing one document would do, before it is done. */
+export type PublishImpactView = {
+  key: string
+  locale: string
+  /** The version that would go live. */
+  version: number
+  status: 'published' | 'unchanged'
+  /**
+   * Live documents whose published body inlines this key, within
+   * `REFERRER_HOPS`; sorted by key then locale.
+   */
+  affects: AffectedDocument[]
+  /** Present, and `true`, when more than `MAX_AFFECTED` were found at some hop. */
+  affectsTruncated?: true
+  /**
+   * Locales that will be served this version because they have no live
+   * translation of their own.
+   */
+  fallbackLocales: string[]
+  /**
+   * Why the publish would be refused, keyed as the publish would key it minus
+   * the entry prefix; empty when it would go through.
+   */
+  problems: Record<string, string>
+}
+
 /** One entry of a document's history. Immutable, so there is nothing to hide. */
 export type DocumentVersionView = {
   number: number
