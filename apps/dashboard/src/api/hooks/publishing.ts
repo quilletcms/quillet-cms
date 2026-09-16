@@ -140,6 +140,7 @@ function usePublishing(slug: string, env: string, live: boolean) {
       for (const { key } of documents) {
         void queryClient.invalidateQueries({ queryKey: ['document', slug, env, key] })
         void queryClient.invalidateQueries({ queryKey: ['versions', slug, env, key] })
+        void queryClient.invalidateQueries({ queryKey: qk.translations(slug, env, key) })
       }
       void queryClient.invalidateQueries({ queryKey: ['documents', slug, env] })
     },
