@@ -146,6 +146,36 @@ export const referencesViewSchema = z.strictObject({ usedBy: z.array(referenceUs
     'exactly what somebody opens this to find.',
 })
 
+/** `PublishImpactView`: what publishing one document would do, before it is done. */
+export const publishImpactViewSchema = z
+  .strictObject({
+    key: z.string(),
+    locale: z.string(),
+    /** The version that would go live. */
+    version: z.number(),
+    status: z.enum(['published', 'unchanged']),
+    /** Sorted by key then locale, capped at 200 per hop. */
+    affects: z.array(z.strictObject({ key: z.string(), locale: z.string() })),
+    /** Present, and `true`, when a hop found more than the cap. */
+    affectsTruncated: z.literal(true).optional(),
+    fallbackLocales: z.array(z.string()),
+    /**
+     * Field path → message, as the publish’s own 422 keys them minus the
+     * `documents.N.` prefix.
+     */
+    problems: z.record(z.string(), z.string()),
+  })
+  .meta({
+    description:
+      'What publishing this document would do, computed by running every check the ' +
+      'publish runs and then rolling back. `affects` lists live documents whose ' +
+      '*published* body inlines this key, two hops deep — the same distance the delivery ' +
+      'cache forgets on a publish. A draft that dropped a reference its live version ' +
+      'still holds is the one case this misses, because `refs[]` follows the draft. ' +
+      '`fallbackLocales` is only ever non-empty when the default locale is being ' +
+      'published. `problems` empty means the publish would go through.',
+  })
+
 /** `PublishResult`: the state of one document after a publish or an unpublish. */
 export const publishResultSchema = z
   .strictObject({

@@ -93,7 +93,7 @@ const versionsQuerySchema = z.object({
  * schema — a locale the project does not declare is a 422, and only the project
  * knows which those are — so this describes the shape and nothing more.
  */
-const localeQuerySchema = z.object({
+export const localeQuerySchema = z.object({
   locale: z
     .string()
     .optional()

@@ -2,7 +2,11 @@ import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
-import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
+import {
+  FieldValidationException,
+  type FieldErrorBody,
+  type FieldErrors,
+} from '../common/errors/field-error'
 import type { IdLike } from '../common/id'
 import { linkRefsOf } from '../schemas/links'
 import {
@@ -67,7 +71,7 @@ export const COULD_NOT_UNPUBLISH = 'Could not unpublish.'
 
 /** What a batch says about a key that names nothing it could publish. */
 const NOT_FOUND = 'Document not found.'
-const NOTHING_TO_PUBLISH = 'This document has no content to publish.'
+export const NOTHING_TO_PUBLISH = 'This document has no content to publish.'
 
 /**
  * A document whose `currentVersionId` names a version that is not there.
@@ -86,6 +90,24 @@ class DanglingVersionException extends HttpException {
   constructor() {
     super({ error: 'internal', message: 'Something went wrong.' }, HttpStatus.INTERNAL_SERVER_ERROR)
   }
+}
+
+/**
+ * Thrown by `dryRun` to roll its transaction back. Never leaves the method: it
+ * is how a check that had to run inside a transaction — `assertPublishable`
+ * rewrites a body it sanitises — is undone without a second code path that
+ * does everything except write.
+ */
+class DryRunRollback extends Error {}
+
+/** What a publish would do, without doing it. */
+export type DryRun = {
+  results: PublishResult[]
+  /**
+   * Why the publish would be refused, keyed as a 422 would key it; empty when
+   * it would go through.
+   */
+  problems: FieldErrors
 }
 
 /**
@@ -225,6 +247,71 @@ export class PublishingService {
         },
       }
     })
+  }
+
+  /**
+   * The publish, up to the moment it would write, then undone.
+   *
+   * Every check the real publish runs — the batch loaded the same way, the
+   * same `assertPublishable` — inside a transaction that is always aborted.
+   * That is deliberate rather than lazy: a summary built from a *different*
+   * set of checks would sooner or later promise a publish the publish then
+   * refuses. The cost is one aborted transaction, which is cheaper than being
+   * wrong.
+   *
+   * Refusals that are not about the content — a key that names nothing, a
+   * folder a sync source owns, a document with no version — are thrown, as the
+   * publish throws them: they are answers to "may I ask?", not to "what would
+   * happen?".
+   */
+  async dryRun(ctx: ContentContext, targets: PublishTarget[]): Promise<DryRun> {
+    const resolved = resolveTargets(ctx, targets, COULD_NOT_PUBLISH)
+    await assertMayWriteAll(
+      this.folders,
+      ctx,
+      resolved.map((target) => target.parsed),
+    )
+
+    const session = await this.connection.startSession()
+    let out: DryRun | null = null
+    try {
+      await session.withTransaction(async () => {
+        const { documents, versionOf } = await this.load(ctx, resolved, COULD_NOT_PUBLISH, session)
+        let problems: FieldErrors = {}
+        try {
+          await this.assertPublishable(ctx, documents, resolved, session, COULD_NOT_PUBLISH)
+        } catch (error) {
+          if (!(error instanceof FieldValidationException)) throw error
+          problems = (error.getResponse() as FieldErrorBody).fields
+        }
+        const results = documents.map((document) => {
+          const current = document.currentVersionId
+          if (!current) {
+            throw new FieldValidationException(
+              { [document.key]: NOTHING_TO_PUBLISH },
+              COULD_NOT_PUBLISH,
+            )
+          }
+          const version = versionOf(current)
+          if (!version) this.refuseDangling(ctx, document, current)
+          const live = document.publishedVersionId?.equals(current) ?? false
+          return this.stateOf(
+            document,
+            version.number,
+            live ? version.publishedAt : null,
+            live ? 'unchanged' : 'published',
+          )
+        })
+        out = { results, problems }
+        throw new DryRunRollback()
+      })
+    } catch (error) {
+      if (!(error instanceof DryRunRollback)) throw error
+    } finally {
+      await session.endSession()
+    }
+    if (out === null) throw new Error('dryRun: the transaction callback did not run')
+    return out
   }
 
   /**
