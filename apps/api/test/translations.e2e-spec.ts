@@ -224,10 +224,15 @@ describe('translation status', () => {
       })
       .expect(200)
     await it.api.del('landing/spring', 'en-US').expect(204)
-    // Written back with no `schema` of its own: the key's binding is the one
-    // the deleted row still holds, and the shared paths are read from it. Lose
-    // it and `sku` — supplied in en-US, absent in de-DE — becomes an inherited
-    // field, which would report the German translation as `partial`.
+    // Written back with no `schema` of its own. What this pins is that the
+    // binding survives the round trip at all: the delete does not clear
+    // `schemaName`/`boundSchema`, and a write with nothing to say about the
+    // schema revives the row with them still on it — so the shared paths are
+    // still read from `page`. Lose them and `sku` — supplied in en-US, absent
+    // in de-DE — becomes an inherited field, which would report the German
+    // translation as `partial`. (The translations route's own reading of a
+    // *still-deleted* row for its binding is not observable here: with no live
+    // base there is no merge, so `sharedPathsFor` never asks.)
     await it.api
       .put('landing/spring', 'en-US', {
         type: 'json',
@@ -236,8 +241,10 @@ describe('translation status', () => {
       .expect(200)
 
     const res = await translations(it, 'landing/spring').expect(200)
-    // The base is back — a fresh row, numbered from 1 again — so this is a real
-    // merge rather than the "nothing to inherit from" answer above.
+    // The base is back, so this is a real merge rather than the "nothing to
+    // inherit from" answer above. Still version 1: a write to a deleted key
+    // revives the same row (`documents.service.ts`), and this one puts back
+    // byte-identical content, so there is no new version to append.
     expect(res.body.locales[0]).toMatchObject({ locale: 'en-US', state: 'source', version: 1 })
     expect(res.body.locales[1]).toMatchObject({
       locale: 'de-DE',
