@@ -23,6 +23,7 @@ import {
   type MemberView,
   type MintedKeyView,
   type ProjectView,
+  type PublishImpactView,
   type PublishResponse,
   type PublishResult,
   type ReferencesView,
@@ -65,6 +66,7 @@ const LINK_SCHEME = 'Use an http, https, mailto or tel address.'
 const LINK_SCHEMES = ['http:', 'https:', 'mailto:', 'tel:']
 const COULD_NOT_VALIDATE = 'Could not validate the documents.'
 const COULD_NOT_LIST_REFERENCES = 'Could not list the references.'
+const COULD_NOT_PUBLISH = 'Could not publish.'
 const IN_USE = 'This document is referenced by other documents; remove those references first.'
 const LAST_OWNER = 'A project must keep at least one owner. Add another owner first.'
 const COULD_NOT_CHANGE_MEMBERS = 'Could not change the project members.'
@@ -298,7 +300,10 @@ const KEY_SEGMENT = 8
  * the last is the route's own. `resource` is checked rather than searched for,
  * so a handler mounted on the wrong pattern fails loudly here.
  */
-function keyOf(request: Request, resource: 'documents' | 'versions' | 'references'): string {
+function keyOf(
+  request: Request,
+  resource: 'documents' | 'versions' | 'references' | 'publish-impact',
+): string {
   const segments = new URL(request.url).pathname.split('/')
   if (segments[KEY_SEGMENT - 1] !== resource) {
     throw new Error(`Expected /${resource}/ before the key in ${request.url}`)
@@ -1240,6 +1245,64 @@ export const handlers: RequestHandler[] = [
     publish(String(params.project), request, false),
   ),
 
+  http.get('/api/v1/projects/:project/envs/:env/publish-impact/*', ({ params, request }) => {
+    const denied = refuse(String(params.project), 'viewer')
+    if (denied) return denied
+    const key = keyOf(request, 'publish-impact')
+    const asked = new URL(request.url).searchParams.get('locale')
+    const locale = asked || fx.project.defaultLocale
+    if (!fx.project.locales.includes(locale)) {
+      return invalid(
+        { locale: `This project does not have a ${locale} locale.` },
+        COULD_NOT_PUBLISH,
+      )
+    }
+    const document = state.documents.get(documentId(key, locale))
+    if (!document) return invalid({ [key]: 'Document not found.' }, COULD_NOT_PUBLISH)
+    if (document.version === null) {
+      return invalid({ [key]: 'This document has no content to publish.' }, COULD_NOT_PUBLISH)
+    }
+    const isDefault = locale === fx.project.defaultLocale
+
+    // Live rows whose body points here, in this locale or — for the default
+    // locale — in every locale. One hop: the double has no second one to prove.
+    const affects = rowsInKeyOrder()
+      .filter(
+        (row) =>
+          row.publishedVersion !== null &&
+          (isDefault || row.locale === locale) &&
+          referencesIn(row).some((reference) => reference.key === key),
+      )
+      .map((row) => ({ key: row.key, locale: row.locale }))
+    const live = new Set(
+      rowsInKeyOrder()
+        .filter((row) => row.key === key && row.publishedVersion !== null)
+        .map((row) => row.locale),
+    )
+    const fallbackLocales = isDefault
+      ? fx.project.locales.filter((other) => other !== locale && !live.has(other))
+      : []
+    // The one refusal a screen needs shown: a reference to something not live.
+    const problems: Record<string, string> = {}
+    for (const reference of referencesIn(document)) {
+      const target = state.documents.get(documentId(reference.key, fx.project.defaultLocale))
+      if (!target || target.publishedVersion === null) {
+        problems[reference.path === '' ? 'content' : `content.${reference.path}`] =
+          `Publish "${reference.key}" first.`
+      }
+    }
+    const view: PublishImpactView = {
+      key,
+      locale,
+      version: document.version,
+      status: document.publishedVersion === document.version ? 'unchanged' : 'published',
+      affects,
+      fallbackLocales,
+      problems,
+    }
+    return HttpResponse.json(view)
+  }),
+
   // ── keys ──────────────────────────────────────────────────────────────────
   http.get('/api/v1/projects/:project/keys', ({ params }) => {
     const denied = refuse(String(params.project), 'owner')
@@ -1741,7 +1804,7 @@ async function publish(slug: string, request: Request, live: boolean): Promise<R
   if (denied) return denied
   const body = (await request.json()) as { documents?: Target[] }
   const targets = body.documents ?? []
-  const message = live ? 'Could not publish.' : 'Could not unpublish.'
+  const message = live ? COULD_NOT_PUBLISH : 'Could not unpublish.'
 
   const missing: Record<string, string> = {}
   for (const target of targets) {

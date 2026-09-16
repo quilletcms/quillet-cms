@@ -39,6 +39,9 @@ export const qk = {
   instances: (slug: string, env: string, name: string) => ['instances', slug, env, name] as const,
   references: (slug: string, env: string, key: string, locale: string) =>
     ['references', slug, env, key, locale] as const,
+  /** What a publish of one document would change; per locale because the reach is. */
+  publishImpact: (slug: string, env: string, key: string, locale: string) =>
+    ['publish-impact', slug, env, key, locale] as const,
   /**
    * A page of a project's files, by the filters that produced it: a search and
    * a type are part of the key, so clearing one is a step back to a page
