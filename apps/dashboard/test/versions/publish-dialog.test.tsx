@@ -138,6 +138,19 @@ describe('the publish confirmation', () => {
     expect(await within(dialog).findByText('Version 2 goes live for readers.')).toBeInTheDocument()
   })
 
+  it('tells a viewer why there is no summary, and leaves the button shut', async () => {
+    // Reading what a publish would change *is* the publish's own work, so the
+    // route needs `content:publish` — the editor role for a person. A viewer
+    // opening the dialog gets the refusal in it and no way past.
+    state.role = 'viewer'
+    controls()
+    const dialog = await openDialog()
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'This needs the editor role.',
+    )
+    expect(within(dialog).getByRole('button', { name: 'Publish' })).toBeDisabled()
+  })
+
   it('keeps the dialog open and shows why when the publish itself fails', async () => {
     const onPublish = vi.fn(async () => {
       throw new Error('refused')
