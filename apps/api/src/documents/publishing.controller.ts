@@ -193,9 +193,12 @@ export class PublishingController {
       'entry prefix, and empty when the publish would go through. `affects` lists the ' +
       'live documents whose *published* body inlines this key, two hops deep — the ' +
       'distance the delivery cache forgets on a publish. Publishing a translation ' +
-      'reaches only pages in that locale; publishing the default locale reaches every ' +
-      'locale, and `fallbackLocales` names the ones with no live translation of their ' +
-      'own, which are served this version whole. Under `publish-impact/` rather than ' +
+      'reaches every reader of that locale: an inlined reference is resolved in the ' +
+      'reader’s locale, so a referrer live only in the default locale is reached too, ' +
+      'and each affected document is listed once under the reader’s locale. Publishing ' +
+      'the default locale reaches every locale, and `fallbackLocales` names the ones ' +
+      'with no live translation of their own, which are served this version whole. ' +
+      'Under `publish-impact/` rather than ' +
       '`documents/{key}/impact`, for the reason `versions/` is: a suffix after a wildcard ' +
       'key is ambiguous with a legal key. Refusals that are not about the content — a ' +
       'key that names nothing, a folder a sync source owns — are answered as the publish ' +
