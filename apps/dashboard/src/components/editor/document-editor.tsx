@@ -132,6 +132,12 @@ export function DocumentEditor({
   // settings and a schema are rules rather than content, and nothing resolves
   // a `{ "$ref" }` in them.
   const referable = doc.type === 'json' && !isIndex && !isSchemaKey(doc.key)
+  // A schema and a folder's settings are rules rather than content: they are
+  // written in the default locale and nothing merges a translation of them, so
+  // a panel counting their locales would be counting a thing that does not
+  // exist. Not `referable`, which also excludes Markdown and text — those are
+  // content, and they are translated.
+  const translatable = locales.length > 1 && !isIndex && !isSchemaKey(doc.key)
 
   const {
     schemaName,
@@ -621,7 +627,7 @@ export function DocumentEditor({
               rather than about the locale on screen: it is what says whether
               there is anywhere else to go. A project with one locale has no
               translations, and an empty list saying so would be furniture. */}
-          {locales.length > 1 ? (
+          {translatable ? (
             <TranslationsPanel slug={slug} env={env} documentKey={doc.key} locale={doc.locale} />
           ) : null}
 
