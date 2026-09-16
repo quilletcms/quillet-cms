@@ -66,7 +66,9 @@ export type PublishResponse = { results: PublishResult[] }
  * A separate controller from the document routes for the same reason the
  * service is separate: the two that move a pointer need `content:publish`,
  * which a key can hold without ever being allowed to change a single byte of
- * content. The preview needs only `content:read`, because it moves nothing.
+ * content. The preview needs it too: it moves nothing, but reaching its answer
+ * costs what a publish costs, and "may I preview a publish" is the same
+ * question as "may I publish".
  */
 @Controller('api/v1/projects/:project/envs/:env')
 @UseGuards(ActorGuard, ProjectRoleGuard, EnvironmentParamGuard)
@@ -170,8 +172,17 @@ export class PublishingController {
   }
 
   @Get('publish-impact/*key')
+  // `viewer` with `content:publish` carrying the weight, exactly as the two
+  // routes above: the scope is the requirement and the role is only the floor,
+  // so a CI key minted to promote a release can ask what a release would do
+  // without being allowed to rewrite a byte of it first.
   @RequireRole('viewer')
-  @RequireScope('content:read')
+  // The publish's scope rather than `content:read`, because this asks the
+  // publish's question. It is a read of the *answer*, but reaching that answer
+  // opens a transaction and can take a document lock on a dirty rich text
+  // body — the same cost, and the same authority, as the publish itself. "May
+  // I preview a publish" is "may I publish".
+  @RequireScope('content:publish')
   @ApiRoute({
     id: 'publishing.impact',
     summary: 'Preview what publishing a document would change',
@@ -188,7 +199,10 @@ export class PublishingController {
       '`documents/{key}/impact`, for the reason `versions/` is: a suffix after a wildcard ' +
       'key is ambiguous with a legal key. Refusals that are not about the content — a ' +
       'key that names nothing, a folder a sync source owns — are answered as the publish ' +
-      'answers them.',
+      'answers them. Needs `content:publish`, not `content:read`: reaching the answer runs ' +
+      'the publish inside a transaction and can lock a document whose rich text body the ' +
+      'publish would rewrite, so asking what a publish would do carries the publish’s own ' +
+      'cost and its own authority.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: localeQuerySchema,

@@ -1,6 +1,14 @@
 import type { INestApplication } from '@nestjs/common'
 import request from 'supertest'
-import { createProject, docs, registerAndLogin, type DocumentsClient } from './helpers/factory'
+import {
+  basicAuth,
+  createKey,
+  createProject,
+  docs,
+  registerAndLogin,
+  type DocumentsClient,
+  type TestAuth,
+} from './helpers/factory'
 import { withTestApp, type TestApp } from './setup'
 
 const HERO = {
@@ -32,6 +40,24 @@ const SECTION = {
   properties: { hero: { type: 'object', 'x-quillet': { ref: 'hero' } } },
   additionalProperties: false,
 }
+
+/** `body` as plain text: what it was on Monday, so a save sanitises nothing. */
+const PLAIN_NOTE = {
+  type: 'object',
+  properties: { body: { type: 'string' } },
+  additionalProperties: false,
+}
+
+/** The same field on Tuesday. Only a publish measures a body against this. */
+const RICH_NOTE = {
+  type: 'object',
+  properties: { body: { type: 'string', 'x-quillet': { widget: 'richtext' } } },
+  additionalProperties: false,
+}
+
+/** What the sanitiser strips, and what it leaves. */
+const DIRTY = '<p onclick="steal()">Hi<script>steal()</script></p>'
+const CLEAN = '<p>Hi</p>'
 
 type Fixture = { api: DocumentsClient; cookie: string[]; slug: string }
 
@@ -66,11 +92,21 @@ describe('publish impact', () => {
     return { api, cookie, slug: project.slug }
   }
 
-  function impact(it: Fixture, key: string, locale?: string): request.Test {
+  function impact(it: Fixture, key: string, locale?: string, auth?: TestAuth): request.Test {
     const query = locale ? `?locale=${locale}` : ''
-    return request(app.getHttpServer())
-      .get(`/api/v1/projects/${it.slug}/envs/prod/publish-impact/${key}${query}`)
-      .set('Cookie', it.cookie)
+    const req = request(app.getHttpServer()).get(
+      `/api/v1/projects/${it.slug}/envs/prod/publish-impact/${key}${query}`,
+    )
+    const credential = auth ?? it.cookie
+    return Array.isArray(credential)
+      ? req.set('Cookie', credential)
+      : req.set('Authorization', credential)
+  }
+
+  /** A CLI key on this project holding exactly `scopes`. */
+  async function key(it: Fixture, ...scopes: string[]): Promise<string> {
+    const minted = await createKey(app, it.cookie, it.slug, { name: 'CLI', scopes })
+    return basicAuth(minted.keyId, minted.secret)
   }
 
   it('says a draft would go live and nothing else changes', async () => {
@@ -253,6 +289,49 @@ describe('publish impact', () => {
     expect(refused.body.fields).toEqual({
       'documents.0.content.hero': 'Publish "components/hero" first.',
     })
+  })
+
+  it('rolls back the one write a dry run can make: the publish’s sanitise', async () => {
+    const it = await fixture()
+    // The body is stored while `note.body` is a plain string, so the *save*
+    // sanitiser has no rich text path to work on and the markup survives. The
+    // schema then becomes rich text and goes live, which is the “text on
+    // Monday, richtext on Tuesday” case the publish exists to catch: the next
+    // publish of this document rewrites the stored version in place.
+    await it.api.put('_schemas/note', 'en-US', { type: 'json', content: PLAIN_NOTE }).expect(200)
+    await it.api.publish([{ key: '_schemas/note' }]).expect(200)
+    await it.api
+      .put('components/note', 'en-US', { type: 'json', content: { body: DIRTY }, schema: 'note' })
+      .expect(200)
+    await it.api.put('_schemas/note', 'en-US', { type: 'json', content: RICH_NOTE }).expect(200)
+    await it.api.publish([{ key: '_schemas/note' }]).expect(200)
+
+    const before = await it.api.get('components/note').expect(200)
+    expect(before.body.content).toEqual({ body: DIRTY })
+
+    await impact(it, 'components/note').expect(200)
+
+    const after = await it.api.get('components/note').expect(200)
+    expect(after.body.content).toEqual({ body: DIRTY })
+    expect(after.body.contentHash).toBe(before.body.contentHash)
+    expect(after.body.version).toBe(before.body.version)
+
+    // And the write the dry run undid is real: the publish makes it.
+    await it.api.publish([{ key: 'components/note' }]).expect(200)
+    const published = await it.api.get('components/note').expect(200)
+    expect(published.body.content).toEqual({ body: CLEAN })
+    expect(published.body.contentHash).not.toBe(before.body.contentHash)
+  })
+
+  it('needs the publish’s own scope, because it does the publish’s own work', async () => {
+    const it = await fixture()
+    const readOnly = await key(it, 'content:read')
+    const refused = await impact(it, 'components/hero', undefined, readOnly).expect(403)
+    expect(refused.body.message).toMatch(/content:publish/)
+
+    const publisher = await key(it, 'content:read', 'content:publish')
+    const allowed = await impact(it, 'components/hero', undefined, publisher).expect(200)
+    expect(allowed.body.key).toBe('components/hero')
   })
 
   it('refuses a key that names nothing the way a publish does', async () => {
