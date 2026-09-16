@@ -1940,6 +1940,15 @@ change in behaviour — they were true before and undocumented.
   same code as a referenced document's refusal, a different `usedBy` shape (documented as
   `LocaleInUse`). Nothing is changed.
 
+### What changed for clients in the editorial-confidence work
+
+- `GET /api/v1/projects/{project}/envs/{env}/publish-impact/{key}?locale=` answers what
+  `publish` would do to that document without doing it: the version that would go live, the
+  live documents whose published body inlines the key (two hops), the locales served by
+  fallback, and the exact `problems` a publish would refuse with — the 422's `fields`,
+  keyed without the `documents.N.` prefix, and empty when the publish would go through.
+  Read-only; needs `content:publish`, as the publish itself does.
+
 ## Layout
 
 ```
