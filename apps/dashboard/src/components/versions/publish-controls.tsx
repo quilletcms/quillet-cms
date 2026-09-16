@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { CircleCheck, CircleDashed, EllipsisVertical, TriangleAlert } from 'lucide-react'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { PublishDialog } from '@/components/versions/publish-dialog'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -18,12 +19,28 @@ const SAVE_FIRST = 'Save first'
 const NOTHING_SAVED = 'There is nothing saved to publish yet.'
 
 interface PublishControlsProps {
+  /** The project and environment the confirmation reads its summary from. */
+  slug: string
+  env: string
   /** The document as the API last described it — never a guess about it. */
   document: DocumentView
   /** Whether the editor is holding an edit the API has not seen. */
   dirty: boolean
-  onPublish: () => void
+  /**
+   * Awaited, because the confirmation stays open until it lands and closes
+   * only if it worked — a dialog that dismissed itself on a refusal would
+   * leave the person with no answer at all.
+   */
+  onPublish: () => void | Promise<void>
   onUnpublish: () => void | Promise<void>
+  /**
+   * Why the last publish failed, if it did — the same bargain `unpublishError`
+   * makes, for the same reason: the dialog is in front of the overlay and a
+   * banner behind one is a message nobody can read.
+   */
+  publishError?: string | null
+  /** Called when the publish confirmation closes, so the caller can clear it. */
+  onPublishClosed?: () => void
   /**
    * Why the last unpublish failed, if it did. It belongs in the confirmation
    * rather than on the page: the dialog is what the person is looking at, and a
@@ -54,17 +71,29 @@ interface PublishControlsProps {
  * something other than what is on screen — the reason is spelled out as the
  * button's description rather than left to a greyed-out rectangle (spec §9.4),
  * and the button stays in reach so the description can be heard.
+ *
+ * The button asks before it does anything (feature review F1). What a publish
+ * reaches is not visible from the document it is pressed on: a component goes
+ * live inside every page that inlines it, and the default locale is served to
+ * every locale with no translation of its own. `PublishDialog` reads all of
+ * that from the API and says it, so the press is a decision rather than a
+ * guess.
  */
 export function PublishControls({
+  slug,
+  env,
   document,
   dirty,
   onPublish,
   onUnpublish,
+  publishError = null,
+  onPublishClosed,
   unpublishError = null,
   onUnpublishClosed,
   defaultLocale,
 }: PublishControlsProps) {
   const [confirming, setConfirming] = useState(false)
+  const [publishing, setPublishing] = useState(false)
   const hintId = useId()
   // Where focus goes when the confirmation closes. Left to Radix it would go
   // to whatever had focus when the dialog opened — the menu item, which
@@ -125,7 +154,7 @@ export function PublishControls({
         // enabled button is a rule nobody is being held to.
         aria-describedby={blocked === null ? undefined : hintId}
         onClick={() => {
-          if (blocked === null) onPublish()
+          if (blocked === null) setPublishing(true)
         }}
       >
         Publish
@@ -135,6 +164,27 @@ export function PublishControls({
           {blocked}
         </span>
       )}
+
+      {/* Unconditionally, unlike the unpublish confirmation below: a draft
+          nobody has published yet is exactly what Publish is for. Closed, it
+          asks the API nothing — the query is `enabled` only while it is
+          open. */}
+      <PublishDialog
+        slug={slug}
+        env={env}
+        document={document}
+        open={publishing}
+        onOpenChange={(next) => {
+          setPublishing(next)
+          // Closing settles the question either way, the rule the unpublish
+          // confirmation already follows.
+          if (!next) onPublishClosed?.()
+        }}
+        error={publishError}
+        onConfirm={async () => {
+          await onPublish()
+        }}
+      />
 
       {live ? (
         <>

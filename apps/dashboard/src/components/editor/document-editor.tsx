@@ -113,12 +113,6 @@ export function DocumentEditor({
   // button that quietly published its neighbours would be the worst kind of
   // surprise. Memoised so the controls are not handed a new array every render.
   const targets = useMemo(() => [{ key: doc.key, locale: doc.locale }], [doc.key, doc.locale])
-  // Publish only. An unpublish that failed is already answered inside the
-  // confirmation that asked for it (`unpublishError` below), and a second copy
-  // in a banner *behind* the modal is a message nobody can read — one that
-  // would still be there after the dialog closed, about a question the person
-  // had already walked away from.
-  const publishError = publish.error
 
   const dirty = draft.dirty || metadataDirty
   const canSave = dirty && draft.valid && !draft.saving
@@ -449,22 +443,25 @@ export function DocumentEditor({
           Save
         </Button>
         <PublishControls
+          slug={slug}
+          env={env}
           document={doc}
           dirty={dirty}
           defaultLocale={defaultLocale}
-          // `mutate` rather than `mutateAsync`: the only thing to do with a
-          // refusal is to say so, which the banner below does from the
-          // mutation's own error.
-          onPublish={() => publish.mutate(targets)}
-          // Awaited, because the confirmation stays open until it lands and
-          // closes only if it worked — a dialog that dismissed itself on a
-          // refusal would leave the banner behind it as the only clue.
+          // Both awaited, because both confirmations stay open until the call
+          // lands and close only if it worked — a dialog that dismissed itself
+          // on a refusal would leave nothing on screen to explain it.
+          onPublish={async () => {
+            await publish.mutateAsync(targets)
+          }}
           onUnpublish={async () => {
             await unpublish.mutateAsync(targets)
           }}
-          // The confirmation stays open on a refusal and says why, in front of
-          // the overlay rather than behind it; the page-level banner below is
-          // for the failures that happen with no dialog on screen.
+          // Both refusals are answered inside the confirmation that asked for
+          // them, in front of the overlay rather than behind it: a modal hides
+          // the page from sight and from assistive technology alike.
+          publishError={publish.error === null ? null : readMessage(publish.error)}
+          onPublishClosed={publish.reset}
           unpublishError={unpublish.error === null ? null : readMessage(unpublish.error)}
           onUnpublishClosed={unpublish.reset}
         />
@@ -534,16 +531,6 @@ export function DocumentEditor({
           {metadataBanner}
         </Banner>
       )}
-
-      {/* Page-level, because a refusal to publish is about the document and
-          the person's permissions rather than about any field on screen
-          (spec §9.2). The pill above is untouched by it: it says what the API
-          last reported, which after a failed publish is still the truth. */}
-      {publishError ? (
-        <Banner tone="error" title="Could not change what is published">
-          {readMessage(publishError)}
-        </Banner>
-      ) : null}
 
       {/* A schema that could not be *read* is a different fact from a schema
           that is not there, and the closure cannot tell them apart on its own:
