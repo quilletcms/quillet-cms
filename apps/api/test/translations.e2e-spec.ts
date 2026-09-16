@@ -172,6 +172,80 @@ describe('translation status', () => {
     })
   })
 
+  it('keeps a translation whole when the default locale is deleted', async () => {
+    const it = await fixture()
+    await it.api
+      .put('landing/spring', 'en-US', {
+        type: 'json',
+        content: { title: 'Spring', sku: 'A1', body: 'Hello' },
+        schema: 'page',
+      })
+      .expect(200)
+    await it.api
+      .put('landing/spring', 'de-DE', {
+        type: 'json',
+        content: { title: 'Frühling', body: 'Hallo' },
+      })
+      .expect(200)
+    await it.api.del('landing/spring', 'en-US').expect(204)
+
+    const res = await translations(it, 'landing/spring').expect(200)
+    // A soft-deleted row still carries the key's binding, and reading it back
+    // as a *base* would make every German field look inherited from a document
+    // readers can no longer be served. There is nothing to inherit from now, so
+    // the German row is whole on its own.
+    expect(res.body.locales[0]).toMatchObject({
+      locale: 'en-US',
+      state: 'missing',
+      fallbacks: [],
+      version: null,
+      publishedVersion: null,
+    })
+    expect(res.body.locales[1]).toMatchObject({
+      locale: 'de-DE',
+      state: 'translated',
+      fallbacks: [],
+    })
+  })
+
+  it('still knows which fields are shared when the default locale comes back', async () => {
+    const it = await fixture()
+    await it.api
+      .put('landing/spring', 'en-US', {
+        type: 'json',
+        content: { title: 'Spring', sku: 'A1', body: 'Hello' },
+        schema: 'page',
+      })
+      .expect(200)
+    await it.api
+      .put('landing/spring', 'de-DE', {
+        type: 'json',
+        content: { title: 'Frühling', body: 'Hallo' },
+      })
+      .expect(200)
+    await it.api.del('landing/spring', 'en-US').expect(204)
+    // Written back with no `schema` of its own: the key's binding is the one
+    // the deleted row still holds, and the shared paths are read from it. Lose
+    // it and `sku` — supplied in en-US, absent in de-DE — becomes an inherited
+    // field, which would report the German translation as `partial`.
+    await it.api
+      .put('landing/spring', 'en-US', {
+        type: 'json',
+        content: { title: 'Spring', sku: 'A1', body: 'Hello' },
+      })
+      .expect(200)
+
+    const res = await translations(it, 'landing/spring').expect(200)
+    // The base is back — a fresh row, numbered from 1 again — so this is a real
+    // merge rather than the "nothing to inherit from" answer above.
+    expect(res.body.locales[0]).toMatchObject({ locale: 'en-US', state: 'source', version: 1 })
+    expect(res.body.locales[1]).toMatchObject({
+      locale: 'de-DE',
+      state: 'translated',
+      fallbacks: [],
+    })
+  })
+
   it('answers 404 for a key with no document in any locale', async () => {
     const it = await fixture()
     const res = await translations(it, 'landing/nowhere').expect(404)
