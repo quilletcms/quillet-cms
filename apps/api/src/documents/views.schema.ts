@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { content, isoDateTime, nullableIsoDateTime } from '../openapi/wire'
 import { DOCUMENT_TYPES } from './folder-settings'
 import { PUBLISH_STATUSES } from './publishing.service'
+import { TRANSLATION_STATES } from './translations.service'
 import { SCHEMA_SOURCES, SEARCHABLE_SOURCES } from './views'
 
 /**
@@ -174,6 +175,36 @@ export const publishImpactViewSchema = z
       'still holds is the one case this misses, because `refs[]` follows the draft. ' +
       '`fallbackLocales` is only ever non-empty when the default locale is being ' +
       'published. `problems` empty means the publish would go through.',
+  })
+
+/** `TranslationStatus`: how complete one locale of a key is. */
+export const translationStatusSchema = z
+  .strictObject({
+    locale: z.string(),
+    state: z.enum(TRANSLATION_STATES),
+    /** Dotted, root-relative, never a shared path; empty unless `partial`. */
+    fallbacks: z.array(z.string()),
+    version: z.number().nullable(),
+    publishedVersion: z.number().nullable(),
+  })
+  .meta({ description: 'One locale of a key: whether it exists, and what it still inherits.' })
+
+/** `TranslationsView`: every project locale of one key. */
+export const translationsViewSchema = z
+  .strictObject({
+    key: z.string(),
+    defaultLocale: z.string(),
+    locales: z.array(translationStatusSchema),
+  })
+  .meta({
+    description:
+      'Every locale the project has, in its order, and how complete each is for this key ' +
+      '— measured on the *current* versions, which is what the dashboard edits, with the ' +
+      'same merge a save and a publish use. `source` is the default locale; `missing` is a ' +
+      'locale with no row; `partial` inherits at least one translatable field; ' +
+      '`translated` inherits none. Fields the component shares across locales ' +
+      '(`translatable: false`) are never counted as missing. Markdown and text documents ' +
+      'are `missing` or `translated`, never `partial`.',
   })
 
 /** `PublishResult`: the state of one document after a publish or an unpublish. */

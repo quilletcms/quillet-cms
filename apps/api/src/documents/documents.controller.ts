@@ -30,7 +30,8 @@ import { DocumentsService } from './documents.service'
 import { EnvironmentParamGuard } from './environment-param'
 import { DOCUMENT_TYPES } from './folder-settings'
 import { COULD_NOT_SAVE, documentBodySchema, joinKey } from './inputs'
-import type { DocumentView, ReferencesView } from './views'
+import { TranslationsService } from './translations.service'
+import type { DocumentView, ReferencesView, TranslationsView } from './views'
 
 const MAX_LIMIT = 500
 const DEFAULT_LIMIT = 100
@@ -120,6 +121,7 @@ export class DocumentsController {
   constructor(
     private readonly documents: DocumentsService,
     private readonly queries: DocumentsQueryService,
+    private readonly translationsService: TranslationsService,
   ) {}
 
   @Get('documents')
@@ -456,6 +458,31 @@ export class DocumentsController {
     @Query('locale') locale?: string,
   ): Promise<ReferencesView> {
     return this.queries.references(contextOf(req), joinKey(key), locale)
+  }
+
+  @Get('translations/*key')
+  @RequireRole('viewer')
+  @RequireScope('content:read')
+  @ApiRoute({
+    id: 'documents.translations',
+    summary: 'How complete each locale of a document is',
+    description:
+      'Every project locale, in the project’s order, and whether this key exists in it ' +
+      'and what it still inherits — measured on the *current* versions with the same ' +
+      'merge a save and a publish use, so this, the editor’s inherited-fields panel and ' +
+      'a publish’s refusal cannot disagree. Fields the component shares across locales ' +
+      'are never counted as missing. Under `translations/` rather than ' +
+      '`documents/{key}/translations`, for the reason `versions/` is. 404 when the key ' +
+      'has no document in any locale.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'env', 'key'],
+    status: 200,
+    response: view('TranslationsView'),
+    responseDescription: 'One entry per project locale.',
+    errors: ['forbidden', 'notFound', 'validation'],
+  })
+  async translations(@Req() req: Request, @Param('key') key: unknown): Promise<TranslationsView> {
+    return this.translationsService.translations(contextOf(req), joinKey(key))
   }
 
   @Get('versions/*key')
