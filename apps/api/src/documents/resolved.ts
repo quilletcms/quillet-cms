@@ -24,8 +24,10 @@ export const MAX_REF_DEPTH = 5
  *
  * Two hops: a page holding a component holding the thing that changed. The
  * delivery cache purges this far and the publish-impact summary lists this
- * far, and they are one constant so the summary can never promise less than
- * the cache forgets.
+ * far, and they are one constant so the summary never stops short of a
+ * document the cache has forgotten. The two are not the same set: the cache
+ * purges every locale of a referrer it reaches, while the summary names a
+ * referrer once, under the locale whose reading actually changes.
  *
  * Two rather than "all of them" because beyond that the closure is unbounded —
  * a component used on every page of a site would make one publish a walk over

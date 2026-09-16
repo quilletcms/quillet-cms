@@ -253,6 +253,29 @@ describe('publish impact', () => {
     expect(res.body.fallbackLocales).toEqual([])
   })
 
+  it('reaches a referrer live only in the default locale, under the reader’s locale', async () => {
+    const it = await fixture()
+    await it.api.publish([{ key: 'components/hero' }]).expect(200)
+    await it.api
+      .put('components/hero', 'de-DE', { type: 'json', content: { title: 'A de' } })
+      .expect(200)
+    // One page, written in en-US only. A de-DE reader falls back to it whole,
+    // and the hero inside it is resolved in *their* locale — so publishing the
+    // German hero changes what they are served by a page that has no German
+    // row at all.
+    await it.api
+      .put('pages/home', 'en-US', {
+        type: 'json',
+        content: { title: 'Home', hero: { $ref: 'components/hero' } },
+        schema: 'page',
+      })
+      .expect(200)
+    await it.api.publish([{ key: 'pages/home' }]).expect(200)
+
+    const res = await impact(it, 'components/hero', 'de-DE').expect(200)
+    expect(res.body.affects).toEqual([{ key: 'pages/home', locale: 'de-DE' }])
+  })
+
   it('names the locales that will be served this version because they have no live translation', async () => {
     const it = await fixture()
     // The default locale has to be live before a translation may be published
