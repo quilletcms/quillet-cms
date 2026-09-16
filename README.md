@@ -1948,6 +1948,9 @@ change in behaviour — they were true before and undocumented.
   fallback, and the exact `problems` a publish would refuse with — the 422's `fields`,
   keyed without the `documents.N.` prefix, and empty when the publish would go through.
   Read-only; needs `content:publish`, as the publish itself does.
+- `GET /api/v1/projects/{project}/envs/{env}/translations/{key}` answers, for every project
+  locale, whether the key exists there and which translatable fields it still inherits,
+  measured on drafts. Read-only; needs `content:read`.
 
 ## Layout
 
