@@ -45,6 +45,25 @@ describe('the content index', () => {
     expect(within(rowFor('_schemas/hero')).getByText('Schema')).toBeInTheDocument()
   })
 
+  it('counts the locales a row does not exist in, and names them', async () => {
+    await renderRoute(path)
+    await screen.findByRole('table', { name: 'Content' })
+
+    // `docs/intro` is written in en-US only, and the project has two locales:
+    // the count is the whole point of the column — an editor finds the
+    // incomplete documents here rather than by opening every one of them.
+    // Found by the tooltip that names them, and read as the whole cell: the
+    // count is a span beside a text node, so `getByText` — which looks at one
+    // element's own text — would never see the two halves together.
+    const intro = within(rowFor('docs/intro')).getByTitle('Missing: de-DE')
+    expect(intro.closest('td')).toHaveTextContent('en-US · 1 missing')
+
+    // A document that exists in every locale says nothing extra.
+    const hero = rowFor('landing/hero')
+    expect(within(hero).getByText('de-DE, en-US')).toBeInTheDocument()
+    expect(within(hero).queryByText(/missing/)).toBeNull()
+  })
+
   it('sends a schema row to the builder and everything else to the editor', async () => {
     await renderRoute(path)
     await screen.findByRole('table', { name: 'Content' })

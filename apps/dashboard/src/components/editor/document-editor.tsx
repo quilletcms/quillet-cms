@@ -28,6 +28,7 @@ import { InsertComponentButton } from './insert-component-button'
 import { MetadataForm } from './metadata-form'
 import { PreviewPane } from './preview-pane'
 import { SchemaErrors } from './schema-errors'
+import { TranslationsPanel } from './translations-panel'
 import { UnsavedGuard } from './unsaved-guard'
 import { UsedByPanel } from './used-by-panel'
 import { CONFLICT_MESSAGE, useDocumentDraft } from './use-document-draft'
@@ -64,6 +65,8 @@ interface DocumentEditorProps {
   doc: DocumentView
   refetch: () => Promise<{ data?: DocumentView }>
   defaultLocale: string
+  /** Every locale the project has, so the aside can say how each one is doing. */
+  locales: string[]
   /** The default locale's content, only when this is a translation of it. */
   defaultContent?: unknown
   /**
@@ -89,6 +92,7 @@ export function DocumentEditor({
   doc,
   refetch,
   defaultLocale,
+  locales,
   defaultContent,
   defaultUnknown = false,
 }: DocumentEditorProps) {
@@ -613,6 +617,14 @@ export function DocumentEditor({
           <h2 id={asideId} className="sr-only">
             About this document
           </h2>
+          {/* First, because it is the one panel about the document as a whole
+              rather than about the locale on screen: it is what says whether
+              there is anywhere else to go. A project with one locale has no
+              translations, and an empty list saying so would be furniture. */}
+          {locales.length > 1 ? (
+            <TranslationsPanel slug={slug} env={env} documentKey={doc.key} locale={doc.locale} />
+          ) : null}
+
           {inherits ? (
             <InheritedPanel
               locale={doc.locale}
