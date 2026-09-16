@@ -1187,7 +1187,7 @@ export interface components {
             role: "viewer" | "editor" | "owner" | null;
             limits: components["schemas"]["ProjectLimits"];
         };
-        /** @description What publishing this document would do, computed by running every check the publish runs and then rolling back. `affects` lists live documents whose *published* body inlines this key, two hops deep — the same distance the delivery cache forgets on a publish. A draft that dropped a reference its live version still holds is the one case this misses, because `refs[]` follows the draft. `fallbackLocales` is only ever non-empty when the default locale is being published. `problems` empty means the publish would go through. */
+        /** @description What publishing this document would do, computed by running every check the publish runs and then rolling back. `affects` lists live documents whose *published* body inlines this key, two hops deep — the same distance the delivery cache forgets on a publish. Publishing a non-default locale lists each affected document once, under the locale of the reader whose rendering changes: an inlined reference is resolved in the reader’s locale, so a referrer live only in the default locale is reached too. Two things are left out of `affects`: a draft that dropped a reference its live version still holds, because `refs[]` follows the draft; and a document that only *links* to this key, because a link is served as written and reading it is a second request. `fallbackLocales` is only ever non-empty when the default locale is being published. `problems` empty means the publish would go through. */
         PublishImpactView: {
             key: string;
             locale: string;

@@ -19,6 +19,22 @@ const ENTRY_PREFIX = 'documents.0.'
 type ReferrerRow = { key: string; locale: string; publishedVersionId: Types.ObjectId }
 
 /**
+ * One row per key: the one a reader in `locale` is served.
+ *
+ * The key's own translation where it has a live one, and otherwise the
+ * default-locale row that reader falls back to — the same choice
+ * `ResolverService` makes for them, made here over the rows `refs[]` found.
+ */
+function readerRows(rows: ReferrerRow[], locale: string, defaultLocale: string): ReferrerRow[] {
+  const byKey = new Map<string, ReferrerRow>()
+  for (const row of rows) {
+    if (row.locale !== locale && row.locale !== defaultLocale) continue
+    if (!byKey.has(row.key) || row.locale === locale) byKey.set(row.key, row)
+  }
+  return [...byKey.values()]
+}
+
+/**
  * What a publish would change, for the person about to confirm one (feature
  * review F1).
  *
@@ -56,8 +72,10 @@ export class PublishImpactService {
       throw new Error(`impact: no dry-run result for ${parsed.key}@${resolved}`)
     }
 
-    // A translation is inlined only by pages in its own locale; the default
-    // locale is what every other locale falls back to, so it reaches them all.
+    // An inlined reference obeys the *reader's* locale fallback, so a
+    // translation reaches every referrer that locale's readers can see, not
+    // only the referrers written in it. The default locale is read by whoever
+    // has no translation of their own, so it reaches them all.
     const { affects, truncated } = await this.liveReferrers(
       ctx,
       parsed.key,
@@ -88,11 +106,18 @@ export class PublishImpactService {
    *
    * Found through `refs[]` and then confirmed on the published version: the
    * index is about the draft, and the question is about what readers hold.
+   *
+   * `translation` is the locale being published when it is not the default
+   * one. An inlined reference is resolved in the *reader's* locale
+   * (`ResolverService.inline`), so what a translation changes is what readers
+   * of that locale are served — by a referrer written in their locale, and
+   * equally by one they only reach through the default locale's row. The
+   * affected identity is therefore the reader's locale, one row per key.
    */
   private async liveReferrers(
     ctx: ContentContext,
     key: string,
-    onlyLocale: string | null,
+    translation: string | null,
   ): Promise<{ affects: AffectedDocument[]; truncated: boolean }> {
     const affects = new Map<string, AffectedDocument>()
     const seenKeys = new Set([key])
@@ -107,31 +132,38 @@ export class PublishImpactService {
           refs: { $in: frontier },
           deletedAt: null,
           publishedVersionId: { $ne: null },
-          ...(onlyLocale === null ? {} : { locale: onlyLocale }),
+          ...(translation === null
+            ? {}
+            : { locale: { $in: [translation, ctx.project.defaultLocale] } }),
         })
         .select({ key: 1, locale: 1, publishedVersionId: 1 })
         .sort({ key: 1, locale: 1 })
-        .limit(MAX_AFFECTED + 1)
+        // Two rows can answer for one key when a translation is published, and
+        // the cap counts documents a reader sees rather than rows read.
+        .limit((translation === null ? 1 : 2) * MAX_AFFECTED + 1)
         .lean<ReferrerRow[]>()
         .exec()
-      if (rows.length > MAX_AFFECTED) {
+      const reachable =
+        translation === null ? rows : readerRows(rows, translation, ctx.project.defaultLocale)
+      if (reachable.length > MAX_AFFECTED) {
         truncated = true
-        rows.length = MAX_AFFECTED
+        reachable.length = MAX_AFFECTED
       }
-      if (rows.length === 0) break
+      if (reachable.length === 0) break
 
       const versions = await this.versions
-        .find({ _id: { $in: rows.map((row) => row.publishedVersionId) } })
+        .find({ _id: { $in: reachable.map((row) => row.publishedVersionId) } })
         .select({ content: 1 })
         .lean<{ _id: Types.ObjectId; content?: unknown }[]>()
         .exec()
       const contentOf = new Map(versions.map((version) => [String(version._id), version.content]))
 
       const next: string[] = []
-      for (const row of rows) {
+      for (const row of reachable) {
         const live = refKeysOf(collectReferences(contentOf.get(String(row.publishedVersionId))))
         if (!live.some((target) => frontier.includes(target))) continue
-        affects.set(`${row.key}@${row.locale}`, { key: row.key, locale: row.locale })
+        const locale = translation ?? row.locale
+        affects.set(`${row.key}@${locale}`, { key: row.key, locale })
         if (!seenKeys.has(row.key)) {
           seenKeys.add(row.key)
           next.push(row.key)
