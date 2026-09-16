@@ -96,6 +96,10 @@ test('a person registers, publishes a document, and a delivery key reads it back
   // v2, not v1: the dialog created the document empty and that was a version of
   // it. A save is a version whether or not anybody has published one yet.
   await page.getByRole('button', { name: 'Publish', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Publish this document?' })
+    .getByRole('button', { name: 'Publish' })
+    .click()
   await expect(page.getByText('Published v2')).toBeVisible()
 
   // --- The same document in a locale nobody has written --------------------
@@ -148,6 +152,10 @@ test('a person registers, publishes a document, and a delivery key reads it back
   // Publishing is per locale: `de-DE` has to be published in its own right before
   // a reader asking for `de-DE` gets anything but the English document.
   await page.getByRole('button', { name: 'Publish', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Publish this document?' })
+    .getByRole('button', { name: 'Publish' })
+    .click()
   await expect(page.getByText('Published v2')).toBeVisible()
 
   // --- Mint a delivery key -------------------------------------------------
