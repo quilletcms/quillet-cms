@@ -71,6 +71,16 @@ describe('the Translations panel', () => {
     expect(screen.queryByRole('region', { name: 'Translations' })).toBeNull()
   })
 
+  it('is not there for a component, which is written in one locale', async () => {
+    // A `_schemas/*` body and a folder's `_index` are rules rather than
+    // content: they are written in the default locale and nothing merges a
+    // translation of them, so every row would say "Missing" about a document
+    // that is not supposed to exist.
+    await renderRoute('/p/acme/content/_schemas/page')
+    await screen.findByRole('complementary', { name: 'About this document' })
+    expect(screen.queryByRole('region', { name: 'Translations' })).toBeNull()
+  })
+
   it('waits without claiming anything is missing', async () => {
     server.use(http.get(TRANSLATIONS, () => delay('infinite')))
     const panel = await openPanel('/p/acme/content/landing/hero')
