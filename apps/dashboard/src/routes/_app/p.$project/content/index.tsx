@@ -165,8 +165,8 @@ function ContentIndex() {
 
   const pages = useMemo(() => pageNamesOf(schemas.data?.items ?? []), [schemas.data])
   const rows = useMemo(
-    () => contentRows(documents.items, project.defaultLocale, pages),
-    [documents.items, project.defaultLocale, pages],
+    () => contentRows(documents.items, project.defaultLocale, pages, project.locales),
+    [documents.items, project.defaultLocale, pages, project.locales],
   )
   // The list lags the box rather than the box lagging the typist: filtering a
   // whole environment on every keystroke is the work, and it is not urgent.

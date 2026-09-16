@@ -123,7 +123,16 @@ function Row({ row, slug, urlEnv }: { row: ContentRow; slug: string; urlEnv: str
           {row.key}
         </Link>
       </td>
-      <td className="px-3 py-2 text-xs text-muted-foreground">{row.locales.join(', ')}</td>
+      <td className="px-3 py-2 text-xs text-muted-foreground">
+        {row.locales.join(', ')}
+        {/* The count in the cell and the names in its tooltip: a project with
+            nine locales would otherwise turn this column into a paragraph. */}
+        {row.missing.length > 0 ? (
+          <span
+            title={`Missing: ${row.missing.join(', ')}`}
+          >{` · ${row.missing.length} missing`}</span>
+        ) : null}
+      </td>
       <td className="px-3 py-2">
         <span className="flex flex-wrap items-center gap-2">
           <Badge variant="secondary">{KIND_LABEL[row.kind]}</Badge>
