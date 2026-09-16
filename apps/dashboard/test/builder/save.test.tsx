@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
 import { fx } from '../msw/fixtures'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
@@ -167,7 +168,17 @@ describe('saving a component', () => {
   // one that outlived the question. Same rule as the document editor's
   // (`test/routes/document-versions.test.tsx`).
   it('keeps a refused publish in front of the person who asked for it', async () => {
-    state.role = 'viewer'
+    // The publish alone is refused. Taking the role away would refuse
+    // `publish-impact` too — it needs `content:publish`, as the publish does —
+    // and the confirm button would never become pressable.
+    server.use(
+      http.post('/api/v1/projects/:project/envs/:env/publish', () =>
+        HttpResponse.json(
+          { error: 'forbidden', message: 'This needs the editor role.' },
+          { status: 403 },
+        ),
+      ),
+    )
     const user = userEvent.setup()
     await renderRoute(builderPath('cta'))
 

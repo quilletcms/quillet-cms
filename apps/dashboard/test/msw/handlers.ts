@@ -1292,7 +1292,9 @@ export const handlers: RequestHandler[] = [
   ),
 
   http.get('/api/v1/projects/:project/envs/:env/publish-impact/*', ({ params, request }) => {
-    const denied = refuse(String(params.project), 'viewer')
+    // The publish's own role, because the route does the publish's own work
+    // (`@RequireScope('content:publish')`, and `content:publish` is `editor`).
+    const denied = refuse(String(params.project), 'editor')
     if (denied) return denied
     const key = keyOf(request, 'publish-impact')
     const asked = new URL(request.url).searchParams.get('locale')

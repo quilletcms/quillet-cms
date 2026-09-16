@@ -87,6 +87,22 @@ function recordUnpublish(): { body: unknown } {
 }
 
 /**
+ * The publish route answering 403, with everything else — `publish-impact`
+ * included — left as it is: the person may ask what a publish would change and
+ * is refused only when they ask for it.
+ */
+function refusePublish() {
+  server.use(
+    http.post('/api/v1/projects/:project/envs/:env/publish', () =>
+      HttpResponse.json(
+        { error: 'forbidden', message: 'This needs the editor role.' },
+        { status: 403 },
+      ),
+    ),
+  )
+}
+
+/**
  * The two steps a publish now takes: the top bar asks, and the confirmation is
  * where it is actually agreed to (feature review F1). The button waits for the
  * summary, so the click waits for the button — and the helper waits for the
@@ -294,7 +310,10 @@ describe('publishing from the top bar', () => {
   })
 
   it('keeps a refused publish in front of the person who asked for it', async () => {
-    state.role = 'viewer'
+    // Not by taking the role away: `publish-impact` needs `content:publish`
+    // too, so a viewer never gets as far as the confirm button. The refusal
+    // belongs to the publish alone, which is the only thing this is about.
+    refusePublish()
     await renderRoute(HERO)
     await screen.findByRole('textbox', { name: 'Document content' })
 
