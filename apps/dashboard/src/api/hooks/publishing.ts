@@ -1,8 +1,10 @@
 import { useEffect, useMemo } from 'react'
 import {
   infiniteQueryOptions,
+  queryOptions,
   useInfiniteQuery,
   useMutation,
+  useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
 import { api } from '../client'
@@ -11,10 +13,12 @@ import type { components } from '../schema'
 
 type VersionPage = components['schemas']['VersionPage']
 type PublishResponse = components['schemas']['PublishResponse']
+type PublishImpactView = components['schemas']['PublishImpactView']
 
 const VERSIONS = '/api/v1/projects/{project}/envs/{env}/versions/{key}'
 const PUBLISH = '/api/v1/projects/{project}/envs/{env}/publish'
 const UNPUBLISH = '/api/v1/projects/{project}/envs/{env}/unpublish'
+const IMPACT = '/api/v1/projects/{project}/envs/{env}/publish-impact/{key}'
 
 /** One document a publish is about; the locale defaults to the project's. */
 export interface PublishTarget {
@@ -145,3 +149,37 @@ function usePublishing(slug: string, env: string, live: boolean) {
 export const usePublish = (slug: string, env: string) => usePublishing(slug, env, true)
 
 export const useUnpublish = (slug: string, env: string) => usePublishing(slug, env, false)
+
+/**
+ * What publishing this document would change, asked just before asking the
+ * person.
+ *
+ * `staleTime: 0` and refetch on every open (the dialog passes `enabled` only
+ * while it is open): the answer is about *now* — another editor may have
+ * published a page pointing here a second ago — and a summary read from cache
+ * would be a promise about a moment that has passed.
+ */
+export const publishImpactQuery = (slug: string, env: string, key: string, locale: string) =>
+  queryOptions({
+    queryKey: qk.publishImpact(slug, env, key, locale),
+    queryFn: async (): Promise<PublishImpactView> =>
+      (
+        await api.GET(IMPACT, {
+          params: { path: { project: slug, env, key }, query: { locale } },
+        })
+      ).data!,
+    staleTime: 0,
+    gcTime: 0,
+  })
+
+/**
+ * `enabled` is for the dialog: nothing has asked what a publish would change
+ * until somebody has opened the thing that shows it.
+ */
+export const usePublishImpact = (
+  slug: string,
+  env: string,
+  key: string,
+  locale: string,
+  options: { enabled?: boolean } = {},
+) => useQuery({ ...publishImpactQuery(slug, env, key, locale), ...options })

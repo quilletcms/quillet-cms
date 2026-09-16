@@ -995,6 +995,39 @@ describe('publishing handlers', () => {
   })
 })
 
+describe('the publish impact handler', () => {
+  it('lists live referrers, fallback locales and unpublished targets', async () => {
+    // `docs/intro` is the one seeded row that is live. Point it here — and give
+    // it a json body, which is the only kind a reference can live in.
+    const intro = state.documents.get(documentId('docs/intro', 'en-US'))!
+    state.documents.set(
+      documentId('docs/intro', 'en-US'),
+      fx.documentView({ ...intro, type: 'json', content: { hero: { $ref: 'landing/hero' } } }),
+    )
+    const { data } = await api.GET('/api/v1/projects/{project}/envs/{env}/publish-impact/{key}', {
+      params: { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en-US' } },
+    })
+    expect(data?.status).toBe('published')
+    expect(data?.affects).toEqual([{ key: 'docs/intro', locale: 'en-US' }])
+    // `landing/hero` has a de-DE row, and it is not live either.
+    expect(data?.fallbackLocales).toEqual(['de-DE'])
+    expect(data?.problems).toEqual({})
+  })
+
+  it('names a referenced draft as the reason a publish would be refused', async () => {
+    // `landing/spring` points at `landing/hero`, which nobody has published.
+    const spring = state.documents.get(documentId('landing/spring', 'en-US'))!
+    state.documents.set(
+      documentId('landing/spring', 'en-US'),
+      fx.documentView({ ...spring, content: { title: 'Spring', hero: { $ref: 'landing/hero' } } }),
+    )
+    const { data } = await api.GET('/api/v1/projects/{project}/envs/{env}/publish-impact/{key}', {
+      params: { path: { ...acme, key: 'landing/spring' } },
+    })
+    expect(data?.problems).toEqual({ 'content.hero': 'Publish "landing/hero" first.' })
+  })
+})
+
 describe('key handlers', () => {
   it('shows the secret once, and only on the mint', async () => {
     const { data } = await api.POST('/api/v1/projects/{project}/keys', {
