@@ -7,6 +7,7 @@ import {
   createProject,
   expect,
   openRowMenu,
+  publishDocuments,
   putDocument,
   settle,
   signIn,
@@ -301,6 +302,105 @@ test.describe('signed in', () => {
     const menu = page.getByRole('menu')
     await expect(menu.getByRole('menuitem', { name: 'Unpublish' })).toBeVisible()
     await settle(menu)
+
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+    expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
+  })
+
+  /**
+   * The publish confirmation open (feature review F1), on a document something
+   * live points at.
+   *
+   * Three states no static audit of a page reaches, in one overlay: a dialog
+   * that opens on a busy message, fills in from a request, and only then makes
+   * the button it guards pressable. The list of live documents the publish
+   * would change is inside it, and a list whose heading is a sentence above it
+   * is exactly the markup that goes wrong unnoticed. On a project of its own,
+   * because every line of this writes and the worker's seed is read-only.
+   */
+  test('the publish confirmation has no WCAG A/AA violations', async ({ page }) => {
+    const slug = await createProject(page.request, { slug: `a11y-${unique()}`, name: 'A11y' })
+    await putDocument(page.request, {
+      slug,
+      key: '_schemas/hero',
+      type: 'json',
+      content: {
+        type: 'object',
+        properties: { title: { type: 'string' } },
+        required: ['title'],
+        additionalProperties: false,
+      },
+    })
+    await putDocument(page.request, {
+      slug,
+      key: '_schemas/page',
+      type: 'json',
+      content: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          hero: { type: 'object', 'x-quillet': { ref: 'hero', label: 'Hero' } },
+        },
+        required: ['title'],
+      },
+    })
+    // Before anything is bound to them: the API refuses to publish a document
+    // whose schema has never been live.
+    await publishDocuments(page.request, slug, [
+      { key: '_schemas/hero', locale: 'en-US' },
+      { key: '_schemas/page', locale: 'en-US' },
+    ])
+    await putDocument(page.request, {
+      slug,
+      key: 'heroes/_index',
+      type: 'json',
+      content: { defaultSchema: 'hero' },
+    })
+    await putDocument(page.request, {
+      slug,
+      key: 'heroes/spring',
+      type: 'json',
+      content: { title: 'Spring' },
+      title: 'Spring hero',
+    })
+    await publishDocuments(page.request, slug, [{ key: 'heroes/spring', locale: 'en-US' }])
+    await putDocument(page.request, {
+      slug,
+      key: 'pages/_index',
+      type: 'json',
+      content: { defaultSchema: 'page' },
+    })
+    // Live and pointing at the hero: this is the row the confirmation lists.
+    await putDocument(page.request, {
+      slug,
+      key: 'pages/home',
+      type: 'json',
+      content: { title: 'Home', hero: { $ref: 'heroes/spring' } },
+      title: 'Home',
+    })
+    await publishDocuments(page.request, slug, [{ key: 'pages/home', locale: 'en-US' }])
+    // A second version of the hero, so there is something to publish and the
+    // dialog is the ordinary case rather than "already live".
+    await putDocument(page.request, {
+      slug,
+      key: 'heroes/spring',
+      type: 'json',
+      content: { title: 'Spring again' },
+      title: 'Spring hero',
+      message: 'Reworded it',
+    })
+
+    await page.goto(`/p/${slug}/content/heroes/spring`)
+    // `exact`, because "Publishing actions" beside it contains this name.
+    const trigger = page.getByRole('button', { name: 'Publish', exact: true })
+    await expect(trigger).toBeEnabled()
+    await trigger.click()
+    const dialog = page.getByRole('dialog', { name: 'Publish this document?' })
+    // The summary has arrived rather than the skeleton: the button it guards
+    // is pressable, and what the publish changes is on screen to be audited.
+    await expect(dialog.getByRole('button', { name: 'Publish' })).toBeEnabled()
+    await expect(dialog.getByText('pages/home (en-US)')).toBeVisible()
+    await settle(dialog)
 
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
     expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
