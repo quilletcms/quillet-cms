@@ -1947,5 +1947,6 @@ apps/api            the API
 apps/dashboard      the dashboard, built by Vite and served by the API at /
 packages/*          shared eslint and tsconfig
 openapi.json        the generated contract
+docs/feature-status.md   what is implemented, what is only designed, and where each is proven
 docker-compose.yml  Mongo (replica set) and Redis
 ```
