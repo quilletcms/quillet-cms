@@ -89,14 +89,22 @@ function recordUnpublish(): { body: unknown } {
 /**
  * The two steps a publish now takes: the top bar asks, and the confirmation is
  * where it is actually agreed to (feature review F1). The button waits for the
- * summary, so the click waits for the button.
+ * summary, so the click waits for the button — and the helper waits for the
+ * confirmation to *close*, because a modal marks everything behind it
+ * `aria-hidden`: `topBar()` is a plain `getByRole('banner')` that would not
+ * find the header while the dialog is up, and would not retry if it did not.
+ *
+ * `refused` is the one publish that does not close: the API turns it down and
+ * the dialog stays to say why. The dialog is handed back either way, so a
+ * caller can look inside it.
  */
-async function publish() {
+async function publish({ refused = false }: { refused?: boolean } = {}) {
   await userEvent.click(within(topBar()).getByRole('button', { name: 'Publish' }))
   const dialog = await screen.findByRole('dialog', { name: 'Publish this document?' })
   const confirm = within(dialog).getByRole('button', { name: 'Publish' })
   await waitFor(() => expect(confirm).toBeEnabled())
   await userEvent.click(confirm)
+  if (!refused) await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   return dialog
 }
 
@@ -122,9 +130,8 @@ describe('publishing from the top bar', () => {
     expect(state.documents.get(documentId('landing/hero', 'de-DE'))?.publishedVersion).toBeNull()
 
     // And the history agrees, which is the other half of what a publish moves.
-    // Once the confirmation is out of the way: it closes on a publish that
-    // went through, and the sheet is the next dialog on screen.
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    // The confirmation is already out of the way — `publish()` waited for it —
+    // so the sheet is the only dialog this asks for.
     await userEvent.click(within(topBar()).getByRole('button', { name: 'History' }))
     const sheet = await screen.findByRole('dialog')
     expect(within(within(sheet).getByRole('listitem')).getByText('Published')).toBeInTheDocument()
@@ -291,7 +298,7 @@ describe('publishing from the top bar', () => {
     await renderRoute(HERO)
     await screen.findByRole('textbox', { name: 'Document content' })
 
-    const dialog = await publish()
+    const dialog = await publish({ refused: true })
 
     // In the dialog, not behind it: the modal hides the page from sight and
     // from assistive technology alike, so a banner back there would be no
