@@ -29,6 +29,8 @@ import {
   type ReferencesView,
   type SchemasView,
   type StoredAsset,
+  type TranslationsView,
+  type TranslationStatus,
   type UserView,
   type ValidateResponse,
   type ValidateResult,
@@ -302,7 +304,7 @@ const KEY_SEGMENT = 8
  */
 function keyOf(
   request: Request,
-  resource: 'documents' | 'versions' | 'references' | 'publish-impact',
+  resource: 'documents' | 'versions' | 'references' | 'publish-impact' | 'translations',
 ): string {
   const segments = new URL(request.url).pathname.split('/')
   if (segments[KEY_SEGMENT - 1] !== resource) {
@@ -1216,6 +1218,50 @@ export const handlers: RequestHandler[] = [
       }
     }
     const view: ReferencesView = { usedBy }
+    return HttpResponse.json(view)
+  }),
+
+  http.get('/api/v1/projects/:project/envs/:env/translations/*', ({ params, request }) => {
+    const denied = refuse(String(params.project), 'viewer')
+    if (denied) return denied
+    const key = keyOf(request, 'translations')
+    const rows = rowsInKeyOrder().filter((row) => row.key === key)
+    // A key no locale holds is the route addressing nothing, not an empty answer.
+    if (rows.length === 0) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
+    const byLocale = new Map(rows.map((row) => [row.locale, row]))
+    const source = byLocale.get(fx.project.defaultLocale)
+    // The shared paths of the schema in force, read the way the editor reads
+    // them: derived off the row rather than trusted from it, since the binding
+    // of a translation lives on another document.
+    const schemaName = viewOf(source ?? rows[0]).effectiveSchema
+    const bodies = schemaClosure()
+    const body = schemaName === null ? undefined : bodies[schemaName]
+    const shared = body === undefined ? new Set<string>() : sharedPathsOf(body, bodies)
+
+    const locales: TranslationStatus[] = fx.project.locales.map((locale) => {
+      const row = byLocale.get(locale)
+      if (!row) {
+        return { locale, state: 'missing', fallbacks: [], version: null, publishedVersion: null }
+      }
+      const numbers = { version: row.version, publishedVersion: row.publishedVersion }
+      if (locale === fx.project.defaultLocale) {
+        return { locale, state: 'source', fallbacks: [], ...numbers }
+      }
+      // md and text are merged whole, so a locale that holds one is either
+      // there or not — never half of it.
+      if (row.type !== 'json') return { locale, state: 'translated', fallbacks: [], ...numbers }
+      const fallbacks =
+        source === undefined
+          ? []
+          : deepMergeWithFallbacks(source.content, row.content, '', shared).fallbacks
+      return {
+        locale,
+        state: fallbacks.length > 0 ? 'partial' : 'translated',
+        fallbacks,
+        ...numbers,
+      }
+    })
+    const view: TranslationsView = { key, defaultLocale: fx.project.defaultLocale, locales }
     return HttpResponse.json(view)
   }),
 

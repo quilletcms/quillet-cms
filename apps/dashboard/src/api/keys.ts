@@ -39,6 +39,9 @@ export const qk = {
   instances: (slug: string, env: string, name: string) => ['instances', slug, env, name] as const,
   references: (slug: string, env: string, key: string, locale: string) =>
     ['references', slug, env, key, locale] as const,
+  /** Every locale of a key at once; not per locale, because the answer is about all of them. */
+  translations: (slug: string, env: string, key: string) =>
+    ['translations', slug, env, key] as const,
   /** What a publish of one document would change; per locale because the reach is. */
   publishImpact: (slug: string, env: string, key: string, locale: string) =>
     ['publish-impact', slug, env, key, locale] as const,

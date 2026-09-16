@@ -1028,6 +1028,60 @@ describe('the publish impact handler', () => {
   })
 })
 
+describe('the translations handler', () => {
+  const path = '/api/v1/projects/{project}/envs/{env}/translations/{key}'
+
+  it('measures each locale of a key on its draft', async () => {
+    const { data } = await api.GET(path, { params: { path: { ...acme, key: 'landing/hero' } } })
+    expect(data?.defaultLocale).toBe('en-US')
+    expect(data?.locales.map((row) => [row.locale, row.state])).toEqual([
+      ['en-US', 'source'],
+      ['de-DE', 'translated'],
+    ])
+  })
+
+  it('lists what a partial translation inherits, leaving shared fields out', async () => {
+    const page = state.documents.get(documentId('_schemas/page', 'en-US'))!
+    state.documents.set(
+      documentId('_schemas/page', 'en-US'),
+      fx.documentView({
+        ...page,
+        content: {
+          type: 'object',
+          properties: {
+            title: { type: 'string' },
+            sku: { type: 'string', 'x-quillet': { translatable: false } },
+            body: { type: 'string' },
+          },
+          additionalProperties: false,
+        },
+      }),
+    )
+    const en = state.documents.get(documentId('landing/spring', 'en-US'))!
+    state.documents.set(
+      documentId('landing/spring', 'en-US'),
+      fx.documentView({ ...en, content: { title: 'Spring', sku: 'A1', body: 'Hello' } }),
+    )
+    const de = state.documents.get(documentId('landing/spring', 'de-DE'))!
+    state.documents.set(
+      documentId('landing/spring', 'de-DE'),
+      fx.documentView({ ...de, content: { title: 'Frühling' } }),
+    )
+    const { data } = await api.GET(path, { params: { path: { ...acme, key: 'landing/spring' } } })
+    expect(data?.locales[1]).toMatchObject({
+      locale: 'de-DE',
+      state: 'partial',
+      fallbacks: ['body'],
+    })
+  })
+
+  it('answers 404 for a key nothing holds', async () => {
+    await expect(
+      api.GET(path, { params: { path: { ...acme, key: 'landing/nowhere' } } }),
+    ).rejects.toMatchObject({ status: 404, code: 'not_found', message: 'No such document.' })
+  })
+})
+
 describe('key handlers', () => {
   it('shows the secret once, and only on the mint', async () => {
     const { data } = await api.POST('/api/v1/projects/{project}/keys', {
