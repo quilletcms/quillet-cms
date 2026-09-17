@@ -611,6 +611,39 @@ function measure(
 
 type Target = { key: string; locale?: string }
 
+/**
+ * Whether a translation still reflects the source it was reviewed against —
+ * the API's `reviewVerdict`, in the shape the handlers can answer it.
+ *
+ * Duplicated here rather than imported because the dashboard has no access to
+ * the API's source; the rule is short and the reasons are pinned by the API's
+ * own unit tests. Precedence runs most fundamental first, as it does there.
+ */
+function verdict(
+  row: DocumentView,
+  source: DocumentView | undefined,
+): NonNullable<TranslationStatus['review']> {
+  const review = state.reviews.get(documentId(row.key, row.locale)) ?? null
+  const reviewed = {
+    reviewedSourceVersion: review?.sourceVersion ?? null,
+    reviewedVersion: review?.version ?? null,
+    reviewedBy: review?.reviewedBy ?? null,
+    reviewedAt: review?.reviewedAt ?? null,
+    sourceVersion: source?.version ?? null,
+  }
+  const needs = (reason: NonNullable<TranslationStatus['review']>['reason']) => ({
+    ...reviewed,
+    needed: true,
+    reason,
+  })
+  if (review === null) return needs('never')
+  if (source === undefined) return needs('source-removed')
+  if (review.sourceLocale !== fx.project.defaultLocale) return needs('source-locale-changed')
+  if (review.sourceVersion !== source.version) return needs('source-changed')
+  if (review.version !== row.version) return needs('translation-changed')
+  return { ...reviewed, needed: false, reason: null }
+}
+
 export const handlers: RequestHandler[] = [
   // ── auth ──────────────────────────────────────────────────────────────────
   http.get('/api/v1/auth/me', () => {
@@ -1243,15 +1276,25 @@ export const handlers: RequestHandler[] = [
     const locales: TranslationStatus[] = fx.project.locales.map((locale) => {
       const row = byLocale.get(locale)
       if (!row) {
-        return { locale, state: 'missing', fallbacks: [], version: null, publishedVersion: null }
+        return {
+          locale,
+          state: 'missing',
+          fallbacks: [],
+          version: null,
+          publishedVersion: null,
+          review: null,
+        }
       }
       const numbers = { version: row.version, publishedVersion: row.publishedVersion }
       if (locale === fx.project.defaultLocale) {
-        return { locale, state: 'source', fallbacks: [], ...numbers }
+        return { locale, state: 'source', fallbacks: [], ...numbers, review: null }
       }
+      const review = verdict(row, source)
       // md and text are merged whole, so a locale that holds one is either
       // there or not — never half of it.
-      if (row.type !== 'json') return { locale, state: 'translated', fallbacks: [], ...numbers }
+      if (row.type !== 'json') {
+        return { locale, state: 'translated', fallbacks: [], ...numbers, review }
+      }
       const fallbacks =
         source === undefined
           ? []
@@ -1261,6 +1304,7 @@ export const handlers: RequestHandler[] = [
         state: fallbacks.length > 0 ? 'partial' : 'translated',
         fallbacks,
         ...numbers,
+        review,
       }
     })
     const view: TranslationsView = { key, defaultLocale: fx.project.defaultLocale, locales }

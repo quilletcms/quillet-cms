@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   Param,
+  Post,
   Put,
   Query,
   Req,
@@ -30,7 +31,7 @@ import { DocumentsService } from './documents.service'
 import { EnvironmentParamGuard } from './environment-param'
 import { DOCUMENT_TYPES } from './folder-settings'
 import { COULD_NOT_SAVE, documentBodySchema, joinKey } from './inputs'
-import { TranslationsService } from './translations.service'
+import { COULD_NOT_REVIEW, TranslationsService } from './translations.service'
 import type { DocumentView, ReferencesView, TranslationsView } from './views'
 
 const MAX_LIMIT = 500
@@ -85,6 +86,28 @@ const versionsQuerySchema = z.object({
     .enum(['0', '1'])
     .optional()
     .meta({ description: '`1` includes each version’s body. Omitted by default.' }),
+})
+
+/**
+ * What a review claims it was taken against.
+ *
+ * Both numbers are required, and `strictObject` so a client that sent a hash
+ * or a timestamp instead is told rather than silently reviewing against
+ * whatever is current — which is the one thing this route exists to prevent.
+ */
+const reviewBodySchema = z.strictObject({
+  sourceVersion: z
+    .number('Send the source version you reviewed against.')
+    .int('Send the source version you reviewed against.')
+    .positive('Send the source version you reviewed against.')
+    .meta({
+      description: 'The source’s current version number, as the translations view gave it.',
+    }),
+  version: z
+    .number('Send the translation version you reviewed.')
+    .int('Send the translation version you reviewed.')
+    .positive('Send the translation version you reviewed.')
+    .meta({ description: 'This translation’s current version number.' }),
 })
 
 /**
@@ -483,6 +506,45 @@ export class DocumentsController {
   })
   async translations(@Req() req: Request, @Param('key') key: unknown): Promise<TranslationsView> {
     return this.translationsService.translations(contextOf(req), joinKey(key))
+  }
+
+  @Post('translations/*key/review')
+  @HttpCode(200)
+  @RequireRole('editor')
+  @RequireScope('content:write')
+  @ApiRoute({
+    id: 'documents.review',
+    summary: 'Record that a translation was reviewed against its source',
+    description:
+      'Completeness says what a translation still inherits; it says nothing about ' +
+      'whether the source moved on since somebody last looked. This records which ' +
+      'source version, and which version of the translation itself, an editor actually ' +
+      'read — verified inside the write’s own transaction, so a save landing in between ' +
+      'refuses the review with a 409 rather than recording a state nobody looked at. ' +
+      'The source locale is not reviewable: it *is* what translations are reviewed ' +
+      'against. Nothing is published and no version is appended; the whole translations ' +
+      'view comes back so the caller need not read it again. Measured on drafts, like ' +
+      'the completeness beside it.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'env', 'key'],
+    query: localeQuerySchema,
+    body: reviewBodySchema,
+    status: 200,
+    response: view('TranslationsView'),
+    responseDescription: 'Every project locale, with the review recorded.',
+    errors: ['forbidden', 'notFound', 'conflict', 'validation'],
+  })
+  async review(
+    @Req() req: Request,
+    @Param('key') key: unknown,
+    @Query('locale') locale: string | undefined,
+    @Body() body: unknown,
+  ): Promise<TranslationsView> {
+    const parsed = reviewBodySchema.safeParse(body)
+    if (!parsed.success) {
+      throw new FieldValidationException(zodToFields(parsed.error), COULD_NOT_REVIEW)
+    }
+    return this.translationsService.review(contextOf(req), joinKey(key), locale, parsed.data)
   }
 
   @Get('versions/*key')

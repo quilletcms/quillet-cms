@@ -3,6 +3,39 @@ import { SchemaTypes, Types, type HydratedDocument } from 'mongoose'
 import { DOCUMENT_TYPES } from '../folder-settings'
 
 /**
+ * What a translation was reviewed against, written by the review route only.
+ *
+ * `sourceLocale` is stored alongside the numbers because a version number is
+ * only meaningful next to the locale it was counted in: change the project's
+ * default locale and the record names a source this translation is no longer
+ * measured against, which is a reason to look again rather than a record to
+ * silently reinterpret.
+ */
+@Schema({ _id: false })
+export class TranslationReview {
+  /** The project's default locale at the time of the review. */
+  @Prop({ required: true })
+  sourceLocale!: string
+
+  /** The source's current version number then. */
+  @Prop({ required: true })
+  sourceVersion!: number
+
+  /** This translation's current version number then. */
+  @Prop({ required: true })
+  version!: number
+
+  /** `user:<id>` or `key:<id>`, as `actorRef` writes it everywhere else. */
+  @Prop({ required: true })
+  reviewedBy!: string
+
+  @Prop({ required: true })
+  reviewedAt!: Date
+}
+
+export const TranslationReviewSchema = SchemaFactory.createForClass(TranslationReview)
+
+/**
  * One translation of one piece of content, in one environment.
  *
  * The row holds only the metadata that has to be queryable — the body lives in
@@ -110,6 +143,24 @@ export class Document {
    */
   @Prop({ type: [String], default: [] })
   assets!: string[]
+
+  /**
+   * The last time somebody looked at this translation beside its source, and
+   * the two version numbers they looked at.
+   *
+   * Only ever set on a *translation's* row: the default locale is the source,
+   * so there is nothing for it to have been reviewed against, and its `review`
+   * stays null. On the row rather than on the key, so it is per environment —
+   * `staging` and `main` are reviewed separately because they hold different
+   * content.
+   *
+   * Version numbers rather than content hashes. A version is appended only
+   * when the body changes, so a metadata-only save cannot flag a review; and a
+   * number is what reads on screen as "reviewed against v3; the source is v5
+   * now", where a hash would say nothing to anybody.
+   */
+  @Prop({ type: TranslationReviewSchema, default: null })
+  review!: TranslationReview | null
 
   /**
    * The label this document's *current* body gives it, or `null`.

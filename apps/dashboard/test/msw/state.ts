@@ -24,6 +24,16 @@ export type Role = MemberView['role']
 /** `key@locale`, the identity a document has within one environment. */
 export type DocumentId = string
 
+/** What a translation was reviewed against, as `POST …/review` records it. */
+export type TranslationReview = {
+  sourceLocale: string
+  sourceVersion: number
+  version: number
+  reviewedBy: string
+  /** ISO 8601, as the wire carries it. */
+  reviewedAt: string
+}
+
 export function documentId(key: string, locale: string): DocumentId {
   return `${key}@${locale}`
 }
@@ -45,6 +55,14 @@ export type HandlerState = {
   environments: EnvironmentView[]
   documents: Map<DocumentId, DocumentView>
   versions: Map<DocumentId, VersionView[]>
+  /**
+   * What each translation was last reviewed against, by document id.
+   *
+   * Beside the documents rather than on them: `DocumentView` is the API's own
+   * shape and carries no review — the review is reported through the
+   * translations view, which is exactly where the handlers read this.
+   */
+  reviews: Map<DocumentId, TranslationReview>
   /**
    * How many documents each environment other than `main` holds.
    *
@@ -249,6 +267,9 @@ function seed(): HandlerState {
     environments: structuredClone(fx.environments),
     documents: new Map(documents.map((document, i) => [ids[i], document])),
     versions: new Map(documents.map((document, i) => [ids[i], versionsFor(document)])),
+    // Nothing is reviewed to begin with: a seeded review would make "never
+    // reviewed" the case a test has to arrange rather than the starting point.
+    reviews: new Map(),
     environmentDocuments: new Map([['staging', 42]]),
     keys: [structuredClone(fx.keyView)],
     members: [structuredClone(fx.member), structuredClone(fx.editor)],

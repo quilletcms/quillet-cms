@@ -3,7 +3,7 @@ import { content, isoDateTime, nullableIsoDateTime } from '../openapi/wire'
 import { DOCUMENT_TYPES } from './folder-settings'
 import { PUBLISH_STATUSES } from './publishing.service'
 import { TRANSLATION_STATES } from './translations.service'
-import { SCHEMA_SOURCES, SEARCHABLE_SOURCES } from './views'
+import { REVIEW_REASONS, SCHEMA_SOURCES, SEARCHABLE_SOURCES } from './views'
 
 /**
  * `DocumentView`, as it arrives on the wire.
@@ -182,6 +182,32 @@ export const publishImpactViewSchema = z
       'publish would go through.',
   })
 
+/** `ReviewStatus`: whether a translation still reflects the source it was reviewed against. */
+export const reviewStatusSchema = z
+  .strictObject({
+    needed: z.boolean(),
+    /** Null exactly when `needed` is false. */
+    reason: z.enum(REVIEW_REASONS).nullable(),
+    reviewedSourceVersion: z.number().nullable(),
+    reviewedVersion: z.number().nullable(),
+    reviewedBy: z.string().nullable(),
+    reviewedAt: nullableIsoDateTime,
+    /** The source's current version, so a screen can say “v3 → v5”. */
+    sourceVersion: z.number().nullable(),
+  })
+  .meta({
+    description:
+      'Whether this translation still reflects the source it was reviewed against, ' +
+      'measured on *drafts* like the completeness beside it. A review names two version ' +
+      'numbers — the source’s and the translation’s — and either moving on needs another ' +
+      'look: `never` (nobody has looked), `source-changed`, `translation-changed`, ' +
+      '`source-removed`, `source-locale-changed`. Version numbers rather than content ' +
+      'hashes, so a metadata-only save cannot flag a review and a screen can say ' +
+      '“reviewed against v3; the source is v5 now”. Any source content change flags, ' +
+      'including a restore of an earlier version: that is conservative on purpose, and ' +
+      'the reason is reported so it can be dismissed in one action.',
+  })
+
 /** `TranslationStatus`: how complete one locale of a key is. */
 export const translationStatusSchema = z
   .strictObject({
@@ -191,8 +217,16 @@ export const translationStatusSchema = z
     fallbacks: z.array(z.string()),
     version: z.number().nullable(),
     publishedVersion: z.number().nullable(),
+    /** Null for the default locale and for a locale with no row: neither is reviewed. */
+    review: reviewStatusSchema.nullable(),
   })
-  .meta({ description: 'One locale of a key: whether it exists, and what it still inherits.' })
+  .meta({
+    description:
+      'One locale of a key: whether it exists, what it still inherits, and whether it ' +
+      'still reflects the source it was reviewed against. Completeness and review are ' +
+      'separate facts — a `translated` entry can need review, and a `partial` one can ' +
+      'have been reviewed.',
+  })
 
 /** `TranslationsView`: every project locale of one key. */
 export const translationsViewSchema = z
