@@ -207,6 +207,52 @@ describe('RenderedPreview', () => {
     expect(container.querySelector('img')).toBeNull()
   })
 
+  describe('what a use says about the file', () => {
+    const art = () => field({ kind: 'asset', name: 'art', label: 'Art', media: 'image' })
+
+    it('uses the description this use chose over the file’s default', async () => {
+      state.assets[0].alt = 'A dot'
+      draw([art()], { art: { $asset: state.assets[0].id, alt: 'A tree' } })
+      expect(await screen.findByRole('img', { name: 'A tree' })).toBeInTheDocument()
+    })
+
+    it('inherits the file’s default when the use says nothing', async () => {
+      state.assets[0].alt = 'A dot'
+      draw([art()], { art: { $asset: state.assets[0].id } })
+      expect(await screen.findByRole('img', { name: 'A dot' })).toBeInTheDocument()
+    })
+
+    it('still falls back to the field label for a file nobody has described', async () => {
+      state.assets[0].alt = null
+      draw([art()], { art: { $asset: state.assets[0].id } })
+      expect(await screen.findByRole('img', { name: 'Art' })).toBeInTheDocument()
+    })
+
+    it('keeps an explicit empty description empty', async () => {
+      state.assets[0].alt = 'A dot'
+      const { container } = draw([art()], { art: { $asset: state.assets[0].id, alt: '' } })
+      await waitFor(() => expect(container.querySelector('img')).not.toBeNull())
+      expect(container.querySelector('img')).toHaveAttribute('alt', '')
+    })
+
+    it('renders a decorative image with an empty alt and no label fallback', async () => {
+      state.assets[0].alt = 'A dot'
+      const { container } = draw([art()], {
+        art: { $asset: state.assets[0].id, alt: 'A tree', decorative: true },
+      })
+      await waitFor(() => expect(container.querySelector('img')).not.toBeNull())
+      expect(container.querySelector('img')).toHaveAttribute('alt', '')
+    })
+
+    it('shows the caption under the image', async () => {
+      const { container } = draw([art()], {
+        art: { $asset: state.assets[0].id, caption: 'Spring' },
+      })
+      expect(await screen.findByText('Spring')).toBeInTheDocument()
+      expect(container.querySelector('figure > figcaption')).toHaveTextContent('Spring')
+    })
+  })
+
   it('draws a file asset as a chip named for the field, never an `<img>`', async () => {
     const asset = fx.storedAsset({ mime: 'application/zip', name: 'archive.zip' })
     state.assets.push(asset)
