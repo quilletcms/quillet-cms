@@ -49,14 +49,23 @@ export function isAssetReference(value: unknown): value is AssetPointer {
   return Object.keys(record).every((key) => key === '$asset' || USE_KEYS.has(key))
 }
 
-/** The three keys as they stand, without the ones the pointer left out. */
+/**
+ * The three keys as they stand, without the ones the pointer left out.
+ *
+ * Each only where it holds the right *kind* of thing, which is the half a cast
+ * would have skipped: the save refuses a wrong-kinded key (`assetUseProblem`),
+ * but delivery reads bodies that were stored before this shape existed — where
+ * `{ "$asset", "alt": 3 }` was ordinary content and nobody refused it — and an
+ * `alt` of `3` inlined as an `alt` of `3` is this API breaking its own view.
+ *
+ * Presence is tested with `!== undefined` and never for truthiness: `alt: ""`
+ * and `decorative: false` are both decisions, and both are falsy.
+ */
 export function assetUseOf(value: AssetPointer): AssetUse {
   const use: AssetUse = {}
-  // `!== undefined`, never truthiness: `alt: ""` and `decorative: false` are
-  // both decisions, and both are falsy.
-  if (value.alt !== undefined) use.alt = value.alt as string
-  if (value.caption !== undefined) use.caption = value.caption as string
-  if (value.decorative !== undefined) use.decorative = value.decorative as boolean
+  if (typeof value.alt === 'string') use.alt = value.alt
+  if (typeof value.caption === 'string') use.caption = value.caption
+  if (typeof value.decorative === 'boolean') use.decorative = value.decorative
   return use
 }
 
