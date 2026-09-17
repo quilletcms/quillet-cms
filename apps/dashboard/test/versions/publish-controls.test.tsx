@@ -1,13 +1,16 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { fx } from '../msw/fixtures'
+import { renderWithProviders } from '../render'
 import { PublishControls } from '@/components/versions/publish-controls'
 
 describe('PublishControls', () => {
   it('shows Draft for a never-published document', () => {
-    render(
+    renderWithProviders(
       <PublishControls
+        slug="acme"
+        env="main"
         document={fx.documentView({ version: 1, publishedVersion: null })}
         dirty={false}
         onPublish={vi.fn()}
@@ -21,8 +24,10 @@ describe('PublishControls', () => {
   })
 
   it('flags unpublished changes with text, not only colour', () => {
-    render(
+    renderWithProviders(
       <PublishControls
+        slug="acme"
+        env="main"
         document={fx.documentView({ version: 4, publishedVersion: 2 })}
         dirty={false}
         onPublish={vi.fn()}
@@ -39,8 +44,10 @@ describe('PublishControls', () => {
   // button cannot take focus at all, and `focus()` on it lands on `<body>`.
   it('refuses Publish while there are unsaved edits, without taking it out of reach', async () => {
     const onPublish = vi.fn()
-    render(
+    renderWithProviders(
       <PublishControls
+        slug="acme"
+        env="main"
         document={fx.documentView()}
         dirty
         onPublish={onPublish}

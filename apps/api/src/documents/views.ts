@@ -383,6 +383,53 @@ export type ReferenceUse = {
  */
 export type ReferencesView = { usedBy: ReferenceUse[] }
 
+/** One live document a publish would change, by identity. */
+export type AffectedDocument = { key: string; locale: string }
+
+/** `PublishImpactView`: what publishing one document would do, before it is done. */
+export type PublishImpactView = {
+  key: string
+  locale: string
+  /** The version that would go live. */
+  version: number
+  status: 'published' | 'unchanged'
+  /**
+   * Live documents whose published body inlines this key, within
+   * `REFERRER_HOPS`; sorted by key then locale.
+   */
+  affects: AffectedDocument[]
+  /** Present, and `true`, when more than `MAX_AFFECTED` were found at some hop. */
+  affectsTruncated?: true
+  /**
+   * Locales that will be served this version because they have no live
+   * translation of their own.
+   */
+  fallbackLocales: string[]
+  /**
+   * Why the publish would be refused, keyed as the publish would key it minus
+   * the entry prefix; empty when it would go through.
+   */
+  problems: Record<string, string>
+}
+
+/** `TranslationStatus`: how complete one locale of a key is, measured on the draft. */
+export type TranslationStatus = {
+  locale: string
+  /** `source` for the default locale; `missing` no row; `partial` inherits something; `translated` inherits nothing. */
+  state: 'source' | 'missing' | 'partial' | 'translated'
+  /** Dotted paths inherited from the default locale; empty unless `partial`. Shared paths are never listed. */
+  fallbacks: string[]
+  version: number | null
+  publishedVersion: number | null
+}
+
+/** `TranslationsView`: every project locale of one key, in the project's order. */
+export type TranslationsView = {
+  key: string
+  defaultLocale: string
+  locales: TranslationStatus[]
+}
+
 /** One entry of a document's history. Immutable, so there is nothing to hide. */
 export type DocumentVersionView = {
   number: number

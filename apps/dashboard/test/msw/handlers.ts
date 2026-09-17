@@ -23,11 +23,14 @@ import {
   type MemberView,
   type MintedKeyView,
   type ProjectView,
+  type PublishImpactView,
   type PublishResponse,
   type PublishResult,
   type ReferencesView,
   type SchemasView,
   type StoredAsset,
+  type TranslationsView,
+  type TranslationStatus,
   type UserView,
   type ValidateResponse,
   type ValidateResult,
@@ -65,6 +68,7 @@ const LINK_SCHEME = 'Use an http, https, mailto or tel address.'
 const LINK_SCHEMES = ['http:', 'https:', 'mailto:', 'tel:']
 const COULD_NOT_VALIDATE = 'Could not validate the documents.'
 const COULD_NOT_LIST_REFERENCES = 'Could not list the references.'
+const COULD_NOT_PUBLISH = 'Could not publish.'
 const IN_USE = 'This document is referenced by other documents; remove those references first.'
 const LAST_OWNER = 'A project must keep at least one owner. Add another owner first.'
 const COULD_NOT_CHANGE_MEMBERS = 'Could not change the project members.'
@@ -298,7 +302,10 @@ const KEY_SEGMENT = 8
  * the last is the route's own. `resource` is checked rather than searched for,
  * so a handler mounted on the wrong pattern fails loudly here.
  */
-function keyOf(request: Request, resource: 'documents' | 'versions' | 'references'): string {
+function keyOf(
+  request: Request,
+  resource: 'documents' | 'versions' | 'references' | 'publish-impact' | 'translations',
+): string {
   const segments = new URL(request.url).pathname.split('/')
   if (segments[KEY_SEGMENT - 1] !== resource) {
     throw new Error(`Expected /${resource}/ before the key in ${request.url}`)
@@ -1214,6 +1221,50 @@ export const handlers: RequestHandler[] = [
     return HttpResponse.json(view)
   }),
 
+  http.get('/api/v1/projects/:project/envs/:env/translations/*', ({ params, request }) => {
+    const denied = refuse(String(params.project), 'viewer')
+    if (denied) return denied
+    const key = keyOf(request, 'translations')
+    const rows = rowsInKeyOrder().filter((row) => row.key === key)
+    // A key no locale holds is the route addressing nothing, not an empty answer.
+    if (rows.length === 0) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
+    const byLocale = new Map(rows.map((row) => [row.locale, row]))
+    const source = byLocale.get(fx.project.defaultLocale)
+    // The shared paths of the schema in force, read the way the editor reads
+    // them: derived off the row rather than trusted from it, since the binding
+    // of a translation lives on another document.
+    const schemaName = viewOf(source ?? rows[0]).effectiveSchema
+    const bodies = schemaClosure()
+    const body = schemaName === null ? undefined : bodies[schemaName]
+    const shared = body === undefined ? new Set<string>() : sharedPathsOf(body, bodies)
+
+    const locales: TranslationStatus[] = fx.project.locales.map((locale) => {
+      const row = byLocale.get(locale)
+      if (!row) {
+        return { locale, state: 'missing', fallbacks: [], version: null, publishedVersion: null }
+      }
+      const numbers = { version: row.version, publishedVersion: row.publishedVersion }
+      if (locale === fx.project.defaultLocale) {
+        return { locale, state: 'source', fallbacks: [], ...numbers }
+      }
+      // md and text are merged whole, so a locale that holds one is either
+      // there or not — never half of it.
+      if (row.type !== 'json') return { locale, state: 'translated', fallbacks: [], ...numbers }
+      const fallbacks =
+        source === undefined
+          ? []
+          : deepMergeWithFallbacks(source.content, row.content, '', shared).fallbacks
+      return {
+        locale,
+        state: fallbacks.length > 0 ? 'partial' : 'translated',
+        fallbacks,
+        ...numbers,
+      }
+    })
+    const view: TranslationsView = { key, defaultLocale: fx.project.defaultLocale, locales }
+    return HttpResponse.json(view)
+  }),
+
   http.get('/api/v1/projects/:project/envs/:env/types', ({ params, request }) => {
     const denied = refuse(String(params.project), 'viewer')
     if (denied) return denied
@@ -1239,6 +1290,66 @@ export const handlers: RequestHandler[] = [
   http.post('/api/v1/projects/:project/envs/:env/unpublish', async ({ params, request }) =>
     publish(String(params.project), request, false),
   ),
+
+  http.get('/api/v1/projects/:project/envs/:env/publish-impact/*', ({ params, request }) => {
+    // The publish's own role, because the route does the publish's own work
+    // (`@RequireScope('content:publish')`, and `content:publish` is `editor`).
+    const denied = refuse(String(params.project), 'editor')
+    if (denied) return denied
+    const key = keyOf(request, 'publish-impact')
+    const asked = new URL(request.url).searchParams.get('locale')
+    const locale = asked || fx.project.defaultLocale
+    if (!fx.project.locales.includes(locale)) {
+      return invalid(
+        { locale: `This project does not have a ${locale} locale.` },
+        COULD_NOT_PUBLISH,
+      )
+    }
+    const document = state.documents.get(documentId(key, locale))
+    if (!document) return invalid({ [key]: 'Document not found.' }, COULD_NOT_PUBLISH)
+    if (document.version === null) {
+      return invalid({ [key]: 'This document has no content to publish.' }, COULD_NOT_PUBLISH)
+    }
+    const isDefault = locale === fx.project.defaultLocale
+
+    // Live rows whose body points here, in this locale or — for the default
+    // locale — in every locale. One hop: the double has no second one to prove.
+    const affects = rowsInKeyOrder()
+      .filter(
+        (row) =>
+          row.publishedVersion !== null &&
+          (isDefault || row.locale === locale) &&
+          referencesIn(row).some((reference) => reference.key === key),
+      )
+      .map((row) => ({ key: row.key, locale: row.locale }))
+    const live = new Set(
+      rowsInKeyOrder()
+        .filter((row) => row.key === key && row.publishedVersion !== null)
+        .map((row) => row.locale),
+    )
+    const fallbackLocales = isDefault
+      ? fx.project.locales.filter((other) => other !== locale && !live.has(other))
+      : []
+    // The one refusal a screen needs shown: a reference to something not live.
+    const problems: Record<string, string> = {}
+    for (const reference of referencesIn(document)) {
+      const target = state.documents.get(documentId(reference.key, fx.project.defaultLocale))
+      if (!target || target.publishedVersion === null) {
+        problems[reference.path === '' ? 'content' : `content.${reference.path}`] =
+          `Publish "${reference.key}" first.`
+      }
+    }
+    const view: PublishImpactView = {
+      key,
+      locale,
+      version: document.version,
+      status: document.publishedVersion === document.version ? 'unchanged' : 'published',
+      affects,
+      fallbackLocales,
+      problems,
+    }
+    return HttpResponse.json(view)
+  }),
 
   // ── keys ──────────────────────────────────────────────────────────────────
   http.get('/api/v1/projects/:project/keys', ({ params }) => {
@@ -1741,7 +1852,7 @@ async function publish(slug: string, request: Request, live: boolean): Promise<R
   if (denied) return denied
   const body = (await request.json()) as { documents?: Target[] }
   const targets = body.documents ?? []
-  const message = live ? 'Could not publish.' : 'Could not unpublish.'
+  const message = live ? COULD_NOT_PUBLISH : 'Could not unpublish.'
 
   const missing: Record<string, string> = {}
   for (const target of targets) {

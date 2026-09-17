@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { content, isoDateTime, nullableIsoDateTime } from '../openapi/wire'
 import { DOCUMENT_TYPES } from './folder-settings'
 import { PUBLISH_STATUSES } from './publishing.service'
+import { TRANSLATION_STATES } from './translations.service'
 import { SCHEMA_SOURCES, SEARCHABLE_SOURCES } from './views'
 
 /**
@@ -145,6 +146,71 @@ export const referencesViewSchema = z.strictObject({ usedBy: z.array(referenceUs
     'answers: the question is about the referrers, and a reference left dangling is ' +
     'exactly what somebody opens this to find.',
 })
+
+/** `PublishImpactView`: what publishing one document would do, before it is done. */
+export const publishImpactViewSchema = z
+  .strictObject({
+    key: z.string(),
+    locale: z.string(),
+    /** The version that would go live. */
+    version: z.number(),
+    status: z.enum(['published', 'unchanged']),
+    /** Sorted by key then locale, capped at 200 per hop. */
+    affects: z.array(z.strictObject({ key: z.string(), locale: z.string() })),
+    /** Present, and `true`, when a hop found more than the cap. */
+    affectsTruncated: z.literal(true).optional(),
+    fallbackLocales: z.array(z.string()),
+    /**
+     * Field path → message, as the publish’s own 422 keys them minus the
+     * `documents.N.` prefix.
+     */
+    problems: z.record(z.string(), z.string()),
+  })
+  .meta({
+    description:
+      'What publishing this document would do, computed by running every check the ' +
+      'publish runs and then rolling back. `affects` lists live documents whose ' +
+      '*published* body inlines this key, two hops deep — the same distance the delivery ' +
+      'cache forgets on a publish. Publishing a non-default locale lists each affected ' +
+      'document once, under the locale of the reader whose rendering changes: an inlined ' +
+      'reference is resolved in the reader’s locale, so a referrer live only in the ' +
+      'default locale is reached too. Two things are left out of `affects`: a draft that ' +
+      'dropped a reference its live version still holds, because `refs[]` follows the ' +
+      'draft; and a document that only *links* to this key, because a link is served as ' +
+      'written and reading it is a second request. `fallbackLocales` is only ever ' +
+      'non-empty when the default locale is being published. `problems` empty means the ' +
+      'publish would go through.',
+  })
+
+/** `TranslationStatus`: how complete one locale of a key is. */
+export const translationStatusSchema = z
+  .strictObject({
+    locale: z.string(),
+    state: z.enum(TRANSLATION_STATES),
+    /** Dotted, root-relative, never a shared path; empty unless `partial`. */
+    fallbacks: z.array(z.string()),
+    version: z.number().nullable(),
+    publishedVersion: z.number().nullable(),
+  })
+  .meta({ description: 'One locale of a key: whether it exists, and what it still inherits.' })
+
+/** `TranslationsView`: every project locale of one key. */
+export const translationsViewSchema = z
+  .strictObject({
+    key: z.string(),
+    defaultLocale: z.string(),
+    locales: z.array(translationStatusSchema),
+  })
+  .meta({
+    description:
+      'Every locale the project has, in its order, and how complete each is for this key ' +
+      '— measured on the *current* versions, which is what the dashboard edits, with the ' +
+      'same merge a save and a publish use. `source` is the default locale; `missing` is a ' +
+      'locale with no row; `partial` inherits at least one translatable field; ' +
+      '`translated` inherits none. Fields the component shares across locales ' +
+      '(`translatable: false`) are never counted as missing. Markdown and text documents ' +
+      'are `missing` or `translated`, never `partial`.',
+  })
 
 /** `PublishResult`: the state of one document after a publish or an unpublish. */
 export const publishResultSchema = z

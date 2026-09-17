@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, Post, Req, UseGuards } from '@nestjs/common'
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common'
 import type { Request } from 'express'
 import { z } from 'zod'
 import { ActorGuard } from '../auth/guards/actor.guard'
@@ -10,13 +10,17 @@ import { ProjectRoleGuard } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
 import { RequireScope } from '../projects/guards/require-scope.decorator'
 import { contextOf } from './context'
+import { localeQuerySchema } from './documents.controller'
 import { EnvironmentParamGuard } from './environment-param'
+import { joinKey } from './inputs'
+import { PublishImpactService } from './publish-impact.service'
 import {
   COULD_NOT_PUBLISH,
   COULD_NOT_UNPUBLISH,
   PublishingService,
   type PublishResult,
 } from './publishing.service'
+import type { PublishImpactView } from './views'
 
 /**
  * How many documents one call may move.
@@ -47,22 +51,33 @@ const publishSchema = z.object({
 export type PublishResponse = { results: PublishResult[] }
 
 /**
- * The two routes that decide what delivery serves.
+ * The two routes that decide what delivery serves, and the one that says what
+ * they would decide.
  *
  * `POST` to a verb rather than a change to the document resource, because
  * publishing is neither a write to a document nor idempotent in the way `PUT`
  * promises: it takes a list, it moves pointers, and the same call twice is
  * deliberately a no-op the second time rather than the same write again.
  *
+ * `publish-impact` is a `GET` beside them rather than a document route,
+ * because what it answers is the publish's own verdict: it runs these checks
+ * and it is refused for the reasons these are.
+ *
  * A separate controller from the document routes for the same reason the
- * service is separate: these need `content:publish`, which a key can hold
- * without ever being allowed to change a single byte of content.
+ * service is separate: the two that move a pointer need `content:publish`,
+ * which a key can hold without ever being allowed to change a single byte of
+ * content. The preview needs it too: it moves nothing, but reaching its answer
+ * costs what a publish costs, and "may I preview a publish" is the same
+ * question as "may I publish".
  */
 @Controller('api/v1/projects/:project/envs/:env')
 @UseGuards(ActorGuard, ProjectRoleGuard, EnvironmentParamGuard)
 @ApiResource('publishing')
 export class PublishingController {
-  constructor(private readonly publishing: PublishingService) {}
+  constructor(
+    private readonly publishing: PublishingService,
+    private readonly impacts: PublishImpactService,
+  ) {}
 
   @Post('publish')
   // 200 rather than Nest's default 201 for a `POST`: nothing was created, and
@@ -154,6 +169,57 @@ export class PublishingController {
   async unpublish(@Req() req: Request, @Body() body: unknown): Promise<PublishResponse> {
     const documents = parse(body, COULD_NOT_UNPUBLISH)
     return { results: await this.publishing.unpublish(contextOf(req), documents) }
+  }
+
+  @Get('publish-impact/*key')
+  // `viewer` with `content:publish` carrying the weight, exactly as the two
+  // routes above: the scope is the requirement and the role is only the floor,
+  // so a CI key minted to promote a release can ask what a release would do
+  // without being allowed to rewrite a byte of it first.
+  @RequireRole('viewer')
+  // The publish's scope rather than `content:read`, because this asks the
+  // publish's question. It is a read of the *answer*, but reaching that answer
+  // opens a transaction and can take a document lock on a dirty rich text
+  // body — the same cost, and the same authority, as the publish itself. "May
+  // I preview a publish" is "may I publish".
+  @RequireScope('content:publish')
+  @ApiRoute({
+    id: 'publishing.impact',
+    summary: 'Preview what publishing a document would change',
+    description:
+      'What `publish` would do to this one document, without doing it: every check the ' +
+      'publish runs is run inside a transaction that is then rolled back, so `problems` ' +
+      'is exactly the 422 a publish would answer with, keyed without the `documents.N.` ' +
+      'entry prefix, and empty when the publish would go through. `affects` lists the ' +
+      'live documents whose *published* body inlines this key, two hops deep — the ' +
+      'distance the delivery cache forgets on a publish. Publishing a translation ' +
+      'reaches every reader of that locale: an inlined reference is resolved in the ' +
+      'reader’s locale, so a referrer live only in the default locale is reached too, ' +
+      'and each affected document is listed once under the reader’s locale. Publishing ' +
+      'the default locale reaches every locale, and `fallbackLocales` names the ones ' +
+      'with no live translation of their own, which are served this version whole. ' +
+      'Under `publish-impact/` rather than ' +
+      '`documents/{key}/impact`, for the reason `versions/` is: a suffix after a wildcard ' +
+      'key is ambiguous with a legal key. Refusals that are not about the content — a ' +
+      'key that names nothing, a folder a sync source owns — are answered as the publish ' +
+      'answers them. Needs `content:publish`, not `content:read`: reaching the answer runs ' +
+      'the publish inside a transaction and can lock a document whose rich text body the ' +
+      'publish would rewrite, so asking what a publish would do carries the publish’s own ' +
+      'cost and its own authority.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'env', 'key'],
+    query: localeQuerySchema,
+    status: 200,
+    response: view('PublishImpactView'),
+    responseDescription: 'What the publish would change, and why it would be refused.',
+    errors: ['forbidden', 'notFound', 'validation'],
+  })
+  async impact(
+    @Req() req: Request,
+    @Param('key') key: unknown,
+    @Query('locale') locale?: string,
+  ): Promise<PublishImpactView> {
+    return this.impacts.impact(contextOf(req), joinKey(key), locale)
   }
 }
 

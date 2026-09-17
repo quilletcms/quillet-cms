@@ -238,6 +238,10 @@ export interface DocumentTarget {
  * contains it — the document itself, and its history, which a write appends a
  * version to and a delete removes entirely.
  *
+ * And its translations, which are about the key rather than about this locale:
+ * a save in one locale is what moves another locale from partial to translated,
+ * so the answer for every locale is stale the moment any one of them is written.
+ *
  * And every references query in this environment, because a body is where a
  * reference lives: a save can add one, remove one or move it, and the document
  * that was pointed at is not the document being written — so there is no
@@ -257,6 +261,7 @@ function invalidateDocument(
   void queryClient.invalidateQueries({ queryKey: ['documents', slug, env] })
   void queryClient.invalidateQueries({ queryKey: qk.document(slug, env, key, locale) })
   void queryClient.invalidateQueries({ queryKey: qk.versions(slug, env, key, locale) })
+  void queryClient.invalidateQueries({ queryKey: qk.translations(slug, env, key) })
   void queryClient.invalidateQueries({ queryKey: ['references', slug, env] })
   void queryClient.invalidateQueries({ queryKey: qk.schemas(slug, env) })
   invalidateFolderOf(queryClient, slug, env, { key, locale })
@@ -378,6 +383,11 @@ export function useRenameDocument(slug: string, env: string) {
     // moved something, and the tree has to show what is actually there.
     onSettled: (_result, _error, { from, to, locales }) => {
       void queryClient.invalidateQueries({ queryKey: ['documents', slug, env] })
+      // Outside the loop, and for both keys: the translations of a document are
+      // one entry covering every locale, so a rename moves the whole answer
+      // from the old key to the new one however many locales it took.
+      void queryClient.invalidateQueries({ queryKey: qk.translations(slug, env, from) })
+      void queryClient.invalidateQueries({ queryKey: qk.translations(slug, env, to) })
       for (const locale of locales) {
         void queryClient.invalidateQueries({ queryKey: qk.document(slug, env, from, locale) })
         void queryClient.invalidateQueries({ queryKey: qk.document(slug, env, to, locale) })

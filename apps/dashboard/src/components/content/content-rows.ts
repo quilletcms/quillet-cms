@@ -9,6 +9,8 @@ export interface ContentRow {
   title: string | null
   /** Every locale it exists in, sorted. */
   locales: string[]
+  /** Every project locale it does not exist in, in the project's order. */
+  missing: string[]
   kind: ContentKind
   /** The component an instance or a page answers to, or `null`. */
   component: string | null
@@ -29,11 +31,18 @@ export interface ContentRow {
  * default locale makes the row understate its Updated time. The Locales column
  * is what says so; a cleverer rule would make two columns describe two
  * different locales, which is worse.
+ *
+ * `missing` is the same column's other half, and what the feature review calls
+ * finding incomplete translations without opening every document: a locale the
+ * project has and this key does not. Only *missing*, never *partial* — a
+ * partial translation is a merge of two bodies, which costs a read per key, so
+ * that measure stays in the editor's own Translations panel.
  */
 export function contentRows(
   items: DocumentView[],
   defaultLocale: string,
   pages: ReadonlySet<string>,
+  locales: readonly string[],
 ): ContentRow[] {
   const byKey = new Map<string, { row: ContentRow; pinned: boolean }>()
   for (const item of items) {
@@ -47,6 +56,8 @@ export function contentRows(
           key: item.key,
           title: item.title,
           locales: [item.locale],
+          // Filled once every locale of every key is in, below.
+          missing: [],
           kind,
           // A page is a component instance too (design §3.5): the moment
           // `kindOf` can answer `'page'`, a row of that kind still answers to
@@ -68,7 +79,13 @@ export function contentRows(
     held.row.createdAt = item.createdAt
     held.row.updatedAt = item.updatedAt
   }
-  return [...byKey.values()].map((held) => held.row)
+  // After the loop, because a locale is only missing once every row the
+  // listing holds for that key has been seen.
+  const rows = [...byKey.values()].map((held) => held.row)
+  for (const row of rows) {
+    row.missing = locales.filter((locale) => !row.locales.includes(locale))
+  }
+  return rows
 }
 
 export type SortKey = 'title' | 'key' | 'version' | 'createdAt' | 'updatedAt'

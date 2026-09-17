@@ -13,6 +13,7 @@ import { DocumentsQueryService } from './documents-query.service'
 import { DocumentsService } from './documents.service'
 import { EnvironmentParamGuard } from './environment-param'
 import { FoldersService } from './folders.service'
+import { PublishImpactService } from './publish-impact.service'
 import { PublishingController } from './publishing.controller'
 import { PublishingService } from './publishing.service'
 import { ResolverService } from './resolver.service'
@@ -22,6 +23,7 @@ import {
   type DocumentVersionDocument,
 } from './schemas/document-version.schema'
 import { Document, DocumentSchema, type DocumentDocument } from './schemas/document.schema'
+import { TranslationsService } from './translations.service'
 
 /**
  * The content core: documents, their immutable versions, and the folder rules
@@ -66,9 +68,11 @@ import { Document, DocumentSchema, type DocumentDocument } from './schemas/docum
     FoldersService,
     DocumentsService,
     DocumentsQueryService,
+    PublishImpactService,
     PublishingService,
     ResolverService,
     SchemaValidationService,
+    TranslationsService,
     EnvironmentParamGuard,
   ],
   exports: [

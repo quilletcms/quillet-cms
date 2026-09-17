@@ -589,6 +589,7 @@ describe("the editor's landmarks", () => {
     expect(outline).toEqual([
       [1, 'landing/hero (de-DE)'],
       [2, 'About this document'],
+      [3, 'Translations'],
       [3, expect.stringMatching(/inherited from en-US/)],
       [3, 'Used by'],
       [3, 'Details'],
