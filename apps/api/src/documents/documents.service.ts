@@ -36,6 +36,7 @@ import {
   assetIdsOf,
   assetPropertyAt,
   assetRefusal,
+  assetUseProblem,
   collectAssetReferences,
   noAsset,
   NOT_AN_ASSET_ID,
@@ -1647,6 +1648,15 @@ export class DocumentsService {
       const at = referenceField(reference.path)
       if (binding.definesSchema !== null) refused[at] ??= SCHEMA_HOLDS_NO_ASSET
       else if (!isAssetId(reference.id)) refused[at] ??= NOT_AN_ASSET_ID
+      else {
+        // What this use says about the file is body data like any other, and
+        // no JSON Schema describes it — the slot is an open object, so a
+        // `decorative: 'yes'` would otherwise be saved and read back as a
+        // description that is never announced. Refused under the key it is
+        // about (`content.hero.alt`), which is where the form editor shows it.
+        const problem = assetUseProblem(reference.raw)
+        if (problem) refused[`${at}.${problem.key}`] ??= problem.message
+      }
     }
     if (Object.keys(refused).length > 0) {
       throw new FieldValidationException(refused, COULD_NOT_SAVE)
