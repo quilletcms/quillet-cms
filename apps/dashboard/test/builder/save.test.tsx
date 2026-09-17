@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
 import { fx } from '../msw/fixtures'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
@@ -151,8 +152,54 @@ describe('saving a component', () => {
     await renderRoute(builderPath('cta'))
 
     await user.click(await screen.findByRole('button', { name: 'Publish' }))
+    // Two steps now: the top bar asks, and the confirmation is where it is
+    // agreed to (feature review F1).
+    const dialog = await screen.findByRole('dialog', { name: 'Publish this document?' })
+    const confirm = within(dialog).getByRole('button', { name: 'Publish' })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    await user.click(confirm)
 
     await waitFor(() => expect(screen.getByText('Published v1')).toBeInTheDocument())
+  })
+
+  // The builder used to answer a refused publish with a page-level banner, and
+  // the banner sat *behind* the confirmation that asked for it: a modal marks
+  // everything behind it aria-hidden, so it was a message nobody could read and
+  // one that outlived the question. Same rule as the document editor's
+  // (`test/routes/document-versions.test.tsx`).
+  it('keeps a refused publish in front of the person who asked for it', async () => {
+    // The publish alone is refused. Taking the role away would refuse
+    // `publish-impact` too — it needs `content:publish`, as the publish does —
+    // and the confirm button would never become pressable.
+    server.use(
+      http.post('/api/v1/projects/:project/envs/:env/publish', () =>
+        HttpResponse.json(
+          { error: 'forbidden', message: 'This needs the editor role.' },
+          { status: 403 },
+        ),
+      ),
+    )
+    const user = userEvent.setup()
+    await renderRoute(builderPath('cta'))
+
+    await user.click(await screen.findByRole('button', { name: 'Publish' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Publish this document?' })
+    const confirm = within(dialog).getByRole('button', { name: 'Publish' })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    await user.click(confirm)
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'This needs the editor role.',
+    )
+    // Still open, and still answerable: try again, or walk away knowing why.
+    expect(dialog).toBeInTheDocument()
+    expect(confirm).toBeEnabled()
+    // Answered once. `hidden: true`, because the modal marks the page behind it
+    // aria-hidden and a default query would not count a banner there.
+    expect(screen.queryByText('Could not change what is published')).toBeNull()
+    expect(screen.queryAllByRole('alert', { hidden: true })).toHaveLength(1)
+    // And nothing went live: the version line says what the API last reported.
+    expect(screen.queryByText('Published v1')).toBeNull()
   })
 
   it('opens the history from the address the library’s Versions item links to', async () => {

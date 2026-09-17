@@ -20,6 +20,23 @@ export const DEFAULT_REF_DEPTH = 3
 export const MAX_REF_DEPTH = 5
 
 /**
+ * How far "who is affected by a change to this key" climbs through `refs[]`.
+ *
+ * Two hops: a page holding a component holding the thing that changed. The
+ * delivery cache purges this far and the publish-impact summary lists this
+ * far, and they are one constant so the summary never stops short of a
+ * document the cache has forgotten. The two are not the same set: the cache
+ * purges every locale of a referrer it reaches, while the summary names a
+ * referrer once, under the locale whose reading actually changes.
+ *
+ * Two rather than "all of them" because beyond that the closure is unbounded —
+ * a component used on every page of a site would make one publish a walk over
+ * the whole environment, on the hot path of the publish itself. What the cache
+ * misses that way is covered by its TTL.
+ */
+export const REFERRER_HOPS = 2
+
+/**
  * How many references one answer will inline, at every depth together.
  *
  * The depth bounds how *deep* a resolution goes and says nothing about how

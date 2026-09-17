@@ -25,6 +25,15 @@ import { BUILDER_PANELS, BUILDER_TABS, useBuilderDraft, type BuilderTab } from '
 import type { components } from '@/api/schema'
 
 /**
+ * A failure as a sentence for the person reading it — the same rule the
+ * document editor follows: the API writes its own, and anything else is a
+ * dropped connection or a bug, whose message was written for a developer.
+ */
+function readMessage(error: unknown): string {
+  return isApiError(error) ? error.message : copy.somethingWentWrong
+}
+
+/**
  * Which of this route's addresses still have the draft on them.
  *
  * `?versions=` opens a sheet over the builder and `?env=` is the environment
@@ -180,20 +189,25 @@ export function ComponentBuilder({
         {doc === null ? null : (
           <>
             <PublishControls
+              slug={project.slug}
+              env={env.key}
               document={doc}
               dirty={draft.dirty}
               defaultLocale={project.defaultLocale}
-              onPublish={() => publish.mutate(targets)}
+              // Awaited, both of them: the confirmation stays open until the
+              // call lands and closes only if it worked.
+              onPublish={async () => {
+                await publish.mutateAsync(targets)
+              }}
               onUnpublish={async () => {
                 await unpublish.mutateAsync(targets)
               }}
-              unpublishError={
-                unpublish.error === null
-                  ? null
-                  : isApiError(unpublish.error)
-                    ? unpublish.error.message
-                    : copy.somethingWentWrong
-              }
+              // Answered inside the confirmation that asked, in front of the
+              // overlay rather than behind it — a banner under a modal is a
+              // message nobody can read.
+              publishError={publish.error === null ? null : readMessage(publish.error)}
+              onPublishClosed={publish.reset}
+              unpublishError={unpublish.error === null ? null : readMessage(unpublish.error)}
               onUnpublishClosed={unpublish.reset}
             />
             <ComponentVersions
@@ -221,12 +235,6 @@ export function ComponentBuilder({
         <h1 className="font-heading text-2xl font-semibold">{heading}</h1>
         {name === null ? null : <p className="font-mono text-sm text-muted-foreground">{name}</p>}
       </header>
-
-      {publish.error ? (
-        <Banner tone="error" title="Could not change what is published">
-          {isApiError(publish.error) ? publish.error.message : copy.somethingWentWrong}
-        </Banner>
-      ) : null}
 
       {draft.banner === null ? null : (
         <Banner tone="error" title="Could not save this component">

@@ -27,10 +27,12 @@ const DE = fx.documentView({
 })
 
 const NO_PAGES = new Set<string>()
+/** The seeded project's locales: what a row's `missing` is measured against. */
+const LOCALES = ['en-US', 'de-DE']
 
 describe('contentRows', () => {
   it('is one row per document, numbered by the default locale', () => {
-    const rows = contentRows([DE, EN], 'en-US', NO_PAGES)
+    const rows = contentRows([DE, EN], 'en-US', NO_PAGES, LOCALES)
     expect(rows).toHaveLength(1)
     const [row] = rows
     expect(row?.title).toBe('Hero')
@@ -42,7 +44,7 @@ describe('contentRows', () => {
   })
 
   it('falls back to whichever locale exists when the default does not', () => {
-    const rows = contentRows([DE], 'en-US', NO_PAGES)
+    const rows = contentRows([DE], 'en-US', NO_PAGES, LOCALES)
     expect(rows[0]?.title).toBe('Held')
     expect(rows[0]?.version).toBe(1)
   })
@@ -52,6 +54,7 @@ describe('contentRows', () => {
       [fx.documentView({ key: 'landing/spring', schema: 'page', effectiveSchema: 'page' })],
       'en-US',
       NO_PAGES,
+      LOCALES,
     )
     expect(rows[0]?.kind).toBe('instance')
     expect(rows[0]?.component).toBe('page')
@@ -71,9 +74,20 @@ describe('contentRows', () => {
       ],
       'en-US',
       new Set(['landing-page']),
+      LOCALES,
     )
     expect(rows[0]?.kind).toBe('page')
     expect(rows[0]?.component).toBe('landing-page')
+  })
+
+  it('names the project locales a document does not exist in', () => {
+    const rows = contentRows(
+      [fx.documentView({ key: 'docs/intro', locale: 'en-US' })],
+      'en-US',
+      new Set(),
+      ['en-US', 'de-DE', 'fr-FR'],
+    )
+    expect(rows[0]?.missing).toEqual(['de-DE', 'fr-FR'])
   })
 })
 
@@ -87,6 +101,7 @@ const rows: ContentRow[] = [
     component: null,
     version: 1,
     locales: ['en-US'],
+    missing: [],
     createdAt: '2026-09-01T00:00:00.000Z',
     updatedAt: '2026-09-01T00:00:00.000Z',
   },
@@ -97,6 +112,7 @@ const rows: ContentRow[] = [
     component: 'hero',
     version: 3,
     locales: ['en-US'],
+    missing: [],
     createdAt: '2026-09-02T00:00:00.000Z',
     updatedAt: '2026-09-12T00:00:00.000Z',
   },
@@ -107,6 +123,7 @@ const rows: ContentRow[] = [
     component: null,
     version: 2,
     locales: ['en-US'],
+    missing: [],
     createdAt: '2026-09-03T00:00:00.000Z',
     updatedAt: '2026-09-05T00:00:00.000Z',
   },

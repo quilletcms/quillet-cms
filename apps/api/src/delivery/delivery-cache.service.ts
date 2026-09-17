@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
 import { REDIS, type RedisWithScripts } from '../db/redis.module'
-import { MAX_REF_DEPTH } from '../documents/resolved'
+import { MAX_REF_DEPTH, REFERRER_HOPS } from '../documents/resolved'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
 import { Project, type ProjectDocument } from '../projects/schemas/project.schema'
 
@@ -19,17 +19,6 @@ const TTL_SECONDS = 60 * 60
 
 /** How many keys one `SCAN` step asks for. */
 const SCAN_COUNT = 100
-
-/**
- * How far up a chain of references a publish is followed.
- *
- * Two: the document that names the published key, and the one that names *it*.
- * Beyond that the closure is unbounded — a component used on every page of a
- * site would make one publish a walk over the whole environment, on the hot
- * path of the publish itself — and what is left is covered by the TTL. Two is
- * what a page of components made of components actually needs.
- */
-const REFERRER_HOPS = 2
 
 /**
  * How many keys one `UNLINK` carries.

@@ -184,6 +184,7 @@ function OpenDocument({
       doc={query.data}
       refetch={query.refetch}
       defaultLocale={defaultLocale}
+      locales={project.locales}
       // `undefined` while it loads, and for the default locale it is the
       // document itself — the panel is simply absent until there is something
       // to compare against.

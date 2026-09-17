@@ -28,6 +28,7 @@ import { InsertComponentButton } from './insert-component-button'
 import { MetadataForm } from './metadata-form'
 import { PreviewPane } from './preview-pane'
 import { SchemaErrors } from './schema-errors'
+import { TranslationsPanel } from './translations-panel'
 import { UnsavedGuard } from './unsaved-guard'
 import { UsedByPanel } from './used-by-panel'
 import { CONFLICT_MESSAGE, useDocumentDraft } from './use-document-draft'
@@ -64,6 +65,8 @@ interface DocumentEditorProps {
   doc: DocumentView
   refetch: () => Promise<{ data?: DocumentView }>
   defaultLocale: string
+  /** Every locale the project has, so the aside can say how each one is doing. */
+  locales: string[]
   /** The default locale's content, only when this is a translation of it. */
   defaultContent?: unknown
   /**
@@ -89,6 +92,7 @@ export function DocumentEditor({
   doc,
   refetch,
   defaultLocale,
+  locales,
   defaultContent,
   defaultUnknown = false,
 }: DocumentEditorProps) {
@@ -113,12 +117,6 @@ export function DocumentEditor({
   // button that quietly published its neighbours would be the worst kind of
   // surprise. Memoised so the controls are not handed a new array every render.
   const targets = useMemo(() => [{ key: doc.key, locale: doc.locale }], [doc.key, doc.locale])
-  // Publish only. An unpublish that failed is already answered inside the
-  // confirmation that asked for it (`unpublishError` below), and a second copy
-  // in a banner *behind* the modal is a message nobody can read — one that
-  // would still be there after the dialog closed, about a question the person
-  // had already walked away from.
-  const publishError = publish.error
 
   const dirty = draft.dirty || metadataDirty
   const canSave = dirty && draft.valid && !draft.saving
@@ -134,6 +132,12 @@ export function DocumentEditor({
   // settings and a schema are rules rather than content, and nothing resolves
   // a `{ "$ref" }` in them.
   const referable = doc.type === 'json' && !isIndex && !isSchemaKey(doc.key)
+  // A schema and a folder's settings are rules rather than content: they are
+  // written in the default locale and nothing merges a translation of them, so
+  // a panel counting their locales would be counting a thing that does not
+  // exist. Not `referable`, which also excludes Markdown and text — those are
+  // content, and they are translated.
+  const translatable = locales.length > 1 && !isIndex && !isSchemaKey(doc.key)
 
   const {
     schemaName,
@@ -449,22 +453,25 @@ export function DocumentEditor({
           Save
         </Button>
         <PublishControls
+          slug={slug}
+          env={env}
           document={doc}
           dirty={dirty}
           defaultLocale={defaultLocale}
-          // `mutate` rather than `mutateAsync`: the only thing to do with a
-          // refusal is to say so, which the banner below does from the
-          // mutation's own error.
-          onPublish={() => publish.mutate(targets)}
-          // Awaited, because the confirmation stays open until it lands and
-          // closes only if it worked — a dialog that dismissed itself on a
-          // refusal would leave the banner behind it as the only clue.
+          // Both awaited, because both confirmations stay open until the call
+          // lands and close only if it worked — a dialog that dismissed itself
+          // on a refusal would leave nothing on screen to explain it.
+          onPublish={async () => {
+            await publish.mutateAsync(targets)
+          }}
           onUnpublish={async () => {
             await unpublish.mutateAsync(targets)
           }}
-          // The confirmation stays open on a refusal and says why, in front of
-          // the overlay rather than behind it; the page-level banner below is
-          // for the failures that happen with no dialog on screen.
+          // Both refusals are answered inside the confirmation that asked for
+          // them, in front of the overlay rather than behind it: a modal hides
+          // the page from sight and from assistive technology alike.
+          publishError={publish.error === null ? null : readMessage(publish.error)}
+          onPublishClosed={publish.reset}
           unpublishError={unpublish.error === null ? null : readMessage(unpublish.error)}
           onUnpublishClosed={unpublish.reset}
         />
@@ -534,16 +541,6 @@ export function DocumentEditor({
           {metadataBanner}
         </Banner>
       )}
-
-      {/* Page-level, because a refusal to publish is about the document and
-          the person's permissions rather than about any field on screen
-          (spec §9.2). The pill above is untouched by it: it says what the API
-          last reported, which after a failed publish is still the truth. */}
-      {publishError ? (
-        <Banner tone="error" title="Could not change what is published">
-          {readMessage(publishError)}
-        </Banner>
-      ) : null}
 
       {/* A schema that could not be *read* is a different fact from a schema
           that is not there, and the closure cannot tell them apart on its own:
@@ -626,6 +623,14 @@ export function DocumentEditor({
           <h2 id={asideId} className="sr-only">
             About this document
           </h2>
+          {/* First, because it is the one panel about the document as a whole
+              rather than about the locale on screen: it is what says whether
+              there is anywhere else to go. A project with one locale has no
+              translations, and an empty list saying so would be furniture. */}
+          {translatable ? (
+            <TranslationsPanel slug={slug} env={env} documentKey={doc.key} locale={doc.locale} />
+          ) : null}
+
           {inherits ? (
             <InheritedPanel
               locale={doc.locale}

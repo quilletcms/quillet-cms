@@ -334,6 +334,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project}/envs/{env}/publish-impact/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview what publishing a document would change
+         * @description What `publish` would do to this one document, without doing it: every check the publish runs is run inside a transaction that is then rolled back, so `problems` is exactly the 422 a publish would answer with, keyed without the `documents.N.` entry prefix, and empty when the publish would go through. `affects` lists the live documents whose *published* body inlines this key, two hops deep — the distance the delivery cache forgets on a publish. Publishing a translation reaches every reader of that locale: an inlined reference is resolved in the reader’s locale, so a referrer live only in the default locale is reached too, and each affected document is listed once under the reader’s locale. Publishing the default locale reaches every locale, and `fallbackLocales` names the ones with no live translation of their own, which are served this version whole. Under `publish-impact/` rather than `documents/{key}/impact`, for the reason `versions/` is: a suffix after a wildcard key is ambiguous with a legal key. Refusals that are not about the content — a key that names nothing, a folder a sync source owns — are answered as the publish answers them. Needs `content:publish`, not `content:read`: reaching the answer runs the publish inside a transaction and can lock a document whose rich text body the publish would rewrite, so asking what a publish would do carries the publish’s own cost and its own authority.
+         */
+        get: operations["publishing.impact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project}/envs/{env}/references/{key}": {
         parameters: {
             query?: never;
@@ -428,6 +448,26 @@ export interface paths {
          * @description Send the scope this checkout manages — folders, each optionally narrowed to some locales — and the hash of every file in it; the answer says which way each document has moved. Read-only, so it needs only `content:read` — a CI job checking whether a branch is in sync should not need permission to change anything.
          */
         post: operations["sync.diff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project}/envs/{env}/translations/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How complete each locale of a document is
+         * @description Every project locale, in the project’s order, and whether this key exists in it and what it still inherits — measured on the *current* versions with the same merge a save and a publish use, so this, the editor’s inherited-fields panel and a publish’s refusal cannot disagree. Fields the component shares across locales are never counted as missing. Under `translations/` rather than `documents/{key}/translations`, for the reason `versions/` is. 404 when the key has no document in any locale.
+         */
+        get: operations["documents.translations"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1147,6 +1187,24 @@ export interface components {
             role: "viewer" | "editor" | "owner" | null;
             limits: components["schemas"]["ProjectLimits"];
         };
+        /** @description What publishing this document would do, computed by running every check the publish runs and then rolling back. `affects` lists live documents whose *published* body inlines this key, two hops deep — the same distance the delivery cache forgets on a publish. Publishing a non-default locale lists each affected document once, under the locale of the reader whose rendering changes: an inlined reference is resolved in the reader’s locale, so a referrer live only in the default locale is reached too. Two things are left out of `affects`: a draft that dropped a reference its live version still holds, because `refs[]` follows the draft; and a document that only *links* to this key, because a link is served as written and reading it is a second request. `fallbackLocales` is only ever non-empty when the default locale is being published. `problems` empty means the publish would go through. */
+        PublishImpactView: {
+            key: string;
+            locale: string;
+            version: number;
+            /** @enum {string} */
+            status: "published" | "unchanged";
+            affects: {
+                key: string;
+                locale: string;
+            }[];
+            /** @enum {boolean} */
+            affectsTruncated?: true;
+            fallbackLocales: string[];
+            problems: {
+                [key: string]: string;
+            };
+        };
         /** @description The state of every document in the batch after the call. */
         PublishResponse: {
             results: components["schemas"]["PublishResult"][];
@@ -1270,6 +1328,21 @@ export interface components {
             /** @enum {string} */
             error: "unavailable";
             message: string;
+        };
+        /** @description One locale of a key: whether it exists, and what it still inherits. */
+        TranslationStatus: {
+            locale: string;
+            /** @enum {string} */
+            state: "source" | "missing" | "partial" | "translated";
+            fallbacks: string[];
+            version: number | null;
+            publishedVersion: number | null;
+        };
+        /** @description Every locale the project has, in its order, and how complete each is for this key — measured on the *current* versions, which is what the dashboard edits, with the same merge a save and a publish use. `source` is the default locale; `missing` is a locale with no row; `partial` inherits at least one translatable field; `translated` inherits none. Fields the component shares across locales (`translatable: false`) are never counted as missing. Markdown and text documents are `missing` or `translated`, never `partial`. */
+        TranslationsView: {
+            key: string;
+            defaultLocale: string;
+            locales: components["schemas"]["TranslationStatus"][];
         };
         /** @description A person, as they may be shown to a client. */
         UserView: {
@@ -3047,6 +3120,81 @@ export interface operations {
             };
         };
     };
+    "publishing.impact": {
+        parameters: {
+            query?: {
+                /** @description One of the project’s locales. Defaults to the project’s default. */
+                locale?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
+                /** @description The document key: a slash-separated path, substituted into the URL as written. Lowercase letters, digits, hyphens and underscores per segment. */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the publish would change, and why it would be refused. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishImpactView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
     "documents.references": {
         parameters: {
             query?: {
@@ -3412,6 +3560,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DiffResponse"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "documents.translations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
+                /** @description The document key: a slash-separated path, substituted into the URL as written. Lowercase letters, digits, hyphens and underscores per segment. */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One entry per project locale. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranslationsView"];
                 };
             };
             /** @description No credential was sent, or the one that was is not recognised. */

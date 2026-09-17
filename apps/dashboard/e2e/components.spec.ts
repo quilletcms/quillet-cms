@@ -453,6 +453,10 @@ test('builds §4.4’s three components through the form, and the JSON tab shows
     'x-quillet': { preview: 'label', order: ['label', 'link'] },
   })
   await page.getByRole('button', { name: 'Publish', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Publish this document?' })
+    .getByRole('button', { name: 'Publish' })
+    .click()
   await expect(page.getByText(/^Published v/)).toBeVisible()
 
   // --- hero: a headline, an image, the embedded cta, and a shared field ---
@@ -499,6 +503,10 @@ test('builds §4.4’s three components through the form, and the JSON tab shows
     'x-quillet': { preview: 'headline', order: ['headline', 'image', 'cta', 'sku'] },
   })
   await page.getByRole('button', { name: 'Publish', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Publish this document?' })
+    .getByRole('button', { name: 'Publish' })
+    .click()
   await expect(page.getByText(/^Published v/)).toBeVisible()
 
   // --- page: a title and a block list of the other two --------------------
@@ -693,6 +701,10 @@ test('makes a page out of two blocks, publishes it, and delivery answers §4.4�
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Saved.')).toBeVisible()
   await page.getByRole('button', { name: 'Publish', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Publish this document?' })
+    .getByRole('button', { name: 'Publish' })
+    .click()
   await expect(page.getByText(/^Published v/)).toBeVisible()
   await shot(page, 'instance-blocks')
 
@@ -768,6 +780,10 @@ test('a shared field is hidden on a translation and served from the default loca
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Saved.')).toBeVisible()
   await page.getByRole('button', { name: 'Publish', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Publish this document?' })
+    .getByRole('button', { name: 'Publish' })
+    .click()
   await expect(page.getByText(/^Published v/)).toBeVisible()
 
   const key = await createDeliveryKey(page.request, slug)
