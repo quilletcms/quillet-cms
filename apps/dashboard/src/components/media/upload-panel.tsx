@@ -37,9 +37,11 @@ const STATE: Record<Exclude<UploadStatus, 'failed' | 'mismatch'>, string> = {
  * `role="alert"` on its own row, so it interrupts once and stays where the
  * file is (spec §9.2, §9.4).
  *
- * Both buttons are named by their file. Ten rows mean ten "Dismiss" and up to
- * ten "Retry", and a list of identically named buttons is a list nobody can
- * navigate by name — the visible word stays the short one either way.
+ * Every button is named by its file. Ten rows mean ten "Dismiss" and up to ten
+ * "Retry", and a row waiting for a decision offers three more — the existing
+ * file, a review of it, and a cancel. A list of identically named buttons is a
+ * list nobody can navigate by name, so the accessible name always carries the
+ * file while the visible word stays the short one.
  */
 export function UploadPanel({
   rows,
@@ -84,13 +86,22 @@ export function UploadPanel({
                 )}
                 {row.status === 'mismatch' && existing ? (
                   <>
-                    <Button size="sm" onClick={() => onUseExisting(row.id)}>
+                    <Button
+                      size="sm"
+                      aria-label={`Use existing ${existing.visibility} file for ${row.name}`}
+                      onClick={() => onUseExisting(row.id)}
+                    >
                       {`Use existing ${existing.visibility} file`}
                     </Button>
                     {/* Only where somebody has somewhere to open the file: an
                         offer that goes nowhere is worse than no offer. */}
                     {onReview ? (
-                      <Button size="sm" variant="outline" onClick={() => onReview(existing)}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label={`Review visibility of ${row.name}`}
+                        onClick={() => onReview(existing)}
+                      >
                         Review file visibility
                       </Button>
                     ) : null}

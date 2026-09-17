@@ -1545,11 +1545,12 @@ export const handlers: RequestHandler[] = [
       (asset) => asset.sha256 === sha256 || bytesEqual(asset.bytes, bytes),
     )
     if (existing) {
-      existing.sha256 = sha256
       // The same bytes, but this upload named the other visibility. The API
       // refuses rather than quietly handing back a file that is not what was
       // asked for; an upload that named nothing expressed no preference and
-      // still gets the 200.
+      // still gets the 200. Before the hash is filled in, because a refused
+      // upload stores nothing — including nothing about the file it refused
+      // over.
       if (visibilityPart && visibility !== existing.visibility) {
         return HttpResponse.json(
           {
@@ -1561,6 +1562,7 @@ export const handlers: RequestHandler[] = [
           { status: 409 },
         )
       }
+      existing.sha256 = sha256
       return HttpResponse.json(viewOfAsset(existing), { status: 200 })
     }
     // 5. The quota.

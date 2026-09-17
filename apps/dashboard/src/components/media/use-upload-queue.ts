@@ -231,7 +231,17 @@ export function useUploadQueue({ slug, onUploaded }: Options) {
     commit(queue.current.filter((row) => row.id !== id))
   }
 
+  /**
+   * The same bytes again, for the one status where that can go differently.
+   *
+   * Guarded like `useExisting` below: a row waiting for a decision is not a
+   * failure and must not be requeued, because sending the same bytes with the
+   * same visibility would only earn the same refusal — and a finished row
+   * would upload a file the project already has.
+   */
   function retry(id: string) {
+    const row = queue.current.find((row) => row.id === id)
+    if (!row || row.status !== 'failed') return
     patch(id, { status: 'queued', progress: 0, message: null, retryable: false })
     pump()
   }

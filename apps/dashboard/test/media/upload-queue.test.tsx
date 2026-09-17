@@ -388,6 +388,11 @@ describe('the upload queue', () => {
       expect(result.current.rows[0].retryable).toBe(false)
       expect(result.current.rows[0].existing).toEqual(existing)
       expect(result.current.summary).toBe('0 of 1 uploaded, 1 needs a decision')
+
+      // And the row cannot be sent again behind the panel's back: the same
+      // bytes with the same visibility would only earn the same refusal.
+      act(() => result.current.retry(result.current.rows[0].id))
+      expect(result.current.rows[0].status).toBe('mismatch')
     })
 
     it('uses the existing file when told to, and tells the listener it existed', async () => {
@@ -461,9 +466,13 @@ describe('the upload panel', () => {
       />,
     )
     expect(screen.getByRole('alert')).toHaveTextContent('This file already exists as Public.')
-    await userEvent.click(screen.getByRole('button', { name: 'Use existing public file' }))
+    // Named by their file, like Retry and Dismiss: five waiting rows would
+    // otherwise be five pairs of identically named buttons.
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Use existing public file for dot.png' }),
+    )
     expect(onUseExisting).toHaveBeenCalledWith('r1')
-    await userEvent.click(screen.getByRole('button', { name: 'Review file visibility' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Review visibility of dot.png' }))
     expect(onReview).toHaveBeenCalledWith(existing)
     await userEvent.click(screen.getByRole('button', { name: 'Cancel dot.png' }))
     expect(onDismiss).toHaveBeenCalledWith('r1')
@@ -481,6 +490,6 @@ describe('the upload panel', () => {
         onUseExisting={vi.fn()}
       />,
     )
-    expect(screen.queryByRole('button', { name: 'Review file visibility' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Review visibility of dot.png' })).toBeNull()
   })
 })
