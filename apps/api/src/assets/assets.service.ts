@@ -11,6 +11,7 @@ import { AssetInUseException, type AssetReferrer } from '../common/errors/asset-
 import { FieldValidationException } from '../common/errors/field-error'
 import { QuotaExceededException } from '../common/errors/quota-exceeded'
 import { StorageUnavailableException } from '../common/errors/storage-unavailable'
+import { VisibilityMismatchException } from '../common/errors/visibility-mismatch'
 import { ConfigService } from '../config/config.module'
 import { isDuplicateKeyOn } from '../db/duplicate-key'
 import {
@@ -218,7 +219,7 @@ export class AssetsService {
       // 5. Dedup: the same bytes are the same asset; the caller's alt is ignored.
       const projectId = ctx.project._id
       const existing = await this.assets.findOne({ projectId, sha256: stored.sha256 }).exec()
-      if (existing) return { view: this.view(ctx, existing), created: false }
+      if (existing) return this.existingOrMismatch(ctx, existing, visibility)
 
       // 6. Quota, reserved atomically (§5.2 step 6). A row written before the
       // counter existed has no field yet, and counts as nought used — but it
@@ -288,13 +289,32 @@ export class AssetsService {
         // The other uploader won the race on `(projectId, sha256)`: theirs is the answer.
         if (isDuplicateKeyOn(err, 'sha256')) {
           const winner = await this.assets.findOne({ projectId, sha256: stored.sha256 }).exec()
-          if (winner) return { view: this.view(ctx, winner), created: false }
+          if (winner) return this.existingOrMismatch(ctx, winner, visibility)
         }
         throw err
       }
     } finally {
       await Promise.all(temps.map((t) => rm(t, { force: true })))
     }
+  }
+
+  /**
+   * The dedup's one exception: bytes already here with the *other* visibility,
+   * when the upload said which it wanted. An upload that sent no part
+   * expressed no preference and takes the existing file as it is.
+   */
+  private existingOrMismatch(
+    ctx: AssetContext,
+    existing: AssetDocument,
+    requested: string | undefined,
+  ): { view: AssetView; created: false } {
+    const view = this.view(ctx, existing)
+    // The cast is honest: `upload` refused anything outside `ASSET_VISIBILITIES`
+    // before a byte was read.
+    if (requested !== undefined && requested !== existing.visibility) {
+      throw new VisibilityMismatchException(requested as AssetVisibility, view)
+    }
+    return { view, created: false }
   }
 
   async list(ctx: AssetContext, query: ListAssetsQuery): Promise<AssetPage> {
