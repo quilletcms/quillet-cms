@@ -781,7 +781,7 @@
     },
     "/api/v1/projects/{project}/assets": {
       "post": {
-        "description": "One multipart file part named `file`, an optional text part `alt`, an optional text part `visibility` (`public` by default), and an optional text part `folder` naming the folder to upload into (absent uploads to the project root). The type is sniffed from the bytes and must be on the allow-list; a raster image is stored after one pass that applies EXIF orientation and strips every metadata block. The same bytes already in the project answer 200 with the existing asset — nothing about it changes, including its folder. Over the cap is 413; over the project’s quota is 409 `quota_exceeded`; too many uploads is 429 with `Retry-After`.",
+        "description": "One multipart file part named `file`, an optional text part `alt`, an optional text part `visibility` (`public` by default), and an optional text part `folder` naming the folder to upload into (absent uploads to the project root). The type is sniffed from the bytes and must be on the allow-list; a raster image is stored after one pass that applies EXIF orientation and strips every metadata block. The same bytes already in the project answer 200 with the existing asset — nothing about it changes, including its folder — unless the upload named the other `visibility`, which is a 409 `visibility_mismatch` carrying that asset. Over the cap is 413; over the project’s quota is 409 `quota_exceeded`; too many uploads is 429 with `Retry-After`.",
         "operationId": "assets.upload",
         "parameters": [
           {
@@ -886,11 +886,18 @@
             }
           },
           "409": {
-            "description": "The project has no room left for this file; nothing was stored.",
+            "description": "Either the project has no room left for this file (`quota_exceeded`), or the same bytes are already in it with the other visibility and the upload named the one it wanted (`visibility_mismatch` — `asset` is that file). Nothing was stored either way; the body says which. One key rather than two, because a route documents one body per status.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/QuotaExceeded"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/QuotaExceeded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/VisibilityMismatch"
+                    }
+                  ]
                 }
               }
             }
@@ -8259,6 +8266,38 @@
         ],
         "additionalProperties": false,
         "description": "One immutable version of a document."
+      },
+      "VisibilityMismatch": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "visibility_mismatch"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "requestedVisibility": {
+            "type": "string",
+            "enum": [
+              "public",
+              "private"
+            ]
+          },
+          "asset": {
+            "$ref": "#/components/schemas/AssetView"
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "requestedVisibility",
+          "asset"
+        ],
+        "additionalProperties": false,
+        "description": "The same bytes are already in the project with the other visibility, and the upload named the one it wanted. Nothing was stored and the existing file is unchanged — not even its visibility; `asset` is that file, so a client can offer it as it stands without a second request. An upload that sent no `visibility` part expressed no preference and is answered 200 with the existing asset instead."
       }
     }
   }

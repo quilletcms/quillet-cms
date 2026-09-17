@@ -167,7 +167,7 @@ export interface paths {
         put?: never;
         /**
          * Upload a file
-         * @description One multipart file part named `file`, an optional text part `alt`, an optional text part `visibility` (`public` by default), and an optional text part `folder` naming the folder to upload into (absent uploads to the project root). The type is sniffed from the bytes and must be on the allow-list; a raster image is stored after one pass that applies EXIF orientation and strips every metadata block. The same bytes already in the project answer 200 with the existing asset — nothing about it changes, including its folder. Over the cap is 413; over the project’s quota is 409 `quota_exceeded`; too many uploads is 429 with `Retry-After`.
+         * @description One multipart file part named `file`, an optional text part `alt`, an optional text part `visibility` (`public` by default), and an optional text part `folder` naming the folder to upload into (absent uploads to the project root). The type is sniffed from the bytes and must be on the allow-list; a raster image is stored after one pass that applies EXIF orientation and strips every metadata block. The same bytes already in the project answer 200 with the existing asset — nothing about it changes, including its folder — unless the upload named the other `visibility`, which is a 409 `visibility_mismatch` carrying that asset. Over the cap is 413; over the project’s quota is 409 `quota_exceeded`; too many uploads is 429 with `Retry-After`.
          */
         post: operations["assets.upload"];
         delete?: never;
@@ -1402,6 +1402,15 @@ export interface components {
             unpublishedAt: string | null;
             content?: unknown;
         };
+        /** @description The same bytes are already in the project with the other visibility, and the upload named the one it wanted. Nothing was stored and the existing file is unchanged — not even its visibility; `asset` is that file, so a client can offer it as it stands without a second request. An upload that sent no `visibility` part expressed no preference and is answered 200 with the existing asset instead. */
+        VisibilityMismatch: {
+            /** @enum {string} */
+            error: "visibility_mismatch";
+            message: string;
+            /** @enum {string} */
+            requestedVisibility: "public" | "private";
+            asset: components["schemas"]["AssetView"];
+        };
     };
     responses: never;
     parameters: never;
@@ -2089,13 +2098,13 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The project has no room left for this file; nothing was stored. */
+            /** @description Either the project has no room left for this file (`quota_exceeded`), or the same bytes are already in it with the other visibility and the upload named the one it wanted (`visibility_mismatch` — `asset` is that file). Nothing was stored either way; the body says which. One key rather than two, because a route documents one body per status. */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["QuotaExceeded"];
+                    "application/json": components["schemas"]["QuotaExceeded"] | components["schemas"]["VisibilityMismatch"];
                 };
             };
             /** @description The body is larger than the server accepts. The limit is `JSON_BODY_LIMIT`, 10MB by default, or `ASSET_MAX_BYTES` on an upload; split the request — or shrink the file — and send it again. */
