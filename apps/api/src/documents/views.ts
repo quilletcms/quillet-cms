@@ -412,6 +412,48 @@ export type PublishImpactView = {
   problems: Record<string, string>
 }
 
+/**
+ * Why a translation needs looking at again, most fundamental first.
+ *
+ * Five answers rather than a boolean, because they are five different things
+ * to do about it: `never` — nobody has looked; `source-changed` — the source
+ * has a new version since; `translation-changed` — this translation was edited
+ * after it was reviewed, so the review was of something else; `source-removed`
+ * — there is no source to be measured against any more; `source-locale-changed`
+ * — the project's default locale moved, so the record names a source that is
+ * no longer the source.
+ */
+export const REVIEW_REASONS = [
+  'never',
+  'source-changed',
+  'translation-changed',
+  'source-removed',
+  'source-locale-changed',
+] as const
+
+export type ReviewReason = (typeof REVIEW_REASONS)[number]
+
+/**
+ * `ReviewStatus`: whether a translation still reflects the source it was
+ * reviewed against.
+ *
+ * A second fact beside completeness, not a refinement of it: a `translated`
+ * entry can need review, and a `partial` one can have been reviewed. Both
+ * halves are measured on drafts, which is what the editor edits.
+ */
+export type ReviewStatus = {
+  needed: boolean
+  /** `null` exactly when `needed` is false. */
+  reason: ReviewReason | null
+  /** What the review named, or null when there has never been one. */
+  reviewedSourceVersion: number | null
+  reviewedVersion: number | null
+  reviewedBy: string | null
+  reviewedAt: Date | null
+  /** The source's current version, so a screen can say "v3 → v5". */
+  sourceVersion: number | null
+}
+
 /** `TranslationStatus`: how complete one locale of a key is, measured on the draft. */
 export type TranslationStatus = {
   locale: string
@@ -421,6 +463,8 @@ export type TranslationStatus = {
   fallbacks: string[]
   version: number | null
   publishedVersion: number | null
+  /** `null` for the default locale and for a locale with no row: neither is reviewed. */
+  review: ReviewStatus | null
 }
 
 /** `TranslationsView`: every project locale of one key, in the project's order. */
