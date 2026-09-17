@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import { cn } from 'cn'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import type { AssetView } from '@/api/hooks/assets'
 import type { UploadRow, UploadStatus } from './use-upload-queue'
 
@@ -12,6 +12,13 @@ interface UploadPanelProps {
   onUseExisting: (id: string) => void
   /** Opens the existing file's details. Absent where there is nowhere to open them. */
   onReview?: (asset: AssetView) => void
+  /**
+   * Where to review the file instead of a handler: rendered as a link that
+   * opens elsewhere. For the picker, which is a dialog inside an editor — a
+   * sheet on top of it would stack two dialogs and lose somebody's place in
+   * the draft underneath.
+   */
+  reviewHref?: (asset: AssetView) => string
 }
 
 /**
@@ -50,6 +57,7 @@ export function UploadPanel({
   onRetry,
   onUseExisting,
   onReview,
+  reviewHref,
 }: UploadPanelProps) {
   const headingId = useId()
   if (rows.length === 0) return null
@@ -94,7 +102,11 @@ export function UploadPanel({
                       {`Use existing ${existing.visibility} file`}
                     </Button>
                     {/* Only where somebody has somewhere to open the file: an
-                        offer that goes nowhere is worse than no offer. */}
+                        offer that goes nowhere is worse than no offer. A
+                        handler where the details open on this screen, a link
+                        where they only open on another one — and a link is a
+                        link, so it keeps the middle-click and the copy-address
+                        a button would have taken away. */}
                     {onReview ? (
                       <Button
                         size="sm"
@@ -104,6 +116,16 @@ export function UploadPanel({
                       >
                         Review file visibility
                       </Button>
+                    ) : reviewHref ? (
+                      <a
+                        className={buttonVariants({ size: 'sm', variant: 'outline' })}
+                        aria-label={`Review visibility of ${row.name}`}
+                        href={reviewHref(existing)}
+                        target="_blank"
+                        rel="noopener"
+                      >
+                        Review file visibility
+                      </a>
                     ) : null}
                     <Button
                       size="sm"
