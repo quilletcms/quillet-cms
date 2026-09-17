@@ -20,6 +20,7 @@ import { locate } from '@/lib/json-locate'
 import { isIndexKey, isSchemaKey, SCHEMAS_SEGMENT } from '@/lib/key'
 import { problemSegments } from '@/lib/json-schema-problems'
 import { NARROW, useMediaQuery } from '@/lib/use-media-query'
+import { ConflictRecovery } from './conflict-recovery'
 import { DocumentBody } from './document-body'
 import { PreviewToggle } from './editor-toolbar'
 import { InheritedPanel } from './inherited-panel'
@@ -109,6 +110,14 @@ export function DocumentEditor({
   // left over — a 403, a message keyed to a field the form does not render.
   const [metadataBanner, setMetadataBanner] = useState<string | null>(null)
   const [confirmReload, setConfirmReload] = useState(false)
+  // Whether the person asked to compare the two versions. Only ever true
+  // *with* a conflict, so the panel cannot outlive the thing it is about — a
+  // reload from the banner behind it resolves the conflict and closes it.
+  // State here rather than in the panel because the route keys this editor by
+  // `document@locale`: the comparison dies with the document, with the
+  // environment and with the session, and nothing about it is ever written to
+  // the browser (§4, decision 6).
+  const [comparing, setComparing] = useState(false)
   const publish = usePublish(slug, env)
   const unpublish = useUnpublish(slug, env)
 
@@ -119,7 +128,11 @@ export function DocumentEditor({
   const targets = useMemo(() => [{ key: doc.key, locale: doc.locale }], [doc.key, doc.locale])
 
   const dirty = draft.dirty || metadataDirty
-  const canSave = dirty && draft.valid && !draft.saving
+  const resolving = comparing && draft.conflict
+  // Nothing is saved from behind the panel: the result has its own save, made
+  // against the version the panel is showing rather than the one this editor
+  // loaded, and two Saves meaning two different things would be a trap.
+  const canSave = dirty && draft.valid && !draft.saving && !resolving
   // Only a structured document has fields to inherit one at a time. A Markdown
   // or text translation either exists or does not, and the screen for the one
   // that does not is `NotTranslated`.
@@ -490,18 +503,24 @@ export function DocumentEditor({
         <Banner
           tone="error"
           title="This document moved on"
-          // Reloading is how you see their version, and it is also how you
-          // lose yours — so with anything unsaved it asks first, naming the
+          // Two ways out, in the order they are worth trying: comparing keeps
+          // both sides, reloading keeps one. Reloading is also how you lose
+          // yours — so with anything unsaved it asks first, naming the
           // document (spec §9.2). With nothing to lose there is nothing to
           // confirm, and a dialog would just be in the way.
           action={
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => (dirty ? setConfirmReload(true) : void draft.reload())}
-            >
-              Reload
-            </Button>
+            <>
+              <Button variant="outline" size="sm" onClick={() => setComparing(true)}>
+                Compare and resolve
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => (dirty ? setConfirmReload(true) : void draft.reload())}
+              >
+                Reload
+              </Button>
+            </>
           }
         >
           {CONFLICT_MESSAGE}
@@ -585,7 +604,29 @@ export function DocumentEditor({
       {draft.saved ? <Banner tone="success">Saved.</Banner> : null}
 
       <div className="grid min-h-0 flex-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-        {!previewOffered || !previewChoice.open ? (
+        {/* In place of the editor and the preview, and not of the aside: the
+            history, the translations and the metadata form are all still worth
+            reading while a conflict is being resolved — and the form is where
+            the metadata the refused save carried came from. */}
+        {resolving ? (
+          <ConflictRecovery
+            slug={slug}
+            env={env}
+            document={doc}
+            draft={draft.draft}
+            baseline={draft.baseline}
+            conflictMetadata={draft.conflictMetadata}
+            // The refetch is what lets `MetadataForm` reset to the metadata
+            // that was just saved — *after* the draft already matches it, so
+            // the reset lands on values nobody is still editing.
+            onResolved={(saved) => {
+              draft.resolved(saved)
+              setComparing(false)
+              void refetch()
+            }}
+            onCancel={() => setComparing(false)}
+          />
+        ) : !previewOffered || !previewChoice.open ? (
           editorColumn
         ) : narrow ? (
           // Below the breakpoint the two stop being readable side by side —
