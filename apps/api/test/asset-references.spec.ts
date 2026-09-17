@@ -101,6 +101,13 @@ describe('a use with its own description', () => {
     expect('alt' in found.use).toBe(false)
   })
 
+  it('leaves a key of the wrong kind out of the use, whatever the body holds', () => {
+    // The save refuses one; delivery still reads bodies stored before this
+    // shape existed, where such an object was ordinary content nobody refused.
+    const [found] = collectAssetReferences({ hero: { $asset: ID_A, alt: 3, decorative: 'yes' } })
+    expect(found.use).toEqual({})
+  })
+
   it('names the first key holding the wrong kind of value', () => {
     expect(assetUseProblem({ $asset: ID_A, alt: 3 })).toEqual({
       key: 'alt',
