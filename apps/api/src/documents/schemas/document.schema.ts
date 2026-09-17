@@ -103,6 +103,17 @@ export class Document {
   refs!: string[]
 
   /**
+   * The keys the *published* version points at — `refs` as it stood when that
+   * version went live, copied by the publish and cleared by the unpublish.
+   *
+   * `refs` follows the draft; a reader is served this. The publish-impact
+   * summary and the delivery cache both find referrers through it, so a draft
+   * that dropped a reference stops hiding the page that still serves it.
+   */
+  @Prop({ type: [String], default: [] })
+  publishedRefs!: string[]
+
+  /**
    * The distinct, sorted asset ids the *current* version points at with
    * `{ "$asset": … }`. Derived on every save exactly as `refs` is; never
    * settable; empty for a schema document. The index below carries no `envId`
@@ -169,6 +180,9 @@ DocumentSchema.index({ projectId: 1, envId: 1, tags: 1 })
 // Who points at a key: the deletion guard, the references endpoint, and the
 // cache invalidation that has to follow a publish through a reference.
 DocumentSchema.index({ projectId: 1, envId: 1, refs: 1 })
+// Who points at a key *in what is live*: the publish-impact summary and the
+// cache invalidation a publish runs, both of which answer for readers.
+DocumentSchema.index({ projectId: 1, envId: 1, publishedRefs: 1 })
 // Which documents use an asset: the deletion guard and the Used by panel, both
 // of which ask about the project rather than about one environment of it.
 DocumentSchema.index({ projectId: 1, assets: 1 })
