@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
-import { fx } from '../msw/fixtures'
-import { renderHookWithProviders } from '../render'
+import { assetId, fx } from '../msw/fixtures'
+import { renderHookWithProviders, renderWithProviders } from '../render'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
+import { UploadPanel } from '@/components/media/upload-panel'
 import { useUploadQueue } from '@/components/media/use-upload-queue'
 
 const ASSETS = '/api/v1/projects/:project/assets'
@@ -352,5 +354,133 @@ describe('the upload queue', () => {
       result.current.add([{ file: new File([fx.pngBytes], 'two.png', { type: 'image/png' }) }])
     })
     await waitFor(() => expect(seen).toEqual([null]))
+  })
+  /**
+   * The same bytes with the other visibility: a 409 that is not a failure.
+   * The project already has the file, so the only open question is whether
+   * this person wants it as it is.
+   */
+  describe('the same bytes with the other visibility', () => {
+    const existing = fx.assetView({ id: assetId(7), name: 'dot.png', visibility: 'public' })
+    const mismatch = () =>
+      server.use(
+        http.post(ASSETS, () =>
+          HttpResponse.json(
+            {
+              error: 'visibility_mismatch',
+              message: 'This file already exists as Public. You requested Private.',
+              requestedVisibility: 'private',
+              asset: existing,
+            },
+            { status: 409 },
+          ),
+        ),
+      )
+
+    it('stops the row and asks, rather than failing or retrying', async () => {
+      mismatch()
+      const { result } = renderHookWithProviders(() => useUploadQueue({ slug: 'acme' }))
+      act(() => result.current.add([{ file: png('dot.png'), visibility: 'private' }]))
+      await waitFor(() => expect(result.current.rows[0].status).toBe('mismatch'))
+      expect(result.current.rows[0].message).toBe(
+        'This file already exists as Public. You requested Private.',
+      )
+      expect(result.current.rows[0].retryable).toBe(false)
+      expect(result.current.rows[0].existing).toEqual(existing)
+      expect(result.current.summary).toBe('0 of 1 uploaded, 1 needs a decision')
+    })
+
+    it('uses the existing file when told to, and tells the listener it existed', async () => {
+      mismatch()
+      const onUploaded = vi.fn()
+      const { result } = renderHookWithProviders(() => useUploadQueue({ slug: 'acme', onUploaded }))
+      act(() => result.current.add([{ file: png('dot.png'), visibility: 'private' }]))
+      await waitFor(() => expect(result.current.rows[0].status).toBe('mismatch'))
+      act(() => result.current.useExisting(result.current.rows[0].id))
+      expect(result.current.rows[0].status).toBe('duplicate')
+      expect(result.current.rows[0].progress).toBe(100)
+      expect(onUploaded).toHaveBeenCalledWith(existing, true)
+      expect(result.current.summary).toBe('1 of 1 uploaded')
+    })
+
+    // Through the double rather than an override: the three cases above pin
+    // what the queue does with the envelope, and this one pins that the
+    // envelope is what the project's own dedup answers with — and that an
+    // upload naming nothing still gets its 200.
+    it('is what the double answers a named visibility with, and only a named one', async () => {
+      const { result } = renderHookWithProviders(() => useUploadQueue({ slug: 'acme' }))
+      act(() => result.current.add([{ file: png('copy.png'), visibility: 'private' }]))
+      await waitFor(() => expect(result.current.rows[0].status).toBe('mismatch'))
+      expect(result.current.rows[0].message).toBe(
+        'This file already exists as Public. You requested Private.',
+      )
+      expect(result.current.rows[0].existing?.visibility).toBe('public')
+
+      act(() => result.current.add([{ file: png('again.png') }]))
+      await waitFor(() => expect(result.current.rows[1].status).toBe('duplicate'))
+    })
+
+    it('can be dismissed like any other row', async () => {
+      mismatch()
+      const { result } = renderHookWithProviders(() => useUploadQueue({ slug: 'acme' }))
+      act(() => result.current.add([{ file: png('dot.png'), visibility: 'private' }]))
+      await waitFor(() => expect(result.current.rows[0].status).toBe('mismatch'))
+      act(() => result.current.dismiss(result.current.rows[0].id))
+      expect(result.current.rows).toHaveLength(0)
+    })
+  })
+})
+
+describe('the upload panel', () => {
+  const existing = fx.assetView({ id: assetId(7), name: 'dot.png', visibility: 'public' })
+  const waiting = () => [
+    {
+      id: 'r1',
+      file: png('dot.png'),
+      name: 'dot.png',
+      status: 'mismatch' as const,
+      progress: 0,
+      message: 'This file already exists as Public. You requested Private.',
+      retryable: false,
+      existing,
+    },
+  ]
+
+  it('offers the existing file, a review, and a cancel on a row that needs a decision', async () => {
+    const onUseExisting = vi.fn()
+    const onReview = vi.fn()
+    const onDismiss = vi.fn()
+    renderWithProviders(
+      <UploadPanel
+        rows={waiting()}
+        summary="0 of 1 uploaded, 1 needs a decision"
+        onDismiss={onDismiss}
+        onRetry={vi.fn()}
+        onUseExisting={onUseExisting}
+        onReview={onReview}
+      />,
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent('This file already exists as Public.')
+    await userEvent.click(screen.getByRole('button', { name: 'Use existing public file' }))
+    expect(onUseExisting).toHaveBeenCalledWith('r1')
+    await userEvent.click(screen.getByRole('button', { name: 'Review file visibility' }))
+    expect(onReview).toHaveBeenCalledWith(existing)
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel dot.png' }))
+    expect(onDismiss).toHaveBeenCalledWith('r1')
+  })
+
+  it('leaves the review out when nobody handles it', () => {
+    // The picker inside an editor cannot open the media sheet; it passes no
+    // onReview, and an offer that goes nowhere is worse than no offer.
+    renderWithProviders(
+      <UploadPanel
+        rows={waiting()}
+        summary="0 of 1 uploaded, 1 needs a decision"
+        onDismiss={vi.fn()}
+        onRetry={vi.fn()}
+        onUseExisting={vi.fn()}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: 'Review file visibility' })).toBeNull()
   })
 })
