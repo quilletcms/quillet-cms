@@ -73,10 +73,20 @@ const RESOLVED_ASSET = `export interface ResolvedAsset {
   width: number | null
   height: number | null
   alt: string | null
+  caption: string | null
+  decorative: boolean
   variants: { widths: number[]; formats: string[] } | null
 }`
 
-const ASSET = 'export type Asset = { $asset: string } | ResolvedAsset'
+/**
+ * The stored half carries this use's own description: `alt` absent inherits the
+ * file's, `alt: ""` is an explicit empty, and `decorative: true` announces
+ * nothing whatever `alt` holds. Optional, so every `{ "$asset": "<id>" }` a
+ * site already writes still compiles.
+ */
+const ASSET = `export type Asset =
+  | { $asset: string; alt?: string; caption?: string; decorative?: boolean }
+  | ResolvedAsset`
 
 /**
  * The declaration a property's widget is written in terms of, if any.

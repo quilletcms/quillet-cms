@@ -1,4 +1,5 @@
 import { isVariantSource } from './image-probe'
+import type { AssetUse } from './asset-references'
 import type { Asset } from './schemas/asset.schema'
 import type { AssetVisibility } from './visibility'
 
@@ -42,8 +43,24 @@ export type AssetView = {
  */
 export type InlinedAsset = Pick<
   AssetView,
-  'id' | 'name' | 'mime' | 'size' | 'width' | 'height' | 'alt' | 'variants' | 'visibility'
-> & { url: string | null }
+  'id' | 'name' | 'mime' | 'size' | 'width' | 'height' | 'variants' | 'visibility'
+> & {
+  url: string | null
+  /**
+   * The description for *this* use: the pointer's own when it gave one, the
+   * file's default when it did not, and `''` when the use is decorative.
+   *
+   * Still nullable, and `null` still means the same thing it always did —
+   * nobody has described this file — because a page that draws a placeholder
+   * for a missing description is reading that `null`. A decorative use is not
+   * that case: it is a description of nothing, deliberately, and it is `''`.
+   */
+  alt: string | null
+  /** This use's caption, and `null` when it has none. A file has no caption to inherit. */
+  caption: string | null
+  /** Whether this use announces no description at all. */
+  decorative: boolean
+}
 
 /** The row fields a view reads; structural so a lean row and a hydrated one both fit. */
 export type AssetRow = Pick<
@@ -77,11 +94,12 @@ export function variantsOf(
   return { widths: widths.filter((w) => w <= own), formats: [...VARIANT_FORMATS] }
 }
 
-export function toInlinedAsset(
+/** What both views say about the file itself, before either adds what is its own. */
+function fileFields(
   asset: AssetRow,
   url: string | null,
   widths: number[],
-): InlinedAsset {
+): Omit<InlinedAsset, 'alt' | 'caption' | 'decorative'> {
   return {
     id: asset._id,
     url,
@@ -90,17 +108,49 @@ export function toInlinedAsset(
     size: asset.size,
     width: asset.width,
     height: asset.height,
-    alt: asset.alt,
     visibility: asset.visibility,
     variants: variantsOf(asset, widths),
   }
 }
 
+/**
+ * The description this use resolves to (§1).
+ *
+ * `decorative` wins over everything, including an `alt` the pointer still
+ * holds: keeping the text in the body is what lets the choice be undone, and
+ * announcing it anyway would make the choice a lie. Then the use's own `alt`,
+ * read with `!== undefined` and never for truthiness, because `''` is the
+ * decision this use made and not an absence. Only then the file's default.
+ */
+export function effectiveAlt(use: AssetUse, asset: Pick<AssetRow, 'alt'>): string | null {
+  if (use.decorative === true) return ''
+  if (use.alt !== undefined) return use.alt
+  return asset.alt
+}
+
+export function toInlinedAsset(
+  asset: AssetRow,
+  url: string | null,
+  widths: number[],
+  use: AssetUse = {},
+): InlinedAsset {
+  return {
+    ...fileFields(asset, url, widths),
+    alt: effectiveAlt(use, asset),
+    caption: use.caption ?? null,
+    decorative: use.decorative === true,
+  }
+}
+
 export function toAssetView(asset: AssetRow, url: string, widths: number[]): AssetView {
   return {
-    ...toInlinedAsset(asset, url, widths),
+    // Not built on `toInlinedAsset`: `caption` and `decorative` belong to a
+    // *use* of the file, and a management view of the file itself has no use
+    // to speak for.
+    ...fileFields(asset, url, widths),
     // Narrows the nullable `url` above: a management answer always has one.
     url,
+    alt: asset.alt,
     // Deliberately not on `InlinedAsset`: a folder is an authoring concept, and
     // putting it on the delivered payload would let a site branch on it, which
     // would make renaming a folder a breaking change for that site.

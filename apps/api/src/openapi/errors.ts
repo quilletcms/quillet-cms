@@ -1,7 +1,7 @@
 import type { ReferenceObject, SchemaObject } from '@nestjs/swagger'
 import { z } from 'zod'
-import { assetViewSchema } from '../assets/views.schema'
 import { ASSET_VISIBILITIES } from '../assets/visibility'
+import { RESPONSE_VIEWS } from './components'
 import { namedComponents } from './zod-to-openapi'
 
 /** One human-readable message per input, keyed by the input's path. */
@@ -153,7 +153,7 @@ export const ERROR_SCHEMAS = {
       error: z.literal('visibility_mismatch'),
       message: z.string(),
       requestedVisibility: z.enum(ASSET_VISIBILITIES),
-      asset: assetViewSchema,
+      asset: RESPONSE_VIEWS.AssetView,
     })
     .meta({
       description:
@@ -210,7 +210,7 @@ export type ErrorComponent = keyof typeof ERROR_SCHEMAS
  * `components.ts` already publishes instead of a second copy of it. Only the
  * envelopes are kept; the view's own component comes from `viewComponents`.
  */
-const EMBEDDED_VIEWS = { AssetView: assetViewSchema } as const
+const EMBEDDED_VIEWS = { AssetView: RESPONSE_VIEWS.AssetView } as const
 
 /** The `components.schemas` entry for every envelope above. */
 export function errorComponents(): Record<string, SchemaObject> {
