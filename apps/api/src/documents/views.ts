@@ -386,6 +386,16 @@ export type ReferencesView = { usedBy: ReferenceUse[] }
 /** One live document a publish would change, by identity. */
 export type AffectedDocument = { key: string; locale: string }
 
+/**
+ * One reason a publish would be refused, as something a dialog can act on.
+ *
+ * The same refusal `problems` carries, taken apart: the field it is about, the
+ * sentence, and — when the problem is another document rather than this body —
+ * the key that document is under, so the person can open it instead of reading
+ * it out of the message.
+ */
+export type PublishBlocker = { path: string; message: string; target: string | null }
+
 /** `PublishImpactView`: what publishing one document would do, before it is done. */
 export type PublishImpactView = {
   key: string
@@ -398,8 +408,12 @@ export type PublishImpactView = {
    * `REFERRER_HOPS`; sorted by key then locale.
    */
   affects: AffectedDocument[]
-  /** Present, and `true`, when more than `MAX_AFFECTED` were found at some hop. */
+  /** Present, and `true`, when more than `affectsLimit` were found at some hop. */
   affectsTruncated?: true
+  /** How many affected documents one level of the walk reports at most. */
+  affectsLimit: number
+  /** How many levels of references the walk follows. */
+  affectsDepth: number
   /**
    * Locales that will be served this version because they have no live
    * translation of their own.
@@ -410,6 +424,8 @@ export type PublishImpactView = {
    * the entry prefix; empty when it would go through.
    */
   problems: Record<string, string>
+  /** The same refusals, one per entry, with the document each is about. */
+  blockers: PublishBlocker[]
 }
 
 /** `TranslationStatus`: how complete one locale of a key is, measured on the draft. */

@@ -104,8 +104,17 @@ describe('the publish confirmation', () => {
       version: 2,
       status: 'published',
       affects: [],
+      affectsLimit: 200,
+      affectsDepth: 2,
       fallbackLocales: [],
       problems: { 'content.hero': 'Publish "components/hero" first.' },
+      blockers: [
+        {
+          path: 'content.hero',
+          message: 'Publish "components/hero" first.',
+          target: 'components/hero',
+        },
+      ],
     }
     server.use(http.get(IMPACT, () => HttpResponse.json(view)))
     const { onPublish } = controls()

@@ -118,9 +118,19 @@ describe('publish impact', () => {
       version: 1,
       status: 'published',
       affects: [],
+      affectsLimit: 200,
+      affectsDepth: 2,
       fallbackLocales: ['de-DE', 'fr-FR'],
       problems: {},
+      blockers: [],
     })
+  })
+
+  it('says how far the list reaches and where it stops', async () => {
+    const it = await fixture()
+    const res = await impact(it, 'components/hero').expect(200)
+    expect(res.body.affectsLimit).toBe(200)
+    expect(res.body.affectsDepth).toBe(2)
   })
 
   it('says when the current version is already live', async () => {
@@ -360,6 +370,51 @@ describe('publish impact', () => {
     expect(refused.body.fields).toEqual({
       'documents.0.content.hero': 'Publish "components/hero" first.',
     })
+  })
+
+  it('names the document a blocker is about', async () => {
+    const it = await fixture()
+    await it.api
+      .put('pages/home', 'en-US', {
+        type: 'json',
+        content: { title: 'Home', hero: { $ref: 'components/hero' } },
+        schema: 'page',
+      })
+      .expect(200)
+
+    const res = await impact(it, 'pages/home').expect(200)
+    expect(res.body.blockers).toEqual([
+      {
+        path: 'content.hero',
+        message: 'Publish "components/hero" first.',
+        target: 'components/hero',
+      },
+    ])
+    // Beside the map, not instead of it: `problems` is the publish's own 422.
+    expect(res.body.problems).toEqual({ 'content.hero': 'Publish "components/hero" first.' })
+  })
+
+  it('leaves target empty for a blocker about the body itself', async () => {
+    const it = await fixture()
+    // The schema gains a required field after the body was written, which is
+    // the one refusal that is about nothing but this document's own content.
+    await it.api
+      .put('_schemas/hero', 'en-US', {
+        type: 'json',
+        content: {
+          type: 'object',
+          properties: { title: { type: 'string' }, subtitle: { type: 'string' } },
+          required: ['title', 'subtitle'],
+          additionalProperties: false,
+        },
+      })
+      .expect(200)
+    await it.api.publish([{ key: '_schemas/hero' }]).expect(200)
+
+    const res = await impact(it, 'components/hero').expect(200)
+    expect(res.body.blockers).toEqual([
+      { path: 'content.subtitle', message: 'Missing `subtitle`.', target: null },
+    ])
   })
 
   it('rolls back the one write a dry run can make: the publish’s sanitise', async () => {
