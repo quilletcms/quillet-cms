@@ -154,3 +154,89 @@ describe('the image/file field', () => {
     )
   })
 })
+
+describe('a use of a file', () => {
+  /** The seeded PNG, described, which is what "the default" means below. */
+  function described(alt = 'A dot'): string {
+    state.assets[0].alt = alt
+    return state.assets[0].id
+  }
+
+  it('inherits the file’s description by default and shows what that is', async () => {
+    renderField(spec(), { $asset: described() })
+    expect(await screen.findByRole('checkbox', { name: 'Use default description' })).toBeChecked()
+    expect(screen.getByText('Default: A dot')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Description for this use')).toBeNull()
+  })
+
+  it('says so for a file nobody has described', async () => {
+    state.assets[0].alt = null
+    renderField(spec(), { $asset: state.assets[0].id })
+    expect(await screen.findByText('This file has no default description.')).toBeInTheDocument()
+  })
+
+  it('reveals a description for this use when the default is turned off', async () => {
+    const { seen } = renderField(spec(), { $asset: described() })
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Use default description' }))
+    // Off means "this use has its own", which starts as an explicit empty.
+    expect(seen.value).toEqual({ $asset: state.assets[0].id, alt: '' })
+    await userEvent.type(screen.getByLabelText('Description for this use'), 'A tree')
+    expect(seen.value).toEqual({ $asset: state.assets[0].id, alt: 'A tree' })
+  })
+
+  it('keeps an emptied description as an explicit empty, not as inherit', async () => {
+    const id = described()
+    const { seen } = renderField(spec(), { $asset: id, alt: 'A tree' })
+    const box = await screen.findByLabelText('Description for this use')
+    expect(box).toHaveValue('A tree')
+    await userEvent.clear(box)
+    expect(seen.value).toEqual({ $asset: id, alt: '' })
+  })
+
+  it('turning the default back on drops the override', async () => {
+    const id = described()
+    const { seen } = renderField(spec(), { $asset: id, alt: 'A tree' })
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Use default description' }))
+    expect(seen.value).toEqual({ $asset: id })
+  })
+
+  it('a caption is its own optional field', async () => {
+    const id = described()
+    const { seen } = renderField(spec(), { $asset: id })
+    await userEvent.type(await screen.findByLabelText('Caption'), 'Spring')
+    expect(seen.value).toEqual({ $asset: id, caption: 'Spring' })
+    // Nothing to inherit, so an emptied caption is removed rather than kept
+    // as an empty string nobody asked for.
+    await userEvent.clear(screen.getByLabelText('Caption'))
+    expect(seen.value).toEqual({ $asset: id })
+  })
+
+  it('a decorative image suppresses the description and says so', async () => {
+    const id = described()
+    const { seen } = renderField(spec(), { $asset: id, alt: 'A tree' })
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Decorative image' }))
+    expect(seen.value).toEqual({ $asset: id, alt: 'A tree', decorative: true })
+    expect(screen.queryByLabelText('Description for this use')).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: 'Use default description' })).toBeNull()
+    expect(
+      screen.getByText(
+        'No description is announced for this use. Other uses of this file keep theirs.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('keeps the use when the file is changed', async () => {
+    const other = fx.storedAsset({ name: 'other.png' })
+    state.assets.push(other)
+    const { seen } = renderField(spec(), { $asset: other.id, alt: 'A tree', caption: 'Spring' })
+    await userEvent.click(await screen.findByRole('button', { name: 'Change' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Choose an image' })
+    await userEvent.click(await within(dialog).findByRole('option', { name: 'dot.png' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Choose' }))
+    expect(seen.value).toEqual({
+      $asset: state.assets[0].id,
+      alt: 'A tree',
+      caption: 'Spring',
+    })
+  })
+})
