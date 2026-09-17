@@ -411,11 +411,74 @@ describe('visibility', () => {
     expect(within(sheet).queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  // The save now goes through the impact confirmation, so this walks the
+  // whole way: the question is asked, answered, and the file really moved.
   it('saves the new visibility', async () => {
     const sheet = await openSheet()
     await userEvent.selectOptions(within(sheet).getByLabelText('Visibility'), 'private')
     await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Make this file private?' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Make private' }))
     await waitFor(() => expect(state.assets[0].visibility).toBe('private'))
+  })
+
+  it('asks before changing visibility, listing the content that uses the file', async () => {
+    pointAtDot()
+    const sheet = await openSheet()
+    await userEvent.selectOptions(within(sheet).getByLabelText('Visibility'), 'private')
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Make this file private?' })
+    await within(dialog).findByText('Used by 2 documents, in 1 environment:')
+    expect(
+      within(dialog)
+        .getAllByRole('listitem')
+        .map((row) => row.textContent),
+    ).toEqual([
+      'main \u00b7 landing/spring \u00b7 de-DE',
+      'main \u00b7 landing/spring \u00b7 en-US',
+    ])
+    expect(dialog).toHaveTextContent(
+      'This applies everywhere the file is used, in every environment.',
+    )
+    expect(dialog).toHaveTextContent('cached copies')
+    // Nothing saved yet: the question is asked before the change, not after it.
+    expect(state.assets[0].visibility).toBe('public')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Make private' }))
+    await waitFor(() => expect(state.assets[0].visibility).toBe('private'))
+  })
+
+  it('says what making a file public exposes', async () => {
+    state.assets[0].visibility = 'private'
+    const sheet = await openSheet()
+    await userEvent.selectOptions(within(sheet).getByLabelText('Visibility'), 'public')
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Make this file public?' })
+    await within(dialog).findByText('Not used by any document.')
+    expect(dialog).toHaveTextContent('Anyone with the link will be able to open it')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Make public' }))
+    await waitFor(() => expect(state.assets[0].visibility).toBe('public'))
+  })
+
+  it('does not ask when only the name or description changes', async () => {
+    const sheet = await openSheet()
+    await userEvent.type(within(sheet).getByLabelText('Alt text'), 'A dot')
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(state.assets[0].alt).toBe('A dot'))
+    expect(screen.queryByRole('dialog', { name: /Make this file/ })).toBeNull()
+  })
+
+  it('keeps the form as it was when the change is cancelled', async () => {
+    const sheet = await openSheet()
+    await userEvent.selectOptions(within(sheet).getByLabelText('Visibility'), 'private')
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Make this file private?' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Make this file private?' })).toBeNull(),
+    )
+    expect(within(sheet).getByLabelText('Visibility')).toHaveValue('private')
+    expect(within(sheet).getByRole('button', { name: 'Save' })).toBeEnabled()
+    expect(state.assets[0].visibility).toBe('public')
   })
 })
 
