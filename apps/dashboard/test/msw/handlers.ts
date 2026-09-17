@@ -1333,12 +1333,16 @@ export const handlers: RequestHandler[] = [
       ? fx.project.locales.filter((other) => other !== locale && !live.has(other))
       : []
     // The one refusal a screen needs shown: a reference to something not live.
+    // Reported both ways the API reports it — the map, and the list that names
+    // the document each refusal is about.
     const problems: Record<string, string> = {}
+    const blockers: PublishImpactView['blockers'] = []
     for (const reference of referencesIn(document)) {
       const target = state.documents.get(documentId(reference.key, fx.project.defaultLocale))
       if (!target || target.publishedVersion === null) {
-        problems[reference.path === '' ? 'content' : `content.${reference.path}`] =
-          `Publish "${reference.key}" first.`
+        const path = reference.path === '' ? 'content' : `content.${reference.path}`
+        problems[path] = `Publish "${reference.key}" first.`
+        blockers.push({ path, message: problems[path], target: reference.key })
       }
     }
     const view: PublishImpactView = {
@@ -1347,8 +1351,12 @@ export const handlers: RequestHandler[] = [
       version: document.version,
       status: document.publishedVersion === document.version ? 'unchanged' : 'published',
       affects,
+      // The API's own bounds, which the dialog labels its limits from.
+      affectsLimit: 200,
+      affectsDepth: 2,
       fallbackLocales,
       problems,
+      blockers,
     }
     return HttpResponse.json(view)
   }),

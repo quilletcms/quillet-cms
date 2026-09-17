@@ -16,6 +16,11 @@ export const MAX_AFFECTED = 200
 /** The entry prefix a single-target dry run puts on every problem. */
 const ENTRY_PREFIX = 'documents.0.'
 
+/** A problem's path as the caller of a one-document summary knows it. */
+function withoutEntry(path: string): string {
+  return path.startsWith(ENTRY_PREFIX) ? path.slice(ENTRY_PREFIX.length) : path
+}
+
 type ReferrerRow = { key: string; locale: string; publishedVersionId: Types.ObjectId }
 
 /**
@@ -23,7 +28,8 @@ type ReferrerRow = { key: string; locale: string; publishedVersionId: Types.Obje
  *
  * The key's own translation where it has a live one, and otherwise the
  * default-locale row that reader falls back to — the same choice
- * `ResolverService` makes for them, made here over the rows `refs[]` found.
+ * `ResolverService` makes for them, made here over the rows `publishedRefs[]`
+ * found.
  */
 function readerRows(rows: ReferrerRow[], locale: string, defaultLocale: string): ReferrerRow[] {
   const byKey = new Map<string, ReferrerRow>()
@@ -63,7 +69,7 @@ export class PublishImpactService {
     const resolved = resolveLocale(ctx.project, locale, COULD_NOT_PUBLISH)
     const isDefault = resolved === ctx.project.defaultLocale
 
-    const { results, problems } = await this.publishing.dryRun(ctx, [
+    const { results, problems, targets } = await this.publishing.dryRun(ctx, [
       { key: parsed.key, locale: resolved },
     ])
     const result = results[0]
@@ -83,6 +89,15 @@ export class PublishImpactService {
     )
     const fallbackLocales = isDefault ? await this.fallbackLocales(ctx, parsed.key) : []
 
+    // One list, two shapes: `problems` is the map the publish's own 422 carries,
+    // and `blockers` is the same refusals with the document each is about, so a
+    // dialog can link rather than read a key out of the sentence.
+    const blockers = Object.entries(problems).map(([path, message]) => ({
+      path: withoutEntry(path),
+      message,
+      target: targets[path] ?? null,
+    }))
+
     return {
       key: parsed.key,
       locale: resolved,
@@ -90,13 +105,13 @@ export class PublishImpactService {
       status: result.status === 'unchanged' ? 'unchanged' : 'published',
       affects,
       ...(truncated ? { affectsTruncated: true as const } : {}),
+      // The walk's own bounds, so what reads the summary says where it stops
+      // without a second copy of these numbers.
+      affectsLimit: MAX_AFFECTED,
+      affectsDepth: REFERRER_HOPS,
       fallbackLocales,
-      problems: Object.fromEntries(
-        Object.entries(problems).map(([path, message]) => [
-          path.startsWith(ENTRY_PREFIX) ? path.slice(ENTRY_PREFIX.length) : path,
-          message,
-        ]),
-      ),
+      problems: Object.fromEntries(blockers.map((blocker) => [blocker.path, blocker.message])),
+      blockers,
     }
   }
 

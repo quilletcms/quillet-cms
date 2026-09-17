@@ -8,6 +8,7 @@ import {
   type FieldErrors,
 } from '../common/errors/field-error'
 import type { IdLike } from '../common/id'
+import { WriteConflictException } from '../common/errors/write-conflict'
 import { linkRefsOf } from '../schemas/links'
 import {
   collectReferences,
@@ -41,8 +42,14 @@ import { Document, type DocumentDocument } from './schemas/document.schema'
 import { assertMayWriteAll } from './sync-source'
 import { effectiveSchemaOf, NO_KEY_BINDING, type KeyBinding } from './views'
 
-/** One document a caller asked to publish. `locale` defaults to the project's. */
-export type PublishTarget = { key: string; locale?: string }
+/**
+ * One document a caller asked to publish. `locale` defaults to the project's.
+ *
+ * `version` is a precondition rather than a choice of what to publish: it names
+ * the version the caller reviewed, and a draft that has moved past it is
+ * refused. Omitted, the current draft is published as it always was.
+ */
+export type PublishTarget = { key: string; locale?: string; version?: number }
 
 /**
  * What a publish did to one document.
@@ -108,6 +115,15 @@ export type DryRun = {
    * it would go through.
    */
   problems: FieldErrors
+  /**
+   * For the refusals that are about *another* document, the key they are about,
+   * by the same path `problems` keys them under.
+   *
+   * Collected where the refusal is written rather than parsed back out of the
+   * sentence: a summary that wants to link to the document somebody has to
+   * publish first should not be reading a key out of English.
+   */
+  targets: Record<string, string>
 }
 
 /**
@@ -120,7 +136,7 @@ export type DryRun = {
  * `documents.1` would mean "the second target after deduplication", which is a
  * position in a list only this service has ever seen.
  */
-type ResolvedTarget = { parsed: ParsedKey; locale: string; index: number }
+type ResolvedTarget = { parsed: ParsedKey; locale: string; index: number; version?: number }
 
 /**
  * Moving the pointer that decides what delivery serves.
@@ -213,10 +229,13 @@ export class PublishingService {
           },
         }
       },
-      // The one thing a publish checks that an unpublish does not: content
-      // about to be served has to match the schema that will be serving it.
-      (documents, resolved, session) =>
-        this.assertPublishable(ctx, documents, resolved, session, COULD_NOT_PUBLISH),
+      // The two things a publish checks that an unpublish does not: that each
+      // entry naming a version still names the current draft, and that content
+      // about to be served matches the schema that will be serving it.
+      async (documents, resolved, session, versionOf) => {
+        assertReviewedVersions(documents, resolved, versionOf)
+        await this.assertPublishable(ctx, documents, resolved, session, COULD_NOT_PUBLISH)
+      },
     )
   }
 
@@ -291,8 +310,11 @@ export class PublishingService {
       await session.withTransaction(async () => {
         const { documents, versionOf } = await this.load(ctx, resolved, COULD_NOT_PUBLISH, session)
         let problems: FieldErrors = {}
+        // Only the summary asks for these: the publish itself refuses with a
+        // 422 and has nothing to link from.
+        const report: BlockerTargets = { targets: new Map() }
         try {
-          await this.assertPublishable(ctx, documents, resolved, session, COULD_NOT_PUBLISH)
+          await this.assertPublishable(ctx, documents, resolved, session, COULD_NOT_PUBLISH, report)
         } catch (error) {
           if (!(error instanceof FieldValidationException)) throw error
           problems = (error.getResponse() as FieldErrorBody).fields
@@ -315,7 +337,7 @@ export class PublishingService {
             live ? 'unchanged' : 'published',
           )
         })
-        out = { results, problems }
+        out = { results, problems, targets: Object.fromEntries(report.targets) }
         throw new DryRunRollback()
       })
     } catch (error) {
@@ -445,6 +467,7 @@ export class PublishingService {
       documents: DocumentDocument[],
       resolved: ResolvedTarget[],
       session: ClientSession,
+      versionOf: VersionLookup,
     ) => Promise<void>,
   ): Promise<PublishResult[]> {
     const resolved = resolveTargets(ctx, targets, message)
@@ -475,7 +498,7 @@ export class PublishingService {
         // rather than applied up to the first problem.
         // `load` builds `documents` in target order and refuses the batch if
         // any of them is missing, so the two lists line up entry for entry.
-        await check?.(documents, resolved, session)
+        await check?.(documents, resolved, session, versionOf)
         for (const document of documents) {
           const transition = decide({ document, now, session, versionOf, message })
           await transition.write?.()
@@ -573,6 +596,7 @@ export class PublishingService {
     resolved: ResolvedTarget[],
     session: ClientSession,
     message: string,
+    report?: BlockerTargets,
   ): Promise<void> {
     const publishable = documents.filter((document) => document.type === 'json')
     if (publishable.length === 0) return
@@ -832,7 +856,7 @@ export class PublishingService {
     // One query for every reference in the batch, after the loop rather than
     // inside it: a release of two hundred pages pointing at the same handful of
     // components must not be two hundred round trips inside the transaction.
-    await this.assertTargetsLive(ctx, needed, documents, session, fields)
+    await this.assertTargetsLive(ctx, needed, documents, session, fields, report)
 
     if (Object.keys(fields).length > 0) throw new FieldValidationException(fields, message)
   }
@@ -885,6 +909,7 @@ export class PublishingService {
     batch: DocumentDocument[],
     session: ClientSession,
     fields: FieldErrors,
+    report?: BlockerTargets,
   ): Promise<void> {
     if (needed.length === 0) return
     const defaultLocale = ctx.project.defaultLocale
@@ -912,11 +937,13 @@ export class PublishingService {
       // would have used, because it is the same problem.
       if (!target) {
         fields[entry.at] ??= noDocumentAt(entry.key)
+        report?.targets.set(entry.at, entry.key)
         continue
       }
       if (target.publishedVersionId) continue
       if (publishing.has(identityOf(target.key, target.locale))) continue
       fields[entry.at] ??= publishTargetFirst(entry.key)
+      report?.targets.set(entry.at, entry.key)
     }
   }
 
@@ -972,6 +999,9 @@ export class PublishingService {
   }
 }
 
+/** Where `assertTargetsLive` writes the key each refusal it raises is about. */
+type BlockerTargets = { targets: Map<string, string> }
+
 /** One reference a batch has to find a live target for, and where to say so. */
 type NeededTarget = {
   /** The field path the refusal is reported at, entry of the request included. */
@@ -1003,6 +1033,39 @@ type Transition = {
 }
 
 /**
+ * Every entry that named a version the draft has moved past, refused together,
+ * before any write.
+ *
+ * Inside the transaction rather than against the summary the person read: a
+ * preview is not authorisation, and the only moment at which "this is still the
+ * version you reviewed" is a fact is the one the pointer moves in. The whole
+ * batch is named at once for the reason every other refusal here is: a release
+ * is a list somebody assembled.
+ */
+function assertReviewedVersions(
+  documents: DocumentDocument[],
+  resolved: ResolvedTarget[],
+  versionOf: VersionLookup,
+): void {
+  const stale: string[] = []
+  documents.forEach((document, index) => {
+    const expected = resolved[index]?.version
+    if (expected === undefined) return
+    const current = document.currentVersionId
+      ? (versionOf(document.currentVersionId)?.number ?? null)
+      : null
+    if (current === expected) return
+    stale.push(
+      `Version ${expected} of "${document.key}" (${document.locale}) is no longer the current ` +
+        `draft; it is ${current === null ? 'gone' : `version ${current}`} now.`,
+    )
+  })
+  if (stale.length > 0) {
+    throw new WriteConflictException(`${stale.join(' ')} Refresh the summary and publish again.`)
+  }
+}
+
+/**
  * The batch as keys and locales this project actually has, deduplicated.
  *
  * Named twice in one batch is a slip with an obvious intent rather than an
@@ -1024,7 +1087,12 @@ function resolveTargets(
     seen.add(identity)
     // The *first* entry that named it: that is the one a caller reading the
     // answer beside their request will find.
-    resolved.push({ parsed, locale, index })
+    resolved.push({
+      parsed,
+      locale,
+      index,
+      ...(target.version === undefined ? {} : { version: target.version }),
+    })
   }
   return resolved
 }
