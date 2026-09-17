@@ -160,6 +160,20 @@ body {
   border: 1px solid var(--qp-line);
 }
 
+/* A use's caption (§1): it belongs to the place the file is used rather than
+   to the file, and it is read by everybody — so it is text on the page, under
+   the picture, and the figure takes over the media's bottom margin. */
+.qp-figure {
+  margin: 0 0 1.5rem;
+}
+.qp-figure .qp-media {
+  margin-bottom: 0.5rem;
+}
+.qp-caption {
+  color: var(--qp-muted);
+  font-size: 0.875rem;
+}
+
 /* A video's poster block (§5.2): the same hatched frame every unchosen asset
    gets, with a play glyph so it reads as "a video goes here" rather than as
    an unfinished image. */
