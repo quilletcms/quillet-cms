@@ -286,20 +286,16 @@ export class DeliveryCacheService {
   }
 
   /**
-   * The distinct keys of every live document whose current version points at
-   * one of `keys`.
+   * The distinct keys of every live document whose *published* version points
+   * at one of `keys`.
    *
-   * The *current* version rather than the published one, which is the same
-   * choice `refs[]` itself makes. It bounds what this can do, and the bound is
-   * worth stating: a draft that has *dropped* a reference has already dropped
-   * it from `refs[]`, so the page still serving that component is no longer
-   * reachable from it and stays cached until its TTL. Recording the published
-   * version's references in a field of their own is the fix, and is a
-   * follow-up rather than something this query can work around.
+   * `publishedRefs[]` rather than `refs[]`, because what is cached is a
+   * published body: the cache follows published references, and a draft that
+   * has dropped one no longer hides the page that is still serving it.
    *
-   * `refs[]` is wider than what delivery *inlines*: a link's target is in it
-   * too (§8.4), and a link is served as written rather than resolved. So a
-   * document that only links to `key` has its cached answer invalidated when
+   * `publishedRefs[]` is wider than what delivery *inlines*: a link's target is
+   * in it too (§8.4), and a link is served as written rather than resolved. So
+   * a document that only links to `key` has its cached answer invalidated when
    * `key` changes, which is a little wasteful and never wrong — the answer is
    * rebuilt identically.
    */
@@ -307,7 +303,7 @@ export class DeliveryCacheService {
     return this.documents.distinct('key', {
       projectId: new Types.ObjectId(projectId),
       envId: new Types.ObjectId(envId),
-      refs: { $in: keys },
+      publishedRefs: { $in: keys },
       deletedAt: null,
     })
   }

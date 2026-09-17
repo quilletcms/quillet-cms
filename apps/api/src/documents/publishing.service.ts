@@ -199,8 +199,16 @@ export class PublishingService {
             await this.versions
               .updateOne({ _id: current }, { publishedAt: now, unpublishedAt: null }, { session })
               .exec()
+            // `refs` alongside the pointer, and taken from the row as it
+            // stands: the current version is what goes live, and `refs` was
+            // derived from that very body on save — so at this instant the two
+            // are the same keys, with no second derivation and no schema read.
             await this.documents
-              .updateOne({ _id: document._id }, { publishedVersionId: current }, { session })
+              .updateOne(
+                { _id: document._id },
+                { publishedVersionId: current, publishedRefs: document.refs },
+                { session },
+              )
               .exec()
           },
         }
@@ -241,8 +249,13 @@ export class PublishingService {
           await this.versions
             .updateOne({ _id: published }, { unpublishedAt: now }, { session })
             .exec()
+          // Nothing is served, so nothing is referenced from what is served.
           await this.documents
-            .updateOne({ _id: document._id }, { publishedVersionId: null }, { session })
+            .updateOne(
+              { _id: document._id },
+              { publishedVersionId: null, publishedRefs: [] },
+              { session },
+            )
             .exec()
         },
       }

@@ -728,4 +728,43 @@ describe('publishing', () => {
       expect(await fx.liveAt('repo/page', null)).toMatchObject({ content: '# hi' })
     })
   })
+
+  describe('what a publish records about references', () => {
+    let fx: Fixture
+
+    beforeAll(async () => {
+      fx = await fixture()
+    })
+
+    /** The stored row, which is where `publishedRefs` lives — no route serves it. */
+    async function rowOf(key: string, locale: string): Promise<DocumentDocument> {
+      const documents = app.get<Model<DocumentDocument>>(getModelToken(DocumentSchemaClass.name))
+      const row = await documents.findOne({ envId: new Types.ObjectId(fx.envId), key, locale })
+      if (!row) throw new Error(`no row for ${key}@${locale}`)
+      return row
+    }
+
+    it('copies the row’s refs into publishedRefs when the version goes live, and clears them on unpublish', async () => {
+      await fx.api.put('components/hero', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.api
+        .put('pages/home', 'en-US', {
+          type: 'json',
+          content: { title: 'Home', hero: { $ref: 'components/hero' } },
+        })
+        .expect(200)
+      await fx.api.publish([{ key: 'pages/home' }]).expect(200)
+      expect((await rowOf('pages/home', 'en-US')).publishedRefs).toEqual(['components/hero'])
+
+      // The draft moves on; what is live has not.
+      await fx.api
+        .put('pages/home', 'en-US', { type: 'json', content: { title: 'Home' } })
+        .expect(200)
+      const moved = await rowOf('pages/home', 'en-US')
+      expect(moved.refs).toEqual([])
+      expect(moved.publishedRefs).toEqual(['components/hero'])
+
+      await fx.api.unpublish([{ key: 'pages/home' }]).expect(200)
+      expect((await rowOf('pages/home', 'en-US')).publishedRefs).toEqual([])
+    })
+  })
 })

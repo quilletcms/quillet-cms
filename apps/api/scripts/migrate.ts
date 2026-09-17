@@ -7,6 +7,7 @@ import { folderDefaultsApplyTo } from '../src/documents/folders.service'
 import { ancestorFolders, INDEX_KEY, INDEX_SEGMENT } from '../src/documents/key.util'
 import { effectiveSchemaOf, NO_KEY_BINDING, type KeyBinding } from '../src/documents/views'
 import { RESERVED_ENVIRONMENT_KEYS } from '../src/environments/environment-key'
+import { collectReferences, refKeysOf } from '../src/schemas/references'
 
 /** What one model's reconciliation did, as one line of the job's output. */
 export type IndexSyncReport = {
@@ -264,6 +265,122 @@ async function backfillEnvironment(
   return stamped
 }
 
+/** What one environment's `publishedRefs` back-fill did, as one line of the job's output. */
+export type PublishedRefsReport = {
+  project: string
+  env: string
+  /** Live rows that held no published references, and now hold theirs. */
+  stamped: number
+}
+
+/**
+ * Gives every row that was already live before `Document.publishedRefs` existed
+ * the keys its published body points at.
+ *
+ * Rows live before the field existed hold `[]`, which would hide every one of
+ * them from the publish-impact summary and from the cache purge — the two
+ * readers that were moved onto it. So it is filled here, on the deploy that
+ * introduces it, exactly as `boundSchema` was: a field stamped only on the next
+ * publish would protect nothing that already exists.
+ *
+ * `refs` is derived with the schema in hand and also holds link targets; this
+ * reads only `{ "$ref" }` pointers, so a back-filled row can miss a link target
+ * until its next publish, which corrects it. The report names the count so an
+ * operator knows how many rows were touched.
+ *
+ * Idempotent, like everything else in this job: only live rows whose
+ * `publishedRefs` is empty are read, and a row whose published body points at
+ * nothing is left alone rather than written with the `[]` it already holds.
+ *
+ * Per environment rather than in one pass, because what is live is an
+ * environment's fact: the same key in `main` and in `staging` are two rows with
+ * two published versions.
+ */
+export async function backfillPublishedRefs(
+  connection: Connection,
+): Promise<PublishedRefsReport[]> {
+  const reports: PublishedRefsReport[] = []
+  const projects = await connection.models.Project.find()
+    .select({ slug: 1 })
+    .lean<{ _id: Types.ObjectId; slug: string }[]>()
+    .exec()
+
+  for (const project of projects) {
+    const environments = await connection.models.Environment.find({ projectId: project._id })
+      .select({ key: 1 })
+      .lean<{ _id: Types.ObjectId; key: string }[]>()
+      .exec()
+
+    for (const environment of environments) {
+      const stamped = await backfillPublishedRefsIn(connection, project._id, environment._id)
+      if (stamped > 0) reports.push({ project: project.slug, env: environment.key, stamped })
+    }
+  }
+  return reports
+}
+
+/** One environment's worth of it: one read of the bodies, one write per row. */
+async function backfillPublishedRefsIn(
+  connection: Connection,
+  projectId: Types.ObjectId,
+  envId: Types.ObjectId,
+): Promise<number> {
+  const rows = await connection.models.Document.find({
+    projectId,
+    envId,
+    publishedVersionId: { $ne: null },
+    // Absent as well as empty: a row stored before the field existed does not
+    // carry it at all, and `$size: 0` alone would walk straight past the very
+    // rows this exists for.
+    $or: [{ publishedRefs: { $size: 0 } }, { publishedRefs: { $exists: false } }],
+  })
+    .select({ publishedVersionId: 1, currentVersionId: 1, refs: 1 })
+    .lean<
+      {
+        _id: Types.ObjectId
+        publishedVersionId: Types.ObjectId
+        currentVersionId?: Types.ObjectId | null
+        refs?: string[]
+      }[]
+    >()
+    .exec()
+  if (rows.length === 0) return 0
+
+  // A row whose live version *is* its draft has the answer already: `refs` was
+  // derived from that very body, with the schema in hand, so it carries the
+  // link targets this pass cannot see.
+  const isDraft = (row: {
+    publishedVersionId: Types.ObjectId
+    currentVersionId?: Types.ObjectId | null
+  }) => String(row.publishedVersionId) === String(row.currentVersionId ?? '')
+  const needBodies = rows.filter((row) => !isDraft(row))
+  const versions = needBodies.length
+    ? await connection.models.DocumentVersion.find({
+        _id: { $in: needBodies.map((row) => row.publishedVersionId) },
+      })
+        .select({ content: 1 })
+        .lean<{ _id: Types.ObjectId; content?: unknown }[]>()
+        .exec()
+    : []
+  const contentOf = new Map(versions.map((version) => [String(version._id), version.content]))
+
+  let stamped = 0
+  for (const row of rows) {
+    const keys = isDraft(row)
+      ? (row.refs ?? [])
+      : refKeysOf(collectReferences(contentOf.get(String(row.publishedVersionId))))
+    // Nothing to stamp, and writing `[]` over `[]` would make a second run
+    // report work it did not do.
+    if (keys.length === 0) continue
+    await connection.models.Document.updateOne(
+      { _id: row._id },
+      { $set: { publishedRefs: keys } },
+    ).exec()
+    stamped++
+  }
+  return stamped
+}
+
 /**
  * The deploy-time step spec §12.3 asks for: index creation as an idempotent
  * migration, never implicit on first write.
@@ -307,6 +424,11 @@ async function migrate(): Promise<void> {
     // first.
     for (const report of await backfillBoundSchemas(connection)) {
       process.stdout.write(`${JSON.stringify({ event: 'binding.stamped', ...report })}\n`)
+    }
+    // After the indexes for the same reason, and silent on every run after the
+    // first: a row already carrying its published references is not read twice.
+    for (const report of await backfillPublishedRefs(connection)) {
+      process.stdout.write(`${JSON.stringify({ event: 'published.refs.stamped', ...report })}\n`)
     }
     process.stdout.write(`${JSON.stringify({ event: 'migrate.complete' })}\n`)
   } finally {

@@ -41,9 +41,9 @@ function readerRows(rows: ReferrerRow[], locale: string, defaultLocale: string):
  * The checks are the publish's own (`PublishingService.dryRun`); what this adds
  * is the *reach*. Publishing a component changes every live page that inlines
  * it, and none of those pages is named in the request — so the summary walks
- * `refs[]` the way the delivery cache does, but keeps only rows that are live
- * and whose *published* body still points here. `refs[]` follows the draft, so
- * a row can be in the index for a reference its live version does not hold.
+ * `publishedRefs[]` the way the delivery cache does, which is the question
+ * readers ask: what the live version points at, whatever the draft has since
+ * done with it.
  */
 @Injectable()
 export class PublishImpactService {
@@ -104,8 +104,10 @@ export class PublishImpactService {
    * Live documents whose published body references `key`, and those whose
    * published body references one of *those*, up to `REFERRER_HOPS`.
    *
-   * Found through `refs[]` and then confirmed on the published version: the
-   * index is about the draft, and the question is about what readers hold.
+   * Found through `publishedRefs[]` and then confirmed on the published
+   * version's body. The second pass stays because the index is wider than what
+   * delivery *inlines* — a link's target is in it too — so a document that only
+   * links here is found and then dropped, exactly as before.
    *
    * `translation` is the locale being published when it is not the default
    * one. An inlined reference is resolved in the *reader's* locale
@@ -129,7 +131,7 @@ export class PublishImpactService {
         .find({
           projectId: ctx.project._id,
           envId: ctx.environment._id,
-          refs: { $in: frontier },
+          publishedRefs: { $in: frontier },
           deletedAt: null,
           publishedVersionId: { $ne: null },
           ...(translation === null
