@@ -138,6 +138,8 @@ const BAD_MIME = 'Use a type like image/png, or a family like image/*.'
  * own. A double that lies is one the next reader will believe.
  */
 const RATE_LIMITED = 'Too many attempts. Try again in a minute.'
+/** A visibility as the API's own refusal spells it, mid-sentence: capitalised. */
+const label = (visibility: 'public' | 'private') => (visibility === 'public' ? 'Public' : 'Private')
 /** §5.2's default allow-list, verbatim. */
 const ALLOWLIST = new Set([
   'image/jpeg',
@@ -1544,6 +1546,21 @@ export const handlers: RequestHandler[] = [
     )
     if (existing) {
       existing.sha256 = sha256
+      // The same bytes, but this upload named the other visibility. The API
+      // refuses rather than quietly handing back a file that is not what was
+      // asked for; an upload that named nothing expressed no preference and
+      // still gets the 200.
+      if (visibilityPart && visibility !== existing.visibility) {
+        return HttpResponse.json(
+          {
+            error: 'visibility_mismatch',
+            message: `This file already exists as ${label(existing.visibility)}. You requested ${label(visibility)}.`,
+            requestedVisibility: visibility,
+            asset: viewOfAsset(existing),
+          },
+          { status: 409 },
+        )
+      }
       return HttpResponse.json(viewOfAsset(existing), { status: 200 })
     }
     // 5. The quota.

@@ -288,6 +288,7 @@ function MediaPage() {
         summary={queue.summary}
         onDismiss={queue.dismiss}
         onRetry={queue.retry}
+        onUseExisting={queue.useExisting}
       />
 
       {assets.isPending ? (

@@ -1,4 +1,19 @@
 import { copy } from '@/lib/copy'
+import type { components } from './schema'
+
+/** One file as the API describes it, the shape a refusal can carry whole. */
+export type AssetView = components['schemas']['AssetView']
+
+export type AssetVisibility = AssetView['visibility']
+
+/**
+ * The substance of a `visibility_mismatch` (409, on an upload): the file the
+ * project already holds with the same bytes, and the visibility the upload
+ * asked for and did not get. Both, because the offer somebody is shown —
+ * "use the existing public file" — needs the file, and the sentence needs to
+ * say which of the two was refused.
+ */
+export type VisibilityMismatch = { asset: AssetView; requestedVisibility: AssetVisibility }
 
 /**
  * One thing standing in the way of a refusal.
@@ -62,6 +77,13 @@ export class ApiError extends Error {
      * which is why the field is nullable rather than defaulting to zeroes.
      */
     readonly contains: Contains | null = null,
+    /**
+     * The file already in the project, and the visibility that was asked for,
+     * on the one 409 an upload answers that is not a failure
+     * (`visibility_mismatch`) — `null` on every other envelope. Carried whole
+     * so that choosing the existing file needs no second request.
+     */
+    readonly visibilityMismatch: VisibilityMismatch | null = null,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -140,6 +162,31 @@ function readContains(value: unknown): Contains | null {
 }
 
 /**
+ * The `visibility_mismatch` envelope as we are willing to render it: the file
+ * and the visibility that was asked for, or neither.
+ *
+ * The same rule as `readContains` — a partial body is dropped whole rather
+ * than half-read — with one addition: the asset is only trusted as far as an
+ * object with a string `id`, which is what every offer built on it needs. The
+ * code is checked too, because `asset` is a plausible key on a future envelope
+ * that means something else entirely.
+ */
+function readVisibilityMismatch(
+  code: string,
+  envelope: {
+    requestedVisibility?: unknown
+    asset?: unknown
+  },
+): VisibilityMismatch | null {
+  if (code !== 'visibility_mismatch') return null
+  const { requestedVisibility, asset } = envelope
+  if (requestedVisibility !== 'public' && requestedVisibility !== 'private') return null
+  if (typeof asset !== 'object' || asset === null) return null
+  if (typeof (asset as { id?: unknown }).id !== 'string') return null
+  return { asset: asset as AssetView, requestedVisibility }
+}
+
+/**
  * Turns a failed `Response` into an `ApiError`. Never throws, and never
  * rejects: it is called from the one place that turns a response into an
  * exception, so a second failure there would replace a 502 the caller can
@@ -163,6 +210,8 @@ export async function toApiError(res: Response): Promise<ApiError> {
     fields?: unknown
     usedBy?: unknown
     contains?: unknown
+    requestedVisibility?: unknown
+    asset?: unknown
   }
   const code = typeof envelope.error === 'string' ? envelope.error : `http_${res.status}`
   const message =
@@ -175,6 +224,7 @@ export async function toApiError(res: Response): Promise<ApiError> {
     readUsedBy(envelope.usedBy),
     readRetryAfter(res.headers.get('retry-after')),
     readContains(envelope.contains),
+    readVisibilityMismatch(code, envelope),
   )
 }
 
