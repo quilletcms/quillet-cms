@@ -16,3 +16,18 @@ export const userViewSchema = z
     name: z.string(),
   })
   .meta({ description: 'A person, as they may be shown to a client.' })
+
+/** What the sign-in page may offer, decided by the environment at boot. */
+export const authOptionsViewSchema = z
+  .strictObject({
+    registration: z.enum(['open', 'closed']),
+    github: z.boolean(),
+    google: z.boolean(),
+  })
+  .meta({
+    description:
+      'Which ways in are open: whether the password sign-up form is, and which ' +
+      'providers are configured. The dashboard reads it to draw the sign-in page.',
+  })
+
+export type AuthOptionsView = z.infer<typeof authOptionsViewSchema>

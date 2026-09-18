@@ -20,6 +20,7 @@ const ROUTES = [
   '/api/v1/auth/login',
   '/api/v1/auth/logout',
   '/api/v1/auth/me',
+  '/api/v1/auth/options',
   '/api/v1/auth/register',
   '/api/v1/locales',
   '/api/v1/projects',
