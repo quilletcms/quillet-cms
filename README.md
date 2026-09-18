@@ -670,9 +670,12 @@ Four things the v1 follow-ups changed are visible on these screens:
   title, order, tags, searchability or schema binding changed by somebody else
   is neither detected nor refused by `If-Match`, so the panel shows both sides
   of every metadata field the two disagree about and takes an answer per field
-  rather than claiming a protection the hash does not provide. The comparison
-  is state in the open editor and is never written to the browser, so it goes
-  with the document, the environment and the session.
+  rather than claiming a protection the hash does not provide — and the Details
+  form beside it is unavailable while the panel is open, so there is no second
+  place to type a title that would not be sent. The comparison is state in the
+  open editor, which the route mounts per environment, document and locale and
+  never writes to the browser — so switching environment, document or locale
+  closes it, and so does the end of the session.
 - **A translation is checked on what a reader would get.** A non-default locale
   is validated against its fields merged over the default locale's draft — in
   the browser as it is typed and by the API on save — so a translation started

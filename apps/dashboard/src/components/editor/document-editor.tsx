@@ -114,9 +114,9 @@ export function DocumentEditor({
   // *with* a conflict, so the panel cannot outlive the thing it is about — a
   // reload from the banner behind it resolves the conflict and closes it.
   // State here rather than in the panel because the route keys this editor by
-  // `document@locale`: the comparison dies with the document, with the
-  // environment and with the session, and nothing about it is ever written to
-  // the browser (§4, decision 6).
+  // environment, document and locale (`content.$.tsx`): the comparison dies
+  // with any of the three, and with the session, and nothing about it is ever
+  // written to the browser (§4, decision 6).
   const [comparing, setComparing] = useState(false)
   const publish = usePublish(slug, env)
   const unpublish = useUnpublish(slug, env)
@@ -695,6 +695,16 @@ export function DocumentEditor({
           ) : null}
 
           <h3 className="font-heading text-sm font-medium">Details</h3>
+          {/* Said here rather than inside the form, which has no idea why: the
+              panel is where both sides of the metadata are shown and answered,
+              and a title typed here meanwhile would go nowhere — the resolved
+              save carries the chosen side, and the read after it puts these
+              fields back to what was saved. */}
+          {resolving ? (
+            <p className="text-xs text-muted-foreground">
+              Metadata is chosen in the comparison while a conflict is open.
+            </p>
+          ) : null}
           <MetadataForm
             slug={slug}
             env={env}
@@ -702,6 +712,7 @@ export function DocumentEditor({
             formId={METADATA_FORM}
             document={doc}
             onSave={draft.save}
+            disabled={resolving}
             onDirtyChange={setMetadataDirty}
             onBanner={setMetadataBanner}
           />

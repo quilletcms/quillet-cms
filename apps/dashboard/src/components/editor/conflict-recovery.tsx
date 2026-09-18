@@ -247,7 +247,15 @@ export function ConflictRecovery({
   // can only be `undefined` before the editor's chunk has loaded and reported;
   // `JSON.parse` never answers `undefined` for a text that parses.
   const parsed = document.type !== 'json' || resultContent !== undefined
-  const canSave = latest !== null && resultValid && parsed && !put.isPending
+  // The save goes out conditioned on the version on screen or it does not go
+  // out at all, so every way of *not* knowing that version closes it: no read
+  // yet, a read in flight, a read that failed (the version shown is now only
+  // the last one that arrived), a document with no hash to quote, and a save
+  // the API has just refused for a conflict — after which the alert's
+  // "Refresh comparison" is the only way on, rather than a second attempt that
+  // is certain to be refused for the same reason.
+  const known = latest !== null && latest.contentHash !== null && unreadable === null && !reading
+  const canSave = known && !movedAgain && resultValid && parsed && !put.isPending
 
   return (
     <section
