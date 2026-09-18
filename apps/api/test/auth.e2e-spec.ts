@@ -207,7 +207,7 @@ describe('auth', () => {
     const { cookie, user } = await registerAndLogin(ctx.app, { name: 'Factory' })
 
     const res = await http().get('/api/v1/auth/me').set('Cookie', cookie).expect(200)
-    expect(res.body).toEqual({ id: user.id, email: user.email, name: 'Factory' })
+    expect(res.body).toEqual({ id: user.id, email: user.email, name: 'Factory', via: 'session' })
 
     // A second call must not collide with the first on the unique email index.
     const other = await registerAndLogin(ctx.app)
