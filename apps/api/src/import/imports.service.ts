@@ -17,6 +17,7 @@ import { ASSET_STORE, assetPrefix, originalKey, type AssetStore } from '../asset
 import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
 import { QuotaExceededException } from '../common/errors/quota-exceeded'
 import { StorageUnavailableException } from '../common/errors/storage-unavailable'
+import { WriteConflictException } from '../common/errors/write-conflict'
 import { ConfigService } from '../config/config.module'
 import { contentHash } from '../documents/content-hash'
 import { KEY_BOUND_TO_OTHER_ENV } from '../documents/environment-param'
@@ -93,6 +94,10 @@ export type ImportStateView = {
 
 /** The sentence a `documents` key that names nothing gets. */
 const NO_SUCH_ENVIRONMENT = 'No such environment in this project.'
+
+/** What an abort of an import that is mid-commit is told. */
+export const BUSY_COMMITTING =
+  'This import is being committed; wait for it to finish before aborting it.'
 
 /** The sentence an archive written by a format this route cannot read gets. */
 const badFormat = (format: unknown): string =>
@@ -756,6 +761,11 @@ export class ImportsService {
    */
   async abort(ctx: ImportContext, id: string): Promise<void> {
     const record = await this.rowOf(ctx, id)
+    // A commit in flight is writing the very rows this would delete the bytes
+    // for, and it holds no lock this could wait on. Refused rather than
+    // queued: the commit either finishes and removes the import itself, or
+    // fails and puts the state back, and the abort works a moment later.
+    if (record.state === 'committing') throw new WriteConflictException(BUSY_COMMITTING)
     await this.discard(record)
   }
 
@@ -820,7 +830,14 @@ export class ImportsService {
    * import, so a TTL that deleted it first would orphan every one of them.
    */
   async sweep(now: Date = new Date()): Promise<number> {
-    const expired = await this.imports.find({ expiresAt: { $lte: now } }).exec()
+    // Never one that is committing. A long restore can outlive its own hour —
+    // the TTL is sized for an import nobody finishes, not for one in the middle
+    // of writing — and sweeping it would pull the bytes out from under a
+    // transaction that is still using them. It is swept on the next pass, once
+    // the commit has put the state back or removed the row itself.
+    const expired = await this.imports
+      .find({ expiresAt: { $lte: now }, state: { $ne: 'committing' } })
+      .exec()
     for (const record of expired) await this.discard(record)
     return expired.length
   }
@@ -840,6 +857,24 @@ export class ImportsService {
     await this.imports.updateOne({ _id: record._id }, { $set: { state } }).exec()
   }
 
+  /**
+   * Takes an import from `staging` to `committing`, or answers `null`.
+   *
+   * One conditional update rather than a read and a write, because the read and
+   * the write are what two commits arriving together both pass: both would see
+   * `staging`, both would set `committing`, and both would run the transactions
+   * — against a unique index that lets exactly one of them win, half way
+   * through. The condition is the claim, and the loser is told to wait.
+   */
+  async claim(record: ProjectImportDocument): Promise<ProjectImportDocument | null> {
+    return this.imports
+      .findOneAndUpdate(
+        { _id: record._id, state: 'staging' },
+        { $set: { state: 'committing' } },
+        { new: true },
+      )
+      .exec()
+  }
 
   /** Everything a finished import leaves behind: nothing. */
   async finish(record: ProjectImportDocument): Promise<void> {
