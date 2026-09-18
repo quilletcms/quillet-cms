@@ -160,6 +160,10 @@ afterEach(() => {
   // The editor remembers which view each document was last opened in, and a
   // choice left behind by one test would decide what the next one is looking at.
   window.localStorage.clear()
+  // And the content index remembers the address it was last left at, which is
+  // what the editor's "Back to list" reads: a list one test visited must not
+  // put a back link on the next test's editor.
+  window.sessionStorage.clear()
   // The handlers answer from one mutable world, so a test that published a
   // document or removed a member has to hand the next one an untouched copy.
   resetFixtures()
