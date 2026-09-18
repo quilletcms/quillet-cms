@@ -15,10 +15,14 @@ import { VisibilityConfirm } from './visibility-confirm'
 import { VisibilityToggle, type AssetVisibility } from './visibility-toggle'
 
 /**
- * What the alt text is for, said where it is written (spec §9.3).
+ * What the description is for, said where it is written (spec §9.3).
  *
- * Alt text is an accessibility feature, and a field labelled "Alt text" with
- * nothing under it is a field most people fill in with the filename. The
+ * It is the alt text on the wire, and an accessibility feature — but "Alt
+ * text" is a word from the markup rather than from the job, and a field
+ * labelled that with nothing under it is a field most people fill in with the
+ * filename. "Description" is what the rest of these screens now call it, and
+ * the sentence below is what says which description this is: the file's own,
+ * which every use of it inherits unless that use says otherwise. The
  * second sentence is the half that is usually missing: leaving it empty is a
  * decision a decorative image is entitled to, not a box left unticked.
  *
@@ -170,7 +174,7 @@ export function AssetDetailsForm({ slug, asset }: { slug: string; asset: AssetVi
       <Field control={form.control} name="name" label="Name">
         {(field) => <Input {...field} aria-required="true" />}
       </Field>
-      <Field control={form.control} name="alt" label="Alt text" help={altHelp(asset.mime)}>
+      <Field control={form.control} name="alt" label="Description" help={altHelp(asset.mime)}>
         {(field) => <Textarea {...field} rows={3} />}
       </Field>
       {/* Only once the project has a folder, the same condition the Media

@@ -244,6 +244,21 @@ describe('RenderedPreview', () => {
       expect(container.querySelector('img')).toHaveAttribute('alt', '')
     })
 
+    it('hides a decorative video poster rather than naming it nothing', async () => {
+      const asset = fx.storedAsset({ mime: 'video/mp4', name: 'clip.mp4' })
+      state.assets.push(asset)
+      const { container } = draw(
+        [field({ kind: 'asset', name: 'clip', label: 'Clip', media: 'video' })],
+        { clip: { $asset: asset.id, decorative: true } },
+      )
+      await waitFor(() => expect(container.querySelector('.qp-media-video')).not.toBeNull())
+      const block = container.querySelector('.qp-media-video')!
+      // An image role with an empty name is a promise to a screen reader that
+      // nothing keeps; a decorative use is hidden, as `<img alt="">` is.
+      expect(block).toHaveAttribute('aria-hidden', 'true')
+      expect(block).not.toHaveAttribute('role')
+    })
+
     it('shows the caption under the image', async () => {
       const { container } = draw([art()], {
         art: { $asset: state.assets[0].id, caption: 'Spring' },

@@ -1191,8 +1191,9 @@ describe('assets in content', () => {
       })
         .png()
         .toBuffer()
-      return (await media.upload([bytes, `use-${made}.png`], { alt }).expect(201))
-        .body as { id: string }
+      return (await media.upload([bytes, `use-${made}.png`], { alt }).expect(201)).body as {
+        id: string
+      }
     }
 
     it('serves the use’s own description over the file’s default, and the caption', async () => {

@@ -129,7 +129,7 @@ describe('the detail sheet', () => {
     expect(within(font).getByText('No preview for this type.')).toBeInTheDocument()
     // The alt text is still editable — the API takes one on any asset and
     // delivery inlines it — but a WOFF2 is not asked to "describe the image".
-    expect(within(font).getByLabelText('Alt text')).toHaveAccessibleDescription(
+    expect(within(font).getByLabelText('Description')).toHaveAccessibleDescription(
       'Describes the file to someone who cannot see it. Leave it empty for a decorative image.',
     )
   })
@@ -138,7 +138,7 @@ describe('the detail sheet', () => {
     const sheet = await openSheet()
     const save = within(sheet).getByRole('button', { name: 'Save' })
     expect(save).toBeDisabled()
-    const alt = within(sheet).getByLabelText('Alt text')
+    const alt = within(sheet).getByLabelText('Description')
     expect(alt).toHaveAccessibleDescription(
       'Describes the image to someone who cannot see it. Leave it empty for a decorative image.',
     )
@@ -195,7 +195,7 @@ describe('the detail sheet', () => {
       ),
     )
     const sheet = await openSheet()
-    const alt = within(sheet).getByLabelText('Alt text')
+    const alt = within(sheet).getByLabelText('Description')
     await userEvent.type(alt, 'Something')
     await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(alt).toHaveAttribute('aria-invalid', 'true'))
@@ -213,7 +213,7 @@ describe('the detail sheet', () => {
       ),
     )
     const sheet = await openSheet()
-    await userEvent.type(within(sheet).getByLabelText('Alt text'), 'One pixel')
+    await userEvent.type(within(sheet).getByLabelText('Description'), 'One pixel')
     await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
     expect(await within(sheet).findByTestId('form-banner')).toHaveTextContent(
       'You cannot change files in this project.',
@@ -461,7 +461,7 @@ describe('visibility', () => {
 
   it('does not ask when only the name or description changes', async () => {
     const sheet = await openSheet()
-    await userEvent.type(within(sheet).getByLabelText('Alt text'), 'A dot')
+    await userEvent.type(within(sheet).getByLabelText('Description'), 'A dot')
     await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(state.assets[0].alt).toBe('A dot'))
     expect(screen.queryByRole('dialog', { name: /Make this file/ })).toBeNull()

@@ -479,9 +479,10 @@ export class AssetsService {
           : await this.resolvedFolderId(ctx, input.folderId, 'folderId', COULD_NOT_SAVE)
     }
     await asset.save()
-    // Only for a field a reader can see. `toInlinedAsset` emits name, alt and
-    // visibility and deliberately not `folderId` (§5: folders are an authoring
-    // concept), so a move re-resolves to a byte-identical payload — and
+    // Only for a field a reader can see. What delivery inlines carries the
+    // name, the visibility, and this file's `alt` wherever a use of it did not
+    // give one of its own — and deliberately not `folderId` (§5: folders are an
+    // authoring concept), so a move re-resolves to a byte-identical payload — and
     // announcing it would purge every referring document's delivery cache
     // entry for nothing, which is exactly what §7 says a folder cannot do. A
     // patch carrying a folder *and* one of these still announces.

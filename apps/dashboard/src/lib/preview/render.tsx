@@ -112,11 +112,7 @@ function AssetMark({
   // was cleared to `''` still falls back to the field's label, which is the
   // rule this preview has always had and the idiom `asset-preview.tsx` uses.
   const alt =
-    use.decorative === true
-      ? ''
-      : use.alt !== undefined
-        ? use.alt
-        : asset.data.alt || field.label
+    use.decorative === true ? '' : use.alt !== undefined ? use.alt : asset.data.alt || field.label
   const caption = typeof use.caption === 'string' && use.caption !== '' ? use.caption : null
   // An asset draws per kind (§5.2). An `<img>` for a video or a file is
   // not a preview of either — it is a broken image, which is a worse lie than
@@ -127,7 +123,15 @@ function AssetMark({
         {field.label}
       </div>
     ) : field.media === 'video' ? (
-      <div className="qp-media qp-media-video" role="img" aria-label={alt} />
+      // A decorative use announces nothing, so the block is hidden from
+      // assistive technology exactly as an `<img alt="">` is. `role="img"`
+      // with an empty `aria-label` would be the opposite: an image promised to
+      // a screen reader and then left unnamed.
+      alt === '' ? (
+        <div className="qp-media qp-media-video" aria-hidden="true" />
+      ) : (
+        <div className="qp-media qp-media-video" role="img" aria-label={alt} />
+      )
     ) : (
       <img className="qp-media" src={asset.data.url} alt={alt} />
     )

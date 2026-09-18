@@ -383,10 +383,9 @@ Uploads over 50 megapixels are refused (§5.2), `limitInputPixels` matches, and 
 
 ### 8.1 Extraction
 
-`assets/asset-references.ts` mirrors `schemas/references.ts`: `isAssetReference` (one key, `$asset`, string), `collectAssetReferences(content) → [{ path, segments, id }]`, `assetIdsOf`.
+`assets/asset-references.ts` mirrors `schemas/references.ts`: `isAssetReference` (one key, `$asset`, string), `collectAssetReferences(content) → [{ path, segments, id }]`, `assetIdsOf`. Run on every save alongside `collectReferences`; the ids go to `assets[]` (§3.2). An id that does not match the grammar is 422 `content.<path>`: `Not an asset id.` — whatever the schema says, because it can never resolve. A `$asset` inside a `_schemas/` document is 422 `content.<path>`: `A schema cannot hold an asset.`
 
 > *Amended 2026-09-18 (`docs/reviews/2026-09-17-cms-next-iteration.md` §1):* the "exactly one key" rule is now "no key outside these four". A pointer is `{ "$asset": id }` optionally with `alt`, `caption` and `decorative` — what *this* use says about the file — and any other key still means the object is not a pointer. `collectAssetReferences` answers `[{ path, segments, id, use, raw }]`, and the save refuses a key of the wrong kind at its own path (`content.<path>.alt`).
- Run on every save alongside `collectReferences`; the ids go to `assets[]` (§3.2). An id that does not match the grammar is 422 `content.<path>`: `Not an asset id.` — whatever the schema says, because it can never resolve. A `$asset` inside a `_schemas/` document is 422 `content.<path>`: `A schema cannot hold an asset.`
 
 Extraction is **wider than the target checks**: a pointer in a slot the schema never marked is accepted as written (§8.3 is deliberately permissive there) and its id still goes into `assets[]`. So `assets[]` can hold ids that name no asset in the project, and both readers of it carry that: the references route lists the place, and the delete guard has nothing to refuse for an id nothing holds. Delivery answers such a pointer `null` with `missing: true`, which is the honest shape — `assets[]` is the list of ids a body *names*, not a list of files that exist.
 

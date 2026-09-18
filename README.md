@@ -583,8 +583,8 @@ opens a tree picker that disables the folder itself, its descendants, and any
 moves that would breach the depth cap — and **Delete**, which is refused if the
 folder holds files or child folders, naming what is inside. **New folder** sits
 at the head of the sidebar, beside the folders it makes. A file tile opens
-a sheet: the preview, the name, alt text and visibility (the three things
-about a file that change), the size and dimensions, the URL with a copy of it
+a sheet: the preview, the name, the description and the visibility (the three
+things about a file that change), the size and dimensions, the URL with a copy of it
 and of `{ "$asset": "<id>" }`, and **Used by** — every document in every
 environment that embeds the file, each a link. The form says what it is editing: name,
 description and visibility belong to the file and are shared by every use of
