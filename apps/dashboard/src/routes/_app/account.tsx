@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { ChevronLeft } from 'lucide-react'
-import { useMe } from '@/api/hooks/auth'
+import { usePerson } from '@/api/hooks/auth'
 import { TokensPanel } from '@/components/account/tokens-panel'
 import { QuilletLogo } from '@/components/brand/logo'
 import { SignOutButton } from '@/components/sign-out-button'
@@ -20,7 +20,7 @@ export const Route = createFileRoute('/_app/account')({
  * projects page's own header for the same reason that page has one.
  */
 function AccountPage() {
-  const me = useMe()
+  const me = usePerson()
   useDocumentTitle('Account')
 
   return (
@@ -28,7 +28,7 @@ function AccountPage() {
       <header className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
         <QuilletLogo />
         <div className="flex items-center gap-2">
-          <span className="truncate text-sm text-muted-foreground">{me.data?.email}</span>
+          <span className="truncate text-sm text-muted-foreground">{me?.email}</span>
           <ThemeToggle />
           <SignOutButton />
         </div>

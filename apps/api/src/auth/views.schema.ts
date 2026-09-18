@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { SCOPES } from '../keys/scopes'
 
 /**
  * The public view of a user, as `UserProfile` serialises it.
@@ -18,17 +19,16 @@ export const userViewSchema = z
   .meta({ description: 'A person, as they may be shown to a client.' })
 
 /**
- * `GET /auth/me`: the same person, plus how they are signed in.
+ * `GET /auth/me` for a person: the same user, plus how they are signed in.
  *
- * Its own component rather than a field on `UserView`, because `via` is a
- * property of *this request's* credential rather than of the person, and
+ * Its own component rather than `UserView` with two fields added, because
  * `UserView` is also what `register` answers — to somebody who is not signed in
- * at all, and for whom there is no credential to name. A `via` on the shared
- * shape would therefore be optional, which every generated client would have to
- * handle as "possibly absent" on the one route that can always answer it.
+ * at all, for whom there is no credential to name. It extends it so the
+ * person's public shape is still declared once.
  */
-export const meViewSchema = userViewSchema
+export const personMeViewSchema = userViewSchema
   .extend({
+    kind: z.literal('user'),
     /**
      * `session` is the dashboard's cookie; `token` is a personal access token
      * presented over HTTP basic. A client reads it to say how it is signed in,
@@ -36,7 +36,42 @@ export const meViewSchema = userViewSchema
      */
     via: z.enum(['session', 'token']),
   })
-  .meta({ description: 'The signed-in person, and which credential they arrived with.' })
+  .meta({ description: 'A signed-in person, and which credential they arrived with.' })
+
+/** `GET /auth/me` for a `cli` API key: what that credential is, by name. */
+export const keyMeViewSchema = z
+  .strictObject({
+    kind: z.literal('key'),
+    /** The public half of the credential, and the basic-auth user name. */
+    keyId: z.string(),
+    name: z.string(),
+    /** The project's slug — the one this key may be used against. */
+    project: z.string(),
+    /**
+     * The environment's key, or `null` for a key bound to none. A key whose
+     * environment was deleted also answers `null`: telling those apart is the
+     * audit screen's job, not this route's.
+     */
+    env: z.string().nullable(),
+    scopes: z.array(z.enum(SCOPES)),
+  })
+  .meta({ description: 'An API key, as the credential holding it sees itself.' })
+
+/**
+ * Whoever is asking, whichever credential they hold.
+ *
+ * A discriminated union on `kind`, so one route answers the CLI's "who am I?"
+ * for a person and for a key alike — a generated client narrows once and has
+ * every field of whichever half it got, rather than a shape of optionals where
+ * `email` and `scopes` are each meaningful half the time.
+ */
+export const meViewSchema = z
+  .discriminatedUnion('kind', [personMeViewSchema, keyMeViewSchema])
+  .meta({
+    description:
+      'Whoever the credential belongs to: a person (`kind: "user"`), with how they ' +
+      'signed in, or a `cli` API key (`kind: "key"`), with what it may reach.',
+  })
 
 /** What the sign-in page may offer, decided by the environment at boot. */
 export const authOptionsViewSchema = z
