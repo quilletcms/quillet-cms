@@ -5945,7 +5945,7 @@
     },
     "/d/v1/{project}/assets/{id}": {
       "get": {
-        "description": "Public and immutable for a `public` file: an `<img>` sends no key, and the id is the only thing between the bytes and a reader who does not know it. A `private` file additionally requires the `exp` and `sig` this API mints; without them, or with them tampered or expired, the answer is the same 404 an unknown id gets. `?w=` and `?f=` ask for a scaled, re-encoded copy of a raster image; both are ignored on an SVG, an animated GIF or a non-image. `HEAD` answers the same headers.",
+        "description": "Public and immutable for a `public` file: an `<img>` sends no key, and the id is the only thing between the bytes and a reader who does not know it. A `private` file additionally requires the `exp` and `sig` this API mints; without them, or with them tampered or expired, the answer is the same 404 an unknown id gets. A `delivery` key of the project holding `assets:private`, sent as HTTP basic auth, opens a private file as a token does; the answer is `private, max-age=300`. `?w=` and `?f=` ask for a scaled, re-encoded copy of a raster image; both are ignored on an SVG, an animated GIF or a non-image. `HEAD` answers the same headers.",
         "operationId": "delivery.asset",
         "parameters": [
           {
