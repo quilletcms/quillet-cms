@@ -5,7 +5,7 @@ import { EditorView } from '@codemirror/view'
 import { http, HttpResponse } from 'msw'
 import { preferJsonView, renderRoute } from '../render'
 import { server } from '../msw/server'
-import { hash } from '../msw/fixtures'
+import { fx, hash } from '../msw/fixtures'
 import { documentId, state } from '../msw/state'
 import type { components } from '@/api/schema'
 
@@ -312,6 +312,73 @@ describe('resolving a conflicting save', () => {
     await within(panel()).findByRole('list', { name: 'Their changes' })
     expect(result()).toHaveTextContent('Mine')
     expect(panel()).toHaveTextContent('Latest saved is v2')
+    // And saveable again, now that there is a version to save against.
+    expect(
+      within(panel()).getByRole('button', { name: 'Save resolved version' }),
+    ).not.toBeDisabled()
+  })
+
+  it('leaves the metadata to the comparison while it is open', async () => {
+    const { container } = await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    theirsLanded()
+
+    expect(screen.getByLabelText('Title')).not.toBeDisabled()
+    await openThePanel(container)
+
+    // There would be nowhere for a title typed here to go: the resolved save
+    // carries the side chosen in the panel, and the read after it puts these
+    // fields back to what was saved.
+    expect(screen.getByLabelText('Title')).toBeDisabled()
+    expect(screen.getByLabelText('Order')).toBeDisabled()
+    expect(screen.getByLabelText('Message')).toBeDisabled()
+    expect(
+      screen.getByText('Metadata is chosen in the comparison while a conflict is open.'),
+    ).toBeInTheDocument()
+
+    // And available again the moment the comparison is closed.
+    await userEvent.click(within(panel()).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.getByLabelText('Title')).not.toBeDisabled())
+  })
+
+  it('closes the comparison when the environment changes, and writes nothing there', async () => {
+    const sent: string[] = []
+    const record = ({ request }: { request: Request }) => {
+      if (request.method === 'PUT') sent.push(request.url)
+    }
+    server.events.on('request:start', record)
+    onTestFinished(() => server.events.removeListener('request:start', record))
+    // The remembered view is per environment, and this test reads the text on
+    // both sides of the switch.
+    preferJsonView('landing/hero', fx.project.slug, 'staging')
+
+    const { container } = await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    theirsLanded()
+
+    await openThePanel(container)
+    retype(panel(), '{"title": "Both"}')
+
+    // The switcher navigates to the same address with another `?env=`, so
+    // nothing here is unmounted by the routing itself — the editor's key is.
+    await userEvent.click(screen.getByRole('combobox', { name: 'Environment' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Staging' }))
+
+    // The unsaved-changes guard stands in the way first, which is the other
+    // half of the protection; this is about what happens once somebody goes
+    // through with it anyway.
+    const leaving = await screen.findByRole('dialog')
+    expect(leaving).toHaveTextContent('Leave without saving?')
+    await userEvent.click(within(leaving).getByRole('button', { name: 'Leave' }))
+
+    await waitFor(() => expect(screen.queryByRole('region', { name: PANEL })).toBeNull())
+    // Not merely hidden: the conflict, the draft and the result are all gone
+    // with the editor, and what is on screen is the other environment's
+    // document rather than this one's unsaved reconciliation.
+    expect(screen.queryByText(CONFLICT)).toBeNull()
+    await waitFor(() => expect(editor()).toHaveTextContent('Theirs'))
+    expect(editor()).not.toHaveTextContent('Both')
+    expect(sent.filter((url) => url.includes('/envs/staging/'))).toEqual([])
   })
 
   it('compares a Markdown document in its own editor', async () => {
