@@ -20,7 +20,8 @@ export const VIEW_LABEL: Record<WorkQueueView, string> = {
   'needs-review': 'Needs review',
 }
 
-export const VIEWS = Object.keys(VIEW_LABEL) as WorkQueueView[]
+/** A tuple, so it can also be a `z.enum`. */
+export const VIEWS = Object.keys(VIEW_LABEL) as [WorkQueueView, ...WorkQueueView[]]
 
 /** How each view reads in the sentence an empty one shows. */
 export const VIEW_NOTHING: Record<WorkQueueView, string> = {

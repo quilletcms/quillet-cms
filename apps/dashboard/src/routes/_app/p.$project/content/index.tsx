@@ -1,6 +1,5 @@
-import { useDeferredValue, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { createFileRoute, getRouteApi, useNavigate } from '@tanstack/react-router'
-import { z } from 'zod'
 import { useAllDocuments, useFolderMeta } from '@/api/hooks/documents'
 import { useSchemas } from '@/api/hooks/schemas'
 import { useWorkQueue } from '@/api/hooks/work-queue'
@@ -22,6 +21,7 @@ import { Button } from '@/components/ui/button'
 import { ContentTable } from '@/components/content/content-table'
 import { QueueTable } from '@/components/content/queue-table'
 import { ViewSelect } from '@/components/content/view-select'
+import { indexSearchSchema, rememberIndexAddress } from '@/lib/index-address'
 import { VIEW_LABEL, VIEW_NOTHING, type WorkQueueView } from '@/lib/work-queue-view'
 import { NativeSelect } from '@/components/ui/native-select'
 import {
@@ -40,26 +40,13 @@ const docs = getRouteApi('/_app/p/$project/content')
  * What the index is showing, all of it optional and all of it linkable (§5.4).
  *
  * On this route rather than the layout: the sidebar's `?prefix=` belongs to
- * every screen under `/content`, and these four belong to the one screen that
- * has a search box.
+ * every screen under `/content`, and these belong to the one screen that has a
+ * search box and a View. Declared in `lib/index-address.ts` because the editor
+ * recalls the same address to offer a way back to the list, and two spellings
+ * of one contract is how a remembered filter becomes one the route refuses.
  */
-const search = z.object({
-  q: z.string().optional(),
-  type: z.enum(['page', 'document', 'instance', 'schema']).optional(),
-  sort: z.enum(['title', 'key', 'version', 'createdAt', 'updatedAt']).optional(),
-  dir: z.enum(['asc', 'desc']).optional(),
-  /**
-   * Which kind of unfinished work is on screen. Absent is All content — the
-   * plain index, which is what this address has always meant.
-   */
-  view: z.enum(['unpublished', 'missing', 'partial', 'needs-review']).optional(),
-  /** Two filters the *server* applies, so they narrow the view and not a page of it. */
-  locale: z.string().optional(),
-  schema: z.string().optional(),
-})
-
 export const Route = createFileRoute('/_app/p/$project/content/')({
-  validateSearch: search,
+  validateSearch: indexSearchSchema,
   component: ContentRoot,
 })
 
@@ -169,7 +156,34 @@ const PAGE = 200
  */
 function ContentIndex() {
   const { view } = Route.useSearch()
+  useRememberedAddress()
   return view === undefined ? <AllContent /> : <QueueIndex view={view} />
+}
+
+/**
+ * Keeps this screen's address where the editor can find it again.
+ *
+ * In an effect on the search values rather than in each control's handler: the
+ * address also changes by a link, by the back button and by somebody editing
+ * the URL, and a memory that only caught the clicks would send them back to a
+ * list they were never on.
+ */
+function useRememberedAddress() {
+  const { project, env } = shell.useLoaderData()
+  const { prefix } = docs.useSearch()
+  const { q, type, sort, dir, view, locale, schema } = Route.useSearch()
+  useEffect(() => {
+    rememberIndexAddress(project.slug, env.key, {
+      q,
+      type,
+      sort,
+      dir,
+      view,
+      locale,
+      schema,
+      prefix,
+    })
+  }, [project.slug, env.key, q, type, sort, dir, view, locale, schema, prefix])
 }
 
 /** Writes one search parameter, leaving `?prefix=` and `?env=` alone. */
