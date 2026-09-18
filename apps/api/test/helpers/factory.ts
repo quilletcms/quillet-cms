@@ -374,8 +374,14 @@ export type VersionsQuery = {
   bodies?: number | string
 }
 
-/** One entry of a publish batch. `locale` omitted means the project default. */
-export type PublishEntry = { key: string; locale?: string }
+/**
+ * One entry of a publish batch. `locale` omitted means the project default.
+ *
+ * `version` is the precondition the dashboard sends — the version the person
+ * reviewed. Widened to `unknown` so a suite can send what the route has to
+ * refuse.
+ */
+export type PublishEntry = { key: string; locale?: string; version?: unknown }
 
 /** Every content route of one environment, bound to one set of credentials. */
 export type DocumentsClient = {

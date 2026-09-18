@@ -609,7 +609,7 @@ function measure(
   return Object.fromEntries(attributed.map(({ path, message }) => [path, message]))
 }
 
-type Target = { key: string; locale?: string }
+type Target = { key: string; locale?: string; version?: number }
 
 export const handlers: RequestHandler[] = [
   // ── auth ──────────────────────────────────────────────────────────────────
@@ -1314,14 +1314,17 @@ export const handlers: RequestHandler[] = [
     }
     const isDefault = locale === fx.project.defaultLocale
 
-    // Live rows whose body points here, in this locale or — for the default
-    // locale — in every locale. One hop: the double has no second one to prove.
+    // Live rows whose *published* body points here, in this locale or — for the
+    // default locale — in every locale. The published body rather than the
+    // draft, as the API reads it: a row whose draft dropped a reference its live
+    // version still holds is affected, and the double must be able to say so.
+    // One hop: the double has no second one to prove.
     const affects = rowsInKeyOrder()
       .filter(
         (row) =>
           row.publishedVersion !== null &&
           (isDefault || row.locale === locale) &&
-          referencesIn(row).some((reference) => reference.key === key),
+          referencesIn(publishedBodyOf(row)).some((reference) => reference.key === key),
       )
       .map((row) => ({ key: row.key, locale: row.locale }))
     const live = new Set(
@@ -1333,12 +1336,16 @@ export const handlers: RequestHandler[] = [
       ? fx.project.locales.filter((other) => other !== locale && !live.has(other))
       : []
     // The one refusal a screen needs shown: a reference to something not live.
+    // Reported both ways the API reports it — the map, and the list that names
+    // the document each refusal is about.
     const problems: Record<string, string> = {}
+    const blockers: PublishImpactView['blockers'] = []
     for (const reference of referencesIn(document)) {
       const target = state.documents.get(documentId(reference.key, fx.project.defaultLocale))
       if (!target || target.publishedVersion === null) {
-        problems[reference.path === '' ? 'content' : `content.${reference.path}`] =
-          `Publish "${reference.key}" first.`
+        const path = reference.path === '' ? 'content' : `content.${reference.path}`
+        problems[path] = `Publish "${reference.key}" first.`
+        blockers.push({ path, message: problems[path], target: reference.key })
       }
     }
     const view: PublishImpactView = {
@@ -1347,8 +1354,12 @@ export const handlers: RequestHandler[] = [
       version: document.version,
       status: document.publishedVersion === document.version ? 'unchanged' : 'published',
       affects,
+      // The API's own bounds, which the dialog labels its limits from.
+      affectsLimit: 200,
+      affectsDepth: 2,
       fallbackLocales,
       problems,
+      blockers,
     }
     return HttpResponse.json(view)
   }),
@@ -1879,6 +1890,25 @@ async function publish(slug: string, request: Request, live: boolean): Promise<R
     if (!state.documents.has(id)) missing[target.key] = 'Document not found.'
   }
   if (Object.keys(missing).length > 0) return invalid(missing, message)
+
+  // The precondition, before anything is written: an entry that named a version
+  // the draft has moved past is a 409 for the whole batch, as the API's own
+  // check inside the transaction is. A publish only — the unpublish body has no
+  // `version` field at all, so one arriving there is dropped rather than obeyed.
+  const stale: string[] = []
+  for (const target of live ? targets : []) {
+    if (target.version === undefined) continue
+    const locale = target.locale ?? fx.project.defaultLocale
+    const document = state.documents.get(documentId(target.key, locale)) as DocumentView
+    if (document.version === target.version) continue
+    stale.push(
+      `Version ${target.version} of "${target.key}" (${locale}) is no longer the current draft; ` +
+        `it is ${document.version === null ? 'gone' : `version ${document.version}`} now.`,
+    )
+  }
+  if (stale.length > 0) {
+    return envelope(409, 'conflict', `${stale.join(' ')} Refresh the summary and publish again.`)
+  }
 
   const results: PublishResult[] = targets.map((target) => {
     const locale = target.locale ?? fx.project.defaultLocale
@@ -2611,6 +2641,25 @@ function isReference(value: unknown): value is { $ref: string } {
 function referencesIn(document: DocumentView): { path: string; key: string }[] {
   if (document.type !== 'json' || document.key.startsWith(SCHEMAS_PREFIX)) return []
   return collectReferences(document.content)
+}
+
+/**
+ * The row as its live version holds it, for the questions that are about
+ * readers rather than about the draft.
+ *
+ * A row whose draft *is* what is live answers with itself, which is the same
+ * shortcut the API's own back-fill takes. Where the two have parted the stored
+ * version is read, so a draft that dropped a reference its live version still
+ * holds cannot hide the page that is serving it.
+ */
+function publishedBodyOf(document: DocumentView): DocumentView {
+  if (document.publishedVersion === null || document.publishedVersion === document.version) {
+    return document
+  }
+  const live = state.versions
+    .get(documentId(document.key, document.locale))
+    ?.find((version) => version.number === document.publishedVersion)
+  return live && 'content' in live ? { ...document, content: live.content } : document
 }
 
 /** Every reference in a body, with the dotted path that reached it. */

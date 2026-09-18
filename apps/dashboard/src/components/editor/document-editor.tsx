@@ -474,8 +474,11 @@ export function DocumentEditor({
           // Both awaited, because both confirmations stay open until the call
           // lands and close only if it worked — a dialog that dismissed itself
           // on a refusal would leave nothing on screen to explain it.
-          onPublish={async () => {
-            await publish.mutateAsync(targets)
+          // The version the confirmation summarised travels with the key: the
+          // API refuses it if the draft has moved on, rather than publishing
+          // content this person never read.
+          onPublish={async (version) => {
+            await publish.mutateAsync([{ key: doc.key, locale: doc.locale, version }])
           }}
           onUnpublish={async () => {
             await unpublish.mutateAsync(targets)
@@ -484,6 +487,7 @@ export function DocumentEditor({
           // them, in front of the overlay rather than behind it: a modal hides
           // the page from sight and from assistive technology alike.
           publishError={publish.error === null ? null : readMessage(publish.error)}
+          publishErrorCode={isApiError(publish.error) ? publish.error.code : null}
           onPublishClosed={publish.reset}
           unpublishError={unpublish.error === null ? null : readMessage(unpublish.error)}
           onUnpublishClosed={unpublish.reset}

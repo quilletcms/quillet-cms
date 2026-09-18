@@ -118,9 +118,19 @@ describe('publish impact', () => {
       version: 1,
       status: 'published',
       affects: [],
+      affectsLimit: 200,
+      affectsDepth: 2,
       fallbackLocales: ['de-DE', 'fr-FR'],
       problems: {},
+      blockers: [],
     })
+  })
+
+  it('says how far the list reaches and where it stops', async () => {
+    const it = await fixture()
+    const res = await impact(it, 'components/hero').expect(200)
+    expect(res.body.affectsLimit).toBe(200)
+    expect(res.body.affectsDepth).toBe(2)
   })
 
   it('says when the current version is already live', async () => {
@@ -200,9 +210,9 @@ describe('publish impact', () => {
       })
       .expect(200)
     await it.api.publish([{ key: 'pages/home' }]).expect(200)
-    // Live version 2 drops the reference; the draft (v3) takes it back. The
-    // refs[] index follows the draft, so this row is found and then rejected
-    // on its published body.
+    // Live version 2 drops the reference; the draft (v3) takes it back. What
+    // readers are served no longer points here, so the row is out — whatever
+    // the draft says.
     await it.api
       .put('pages/home', 'en-US', { type: 'json', content: { title: 'Home' }, schema: 'page' })
       .expect(200)
@@ -220,6 +230,54 @@ describe('publish impact', () => {
 
     const res = await impact(it, 'components/hero').expect(200)
     expect(res.body.affects).toEqual([])
+  })
+
+  it('lists a live page whose draft dropped the reference its published body still holds', async () => {
+    const it = await fixture()
+    await it.api.publish([{ key: 'components/hero' }]).expect(200)
+    // v1 points at the hero and goes live.
+    await it.api
+      .put('pages/home', 'en-US', {
+        type: 'json',
+        content: { title: 'Home', hero: { $ref: 'components/hero' } },
+        schema: 'page',
+      })
+      .expect(200)
+    await it.api.publish([{ key: 'pages/home' }]).expect(200)
+    // v2 drops it and stays a draft: readers are still served v1.
+    await it.api
+      .put('pages/home', 'en-US', { type: 'json', content: { title: 'Home' }, schema: 'page' })
+      .expect(200)
+    await it.api
+      .put('components/hero', 'en-US', { type: 'json', content: { title: 'B' }, schema: 'hero' })
+      .expect(200)
+
+    const res = await impact(it, 'components/hero').expect(200)
+    expect(res.body.affects).toEqual([{ key: 'pages/home', locale: 'en-US' }])
+  })
+
+  it('finds that page under the reader’s locale when a translation is published', async () => {
+    const it = await fixture()
+    await it.api.publish([{ key: 'components/hero' }]).expect(200)
+    await it.api
+      .put('components/hero', 'de-DE', { type: 'json', content: { title: 'A de' } })
+      .expect(200)
+    // The page exists only in en-US, so a de-DE reader is served its live body
+    // whole — and that body still points at the hero the draft has dropped.
+    await it.api
+      .put('pages/home', 'en-US', {
+        type: 'json',
+        content: { title: 'Home', hero: { $ref: 'components/hero' } },
+        schema: 'page',
+      })
+      .expect(200)
+    await it.api.publish([{ key: 'pages/home' }]).expect(200)
+    await it.api
+      .put('pages/home', 'en-US', { type: 'json', content: { title: 'Home' }, schema: 'page' })
+      .expect(200)
+
+    const res = await impact(it, 'components/hero', 'de-DE').expect(200)
+    expect(res.body.affects).toEqual([{ key: 'pages/home', locale: 'de-DE' }])
   })
 
   it('scopes a translation’s publish to pages in that locale, with no fallback locales', async () => {
@@ -312,6 +370,51 @@ describe('publish impact', () => {
     expect(refused.body.fields).toEqual({
       'documents.0.content.hero': 'Publish "components/hero" first.',
     })
+  })
+
+  it('names the document a blocker is about', async () => {
+    const it = await fixture()
+    await it.api
+      .put('pages/home', 'en-US', {
+        type: 'json',
+        content: { title: 'Home', hero: { $ref: 'components/hero' } },
+        schema: 'page',
+      })
+      .expect(200)
+
+    const res = await impact(it, 'pages/home').expect(200)
+    expect(res.body.blockers).toEqual([
+      {
+        path: 'content.hero',
+        message: 'Publish "components/hero" first.',
+        target: 'components/hero',
+      },
+    ])
+    // Beside the map, not instead of it: `problems` is the publish's own 422.
+    expect(res.body.problems).toEqual({ 'content.hero': 'Publish "components/hero" first.' })
+  })
+
+  it('leaves target empty for a blocker about the body itself', async () => {
+    const it = await fixture()
+    // The schema gains a required field after the body was written, which is
+    // the one refusal that is about nothing but this document's own content.
+    await it.api
+      .put('_schemas/hero', 'en-US', {
+        type: 'json',
+        content: {
+          type: 'object',
+          properties: { title: { type: 'string' }, subtitle: { type: 'string' } },
+          required: ['title', 'subtitle'],
+          additionalProperties: false,
+        },
+      })
+      .expect(200)
+    await it.api.publish([{ key: '_schemas/hero' }]).expect(200)
+
+    const res = await impact(it, 'components/hero').expect(200)
+    expect(res.body.blockers).toEqual([
+      { path: 'content.subtitle', message: 'Missing `subtitle`.', target: null },
+    ])
   })
 
   it('rolls back the one write a dry run can make: the publish’s sanitise', async () => {

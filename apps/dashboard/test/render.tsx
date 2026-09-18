@@ -1,7 +1,14 @@
-import type { ReactElement } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import { render, renderHook } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from '@tanstack/react-router'
 import { fx } from './msw/fixtures'
 import { routeTree } from '@/routeTree.gen'
 import { viewStorageKey } from '@/components/editor/use-view-choice'
@@ -59,6 +66,42 @@ export async function renderRoute(path: string) {
     </QueryClientProvider>,
   )
   return { router, queryClient, ...utils }
+}
+
+/**
+ * A component that holds a `<Link>`, with the smallest router that can serve it.
+ *
+ * One catch-all route rendering `ui` at `path`, so a link can resolve its
+ * `href` and a `search` function can read the search the address carries —
+ * `?env=staging` above all, which is how every link in this dashboard stays in
+ * the environment the person is looking at. For a test of a whole screen use
+ * `renderRoute`, which mounts the real tree and its rules with it.
+ */
+export async function renderWithRouter(ui: ReactNode, path = '/p/acme/content') {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const rootRoute = createRootRoute({ component: () => <Outlet /> })
+  const catchAll = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '$',
+    component: () => <>{ui}</>,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([catchAll]),
+    history: createMemoryHistory({ initialEntries: [path] }),
+    context: { queryClient },
+  })
+  // Before `render`, for the reason `renderRoute` does it: the match has to be
+  // decided before React mounts, or the first paint is an empty document.
+  await router.load()
+  return {
+    router,
+    queryClient,
+    ...render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    ),
+  }
 }
 
 /**

@@ -24,6 +24,15 @@ const IMPACT = '/api/v1/projects/{project}/envs/{env}/publish-impact/{key}'
 export interface PublishTarget {
   key: string
   locale?: string
+  /**
+   * The version the caller reviewed, on a publish.
+   *
+   * A precondition rather than a choice of what to publish: a draft that has
+   * moved past it is refused with a 409 rather than published over a summary
+   * nobody read. Left out — as every unpublish leaves it out — whatever is
+   * current is published.
+   */
+  version?: number
 }
 
 /**

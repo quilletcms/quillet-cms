@@ -375,6 +375,26 @@ export const fx = {
     { id: 'e2', key: 'staging', name: 'Staging', isDefault: false, createdAt: NOW },
   ] satisfies EnvironmentView[],
 
+  /**
+   * A publish summary saying nothing is in the way, for a test that cares about
+   * one part of it: the limits are the API's real ones.
+   */
+  publishImpact(overrides: Partial<PublishImpactView> = {}): PublishImpactView {
+    return {
+      key: 'landing/hero',
+      locale: 'en-US',
+      version: 2,
+      status: 'published',
+      affects: [],
+      affectsLimit: 200,
+      affectsDepth: 2,
+      fallbackLocales: [],
+      problems: {},
+      blockers: [],
+      ...overrides,
+    }
+  },
+
   documentView(overrides: Partial<DocumentView> = {}): DocumentView {
     // Resolved before the object, so the default `contentHash` can be the hash
     // of whatever content the caller ended up with. `'content' in` rather than
