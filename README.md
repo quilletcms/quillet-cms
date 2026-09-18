@@ -1786,8 +1786,10 @@ token carries no scopes and no project binding — it is the whole of what its
 owner may do — so an expiry is offered and 90 days is the default. It cannot
 mint or revoke tokens, including its own successor: that is a session-only act,
 so the credential itself cannot be quietly replaced by whoever holds it.
-`GET /api/v1/auth/me` reports `via: "session" | "token"`, which is how a client
-can say which it is holding. Each token also spends its own rate-limit budget,
+`GET /api/v1/auth/me` answers for whichever credential was sent and says which:
+`kind: "user"` with `via: "session" | "token"` for a person, `kind: "key"` for a
+`cli` key — which is how `quillet whoami` prints what it was handed, and how
+signing in verifies a credential before it is written to disk. Each token also spends its own rate-limit budget,
 keyed by its token id exactly as a key's is, rather than its owner's.
 
 **What revoking reaches, and what it does not.** Revoking a token — or deleting
@@ -2338,10 +2340,18 @@ change in behaviour — they were true before and undocumented.
 - The `basic` security scheme now also accepts `tokenId:secret`. A token
   authenticates against the management API as the person who minted it; `/d/v1`
   is unchanged and takes delivery keys only.
-- `GET /api/v1/auth/me` answers `MeView` — `UserView` plus
-  `via: "session" | "token"` — rather than `UserView`. `login` and `register`
-  still answer `UserView`: `via` describes the credential a request arrived
-  with, and `register` signs nobody in.
+- `GET /api/v1/auth/me` answers `MeView` rather than `UserView`, and `MeView` is
+  a union discriminated on `kind`. A person is
+  `{ kind: "user", id, email, name, via: "session" | "token" }` — today's shape
+  plus the two new fields — and a `cli` API key is
+  `{ kind: "key", keyId, name, project, env, scopes }`, where `project` is the
+  slug and `env` is the environment's key or `null`. The route used to be
+  session-only, so a key got a 401; it now names any credential, which is what
+  a CLI needs to print "who am I" and to check a credential before storing it.
+  A `delivery` key is refused with the 403 the management API gives it
+  everywhere. `login` and `register` still answer `UserView`: `kind` and `via`
+  describe the credential a request arrived with, and `register` signs nobody
+  in.
 - `POST /api/v1/auth/logout` accepts a token or a key and answers `204` without
   doing anything: there is no session behind either to end.
 

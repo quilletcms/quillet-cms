@@ -152,7 +152,7 @@ describe('personal access tokens', () => {
         .get('/api/v1/auth/me')
         .set('Authorization', asToken(token))
         .expect(200)
-      expect(bySession.body.via).toBe('session')
+      expect(bySession.body).toMatchObject({ kind: 'user', via: 'session' })
       expect(byToken.body).toEqual({ ...bySession.body, via: 'token' })
     })
 
@@ -252,10 +252,53 @@ describe('personal access tokens', () => {
         .get('/api/v1/auth/tokens')
         .set('Authorization', basicAuth(key.keyId, key.secret))
         .expect(403)
-      await http()
+    })
+
+    it('is a different answer from auth/me, which names any credential', async () => {
+      // A key cannot manage tokens and has no account to manage — but it is
+      // still somebody, and `auth/me` is the route that says who. A CLI asks
+      // this to print what it was handed, whichever of the two it holds.
+      const key = await createKey(ctx.app, cookie, 'quillet', {
+        name: 'Nightly',
+        scopes: ['content:read', 'content:write'],
+        env: 'prod',
+      })
+      const asKey = await http()
         .get('/api/v1/auth/me')
         .set('Authorization', basicAuth(key.keyId, key.secret))
+        .expect(200)
+      expect(asKey.body).toEqual({
+        kind: 'key',
+        keyId: key.keyId,
+        name: 'Nightly',
+        project: 'quillet',
+        env: 'prod',
+        scopes: ['content:read', 'content:write'],
+      })
+
+      const asPerson = await http()
+        .get('/api/v1/auth/me')
+        .set('Authorization', asToken(token))
+        .expect(200)
+      expect(asPerson.body).toMatchObject({ kind: 'user', via: 'token' })
+    })
+
+    it('does not name a delivery key, which has no business on this API at all', async () => {
+      const website = await createKey(ctx.app, cookie, 'quillet', {
+        name: 'Website',
+        kind: 'delivery',
+        env: 'prod',
+        scopes: ['content:read'],
+      })
+      const refused = await http()
+        .get('/api/v1/auth/me')
+        .set('Authorization', basicAuth(website.keyId, website.secret))
         .expect(403)
+      // The same sentence every other management route gives it: a delivery
+      // key ships inside a website's bundle, so `/d/v1` is the whole of what
+      // it may reach — and a route that named it would be one more thing
+      // somebody who lifted it out of that bundle could learn.
+      expect(refused.body.message).toMatch(/delivery/i)
     })
   })
 

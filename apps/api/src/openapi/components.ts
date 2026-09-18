@@ -10,7 +10,13 @@ import {
   inlinedAssetSchema,
 } from '../assets/views.schema'
 import { folderListSchema, folderViewSchema } from '../assets/folders/views.schema'
-import { authOptionsViewSchema, meViewSchema, userViewSchema } from '../auth/views.schema'
+import {
+  authOptionsViewSchema,
+  keyMeViewSchema,
+  meViewSchema,
+  personMeViewSchema,
+  userViewSchema,
+} from '../auth/views.schema'
 import {
   mintedPersonalTokenViewSchema,
   personalTokenViewSchema,
@@ -114,6 +120,7 @@ export const RESPONSE_VIEWS = {
   ImportStateView: importStateViewSchema,
   ImportWarning: importWarningSchema,
   InlinedAsset: inlinedAssetSchema,
+  KeyMeView: keyMeViewSchema,
   KeyView: keyViewSchema,
   Liveness: livenessSchema,
   LocaleCatalogue: localeCatalogueSchema,
@@ -122,6 +129,7 @@ export const RESPONSE_VIEWS = {
   MemberView: memberViewSchema,
   MintedKeyView: mintedKeyViewSchema,
   MintedPersonalTokenView: mintedPersonalTokenViewSchema,
+  PersonMeView: personMeViewSchema,
   PersonalTokenView: personalTokenViewSchema,
   ProjectLimits: projectLimitsSchema,
   ProjectView: projectViewSchema,

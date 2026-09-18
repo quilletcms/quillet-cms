@@ -2,10 +2,13 @@ import { Module, type OnApplicationBootstrap } from '@nestjs/common'
 import { InjectModel, MongooseModule } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
 import { ConfigService } from '../config/config.module'
+import { Environment, EnvironmentSchema } from '../environments/schemas/environment.schema'
 import { KeysModule } from '../keys/keys.module'
+import { Project, ProjectSchema } from '../projects/schemas/project.schema'
 import { AuthController } from './auth.controller'
 import { AuthService } from './auth.service'
 import { ActorGuard } from './guards/actor.guard'
+import { KeyIdentityService } from './key-identity.service'
 import { PersonalTokenGuard } from './guards/personal-token.guard'
 import { RateLimitGuard } from './guards/rate-limit.guard'
 import { SessionGuard } from './guards/session.guard'
@@ -30,6 +33,13 @@ import { SessionStore } from './session.store'
       // A personal access token belongs to a person rather than to a project,
       // so it lives here beside the people rather than with the API keys.
       { name: PersonalToken.name, schema: PersonalTokenSchema },
+      // Read only, and only by `KeyIdentityService`, so that `auth/me` can name
+      // a key's project and environment rather than answer with their ids.
+      // Registered here as `AssetsModule` registers the document models it
+      // reads: `ProjectsModule` imports this one, so importing it back would be
+      // a cycle.
+      { name: Project.name, schema: ProjectSchema },
+      { name: Environment.name, schema: EnvironmentSchema },
     ]),
     // An API key is a way to authenticate, so the module that owns
     // authentication is where the ways in are joined into `ActorGuard`. It is
@@ -40,6 +50,7 @@ import { SessionStore } from './session.store'
   controllers: [AuthController, PersonalTokensController],
   providers: [
     AuthService,
+    KeyIdentityService,
     SessionStore,
     SessionGuard,
     ActorGuard,

@@ -15,6 +15,8 @@ import {
 import type { Request, Response } from 'express'
 import { z } from 'zod'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
+import { INVALID_KEY } from '../keys/guards/api-key.guard'
+import { DELIVERY_KEY_ON_MANAGEMENT_API } from '../projects/guards/project-role.guard'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
 import { view } from '../openapi/components'
 import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
@@ -30,7 +32,9 @@ import {
   parseOAuthCookie,
 } from './oauth/oauth.cookie'
 import type { ProviderName } from './oauth/provider'
+import { KeyIdentityService } from './key-identity.service'
 import { SESSION_COOKIE, expiredSessionCookieOptions, sessionCookieOptions } from './session.cookie'
+import type { MeView } from './views'
 
 // `z.email()` is the zod 4 spelling. Twelve characters rather than a character
 // -class rule: length is what actually resists guessing, and rules about
@@ -86,21 +90,13 @@ const REDIRECT = {
 
 const PROVIDER_OFF = 'That way of signing in is not enabled here.'
 
-/**
- * What an API key is told by a route about the person behind the request.
- *
- * A key belongs to a project, not to anybody: there is no profile to answer
- * with, and no session to end. 403 rather than 401 because the credential is
- * real and was understood — it is simply the wrong kind for this question.
- */
-const KEY_IS_NOT_A_PERSON = 'An API key is not a person.'
-
 @Controller('api/v1/auth')
 @ApiResource('auth')
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly oauth: OAuthSignInService,
+    private readonly identities: KeyIdentityService,
   ) {}
 
   @Post('register')
@@ -292,26 +288,40 @@ export class AuthController {
   @UseGuards(ActorGuard)
   @ApiRoute({
     id: 'auth.me',
-    summary: 'The signed-in person',
+    summary: 'Who this credential is',
     description:
-      'Who the credential belongs to, and which credential it is: `session` for the ' +
-      'dashboard’s cookie — which this also refreshes the idle timer of — or `token` ' +
-      'for a personal access token.',
+      'Answers for whichever credential was sent, and `kind` says which. A person — ' +
+      'the dashboard’s session cookie (`via: "session"`, whose idle timer this also ' +
+      'refreshes) or a personal access token (`via: "token"`) — or a `cli` API key, ' +
+      'named with the project and environment it may reach. A `delivery` key is ' +
+      'refused, as it is everywhere on the management API.',
     auth: [SESSION_AUTH, KEY_AUTH],
     status: 200,
     response: view('MeView'),
-    responseDescription: 'The person the credential belongs to.',
+    responseDescription: 'The person or the key the credential belongs to.',
     errors: ['forbidden'],
   })
-  async me(@Req() req: Request) {
+  async me(@Req() req: Request): Promise<MeView> {
     const actor = req.actor
-    // A project's API key is not a person and has no profile to answer with.
-    // The guard above also leaves an actor behind for one, so this is the check
-    // that says so — and it narrows the type for `via` below.
-    if (actor?.kind !== 'user') throw new ForbiddenException(KEY_IS_NOT_A_PERSON)
+    // The guard above always leaves an actor behind; this turns a route
+    // accidentally mounted without one into a 401 rather than a crash.
+    if (!actor) throw new UnauthorizedException(NOT_SIGNED_IN)
+
+    if (actor.kind === 'key') {
+      // The same allow-list `ProjectRoleGuard` applies, and the same sentence: a
+      // delivery key is public by design and confined to `/d/v1`, and a kind
+      // added later has to be shut out until somebody decides what it may do.
+      if (actor.keyKind !== 'cli') throw new ForbiddenException(DELIVERY_KEY_ON_MANAGEMENT_API)
+      const key = await this.identities.describe(actor)
+      // Verified a moment ago and gone now — revoked and deleted between the
+      // guard and here. The answer its next request would get.
+      if (!key) throw new UnauthorizedException(INVALID_KEY)
+      return key
+    }
+
     const profile = await this.auth.profile(actor.userId)
     if (!profile) throw new UnauthorizedException(NOT_SIGNED_IN)
-    return { ...profile, via: actor.via }
+    return { kind: 'user', ...profile, via: actor.via }
   }
 
   private start(name: ProviderName, query: unknown, res: Response) {
