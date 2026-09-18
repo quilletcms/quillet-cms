@@ -5,11 +5,39 @@
  * sentence is not written twice with a comma's difference between them, and so
  * a test can assert against the string the screen actually shows.
  */
+/** The word on screen for a provider name off the URL, or null for anything else. */
+export function providerName(provider: string | undefined): 'GitHub' | 'Google' | null {
+  return provider === 'github' ? 'GitHub' : provider === 'google' ? 'Google' : null
+}
+
 export const copy = {
   signIn: 'Sign in',
   signOut: 'Sign out',
   createAccount: 'Create account',
   accountCreated: 'Account created — sign in to continue.',
+  continueWith: (provider: 'GitHub' | 'Google') => `Continue with ${provider}`,
+  /** The sentence for a refused provider sign-in — the API's codes, in the page's words. */
+  oauthError: (code: string | undefined, provider: string | undefined): string => {
+    const name = providerName(provider)
+    const who = name ? `${name} sign-in` : 'Sign-in'
+    // Nobody named: the sentence loses the name rather than filling the hole
+    // with "provider", which is a word for a spec and not for a person.
+    const account = name ? `Your ${name} account` : 'Your account'
+    switch (code) {
+      case 'oauth_denied':
+        return `${who} was cancelled.`
+      case 'oauth_state':
+        return 'That sign-in link has expired. Try again.'
+      case 'oauth_no_email':
+        return `${account} has no verified email address, so it cannot be used here.`
+      case 'oauth_not_member':
+        return name === 'Google'
+          ? `${account} is not in a domain that is allowed to sign in here.`
+          : `${account} is not in an organisation that is allowed to sign in here.`
+      default:
+        return `${who} did not complete. Try again in a moment.`
+    }
+  },
   whatAProjectIs: 'A project is one site: its own documents, its own environments, its own keys.',
   somethingWentWrong: 'Something went wrong. Try again in a moment.',
   tryAgain: 'Try again',

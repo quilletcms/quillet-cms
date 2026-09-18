@@ -1,6 +1,6 @@
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, Link, redirect, useNavigate } from '@tanstack/react-router'
 import { z } from 'zod'
-import { useRegister } from '@/api/hooks/auth'
+import { authOptionsQuery, useRegister } from '@/api/hooks/auth'
 import { QuilletLogo } from '@/components/brand/logo'
 import { ApiForm } from '@/components/form/api-form'
 import { Field } from '@/components/form/field'
@@ -25,6 +25,15 @@ const schema = z.object({
 })
 
 export const Route = createFileRoute('/register')({
+  /**
+   * A closed door is checked before the form is drawn, so nobody fills it in
+   * for a 403. A failed check is not a closed door: the form renders and the
+   * API's own answer decides.
+   */
+  beforeLoad: async ({ context }) => {
+    const options = await context.queryClient.fetchQuery(authOptionsQuery()).catch(() => null)
+    if (options?.registration === 'closed') throw redirect({ to: '/login' })
+  },
   component: RegisterPage,
 })
 

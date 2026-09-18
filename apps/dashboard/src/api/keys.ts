@@ -9,6 +9,7 @@
  */
 export const qk = {
   me: () => ['me'] as const,
+  authOptions: () => ['auth-options'] as const,
   locales: () => ['locales'] as const,
   projects: () => ['projects'] as const,
   project: (slug: string) => ['project', slug] as const,
