@@ -1,6 +1,7 @@
 import { Module, type OnApplicationBootstrap } from '@nestjs/common'
 import { InjectModel, MongooseModule } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
+import { SecretHasher } from '../common/secret-hasher'
 import { ApiKeyGuard } from './guards/api-key.guard'
 import { KeysService } from './keys.service'
 import { ApiKey, ApiKeySchema, type ApiKeyDocument } from './schemas/api-key.schema'
@@ -16,8 +17,13 @@ import { ApiKey, ApiKeySchema, type ApiKeyDocument } from './schemas/api-key.sch
  */
 @Module({
   imports: [MongooseModule.forFeature([{ name: ApiKey.name, schema: ApiKeySchema }])],
-  providers: [KeysService, ApiKeyGuard],
-  exports: [KeysService, ApiKeyGuard, MongooseModule],
+  // `SecretHasher` is declared here, and exported, because this is the leaf
+  // every module that verifies a credential already depends on — the personal
+  // access tokens in `AuthModule` included. One provider means one Argon2
+  // concurrency bound and one decoy across both collections, which is the whole
+  // point of sharing it (see `SecretHasher`).
+  providers: [KeysService, ApiKeyGuard, SecretHasher],
+  exports: [KeysService, ApiKeyGuard, SecretHasher, MongooseModule],
 })
 export class KeysModule implements OnApplicationBootstrap {
   constructor(@InjectModel(ApiKey.name) private readonly keys: Model<ApiKeyDocument>) {}
