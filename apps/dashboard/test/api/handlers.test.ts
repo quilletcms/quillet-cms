@@ -3,7 +3,7 @@ import { api } from '@/api/client'
 import { isApiError } from '@/api/errors'
 import { fx, NOW } from '../msw/fixtures'
 import { PASSWORD } from '../msw/handlers'
-import { documentId, resetFixtures, state } from '../msw/state'
+import { documentId, resetFixtures, setBodies, state } from '../msw/state'
 
 const acme = { project: 'acme', env: 'main' }
 
@@ -998,12 +998,9 @@ describe('publishing handlers', () => {
 describe('the publish impact handler', () => {
   it('lists live referrers, fallback locales and unpublished targets', async () => {
     // `docs/intro` is the one seeded row that is live. Point it here — and give
-    // it a json body, which is the only kind a reference can live in.
-    const intro = state.documents.get(documentId('docs/intro', 'en-US'))!
-    state.documents.set(
-      documentId('docs/intro', 'en-US'),
-      fx.documentView({ ...intro, type: 'json', content: { hero: { $ref: 'landing/hero' } } }),
-    )
+    // it a json body, which is the only kind a reference can live in. Its live
+    // version too: the summary is about what readers are served.
+    setBodies('docs/intro', 'en-US', { hero: { $ref: 'landing/hero' } })
     const { data } = await api.GET('/api/v1/projects/{project}/envs/{env}/publish-impact/{key}', {
       params: { path: { ...acme, key: 'landing/hero' }, query: { locale: 'en-US' } },
     })

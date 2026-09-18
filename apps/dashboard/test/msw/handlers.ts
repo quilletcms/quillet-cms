@@ -1314,14 +1314,17 @@ export const handlers: RequestHandler[] = [
     }
     const isDefault = locale === fx.project.defaultLocale
 
-    // Live rows whose body points here, in this locale or — for the default
-    // locale — in every locale. One hop: the double has no second one to prove.
+    // Live rows whose *published* body points here, in this locale or — for the
+    // default locale — in every locale. The published body rather than the
+    // draft, as the API reads it: a row whose draft dropped a reference its live
+    // version still holds is affected, and the double must be able to say so.
+    // One hop: the double has no second one to prove.
     const affects = rowsInKeyOrder()
       .filter(
         (row) =>
           row.publishedVersion !== null &&
           (isDefault || row.locale === locale) &&
-          referencesIn(row).some((reference) => reference.key === key),
+          referencesIn(publishedBodyOf(row)).some((reference) => reference.key === key),
       )
       .map((row) => ({ key: row.key, locale: row.locale }))
     const live = new Set(
@@ -2619,6 +2622,25 @@ function isReference(value: unknown): value is { $ref: string } {
 function referencesIn(document: DocumentView): { path: string; key: string }[] {
   if (document.type !== 'json' || document.key.startsWith(SCHEMAS_PREFIX)) return []
   return collectReferences(document.content)
+}
+
+/**
+ * The row as its live version holds it, for the questions that are about
+ * readers rather than about the draft.
+ *
+ * A row whose draft *is* what is live answers with itself, which is the same
+ * shortcut the API's own back-fill takes. Where the two have parted the stored
+ * version is read, so a draft that dropped a reference its live version still
+ * holds cannot hide the page that is serving it.
+ */
+function publishedBodyOf(document: DocumentView): DocumentView {
+  if (document.publishedVersion === null || document.publishedVersion === document.version) {
+    return document
+  }
+  const live = state.versions
+    .get(documentId(document.key, document.locale))
+    ?.find((version) => version.number === document.publishedVersion)
+  return live && 'content' in live ? { ...document, content: live.content } : document
 }
 
 /** Every reference in a body, with the dotted path that reached it. */
