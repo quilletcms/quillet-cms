@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common'
 import { getModelToken } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
 import request from 'supertest'
+import { BAD_ALT } from '../src/assets/asset-references'
 import { Document, type DocumentDocument } from '../src/documents/schemas/document.schema'
 import {
   assets,
@@ -276,6 +277,80 @@ describe('assets in documents', () => {
       .expect(422)
     expect(res.body.fields).toEqual({
       'documents.1.content.art': '"sample.pdf" is not an image.',
+    })
+  })
+
+  describe('a use with its own description', () => {
+    it('saves a use with its own description and reports the file as used', async () => {
+      const it = await fixture()
+      const uploaded = await it.media.upload('pixel.png', { alt: 'Default' }).expect(201)
+      await it.prod
+        .put('pages/home', 'en-US', {
+          type: 'json',
+          content: {
+            hero: {
+              $asset: uploaded.body.id,
+              alt: 'A tree in spring',
+              caption: 'Spring',
+              decorative: false,
+            },
+          },
+          schema: 'page',
+        })
+        .expect(200)
+      const refs = await it.media.references(uploaded.body.id).expect(200)
+      expect(refs.body.usedBy).toEqual([
+        { env: 'prod', key: 'pages/home', locale: 'en-US', path: 'hero' },
+      ])
+    })
+
+    it('refuses a description that is not text, at the use', async () => {
+      const it = await fixture()
+      const uploaded = await it.media.upload('pixel.png').expect(201)
+      const res = await it.prod
+        .put('pages/home', 'en-US', {
+          type: 'json',
+          content: { hero: { $asset: uploaded.body.id, alt: 3 } },
+          schema: 'page',
+        })
+        .expect(422)
+      expect(res.body.fields).toEqual({ 'content.hero.alt': BAD_ALT })
+    })
+
+    it('accepts an explicit empty description and a decorative marker', async () => {
+      const it = await fixture()
+      const uploaded = await it.media.upload('pixel.png', { alt: 'Default' }).expect(201)
+      await it.prod
+        .put('pages/home', 'en-US', {
+          type: 'json',
+          content: { hero: { $asset: uploaded.body.id, alt: '', decorative: true } },
+          schema: 'page',
+        })
+        .expect(200)
+      const saved = await it.prod.get('pages/home', 'en-US').expect(200)
+      expect(saved.body.content.hero).toEqual({
+        $asset: uploaded.body.id,
+        alt: '',
+        decorative: true,
+      })
+    })
+
+    it('treats a pointer carrying any other key as ordinary content, as before', async () => {
+      // Not a reference at all: `hero` is an open object in `PAGE`, so the
+      // schema takes the body as it stands and the asset checks never see it.
+      // The file is stored nowhere as used, which is what makes the "nothing
+      // else" rule safe to widen — the body is kept, and nothing pretends it
+      // points at a file.
+      const it = await fixture()
+      const uploaded = await it.media.upload('pixel.png').expect(201)
+      await it.prod
+        .put('pages/home', 'en-US', {
+          type: 'json',
+          content: { hero: { $asset: uploaded.body.id, width: 3 } },
+          schema: 'page',
+        })
+        .expect(200)
+      expect((await it.media.references(uploaded.body.id).expect(200)).body.usedBy).toEqual([])
     })
   })
 })

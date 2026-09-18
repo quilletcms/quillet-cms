@@ -10,6 +10,7 @@
  * component counts, which is the same reason references stopped having its own.
  */
 import { formatBytes } from '../common/bytes'
+import { MAX_ALT_LENGTH } from './asset-name'
 import {
   descendSchema,
   matchesIn,
@@ -21,15 +22,85 @@ import {
 } from '../schemas/schema-paths'
 import { isFileWidget, type FileWidget, type Widget } from '../schemas/x-quillet'
 
-/** `{ "$asset": "<id>" }` and nothing else — the same "nothing else" rule as `$ref` (§6.2). */
-export function isAssetReference(value: unknown): value is { $asset: string } {
+/** The keys a use of a file may carry beside `$asset`. Anything else means it is not a pointer. */
+const USE_KEYS = new Set(['alt', 'caption', 'decorative'])
+
+/**
+ * What one *use* of a file says about itself, as opposed to what the file says
+ * about itself. Absent is not empty: an absent `alt` inherits the file's
+ * default and an `alt: ""` is a decision this use made.
+ */
+export type AssetUse = { alt?: string; caption?: string; decorative?: boolean }
+
+/** A pointer as it stands in the body — what a refusal has to read to name the offending key. */
+export type AssetPointer = { $asset: string } & Record<string, unknown>
+
+/**
+ * `{ "$asset": "<id>" }`, optionally with `alt`, `caption` and `decorative` —
+ * a description of *this* use, which the shared file's own `alt` is only the
+ * default for. The "nothing else" rule (§6.2) still holds for every other key:
+ * an object that also carries a `width` is content that happens to mention a
+ * file, not a pointer, and the walk descends into it as it always has.
+ */
+export function isAssetReference(value: unknown): value is AssetPointer {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
-  const keys = Object.keys(value)
-  return (
-    keys.length === 1 &&
-    keys[0] === '$asset' &&
-    typeof (value as { $asset: unknown }).$asset === 'string'
-  )
+  const record = value as Record<string, unknown>
+  if (typeof record.$asset !== 'string') return false
+  return Object.keys(record).every((key) => key === '$asset' || USE_KEYS.has(key))
+}
+
+/**
+ * The three keys as they stand, without the ones the pointer left out.
+ *
+ * Each only where it holds the right *kind* of thing, which is the half a cast
+ * would have skipped: the save refuses a wrong-kinded key (`assetUseProblem`),
+ * but delivery reads bodies that were stored before this shape existed — where
+ * `{ "$asset", "alt": 3 }` was ordinary content and nobody refused it — and an
+ * `alt` of `3` inlined as an `alt` of `3` is this API breaking its own view.
+ *
+ * Presence is tested with `!== undefined` and never for truthiness: `alt: ""`
+ * and `decorative: false` are both decisions, and both are falsy.
+ */
+export function assetUseOf(value: AssetPointer): AssetUse {
+  const use: AssetUse = {}
+  if (typeof value.alt === 'string') use.alt = value.alt
+  if (typeof value.caption === 'string') use.caption = value.caption
+  if (typeof value.decorative === 'boolean') use.decorative = value.decorative
+  return use
+}
+
+/**
+ * What a description of the wrong kind is told.
+ *
+ * Not `inputs.ts`'s `Use at most 500 characters.`: that one sits inside a zod
+ * string schema, where the *type* is refused by zod's own message and the
+ * sentence only has the length left to say. Here one sentence answers both —
+ * an `alt: 3` is not too long — so it says what a description is.
+ */
+export const BAD_ALT = `Enter a description of up to ${MAX_ALT_LENGTH} characters.`
+export const BAD_CAPTION = `Enter a caption of up to ${MAX_ALT_LENGTH} characters.`
+export const BAD_DECORATIVE = 'Decorative is either true or false.'
+
+/** The first key of a use holding the wrong kind of value, for the save path to refuse at its path. */
+export function assetUseProblem(
+  value: AssetPointer,
+): { key: 'alt' | 'caption' | 'decorative'; message: string } | null {
+  if (
+    value.alt !== undefined &&
+    !(typeof value.alt === 'string' && value.alt.length <= MAX_ALT_LENGTH)
+  ) {
+    return { key: 'alt', message: BAD_ALT }
+  }
+  if (
+    value.caption !== undefined &&
+    !(typeof value.caption === 'string' && value.caption.length <= MAX_ALT_LENGTH)
+  ) {
+    return { key: 'caption', message: BAD_CAPTION }
+  }
+  if (value.decorative !== undefined && typeof value.decorative !== 'boolean') {
+    return { key: 'decorative', message: BAD_DECORATIVE }
+  }
+  return null
 }
 
 export type AssetReference = {
@@ -43,6 +114,14 @@ export type AssetReference = {
    */
   segments: readonly string[]
   id: string
+  /** What this use says about the file, read by delivery when it inlines it. */
+  use: AssetUse
+  /**
+   * The pointer as it stands, for the save path alone: a refusal has to name
+   * the key that is wrong, and `use` has already dropped the values that are
+   * not of the right kind to keep.
+   */
+  raw: AssetPointer
 }
 
 /** Every pointer in a body, in walk order — every path, so the references route can name each. */
@@ -54,7 +133,13 @@ export function collectAssetReferences(content: unknown): AssetReference[] {
 
 function walk(node: unknown, path: string[], found: AssetReference[]): void {
   if (isAssetReference(node)) {
-    found.push({ path: path.join('.'), segments: path, id: node.$asset })
+    found.push({
+      path: path.join('.'),
+      segments: path,
+      id: node.$asset,
+      use: assetUseOf(node),
+      raw: node,
+    })
     return
   }
   if (Array.isArray(node)) {

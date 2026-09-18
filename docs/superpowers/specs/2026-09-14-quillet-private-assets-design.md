@@ -264,6 +264,8 @@ Uploading bytes already present in the project answers 200 with the existing ass
 
 This is the documented behaviour, not a special case. The dedup key is `(projectId, sha256)` and the bytes are the identity; making the upload's `visibility` win would let any editor silently retract a file another editor published, by uploading a copy of it. The 200 response carries `visibility: "public"`, so a caller that cares is told the truth and can `PATCH` if that is what it meant.
 
+> **Superseded in part, 2026-09-18** (`docs/reviews/2026-09-17-cms-next-iteration.md` §1). The half of the argument that stands is the one that matters: the existing asset is **never** flipped, and a `private` upload of public bytes creates no second row. What does not stand is the last sentence. "The caller is told the truth in the body" is a promise kept to nobody: a 200 is a success, the dashboard's upload queue read it as one, and the file went on being public while the person who asked for private believed otherwise. An upload that *names* a visibility and meets the other one is now **409 `visibility_mismatch`**, carrying `requestedVisibility` and the existing `AssetView`, so the caller chooses: take the file as it is, or open it and change its visibility deliberately. An upload that names no visibility still gets the 200 described above, for the compatibility reason this section gives.
+
 ### 7.5 The dashboard's own previews
 
 `AssetsService` builds `AssetView.url` through `AssetUrls`. For a private asset it builds a **signed** one.

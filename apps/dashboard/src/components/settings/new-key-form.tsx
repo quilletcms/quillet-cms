@@ -118,6 +118,7 @@ export function NewKeyForm({ slug, environments, onMinted }: NewKeyFormProps) {
   const create = useCreateKey(slug)
   const kindId = useId()
   const scopesErrorId = useId()
+  const privateScopeHelpId = useId()
   const defaultEnv = environments.find((environment) => environment.isDefault) ?? environments[0]
 
   const { form, submit, banner, pending } = useApiForm({
@@ -255,6 +256,11 @@ export function NewKeyForm({ slug, environments, onMinted }: NewKeyFormProps) {
               <label className="flex items-center gap-2 font-mono text-sm">
                 <input
                   type="checkbox"
+                  // The paragraph below is what the scope *does*, so it is the
+                  // box's own description rather than prose that happens to sit
+                  // near it: a screen reader reaching the checkbox is told what
+                  // ticking it means, not just its name.
+                  aria-describedby={privateScopeHelpId}
                   checked={field.value.includes('assets:private')}
                   onChange={(event) =>
                     field.onChange(
@@ -267,10 +273,11 @@ export function NewKeyForm({ slug, environments, onMinted }: NewKeyFormProps) {
               </label>
             )}
           />
-          <p className="text-muted-foreground text-sm">
-            With this ticked, the key can read the project&apos;s private files. A delivery key
-            ships inside a website or an app, where anyone can read it out of the bundle — tick this
-            only for a key whose reach you are content with.
+          <p id={privateScopeHelpId} className="text-muted-foreground text-sm">
+            Delivery signs links to private files for this key, valid for a few hours. Without it,
+            private files come back with their details and no link. A delivery key ships inside a
+            website or an app, where anyone can read it out of the bundle — tick this only for a key
+            whose reach you are content with.
           </p>
         </FieldSet>
       ) : (
