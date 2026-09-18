@@ -71,6 +71,10 @@ const NOT_STAGED = 'This import does not carry that environment.'
 const COULD_NOT_WRITE_ENV =
   'This environment could not be written; nothing of it was kept. See the server log.'
 
+/** What an environment whose schema check could not run at all is told. */
+const validationUnavailable = (reason: string): string =>
+  `Schema validation could not run: ${reason}`
+
 /** The detail of a failure, for the log and never for the answer. */
 function detailOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
@@ -778,6 +782,17 @@ export class ImportCommitService {
       warnings.push(...(await this.warningsOf(content, env)))
     } catch (err) {
       this.logger.error(`Import wrote ${env}; validating it afterwards failed: ${detailOf(err)}`)
+      // Reported, not just logged. `warnings: []` is how an operator reads "the
+      // schemas in force are happy with everything that arrived" — so a run
+      // where the check never happened must not answer with the same thing it
+      // answers when the check passed. The entry names no document because the
+      // failure is about all of them.
+      warnings.push({
+        env,
+        key: '',
+        locale: '',
+        errors: { schema: validationUnavailable(detailOf(err)) },
+      })
     }
   }
 
