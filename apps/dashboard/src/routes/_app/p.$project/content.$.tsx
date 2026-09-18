@@ -11,11 +11,47 @@ import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
 import { Button } from '@/components/ui/button'
 import { VersionMode } from '@/components/versions/version-mode'
+import { recallIndexAddress } from '@/lib/index-address'
 import type { components } from '@/api/schema'
 
 type ProjectView = components['schemas']['ProjectView']
 
 const shell = getRouteApi('/_app/p/$project')
+const docs = getRouteApi('/_app/p/$project/content')
+
+/**
+ * Back to the list this document was opened from, filters and all.
+ *
+ * Only when there is one to go back to: the tree and the breadcrumb already
+ * lead to the plain index, so a link that led there too would be furniture. It
+ * is a `Link` rather than history's back button because the editor may have
+ * been reached several ways — from the tree, from a search, from a pasted URL
+ * — and only one of them has a list behind it.
+ */
+function BackToList({
+  slug,
+  env,
+  urlEnv,
+}: {
+  slug: string
+  env: string
+  urlEnv: string | undefined
+}) {
+  const address = recallIndexAddress(slug, env)
+  if (address === null) return null
+  return (
+    <div className="mb-3">
+      <Link
+        to="/p/$project/content"
+        params={{ project: slug }}
+        search={{ env: urlEnv, ...address }}
+        className="rounded-sm text-sm underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        Back to list
+      </Link>
+    </div>
+  )
+}
 
 /**
  * One document, open for editing.
@@ -44,6 +80,7 @@ export const Route = createFileRoute('/_app/p/$project/content/$')({
 
 function DocumentPage() {
   const { project, env } = shell.useLoaderData()
+  const { env: urlEnv } = docs.useSearch()
   const { _splat } = Route.useParams()
   const { locale: rawLocale, version } = Route.useSearch()
   // `?locale=` with nothing after it names no locale, and reads as the
@@ -60,6 +97,8 @@ function DocumentPage() {
       <TopBarActions>
         <LocaleSwitcher project={project} env={env.key} documentKey={key} locale={locale} />
       </TopBarActions>
+
+      <BackToList slug={project.slug} env={env.key} urlEnv={urlEnv} />
 
       {urlLocale !== undefined && !project.locales.includes(urlLocale) ? (
         // A state rather than a silent redirect: the address is wrong, and
@@ -174,11 +213,16 @@ function OpenDocument({
   }
 
   return (
-    // Keyed by what is being edited: opening another document, or the same one
-    // in another locale, is a different draft — not this one with new text in
-    // it. Remounting is what guarantees no edit ever leaks across that line.
+    // Keyed by what is being edited: opening another document, the same one in
+    // another locale, or the same one in another environment is a different
+    // draft — not this one with new text in it. Remounting is what guarantees
+    // no edit ever leaks across that line, and the environment is part of it
+    // because the switcher navigates to the *same* address with another `?env=`
+    // (`env-switcher.tsx`): without it, an unsaved draft — or an open conflict
+    // recovery, which would then read and save against the other environment —
+    // would survive a switch and land somebody's work in the wrong place.
     <DocumentEditor
-      key={`${documentKey}@${locale}`}
+      key={`${env}/${documentKey}@${locale}`}
       slug={project.slug}
       env={env}
       doc={query.data}

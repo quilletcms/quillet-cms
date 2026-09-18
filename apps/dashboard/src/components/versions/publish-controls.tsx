@@ -30,8 +30,11 @@ interface PublishControlsProps {
    * Awaited, because the confirmation stays open until it lands and closes
    * only if it worked — a dialog that dismissed itself on a refusal would
    * leave the person with no answer at all.
+   *
+   * Given the version the confirmation summarised, so the publish is of what
+   * the person read rather than of whatever a colleague saved meanwhile.
    */
-  onPublish: () => void | Promise<void>
+  onPublish: (version: number) => void | Promise<void>
   onUnpublish: () => void | Promise<void>
   /**
    * Why the last publish failed, if it did — the same bargain `unpublishError`
@@ -39,6 +42,11 @@ interface PublishControlsProps {
    * banner behind one is a message nobody can read.
    */
   publishError?: string | null
+  /**
+   * The publish error's machine code, so the confirmation can tell a stale
+   * summary — answered with a fresh one — from a failure a retry might fix.
+   */
+  publishErrorCode?: string | null
   /** Called when the publish confirmation closes, so the caller can clear it. */
   onPublishClosed?: () => void
   /**
@@ -87,6 +95,7 @@ export function PublishControls({
   onPublish,
   onUnpublish,
   publishError = null,
+  publishErrorCode = null,
   onPublishClosed,
   unpublishError = null,
   onUnpublishClosed,
@@ -181,8 +190,12 @@ export function PublishControls({
           if (!next) onPublishClosed?.()
         }}
         error={publishError}
-        onConfirm={async () => {
-          await onPublish()
+        errorCode={publishErrorCode}
+        // The same seam the close uses: clearing the mutation is what takes the
+        // refusal off the screen, whether the person leaves or asks again.
+        onErrorCleared={() => onPublishClosed?.()}
+        onConfirm={async (version) => {
+          await onPublish(version)
         }}
       />
 

@@ -24,6 +24,16 @@ export type Role = MemberView['role']
 /** `key@locale`, the identity a document has within one environment. */
 export type DocumentId = string
 
+/** What a translation was reviewed against, as `POST …/review` records it. */
+export type TranslationReview = {
+  sourceLocale: string
+  sourceVersion: number
+  version: number
+  reviewedBy: string
+  /** ISO 8601, as the wire carries it. */
+  reviewedAt: string
+}
+
 export function documentId(key: string, locale: string): DocumentId {
   return `${key}@${locale}`
 }
@@ -45,6 +55,14 @@ export type HandlerState = {
   environments: EnvironmentView[]
   documents: Map<DocumentId, DocumentView>
   versions: Map<DocumentId, VersionView[]>
+  /**
+   * What each translation was last reviewed against, by document id.
+   *
+   * Beside the documents rather than on them: `DocumentView` is the API's own
+   * shape and carries no review — the review is reported through the
+   * translations view, which is exactly where the handlers read this.
+   */
+  reviews: Map<DocumentId, TranslationReview>
   /**
    * How many documents each environment other than `main` holds.
    *
@@ -249,6 +267,9 @@ function seed(): HandlerState {
     environments: structuredClone(fx.environments),
     documents: new Map(documents.map((document, i) => [ids[i], document])),
     versions: new Map(documents.map((document, i) => [ids[i], versionsFor(document)])),
+    // Nothing is reviewed to begin with: a seeded review would make "never
+    // reviewed" the case a test has to arrange rather than the starting point.
+    reviews: new Map(),
     environmentDocuments: new Map([['staging', 42]]),
     keys: [structuredClone(fx.keyView)],
     members: [structuredClone(fx.member), structuredClone(fx.editor)],
@@ -274,6 +295,25 @@ function seed(): HandlerState {
  * that imported it holds the same object after every reset.
  */
 export const state: HandlerState = seed()
+
+/**
+ * Rewrites a seeded row's body — the draft's and the live version's alike.
+ *
+ * The publish summary asks what the *published* body points at, so a test that
+ * only rewrote the row would be seeding a document whose live version still
+ * says what the seed said. Two writes rather than one, for the same reason the
+ * API keeps `publishedRefs` beside `refs`.
+ */
+export function setBodies(key: string, locale: string, content: unknown): void {
+  const id = documentId(key, locale)
+  const row = state.documents.get(id)
+  if (!row) throw new Error(`setBodies: no seeded row for ${key}@${locale}`)
+  state.documents.set(id, { ...row, type: 'json', content })
+  state.versions.set(
+    id,
+    (state.versions.get(id) ?? []).map((version) => ({ ...version, content })),
+  )
+}
 
 /** Puts the world back. Called from `test/setup.ts`'s `afterEach`. */
 export function resetFixtures(): void {

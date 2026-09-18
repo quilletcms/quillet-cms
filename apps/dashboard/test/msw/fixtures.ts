@@ -23,6 +23,8 @@ export type ReferencesView = Schemas['ReferencesView']
 export type PublishImpactView = Schemas['PublishImpactView']
 export type TranslationsView = Schemas['TranslationsView']
 export type TranslationStatus = Schemas['TranslationStatus']
+export type WorkQueueItem = Schemas['WorkQueueItem']
+export type WorkQueuePage = Schemas['WorkQueuePage']
 export type ReferenceUse = Schemas['ReferenceUse']
 export type InUse = Schemas['InUse']
 export type FolderView = Schemas['FolderView']
@@ -375,6 +377,26 @@ export const fx = {
     { id: 'e2', key: 'staging', name: 'Staging', isDefault: false, createdAt: NOW },
   ] satisfies EnvironmentView[],
 
+  /**
+   * A publish summary saying nothing is in the way, for a test that cares about
+   * one part of it: the limits are the API's real ones.
+   */
+  publishImpact(overrides: Partial<PublishImpactView> = {}): PublishImpactView {
+    return {
+      key: 'landing/hero',
+      locale: 'en-US',
+      version: 2,
+      status: 'published',
+      affects: [],
+      affectsLimit: 200,
+      affectsDepth: 2,
+      fallbackLocales: [],
+      problems: {},
+      blockers: [],
+      ...overrides,
+    }
+  },
+
   documentView(overrides: Partial<DocumentView> = {}): DocumentView {
     // Resolved before the object, so the default `contentHash` can be the hash
     // of whatever content the caller ended up with. `'content' in` rather than
@@ -586,6 +608,27 @@ export const fx = {
    * and `preview` is what labels an instance (§8.3). It embeds `hero` and
    * `cta`, which is what makes deleting either of them a 409.
    */
+  /**
+   * One row of the work queue, with only the fact a test is about set.
+   *
+   * Everything else is a complete, published, reviewed row, so a test that
+   * cares about one badge does not have to state the other four.
+   */
+  workQueueItem: (overrides: Partial<WorkQueueItem> = {}): WorkQueueItem => ({
+    key: 'landing/hero',
+    locale: 'en-US',
+    title: 'Hero',
+    type: 'json',
+    effectiveSchema: 'hero',
+    version: 1,
+    publishedVersion: null,
+    updatedAt: '2026-09-10T00:00:00.000Z',
+    state: 'source',
+    fallbacks: [],
+    review: null,
+    ...overrides,
+  }),
+
   pageSchema: {
     type: 'object',
     title: 'Page',

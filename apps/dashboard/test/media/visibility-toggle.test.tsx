@@ -22,8 +22,11 @@ describe('VisibilityToggle', () => {
     render(<Harness />)
     expect(screen.getByRole('status')).toHaveTextContent('Anyone with the link can open this file.')
     await userEvent.selectOptions(screen.getByLabelText('Visibility'), 'private')
+    // What a private link actually is, both halves of it: it stops working,
+    // and until it does whoever holds it can open the file.
     expect(screen.getByRole('status')).toHaveTextContent(
-      'This file can only be opened through a link that expires.',
+      'Opened through links that expire after a few hours. Anyone holding a link can open the ' +
+        'file until it expires.',
     )
   })
 })

@@ -2,6 +2,7 @@ import { memo, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useAsset } from '@/api/hooks/assets'
+import { ASSET, assetUseOf, type AssetUseValue } from '@/lib/asset-use'
 import { isObject } from '@/lib/json-schema-problems'
 import { COMPONENT_KEY, type FieldSpec, type Role } from '@/lib/schema-form/field-spec'
 import { keepsThisSite, RichText } from './richtext'
@@ -85,32 +86,65 @@ function PlaceholderBox({ field }: { field: AssetField }) {
  * loop — which is the rule React has, and also the shape that lets one missing
  * asset draw as a gap without the rest of the page waiting on it.
  */
-function AssetMark({ slug, id, field }: { slug: string; id: string; field: AssetField }) {
+function AssetMark({
+  slug,
+  id,
+  field,
+  use,
+}: {
+  slug: string
+  id: string
+  field: AssetField
+  use: AssetUseValue
+}) {
   const asset = useAsset(slug, id)
   // An asset that failed to load — deleted, or no longer in reach — must
   // not sit on the loading hatch forever. That is exactly the gap `EmptyMark`
   // already draws for a field the body names nothing for.
   if (asset.isError) return <EmptyMark field={field} />
   if (asset.data === undefined) return <div className="qp-media qp-media-loading" />
-  // `||` rather than `??`: an asset whose alt text was cleared to `''` must
-  // still fall back to the field's label, matching the idiom `asset-preview.tsx`
-  // uses for the same reason — `??` would leave an empty alt, which announces
-  // to a screen reader as decorative.
-  const alt = asset.data.alt || field.label
+  // Delivery's own precedence (`effectiveAlt`), so what is previewed is what a
+  // site will receive: decorative announces nothing whatever the pointer still
+  // holds, then this use's own description — read with `!== undefined`, because
+  // `''` is a decision it made — and only then the file's.
+  //
+  // The last step keeps `||` rather than `??`: an asset whose *own* alt text
+  // was cleared to `''` still falls back to the field's label, which is the
+  // rule this preview has always had and the idiom `asset-preview.tsx` uses.
+  const alt =
+    use.decorative === true ? '' : use.alt !== undefined ? use.alt : asset.data.alt || field.label
+  const caption = typeof use.caption === 'string' && use.caption !== '' ? use.caption : null
   // An asset draws per kind (§5.2). An `<img>` for a video or a file is
   // not a preview of either — it is a broken image, which is a worse lie than
   // no preview at all.
-  if (field.media === 'file') {
-    return (
+  const mark =
+    field.media === 'file' ? (
       <div className="qp-media qp-file-chip" role="img" aria-label={field.label}>
         {field.label}
       </div>
+    ) : field.media === 'video' ? (
+      // A decorative use announces nothing, so the block is hidden from
+      // assistive technology exactly as an `<img alt="">` is. `role="img"`
+      // with an empty `aria-label` would be the opposite: an image promised to
+      // a screen reader and then left unnamed.
+      alt === '' ? (
+        <div className="qp-media qp-media-video" aria-hidden="true" />
+      ) : (
+        <div className="qp-media qp-media-video" role="img" aria-label={alt} />
+      )
+    ) : (
+      <img className="qp-media" src={asset.data.url} alt={alt} />
     )
-  }
-  if (field.media === 'video') {
-    return <div className="qp-media qp-media-video" role="img" aria-label={alt} />
-  }
-  return <img className="qp-media" src={asset.data.url} alt={alt} />
+  // A caption belongs to the use rather than to the file, and it is read by
+  // everybody — including somebody who can see the picture — so it is text on
+  // the page and not a description of it.
+  if (caption === null) return mark
+  return (
+    <figure className="qp-figure">
+      {mark}
+      <figcaption className="qp-caption">{caption}</figcaption>
+    </figure>
+  )
 }
 
 /** The value at a field, or `undefined` where the body says nothing. */
@@ -297,9 +331,9 @@ function Field({
 
     case 'asset': {
       if (mode === 'placeholder') return <PlaceholderBox field={field} />
-      const id = isObject(value) && typeof value.$asset === 'string' ? value.$asset : null
+      const id = isObject(value) && typeof value[ASSET] === 'string' ? value[ASSET] : null
       if (id === null) return <EmptyMark field={field} />
-      return <AssetMark slug={slug} id={id} field={field} />
+      return <AssetMark slug={slug} id={id} field={field} use={assetUseOf(value)} />
     }
 
     case 'richtext': {

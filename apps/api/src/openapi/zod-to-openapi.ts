@@ -38,19 +38,6 @@ export function requestSchema(schema: ZodType): SchemaObject {
 export type ResponseSchema = SchemaObject & Partial<ReferenceObject>
 
 /**
- * The JSON Schema for one shape the API *answers* with.
- *
- * `io: 'output'` and no transform to unwind: these schemas are written against
- * the serialised body — a `Date` on the view is an ISO 8601 string by the time
- * it reaches a client. Only the error envelopes come through here; every route
- * view is converted together by `namedComponents`, which is what makes a
- * nested shape a `$ref`.
- */
-export function responseSchema(schema: ZodType): SchemaObject {
-  return z.toJSONSchema(schema, { target: TARGET, io: 'output' }) as SchemaObject
-}
-
-/**
  * A set of named schemas, converted together into `components.schemas`.
  *
  * Together, and through a registry, because that is what makes a shape nested

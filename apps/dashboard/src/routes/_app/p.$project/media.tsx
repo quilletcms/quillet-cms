@@ -1,7 +1,8 @@
 import { useDeferredValue, useRef, useState } from 'react'
-import { createFileRoute, getRouteApi } from '@tanstack/react-router'
+import { createFileRoute, getRouteApi, useNavigate } from '@tanstack/react-router'
 import { Upload } from 'lucide-react'
-import { useAssets, type AssetView } from '@/api/hooks/assets'
+import { z } from 'zod'
+import { useAsset, useAssets, type AssetView } from '@/api/hooks/assets'
 import { useFolders } from '@/api/hooks/folders'
 import { AssetGrid, AssetGridSkeleton, type AssetListProps } from '@/components/media/asset-grid'
 import { noMatchDescription } from '@/components/media/asset-meta'
@@ -30,7 +31,34 @@ import { TYPE_FILTERS, type TypeFilter } from '@/lib/mime'
 
 const shell = getRouteApi('/_app/p/$project')
 
+/**
+ * The file whose details are open, by id.
+ *
+ * In the address rather than in component state for the reason the open
+ * folder on the Content route is: a file somebody is looking at becomes a
+ * link they can send, it survives a reload, and the upload queue's Review has
+ * somewhere to point at.
+ *
+ * Anything else — a hand-edited id, a link to a file since deleted — is read
+ * as no file at all rather than refused: a refusal throws into the route's
+ * error boundary, and "Something went wrong" over the whole screen is a worse
+ * answer to a bad address than the listing the sheet would have opened over.
+ *
+ * Anything at all is accepted on the way in, because the router's search
+ * parser decodes anything JSON-shaped before this runs: `?asset=123` arrives
+ * as a number, `?asset=null` as `null`. `z.custom` with no check is how that
+ * is said without loosening the *type* — the input stays `string | undefined`
+ * for every `search={…}` in the app.
+ */
+const search = z.object({
+  asset: z
+    .custom<string | undefined>()
+    .optional()
+    .transform((id) => (typeof id === 'string' && id !== '' ? id : undefined)),
+})
+
 export const Route = createFileRoute('/_app/p/$project/media')({
+  validateSearch: search,
   component: MediaPage,
 })
 
@@ -52,6 +80,8 @@ export function usageLine(usage: { bytes: number; quotaBytes: number | null }): 
  */
 function MediaPage() {
   const { project, environments } = shell.useLoaderData()
+  const { asset: openId } = Route.useSearch()
+  const navigate = useNavigate()
   // The project's default, not the switcher's: this page is project-scoped,
   // and a Used-by link is to the environment the reference is actually in —
   // which is the one environment a link never has to spell out.
@@ -85,10 +115,30 @@ function MediaPage() {
     ...(shown === 'all' ? {} : { visibility: shown }),
     ...(folderId ? { folder: folderId } : {}),
   })
-  // The file whose sheet is open, held as the whole view the tile already has:
-  // the sheet draws from it at once and the fetch behind it only matters if
-  // somebody else has changed the file since.
-  const [open, setOpen] = useState<AssetView | null>(null)
+  // Which file's sheet is open is `?asset=`; this is only the view whoever
+  // opened it was already holding — a tile, or a queue row's existing file —
+  // so the sheet draws from it at once rather than on a skeleton.
+  const [handed, setHanded] = useState<AssetView | null>(null)
+  // An address that came from somewhere else arrives with an id and nothing
+  // else, so the file is fetched by it. An id that names nothing resolves to
+  // nothing, the sheet stays shut, and the listing behind it is the answer.
+  const named = useAsset(project.slug, openId ?? '', {
+    enabled: openId !== undefined && handed?.id !== openId,
+  })
+  const open = openId === undefined ? null : handed?.id === openId ? handed : (named.data ?? null)
+
+  /** Opens a file's details, and says so in the address. */
+  const openSheet = (asset: AssetView) => {
+    setHanded(asset)
+    void navigate({ to: '.', search: (was) => ({ ...was, asset: asset.id }), replace: true })
+  }
+
+  /** Closes them, leaving `?env=` and anything else in the address alone. */
+  const closeSheet = () => {
+    setHanded(null)
+    void navigate({ to: '.', search: (was) => ({ ...was, asset: undefined }), replace: true })
+  }
+
   const searchRef = useRef<HTMLInputElement>(null)
   // The folder a pending upload would land in, or `null` for no dialog. Only a
   // destination: the dialog opens empty and the files are chosen inside it, so
@@ -149,7 +199,7 @@ function MediaPage() {
 
   const listProps: AssetListProps = {
     assets: assets.items,
-    onOpen: setOpen,
+    onOpen: openSheet,
     hasNextPage: assets.hasNextPage,
     isFetchingNextPage: assets.isFetchingNextPage,
     onLoadMore: assets.fetchNextPage,
@@ -288,6 +338,8 @@ function MediaPage() {
         summary={queue.summary}
         onDismiss={queue.dismiss}
         onRetry={queue.retry}
+        onUseExisting={queue.useExisting}
+        onReview={openSheet}
       />
 
       {assets.isPending ? (
@@ -353,7 +405,7 @@ function MediaPage() {
         asset={open}
         defaultEnv={defaultEnv}
         onOpenChange={(next) => {
-          if (!next) setOpen(null)
+          if (!next) closeSheet()
         }}
       />
     </div>

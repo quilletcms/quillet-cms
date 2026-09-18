@@ -4,7 +4,12 @@ import { Types, type Connection, type Model } from 'mongoose'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { backfillBoundSchemas, syncEveryIndex, warnReservedEnvironments } from '../scripts/migrate'
+import {
+  backfillBoundSchemas,
+  backfillPublishedRefs,
+  syncEveryIndex,
+  warnReservedEnvironments,
+} from '../scripts/migrate'
 import { AppModule } from '../src/app.module'
 import {
   Environment,
@@ -310,6 +315,113 @@ describe('the boundSchema back-fill', () => {
     await backfillBoundSchemas(connection)
 
     expect(await stampOf(envId, 'pages/a', 'en-US')).toBe('other')
+  })
+})
+
+describe('the publishedRefs back-fill', () => {
+  let harness: TestApp
+  let documents: Model<DocumentDocument>
+  let connection: Connection
+
+  beforeAll(async () => {
+    harness = await withTestApp()
+    documents = harness.app.get(getModelToken(DocumentSchemaClass.name))
+    connection = harness.app.get<Connection>(getConnectionToken())
+  })
+  afterAll(() => harness?.close())
+
+  /**
+   * Three live rows and a draft, then every `publishedRefs` cleared: the state
+   * of an environment published before the field existed.
+   */
+  async function seeded(): Promise<{ envId: Types.ObjectId }> {
+    const { cookie } = await registerAndLogin(harness.app)
+    const project = await createProject(harness.app, cookie, { locales: ['en-US'] })
+    const api = docs(harness.app, cookie, project.slug, 'prod')
+    await api.put('components/hero', 'en-US', { type: 'json', content: { title: 'A' } }).expect(200)
+    // Live and unedited since: its draft is its published version.
+    await api
+      .put('pages/steady', 'en-US', {
+        type: 'json',
+        content: { hero: { $ref: 'components/hero' } },
+      })
+      .expect(200)
+    // Live over a body the draft has since dropped the reference from.
+    await api
+      .put('pages/moved', 'en-US', {
+        type: 'json',
+        content: { hero: { $ref: 'components/hero' } },
+      })
+      .expect(200)
+    // Live, then deleted: the pointer survives a delete, and neither reader
+    // can see the row any more.
+    await api
+      .put('pages/gone', 'en-US', {
+        type: 'json',
+        content: { hero: { $ref: 'components/hero' } },
+      })
+      .expect(200)
+    await api
+      .publish([{ key: 'pages/steady' }, { key: 'pages/moved' }, { key: 'pages/gone' }])
+      .expect(200)
+    await api.del('pages/gone', 'en-US').expect(204)
+    await api
+      .put('pages/moved', 'en-US', { type: 'json', content: { title: 'no hero' } })
+      .expect(200)
+    // Never published at all.
+    await api
+      .put('pages/draft', 'en-US', {
+        type: 'json',
+        content: { hero: { $ref: 'components/hero' } },
+      })
+      .expect(200)
+
+    const envId = (await harness.app.get(EnvironmentsService).byKey(project.id, 'prod'))
+      ._id as Types.ObjectId
+    // Unset rather than emptied: a row stored before the field existed does not
+    // carry it at all, which is what the back-fill has to find.
+    await documents.updateMany({ envId }, { $unset: { publishedRefs: '' } }).exec()
+    return { envId }
+  }
+
+  const refsOf = async (envId: Types.ObjectId, key: string) =>
+    (
+      await documents.findOne({ envId, key, locale: 'en-US' }).select({ publishedRefs: 1 }).lean<{
+        publishedRefs?: string[]
+      }>()
+    )?.publishedRefs ?? []
+
+  it('fills what the live body points at, from the draft when the two are the same version', async () => {
+    const { envId } = await seeded()
+
+    const reports = await backfillPublishedRefs(connection)
+    expect(reports.some((report) => report.stamped > 0)).toBe(true)
+
+    expect(await refsOf(envId, 'pages/steady')).toEqual(['components/hero'])
+    // The draft dropped it; the published body is what is read.
+    expect(await refsOf(envId, 'pages/moved')).toEqual(['components/hero'])
+    // Nothing is live, so there is nothing published to point with.
+    expect(await refsOf(envId, 'pages/draft')).toEqual([])
+    // Deleted: its pointer is still there and its published body still points
+    // at the hero, but no summary and no purge can reach it, so stamping it
+    // would only inflate the count the report hands an operator.
+    expect(await refsOf(envId, 'pages/gone')).toEqual([])
+  })
+
+  it('is idempotent: a second run stamps nothing and changes nothing', async () => {
+    const { envId } = await seeded()
+    await backfillPublishedRefs(connection)
+    const before = await documents
+      .find({ envId })
+      .select({ key: 1, publishedRefs: 1 })
+      .lean()
+      .exec()
+
+    const again = await backfillPublishedRefs(connection)
+    expect(again.every((report) => report.stamped === 0)).toBe(true)
+
+    const after = await documents.find({ envId }).select({ key: 1, publishedRefs: 1 }).lean().exec()
+    expect(after).toEqual(before)
   })
 })
 

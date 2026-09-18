@@ -16,6 +16,11 @@ export const MAX_AFFECTED = 200
 /** The entry prefix a single-target dry run puts on every problem. */
 const ENTRY_PREFIX = 'documents.0.'
 
+/** A problem's path as the caller of a one-document summary knows it. */
+function withoutEntry(path: string): string {
+  return path.startsWith(ENTRY_PREFIX) ? path.slice(ENTRY_PREFIX.length) : path
+}
+
 type ReferrerRow = { key: string; locale: string; publishedVersionId: Types.ObjectId }
 
 /**
@@ -23,7 +28,8 @@ type ReferrerRow = { key: string; locale: string; publishedVersionId: Types.Obje
  *
  * The key's own translation where it has a live one, and otherwise the
  * default-locale row that reader falls back to — the same choice
- * `ResolverService` makes for them, made here over the rows `refs[]` found.
+ * `ResolverService` makes for them, made here over the rows `publishedRefs[]`
+ * found.
  */
 function readerRows(rows: ReferrerRow[], locale: string, defaultLocale: string): ReferrerRow[] {
   const byKey = new Map<string, ReferrerRow>()
@@ -41,9 +47,9 @@ function readerRows(rows: ReferrerRow[], locale: string, defaultLocale: string):
  * The checks are the publish's own (`PublishingService.dryRun`); what this adds
  * is the *reach*. Publishing a component changes every live page that inlines
  * it, and none of those pages is named in the request — so the summary walks
- * `refs[]` the way the delivery cache does, but keeps only rows that are live
- * and whose *published* body still points here. `refs[]` follows the draft, so
- * a row can be in the index for a reference its live version does not hold.
+ * `publishedRefs[]` the way the delivery cache does, which is the question
+ * readers ask: what the live version points at, whatever the draft has since
+ * done with it.
  */
 @Injectable()
 export class PublishImpactService {
@@ -63,7 +69,7 @@ export class PublishImpactService {
     const resolved = resolveLocale(ctx.project, locale, COULD_NOT_PUBLISH)
     const isDefault = resolved === ctx.project.defaultLocale
 
-    const { results, problems } = await this.publishing.dryRun(ctx, [
+    const { results, problems, targets } = await this.publishing.dryRun(ctx, [
       { key: parsed.key, locale: resolved },
     ])
     const result = results[0]
@@ -83,6 +89,15 @@ export class PublishImpactService {
     )
     const fallbackLocales = isDefault ? await this.fallbackLocales(ctx, parsed.key) : []
 
+    // One list, two shapes: `problems` is the map the publish's own 422 carries,
+    // and `blockers` is the same refusals with the document each is about, so a
+    // dialog can link rather than read a key out of the sentence.
+    const blockers = Object.entries(problems).map(([path, message]) => ({
+      path: withoutEntry(path),
+      message,
+      target: targets[path] ?? null,
+    }))
+
     return {
       key: parsed.key,
       locale: resolved,
@@ -90,13 +105,13 @@ export class PublishImpactService {
       status: result.status === 'unchanged' ? 'unchanged' : 'published',
       affects,
       ...(truncated ? { affectsTruncated: true as const } : {}),
+      // The walk's own bounds, so what reads the summary says where it stops
+      // without a second copy of these numbers.
+      affectsLimit: MAX_AFFECTED,
+      affectsDepth: REFERRER_HOPS,
       fallbackLocales,
-      problems: Object.fromEntries(
-        Object.entries(problems).map(([path, message]) => [
-          path.startsWith(ENTRY_PREFIX) ? path.slice(ENTRY_PREFIX.length) : path,
-          message,
-        ]),
-      ),
+      problems: Object.fromEntries(blockers.map((blocker) => [blocker.path, blocker.message])),
+      blockers,
     }
   }
 
@@ -104,8 +119,10 @@ export class PublishImpactService {
    * Live documents whose published body references `key`, and those whose
    * published body references one of *those*, up to `REFERRER_HOPS`.
    *
-   * Found through `refs[]` and then confirmed on the published version: the
-   * index is about the draft, and the question is about what readers hold.
+   * Found through `publishedRefs[]` and then confirmed on the published
+   * version's body. The second pass stays because the index is wider than what
+   * delivery *inlines* — a link's target is in it too — so a document that only
+   * links here is found and then dropped, exactly as before.
    *
    * `translation` is the locale being published when it is not the default
    * one. An inlined reference is resolved in the *reader's* locale
@@ -129,7 +146,7 @@ export class PublishImpactService {
         .find({
           projectId: ctx.project._id,
           envId: ctx.environment._id,
-          refs: { $in: frontier },
+          publishedRefs: { $in: frontier },
           deletedAt: null,
           publishedVersionId: { $ne: null },
           ...(translation === null

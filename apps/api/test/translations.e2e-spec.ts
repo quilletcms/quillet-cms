@@ -48,6 +48,20 @@ describe('translation status', () => {
       .set('Cookie', it.cookie)
   }
 
+  /** The review route: `locale` in the query, both expected versions in the body. */
+  function review(
+    it: Fixture,
+    key: string,
+    locale: string,
+    body: { sourceVersion?: unknown; version?: unknown },
+    cookie: string[] = it.cookie,
+  ): request.Test {
+    return request(app.getHttpServer())
+      .post(`/api/v1/projects/${it.slug}/envs/prod/translations/${key}/review?locale=${locale}`)
+      .set('Cookie', cookie)
+      .send(body)
+  }
+
   it('reports source, partial and missing, leaving shared fields out of the count', async () => {
     const it = await fixture()
     await it.api
@@ -66,15 +80,38 @@ describe('translation status', () => {
       key: 'landing/spring',
       defaultLocale: 'en-US',
       locales: [
-        { locale: 'en-US', state: 'source', fallbacks: [], version: 1, publishedVersion: null },
+        {
+          locale: 'en-US',
+          state: 'source',
+          fallbacks: [],
+          version: 1,
+          publishedVersion: null,
+          review: null,
+        },
         {
           locale: 'de-DE',
           state: 'partial',
           fallbacks: ['body'],
           version: 1,
           publishedVersion: null,
+          review: {
+            needed: true,
+            reason: 'never',
+            reviewedSourceVersion: null,
+            reviewedVersion: null,
+            reviewedBy: null,
+            reviewedAt: null,
+            sourceVersion: 1,
+          },
         },
-        { locale: 'fr-FR', state: 'missing', fallbacks: [], version: null, publishedVersion: null },
+        {
+          locale: 'fr-FR',
+          state: 'missing',
+          fallbacks: [],
+          version: null,
+          publishedVersion: null,
+          review: null,
+        },
       ],
     })
   })
@@ -103,6 +140,7 @@ describe('translation status', () => {
       fallbacks: [],
       version: 1,
       publishedVersion: 1,
+      review: null,
     })
     expect(res.body.locales[1]).toEqual({
       locale: 'de-DE',
@@ -110,6 +148,7 @@ describe('translation status', () => {
       fallbacks: [],
       version: 1,
       publishedVersion: null,
+      review: expect.objectContaining({ needed: true, reason: 'never' }),
     })
   })
 
@@ -257,5 +296,277 @@ describe('translation status', () => {
     const it = await fixture()
     const res = await translations(it, 'landing/nowhere').expect(404)
     expect(res.body).toEqual({ error: 'not_found', message: 'No such document.' })
+  })
+
+  describe('reviewing a translation', () => {
+    /** A source and one German translation of it, both at version 1. */
+    async function about(): Promise<Fixture> {
+      const it = await fixture()
+      await it.api
+        .put('pages/about', 'en-US', {
+          type: 'json',
+          content: { title: 'About', sku: 'A1', body: 'Hello' },
+          schema: 'page',
+        })
+        .expect(200)
+      await it.api
+        .put('pages/about', 'de-DE', { type: 'json', content: { title: 'Über', body: 'Hallo' } })
+        .expect(200)
+      return it
+    }
+
+    const localeOf = (res: request.Response, locale: string) =>
+      res.body.locales.find((row: { locale: string }) => row.locale === locale)
+
+    it('is never reviewed to begin with', async () => {
+      const it = await about()
+      const res = await translations(it, 'pages/about').expect(200)
+      expect(localeOf(res, 'de-DE').review).toMatchObject({
+        needed: true,
+        reason: 'never',
+        sourceVersion: 1,
+        reviewedSourceVersion: null,
+      })
+      // The source is not reviewed against itself, and a locale with no row
+      // has nothing to have been reviewed.
+      expect(localeOf(res, 'en-US').review).toBeNull()
+      expect(localeOf(res, 'fr-FR').review).toBeNull()
+    })
+
+    it('records the versions actually reviewed, and who', async () => {
+      const it = await about()
+      const res = await review(it, 'pages/about', 'de-DE', {
+        sourceVersion: 1,
+        version: 1,
+      }).expect(200)
+      const de = localeOf(res, 'de-DE')
+      expect(de.review).toMatchObject({
+        needed: false,
+        reason: null,
+        reviewedSourceVersion: 1,
+        reviewedVersion: 1,
+        reviewedBy: expect.stringMatching(/^user:/),
+      })
+      expect(typeof de.review.reviewedAt).toBe('string')
+      // Completeness is a separate fact and the review left it alone.
+      expect(de.state).toBe('translated')
+    })
+
+    it('needs review again when the source changes, saying so, and not when only its title does', async () => {
+      const it = await about()
+      await review(it, 'pages/about', 'de-DE', { sourceVersion: 1, version: 1 }).expect(200)
+
+      // A metadata-only save appends no version, so it cannot flag a review.
+      await it.api
+        .put('pages/about', 'en-US', {
+          type: 'json',
+          content: { title: 'About', sku: 'A1', body: 'Hello' },
+          title: 'Renamed',
+        })
+        .expect(200)
+      const unchanged = await translations(it, 'pages/about').expect(200)
+      expect(localeOf(unchanged, 'de-DE').review).toMatchObject({ needed: false, reason: null })
+
+      await it.api
+        .put('pages/about', 'en-US', {
+          type: 'json',
+          content: { title: 'About', sku: 'A1', body: 'Hello again' },
+        })
+        .expect(200)
+      const res = await translations(it, 'pages/about').expect(200)
+      expect(localeOf(res, 'de-DE').review).toMatchObject({
+        needed: true,
+        reason: 'source-changed',
+        reviewedSourceVersion: 1,
+        sourceVersion: 2,
+      })
+    })
+
+    it('needs review again when the translation is edited after the review', async () => {
+      const it = await about()
+      await review(it, 'pages/about', 'de-DE', { sourceVersion: 1, version: 1 }).expect(200)
+      await it.api
+        .put('pages/about', 'de-DE', {
+          type: 'json',
+          content: { title: 'Über uns', body: 'Hallo' },
+        })
+        .expect(200)
+      const res = await translations(it, 'pages/about').expect(200)
+      expect(localeOf(res, 'de-DE').review).toMatchObject({
+        needed: true,
+        reason: 'translation-changed',
+        reviewedVersion: 1,
+      })
+    })
+
+    it('accepts a review of an unchanged translation against the moved source', async () => {
+      const it = await about()
+      await review(it, 'pages/about', 'de-DE', { sourceVersion: 1, version: 1 }).expect(200)
+      await it.api
+        .put('pages/about', 'en-US', {
+          type: 'json',
+          content: { title: 'About', sku: 'A2', body: 'Hello' },
+        })
+        .expect(200)
+      // A source change does not always need a rewrite: looking at v2 and
+      // deciding the German is still right is a complete answer.
+      const res = await review(it, 'pages/about', 'de-DE', {
+        sourceVersion: 2,
+        version: 1,
+      }).expect(200)
+      expect(localeOf(res, 'de-DE').review).toMatchObject({
+        needed: false,
+        reason: null,
+        reviewedSourceVersion: 2,
+        reviewedVersion: 1,
+      })
+    })
+
+    it('refuses a review whose expected source version is stale, writing nothing', async () => {
+      const it = await about()
+      await it.api
+        .put('pages/about', 'en-US', {
+          type: 'json',
+          content: { title: 'About', sku: 'A1', body: 'Moved on' },
+        })
+        .expect(200)
+      const res = await review(it, 'pages/about', 'de-DE', {
+        sourceVersion: 1,
+        version: 1,
+      }).expect(409)
+      expect(res.body).toEqual({
+        error: 'conflict',
+        message: 'The source changed while you were reviewing. Refresh and look again.',
+      })
+      const after = await translations(it, 'pages/about').expect(200)
+      expect(localeOf(after, 'de-DE').review).toMatchObject({ reason: 'never' })
+    })
+
+    it('refuses a review whose expected translation version is stale', async () => {
+      const it = await about()
+      await it.api
+        .put('pages/about', 'de-DE', {
+          type: 'json',
+          content: { title: 'Über uns', body: 'Hallo' },
+        })
+        .expect(200)
+      const res = await review(it, 'pages/about', 'de-DE', {
+        sourceVersion: 1,
+        version: 1,
+      }).expect(409)
+      expect(res.body).toEqual({
+        error: 'conflict',
+        message: 'This translation changed while you were reviewing. Refresh and look again.',
+      })
+    })
+
+    it('names the source when both moved: that is the one to look at first', async () => {
+      const it = await about()
+      await it.api
+        .put('pages/about', 'en-US', {
+          type: 'json',
+          content: { title: 'About', sku: 'A1', body: 'Moved on' },
+        })
+        .expect(200)
+      await it.api
+        .put('pages/about', 'de-DE', {
+          type: 'json',
+          content: { title: 'Über uns', body: 'Hallo' },
+        })
+        .expect(200)
+      const res = await review(it, 'pages/about', 'de-DE', {
+        sourceVersion: 1,
+        version: 1,
+      }).expect(409)
+      expect(res.body.message).toBe(
+        'The source changed while you were reviewing. Refresh and look again.',
+      )
+    })
+
+    it('refuses to review the source locale', async () => {
+      const it = await about()
+      const res = await review(it, 'pages/about', 'en-US', {
+        sourceVersion: 1,
+        version: 1,
+      }).expect(422)
+      expect(res.body.fields).toEqual({
+        locale: 'The source locale is not reviewed; translations are.',
+      })
+    })
+
+    it('refuses a locale with no translation to review', async () => {
+      const it = await about()
+      const res = await review(it, 'pages/about', 'fr-FR', {
+        sourceVersion: 1,
+        version: 1,
+      }).expect(404)
+      expect(res.body).toEqual({ error: 'not_found', message: 'No such document.' })
+    })
+
+    it('refuses a locale the project does not have, and a body that is not two versions', async () => {
+      const it = await about()
+      const locale = await review(it, 'pages/about', 'es-ES', {
+        sourceVersion: 1,
+        version: 1,
+      }).expect(422)
+      expect(locale.body.fields.locale).toMatch(/es-ES/)
+      const body = await review(it, 'pages/about', 'de-DE', { sourceVersion: 0 }).expect(422)
+      expect(Object.keys(body.body.fields).sort()).toEqual(['sourceVersion', 'version'])
+    })
+
+    it('reports a removed source, and refuses a review with nothing to review against', async () => {
+      const it = await about()
+      await review(it, 'pages/about', 'de-DE', { sourceVersion: 1, version: 1 }).expect(200)
+      await it.api.del('pages/about', 'en-US').expect(204)
+
+      const res = await translations(it, 'pages/about').expect(200)
+      expect(localeOf(res, 'de-DE').review).toMatchObject({
+        needed: true,
+        reason: 'source-removed',
+        sourceVersion: null,
+      })
+      const refused = await review(it, 'pages/about', 'de-DE', {
+        sourceVersion: 1,
+        version: 1,
+      }).expect(409)
+      expect(refused.body.message).toBe(
+        'The source changed while you were reviewing. Refresh and look again.',
+      )
+    })
+
+    it('needs the editor role', async () => {
+      const it = await about()
+      const viewer = await registerAndLogin(app)
+      await request(app.getHttpServer())
+        .post(`/api/v1/projects/${it.slug}/members`)
+        .set('Cookie', it.cookie)
+        .send({ email: viewer.user.email, role: 'viewer' })
+        .expect(201)
+      // A viewer may read the status and may not record a judgement on it.
+      await translations({ ...it, cookie: viewer.cookie }, 'pages/about').expect(200)
+      await review(
+        it,
+        'pages/about',
+        'de-DE',
+        { sourceVersion: 1, version: 1 },
+        viewer.cookie,
+      ).expect(403)
+    })
+
+    it('does not publish anything', async () => {
+      const it = await about()
+      const res = await review(it, 'pages/about', 'de-DE', {
+        sourceVersion: 1,
+        version: 1,
+      }).expect(200)
+      expect(localeOf(res, 'en-US').publishedVersion).toBeNull()
+      expect(localeOf(res, 'de-DE').publishedVersion).toBeNull()
+      const live = await translations(it, 'pages/about').expect(200)
+      expect(
+        live.body.locales.every(
+          (row: { publishedVersion: number | null }) => row.publishedVersion === null,
+        ),
+      ).toBe(true)
+    })
   })
 })

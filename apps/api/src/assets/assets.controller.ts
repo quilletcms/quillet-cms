@@ -101,8 +101,9 @@ export class AssetsController {
       'upload into (absent uploads to the project root). The type is sniffed from the ' +
       'bytes and must be on the allow-list; a raster image is stored after one pass that applies EXIF ' +
       'orientation and strips every metadata block. The same bytes already in the project answer 200 with ' +
-      'the existing asset — nothing about it changes, including its folder. Over the cap is 413; over the ' +
-      'project’s quota is 409 `quota_exceeded`; too many uploads is 429 with `Retry-After`.',
+      'the existing asset — nothing about it changes, including its folder — unless the upload named the ' +
+      'other `visibility`, which is a 409 `visibility_mismatch` carrying that asset. Over the cap is 413; ' +
+      'over the project’s quota is 409 `quota_exceeded`; too many uploads is 429 with `Retry-After`.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project'],
     consumes: 'multipart/form-data',
@@ -121,7 +122,7 @@ export class AssetsController {
     errors: [
       'forbidden',
       'notFound',
-      'quotaExceeded',
+      'uploadConflict',
       'payloadTooLarge',
       'validation',
       'rateLimited',

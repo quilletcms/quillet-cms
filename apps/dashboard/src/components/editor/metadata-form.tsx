@@ -186,6 +186,16 @@ interface MetadataFormProps {
    * happened somewhere the person can act on it.
    */
   onSave: (metadata: DocumentMetadata) => Promise<boolean>
+  /**
+   * Whether these fields are somebody else's business for the moment.
+   *
+   * The conflict recovery is the one case: while it is open, the metadata of
+   * the save it refused is one of the two sides being reconciled *in the
+   * panel*, and a title typed out here would be neither shown there nor sent
+   * with the resolved save — and then quietly replaced when the document is
+   * re-read. Unavailable is the honest state; the caller says why beside it.
+   */
+  disabled?: boolean
   /** Whether anything here differs from the document — part of "unsaved". */
   onDirtyChange?: (dirty: boolean) => void
   /**
@@ -216,6 +226,7 @@ export function MetadataForm({
   document,
   formId,
   onSave,
+  disabled = false,
   onDirtyChange,
   onBanner,
 }: MetadataFormProps) {
@@ -328,82 +339,88 @@ export function MetadataForm({
 
   return (
     <ApiForm form={form} onSubmit={submit} banner={null} id={formId}>
-      <Field control={form.control} name="title" label="Title">
-        {(field) => <Input {...field} value={String(field.value ?? '')} />}
-      </Field>
+      {/* `disabled` rather than `aria-disabled`, the opposite of the Save
+          button's trade: there is nothing here to come back to and nothing to
+          announce on arrival — the point is that these values cannot be typed
+          and then lost. A fieldset carries it to every control at once,
+          including the selects, which are buttons. */}
+      <fieldset disabled={disabled} aria-disabled={disabled || undefined} className="space-y-5">
+        <Field control={form.control} name="title" label="Title">
+          {(field) => <Input {...field} value={String(field.value ?? '')} />}
+        </Field>
 
-      <Field
-        control={form.control}
-        name="order"
-        label="Order"
-        help="Lower comes first, within its folder."
-      >
-        {(field) => <Input inputMode="numeric" {...field} value={String(field.value ?? '')} />}
-      </Field>
+        <Field
+          control={form.control}
+          name="order"
+          label="Order"
+          help="Lower comes first, within its folder."
+        >
+          {(field) => <Input inputMode="numeric" {...field} value={String(field.value ?? '')} />}
+        </Field>
 
-      <Field
-        control={form.control}
-        name="tags"
-        label="Tags"
-        help="Comma-separated — marketing, landing-page."
-      >
-        {(field) => (
-          <Input
-            autoComplete="off"
-            spellCheck={false}
-            {...field}
-            value={String(field.value ?? '')}
-          />
-        )}
-      </Field>
-
-      <Field
-        control={form.control}
-        name="searchable"
-        label="Searchable"
-        help="Whether delivery's search may return this document."
-      >
-        {(field) => (
-          // `Field` hands the render prop a value typed as any of the
-          // form's fields, so it arrives widened; the schema is what keeps it
-          // one of the three.
-          <Select value={String(field.value ?? '')} onValueChange={field.onChange}>
-            <SelectTrigger id={field.id} aria-describedby={field['aria-describedby']}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {/* The folder's answer is named in the label, because "inherit"
-                  on its own tells nobody what they are about to get. */}
-              <SelectItem value="inherit">
-                {inherits
-                  ? `Inherit (currently ${document.searchable ? 'on' : 'off'} from folder)`
-                  : 'Inherit'}
-              </SelectItem>
-              <SelectItem value="on">On</SelectItem>
-              <SelectItem value="off">Off</SelectItem>
-            </SelectContent>
-          </Select>
-        )}
-      </Field>
-
-      {binds ? (
-        <Field control={form.control} name="schema" label="Schema" help={SCHEMA_HELP}>
+        <Field
+          control={form.control}
+          name="tags"
+          label="Tags"
+          help="Comma-separated — marketing, landing-page."
+        >
           {(field) => (
-            <Select value={String(field.value ?? INHERIT)} onValueChange={field.onChange}>
-              {/* Marked as well as described: the API refuses an unknown schema
-                  name with `schema`, so this is the one select on the form that
-                  can receive a field error — and a message under a control that
-                  still looks untouched is a message beside the problem. */}
-              <SelectTrigger
-                id={field.id}
-                aria-describedby={field['aria-describedby']}
-                aria-invalid={field['aria-invalid']}
-                data-invalid={field['data-invalid']}
-              >
+            <Input
+              autoComplete="off"
+              spellCheck={false}
+              {...field}
+              value={String(field.value ?? '')}
+            />
+          )}
+        </Field>
+
+        <Field
+          control={form.control}
+          name="searchable"
+          label="Searchable"
+          help="Whether delivery's search may return this document."
+        >
+          {(field) => (
+            // `Field` hands the render prop a value typed as any of the
+            // form's fields, so it arrives widened; the schema is what keeps it
+            // one of the three.
+            <Select value={String(field.value ?? '')} onValueChange={field.onChange}>
+              <SelectTrigger id={field.id} aria-describedby={field['aria-describedby']}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {/* Four labels, because there are four things this option can
+                {/* The folder's answer is named in the label, because "inherit"
+                  on its own tells nobody what they are about to get. */}
+                <SelectItem value="inherit">
+                  {inherits
+                    ? `Inherit (currently ${document.searchable ? 'on' : 'off'} from folder)`
+                    : 'Inherit'}
+                </SelectItem>
+                <SelectItem value="on">On</SelectItem>
+                <SelectItem value="off">Off</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
+        </Field>
+
+        {binds ? (
+          <Field control={form.control} name="schema" label="Schema" help={SCHEMA_HELP}>
+            {(field) => (
+              <Select value={String(field.value ?? INHERIT)} onValueChange={field.onChange}>
+                {/* Marked as well as described: the API refuses an unknown schema
+                  name with `schema`, so this is the one select on the form that
+                  can receive a field error — and a message under a control that
+                  still looks untouched is a message beside the problem. */}
+                <SelectTrigger
+                  id={field.id}
+                  aria-describedby={field['aria-describedby']}
+                  aria-invalid={field['aria-invalid']}
+                  data-invalid={field['data-invalid']}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {/* Four labels, because there are four things this option can
                     mean. Inheriting from a folder: the schema it is getting,
                     named — the API says which one is in force, though not which
                     ancestor supplied it, so the folder itself is not named.
@@ -418,42 +435,43 @@ export function MetadataForm({
                     answer is the only one the API reports and what is left is
                     unknown until the binding is gone. Neither: plain absence,
                     with no folder promised that may not exist. */}
-                <SelectItem value={INHERIT}>
-                  {document.schemaSource === 'folder'
-                    ? `Inherited from folder: ${titleOf(document.effectiveSchema)}`
-                    : document.schemaSource === 'key'
-                      ? `Inherited from ${defaultLocale}: ${titleOf(document.effectiveSchema)}`
-                      : document.schemaSource === 'document'
-                        ? 'Inherit from folder'
-                        : 'None'}
-                </SelectItem>
-                {options.map((option) => (
-                  <SelectItem key={option.name} value={option.name}>
-                    {option.label}
+                  <SelectItem value={INHERIT}>
+                    {document.schemaSource === 'folder'
+                      ? `Inherited from folder: ${titleOf(document.effectiveSchema)}`
+                      : document.schemaSource === 'key'
+                        ? `Inherited from ${defaultLocale}: ${titleOf(document.effectiveSchema)}`
+                        : document.schemaSource === 'document'
+                          ? 'Inherit from folder'
+                          : 'None'}
                   </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </Field>
-      ) : named === null ? null : (
-        // A title rather than a label, because there is no control for a label
-        // to be `for` — and the row still reads as one of the fields beside it,
-        // which is where somebody looks for the answer to "what validates this".
-        <FieldRoot>
-          <FieldTitle>Schema</FieldTitle>
-          <FieldDescription>{singletonNote(named)}</FieldDescription>
-        </FieldRoot>
-      )}
+                  {options.map((option) => (
+                    <SelectItem key={option.name} value={option.name}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
+        ) : named === null ? null : (
+          // A title rather than a label, because there is no control for a label
+          // to be `for` — and the row still reads as one of the fields beside it,
+          // which is where somebody looks for the answer to "what validates this".
+          <FieldRoot>
+            <FieldTitle>Schema</FieldTitle>
+            <FieldDescription>{singletonNote(named)}</FieldDescription>
+          </FieldRoot>
+        )}
 
-      <Field
-        control={form.control}
-        name="message"
-        label="Message"
-        help="Describe this change (optional)"
-      >
-        {(field) => <Textarea rows={2} {...field} value={String(field.value ?? '')} />}
-      </Field>
+        <Field
+          control={form.control}
+          name="message"
+          label="Message"
+          help="Describe this change (optional)"
+        >
+          {(field) => <Textarea rows={2} {...field} value={String(field.value ?? '')} />}
+        </Field>
+      </fieldset>
     </ApiForm>
   )
 }

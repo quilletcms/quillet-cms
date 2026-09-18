@@ -8,6 +8,7 @@ import {
   isApiError,
   toApiError,
 } from '@/api/errors'
+import { fx } from '../msw/fixtures'
 import { copy } from '@/lib/copy'
 
 describe('toApiError', () => {
@@ -270,6 +271,41 @@ describe('a folder in-use refusal', () => {
   it('is null on every other failure', async () => {
     expect((await toApiError(new Response(null, { status: 500 }))).contains).toBeNull()
     expect(new ApiError(404, 'not_found', 'Nope', {}).contains).toBeNull()
+  })
+})
+
+/**
+ * The one 409 on an upload that is not a failure: the same bytes are already
+ * in the project with the other visibility, and the upload said which one it
+ * wanted. The envelope carries that file, so the queue can offer it without
+ * a second request.
+ */
+describe('a visibility-mismatch refusal', () => {
+  it('reads the existing file and the requested visibility off a visibility_mismatch', async () => {
+    const asset = fx.assetView({ id: 'a1', visibility: 'public' })
+    const error = await toApiError(
+      new Response(
+        JSON.stringify({
+          error: 'visibility_mismatch',
+          message: 'This file already exists as Public. You requested Private.',
+          requestedVisibility: 'private',
+          asset,
+        }),
+        { status: 409, headers: { 'content-type': 'application/json' } },
+      ),
+    )
+    expect(error.code).toBe('visibility_mismatch')
+    expect(error.visibilityMismatch).toEqual({ asset, requestedVisibility: 'private' })
+  })
+
+  it('has no visibility mismatch on any other envelope', async () => {
+    const error = await toApiError(
+      new Response(JSON.stringify({ error: 'in_use', message: 'x', usedBy: [] }), {
+        status: 409,
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    expect(error.visibilityMismatch).toBeNull()
   })
 })
 

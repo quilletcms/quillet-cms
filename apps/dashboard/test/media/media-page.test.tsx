@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
-import { fx } from '../msw/fixtures'
+import { assetId, fx } from '../msw/fixtures'
 import { renderRoute } from '../render'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
@@ -477,5 +477,56 @@ describe('visibility', () => {
     await userEvent.selectOptions(screen.getByLabelText('Show'), 'public')
     expect(await screen.findByText('No files match')).toBeInTheDocument()
     expect(screen.getByText('Nothing here is called “dot” and public.')).toBeInTheDocument()
+  })
+})
+
+/**
+ * The open file is `?asset=` rather than component state, for the reason the
+ * open folder on the Content route is `?prefix=`: a file somebody is looking
+ * at is a link they can send, and it survives a reload.
+ */
+describe('the file in the address', () => {
+  it('opens the file named in the address', async () => {
+    await renderRoute(`/p/acme/media?asset=${assetId(1)}`)
+    const sheet = await screen.findByRole('dialog', { name: /dot\.png/ })
+    expect(sheet).toBeInTheDocument()
+  })
+
+  it('writes the open file into the address, and takes it out again on close', async () => {
+    const { router } = await openMedia()
+    await userEvent.click(within(files()).getByRole('button', { name: 'dot.png' }))
+    await screen.findByRole('dialog', { name: /dot\.png/ })
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual(expect.objectContaining({ asset: assetId(1) })),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(router.state.location.search).not.toHaveProperty('asset'))
+  })
+
+  // A hand-edited address, or a link to a file somebody has since deleted:
+  // the page behind is the answer, not an error boundary over the whole
+  // screen — the same tolerance `?prefix=` keeps on the Content route.
+  it('lists the project as usual when the address names nothing', async () => {
+    await renderRoute('/p/acme/media?asset=nope')
+    await screen.findByRole('list', { name: 'Files' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('opens the existing file when a duplicate row asks to review its visibility', async () => {
+    // The seed's dot.png is public; its own bytes, uploaded as private, are
+    // what the API refuses with the 409 the row is waiting on.
+    const { router } = await openMedia()
+    const dialog = await openUploadDialog(new File([fx.pngBytes], 'dot.png', { type: 'image/png' }))
+    await userEvent.selectOptions(within(dialog).getByLabelText('Visibility'), 'private')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Upload 1 file' }))
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Review visibility of dot.png' }),
+    )
+    await screen.findByRole('dialog', { name: /dot\.png/ })
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual(expect.objectContaining({ asset: assetId(1) })),
+    )
   })
 })
