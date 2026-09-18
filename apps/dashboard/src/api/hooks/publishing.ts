@@ -152,6 +152,8 @@ function usePublishing(slug: string, env: string, live: boolean) {
         void queryClient.invalidateQueries({ queryKey: qk.translations(slug, env, key) })
       }
       void queryClient.invalidateQueries({ queryKey: ['documents', slug, env] })
+      // Publishing is what takes a row out of the unpublished view.
+      void queryClient.invalidateQueries({ queryKey: ['work-queue', slug, env] })
     },
   })
 }

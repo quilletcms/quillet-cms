@@ -713,6 +713,33 @@ body; each document row in the tree has a menu (⋮, or Shift+F10) offering
 the current page; the first Tab on any project page is **Skip to content**, and
 following a section link moves focus to what arrived.
 
+**Finding what is left to do.** The content index has a **View** beside the
+search box: _All content_, and four views of unfinished work — _Unpublished
+changes_, _Missing translations_, _Partial translations_, _Needs review_. All
+content is the list it has always been, narrowed in the browser. The other four
+are answered by the API over the whole environment rather than over the rows a
+page happens to hold, so what they say is true of the environment and not of the
+screen: they carry **Locale** and **Content type** filters of their own (the
+content type is the component a key is bound to), they page with **Show more**
+rather than draining, and every one of them is a link somebody can send — the
+view and both filters live in the address. Each row is one _locale of a key_,
+with completeness, review and publication as separate badges, because a
+translated entry can need review and still hold unpublished edits; a missing
+locale's row opens the screen that offers to start it. Everything here is
+**measured on drafts**, and every screen that shows it says so.
+
+The editor's **Translations** panel says the same thing for the document in
+front of you: a _Needs review_ or _Reviewed_ badge beside each locale's
+completeness, and for the locale on screen the sentence that says why — "Needs
+review: the source changed since this translation was reviewed (reviewed against
+v1; the source is v2 now)." — with **Open the source** in a new tab and **Mark
+reviewed**. Mark reviewed records the two version numbers actually on screen;
+it asks you to save first, and if the source moved while you were reading it the
+review is refused and the banner offers a **Refresh** rather than recording a
+review of something nobody read. Opening an entry from a view and coming back
+puts you where you were: **Back to list** above the editor restores the view and
+its filters, remembered per project and environment for the life of the tab.
+
 **What the dashboard looks like.** The mark is a nib on a rounded tile, and it
 is one shape rather than a folder of them:
 `apps/dashboard/src/components/brand/mark.ts` holds the geometry and
@@ -2078,6 +2105,36 @@ change in behaviour — they were true before and undocumented.
   409 `{ error: 'conflict', message }` inside the transaction and before any write, naming
   every stale entry and both version numbers. A caller that names no version publishes
   whatever is current, exactly as before. `POST …/unpublish` has no such field.
+
+### What changed for clients in the work-queue work
+
+- `POST /api/v1/projects/{project}/envs/{env}/translations/{key}/review?locale=` records
+  that a translation was read beside its source. The body is
+  `{ sourceVersion, version }` — the two version numbers the reviewer actually looked at —
+  and both are verified inside the write's own transaction, so a save landing in between
+  is a 409 (`The source changed while you were reviewing. Refresh and look again.`, or the
+  translation's equivalent) rather than a reviewed state nobody looked at. The default
+  locale cannot be reviewed: it is what translations are reviewed against, and asking is a
+  422 on `locale`. Nothing is published and no version is appended; the answer is the whole
+  `TranslationsView`. Needs the editor role and `content:write`.
+- `TranslationStatus` gains `review`, a `ReviewStatus` or `null` — null for the default
+  locale and for a locale with no row. It says whether another look is needed and why:
+  `never`, `source-changed`, `translation-changed`, `source-removed`,
+  `source-locale-changed`, most fundamental first. Version numbers rather than content
+  hashes, so a metadata-only save cannot flag a review and a screen can say "reviewed
+  against v3; the source is v5 now". Any source _content_ change flags, a restore of an
+  earlier version included: conservative on purpose, and the reason is reported so it can
+  be dismissed in one action. Measured on drafts, like the completeness beside it.
+- `GET /api/v1/projects/{project}/envs/{env}/work-queue?view=&prefix=&locale=&schema=&limit=&cursor=`
+  finds unfinished work across an environment, one `view` at a time: `unpublished`,
+  `missing`, `partial`, `needs-review`. Every row is one locale of one key and carries
+  completeness, review and publication as separate facts. `schema` filters on the component
+  in force for the key. Folder `_index` documents and `_schemas/` components never appear.
+  The work is bounded rather than stored: one request scans at most 500 distinct keys —
+  `scanned` says how many — and returns at most `limit` matches (1–200, default 100), and
+  `nextCursor` is where the **scan** stopped rather than where the matches stopped. So a
+  page with no items and a cursor is a normal answer: follow `nextCursor` until it is null.
+  Read-only; needs `content:read`.
 
 ## Layout
 

@@ -24,6 +24,7 @@ import {
 } from './schemas/document-version.schema'
 import { Document, DocumentSchema, type DocumentDocument } from './schemas/document.schema'
 import { TranslationsService } from './translations.service'
+import { WorkQueueService } from './work-queue.service'
 
 /**
  * The content core: documents, their immutable versions, and the folder rules
@@ -73,6 +74,7 @@ import { TranslationsService } from './translations.service'
     ResolverService,
     SchemaValidationService,
     TranslationsService,
+    WorkQueueService,
     EnvironmentParamGuard,
   ],
   exports: [

@@ -282,6 +282,9 @@ function invalidateDocument(
   void queryClient.invalidateQueries({ queryKey: qk.document(slug, env, key, locale) })
   void queryClient.invalidateQueries({ queryKey: qk.versions(slug, env, key, locale) })
   void queryClient.invalidateQueries({ queryKey: qk.translations(slug, env, key) })
+  // Every view of the queue, whatever its filters: a save can move a row into
+  // one view and out of another, and which page it sat on is not known here.
+  void queryClient.invalidateQueries({ queryKey: ['work-queue', slug, env] })
   void queryClient.invalidateQueries({ queryKey: ['references', slug, env] })
   void queryClient.invalidateQueries({ queryKey: qk.schemas(slug, env) })
   invalidateFolderOf(queryClient, slug, env, { key, locale })

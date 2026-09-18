@@ -31,9 +31,12 @@ import {
   publishResultSchema,
   referencesViewSchema,
   referenceUseSchema,
+  reviewStatusSchema,
   translationStatusSchema,
   translationsViewSchema,
   versionPageSchema,
+  workQueueItemSchema,
+  workQueuePageSchema,
 } from '../documents/views.schema'
 import {
   environmentDeletionSchema,
@@ -113,6 +116,7 @@ export const RESPONSE_VIEWS = {
   ResolvedDocument: resolvedDocumentSchema,
   ResolvedMeta: resolvedMetaSchema,
   ResolvedReference: resolvedReferenceSchema,
+  ReviewStatus: reviewStatusSchema,
   SchemaSummary: schemaSummarySchema,
   SchemasView: schemasViewSchema,
   TranslationStatus: translationStatusSchema,
@@ -122,6 +126,8 @@ export const RESPONSE_VIEWS = {
   ValidateResult: validateResultSchema,
   VersionPage: versionPageSchema,
   VersionView: documentVersionViewSchema,
+  WorkQueueItem: workQueueItemSchema,
+  WorkQueuePage: workQueuePageSchema,
 } as const satisfies Record<string, ZodType>
 
 export type ViewName = keyof typeof RESPONSE_VIEWS

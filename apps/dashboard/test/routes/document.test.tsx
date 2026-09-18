@@ -8,6 +8,7 @@ import { server } from '../msw/server'
 import { hash } from '../msw/fixtures'
 import { documentId, state } from '../msw/state'
 import { copy } from '@/lib/copy'
+import { rememberIndexAddress } from '@/lib/index-address'
 
 const HERO = '/p/acme/content/landing/hero?locale=en-US'
 
@@ -594,5 +595,29 @@ describe("the editor's landmarks", () => {
       [3, 'Used by'],
       [3, 'Details'],
     ])
+  })
+})
+
+describe('coming back to the list', () => {
+  it('offers a way back to the list it came from', async () => {
+    rememberIndexAddress('acme', 'main', { view: 'unpublished', sort: 'key', dir: 'asc' })
+    await renderRoute(HERO)
+
+    const back = await screen.findByRole('link', { name: 'Back to list' })
+    // The view and the ordering, exactly as they were left: a queue is read
+    // from the top, and coming back to the plain index loses the place.
+    const href = back.getAttribute('href') ?? ''
+    expect(href).toContain('/p/acme/content')
+    expect(href).toContain('view=unpublished')
+    expect(href).toContain('sort=key')
+    expect(href).toContain('dir=asc')
+  })
+
+  it('offers nothing when there is no list to go back to', async () => {
+    await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    // A back link to the plain index is what the tree and the breadcrumb
+    // already are; one that led nowhere in particular would be furniture.
+    expect(screen.queryByRole('link', { name: 'Back to list' })).toBeNull()
   })
 })
