@@ -1,13 +1,17 @@
 import { ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common'
 import { InjectModel } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
+import { createReadStream } from 'node:fs'
 import { actorRef, type Actor } from '../auth/actor'
 import { isAssetId } from '../assets/asset-id'
 import { collectAssetReferences } from '../assets/asset-references'
 import { Asset, type AssetDocument } from '../assets/schemas/asset.schema'
-import { ASSET_STORE, assetPrefix, type AssetStore } from '../assets/store/asset-store'
+import { sniffMime } from '../assets/sniff'
+import { scanSvg, UNSAFE_SVG } from '../assets/svg-scanner'
+import { ASSET_STORE, assetPrefix, originalKey, type AssetStore } from '../assets/store/asset-store'
 import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
 import { QuotaExceededException } from '../common/errors/quota-exceeded'
+import { StorageUnavailableException } from '../common/errors/storage-unavailable'
 import { ConfigService } from '../config/config.module'
 import { contentHash } from '../documents/content-hash'
 import { KEY_BOUND_TO_OTHER_ENV } from '../documents/environment-param'
@@ -28,10 +32,12 @@ import {
   ARCHIVE_FORMAT,
   BAD_VERSION_NUMBERS,
   bodyOf,
+  COULD_NOT_RECEIVE,
   COULD_NOT_STAGE,
   danglingAsset,
   danglingRef,
   hashMismatch,
+  NO_SUCH_ARCHIVED_ASSET,
   NO_SUCH_IMPORT,
   NO_SUCH_PUBLISHED_VERSION,
   type ArchivedAsset,
@@ -39,6 +45,7 @@ import {
   type StageImportInput,
 } from './inputs'
 import { ImportDocument, type ImportDocumentDocument } from './schemas/import-document.schema'
+import type { RawBody } from './raw-body'
 import {
   IMPORT_TTL_MS,
   ProjectImport,
@@ -84,6 +91,16 @@ const badFormat = (format: unknown): string =>
 /** The sentence a locale the project does not have gets. */
 const missingLocales = (locales: string[]): string =>
   `Add ${locales.map((locale) => `\`${locale}\``).join(', ')} to the project’s locales first.`
+
+/** What bytes nothing recognises are told, worded as an upload words it. */
+const NOT_RECOGNISED = 'This file type is not recognised.'
+
+/** The whole of a spooled file as text, for the SVG scan. */
+async function readWholeText(path: string): Promise<string> {
+  const chunks: Buffer[] = []
+  for await (const chunk of createReadStream(path)) chunks.push(chunk as Buffer)
+  return Buffer.concat(chunks).toString('utf8')
+}
 
 /** How often the sweeper looks for imports that have run out of time. */
 export const SWEEP_INTERVAL_MS = 5 * 60_000
@@ -526,6 +543,91 @@ export class ImportsService {
       .lean<{ _id: string }[]>()
       .exec()
     return new Set(rows.map((row) => row._id))
+  }
+
+  /**
+   * One archived asset's bytes: verified, sniffed, and stored under the key the
+   * row will carry.
+   *
+   * Under the **final** key rather than a staging one, which is the decision
+   * worth stating: a gigabyte moved twice is a gigabyte moved twice, and the
+   * row that names the object does not exist until the commit. What makes that
+   * safe is that nothing can reach the object without a row — the delivery
+   * route looks the asset up first — so an import that is abandoned leaves
+   * bytes that are unreadable and that the sweeper removes.
+   *
+   * The hash is the contract. The archive says what these bytes are and this
+   * recomputes it, so a file truncated in transit is refused here rather than
+   * restored as a broken image nobody notices for a month. The type is sniffed
+   * exactly as an upload's is and held to the allow-list *and* to the archive's
+   * own `mime`: bytes that sniff as something else are not the file the archive
+   * described, whatever else they are.
+   *
+   * What is deliberately *not* redone is the image pass. `width`, `height` and
+   * `animated` are taken from the archive, and the bytes are stored as they
+   * arrive: they were probed and stripped when they were first uploaded, and an
+   * import puts back what was there rather than re-deriving it — a second strip
+   * pass would change the bytes, and with them the sha256 the archive is
+   * verified against.
+   */
+  async receive(
+    ctx: ImportContext,
+    id: string,
+    assetId: string,
+    file: RawBody,
+  ): Promise<ImportStateView> {
+    const record = await this.rowOf(ctx, id)
+    const asset = record.assets.find((one) => one.id === assetId)
+    if (!asset) throw new NotFoundException(NO_SUCH_ARCHIVED_ASSET)
+    // A reused asset's bytes belong to a row that already exists; re-sending
+    // them would overwrite a file this import does not own.
+    if (asset.reused || asset.received) return this.stateOf(record)
+
+    if (file.sha256 !== asset.sha256) {
+      throw new FieldValidationException(
+        { file: `These bytes hash to ${file.sha256}; the archive says ${asset.sha256}.` },
+        COULD_NOT_RECEIVE,
+      )
+    }
+    const mime = await sniffMime(file.path)
+    if (mime === null) {
+      throw new FieldValidationException({ file: NOT_RECOGNISED }, COULD_NOT_RECEIVE)
+    }
+    const { assets: settings } = this.config.get()
+    if (!settings.mimeAllowlist.includes(mime)) {
+      throw new FieldValidationException(
+        { file: `Files of type "${mime}" are not allowed.` },
+        COULD_NOT_RECEIVE,
+      )
+    }
+    if (mime !== asset.mime) {
+      throw new FieldValidationException(
+        { file: `These bytes are ${mime}; the archive says ${asset.mime}.` },
+        COULD_NOT_RECEIVE,
+      )
+    }
+    if (mime === 'image/svg+xml' && scanSvg(await readWholeText(file.path)) !== null) {
+      throw new FieldValidationException({ file: UNSAFE_SVG }, COULD_NOT_RECEIVE)
+    }
+
+    const key = originalKey(record.projectId.toString(), asset.id)
+    try {
+      await this.store.put(key, { path: file.path, size: file.size, mime })
+    } catch (err) {
+      this.logger.error(
+        `Asset store failed on ${key}: ${err instanceof Error ? err.message : String(err)}`,
+      )
+      throw new StorageUnavailableException()
+    }
+    // After the bytes, so a crash between the two leaves an import that asks
+    // for them again rather than a commit that writes a row over nothing.
+    await this.imports
+      .updateOne(
+        { _id: record._id, 'assets.id': asset.id },
+        { $set: { 'assets.$.received': true } },
+      )
+      .exec()
+    return this.stateOf(await this.rowOf(ctx, id))
   }
 
   /** One import of this project, or the 404 that says nothing about others. */

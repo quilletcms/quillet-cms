@@ -4,23 +4,29 @@ import {
   Get,
   HttpCode,
   Param,
+  PayloadTooLargeException,
   Post,
+  Put,
   Req,
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common'
 import type { Request } from 'express'
+import { rm } from 'node:fs/promises'
 import type { ZodType } from 'zod'
 import { NOT_SIGNED_IN } from '../auth/guards/session.guard'
 import { ActorGuard } from '../auth/guards/actor.guard'
-import { FieldValidationException, zodToFields } from '../common/errors/field-error'
+import { formatBytes } from '../common/bytes'
+import { FieldValidationException, FORM_FIELD, zodToFields } from '../common/errors/field-error'
+import { ConfigService } from '../config/config.module'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
 import { view } from '../openapi/components'
 import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { projectOf, ProjectRoleGuard } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
 import { RequireScope } from '../projects/guards/require-scope.decorator'
-import { COULD_NOT_STAGE, stageImportSchema } from './inputs'
+import { COULD_NOT_RECEIVE, COULD_NOT_STAGE, stageImportSchema } from './inputs'
+import { readRawBody } from './raw-body'
 import {
   ImportsService,
   type ImportContext,
@@ -51,7 +57,10 @@ function contextOf(req: Request): ImportContext {
 @UseGuards(ActorGuard, ProjectRoleGuard)
 @ApiResource('import')
 export class ImportController {
-  constructor(private readonly imports: ImportsService) {}
+  constructor(
+    private readonly imports: ImportsService,
+    private readonly config: ConfigService,
+  ) {}
 
   @Post()
   @HttpCode(201)
@@ -91,6 +100,64 @@ export class ImportController {
   })
   async stage(@Req() req: Request, @Body() body: unknown): Promise<ImportStagedView> {
     return this.imports.stage(contextOf(req), parse(stageImportSchema, body, COULD_NOT_STAGE))
+  }
+
+  @Put(':importId/assets/:id')
+  @HttpCode(200)
+  @RequireRole('editor')
+  @RequireScope('content:write', 'content:publish')
+  @ApiRoute({
+    id: 'import.bytes',
+    summary: 'Upload one archived file’s bytes',
+    description:
+      'The raw bytes of `assets/<id>`, with a `Content-Length` — no multipart envelope, ' +
+      'because the archive’s index already says what this file is. The bytes are hashed ' +
+      'as they stream and refused unless they match the archive’s `sha256`; the type is ' +
+      'sniffed and must be on the allow-list and be the type the archive recorded. ' +
+      'Over `ASSET_MAX_BYTES` is 413, and no `Content-Length` is 422 — a chunked body is ' +
+      'the one shape this route cannot bound before reading it. ' +
+      'Idempotent: re-sending a file that has already arrived, or one this project was ' +
+      'already holding, is a 200 that stores nothing. Image dimensions are not ' +
+      're-probed and EXIF is not stripped a second time — the archived `width`, ' +
+      '`height` and `animated` are restored as they were, and a second strip pass would ' +
+      'change the very bytes the `sha256` is checked against.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'importId', 'id'],
+    consumes: 'application/octet-stream',
+    multipart: {
+      type: 'string',
+      format: 'binary',
+      description: 'The file, exactly as `assets/<id>` holds it.',
+    },
+    status: 200,
+    response: view('ImportStateView'),
+    responseDescription: 'The import, with this asset marked received.',
+    errors: ['forbidden', 'notFound', 'payloadTooLarge', 'validation', 'storageUnavailable'],
+  })
+  async bytes(
+    @Req() req: Request,
+    @Param('importId') id: string,
+    @Param('id') assetId: string,
+  ): Promise<ImportStateView> {
+    const max = this.config.get().assets.maxBytes
+    const read = await readRawBody(req, max)
+    if (read.kind === 'too-large') {
+      throw new PayloadTooLargeException({
+        error: 'payload_too_large',
+        message: `Files may be at most ${formatBytes(max)}.`,
+      })
+    }
+    if (read.kind === 'no-length') {
+      throw new FieldValidationException(
+        { [FORM_FIELD]: 'Send these bytes with a Content-Length.' },
+        COULD_NOT_RECEIVE,
+      )
+    }
+    try {
+      return await this.imports.receive(contextOf(req), id, assetId, read.body)
+    } finally {
+      await rm(read.body.path, { force: true })
+    }
   }
 
   @Get(':importId')
