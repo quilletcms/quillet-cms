@@ -1,12 +1,17 @@
 import { Module, type OnApplicationBootstrap } from '@nestjs/common'
 import { InjectModel, MongooseModule } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
+import { ConfigService } from '../config/config.module'
 import { KeysModule } from '../keys/keys.module'
 import { AuthController } from './auth.controller'
 import { AuthService } from './auth.service'
 import { ActorGuard } from './guards/actor.guard'
 import { RateLimitGuard } from './guards/rate-limit.guard'
 import { SessionGuard } from './guards/session.guard'
+import { GitHubProvider } from './oauth/github.provider'
+import { GoogleProvider } from './oauth/google.provider'
+import { OAuthSignInService } from './oauth/oauth-sign-in.service'
+import { GITHUB_PROVIDER, GOOGLE_PROVIDER } from './oauth/provider'
 import { User, UserSchema, type UserDocument } from './schemas/user.schema'
 import { SessionStore } from './session.store'
 
@@ -18,7 +23,32 @@ import { SessionStore } from './session.store'
     KeysModule,
   ],
   controllers: [AuthController],
-  providers: [AuthService, SessionStore, SessionGuard, ActorGuard, RateLimitGuard],
+  providers: [
+    AuthService,
+    SessionStore,
+    SessionGuard,
+    ActorGuard,
+    RateLimitGuard,
+    OAuthSignInService,
+    // Built from the configuration once, and `null` while the switch is off —
+    // so a route can answer 404 and the test app can replace either by token.
+    {
+      provide: GITHUB_PROVIDER,
+      useFactory: (config: ConfigService) => {
+        const github = config.get().auth.github
+        return github ? new GitHubProvider(github) : null
+      },
+      inject: [ConfigService],
+    },
+    {
+      provide: GOOGLE_PROVIDER,
+      useFactory: (config: ConfigService) => {
+        const google = config.get().auth.google
+        return google ? new GoogleProvider(google) : null
+      },
+      inject: [ConfigService],
+    },
+  ],
   // `/auth/*` is the only place `SessionGuard` is used on its own; every
   // project-scoped route guards with `ActorGuard`, which accepts a session or
   // a key. Sessions are read through the store, and neither is reimplemented
