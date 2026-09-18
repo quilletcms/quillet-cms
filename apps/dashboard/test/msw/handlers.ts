@@ -749,6 +749,8 @@ export const handlers: RequestHandler[] = [
     return isResponse(me) ? me : HttpResponse.json(me)
   }),
 
+  http.get('/api/v1/auth/options', () => HttpResponse.json(state.authOptions)),
+
   http.post('/api/v1/auth/login', async ({ request }) => {
     const body = (await request.json()) as { email?: string; password?: string }
     const fields: Record<string, string> = {}
