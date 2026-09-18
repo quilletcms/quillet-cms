@@ -2,7 +2,7 @@ import type { INestApplication } from '@nestjs/common'
 import request from 'supertest'
 import { z, type ZodType } from 'zod'
 import { assetPageSchema, assetViewSchema } from '../src/assets/views.schema'
-import { userViewSchema } from '../src/auth/views.schema'
+import { authOptionsViewSchema, userViewSchema } from '../src/auth/views.schema'
 import { deliveryListViewSchema, resolvedDocumentSchema } from '../src/delivery/views.schema'
 import {
   documentPageSchema,
@@ -125,6 +125,10 @@ describe('the documented response shapes', () => {
     const me = await request(app.getHttpServer()).get('/api/v1/auth/me').set('Cookie', owner.cookie)
     expect(me.status).toBe(200)
     expectMatches(userViewSchema, me.body)
+
+    const options = await request(app.getHttpServer()).get('/api/v1/auth/options')
+    expect(options.status).toBe(200)
+    expectMatches(authOptionsViewSchema, options.body)
   })
 
   it('answers project routes as `ProjectView` describes', async () => {

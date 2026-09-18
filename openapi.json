@@ -201,9 +201,42 @@
         ]
       }
     },
+    "/api/v1/auth/options": {
+      "get": {
+        "description": "Whether the password sign-up form is open and which providers are configured. Public and cheap: it is what the sign-in page draws itself from.",
+        "operationId": "auth.options",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "What the sign-in page may offer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthOptionsView"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The ways in",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/register": {
       "post": {
-        "description": "Rate limited per address. Registering does not sign you in: call `login` next.",
+        "description": "Rate limited per address. Registering does not sign you in: call `login` next. Answers 403 while `AUTH_REGISTRATION=closed`.",
         "operationId": "auth.register",
         "parameters": [],
         "requestBody": {
@@ -243,6 +276,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UserView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -6692,6 +6735,31 @@
         ],
         "additionalProperties": false,
         "description": "One file of a project. The bytes never change — `name`, `alt`, `visibility` and `folderId` are the only mutable fields, and none is versioned. A `public` file’s `url` is readable by anyone who has it; a `private` file’s is signed and expires."
+      },
+      "AuthOptionsView": {
+        "type": "object",
+        "properties": {
+          "registration": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ]
+          },
+          "github": {
+            "type": "boolean"
+          },
+          "google": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "registration",
+          "github",
+          "google"
+        ],
+        "additionalProperties": false,
+        "description": "Which ways in are open: whether the password sign-up form is, and which providers are configured. The dashboard reads it to draw the sign-in page."
       },
       "BaseMismatch": {
         "type": "object",
