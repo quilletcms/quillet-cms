@@ -140,6 +140,17 @@ LOG_LEVEL: {{ .Values.config.logLevel | quote }}
 TRUST_PROXY: {{ .Values.config.trustProxy | quote }}
 AUTH_RATE_LIMIT: {{ .Values.config.authRateLimit | quote }}
 AUTH_RATE_LIMIT_WINDOW_MS: {{ .Values.config.authRateLimitWindowMs | quote }}
+AUTH_REGISTRATION: {{ .Values.config.authRegistration | quote }}
+AUTH_GITHUB: {{ ternary "on" "off" .Values.auth.github.enabled | quote }}
+{{- if .Values.auth.github.enabled }}
+AUTH_GITHUB_CLIENT_ID: {{ required "quillet: set auth.github.clientId" .Values.auth.github.clientId | quote }}
+AUTH_GITHUB_ALLOWED_ORGS: {{ required "quillet: set auth.github.allowedOrgs" .Values.auth.github.allowedOrgs | quote }}
+{{- end }}
+AUTH_GOOGLE: {{ ternary "on" "off" .Values.auth.google.enabled | quote }}
+{{- if .Values.auth.google.enabled }}
+AUTH_GOOGLE_CLIENT_ID: {{ required "quillet: set auth.google.clientId" .Values.auth.google.clientId | quote }}
+AUTH_GOOGLE_ALLOWED_DOMAINS: {{ required "quillet: set auth.google.allowedDomains" .Values.auth.google.allowedDomains | quote }}
+{{- end }}
 DELIVERY_RATE_LIMIT: {{ .Values.config.deliveryRateLimit | quote }}
 DELIVERY_RATE_LIMIT_WINDOW_MS: {{ .Values.config.deliveryRateLimitWindowMs | quote }}
 JSON_BODY_LIMIT: {{ .Values.config.jsonBodyLimit | quote }}
@@ -166,7 +177,8 @@ ASSET_UPLOAD_RATE_LIMIT_WINDOW_MS: {{ .Values.config.assetUploadRateLimitWindowM
 The secret values, derived from the subcharts when those are enabled and
 otherwise required outright. Shared by the Secret and the hook's copy of it.
 The bucket credentials join them only under `s3`; under `disk` there is no
-bucket to reach and requiring them would fail every disk install.
+bucket to reach and requiring them would fail every disk install. A provider's
+client secret joins them only while it is enabled, for the same reason.
 */}}
 {{- define "quillet.secretData" -}}
 MONGO_URI: {{ include "quillet.mongoUri" . | default .Values.secret.mongoUri | required "quillet: set existingSecret, secret.mongoUri, or mongodb.enabled" | quote }}
@@ -178,6 +190,12 @@ ASSET_SIGNING_SECRET: {{ .Values.secret.assetSigningSecret | quote }}
 {{- if eq .Values.assets.backend "s3" }}
 ASSET_S3_ACCESS_KEY_ID: {{ .Values.secret.s3AccessKeyId | required "quillet: set existingSecret or secret.s3AccessKeyId" | quote }}
 ASSET_S3_SECRET_ACCESS_KEY: {{ .Values.secret.s3SecretAccessKey | required "quillet: set existingSecret or secret.s3SecretAccessKey" | quote }}
+{{- end }}
+{{- if .Values.auth.github.enabled }}
+AUTH_GITHUB_CLIENT_SECRET: {{ .Values.secret.githubClientSecret | required "quillet: set existingSecret or secret.githubClientSecret" | quote }}
+{{- end }}
+{{- if .Values.auth.google.enabled }}
+AUTH_GOOGLE_CLIENT_SECRET: {{ .Values.secret.googleClientSecret | required "quillet: set existingSecret or secret.googleClientSecret" | quote }}
 {{- end }}
 {{- end }}
 
@@ -202,6 +220,12 @@ added. Same dict as `secretName`.
 {{- end -}}
 {{- if eq .root.Values.assets.backend "s3" -}}
 {{- $keys = concat $keys (list "ASSET_S3_ACCESS_KEY_ID" "ASSET_S3_SECRET_ACCESS_KEY") -}}
+{{- end -}}
+{{- if .root.Values.auth.github.enabled -}}
+{{- $keys = concat $keys (list "AUTH_GITHUB_CLIENT_SECRET") -}}
+{{- end -}}
+{{- if .root.Values.auth.google.enabled -}}
+{{- $keys = concat $keys (list "AUTH_GOOGLE_CLIENT_SECRET") -}}
 {{- end -}}
 - name: PORT
   value: "3000"

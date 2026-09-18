@@ -62,4 +62,20 @@ OUT=$(render --set existingSecret=s --set replicaCount=1); lacks 'ReadWriteMany'
 OUT=$(render --set existingSecret=s --set assets.backend=s3 --set assets.s3.endpoint=https://fra1.digitaloceanspaces.com --set assets.s3.bucket=b)
 lacks 'kind: PersistentVolumeClaim' "$OUT"; has 'ASSET_S3_ENDPOINT' "$OUT"; has 'key: ASSET_S3_SECRET_ACCESS_KEY' "$OUT"; lacks 'ASSET_S3_SECRET_ACCESS_KEY: ' "$OUT"
 mustfail --set existingSecret=s --set assets.backend=s3 >/dev/null   # endpoint and bucket are required
+
+# Sign-in: both providers off by default, nothing of theirs in the ConfigMap
+# but the two switches; on, the id and list in the ConfigMap and the secret in
+# the Secret — or from the existing one — and never a client secret in a ConfigMap.
+OUT=$(render --set existingSecret=s)
+has 'AUTH_REGISTRATION: "open"' "$OUT"; has 'AUTH_GITHUB: "off"' "$OUT"; has 'AUTH_GOOGLE: "off"' "$OUT"
+lacks 'AUTH_GITHUB_CLIENT_ID' "$OUT"; lacks 'AUTH_GITHUB_CLIENT_SECRET' "$OUT"; lacks 'AUTH_GOOGLE_CLIENT_ID' "$OUT"
+OUT=$(render --set existingSecret=s --set config.authRegistration=closed --set auth.github.enabled=true --set auth.github.clientId=c --set auth.github.allowedOrgs=acme --set auth.google.enabled=true --set auth.google.clientId=g --set auth.google.allowedDomains=example.com)
+has 'AUTH_REGISTRATION: "closed"' "$OUT"; has 'AUTH_GITHUB: "on"' "$OUT"; has 'AUTH_GITHUB_CLIENT_ID: "c"' "$OUT"; has 'AUTH_GITHUB_ALLOWED_ORGS: "acme"' "$OUT"
+has 'AUTH_GOOGLE: "on"' "$OUT"; has 'AUTH_GOOGLE_CLIENT_ID: "g"' "$OUT"; has 'AUTH_GOOGLE_ALLOWED_DOMAINS: "example.com"' "$OUT"
+has 'key: AUTH_GITHUB_CLIENT_SECRET' "$OUT"; has 'key: AUTH_GOOGLE_CLIENT_SECRET' "$OUT"
+lacks 'AUTH_GITHUB_CLIENT_SECRET: ' "$OUT"; lacks 'AUTH_GOOGLE_CLIENT_SECRET: ' "$OUT"
+OUT=$(render --set secret.mongoUri=mongodb://m/db --set secret.redisUrl=redis://r --set secret.sessionSecret=0123456789abcdef0123456789abcdef --set auth.github.enabled=true --set auth.github.clientId=c --set auth.github.allowedOrgs=acme --set secret.githubClientSecret=shh)
+has 'AUTH_GITHUB_CLIENT_SECRET: "shh"' "$OUT"
+mustfail --set existingSecret=s --set auth.github.enabled=true >/dev/null                       # clientId and allowedOrgs are required
+mustfail --set secret.mongoUri=mongodb://m/db --set secret.redisUrl=redis://r --set secret.sessionSecret=0123456789abcdef0123456789abcdef --set auth.google.enabled=true --set auth.google.clientId=g --set auth.google.allowedDomains=d >/dev/null   # the inline secret is required
 echo "chart check: ok"
