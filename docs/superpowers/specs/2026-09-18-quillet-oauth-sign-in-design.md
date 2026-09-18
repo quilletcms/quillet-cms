@@ -226,7 +226,7 @@ Answers 403 `forbidden` with `Registration is closed.` before the body is valida
 |                    | Your Google account is not in a domain that is allowed to sign in here.               |
 | anything else      | {Provider} sign-in did not complete. Try again in a moment.                           |
 
-An unknown or missing `provider` reads as "Sign-in" in place of "{Provider} sign-in".
+An unknown or missing `provider` reads as "Sign-in" in place of "{Provider} sign-in". When the provider is unknown, the two "Your {Provider} account …" sentences drop the name ("Your account has no verified email address…", "Your account is not in an organisation…"), so the word "provider" never appears on a banner.
 
 **`/register`** redirects to `/login` in `beforeLoad` when options say `closed`. The API's 403 is still filed into the form's banner by `useApiForm`, for a form that was open when it loaded.
 

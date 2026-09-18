@@ -11,7 +11,8 @@
             "required": false,
             "in": "query",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 512
             }
           }
         ],
@@ -179,7 +180,8 @@
             "required": false,
             "in": "query",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 512
             }
           }
         ],

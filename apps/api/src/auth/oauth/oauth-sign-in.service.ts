@@ -141,10 +141,13 @@ export class OAuthSignInService {
         [name]: link(name, identity),
       })
     } catch (err) {
-      if (!retried && (isDuplicateKeyOn(err, 'email') || isDuplicateKeyOn(err, `${name}.id`))) {
-        return this.findLinkOrCreate(name, identity, true)
-      }
-      throw err
+      if (!isDuplicateKeyOn(err, 'email') && !isDuplicateKeyOn(err, `${name}.id`)) throw err
+      if (!retried) return this.findLinkOrCreate(name, identity, true)
+      // A `ProviderError` rather than the driver's own, which cannot be allowed
+      // to travel: its message and stack quote the key that clashed — `dup key:
+      // { email: "…" }` — and `refusalOf` logs the stack of anything that is not
+      // a `ProviderError`. Losing the race twice is `oauth_failed` either way.
+      throw new ProviderError(`${name} sign-in lost a create race twice`)
     }
   }
 

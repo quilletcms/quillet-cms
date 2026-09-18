@@ -1692,7 +1692,8 @@ provider sends the browser back to `BASE_URL`, so set
 provider whose verified email matches is signed in as that account, which is
 then linked; the password keeps working. An account made by a provider has no
 password, and a password attempt against it gets the same 401 as any wrong
-password. Both provider routes share the per-address auth rate limit.
+password. Each of the four provider routes carries its own per-address budget,
+like `login` and `register`.
 
 ## Configuration
 
@@ -1712,7 +1713,7 @@ the two in step.
 | `BASE_URL`                              | —       | Where this deployment is reachable.                                                                                                                      |
 | `LOG_LEVEL`                             | `info`  | `debug`, `info`, `warn` or `error`. One JSON object per line on stdout.                                                                                  |
 | `TRUST_PROXY`                           | `0`     | How many proxies sit in front. A hop count, never `true`.                                                                                                |
-| `AUTH_RATE_LIMIT`                       | `10`    | Sign-in and registration attempts per address per window.                                                                                                |
+| `AUTH_RATE_LIMIT`                       | `10`    | Sign-in, registration and provider sign-in attempts per address per window.                                                                              |
 | `AUTH_RATE_LIMIT_WINDOW_MS`             | `60000` | Length of that window.                                                                                                                                   |
 | `DELIVERY_RATE_LIMIT`                   | `600`   | Delivery reads per key per window.                                                                                                                       |
 | `DELIVERY_RATE_LIMIT_WINDOW_MS`         | `60000` | Length of that window.                                                                                                                                   |
