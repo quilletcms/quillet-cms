@@ -655,6 +655,27 @@ Four things the v1 follow-ups changed are visible on these screens:
   "Discard your changes?" first, and afterwards offers the discarded text back
   ("Your previous edits were discarded." — **Restore them**). A restore from
   History sends no `If-Match`, on purpose: it is writing old bytes over new ones.
+  Beside Reload the box offers **Compare and resolve**, which is the way out
+  that keeps both sides: it reads the latest saved version and shows "Their
+  changes" and "Your changes" as two line-by-line lists, each measured against
+  the version this editor loaded, over a **Result** you can edit in the
+  document's own editor. The result starts as yours; **Reset to yours** and
+  **Reset to latest** ask "Discard your result?" once it is neither. **Save
+  resolved version** is an ordinary conditional save made against the version
+  the panel is showing — so somebody saving a third time is refused in turn
+  ("This document moved on again…" — **Refresh comparison**) with the result
+  untouched, a body the schema refuses comes back marked in the result editor,
+  and a latest version nobody may read says so with **Retry** rather than
+  replacing anything. The token covers the **content and nothing else**: a
+  title, order, tags, searchability or schema binding changed by somebody else
+  is neither detected nor refused by `If-Match`, so the panel shows both sides
+  of every metadata field the two disagree about and takes an answer per field
+  rather than claiming a protection the hash does not provide — and the Details
+  form beside it is unavailable while the panel is open, so there is no second
+  place to type a title that would not be sent. The comparison is state in the
+  open editor, which the route mounts per environment, document and locale and
+  never writes to the browser — so switching environment, document or locale
+  closes it, and so does the end of the session.
 - **A translation is checked on what a reader would get.** A non-default locale
   is validated against its fields merged over the default locale's draft — in
   the browser as it is typed and by the API on save — so a translation started
@@ -1884,7 +1905,9 @@ things that used to be accepted silently.
 - `ProjectView.role` — the caller's own role, `null` for an API key. No more `GET /members`
   to find out what to offer.
 - `PUT …/documents/{key}` accepts `If-Match: W/"<contentHash>"`. Present and stale: 409
-  `conflict`, nothing written. Absent: exactly as before.
+  `conflict`, nothing written. Absent: exactly as before. The hash covers the content only,
+  so a client resolving a conflict re-reads the document to compare the metadata — a title
+  or a schema binding changed by somebody else passes an `If-Match` that matches.
 - `GET /d/v1/{project}/{env}/list` carries `folder` — the listed prefix's own published
   `_index` as `{ title, description, order }`, or `null`. `folders[]` still describes only
   what is _below_ the prefix.

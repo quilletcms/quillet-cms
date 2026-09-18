@@ -125,6 +125,26 @@ export const documentQuery = (slug: string, env: string, key: string, locale: st
   })
 
 /**
+ * The same read, past the cache and past every observer of it.
+ *
+ * For the conflict panel, which needs the version somebody else just saved
+ * *without* handing it to the screen: writing it into `qk.document` would move
+ * the editor's `doc` prop, and the metadata form resets its fields whenever
+ * that prop changes — so reading the other side of a conflict would quietly
+ * overwrite the title the person is in the middle of reconciling. A plain
+ * request has no such reach.
+ */
+export async function readDocument(
+  slug: string,
+  env: string,
+  key: string,
+  locale: string,
+): Promise<DocumentView> {
+  return (await api.GET(ONE, { params: { path: { project: slug, env, key }, query: { locale } } }))
+    .data!
+}
+
+/**
  * `enabled` is here for the one caller that needs it: the editor reads the
  * project's default locale alongside the locale being edited — to mark what a
  * translation is inheriting, and to have something to start it from — and when

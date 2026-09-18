@@ -174,11 +174,16 @@ function OpenDocument({
   }
 
   return (
-    // Keyed by what is being edited: opening another document, or the same one
-    // in another locale, is a different draft — not this one with new text in
-    // it. Remounting is what guarantees no edit ever leaks across that line.
+    // Keyed by what is being edited: opening another document, the same one in
+    // another locale, or the same one in another environment is a different
+    // draft — not this one with new text in it. Remounting is what guarantees
+    // no edit ever leaks across that line, and the environment is part of it
+    // because the switcher navigates to the *same* address with another `?env=`
+    // (`env-switcher.tsx`): without it, an unsaved draft — or an open conflict
+    // recovery, which would then read and save against the other environment —
+    // would survive a switch and land somebody's work in the wrong place.
     <DocumentEditor
-      key={`${documentKey}@${locale}`}
+      key={`${env}/${documentKey}@${locale}`}
       slug={project.slug}
       env={env}
       doc={query.data}
