@@ -32,6 +32,8 @@ import { StorageUnavailableException } from '../common/errors/storage-unavailabl
 import { TransformBusyException } from '../common/errors/transform-busy'
 import { ifNoneMatches } from '../common/http/if-none-match'
 import { ConfigService } from '../config/config.module'
+import { basicCredentials } from '../keys/guards/api-key.guard'
+import { KeysService } from '../keys/keys.service'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
 import { ProjectsService } from '../projects/projects.service'
 import {
@@ -55,8 +57,8 @@ const BYTES_HEADERS = {
   'Cache-Control': {
     description:
       '`public, max-age=31536000, immutable` on a public asset: the bytes at this URL ' +
-      'never change. `private, max-age=<seconds left on the token>` on a private one: the ' +
-      'URL itself expires, so a shared cache must not hold it.',
+      'never change. On a private one, `private, max-age=<seconds left on the token>`, or ' +
+      '`private, max-age=300` when a key opened it — either way a shared cache must not hold it.',
     schema: { type: 'string' },
   },
   'Content-Disposition': {
@@ -146,6 +148,22 @@ function isClientGone(err: unknown): boolean {
 }
 
 /**
+ * How long a caller who opened a private file with a key may hold the bytes.
+ *
+ * A key carries no expiry of its own, so one is invented for the only thing
+ * `serve()` measures against an expiry: the `max-age` a private answer goes out
+ * with. Five minutes is the same posture a token-opened answer has near the end
+ * of its window, and it is the whole of what revoking the key has to wait for —
+ * nothing that is already in a browser or a proxy's cache can be reached, so
+ * the number is a promise about how long a revocation takes to be felt.
+ *
+ * Exactly this many seconds reach the wire because `serve()` reads the clock
+ * once and both the expiry and the header it is measured against are derived
+ * from that one reading.
+ */
+const KEY_WINDOW = 300
+
+/**
  * The public bytes route: no key, no rate limit, no `Vary` (§6.1).
  *
  * Its own controller, mounted at `d/v1/:project/assets` and registered before
@@ -168,6 +186,7 @@ export class AssetDeliveryController {
     private readonly assets: AssetsService,
     private readonly variants: VariantsService,
     private readonly signer: AssetSigner,
+    private readonly keys: KeysService,
     private readonly config: ConfigService,
     @Inject(ASSET_STORE) private readonly store: AssetStore,
   ) {}
@@ -204,7 +223,9 @@ export class AssetDeliveryController {
       'Public and immutable for a `public` file: an `<img>` sends no key, and the id is the only thing ' +
       'between the bytes and a reader who does not know it. A `private` file additionally requires the ' +
       '`exp` and `sig` this API mints; without them, or with them tampered or expired, the answer is the ' +
-      'same 404 an unknown id gets. `?w=` and `?f=` ask for a scaled, re-encoded copy of a raster ' +
+      'same 404 an unknown id gets. A `delivery` key of the project holding `assets:private`, sent as ' +
+      'HTTP basic auth, opens a private file as a token does; the answer is `private, max-age=300`. ' +
+      '`?w=` and `?f=` ask for a scaled, re-encoded copy of a raster ' +
       'image; both are ignored on an SVG, an animated GIF or a non-image. `HEAD` answers the same headers.',
     auth: [],
     params: ['project', 'id'],
@@ -262,6 +283,13 @@ export class AssetDeliveryController {
       res.setHeader('Cache-Control', 'no-store')
       throw new NotFoundException(NOT_FOUND)
     }
+    // One reading of the clock decides all three of "is the token still live",
+    // "how long does a key open this for", and "how much of that is left when
+    // the header is written". Reading it again per question is what made a
+    // window of exactly `KEY_WINDOW` seconds go out a second short: the
+    // header's own `new Date()` landed after the expiry had been computed, and
+    // `privateCacheControl` floors what is left.
+    const now = new Date()
     // Before a single serving header is set, and before the variant query is
     // even read: a refusal is about to be a JSON envelope, and it must not
     // inherit this asset's ETag, its filename or a year of immutable caching.
@@ -275,7 +303,18 @@ export class AssetDeliveryController {
     // name yet.
     let expiry: number | null = null
     if (asset.visibility !== 'public') {
-      expiry = this.signer.verify(String(asset.projectId), asset._id, req.query.exp, req.query.sig)
+      expiry = this.signer.verify(
+        String(asset.projectId),
+        asset._id,
+        req.query.exp,
+        req.query.sig,
+        now,
+      )
+      // A key where the token was. A server proxying these bytes to its own
+      // readers — so the browser never learns this host — has a key and no way
+      // to mint a token, and a proxy URL that carried one would go dead hours
+      // after the page that embedded it was rendered.
+      if (expiry === null) expiry = await this.keyOpens(req, asset, now)
       if (expiry === null) {
         res.setHeader('Cache-Control', 'no-store')
         throw new NotFoundException(NOT_FOUND)
@@ -303,7 +342,7 @@ export class AssetDeliveryController {
     res.setHeader('ETag', etag)
     res.setHeader(
       'Cache-Control',
-      expiry === null ? ASSET_CACHE_CONTROL : privateCacheControl(expiry),
+      expiry === null ? ASSET_CACHE_CONTROL : privateCacheControl(expiry, now),
     )
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Content-Type', variant ? mime : contentTypeOf(asset.mime))
@@ -355,6 +394,35 @@ export class AssetDeliveryController {
       return
     }
     await this.stream(res, asset.storageKey, range, withBody)
+  }
+
+  /**
+   * What a `delivery` key of this project holding `assets:private` opens, as an
+   * expiry — or `null`, which is every other answer.
+   *
+   * Shaped like a verified token so that nothing downstream has to know which
+   * of the two let the caller in. All three conditions are required and none
+   * of them says which one failed: the refusal is the same 404 an unknown id
+   * gets, for the reason the token's is (§5.2 of the private-assets design),
+   * and it is nothing to log.
+   *
+   * The key's environment is deliberately not checked. An asset belongs to the
+   * project, this route names no environment, and the scope is the thing that
+   * says a key may see private files at all.
+   *
+   * `now` is the caller's, not this method's: the expiry it answers is measured
+   * against the same instant the header will be, so the window is exact.
+   */
+  private async keyOpens(req: Request, asset: AssetDocument, now: Date): Promise<number | null> {
+    // No header at all is the ordinary case — an `<img>` — and it must cost
+    // nothing: `verify` hashes with argon2 even when it is going to fail.
+    const credentials = basicCredentials(req.headers.authorization)
+    if (!credentials) return null
+    const key = await this.keys.verify(credentials.keyId, credentials.secret)
+    if (!key || key.kind !== 'delivery') return null
+    if (!key.projectId.equals(asset.projectId)) return null
+    if (!key.scopes.includes('assets:private')) return null
+    return now.getTime() / 1000 + KEY_WINDOW
   }
 
   /**
