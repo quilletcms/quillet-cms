@@ -922,6 +922,185 @@ async function keyOf(root: string, assetId: string): Promise<string> {
 }
 
 /**
+ * The other way into a private file: a `delivery` key of the project, where an
+ * `<img>` would have carried a token.
+ *
+ * A site that proxies these bytes to its own readers holds a key and nothing
+ * else, so this is the credential it has — and the whole of what is asserted
+ * here is that it opens exactly what a token opens and not one thing more.
+ *
+ * Its own harness and its own project, because every case turns on which key
+ * was presented and the suites above mint none — and because each refusal is
+ * compared with the byte-identical 404 an unknown id gets, which a project
+ * already holding other suites' fixtures would make harder to read.
+ */
+describe('a delivery key on the bytes route', () => {
+  let harness: TestApp
+  let app: INestApplication
+  let slug: string
+  /** A private file, with the signed url the management API answered with. */
+  let closed: Uploaded & { url: string }
+  /** A public one, to prove a key changes nothing about it. */
+  let open: Uploaded
+  /** The `Authorization` that opens `closed`. */
+  let opens: string
+  /** Every `Authorization` that must not, each already encoded. */
+  let refused: Record<string, string | null>
+
+  beforeAll(async () => {
+    harness = await withTestApp()
+    app = harness.app
+    const { cookie } = await registerAndLogin(app)
+    const project = await createProject(app, cookie)
+    slug = project.slug
+    const media = assets(app, cookie, slug)
+    closed = (await media.upload('wide.png', { visibility: 'private' }).expect(201))
+      .body as Uploaded & { url: string }
+    open = (await media.upload('pixel.png').expect(201)).body as Uploaded
+
+    const scoped = await createKey(app, cookie, slug, {
+      kind: 'delivery',
+      scopes: ['content:read', 'assets:private'],
+      env: 'prod',
+    })
+    opens = basicAuth(scoped.keyId, scoped.secret)
+
+    const unscoped = await createKey(app, cookie, slug, {
+      kind: 'delivery',
+      scopes: ['content:read'],
+      env: 'prod',
+    })
+    // Every scope there is, on the other kind of key: `assets:private` is held
+    // and is still not enough, because the management credential is not a
+    // delivery one.
+    const cli = await createKey(app, cookie, slug, {
+      kind: 'cli',
+      scopes: ['content:read', 'content:write', 'content:publish', 'assets:private'],
+    })
+    const other = await createProject(app, cookie)
+    const elsewhere = await createKey(app, cookie, other.slug, {
+      kind: 'delivery',
+      scopes: ['content:read', 'assets:private'],
+      env: 'prod',
+    })
+    const gone = await createKey(app, cookie, slug, {
+      kind: 'delivery',
+      scopes: ['content:read', 'assets:private'],
+      env: 'prod',
+    })
+    await request(app.getHttpServer())
+      .delete(`/api/v1/projects/${slug}/keys/${gone.keyId}`)
+      .set('Cookie', cookie)
+      .expect(204)
+
+    refused = {
+      'no Authorization at all': null,
+      'a header that carries no credentials': 'Basic ????????',
+      'the right key id with a wrong secret': basicAuth(scoped.keyId, `${scoped.secret}x`),
+      'a cli key holding every scope': basicAuth(cli.keyId, cli.secret),
+      'another project’s delivery key': basicAuth(elsewhere.keyId, elsewhere.secret),
+      'this project’s delivery key without the scope': basicAuth(unscoped.keyId, unscoped.secret),
+      'the key after it was revoked': basicAuth(gone.keyId, gone.secret),
+    }
+  })
+  afterAll(() => harness?.close())
+
+  const bytes = (id: string, query = '') =>
+    request(app.getHttpServer()).get(`/d/v1/${slug}/assets/${id}${query}`)
+
+  it('opens a private file with no token at all, privately cached for the window', async () => {
+    const res = await bytes(closed.id).set('Authorization', opens).expect(200)
+    // Five minutes, and `private`: a proxy's own cache and a browser may hold
+    // the bytes that long, which is also how long a revoked key keeps working
+    // for whoever already has them.
+    expect(res.headers['cache-control']).toBe('private, max-age=300')
+    expect(res.headers.etag).toBe(`"${closed.sha256}"`)
+    expect(res.headers['accept-ranges']).toBe('bytes')
+    expect(res.headers['content-type']).toBe('image/png')
+    expect(Buffer.from(res.body).equals(readFileSync(join(FIXTURES, 'wide.png')))).toBe(true)
+  })
+
+  it('answers HEAD, a Range and an If-None-Match for a key as it does for a token', async () => {
+    const head = await request(app.getHttpServer())
+      .head(`/d/v1/${slug}/assets/${closed.id}`)
+      .set('Authorization', opens)
+      .expect(200)
+    expect(head.headers['cache-control']).toBe('private, max-age=300')
+    expect(head.headers['content-length']).toBe(String(closed.size))
+    expect(head.headers.etag).toBe(`"${closed.sha256}"`)
+    expect(head.text ?? '').toBe('')
+
+    const ranged = await bytes(closed.id)
+      .set('Authorization', opens)
+      .set('Range', 'bytes=0-9')
+      .expect(206)
+    expect(ranged.headers['content-range']).toBe(`bytes 0-9/${closed.size}`)
+    expect(ranged.headers['content-length']).toBe('10')
+
+    const fresh = await bytes(closed.id)
+      .set('Authorization', opens)
+      .set('If-None-Match', `"${closed.sha256}"`)
+      .expect(304)
+    expect(fresh.headers['cache-control']).toBe('private, max-age=300')
+  })
+
+  it('leaves a public file exactly as it was, key or no key', async () => {
+    const res = await bytes(open.id).set('Authorization', opens).expect(200)
+    expect(res.headers['cache-control']).toBe('public, max-age=31536000, immutable')
+    expect(res.headers.etag).toBe(`"${open.sha256}"`)
+  })
+
+  it('refuses every other credential with the uncached 404 an unknown id gets', async () => {
+    const unknown = await bytes('z'.repeat(26)).expect(404)
+    expect(unknown.headers['cache-control']).toBe('no-store')
+
+    for (const [name, header] of Object.entries(refused)) {
+      let asked = bytes(closed.id)
+      if (header !== null) asked = asked.set('Authorization', header)
+      const res = await asked
+      // The case is carried into the assertion so a failure names which
+      // credential was wrongly let through, or wrongly told something else.
+      expect({
+        name,
+        status: res.status,
+        cacheControl: res.headers['cache-control'],
+        etag: res.headers.etag ?? null,
+        disposition: res.headers['content-disposition'] ?? null,
+        body: res.body,
+      }).toEqual({
+        name,
+        status: 404,
+        cacheControl: 'no-store',
+        etag: null,
+        disposition: null,
+        body: unknown.body,
+      })
+    }
+  })
+
+  it('checks the token first and falls back to the key', async () => {
+    const url = new URL(closed.url)
+
+    // A valid token beside a key that is nonsense: the token answers, and the
+    // key is never reached.
+    await request(app.getHttpServer())
+      .get(url.pathname + url.search)
+      .set('Authorization', 'Basic ????????')
+      .expect(200)
+
+    // And a token that does not verify falls through to a key that does,
+    // which is what carries the key's own five minutes rather than the
+    // token's hours.
+    const sig = url.searchParams.get('sig')
+    const fallback = await request(app.getHttpServer())
+      .get(`${url.pathname}?exp=${url.searchParams.get('exp')}&sig=${sig}x`)
+      .set('Authorization', opens)
+      .expect(200)
+    expect(fallback.headers['cache-control']).toBe('private, max-age=300')
+  })
+})
+
+/**
  * The other half of an asset pointer: what a public reader is handed where an
  * author wrote `{ "$asset": … }`.
  *
