@@ -4,8 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { fx, type DocumentView, type PublishImpactView } from '../msw/fixtures'
 import { server } from '../msw/server'
-import { documentId, state } from '../msw/state'
-import { renderWithProviders } from '../render'
+import { documentId, setBodies, state } from '../msw/state'
+import { renderWithRouter } from '../render'
 import { PublishControls } from '@/components/versions/publish-controls'
 
 const IMPACT = '/api/v1/projects/:project/envs/:env/publish-impact/*'
@@ -22,11 +22,17 @@ const HERO = (): DocumentView =>
  * document. In the app they are one document read twice; here the seed has to
  * be told.
  */
-function controls(overrides: Partial<Parameters<typeof PublishControls>[0]> = {}) {
+async function controls(
+  overrides: Partial<Parameters<typeof PublishControls>[0]> = {},
+  path = '/p/acme/content',
+) {
   const onPublish = vi.fn(async () => {})
   const document = overrides.document ?? HERO()
   state.documents.set(documentId(document.key, document.locale), document)
-  const utils = renderWithProviders(
+  // Through a router, because the summary's affected entries are links: an
+  // `href` is something only a router can build, and the environment rides in
+  // the address rather than in a prop.
+  const utils = await renderWithRouter(
     <PublishControls
       slug="acme"
       env="main"
@@ -36,6 +42,7 @@ function controls(overrides: Partial<Parameters<typeof PublishControls>[0]> = {}
       onUnpublish={vi.fn()}
       {...overrides}
     />,
+    path,
   )
   return { ...utils, onPublish }
 }
@@ -47,7 +54,7 @@ async function openDialog() {
 
 describe('the publish confirmation', () => {
   it('asks before publishing, and publishes on confirm', async () => {
-    const { onPublish } = controls()
+    const { onPublish } = await controls()
     const dialog = await openDialog()
     expect(onPublish).not.toHaveBeenCalled()
     expect(await within(dialog).findByText('Version 2 goes live for readers.')).toBeInTheDocument()
@@ -58,21 +65,18 @@ describe('the publish confirmation', () => {
 
   it('waits for the answer before offering the button', async () => {
     server.use(http.get(IMPACT, async () => delay('infinite')))
-    controls()
+    await controls()
     const dialog = await openDialog()
     expect(within(dialog).getByText('Checking what this changes…')).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: 'Publish' })).toBeDisabled()
   })
 
   it('lists the live documents the publish updates, and the locales served by fallback', async () => {
-    const intro = state.documents.get(documentId('docs/intro', 'en-US'))!
-    state.documents.set(
-      documentId('docs/intro', 'en-US'),
-      // `json`, because only a structured body can hold a reference: the seed's
-      // `docs/intro` is Markdown, and Markdown points at nothing.
-      fx.documentView({ ...intro, type: 'json', content: { hero: { $ref: 'landing/hero' } } }),
-    )
-    controls()
+    // `json`, because only a structured body can hold a reference: the seed's
+    // `docs/intro` is Markdown, and Markdown points at nothing. The live version
+    // with it, because the summary asks what readers are served.
+    setBodies('docs/intro', 'en-US', { hero: { $ref: 'landing/hero' } })
+    await controls()
     const dialog = await openDialog()
     expect(
       await within(dialog).findByText('It also updates 1 live document that uses this one:'),
@@ -85,8 +89,115 @@ describe('the publish confirmation', () => {
     ).toBeInTheDocument()
   })
 
+  it('links each affected document so it can be opened separately, in this environment', async () => {
+    setBodies('docs/intro', 'en-US', { hero: { $ref: 'landing/hero' } })
+    await controls({}, '/p/acme/content?env=staging')
+    const dialog = await openDialog()
+
+    const link = await within(dialog).findByRole('link', { name: 'docs/intro (en-US)' })
+    // A new tab, so the draft underneath is never discarded to go and look.
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener')
+    const href = link.getAttribute('href') ?? ''
+    expect(href.startsWith('/p/acme/content/docs/intro?')).toBe(true)
+    // The environment the person is in survives, and so does the folder the
+    // tree is showing.
+    expect(href).toContain('env=staging')
+    expect(href).toContain('locale=en-US')
+    expect(href).toContain('prefix=docs%2F')
+  })
+
+  it('counts what it did not list', async () => {
+    const affects = Array.from({ length: 60 }, (_, at) => ({
+      key: `pages/p${String(at).padStart(2, '0')}`,
+      locale: 'en-US',
+    }))
+    server.use(http.get(IMPACT, () => HttpResponse.json(fx.publishImpact({ affects }))))
+    await controls()
+    const dialog = await openDialog()
+
+    expect(await within(dialog).findByText('and 10 more')).toBeInTheDocument()
+    expect(within(dialog).getAllByRole('link')).toHaveLength(50)
+    // The sentence the list answers is announced with it.
+    const announced = within(dialog)
+      .getAllByRole('status')
+      .map((region) => region.textContent ?? '')
+      .join(' ')
+    expect(announced).toContain('It also updates 60 live documents that use this one:')
+  })
+
+  it('says where the list stops when the API stopped first', async () => {
+    const affects = Array.from({ length: 200 }, (_, at) => ({
+      key: `pages/p${String(at).padStart(3, '0')}`,
+      locale: 'en-US',
+    }))
+    server.use(
+      http.get(IMPACT, () =>
+        HttpResponse.json(fx.publishImpact({ affects, affectsTruncated: true })),
+      ),
+    )
+    await controls()
+    const dialog = await openDialog()
+
+    expect(
+      await within(dialog).findByText(
+        'Showing the first 50. The list stops at 200 documents per level, two levels deep, so there may be more.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('points a blocker at the document it is about', async () => {
+    server.use(
+      http.get(IMPACT, () =>
+        HttpResponse.json(
+          fx.publishImpact({
+            problems: { 'content.hero': 'Publish "components/hero" first.' },
+            blockers: [
+              {
+                path: 'content.hero',
+                message: 'Publish "components/hero" first.',
+                target: 'components/hero',
+              },
+            ],
+          }),
+        ),
+      ),
+    )
+    await controls()
+    const dialog = await openDialog()
+
+    expect(
+      await within(dialog).findByText('hero: Publish "components/hero" first.'),
+    ).toBeInTheDocument()
+    const link = within(dialog).getByRole('link', { name: 'Open components/hero' })
+    expect(link.getAttribute('href') ?? '').toContain('/p/acme/content/components/hero')
+  })
+
+  it('keeps Publish unavailable when a refresh fails over a summary it already had', async () => {
+    let broken = false
+    server.use(
+      http.get(IMPACT, () =>
+        broken
+          ? HttpResponse.json({ error: 'internal', message: 'Broke.' }, { status: 500 })
+          : undefined,
+      ),
+    )
+    await controls()
+    const first = await openDialog()
+    await within(first).findByText('Version 2 goes live for readers.')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    // Reopened after the API went down: the cached answer is still on screen,
+    // and it is no longer something a publish may be confirmed over.
+    broken = true
+    const again = await openDialog()
+    expect(await within(again).findByRole('alert')).toHaveTextContent('Broke.')
+    expect(within(again).getByRole('button', { name: 'Publish' })).toBeDisabled()
+  })
+
   it('says when the live version is already this one', async () => {
-    controls({
+    await controls({
       document: fx.documentView({ key: 'landing/hero', version: 2, publishedVersion: 2 }),
     })
     const dialog = await openDialog()
@@ -104,16 +215,33 @@ describe('the publish confirmation', () => {
       version: 2,
       status: 'published',
       affects: [],
+      affectsLimit: 200,
+      affectsDepth: 2,
       fallbackLocales: [],
       problems: { 'content.hero': 'Publish "components/hero" first.' },
+      blockers: [
+        {
+          path: 'content.hero',
+          message: 'Publish "components/hero" first.',
+          target: 'components/hero',
+        },
+      ],
     }
     server.use(http.get(IMPACT, () => HttpResponse.json(view)))
-    const { onPublish } = controls()
+    const { onPublish } = await controls()
     const dialog = await openDialog()
     expect(await within(dialog).findByText('Publishing would be refused:')).toBeInTheDocument()
     // `pathLedMessage` drops the `content.` every body path is keyed with: on a
     // screen with no form, the body is the only thing a path could be into.
     expect(within(dialog).getByText('hero: Publish "components/hero" first.')).toBeInTheDocument()
+    // And announced rather than merely printed: why the button is unavailable
+    // is the one thing somebody who cannot see it go grey has to be told.
+    const announced = within(dialog)
+      .getAllByRole('status')
+      .map((region) => region.textContent ?? '')
+      .join(' ')
+    expect(announced).toContain('Publishing would be refused:')
+    expect(announced).toContain('hero: Publish "components/hero" first.')
     const confirm = within(dialog).getByRole('button', { name: 'Publish' })
     expect(confirm).toBeDisabled()
     await userEvent.click(confirm)
@@ -129,7 +257,7 @@ describe('the publish confirmation', () => {
           : undefined,
       ),
     )
-    controls()
+    await controls()
     const dialog = await openDialog()
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Broke.')
     expect(within(dialog).getByRole('button', { name: 'Publish' })).toBeDisabled()
@@ -143,7 +271,7 @@ describe('the publish confirmation', () => {
     // route needs `content:publish` — the editor role for a person. A viewer
     // opening the dialog gets the refusal in it and no way past.
     state.role = 'viewer'
-    controls()
+    await controls()
     const dialog = await openDialog()
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'This needs the editor role.',
@@ -155,7 +283,7 @@ describe('the publish confirmation', () => {
     const onPublish = vi.fn(async () => {
       throw new Error('refused')
     })
-    controls({ onPublish, publishError: 'This needs the editor role.' })
+    await controls({ onPublish, publishError: 'This needs the editor role.' })
     const dialog = await openDialog()
     await within(dialog).findByText('Version 2 goes live for readers.')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Publish' }))
@@ -166,7 +294,7 @@ describe('the publish confirmation', () => {
   })
 
   it('still refuses to open while there are unsaved edits', async () => {
-    controls({ dirty: true })
+    await controls({ dirty: true })
     await userEvent.click(screen.getByRole('button', { name: 'Publish' }))
     expect(screen.queryByRole('dialog')).toBeNull()
   })

@@ -325,7 +325,7 @@ export interface paths {
         put?: never;
         /**
          * Publish documents
-         * @description Moves the pointer delivery reads, for up to 200 documents in one transaction, at one instant — so "what was live at T" has a single answer for the whole set. Needs `content:publish`, which a key can hold without ever being allowed to change a byte of content. 200 rather than 201: nothing was created. A document named twice is one target: the response carries one entry per distinct `key`+`locale`, so it can be shorter than the request. Bad input is reported two ways on purpose — a bad key is a 422 keyed by `key` when the grammar rejects it and by the key itself (`landing/typo`) when it names nothing, while a body a schema refuses is keyed by the entry that sent it (`documents.3.content.title`), because that one is about a position in the batch. A document whose current version has gone missing is refused with a 500 rather than published as an empty page: that is corruption, and the key is named in the log. A translation is measured against its resolved body — this locale’s fields over the default locale’s *published* ones — so publishing a translation over an unpublished default locale is refused rather than serving a hole. Publishing the pair in one call is one decision and is accepted. The check is one-directional: only the documents of the batch are measured, so publishing a change to the default locale alone is not re-checked against the translations already live that inherit from it. A rich text field is sanitised here as well as on save, against the schema that will be serving it: a field that became `richtext` after a body was stored has never met the sanitiser, so the version being published is rewritten and re-hashed before it goes live — and its `preview` re-derived from the rewritten body, so no listing labels a row out of markup the stored version no longer holds. Sanitising is idempotent, so a body that is already clean is left exactly as it is. A link’s `ref` is checked here too, for the same liveness a typed reference is: publishing a document whose link points at a draft is refused unless the target is in the same call.
+         * @description Moves the pointer delivery reads, for up to 200 documents in one transaction, at one instant — so "what was live at T" has a single answer for the whole set. Needs `content:publish`, which a key can hold without ever being allowed to change a byte of content. 200 rather than 201: nothing was created. A document named twice is one target: the response carries one entry per distinct `key`+`locale`, so it can be shorter than the request. Bad input is reported two ways on purpose — a bad key is a 422 keyed by `key` when the grammar rejects it and by the key itself (`landing/typo`) when it names nothing, while a body a schema refuses is keyed by the entry that sent it (`documents.3.content.title`), because that one is about a position in the batch. A document whose current version has gone missing is refused with a 500 rather than published as an empty page: that is corruption, and the key is named in the log. A translation is measured against its resolved body — this locale’s fields over the default locale’s *published* ones — so publishing a translation over an unpublished default locale is refused rather than serving a hole. Publishing the pair in one call is one decision and is accepted. The check is one-directional: only the documents of the batch are measured, so publishing a change to the default locale alone is not re-checked against the translations already live that inherit from it. A rich text field is sanitised here as well as on save, against the schema that will be serving it: a field that became `richtext` after a body was stored has never met the sanitiser, so the version being published is rewritten and re-hashed before it goes live — and its `preview` re-derived from the rewritten body, so no listing labels a row out of markup the stored version no longer holds. Sanitising is idempotent, so a body that is already clean is left exactly as it is. A link’s `ref` is checked here too, for the same liveness a typed reference is: publishing a document whose link points at a draft is refused unless the target is in the same call. An entry may carry `version`, the version whose summary the caller read: it is a precondition rather than a choice of what to publish, and a draft that has moved past it is refused with 409 `conflict` naming both versions, inside the transaction and before any write. A caller that names no version publishes whatever is current, exactly as before.
          */
         post: operations["publishing.publish"];
         delete?: never;
@@ -1189,7 +1189,13 @@ export interface components {
             role: "viewer" | "editor" | "owner" | null;
             limits: components["schemas"]["ProjectLimits"];
         };
-        /** @description What publishing this document would do, computed by running every check the publish runs and then rolling back. `affects` lists live documents whose *published* body inlines this key, two hops deep — the same distance the delivery cache forgets on a publish. Publishing a non-default locale lists each affected document once, under the locale of the reader whose rendering changes: an inlined reference is resolved in the reader’s locale, so a referrer live only in the default locale is reached too. Two things are left out of `affects`: a draft that dropped a reference its live version still holds, because `refs[]` follows the draft; and a document that only *links* to this key, because a link is served as written and reading it is a second request. `fallbackLocales` is only ever non-empty when the default locale is being published. `problems` empty means the publish would go through. */
+        /** @description One entry of `problems`, taken apart: `path` is the field the refusal is reported at, `message` is the sentence, and `target` is the key of the document the refusal is about — `null` when it is about this body alone, such as a field the schema requires and the body does not hold. */
+        PublishBlocker: {
+            path: string;
+            message: string;
+            target: string | null;
+        };
+        /** @description What publishing this document would do, computed by running every check the publish runs and then rolling back. `affects` lists live documents whose *published* body inlines this key, two hops deep — the same distance the delivery cache forgets on a publish. Publishing a non-default locale lists each affected document once, under the locale of the reader whose rendering changes: an inlined reference is resolved in the reader’s locale, so a referrer live only in the default locale is reached too. What is left out of `affects`: a document that only *links* to this key, because a link is served as written and reading it is a second request; anything past `affectsLimit` documents at one level, which sets `affectsTruncated`; and anything more than `affectsDepth` levels away. `fallbackLocales` is only ever non-empty when the default locale is being published. `problems` empty means the publish would go through, and `blockers` is the same list with the document each refusal is about. */
         PublishImpactView: {
             key: string;
             locale: string;
@@ -1202,10 +1208,13 @@ export interface components {
             }[];
             /** @enum {boolean} */
             affectsTruncated?: true;
+            affectsLimit: number;
+            affectsDepth: number;
             fallbackLocales: string[];
             problems: {
                 [key: string]: string;
             };
+            blockers: components["schemas"]["PublishBlocker"][];
         };
         /** @description The state of every document in the batch after the call. */
         PublishResponse: {
@@ -3061,6 +3070,7 @@ export interface operations {
                     documents: {
                         key: string;
                         locale?: string;
+                        version?: number;
                     }[];
                 };
             };

@@ -142,8 +142,17 @@ describe('the delivery cache', () => {
     const LOCALES = ['en-US', 'de-DE']
     let documents: Model<DocumentDocument>
 
-    /** One row whose current version points at `refs`. */
-    async function referrer(key: string, refs: string[], deleted = false): Promise<void> {
+    /**
+     * One row whose current version points at `refs` and whose live version
+     * points at `publishedRefs` — the same keys unless a test says otherwise,
+     * which is what a row that has never been edited since its publish holds.
+     */
+    async function referrer(
+      key: string,
+      refs: string[],
+      deleted = false,
+      publishedRefs: string[] = refs,
+    ): Promise<void> {
       await documents.create({
         projectId: new Types.ObjectId(projectId),
         envId: new Types.ObjectId(envId),
@@ -151,6 +160,7 @@ describe('the delivery cache', () => {
         locale: 'en-US',
         type: 'json',
         refs,
+        publishedRefs,
         createdBy: 'user:test',
         deletedAt: deleted ? new Date() : null,
       })
@@ -228,6 +238,17 @@ describe('the delivery cache', () => {
       expect(await cached('deep/top')).toBe(1)
     })
 
+    it('still purges a page whose draft dropped the reference its live version holds', async () => {
+      // What readers are served still inlines `stale/leaf`; only the draft has
+      // let go of it. The purge follows what is live.
+      await referrer('stale/page', [], false, ['stale/leaf'])
+      await warm('stale/page')
+
+      await cache.invalidateReferrers(projectId, envId, 'stale/leaf')
+
+      expect(await cached('stale/page')).toBe(0)
+    })
+
     it('ignores a referrer that has been deleted', async () => {
       await referrer('gone/page', ['gone/leaf'], true)
       await warm('gone/page')
@@ -271,7 +292,10 @@ describe('the delivery cache', () => {
     const ASSET = 'a'.repeat(26)
     let documents: Model<DocumentDocument>
 
-    /** One live row in `envId` whose body holds `assets` and whose refs point at `refs`. */
+    /**
+     * One live row in `envId` whose body holds `assets` and whose refs point at
+     * `refs` — live and draft alike, as an unedited published row holds them.
+     */
     async function holder(
       envId: string,
       key: string,
@@ -287,6 +311,7 @@ describe('the delivery cache', () => {
         type: 'json',
         assets,
         refs,
+        publishedRefs: refs,
         createdBy: 'user:test',
         deletedAt: options.deleted ? new Date() : null,
       })

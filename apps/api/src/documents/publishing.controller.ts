@@ -32,20 +32,36 @@ import type { PublishImpactView } from './views'
  */
 const MAX_DOCUMENTS = 200
 
-const publishSchema = z.object({
-  documents: z
-    .array(
-      z.object({
-        // Checked against the key grammar in the service, which is also where
-        // a key arriving from any other route is checked.
-        key: z.string('Name the document to publish.'),
-        locale: z.string().optional(),
-      }),
-      'Name the documents to publish.',
-    )
-    .min(1, 'Name at least one document.')
-    .max(MAX_DOCUMENTS, `Publish at most ${MAX_DOCUMENTS} documents at a time.`),
+/** What a `version` that is not one this API ever handed out is told. */
+const BAD_VERSION = 'Name a version this API gave you.'
+
+/** The two fields both directions take; `key` is checked against the grammar in the service. */
+const targetSchema = z.object({
+  key: z.string('Name the document to publish.'),
+  locale: z.string().optional(),
 })
+
+const batch = <Entry extends z.ZodType>(entry: Entry) =>
+  z.object({
+    documents: z
+      .array(entry, 'Name the documents to publish.')
+      .min(1, 'Name at least one document.')
+      .max(MAX_DOCUMENTS, `Publish at most ${MAX_DOCUMENTS} documents at a time.`),
+  })
+
+const publishSchema = batch(
+  targetSchema.extend({
+    // The version the caller reviewed, not a choice of what to publish: a draft
+    // that has moved past it is a 409 rather than a publish of content nobody
+    // read. Optional, so every caller that names nothing is unchanged.
+    version: z.number(BAD_VERSION).int(BAD_VERSION).positive(BAD_VERSION).optional(),
+  }),
+)
+
+// Its own schema rather than the publish's: there is no version to hold a
+// pointer at when the pointer is being cleared, so the field does not exist
+// here and a body carrying one is not quietly honoured.
+const unpublishSchema = batch(targetSchema)
 
 /** What a publish or an unpublish answers: one entry per document asked for. */
 export type PublishResponse = { results: PublishResult[] }
@@ -123,7 +139,12 @@ export class PublishingController {
       'is idempotent, so a body that is already clean is ' +
       'left exactly as it is. A link’s `ref` is checked here too, for the same liveness a ' +
       'typed reference is: publishing a document whose link points at a draft is refused ' +
-      'unless the target is in the same call.',
+      'unless the target is in the same call. ' +
+      'An entry may carry `version`, the version whose summary the caller read: it is a ' +
+      'precondition rather than a choice of what to publish, and a draft that has moved ' +
+      'past it is refused with 409 `conflict` naming both versions, inside the ' +
+      'transaction and before any write. A caller that names no version publishes ' +
+      'whatever is current, exactly as before.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
     body: publishSchema,
@@ -133,7 +154,7 @@ export class PublishingController {
     errors: ['forbidden', 'notFound', 'conflict', 'validation'],
   })
   async publish(@Req() req: Request, @Body() body: unknown): Promise<PublishResponse> {
-    const documents = parse(body, COULD_NOT_PUBLISH)
+    const documents = parse(publishSchema, body, COULD_NOT_PUBLISH)
     return { results: await this.publishing.publish(contextOf(req), documents) }
   }
 
@@ -160,14 +181,14 @@ export class PublishingController {
       'together when that matters.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'env'],
-    body: publishSchema,
+    body: unpublishSchema,
     status: 200,
     response: view('PublishResponse'),
     responseDescription: 'One entry per document asked for.',
     errors: ['forbidden', 'notFound', 'conflict', 'validation'],
   })
   async unpublish(@Req() req: Request, @Body() body: unknown): Promise<PublishResponse> {
-    const documents = parse(body, COULD_NOT_UNPUBLISH)
+    const documents = parse(unpublishSchema, body, COULD_NOT_UNPUBLISH)
     return { results: await this.publishing.unpublish(contextOf(req), documents) }
   }
 
@@ -224,8 +245,12 @@ export class PublishingController {
 }
 
 /** The batch out of the body, or a 422 under the heading the route carries. */
-function parse(body: unknown, message: string) {
-  const parsed = publishSchema.safeParse(body)
+function parse(
+  schema: typeof publishSchema | typeof unpublishSchema,
+  body: unknown,
+  message: string,
+) {
+  const parsed = schema.safeParse(body)
   if (!parsed.success) throw new FieldValidationException(zodToFields(parsed.error), message)
   return parsed.data.documents
 }

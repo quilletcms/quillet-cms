@@ -147,6 +147,21 @@ export const referencesViewSchema = z.strictObject({ usedBy: z.array(referenceUs
     'exactly what somebody opens this to find.',
 })
 
+/** `PublishBlocker`: one reason a publish would be refused, and what it is about. */
+export const publishBlockerSchema = z
+  .strictObject({
+    path: z.string(),
+    message: z.string(),
+    target: z.string().nullable(),
+  })
+  .meta({
+    description:
+      'One entry of `problems`, taken apart: `path` is the field the refusal is reported ' +
+      'at, `message` is the sentence, and `target` is the key of the document the refusal ' +
+      'is about — `null` when it is about this body alone, such as a field the schema ' +
+      'requires and the body does not hold.',
+  })
+
 /** `PublishImpactView`: what publishing one document would do, before it is done. */
 export const publishImpactViewSchema = z
   .strictObject({
@@ -159,12 +174,17 @@ export const publishImpactViewSchema = z
     affects: z.array(z.strictObject({ key: z.string(), locale: z.string() })),
     /** Present, and `true`, when a hop found more than the cap. */
     affectsTruncated: z.literal(true).optional(),
+    /** The cap itself, and how deep the walk goes: the dialog labels its limits from these. */
+    affectsLimit: z.number().int(),
+    affectsDepth: z.number().int(),
     fallbackLocales: z.array(z.string()),
     /**
      * Field path → message, as the publish’s own 422 keys them minus the
      * `documents.N.` prefix.
      */
     problems: z.record(z.string(), z.string()),
+    /** The same refusals, one per entry, with the document each is about. */
+    blockers: z.array(publishBlockerSchema),
   })
   .meta({
     description:
@@ -174,12 +194,13 @@ export const publishImpactViewSchema = z
       'cache forgets on a publish. Publishing a non-default locale lists each affected ' +
       'document once, under the locale of the reader whose rendering changes: an inlined ' +
       'reference is resolved in the reader’s locale, so a referrer live only in the ' +
-      'default locale is reached too. Two things are left out of `affects`: a draft that ' +
-      'dropped a reference its live version still holds, because `refs[]` follows the ' +
-      'draft; and a document that only *links* to this key, because a link is served as ' +
-      'written and reading it is a second request. `fallbackLocales` is only ever ' +
-      'non-empty when the default locale is being published. `problems` empty means the ' +
-      'publish would go through.',
+      'default locale is reached too. What is left out of `affects`: a document that only ' +
+      '*links* to this key, because a link is served as written and reading it is a second ' +
+      'request; anything past `affectsLimit` documents at one level, which sets ' +
+      '`affectsTruncated`; and anything more than `affectsDepth` levels away. ' +
+      '`fallbackLocales` is only ever non-empty when the default locale is being ' +
+      'published. `problems` empty means the publish would go through, and `blockers` is ' +
+      'the same list with the document each refusal is about.',
   })
 
 /** `TranslationStatus`: how complete one locale of a key is. */
