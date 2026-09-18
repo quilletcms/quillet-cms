@@ -628,7 +628,14 @@ export function DocumentEditor({
               there is anywhere else to go. A project with one locale has no
               translations, and an empty list saying so would be furniture. */}
           {translatable ? (
-            <TranslationsPanel slug={slug} env={env} documentKey={doc.key} locale={doc.locale} />
+            <TranslationsPanel
+              slug={slug}
+              env={env}
+              documentKey={doc.key}
+              locale={doc.locale}
+              defaultLocale={defaultLocale}
+              dirty={dirty}
+            />
           ) : null}
 
           {inherits ? (
