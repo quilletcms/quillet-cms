@@ -20,17 +20,20 @@ export const copy = {
   oauthError: (code: string | undefined, provider: string | undefined): string => {
     const name = providerName(provider)
     const who = name ? `${name} sign-in` : 'Sign-in'
+    // Nobody named: the sentence loses the name rather than filling the hole
+    // with "provider", which is a word for a spec and not for a person.
+    const account = name ? `Your ${name} account` : 'Your account'
     switch (code) {
       case 'oauth_denied':
         return `${who} was cancelled.`
       case 'oauth_state':
         return 'That sign-in link has expired. Try again.'
       case 'oauth_no_email':
-        return `Your ${name ?? 'provider'} account has no verified email address, so it cannot be used here.`
+        return `${account} has no verified email address, so it cannot be used here.`
       case 'oauth_not_member':
         return name === 'Google'
-          ? 'Your Google account is not in a domain that is allowed to sign in here.'
-          : `Your ${name ?? 'provider'} account is not in an organisation that is allowed to sign in here.`
+          ? `${account} is not in a domain that is allowed to sign in here.`
+          : `${account} is not in an organisation that is allowed to sign in here.`
       default:
         return `${who} did not complete. Try again in a moment.`
     }

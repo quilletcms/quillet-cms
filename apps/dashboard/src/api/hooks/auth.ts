@@ -38,13 +38,17 @@ export type AuthOptionsView = components['schemas']['AuthOptionsView']
  * What the sign-in page may offer. Decided by the environment at boot, so it
  * never goes stale within a page's life — and never *required*: a page that
  * cannot fetch it draws the password form alone.
+ *
+ * Retried like any other query (spec §6). Not being required is a reason to
+ * carry on without it, not a reason to give up on the first flake: a retry
+ * that lands is the difference between a person seeing the button they came
+ * for and being sent to hunt for their password.
  */
 export const authOptionsQuery = () =>
   queryOptions({
     queryKey: qk.authOptions(),
     queryFn: async (): Promise<AuthOptionsView> => (await api.GET('/api/v1/auth/options')).data!,
     staleTime: Infinity,
-    retry: false,
   })
 
 /**
