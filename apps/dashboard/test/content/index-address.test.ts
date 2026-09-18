@@ -24,6 +24,17 @@ describe('the remembered index address', () => {
     expect(recallIndexAddress('acme', 'main')).toBeNull()
   })
 
+  it('does not call a folder on its own a list to come back to', () => {
+    // The tree is on screen beside the editor, so a link back to the folder it
+    // is already showing would be furniture. With a view beside it, the folder
+    // is part of the list and is kept.
+    rememberIndexAddress('acme', 'main', { prefix: 'docs/' })
+    expect(recallIndexAddress('acme', 'main')).toBeNull()
+
+    rememberIndexAddress('acme', 'main', { view: 'missing', prefix: 'docs/' })
+    expect(recallIndexAddress('acme', 'main')).toEqual({ view: 'missing', prefix: 'docs/' })
+  })
+
   it('drops values that are not what the index writes', () => {
     window.sessionStorage.setItem('quillet:index:acme:main', JSON.stringify({ view: 42, q: 'hi' }))
     expect(recallIndexAddress('acme', 'main')).toEqual({ q: 'hi' })

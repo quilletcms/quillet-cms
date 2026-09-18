@@ -59,7 +59,14 @@ export const Route = createFileRoute('/_app/p/$project/content/')({
  */
 function ContentRoot() {
   const { prefix = '' } = docs.useSearch()
-  return prefix === '' ? <ContentIndex /> : <FolderSummary />
+  const { view } = Route.useSearch()
+  useRememberedAddress()
+  // A View is a question about unfinished work, and standing in a folder
+  // narrows that question rather than replacing it with the folder's summary —
+  // which is what makes the folder one of the queue's three filters rather
+  // than a way out of it.
+  if (view !== undefined) return <QueueIndex view={view} />
+  return prefix === '' ? <AllContent /> : <FolderSummary />
 }
 
 /**
@@ -154,12 +161,6 @@ const PAGE = 200
  * and the narrowing is client-side. Drawing them is the expense, which is what
  * the page cap is for.
  */
-function ContentIndex() {
-  const { view } = Route.useSearch()
-  useRememberedAddress()
-  return view === undefined ? <AllContent /> : <QueueIndex view={view} />
-}
-
 /**
  * Keeps this screen's address where the editor can find it again.
  *
