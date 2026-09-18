@@ -6,6 +6,7 @@ import {
   type FolderSettingsChangedEvent,
 } from '../documents/folders.events'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from '../documents/publishing.events'
+import { DOCUMENTS_IMPORTED, type DocumentsImportedEvent } from '../import/import.events'
 import {
   ENVIRONMENT_DELETED,
   type EnvironmentDeletedEvent,
@@ -47,6 +48,14 @@ import { DeliveryCacheService } from './delivery-cache.service'
  * is retired at once, and its keys have already been revoked, so what remains
  * is only the TTL's worth of entries a reader with a stale key could not reach
  * anyway.
+ *
+ * An import is the sixth, and the only one that is about a whole environment
+ * arriving at once: a restore writes every document of an environment and its
+ * publish pointers in one transaction, so every content answer and every
+ * listing addressed to it is wrong together. It is answered with the purge an
+ * environment deletion gets — the content dropped by pattern and the listings
+ * retired by generation — because a per-key invalidation would be one round
+ * trip per restored document to say the same thing.
  *
  * An asset changing is the fifth, and the second raised by something that is
  * not a publish at all: what delivery inlines where a body holds a pointer is
@@ -116,6 +125,19 @@ export class DeliveryInvalidationListener {
       await this.cache.invalidateAssetReferrers(event.projectId, event.assetId)
     } catch (err) {
       this.report(`asset ${event.assetId} in project ${event.projectId}`, err)
+    }
+  }
+
+  @OnEvent(DOCUMENTS_IMPORTED)
+  async onDocumentsImported(event: DocumentsImportedEvent): Promise<void> {
+    try {
+      // The same purge a deleted environment gets, and for the same reason: the
+      // whole environment moved at once, and nothing cached against it is still
+      // true. The generation bump is what retires the listings, which is the
+      // half no per-key purge can address.
+      await this.cache.invalidateEnvironment(event.projectId, event.envId)
+    } catch (err) {
+      this.report(`environment ${event.env} (${event.envId}) after an import`, err)
     }
   }
 

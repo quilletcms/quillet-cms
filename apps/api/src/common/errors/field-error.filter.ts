@@ -63,22 +63,34 @@ function messageOf(body: { message?: unknown }, status: number): string {
 /**
  * A failure raised by the body parser rather than by application code.
  *
- * `http-errors`, which body-parser raises through, tags every one of these with
- * a `type` and the status it should answer with — `entity.too.large` at 413,
+ * `http-errors`, which body-parser raises through, tags most of these with a
+ * `type` and the status it should answer with — `entity.too.large` at 413,
  * `entity.parse.failed` at 400. They are the caller's mistake, not ours, so
  * they are neither logged as incidents nor flattened into a 500.
+ *
+ * `type` is *not* required, which matters for exactly one shape: a body that
+ * announces `Content-Encoding: gzip` and is not gzip. body-parser hands zlib's
+ * own error straight through `createError(400, err)`, so it arrives with a
+ * status and no category — and a corrupt or truncated upload of a 200MB
+ * archive, which is the failure the import route exists to expect, would
+ * otherwise be a 500 that pages somebody about the caller's bad file. What is
+ * required instead is `http-errors`' own signature, `status` and `statusCode`
+ * agreeing, which no application error carries by accident. `HttpException` is
+ * handled before this and never reaches it.
  */
-type BodyParserError = Error & { status: number; type: string; limit?: number }
+type BodyParserError = Error & { status: number; type?: string; limit?: number }
 
 function asBodyParserError(exception: unknown): BodyParserError | null {
   if (!(exception instanceof Error)) return null
-  const { type, status } = exception as Partial<BodyParserError>
-  const ours =
-    typeof type === 'string' &&
+  const { type, status, statusCode } = exception as Partial<
+    BodyParserError & { statusCode: number }
+  >
+  const is4xx =
     typeof status === 'number' &&
     Number.isInteger(status) &&
     status >= HttpStatus.BAD_REQUEST &&
     status < HttpStatus.INTERNAL_SERVER_ERROR
+  const ours = is4xx && (typeof type === 'string' || statusCode === status)
   return ours ? (exception as BodyParserError) : null
 }
 

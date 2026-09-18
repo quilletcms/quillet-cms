@@ -1559,6 +1559,75 @@ concept, for finding a file in the dashboard — not a delivery one.
 - **Tags and video transcoding.** A file is organised by folder (above), not
   by label, and a video is stored and served as it arrived.
 
+## Backing up and restoring a project
+
+`quillet backup` reads a whole project out through the management API — every
+environment, every document with its version history and publish pointer, every
+media folder and every asset with its bytes — and writes it as a versioned
+archive. Putting one back is three calls, because an archive's bytes can be
+gigabytes and a single request has no resume and no way to verify anything
+before it writes it.
+
+```bash
+# 1. Stage: the archive's JSON, minus the asset bytes. Nothing is written into
+#    the project yet — this is where every refusal lives.
+curl -s -X POST "$API/api/v1/projects/handbook/import" \
+  -H 'Content-Type: application/json' --data-binary @archive.json
+# {"id":"66f1c0b8a1b2c3d4e5f60718","expiresAt":"...",
+#  "assets":{"needed":["b7k2m9x4q1w8e5r3t6y2u1i8o4"],"reused":[]},
+#  "environments":["prod","staging"]}
+
+# 2. Bytes: one raw PUT per file the answer asked for, hashed against the
+#    archive's own sha256 and sniffed as an upload is. Resumable — GET the
+#    import to see what is still missing.
+curl -s -X PUT "$API/api/v1/projects/handbook/import/66f1.../assets/b7k2m9x4q1w8e5r3t6y2u1i8o4" \
+  -H 'Content-Type: application/octet-stream' --data-binary @assets/b7k2m9x4q1w8e5r3t6y2u1i8o4
+
+# 3. Commit: one transaction per environment.
+curl -s -X POST "$API/api/v1/projects/handbook/import/66f1.../commit" \
+  -H 'Content-Type: application/json' -d '{}'
+# {"committed":["prod","staging"],
+#  "counts":{"documents":42,"versions":97,"assets":6,"published":18},
+#  "warnings":[]}
+```
+
+**What "as it was" means.** The commit writes the archive's own version numbers,
+content hashes, messages, authors and timestamps, its asset ids and its publish
+pointers — including a publish pointer that is _not_ at the draft head, which is
+the one shape a restore built out of `sync/bulk` and `publish` can never
+reproduce. `createdBy` is copied as the string it was and never trusted for
+anything: authorisation is the importer's, and history merely records what the
+archive said. Only five fields are recomputed, with the same functions a save
+uses, because they are the body read a second way rather than facts about the
+past: `refs`, `publishedRefs`, `assets`, `preview` and the schema binding.
+
+**What it refuses.** A target environment that holds any document at all,
+deleted ones included (409 `not_empty`) — a restore reproduces a state, and
+merging one into live content is what promotion is for; a locale the project
+does not have; a version history with a gap in it, or one whose `contentHash`
+does not match the body beside it when recomputed here; a `{"$ref": …}` at a key
+the same environment's archive does not carry, or a `{"$asset": …}` at a file
+neither the archive nor the project holds; and an asset id this project — or
+another project on this instance, because an asset id is the primary key of the
+whole collection — is already using for something else, or is already holding
+the archive's bytes under an id of its own (409 `asset_conflict`, with the
+reason given per id).
+Bodies are **not** re-validated against the schemas: a restore puts back what
+was valid when it was written, and what the schemas now in force refuse comes
+back under `warnings` instead of refusing the restore.
+
+A staged import lives an hour and can be abandoned with `DELETE`, which removes
+its staged rows and every byte it uploaded that no asset row has come to name;
+a sweeper does the same for one nobody finishes. The exception is what a partial
+commit already wrote — after a 207 the asset rows are in, and the environment
+that succeeded is serving those files, so abandoning the retry leaves them
+alone. The body limit for the stage call alone is `IMPORT_MAX_BYTES`
+(256MB by default) rather than `JSON_BODY_LIMIT`, because an archive's metadata
+is every version of every document with its body; the CLI sends it gzipped and
+the API decodes it before measuring. Importing needs `editor`, or a key holding
+`content:write` **and** `content:publish` — the commit sets publish pointers —
+and a key bound to one environment may import only into that one.
+
 ## Browser verification
 
 The dashboard's screens are checked in a real browser, at two widths, against a
@@ -1759,6 +1828,7 @@ the two in step.
 | `DELIVERY_PREAUTH_RATE_LIMIT_WINDOW_MS` | `60000` | Length of that window.                                                                                                                                   |
 | `KEY_VERIFY_CONCURRENCY`                | `4`     | How many API key verifications may hash at once in one process.                                                                                          |
 | `JSON_BODY_LIMIT`                       | `10mb`  | Largest request body read. Over it is a 413.                                                                                                             |
+| `IMPORT_MAX_BYTES`                      | `256mb` | The same, for `POST …/import` alone: an archive's metadata is every version of every document with its body.                                             |
 | `SHUTDOWN_GRACE_MS`                     | `10000` | How long a shutdown waits for in-flight requests. It also caps how long a reader waits for a variant somebody else is making — see the deployment notes. |
 
 Signing in has a group of its own. Each provider sits behind a switch, and its
@@ -1840,7 +1910,13 @@ the request is refused with a 503 rather than admitted uncounted.
 **Body limit.** `JSON_BODY_LIMIT` defaults to `10mb`, which is sized for
 `sync/bulk`: one push carries up to 500 documents. A body over the limit comes
 back as `413` with `{"error":"payload_too_large","message":"…"}`, which a client
-should treat as "split the batch and retry" rather than as a failure.
+should treat as "split the batch and retry" rather than as a failure. One route
+has a ceiling of its own: `POST …/import` reads up to `IMPORT_MAX_BYTES`
+(`256mb`), because an archive's metadata is every version of every document with
+its body. It is raised for that route rather than for the whole API — a body
+limit is a denial-of-service control, and raising it everywhere so that one
+endpoint can work gives every other endpoint the same allowance. An ingress in
+front of the API needs the larger number on that path.
 
 **Asset storage.** `ASSET_BACKEND=disk` writes under `ASSET_DISK_ROOT`, and every
 replica must see the same directory — a `ReadWriteMany` volume, or exactly one

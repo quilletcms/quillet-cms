@@ -1,0 +1,965 @@
+import { ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common'
+import { InjectModel } from '@nestjs/mongoose'
+import { Types, type Model } from 'mongoose'
+import { createReadStream } from 'node:fs'
+import { actorRef, type Actor } from '../auth/actor'
+import { isAssetId } from '../assets/asset-id'
+import { collectAssetReferences } from '../assets/asset-references'
+import {
+  folderNameProblem,
+  MAX_FOLDER_DEPTH,
+  normaliseFolderName,
+} from '../assets/folders/folder-name'
+import { Asset, type AssetDocument } from '../assets/schemas/asset.schema'
+import { sniffMime } from '../assets/sniff'
+import { scanSvg, UNSAFE_SVG } from '../assets/svg-scanner'
+import { ASSET_STORE, assetPrefix, originalKey, type AssetStore } from '../assets/store/asset-store'
+import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
+import { QuotaExceededException } from '../common/errors/quota-exceeded'
+import { StorageUnavailableException } from '../common/errors/storage-unavailable'
+import { WriteConflictException } from '../common/errors/write-conflict'
+import { ConfigService } from '../config/config.module'
+import { contentHash } from '../documents/content-hash'
+import { KEY_BOUND_TO_OTHER_ENV } from '../documents/environment-param'
+import { InvalidKeyError, parseKey } from '../documents/key.util'
+import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
+import { EnvironmentsService } from '../environments/environments.service'
+import type { ProjectDocument } from '../projects/schemas/project.schema'
+import { collectReferences } from '../schemas/references'
+import { SCHEMAS_PREFIX } from '../schemas/schema-key'
+import {
+  AssetConflictException,
+  AssetsMissingException,
+  EnvironmentNotEmptyException,
+  type AssetConflict,
+  type NotEmptyEnvironment,
+} from './errors'
+import {
+  ARCHIVE_FORMAT,
+  BAD_VERSION_NUMBERS,
+  bodyOf,
+  COULD_NOT_RECEIVE,
+  COULD_NOT_STAGE,
+  danglingAsset,
+  danglingFolder,
+  danglingRef,
+  DUPLICATE_FOLDER,
+  FOLDER_CYCLE,
+  folderTooDeep,
+  hashMismatch,
+  NO_SUCH_ARCHIVED_ASSET,
+  NO_SUCH_IMPORT,
+  NO_SUCH_PUBLISHED_VERSION,
+  type ArchivedAsset,
+  type ArchivedDocument,
+  type ArchivedFolder,
+  type StageImportInput,
+} from './inputs'
+import { ImportDocument, type ImportDocumentDocument } from './schemas/import-document.schema'
+import type { RawBody } from './raw-body'
+import {
+  IMPORT_COMMIT_GRACE_MS,
+  IMPORT_TTL_MS,
+  ProjectImport,
+  type ImportAsset,
+  type ProjectImportDocument,
+} from './schemas/import.schema'
+
+/**
+ * Who is asking, for which project.
+ *
+ * Project-level like `AssetContext` and for the same reason: an import writes
+ * into several environments at once, so there is no `:env` in the path to
+ * resolve one from. Which environments this actor may write into is decided in
+ * `stage`, against the key's binding.
+ */
+export type ImportContext = { project: ProjectDocument; actor: Actor }
+
+/** What `POST /import` answers. */
+export type ImportStagedView = {
+  id: string
+  expiresAt: Date
+  assets: { needed: string[]; reused: string[] }
+  environments: string[]
+}
+
+/** What `GET /import/{importId}` and a bytes upload answer. */
+export type ImportStateView = {
+  id: string
+  state: string
+  expiresAt: Date
+  environments: string[]
+  committed: string[]
+  assets: { needed: string[]; reused: string[]; received: string[]; missing: string[] }
+}
+
+/** The sentence a `documents` key that names nothing gets. */
+const NO_SUCH_ENVIRONMENT = 'No such environment in this project.'
+
+/** What an abort of an import that is mid-commit is told. */
+export const BUSY_COMMITTING =
+  'This import is being committed; wait for it to finish before aborting it.'
+
+/** The sentence an archive written by a format this route cannot read gets. */
+const badFormat = (format: unknown): string =>
+  `This route reads archive format ${ARCHIVE_FORMAT}; this one says ${JSON.stringify(format)}.`
+
+/** The sentence a locale the project does not have gets. */
+const missingLocales = (locales: string[]): string =>
+  `Add ${locales.map((locale) => `\`${locale}\``).join(', ')} to the project’s locales first.`
+
+/** What bytes nothing recognises are told, worded as an upload words it. */
+const NOT_RECOGNISED = 'This file type is not recognised.'
+
+/** The whole of a spooled file as text, for the SVG scan. */
+async function readWholeText(path: string): Promise<string> {
+  const chunks: Buffer[] = []
+  for await (const chunk of createReadStream(path)) chunks.push(chunk as Buffer)
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+/** How often the sweeper looks for imports that have run out of time. */
+export const SWEEP_INTERVAL_MS = 5 * 60_000
+
+/**
+ * The server half of backup and restore: an archive, staged and then written
+ * back into a project as it was.
+ *
+ * Three steps rather than one request, because assets can be gigabytes: the
+ * metadata is validated and stored first, the bytes arrive one at a time and
+ * are verified against the hashes that metadata carries, and the commit is a
+ * transaction per environment that needs nothing from the network. Each step is
+ * idempotent enough to retry, which is what makes a restore over a flaky link a
+ * thing somebody can finish.
+ *
+ * Staging is where every refusal lives. By the time a commit runs, every key is
+ * legal, every locale exists, every version hashes to what it says, every
+ * pointer resolves and every byte is in the store — so the transaction has
+ * nothing left to discover and the only thing that can stop it is the database.
+ */
+@Injectable()
+export class ImportsService {
+  private readonly logger = new Logger(ImportsService.name)
+
+  constructor(
+    @InjectModel(ProjectImport.name) private readonly imports: Model<ProjectImportDocument>,
+    @InjectModel(ImportDocument.name)
+    private readonly staged: Model<ImportDocumentDocument>,
+    @InjectModel(Asset.name) private readonly assets: Model<AssetDocument>,
+    @InjectModel(Document.name) private readonly documents: Model<DocumentDocument>,
+    @Inject(ASSET_STORE) private readonly store: AssetStore,
+    private readonly environments: EnvironmentsService,
+    private readonly config: ConfigService,
+  ) {}
+
+  /**
+   * The archive minus its bytes, checked from end to end and written down.
+   *
+   * Every check before any row, and all the field failures together: an archive
+   * is a file somebody has on disk, and hearing about its mistakes one request
+   * at a time is the slowest possible way to find out that a backup cannot be
+   * restored. The order is the order of how much it costs to be sure — the
+   * format, then the environments, then the keys and locales, then the version
+   * histories, then the assets, then the pointers, which are the only checks
+   * that need the archive read twice.
+   */
+  async stage(ctx: ImportContext, input: StageImportInput): Promise<ImportStagedView> {
+    const fields: FieldErrors = {}
+    if (input.manifest.format !== ARCHIVE_FORMAT) {
+      throw new FieldValidationException(
+        { 'manifest.format': badFormat(input.manifest.format) },
+        COULD_NOT_STAGE,
+      )
+    }
+
+    const envKeys = Object.keys(input.documents)
+    if (envKeys.length === 0) {
+      throw new FieldValidationException(
+        { documents: 'Name at least one environment to import into.' },
+        COULD_NOT_STAGE,
+      )
+    }
+
+    const resolved = await this.resolveEnvironments(ctx, envKeys, fields)
+    this.checkDocuments(ctx, input, fields)
+    this.checkAssetIds(input.assets, fields)
+    this.checkFolders(input.folders, fields)
+    if (Object.keys(fields).length > 0) throw new FieldValidationException(fields, COULD_NOT_STAGE)
+
+    await this.assertEmpty(ctx, resolved)
+    const assets = await this.classifyAssets(ctx, input.assets)
+    await this.assertQuota(ctx, assets)
+    this.checkPointers(input, assets, await this.projectAssetIds(ctx), fields)
+    if (Object.keys(fields).length > 0) throw new FieldValidationException(fields, COULD_NOT_STAGE)
+
+    const now = new Date()
+    const expiresAt = new Date(now.getTime() + IMPORT_TTL_MS)
+    const [record] = await this.imports.create([
+      {
+        projectId: ctx.project._id,
+        actor: actorRef(ctx.actor),
+        manifest: input.manifest,
+        folders: input.folders,
+        assets,
+        environments: [...resolved].map(([key, environment]) => ({
+          key,
+          envId: environment._id,
+        })),
+        state: 'staging',
+        committed: [],
+        createdAt: now,
+        expiresAt,
+      },
+    ])
+
+    // After the import row, so a crash between the two leaves rows the sweeper
+    // can find rather than orphans nothing points at. `insertMany` per
+    // environment rather than one call for the whole archive: a project with
+    // forty thousand documents is forty thousand rows, and one insert of that
+    // size is a request no server should be asked to hold in memory.
+    for (const env of envKeys) {
+      const rows = input.documents[env].map((archived) => ({
+        importId: record._id,
+        env,
+        key: archived.document.key,
+        locale: archived.document.locale,
+        document: archived.document,
+        published: archived.published,
+        // Reversed once, here, so every later reader gets history in the order
+        // it has to be written in and nobody has to remember which way round
+        // the archive stores it.
+        versions: [...archived.versions].reverse(),
+        expiresAt,
+      }))
+      for (let at = 0; at < rows.length; at += INSERT_BATCH) {
+        await this.staged.insertMany(rows.slice(at, at + INSERT_BATCH))
+      }
+    }
+
+    return {
+      id: record._id.toString(),
+      expiresAt,
+      assets: {
+        needed: assets.filter((asset) => !asset.reused).map((asset) => asset.id),
+        reused: assets.filter((asset) => asset.reused).map((asset) => asset.id),
+      },
+      environments: envKeys,
+    }
+  }
+
+  /**
+   * Every named environment as a row, with a field error for each that is not
+   * one — and a 403 for a key reaching past its own.
+   *
+   * The 403 is raised here rather than accumulated, because it is not a
+   * mistake in the archive: the archive is fine and the credential is wrong,
+   * and reporting it beside "this key is not a locale" would suggest editing
+   * the file.
+   */
+  private async resolveEnvironments(
+    ctx: ImportContext,
+    envKeys: string[],
+    fields: FieldErrors,
+  ): Promise<Map<string, { _id: Types.ObjectId }>> {
+    const resolved = new Map<string, { _id: Types.ObjectId }>()
+    for (const key of envKeys) {
+      try {
+        const environment = await this.environments.byKey(ctx.project._id.toString(), key)
+        if (
+          ctx.actor.kind === 'key' &&
+          ctx.actor.envId !== null &&
+          ctx.actor.envId !== environment._id.toString()
+        ) {
+          throw new ForbiddenException(KEY_BOUND_TO_OTHER_ENV)
+        }
+        resolved.set(key, environment)
+      } catch (err) {
+        if (!(err instanceof NotFoundException)) throw err
+        fields[`documents.${key}`] = NO_SUCH_ENVIRONMENT
+      }
+    }
+    return resolved
+  }
+
+  /** Refuses any target that still holds rows — deleted ones included (§5.1). */
+  private async assertEmpty(
+    ctx: ImportContext,
+    resolved: Map<string, { _id: Types.ObjectId }>,
+  ): Promise<void> {
+    const occupied: NotEmptyEnvironment[] = []
+    for (const [key, environment] of resolved) {
+      // No `deletedAt: null`: a deleted row still owns its
+      // `(projectId, envId, key, locale)`, so an archive carrying that key
+      // would lose the race with an index rather than be refused by a rule.
+      const documents = await this.documents
+        .countDocuments({ projectId: ctx.project._id, envId: environment._id })
+        .exec()
+      if (documents > 0) occupied.push({ env: key, documents })
+    }
+    if (occupied.length > 0) throw new EnvironmentNotEmptyException(occupied)
+  }
+
+  /**
+   * Keys, locales, duplicates, version histories and publish pointers.
+   *
+   * One pass over the whole archive, filing every failure under the document it
+   * belongs to: `documents.<env>.<key>.<locale>`, with the version number
+   * appended where the failure is a version's. Paths rather than request
+   * indexes because an archive is addressed by name — a caller told
+   * `documents.prod.17` would have to count files to find out which one.
+   */
+  private checkDocuments(ctx: ImportContext, input: StageImportInput, fields: FieldErrors): void {
+    const locales = new Set(ctx.project.locales)
+    const missing = new Set<string>()
+
+    for (const [env, archived] of Object.entries(input.documents)) {
+      const seen = new Set<string>()
+      for (const entry of archived) {
+        const { key, locale } = entry.document
+        const at = `documents.${env}.${key}.${locale}`
+        try {
+          parseKey(key)
+        } catch (err) {
+          if (!(err instanceof InvalidKeyError)) throw err
+          fields[`${at}.key`] ??= err.message
+          continue
+        }
+        if (!locales.has(locale)) missing.add(locale)
+        const identity = `${key}|${locale}`
+        if (seen.has(identity)) {
+          fields[`${at}.locale`] ??= 'This document appears twice in the archive.'
+          continue
+        }
+        seen.add(identity)
+        this.checkVersions(entry, at, fields)
+      }
+    }
+    if (missing.size > 0) fields.locales ??= missingLocales([...missing].sort())
+  }
+
+  /**
+   * One document's history: consecutive numbers, honest hashes, and a publish
+   * pointer at a version that is there.
+   *
+   * The hash is recomputed with the CMS's own `contentHash` rather than
+   * trusted, which is the whole point of the archive carrying it: a body that
+   * was corrupted in transit or edited by hand restores with a hash that says
+   * it was not, and every later comparison — a CLI diff, a delivery ETag —
+   * would be answering about content nobody wrote.
+   */
+  private checkVersions(entry: ArchivedDocument, at: string, fields: FieldErrors): void {
+    // The archive writes newest first; a history reads oldest first.
+    const versions = [...entry.versions].reverse()
+    let previous: number | null = null
+    for (const version of versions) {
+      if (previous !== null && version.number !== previous + 1) {
+        fields[`${at}.versions`] ??= BAD_VERSION_NUMBERS
+        break
+      }
+      previous = version.number
+    }
+    for (const version of versions) {
+      if (contentHash(bodyOf(version)) !== version.contentHash) {
+        fields[`${at}.versions.${version.number}.contentHash`] ??= hashMismatch(version.number)
+      }
+    }
+    if (
+      entry.published !== null &&
+      !versions.some((version) => version.number === entry.published)
+    ) {
+      fields[`${at}.published`] ??= NO_SUCH_PUBLISHED_VERSION
+    }
+  }
+
+  /**
+   * `folders.json`: a real tree, with names this project would accept.
+   *
+   * Checked here because the commit walks it. `restoreFolders` resolves a
+   * folder's parents before itself, so a folder that is its own ancestor is a
+   * walk with no end — and the commit runs on a shared process, so an archive
+   * with a loop in it is not one bad restore but a request that never returns.
+   * The walk is bounded here instead, and `restoreFolders` is made cycle-safe
+   * as well: this is the check, that is the seatbelt.
+   *
+   * The name rules are `AssetFoldersService`'s own, reached through the same
+   * functions, because the commit creates through that service: a name it
+   * would refuse has to fail here, where the answer is a field error naming the
+   * folder, rather than half way through a transaction.
+   */
+  private checkFolders(folders: ArchivedFolder[], fields: FieldErrors): void {
+    if (folders.length === 0) return
+    const byId = new Map<string, ArchivedFolder>()
+    for (const folder of folders) {
+      if (byId.has(folder.id)) {
+        fields[`folders.${folder.id}`] ??= DUPLICATE_FOLDER
+        continue
+      }
+      byId.set(folder.id, folder)
+    }
+
+    for (const folder of folders) {
+      const at = `folders.${folder.id}`
+      const problem = normaliseFolderName(folder.name) === null
+      if (problem) fields[`${at}.name`] ??= folderNameProblem(folder.name)
+
+      // Each folder walked to the root on its own, with a visited set of its
+      // own: a loop anywhere above a folder is a loop that folder is in, and
+      // the depth is counted on the way so both answers come out of one walk.
+      const seen = new Set<string>([folder.id])
+      let at_ = folder
+      let depth = 1
+      for (;;) {
+        if (at_.parentId === null) break
+        const parent = byId.get(at_.parentId)
+        if (!parent) {
+          fields[`${at}.parentId`] ??= danglingFolder(at_.parentId)
+          break
+        }
+        if (seen.has(parent.id)) {
+          fields[`${at}.parentId`] ??= FOLDER_CYCLE
+          break
+        }
+        seen.add(parent.id)
+        depth += 1
+        if (depth > MAX_FOLDER_DEPTH) {
+          fields[`${at}.parentId`] ??= folderTooDeep(MAX_FOLDER_DEPTH)
+          break
+        }
+        at_ = parent
+      }
+    }
+  }
+
+  /** Asset ids, against the one grammar every asset id in this system has. */
+  private checkAssetIds(assets: ArchivedAsset[], fields: FieldErrors): void {
+    const seen = new Set<string>()
+    for (const asset of assets) {
+      if (!isAssetId(asset.id)) {
+        fields[`assets.${asset.id}`] ??= 'Not an asset id.'
+        continue
+      }
+      if (seen.has(asset.id)) fields[`assets.${asset.id}`] ??= 'This asset appears twice.'
+      seen.add(asset.id)
+    }
+  }
+
+  /**
+   * Which archived assets this project already holds, and which it cannot take.
+   *
+   * Three conflicts, one refusal. The same id with different bytes is the one
+   * the design names: every pointer in the archive would resolve to a file that
+   * is not the one it meant. The same bytes under a *different* id is the
+   * second, and is refused here rather than discovered at commit — the dedup
+   * index `(projectId, sha256)` is unique, so that insert fails inside the
+   * transaction and a duplicate key half way through a restore is the worst
+   * place to learn it.
+   *
+   * The third is the one the design did not have, and the round-trip test found
+   * it: `Asset._id` is the collection's primary key, so an asset id is unique
+   * across the **instance** rather than within a project. Restoring an archive
+   * beside the project it was taken from — the same server, both projects still
+   * there — asks for ids another project is holding, and every one of those
+   * inserts would fail. It is refused at staging with the same code and its own
+   * sentence, because the fix is not something the archive can express: the
+   * source project has to go, or the restore has to happen somewhere else.
+   */
+  private async classifyAssets(
+    ctx: ImportContext,
+    archived: ArchivedAsset[],
+  ): Promise<ImportAsset[]> {
+    if (archived.length === 0) return []
+    const ids = archived.map((asset) => asset.id)
+    const hashes = archived.map((asset) => asset.sha256)
+    // No `projectId` on the id half: the id is the primary key of the whole
+    // collection, so "is this id free" is a question about the instance.
+    const existing = await this.assets
+      .find({
+        $or: [{ _id: { $in: ids } }, { projectId: ctx.project._id, sha256: { $in: hashes } }],
+      })
+      .select({ _id: 1, projectId: 1, sha256: 1 })
+      .lean<{ _id: string; projectId: Types.ObjectId; sha256: string }[]>()
+      .exec()
+    const own = existing.filter((row) => row.projectId.equals(ctx.project._id))
+    const byId = new Map(existing.map((row) => [row._id, row]))
+    const byHash = new Map(own.map((row) => [row.sha256, row._id]))
+
+    const conflicts: AssetConflict[] = []
+    const staged: ImportAsset[] = []
+    for (const asset of archived) {
+      const row = byId.get(asset.id)
+      const elsewhere = row !== undefined && !row.projectId.equals(ctx.project._id)
+      const held = row !== undefined && !elsewhere ? row.sha256 : undefined
+      const holder = byHash.get(asset.sha256)
+      if (elsewhere) {
+        conflicts.push({
+          id: asset.id,
+          reason: 'Another project on this instance already holds that asset id.',
+        })
+        continue
+      }
+      if (held !== undefined && held !== asset.sha256) {
+        conflicts.push({
+          id: asset.id,
+          reason: 'This project already holds a different file under that id.',
+        })
+        continue
+      }
+      if (held === undefined && holder !== undefined) {
+        conflicts.push({
+          id: asset.id,
+          reason: `This project already holds these bytes as "${holder}".`,
+        })
+        continue
+      }
+      staged.push({
+        id: asset.id,
+        name: asset.name,
+        // Format 1 carries no filename; `name` is what an upload sets both
+        // from, so a file nobody renamed round-trips exactly.
+        filename: asset.filename ?? asset.name,
+        mime: asset.mime,
+        size: asset.size,
+        sha256: asset.sha256,
+        width: asset.width,
+        height: asset.height,
+        animated: asset.animated,
+        alt: asset.alt,
+        visibility: asset.visibility,
+        folderId: asset.folderId,
+        createdBy: asset.createdBy,
+        createdAt: new Date(asset.createdAt),
+        updatedAt: asset.updatedAt === undefined ? null : new Date(asset.updatedAt),
+        reused: held !== undefined,
+        // A reused asset's bytes are already in the store under this very key,
+        // so there is nothing to ask for and nothing to remove on an abort.
+        received: held !== undefined,
+      })
+    }
+    if (conflicts.length > 0) throw new AssetConflictException(conflicts)
+    return staged
+  }
+
+  /**
+   * The space the bytes still to arrive would take, against the project's
+   * quota — before a byte of it is accepted.
+   *
+   * Checked once here rather than per upload, and deliberately not reserved:
+   * the reservation an upload makes exists to settle a race between two
+   * uploads, and an import that reserved would leave a project billed for an
+   * archive somebody abandoned. A restore that runs a project over its quota
+   * while it is uploading is the bounded cost of that, and the commit's own
+   * increment is what the project is finally charged.
+   */
+  private async assertQuota(ctx: ImportContext, assets: ImportAsset[]): Promise<void> {
+    const quota = this.config.get().assets.projectQuotaBytes
+    if (quota <= 0) return
+    const wanted = assets
+      .filter((asset) => !asset.reused)
+      .reduce((total, asset) => total + asset.size, 0)
+    const used = ctx.project.assetBytes ?? 0
+    if (used + wanted > quota) throw new QuotaExceededException(used, quota)
+  }
+
+  /**
+   * Every `{ "$asset": … }` and `{ "$ref": … }` in every body, resolved.
+   *
+   * A restore must not be able to produce what `sync/bulk` would have refused:
+   * a pointer at an asset nothing holds is a broken image on a live page, and a
+   * reference at a key this environment does not have is a document that cannot
+   * be published. Both are checked across the *whole* history rather than the
+   * newest version alone — an older version is what a rollback serves, and a
+   * rollback that resolved to nothing would be a restore that quietly lost the
+   * thing it was for.
+   *
+   * Schema documents are skipped, exactly as a save skips them: a `$ref` in one
+   * is JSON Schema's own composition keyword and names a component, and a
+   * `$asset` in one is refused on save so no archive can carry one.
+   */
+  private checkPointers(
+    input: StageImportInput,
+    assets: ImportAsset[],
+    held: ReadonlySet<string>,
+    fields: FieldErrors,
+  ): void {
+    const known = new Set(assets.map((asset) => asset.id))
+    for (const [env, archived] of Object.entries(input.documents)) {
+      const keys = new Set(archived.map((entry) => entry.document.key))
+      for (const entry of archived) {
+        const { key, locale, type } = entry.document
+        if (type !== 'json' || key.startsWith(SCHEMAS_PREFIX)) continue
+        const at = `documents.${env}.${key}.${locale}`
+        for (const version of entry.versions) {
+          const body = bodyOf(version)
+          for (const pointer of collectAssetReferences(body)) {
+            if (known.has(pointer.id) || held.has(pointer.id)) continue
+            fields[`${at}.versions.${version.number}.${pointer.path}`] ??= danglingAsset(pointer.id)
+          }
+          for (const reference of collectReferences(body)) {
+            if (keys.has(reference.key)) continue
+            fields[`${at}.versions.${version.number}.${reference.path}`] ??= danglingRef(
+              reference.key,
+            )
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Every asset id this project already holds.
+   *
+   * Read in full rather than asked about per pointer: a body may point at a
+   * file the archive does not carry — an asset uploaded into the target project
+   * before the restore — and a query per pointer would be one round trip per
+   * image in the whole history.
+   */
+  private async projectAssetIds(ctx: ImportContext): Promise<ReadonlySet<string>> {
+    const rows = await this.assets
+      .find({ projectId: ctx.project._id })
+      .select({ _id: 1 })
+      .lean<{ _id: string }[]>()
+      .exec()
+    return new Set(rows.map((row) => row._id))
+  }
+
+  /**
+   * One archived asset's bytes: verified, sniffed, and stored under the key the
+   * row will carry.
+   *
+   * Under the **final** key rather than a staging one, which is the decision
+   * worth stating: a gigabyte moved twice is a gigabyte moved twice, and the
+   * row that names the object does not exist until the commit. What makes that
+   * safe is that nothing can reach the object without a row — the delivery
+   * route looks the asset up first — so an import that is abandoned leaves
+   * bytes that are unreadable and that the sweeper removes.
+   *
+   * The hash is the contract. The archive says what these bytes are and this
+   * recomputes it, so a file truncated in transit is refused here rather than
+   * restored as a broken image nobody notices for a month. The type is sniffed
+   * exactly as an upload's is and held to the allow-list *and* to the archive's
+   * own `mime`: bytes that sniff as something else are not the file the archive
+   * described, whatever else they are.
+   *
+   * What is deliberately *not* redone is the image pass. `width`, `height` and
+   * `animated` are taken from the archive, and the bytes are stored as they
+   * arrive: they were probed and stripped when they were first uploaded, and an
+   * import puts back what was there rather than re-deriving it — a second strip
+   * pass would change the bytes, and with them the sha256 the archive is
+   * verified against.
+   */
+  async receive(
+    ctx: ImportContext,
+    id: string,
+    assetId: string,
+    file: RawBody,
+  ): Promise<ImportStateView> {
+    const record = await this.rowOf(ctx, id)
+    const asset = record.assets.find((one) => one.id === assetId)
+    if (!asset) throw new NotFoundException(NO_SUCH_ARCHIVED_ASSET)
+    // A reused asset's bytes belong to a row that already exists; re-sending
+    // them would overwrite a file this import does not own.
+    if (asset.reused || asset.received) return this.stateOf(record)
+
+    if (file.sha256 !== asset.sha256) {
+      throw new FieldValidationException(
+        { file: `These bytes hash to ${file.sha256}; the archive says ${asset.sha256}.` },
+        COULD_NOT_RECEIVE,
+      )
+    }
+    const mime = await sniffMime(file.path)
+    if (mime === null) {
+      throw new FieldValidationException({ file: NOT_RECOGNISED }, COULD_NOT_RECEIVE)
+    }
+    const { assets: settings } = this.config.get()
+    if (!settings.mimeAllowlist.includes(mime)) {
+      throw new FieldValidationException(
+        { file: `Files of type "${mime}" are not allowed.` },
+        COULD_NOT_RECEIVE,
+      )
+    }
+    if (mime !== asset.mime) {
+      throw new FieldValidationException(
+        { file: `These bytes are ${mime}; the archive says ${asset.mime}.` },
+        COULD_NOT_RECEIVE,
+      )
+    }
+    if (mime === 'image/svg+xml' && scanSvg(await readWholeText(file.path)) !== null) {
+      throw new FieldValidationException({ file: UNSAFE_SVG }, COULD_NOT_RECEIVE)
+    }
+
+    const key = originalKey(record.projectId.toString(), asset.id)
+    try {
+      await this.store.put(key, { path: file.path, size: file.size, mime })
+    } catch (err) {
+      this.logger.error(
+        `Asset store failed on ${key}: ${err instanceof Error ? err.message : String(err)}`,
+      )
+      throw new StorageUnavailableException()
+    }
+    // After the bytes, so a crash between the two leaves an import that asks
+    // for them again rather than a commit that writes a row over nothing.
+    await this.imports
+      .updateOne(
+        { _id: record._id, 'assets.id': asset.id },
+        { $set: { 'assets.$.received': true } },
+      )
+      .exec()
+    return this.stateOf(await this.rowOf(ctx, id))
+  }
+
+  /** One import of this project, or the 404 that says nothing about others. */
+  async rowOf(ctx: ImportContext, id: string): Promise<ProjectImportDocument> {
+    const found = Types.ObjectId.isValid(id)
+      ? await this.imports.findOne({ _id: id, projectId: ctx.project._id }).exec()
+      : null
+    if (!found) throw new NotFoundException(NO_SUCH_IMPORT)
+    return found
+  }
+
+  /** What is received, what is missing, and how far the commit has got. */
+  stateOf(record: ProjectImportDocument): ImportStateView {
+    const needed = record.assets.filter((asset) => !asset.reused)
+    return {
+      id: record._id.toString(),
+      state: record.state,
+      expiresAt: record.expiresAt,
+      environments: record.environments.map((environment) => environment.key),
+      committed: [...record.committed],
+      assets: {
+        needed: needed.map((asset) => asset.id),
+        reused: record.assets.filter((asset) => asset.reused).map((asset) => asset.id),
+        received: needed.filter((asset) => asset.received).map((asset) => asset.id),
+        missing: needed.filter((asset) => !asset.received).map((asset) => asset.id),
+      },
+    }
+  }
+
+  async state(ctx: ImportContext, id: string): Promise<ImportStateView> {
+    return this.stateOf(await this.rowOf(ctx, id))
+  }
+
+  /** The ids a commit is still waiting for, or `[]`. */
+  missingAssets(record: ProjectImportDocument): string[] {
+    return record.assets
+      .filter((asset) => !asset.reused && !asset.received)
+      .map((asset) => asset.id)
+  }
+
+  /** Refuses a commit while any needed byte is still on the client's disk. */
+  assertReceived(record: ProjectImportDocument): void {
+    const missing = this.missingAssets(record)
+    if (missing.length > 0) throw new AssetsMissingException(missing)
+  }
+
+  /**
+   * Abort: the staged rows and every byte this import put in the store.
+   *
+   * A reused asset's bytes are never touched — they belong to a row that
+   * already exists and that this import never wrote. Everything else was
+   * written under the key the asset *would* have had, so removing the prefix is
+   * exactly the cleanup, and doing it before the row goes means a failure here
+   * leaves an import somebody can abort again rather than bytes nothing names.
+   */
+  async abort(ctx: ImportContext, id: string): Promise<void> {
+    const record = await this.rowOf(ctx, id)
+    const now = new Date()
+    // A commit in flight is writing the very rows this would delete the bytes
+    // for, and it holds no lock this could wait on. Refused rather than
+    // queued: the commit either finishes and removes the import itself, or
+    // fails and puts the state back, and the abort works a moment later.
+    //
+    // Unless nothing is in flight at all. A process that died mid-commit left
+    // the row exactly as a live one leaves it, and refusing forever would make
+    // the import unabortable and its bytes unreachable until the TTL removed
+    // the only record of them.
+    if (record.state === 'committing' && !isAbandoned(record, now)) {
+      throw new WriteConflictException(BUSY_COMMITTING)
+    }
+    await this.reclaim(record)
+    await this.discard(record)
+  }
+
+  /**
+   * Puts an abandoned claim back to `staging` before it is dealt with.
+   *
+   * `discard` removes the row a moment later, so this changes nothing anybody
+   * reads — it is here so that every path into `discard` arrives with the same
+   * invariant, that the import it is deleting is not one a commit holds.
+   */
+  private async reclaim(record: ProjectImportDocument): Promise<void> {
+    if (record.state !== 'committing') return
+    this.logger.warn(
+      `Import ${record._id.toString()} was left committing since ` +
+        `${record.committingSince?.toISOString() ?? 'an unrecorded moment'}; reclaiming it.`,
+    )
+    await this.setState(record, 'staging')
+  }
+
+  /** The shared half of an abort and a sweep. */
+  private async discard(record: ProjectImportDocument): Promise<void> {
+    const projectId = record.projectId.toString()
+    // Which of these ids a row already names, asked now rather than assumed
+    // from `reused`. A commit that answered 207 wrote the asset rows — they go
+    // in with whichever environment reaches them first — and left the import
+    // staged so the environment that failed could be retried. Giving up on it
+    // instead must not take the bytes of the environment that worked: those
+    // keys are what its pages are serving. `reused` only knows what was true at
+    // staging time, which is why it is not the question.
+    const written = await this.existingAssets(record)
+    for (const asset of record.assets) {
+      if (asset.reused || !asset.received || written.has(asset.id)) continue
+      try {
+        await this.store.deletePrefix(assetPrefix(projectId, asset.id))
+      } catch (err) {
+        // Logged and carried on: the row is going either way, and stopping
+        // here would leave an import that can never be aborted. What is left
+        // behind is bytes under a key no row names, which the next import of
+        // the same archive overwrites.
+        this.logger.error(
+          `Could not remove the bytes of import ${record._id.toString()} asset ${asset.id}: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        )
+      }
+    }
+    await this.staged.deleteMany({ importId: record._id }).exec()
+    await this.imports.deleteOne({ _id: record._id }).exec()
+  }
+
+  /**
+   * Which of this import's assets the collection already holds a row for.
+   *
+   * By `_id` alone, without `projectId`: an asset id is the primary key of the
+   * whole collection, so a row under that id is a row naming those bytes
+   * whoever owns it — and staging has already refused every id another project
+   * was holding, so anything found here is one this import's own commit wrote.
+   */
+  private async existingAssets(record: ProjectImportDocument): Promise<ReadonlySet<string>> {
+    const candidates = record.assets
+      .filter((asset) => !asset.reused && asset.received)
+      .map((asset) => asset.id)
+    if (candidates.length === 0) return new Set()
+    const rows = await this.assets
+      .find({ _id: { $in: candidates } })
+      .select({ _id: 1 })
+      .lean<{ _id: string }[]>()
+      .exec()
+    return new Set(rows.map((row) => row._id))
+  }
+
+  /**
+   * Every import that has run out of time, removed with its bytes.
+   *
+   * The sweeper rather than the TTL index is what actually cleans an expired
+   * import up, and the index is given an hour's grace behind it for exactly
+   * that reason: the row is the only record of which bytes belong to this
+   * import, so a TTL that deleted it first would orphan every one of them.
+   */
+  async sweep(now: Date = new Date()): Promise<number> {
+    // Never one that is committing. A long restore can outlive its own hour —
+    // the TTL is sized for an import nobody finishes, not for one in the middle
+    // of writing — and sweeping it would pull the bytes out from under a
+    // transaction that is still using them. It is swept on the next pass, once
+    // the commit has put the state back or removed the row itself.
+    //
+    // Except one whose claim has run out of grace, which is the process that
+    // died holding it. Nothing is going to put that state back, and skipping it
+    // forever would leave the bytes to be orphaned by the TTL index — which
+    // removes the row, and with it the only record of which bytes were its.
+    const expired = await this.imports
+      .find({
+        expiresAt: { $lte: now },
+        $or: [{ state: { $ne: 'committing' } }, abandonedClaim(now)],
+      })
+      .exec()
+    for (const record of expired) {
+      await this.reclaim(record)
+      await this.discard(record)
+    }
+    return expired.length
+  }
+
+  /** The staged documents of one environment, in key then locale order. */
+  async stagedOf(importId: Types.ObjectId, env: string): Promise<ImportDocumentDocument[]> {
+    return this.staged.find({ importId, env }).sort({ key: 1, locale: 1 }).exec()
+  }
+
+  /** Records that one environment is written, so a retry skips it. */
+  async markCommitted(record: ProjectImportDocument, env: string): Promise<void> {
+    await this.imports.updateOne({ _id: record._id }, { $addToSet: { committed: env } }).exec()
+  }
+
+  /**
+   * Moves the import's state, and releases the claim on the way out.
+   *
+   * `committingSince` is what makes an abandoned commit recognisable, so it is
+   * cleared by the same write that stops the import being one — leaving it set
+   * on a row back in `staging` would make the next sweep think a commit was
+   * running when none is.
+   */
+  async setState(record: ProjectImportDocument, state: ProjectImport['state']): Promise<void> {
+    const claim = state === 'committing' ? {} : { committingSince: null }
+    await this.imports.updateOne({ _id: record._id }, { $set: { state, ...claim } }).exec()
+  }
+
+  /**
+   * Takes an import from `staging` to `committing`, or answers `null`.
+   *
+   * One conditional update rather than a read and a write, because the read and
+   * the write are what two commits arriving together both pass: both would see
+   * `staging`, both would set `committing`, and both would run the transactions
+   * — against a unique index that lets exactly one of them win, half way
+   * through. The condition is the claim, and the loser is told to wait.
+   */
+  async claim(
+    record: ProjectImportDocument,
+    now: Date = new Date(),
+  ): Promise<ProjectImportDocument | null> {
+    return this.imports
+      .findOneAndUpdate(
+        // A claim nobody released is a claim going spare: the condition takes
+        // `staging` or a `committing` that has run out of grace, so the process
+        // that died does not hold the import for the rest of its hour.
+        {
+          _id: record._id,
+          $or: [{ state: 'staging' }, abandonedClaim(now)],
+        },
+        { $set: { state: 'committing', committingSince: now } },
+        { new: true },
+      )
+      .exec()
+  }
+
+  /** Everything a finished import leaves behind: nothing. */
+  async finish(record: ProjectImportDocument): Promise<void> {
+    await this.staged.deleteMany({ importId: record._id }).exec()
+    await this.imports.deleteOne({ _id: record._id }).exec()
+  }
+}
+
+/** How many staged rows go into one `insertMany`. */
+const INSERT_BATCH = 500
+
+/**
+ * Whether this row's `committing` claim is one no process is behind any more.
+ *
+ * A missing `committingSince` counts as abandoned rather than as fresh: a row
+ * in `committing` with nothing recording when is precisely the wedge this
+ * exists to clear — an import staged by a build that predates the field, or one
+ * written by a path that forgot to stamp it. Erring the other way would leave
+ * exactly the rows that cannot be fixed by waiting.
+ */
+function isAbandoned(record: ProjectImportDocument, now: Date): boolean {
+  const since = record.committingSince
+  if (!since) return true
+  return now.getTime() - since.getTime() >= IMPORT_COMMIT_GRACE_MS
+}
+
+/** The same question as a query fragment, for `claim` and `sweep`. */
+function abandonedClaim(now: Date): Record<string, unknown> {
+  const cutoff = new Date(now.getTime() - IMPORT_COMMIT_GRACE_MS)
+  return {
+    state: 'committing',
+    $or: [{ committingSince: { $lte: cutoff } }, { committingSince: null }],
+  }
+}
