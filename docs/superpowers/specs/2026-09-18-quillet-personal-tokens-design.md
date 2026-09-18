@@ -59,7 +59,7 @@ The `basic` security scheme's OpenAPI description gains one sentence: a personal
 
 ### 4.4 Rate limits
 
-A token request counts against the management API's key limit, keyed by `tokenId`, exactly as a key does.
+A token request counts against the management API's key limit, keyed by `tokenId`, exactly as a key does. In practice the only credential-keyed budget on the management API today is the asset upload one, so that is what this amounts to: a token spends its own upload allowance rather than its owner's browser session's, exactly as a key spends its own.
 
 ## 5. Routes
 
@@ -90,6 +90,8 @@ The Keys page's empty-state and help text gain one line: *"To use the command li
 - Deleting or disabling a user invalidates their tokens immediately, because verification loads the user.
 - `lastUsedAt` and `revokedAt` make a leaked token auditable, as with keys.
 - No token can create a token (§4.3).
+
+**What revocation reaches.** Revoking a token stops that token immediately and reaches nothing it did while it was live. Because a token *is* the person, it can mint `cli` and `delivery` keys, add members, create environments and publish — and a key minted through a token is an ordinary key that outlives it. So the honest claim for §4.3 is narrow: a leaked token cannot mint itself a successor *token*, so revoking it does end that credential and it cannot be silently replaced. It is not a claim that revoking undoes the leak. A leaked token is handled like a leaked session: revoke it, then review what appeared while it was live — the project's keys (`createdAt` for what was minted, `lastUsedAt` for what has since been used) and its member list — and revoke or remove whatever the owner did not do themselves. The dashboard and the README say this where somebody reading after a leak will meet it.
 
 ## 8. Tests
 

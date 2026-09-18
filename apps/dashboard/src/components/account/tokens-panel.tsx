@@ -157,7 +157,7 @@ function TokenRow({ token }: { token: PersonalTokenView }) {
             }
             title="Revoke this token?"
             target={`${token.name} · ${token.tokenId}`}
-            description="Anything still authenticating with it starts getting 401s immediately. This cannot be undone — create a new token instead."
+            description="Anything still authenticating with it starts getting 401s immediately, and this cannot be undone — create a new token instead. It does not reach what the token already did: keys it minted and members it added go on working, so check the project's keys and members too."
             confirmLabel="Revoke token"
             error={failure}
             onConfirm={async () => {

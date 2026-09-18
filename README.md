@@ -1716,9 +1716,22 @@ The secret is shown once, at creation, and stored only as an argon2 hash. A
 token carries no scopes and no project binding — it is the whole of what its
 owner may do — so an expiry is offered and 90 days is the default. It cannot
 mint or revoke tokens, including its own successor: that is a session-only act,
-so a leaked token cannot outlive its revocation. Revoking one, or deleting the
-person's account, stops it working immediately. `GET /api/v1/auth/me` reports
-`via: "session" | "token"`, which is how a client can say which it is holding.
+so the credential itself cannot be quietly replaced by whoever holds it.
+`GET /api/v1/auth/me` reports `via: "session" | "token"`, which is how a client
+can say which it is holding. Each token also spends its own rate-limit budget,
+keyed by its token id exactly as a key's is, rather than its owner's.
+
+**What revoking reaches, and what it does not.** Revoking a token — or deleting
+the person's account — stops _that token_ working immediately: the next request
+it makes is a 401. It reaches nothing the token did while it was live. A token
+is the person, so it could mint `cli` and `delivery` keys, add members, create
+environments and publish; none of that is undone by revoking it, and a key
+minted through a token outlives the token by design. So treat a leaked token as
+a leaked session: revoke it, then go and look at what appeared while it was
+live. The project's Keys page is where to start — `createdAt` says what was
+minted and `lastUsedAt` says which of them has been used since — and the members
+list is where to check that nobody was added. Revoke or remove anything you did
+not do yourself.
 
 ## Configuration
 
