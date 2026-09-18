@@ -58,6 +58,7 @@ import {
 import { ImportDocument, type ImportDocumentDocument } from './schemas/import-document.schema'
 import type { RawBody } from './raw-body'
 import {
+  IMPORT_COMMIT_GRACE_MS,
   IMPORT_TTL_MS,
   ProjectImport,
   type ImportAsset,
@@ -761,12 +762,37 @@ export class ImportsService {
    */
   async abort(ctx: ImportContext, id: string): Promise<void> {
     const record = await this.rowOf(ctx, id)
+    const now = new Date()
     // A commit in flight is writing the very rows this would delete the bytes
     // for, and it holds no lock this could wait on. Refused rather than
     // queued: the commit either finishes and removes the import itself, or
     // fails and puts the state back, and the abort works a moment later.
-    if (record.state === 'committing') throw new WriteConflictException(BUSY_COMMITTING)
+    //
+    // Unless nothing is in flight at all. A process that died mid-commit left
+    // the row exactly as a live one leaves it, and refusing forever would make
+    // the import unabortable and its bytes unreachable until the TTL removed
+    // the only record of them.
+    if (record.state === 'committing' && !isAbandoned(record, now)) {
+      throw new WriteConflictException(BUSY_COMMITTING)
+    }
+    await this.reclaim(record)
     await this.discard(record)
+  }
+
+  /**
+   * Puts an abandoned claim back to `staging` before it is dealt with.
+   *
+   * `discard` removes the row a moment later, so this changes nothing anybody
+   * reads — it is here so that every path into `discard` arrives with the same
+   * invariant, that the import it is deleting is not one a commit holds.
+   */
+  private async reclaim(record: ProjectImportDocument): Promise<void> {
+    if (record.state !== 'committing') return
+    this.logger.warn(
+      `Import ${record._id.toString()} was left committing since ` +
+        `${record.committingSince?.toISOString() ?? 'an unrecorded moment'}; reclaiming it.`,
+    )
+    await this.setState(record, 'staging')
   }
 
   /** The shared half of an abort and a sweep. */
@@ -835,10 +861,21 @@ export class ImportsService {
     // of writing — and sweeping it would pull the bytes out from under a
     // transaction that is still using them. It is swept on the next pass, once
     // the commit has put the state back or removed the row itself.
+    //
+    // Except one whose claim has run out of grace, which is the process that
+    // died holding it. Nothing is going to put that state back, and skipping it
+    // forever would leave the bytes to be orphaned by the TTL index — which
+    // removes the row, and with it the only record of which bytes were its.
     const expired = await this.imports
-      .find({ expiresAt: { $lte: now }, state: { $ne: 'committing' } })
+      .find({
+        expiresAt: { $lte: now },
+        $or: [{ state: { $ne: 'committing' } }, abandonedClaim(now)],
+      })
       .exec()
-    for (const record of expired) await this.discard(record)
+    for (const record of expired) {
+      await this.reclaim(record)
+      await this.discard(record)
+    }
     return expired.length
   }
 
@@ -852,9 +889,17 @@ export class ImportsService {
     await this.imports.updateOne({ _id: record._id }, { $addToSet: { committed: env } }).exec()
   }
 
-  /** Moves the import's state, and nothing else. */
+  /**
+   * Moves the import's state, and releases the claim on the way out.
+   *
+   * `committingSince` is what makes an abandoned commit recognisable, so it is
+   * cleared by the same write that stops the import being one — leaving it set
+   * on a row back in `staging` would make the next sweep think a commit was
+   * running when none is.
+   */
   async setState(record: ProjectImportDocument, state: ProjectImport['state']): Promise<void> {
-    await this.imports.updateOne({ _id: record._id }, { $set: { state } }).exec()
+    const claim = state === 'committing' ? {} : { committingSince: null }
+    await this.imports.updateOne({ _id: record._id }, { $set: { state, ...claim } }).exec()
   }
 
   /**
@@ -866,11 +911,20 @@ export class ImportsService {
    * — against a unique index that lets exactly one of them win, half way
    * through. The condition is the claim, and the loser is told to wait.
    */
-  async claim(record: ProjectImportDocument): Promise<ProjectImportDocument | null> {
+  async claim(
+    record: ProjectImportDocument,
+    now: Date = new Date(),
+  ): Promise<ProjectImportDocument | null> {
     return this.imports
       .findOneAndUpdate(
-        { _id: record._id, state: 'staging' },
-        { $set: { state: 'committing' } },
+        // A claim nobody released is a claim going spare: the condition takes
+        // `staging` or a `committing` that has run out of grace, so the process
+        // that died does not hold the import for the rest of its hour.
+        {
+          _id: record._id,
+          $or: [{ state: 'staging' }, abandonedClaim(now)],
+        },
+        { $set: { state: 'committing', committingSince: now } },
         { new: true },
       )
       .exec()
@@ -885,3 +939,27 @@ export class ImportsService {
 
 /** How many staged rows go into one `insertMany`. */
 const INSERT_BATCH = 500
+
+/**
+ * Whether this row's `committing` claim is one no process is behind any more.
+ *
+ * A missing `committingSince` counts as abandoned rather than as fresh: a row
+ * in `committing` with nothing recording when is precisely the wedge this
+ * exists to clear — an import staged by a build that predates the field, or one
+ * written by a path that forgot to stamp it. Erring the other way would leave
+ * exactly the rows that cannot be fixed by waiting.
+ */
+function isAbandoned(record: ProjectImportDocument, now: Date): boolean {
+  const since = record.committingSince
+  if (!since) return true
+  return now.getTime() - since.getTime() >= IMPORT_COMMIT_GRACE_MS
+}
+
+/** The same question as a query fragment, for `claim` and `sweep`. */
+function abandonedClaim(now: Date): Record<string, unknown> {
+  const cutoff = new Date(now.getTime() - IMPORT_COMMIT_GRACE_MS)
+  return {
+    state: 'committing',
+    $or: [{ committingSince: { $lte: cutoff } }, { committingSince: null }],
+  }
+}

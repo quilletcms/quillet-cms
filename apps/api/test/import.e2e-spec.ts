@@ -11,11 +11,16 @@ import request from 'supertest'
 import { Asset, type AssetDocument } from '../src/assets/schemas/asset.schema'
 import { ASSET_STORE, originalKey, type AssetStore } from '../src/assets/store/asset-store'
 import { ImportsService } from '../src/import/imports.service'
+import { SchemasService } from '../src/schemas/schemas.service'
 import {
   ImportDocument,
   type ImportDocumentDocument,
 } from '../src/import/schemas/import-document.schema'
-import { ProjectImport, type ProjectImportDocument } from '../src/import/schemas/import.schema'
+import {
+  IMPORT_COMMIT_GRACE_MS,
+  ProjectImport,
+  type ProjectImportDocument,
+} from '../src/import/schemas/import.schema'
 import { contentHash } from '../src/documents/content-hash'
 import { backup, documentPath, stageBody, type Archive } from './helpers/archive'
 import {
@@ -820,6 +825,40 @@ describe('importing a project archive', () => {
       expect((await target.documents('staging').list().expect(200)).body.items).toHaveLength(1)
     })
 
+    it('says so in the warnings when the schema check could not run', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      for (const assetId of staged.body.assets.needed as string[]) {
+        await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      }
+
+      // `warnings: []` is how an operator reads "the schemas in force are happy
+      // with everything that arrived". A run where the check never happened
+      // must not answer with the same thing.
+      const schemas = app.get(SchemasService)
+      const spy = jest
+        .spyOn(schemas, 'namesIn')
+        .mockRejectedValue(new Error('the schema reader is down'))
+      let answer
+      try {
+        answer = await target.api.commit(id, { environments: ['staging'] }).expect(200)
+      } finally {
+        spy.mockRestore()
+      }
+
+      expect(answer.body.committed).toEqual(['staging'])
+      expect(answer.body.warnings).toEqual([
+        {
+          env: 'staging',
+          key: '',
+          locale: '',
+          errors: { schema: 'Schema validation could not run: the schema reader is down' },
+        },
+      ])
+    })
+
     it('refuses a second commit while one is already running', async () => {
       const source = await makeSource()
       const target = await makeTarget()
@@ -832,7 +871,10 @@ describe('importing a project archive', () => {
       // have left the row in.
       await app
         .get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
-        .updateOne({ _id: new Types.ObjectId(id) }, { $set: { state: 'committing' } })
+        .updateOne(
+          { _id: new Types.ObjectId(id) },
+          { $set: { state: 'committing', committingSince: new Date() } },
+        )
         .exec()
 
       const answer = await target.api.commit(id).expect(409)
@@ -1018,13 +1060,99 @@ describe('importing a project archive', () => {
       await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
       await app
         .get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
-        .updateOne({ _id: new Types.ObjectId(id) }, { $set: { state: 'committing' } })
+        .updateOne(
+          { _id: new Types.ObjectId(id) },
+          { $set: { state: 'committing', committingSince: new Date() } },
+        )
         .exec()
 
       // The commit is writing the rows these bytes belong to, and there is no
       // lock to wait on: refused now, and it works a moment later.
       await target.api.abort(id).expect(409)
       expect(await stored(target.project.id, assetId)).toBe(true)
+    })
+
+    it('reclaims a commit whose process died, bytes and all', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      const assetId = (staged.body.assets.needed as string[])[0]
+      await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      // A process that died holding the claim: the state it left behind is the
+      // same one a live commit leaves, and nothing is coming back to move it.
+      await app
+        .get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
+        .updateOne(
+          { _id: new Types.ObjectId(id) },
+          {
+            $set: {
+              state: 'committing',
+              committingSince: new Date(Date.now() - IMPORT_COMMIT_GRACE_MS - 1000),
+              expiresAt: new Date(0),
+            },
+          },
+        )
+        .exec()
+
+      expect(await app.get(ImportsService).sweep()).toBeGreaterThanOrEqual(1)
+      await target.api.get(id).expect(404)
+      // The whole point: without this the TTL index would remove the row and
+      // orphan these bytes with it.
+      expect(await stored(target.project.id, assetId)).toBe(false)
+    })
+
+    it('lets an abandoned commit be aborted by hand', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      const assetId = (staged.body.assets.needed as string[])[0]
+      await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      await app
+        .get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
+        .updateOne(
+          { _id: new Types.ObjectId(id) },
+          {
+            $set: {
+              state: 'committing',
+              committingSince: new Date(Date.now() - IMPORT_COMMIT_GRACE_MS - 1000),
+            },
+          },
+        )
+        .exec()
+
+      // Still inside its hour, so the sweeper will not reach it: an operator
+      // who knows the restore is dead must be able to clear it now.
+      await target.api.abort(id).expect(204)
+      expect(await stored(target.project.id, assetId)).toBe(false)
+    })
+
+    it('lets an abandoned commit be retried', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      for (const assetId of staged.body.assets.needed as string[]) {
+        await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      }
+      await app
+        .get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
+        .updateOne(
+          { _id: new Types.ObjectId(id) },
+          {
+            $set: {
+              state: 'committing',
+              committingSince: new Date(Date.now() - IMPORT_COMMIT_GRACE_MS - 1000),
+            },
+          },
+        )
+        .exec()
+
+      // The claim is going spare, so a fresh commit takes it rather than
+      // getting the 409 a live one earns.
+      const answer = await target.api.commit(id).expect(200)
+      expect(answer.body.committed).toEqual(['prod', 'staging'])
     })
 
     it('leaves an import that is being committed for the next pass', async () => {
@@ -1038,7 +1166,7 @@ describe('importing a project archive', () => {
         .get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
         .updateOne(
           { _id: new Types.ObjectId(id) },
-          { $set: { state: 'committing', expiresAt: new Date(0) } },
+          { $set: { state: 'committing', committingSince: new Date(), expiresAt: new Date(0) } },
         )
         .exec()
 

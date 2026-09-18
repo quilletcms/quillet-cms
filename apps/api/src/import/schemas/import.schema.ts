@@ -20,6 +20,27 @@ export const IMPORT_TTL_MS = 60 * 60_000
 export const IMPORT_TTL_GRACE_SECONDS = 3600
 
 /**
+ * How long a `committing` import is left alone before it is treated as
+ * abandoned.
+ *
+ * `committing` is the state a commit claims the row into, and the sweeper and
+ * `abort` both refuse to touch one — a restore in flight owns its bytes, and
+ * pulling them out from under a live transaction is worse than leaving them.
+ * But a process that dies mid-commit never puts the state back, and without
+ * this the row would sit there until the TTL index removed it: the one record
+ * of which bytes belonged to it, gone, and every one of them orphaned in the
+ * store for good. So a claim that has not moved in half an hour is taken as a
+ * process that is not coming back.
+ *
+ * Generous on purpose: a large restore is a long transaction, and the cost of
+ * waiting too long is some bytes held for an extra half hour, while the cost of
+ * being too eager is sweeping a commit that is still running. A constant rather
+ * than configuration — it is a property of how long a transaction can take,
+ * which is not something an operator tunes per instance.
+ */
+export const IMPORT_COMMIT_GRACE_MS = 30 * 60_000
+
+/**
  * Where a staged import has got to.
  *
  * `committing` exists so a second commit of the same import cannot start while
@@ -167,6 +188,16 @@ export class ProjectImport {
   /** The environment keys already written, so a retry skips them. */
   @Prop({ type: [String], default: [] })
   committed!: string[]
+
+  /**
+   * When a commit claimed this import, or `null` while nothing holds it.
+   *
+   * What tells a commit that is still running from one whose process died:
+   * `state` alone cannot, because a dead process leaves exactly the row a live
+   * one has. See `IMPORT_COMMIT_GRACE_MS`.
+   */
+  @Prop({ type: Date, default: null })
+  committingSince!: Date | null
 
   @Prop({ type: Date, required: true })
   createdAt!: Date
