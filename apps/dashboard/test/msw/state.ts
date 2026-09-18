@@ -13,6 +13,7 @@ import {
   type FolderView,
   type KeyView,
   type MemberView,
+  type PersonalTokenView,
   type ProjectView,
   type StoredAsset,
   type UserView,
@@ -73,6 +74,8 @@ export type HandlerState = {
    */
   environmentDocuments: Map<string, number>
   keys: KeyView[]
+  /** The signed-in person's own tokens — not a project's, so nothing scopes them. */
+  tokens: PersonalTokenView[]
   members: MemberView[]
   /** Every registered account, so a login or an invitation can miss. */
   accounts: UserView[]
@@ -275,6 +278,7 @@ function seed(): HandlerState {
     reviews: new Map(),
     environmentDocuments: new Map([['staging', 42]]),
     keys: [structuredClone(fx.keyView)],
+    tokens: [structuredClone(fx.tokenView)],
     members: [structuredClone(fx.member), structuredClone(fx.editor)],
     accounts: [structuredClone(fx.user), { id: 'u2', email: 'dana@example.com', name: 'Dana' }],
     // The plainest instance there is: password sign-up open, no provider

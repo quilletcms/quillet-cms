@@ -4,7 +4,7 @@ import { qk } from '../keys'
 import { beginSession, endSession } from '../session'
 import type { components } from '../schema'
 
-type UserView = components['schemas']['UserView']
+type MeView = components['schemas']['MeView']
 
 /**
  * Who is signed in — and, when nobody is, the 401 that says so.
@@ -22,7 +22,7 @@ type UserView = components['schemas']['UserView']
 export const meQuery = () =>
   queryOptions({
     queryKey: qk.me(),
-    queryFn: async (): Promise<UserView> => (await api.GET('/api/v1/auth/me')).data!,
+    queryFn: async (): Promise<MeView> => (await api.GET('/api/v1/auth/me')).data!,
     // What the guard's `fetchQuery` measures against: within the minute it
     // reuses the cached answer, and past it the next navigation asks the server
     // again — so a session revoked elsewhere costs at most one stale minute
