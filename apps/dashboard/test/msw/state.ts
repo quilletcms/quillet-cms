@@ -275,7 +275,6 @@ function seed(): HandlerState {
  */
 export const state: HandlerState = seed()
 
-/** Puts the world back. Called from `test/setup.ts`'s `afterEach`. */
 /**
  * Rewrites a seeded row's body — the draft's and the live version's alike.
  *
@@ -295,6 +294,7 @@ export function setBodies(key: string, locale: string, content: unknown): void {
   )
 }
 
+/** Puts the world back. Called from `test/setup.ts`'s `afterEach`. */
 export function resetFixtures(): void {
   Object.assign(state, seed())
 }

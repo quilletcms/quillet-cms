@@ -328,6 +328,10 @@ async function backfillPublishedRefsIn(
   const rows = await connection.models.Document.find({
     projectId,
     envId,
+    // A deleted row keeps its pointer — a delete is a statement about now, not
+    // a claim the content was never served — but neither reader can see one, so
+    // stamping it would only inflate the count an operator reads.
+    deletedAt: null,
     publishedVersionId: { $ne: null },
     // Absent as well as empty: a row stored before the field existed does not
     // carry it at all, and `$size: 0` alone would walk straight past the very

@@ -353,7 +353,18 @@ describe('the publishedRefs back-fill', () => {
         content: { hero: { $ref: 'components/hero' } },
       })
       .expect(200)
-    await api.publish([{ key: 'pages/steady' }, { key: 'pages/moved' }]).expect(200)
+    // Live, then deleted: the pointer survives a delete, and neither reader
+    // can see the row any more.
+    await api
+      .put('pages/gone', 'en-US', {
+        type: 'json',
+        content: { hero: { $ref: 'components/hero' } },
+      })
+      .expect(200)
+    await api
+      .publish([{ key: 'pages/steady' }, { key: 'pages/moved' }, { key: 'pages/gone' }])
+      .expect(200)
+    await api.del('pages/gone', 'en-US').expect(204)
     await api
       .put('pages/moved', 'en-US', { type: 'json', content: { title: 'no hero' } })
       .expect(200)
@@ -391,6 +402,10 @@ describe('the publishedRefs back-fill', () => {
     expect(await refsOf(envId, 'pages/moved')).toEqual(['components/hero'])
     // Nothing is live, so there is nothing published to point with.
     expect(await refsOf(envId, 'pages/draft')).toEqual([])
+    // Deleted: its pointer is still there and its published body still points
+    // at the hero, but no summary and no purge can reach it, so stamping it
+    // would only inflate the count the report hands an operator.
+    expect(await refsOf(envId, 'pages/gone')).toEqual([])
   })
 
   it('is idempotent: a second run stamps nothing and changes nothing', async () => {
