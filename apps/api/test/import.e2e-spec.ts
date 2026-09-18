@@ -5,6 +5,8 @@ import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
+import { EventEmitter2 } from '@nestjs/event-emitter'
+import { DOCUMENTS_IMPORTED } from '../src/import/import.events'
 import request from 'supertest'
 import { Asset, type AssetDocument } from '../src/assets/schemas/asset.schema'
 import { ASSET_STORE, originalKey, type AssetStore } from '../src/assets/store/asset-store'
@@ -491,6 +493,60 @@ describe('importing a project archive', () => {
       expect(answer.body.fields['folders.f1.parentId']).toMatch(/no folder/i)
     })
 
+    it('refuses a key that is not a legal key', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      const docs_ = (body.documents as Record<string, Record<string, unknown>[]>).prod
+      ;(docs_[0].document as Record<string, unknown>).key = 'Not A Key!'
+      const answer = await target.api.stage(body).expect(422)
+      expect(
+        Object.keys(answer.body.fields as Record<string, string>).some((at) => at.endsWith('.key')),
+      ).toBe(true)
+    })
+
+    it('refuses a published pointer at a version the archive does not carry', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      const prod = (body.documents as Record<string, Record<string, unknown>[]>).prod
+      const entry = prod.find((one) => (one.document as { key: string }).key === 'landing/spring')
+      if (!entry) throw new Error('no landing/spring in the archive')
+      entry.published = 99
+      const locale = (entry.document as { locale: string }).locale
+      const answer = await target.api.stage(body).expect(422)
+      expect(answer.body.fields[`documents.prod.landing/spring.${locale}.published`]).toMatch(
+        /not one of/i,
+      )
+    })
+
+    it('refuses an asset id that is not an asset id', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      const archived = (body.assets as Record<string, unknown>[])[0]
+      archived.id = 'NOT-an-asset-id'
+      const answer = await target.api.stage(body).expect(422)
+      expect(answer.body.fields['assets.NOT-an-asset-id']).toMatch(/not an asset id/i)
+    })
+
+    it('counts a deleted document as an environment that is not empty', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      // Written and then deleted: the row keeps its (project, env, key, locale)
+      // slot under the unique index, so an archive carrying that key would lose
+      // a race with the index rather than be refused by the rule.
+      await target.documents('prod').put('landing/spring', undefined, {
+        type: 'json',
+        content: { headline: 'gone' },
+      })
+      await target.documents('prod').del('landing/spring').expect(204)
+
+      const answer = await target.api.stage(stageBody(source.archive)).expect(409)
+      expect(answer.body.error).toBe('not_empty')
+      expect(answer.body.environments).toEqual([{ env: 'prod', documents: 1 }])
+    })
+
     it('refuses an asset id the project already holds with different bytes', async () => {
       const source = await makeSource()
       const target = await makeTarget()
@@ -672,6 +728,25 @@ describe('importing a project archive', () => {
         .expect(200)
       expect((read.body.content as { headline: string }).headline).toBe('Spring sale')
       expect((read.body._meta as { version: number }).version).toBe(1)
+
+      // The `$asset` pointer survived with its id, so delivery inlines the
+      // restored file — the pointer, the row and the bytes all agreeing is the
+      // whole reason asset ids are preserved rather than minted.
+      const image = (read.body.content as { image: Record<string, unknown> }).image
+      expect(image.id).toBe(source.assetIds.logo)
+      expect(image.mime).toBe('image/png')
+      expect(typeof image.url).toBe('string')
+      expect((read.body._meta as { assets: { id: string }[] }).assets.map((one) => one.id)).toEqual(
+        [source.assetIds.logo],
+      )
+      // And the url it answered actually serves the archived bytes.
+      const url = new URL(String(image.url), 'http://localhost')
+      const bytes = await request(app.getHttpServer())
+        .get(url.pathname + url.search)
+        .expect(200)
+      expect(Buffer.from(bytes.body as Buffer)).toEqual(
+        source.archive.bytes.get(source.assetIds.logo),
+      )
     })
 
     it('reuses a folder whose name only differs by the spacing around it', async () => {
@@ -710,6 +785,58 @@ describe('importing a project archive', () => {
       // And the restored file went into it rather than to the root.
       const file = await target.files.get(source.assetIds.logo).expect(200)
       expect(file.body.folderId).toBe(named[0].id)
+    })
+
+    it('keeps an environment committed when a listener throws', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      for (const assetId of staged.body.assets.needed as string[]) {
+        await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      }
+
+      // The cache invalidation and the after-the-fact validation both run on an
+      // environment whose transaction has already committed. Neither can undo
+      // it, so neither may report it as rolled back — and if one did, the
+      // `markCommitted` below would be skipped and the retry the answer invites
+      // would collide with the rows this attempt just wrote.
+      const events = app.get(EventEmitter2)
+      const explode = () => {
+        throw new Error('a listener that cannot cope')
+      }
+      events.on(DOCUMENTS_IMPORTED, explode)
+      try {
+        const answer = await target.api.commit(id, { environments: ['staging'] }).expect(200)
+        expect(answer.body.committed).toEqual(['staging'])
+        expect(answer.body.failed ?? []).toEqual([])
+      } finally {
+        events.off(DOCUMENTS_IMPORTED, explode)
+      }
+
+      // Recorded as written, so the remaining environment is all a retry does.
+      const state = await target.api.get(id).expect(200)
+      expect(state.body.committed).toEqual(['staging'])
+      expect((await target.documents('staging').list().expect(200)).body.items).toHaveLength(1)
+    })
+
+    it('refuses a second commit while one is already running', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      for (const assetId of staged.body.assets.needed as string[]) {
+        await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      }
+      // Standing in for the other request's claim, which is the state it would
+      // have left the row in.
+      await app
+        .get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
+        .updateOne({ _id: new Types.ObjectId(id) }, { $set: { state: 'committing' } })
+        .exec()
+
+      const answer = await target.api.commit(id).expect(409)
+      expect(answer.body.error).toBe('conflict')
     })
 
     it('refuses to commit while an asset’s bytes are missing', async () => {
@@ -880,6 +1007,46 @@ describe('importing a project archive', () => {
         expect(await stored(target.project.id, assetId)).toBe(true)
         await target.files.get(assetId).expect(200)
       }
+    })
+
+    it('refuses to abort an import that is being committed', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      const assetId = (staged.body.assets.needed as string[])[0]
+      await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      await app
+        .get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
+        .updateOne({ _id: new Types.ObjectId(id) }, { $set: { state: 'committing' } })
+        .exec()
+
+      // The commit is writing the rows these bytes belong to, and there is no
+      // lock to wait on: refused now, and it works a moment later.
+      await target.api.abort(id).expect(409)
+      expect(await stored(target.project.id, assetId)).toBe(true)
+    })
+
+    it('leaves an import that is being committed for the next pass', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      const assetId = (staged.body.assets.needed as string[])[0]
+      await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      await app
+        .get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
+        .updateOne(
+          { _id: new Types.ObjectId(id) },
+          { $set: { state: 'committing', expiresAt: new Date(0) } },
+        )
+        .exec()
+
+      // A long restore can outlive its own hour; sweeping it would pull the
+      // bytes out from under a transaction still using them.
+      await app.get(ImportsService).sweep()
+      await target.api.get(id).expect(200)
+      expect(await stored(target.project.id, assetId)).toBe(true)
     })
 
     it('sweeps an import that has run out of time, bytes and all', async () => {

@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { HttpException, Injectable, Logger } from '@nestjs/common'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
@@ -14,6 +14,7 @@ import type { AssetContext } from '../assets/assets.service'
 import { originalKey } from '../assets/store/asset-store'
 import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
 import { WriteConflictException } from '../common/errors/write-conflict'
+import { isDuplicateKeyOn } from '../db/duplicate-key'
 import { scopeOf, type ContentContext } from '../documents/context'
 import { isLostRace, MAX_ATTEMPTS } from '../documents/documents.service'
 import { FoldersService } from '../documents/folders.service'
@@ -66,6 +67,52 @@ const COMMIT_RACE_LOST = 'Another writer reached this environment first; try the
 /** The sentence a commit naming an environment the import did not stage gets. */
 const NOT_STAGED = 'This import does not carry that environment.'
 
+/** What an environment whose transaction failed for no reason we name is told. */
+const COULD_NOT_WRITE_ENV =
+  'This environment could not be written; nothing of it was kept. See the server log.'
+
+/** The detail of a failure, for the log and never for the answer. */
+function detailOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
+
+/**
+ * What a failed environment is told, which is never a raw error message.
+ *
+ * A refusal this code raised on purpose carries a sentence written for a
+ * caller, and that is passed through. Anything else — a driver error, a bug —
+ * says only that the environment was not written: an `err.message` on the wire
+ * is an internal detail the caller cannot act on, and the log has the whole of
+ * it under the request's id.
+ */
+function failureFor(err: unknown): string {
+  if (err instanceof HttpException) {
+    const body = err.getResponse()
+    if (typeof body === 'string') return body
+    if (typeof body === 'object' && body !== null && 'message' in body) {
+      const { message } = body as { message?: unknown }
+      if (typeof message === 'string') return message
+    }
+  }
+  return COULD_NOT_WRITE_ENV
+}
+
+/**
+ * The sentence a collision on `(projectId, envId, key, locale)` earns.
+ *
+ * Staging refuses a target that holds anything, so reaching this means
+ * something was written into the environment between the stage and the commit.
+ * Naming the document is what makes that actionable — "another writer reached
+ * this environment first" is true and tells nobody which one.
+ */
+function collisionOf(err: unknown): string | null {
+  if (!isDuplicateKeyOn(err, 'key')) return null
+  const { keyValue } = err as { keyValue?: Record<string, unknown> }
+  const key = typeof keyValue?.key === 'string' ? keyValue.key : null
+  if (key === null) return null
+  const locale = typeof keyValue?.locale === 'string' ? ` (${keyValue.locale})` : ''
+  return `This environment already holds "${key}"${locale}; an import writes into an empty one.`
+}
 
 /**
  * The transaction that puts an environment back.
@@ -126,12 +173,15 @@ export class ImportCommitService {
     id: string,
     input: CommitImportInput,
   ): Promise<{ status: number; view: ImportCommitView }> {
-    const record = await this.imports.rowOf(ctx, id)
-    if (record.state === 'committing') throw new WriteConflictException(ALREADY_COMMITTING)
-    const targets = this.targetsOf(record, input)
-    this.imports.assertReceived(record)
+    const found = await this.imports.rowOf(ctx, id)
+    // Both refusals before the claim, so an archive that cannot be committed
+    // does not leave an import marked `committing` for the next caller.
+    const targets = this.targetsOf(found, input)
+    this.imports.assertReceived(found)
 
-    await this.imports.setState(record, 'committing')
+    const record = await this.imports.claim(found)
+    if (!record) throw new WriteConflictException(ALREADY_COMMITTING)
+
     const counts = { documents: 0, versions: 0, assets: 0, published: 0 }
     const committed: string[] = []
     const warnings: ImportWarning[] = []
@@ -145,20 +195,30 @@ export class ImportCommitService {
       const folders = await this.restoreFolders(ctx, record)
 
       for (const env of targets) {
+        let written
         try {
-          const written = await this.commitEnvironment(ctx, record, env, folders)
-          counts.documents += written.documents
-          counts.versions += written.versions
-          counts.assets += written.assets
-          counts.published += written.published
-          committed.push(env)
-          await this.imports.markCommitted(record, env)
-          warnings.push(...(await this.warningsOf(ctx, env)))
+          written = await this.commitEnvironment(ctx, record, env, folders)
         } catch (err) {
-          const reason = err instanceof Error ? err.message : String(err)
-          this.logger.error(`Import ${record._id.toString()} failed on ${env}: ${reason}`)
-          failed.push({ env, error: reason })
+          this.logger.error(
+            `Import ${record._id.toString()} failed on ${env}: ${detailOf(err)}`,
+            err instanceof Error ? err.stack : undefined,
+          )
+          failed.push({ env, error: failureFor(err) })
+          continue
         }
+        counts.documents += written.documents
+        counts.versions += written.versions
+        counts.assets += written.assets
+        counts.published += written.published
+        committed.push(env)
+        await this.imports.markCommitted(record, env)
+        // Only now, and outside the `try` above. Both of these run *after* a
+        // transaction that has already committed, so a throw from either is a
+        // fact about a cache listener or a schema, not about the write — and
+        // reporting the environment as `failed` over one would be a lie that
+        // costs something: `markCommitted` would be skipped, and the retry the
+        // answer invites would collide with the rows this attempt just wrote.
+        await this.afterCommit(ctx, env, written.documents, warnings)
       }
     } finally {
       // Back to `staging` whatever happened, so a failed environment can be
@@ -321,12 +381,15 @@ export class ImportCommitService {
           written.published = rows.published
           await this.deriveFields(session, content, staged)
         })
-        await this.announce(content, env, written.documents)
         return written
       } catch (err) {
         if (!isLostRace(err)) throw err
         if (attempt < MAX_ATTEMPTS) continue
-        throw new WriteConflictException(COMMIT_RACE_LOST)
+        // A write conflict is a race and deserves the retry above. A duplicate
+        // document key is not: the environment holds that key, and no number of
+        // attempts changes it — so the caller is told which document is in the
+        // way rather than to try again.
+        throw new WriteConflictException(collisionOf(err) ?? COMMIT_RACE_LOST)
       } finally {
         await session.endSession()
       }
@@ -656,14 +719,7 @@ export class ImportCommitService {
    * words it — the same reader, so the two can never disagree about what is
    * broken.
    */
-  private async warningsOf(ctx: ImportContext, env: string): Promise<ImportWarning[]> {
-    const environment = await this.environments.byKey(ctx.project._id.toString(), env)
-    const content: ContentContext = {
-      project: ctx.project,
-      environment,
-      actor: ctx.actor,
-      role: null,
-    }
+  private async warningsOf(content: ContentContext, env: string): Promise<ImportWarning[]> {
     const warnings: ImportWarning[] = []
     const names = [...(await this.schemas.namesIn(content))].sort()
     for (const name of names) {
@@ -680,14 +736,50 @@ export class ImportCommitService {
         warnings.push({
           env,
           key: `${SCHEMAS_PREFIX}${name}`,
-          locale: ctx.project.defaultLocale,
-          errors: { schema: err instanceof Error ? err.message : String(err) },
+          locale: content.project.defaultLocale,
+          errors: { schema: detailOf(err) },
         })
       }
     }
     return warnings
   }
 
+  /**
+   * The two things that happen once an environment is written and recorded.
+   *
+   * Both are about an environment that already exists: the cache has to be told
+   * and the operator has to hear what the schemas now in force make of what
+   * arrived. Neither can undo the transaction, so neither is allowed to change
+   * the answer — a listener that throws is a line in the log, not an
+   * environment reported as rolled back when its rows are there.
+   */
+  private async afterCommit(
+    ctx: ImportContext,
+    env: string,
+    documents: number,
+    warnings: ImportWarning[],
+  ): Promise<void> {
+    let content: ContentContext
+    try {
+      const environment = await this.environments.byKey(ctx.project._id.toString(), env)
+      content = { project: ctx.project, environment, actor: ctx.actor, role: null }
+    } catch (err) {
+      this.logger.error(`Import wrote ${env} and could not read it back: ${detailOf(err)}`)
+      return
+    }
+    try {
+      await this.announce(content, env, documents)
+    } catch (err) {
+      // The rows are committed and the cache is stale. Loud, because a reader
+      // will be served the old answer until the entry times out.
+      this.logger.error(`Import wrote ${env}; invalidating the cache failed: ${detailOf(err)}`)
+    }
+    try {
+      warnings.push(...(await this.warningsOf(content, env)))
+    } catch (err) {
+      this.logger.error(`Import wrote ${env}; validating it afterwards failed: ${detailOf(err)}`)
+    }
+  }
 
   /**
    * What a committed environment tells the rest of the process.
