@@ -1,7 +1,7 @@
 import { http, HttpResponse, type RequestHandler } from 'msw'
 import { decodeKey } from '@/api/encode'
 import { formatBytes } from '@/lib/format-bytes'
-import { INDEX_SEGMENT } from '@/lib/key'
+import { INDEX_SEGMENT, isIndexKey, isSchemaKey } from '@/lib/key'
 import {
   fx,
   hash,
@@ -36,6 +36,8 @@ import {
   type ValidateResult,
   type VersionPage,
   type VersionView,
+  type WorkQueueItem,
+  type WorkQueuePage,
   withoutBodies,
 } from './fixtures'
 import { attributeInherited, deepMergeWithFallbacks } from '@/lib/merge'
@@ -191,6 +193,25 @@ function kindOf(value: unknown): string {
   if (value === null) return 'null'
   if (Array.isArray(value)) return 'array'
   return typeof value
+}
+
+/** The work-queue route's own words, and the four views it answers about. */
+const COULD_NOT_LIST_WORK = 'Could not list the unfinished work.'
+const WORK_QUEUE_VIEWS = ['unpublished', 'missing', 'partial', 'needs-review'] as const
+type WorkQueueView = (typeof WORK_QUEUE_VIEWS)[number]
+
+/** Whether one locale of one key belongs in the view asked for; the API's rule. */
+function matchesQueueView(view: WorkQueueView, status: TranslationStatus): boolean {
+  switch (view) {
+    case 'unpublished':
+      return status.version !== null && status.version !== status.publishedVersion
+    case 'missing':
+      return status.state === 'missing'
+    case 'partial':
+      return status.state === 'partial'
+    case 'needs-review':
+      return status.review?.needed === true
+  }
 }
 
 /** The review route's own words, the API's verbatim. */
@@ -657,9 +678,23 @@ function verdict(
  * route and by the review route, which answers with the whole view.
  */
 function translationsViewOf(key: string) {
-  const rows = rowsInKeyOrder().filter((row) => row.key === key)
+  const locales = translationStatesOf(key)
   // A key no locale holds is the route addressing nothing, not an empty answer.
-  if (rows.length === 0) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
+  if (locales === null) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
+  const view: TranslationsView = { key, defaultLocale: fx.project.defaultLocale, locales }
+  return HttpResponse.json(view)
+}
+
+/**
+ * How complete and how fresh each locale of one key is, as the API computes it.
+ *
+ * Its own function because two routes ask it — the translations view and the
+ * work queue — exactly as the API has one `statesFor` behind both. `null` for a
+ * key no locale holds.
+ */
+function translationStatesOf(key: string): TranslationStatus[] | null {
+  const rows = rowsInKeyOrder().filter((row) => row.key === key)
+  if (rows.length === 0) return null
   const byLocale = new Map(rows.map((row) => [row.locale, row]))
   const source = byLocale.get(fx.project.defaultLocale)
   // The shared paths of the schema in force, read the way the editor reads
@@ -704,8 +739,7 @@ function translationsViewOf(key: string) {
       review,
     }
   })
-  const view: TranslationsView = { key, defaultLocale: fx.project.defaultLocale, locales }
-  return HttpResponse.json(view)
+  return locales
 }
 
 export const handlers: RequestHandler[] = [
@@ -1361,6 +1395,95 @@ export const handlers: RequestHandler[] = [
       reviewedAt: new Date().toISOString(),
     })
     return translationsViewOf(key)
+  }),
+
+  http.get('/api/v1/projects/:project/envs/:env/work-queue', ({ params, request }) => {
+    const denied = refuse(String(params.project), 'viewer')
+    if (denied) return denied
+    const query = new URL(request.url).searchParams
+    const view = query.get('view') ?? ''
+    if (!WORK_QUEUE_VIEWS.includes(view as WorkQueueView)) {
+      return invalid(
+        { view: `Choose one of: ${WORK_QUEUE_VIEWS.join(', ')}.` },
+        COULD_NOT_LIST_WORK,
+      )
+    }
+    const locale = query.get('locale') ?? ''
+    if (locale !== '' && !fx.project.locales.includes(locale)) {
+      return invalid(
+        { locale: `This project does not have a ${locale} locale.` },
+        COULD_NOT_LIST_WORK,
+      )
+    }
+    const after = decodeListCursor(query.get('cursor'))
+    if (after === undefined) return invalid({ cursor: BAD_CURSOR }, COULD_NOT_LIST_WORK)
+    const limit = Number(query.get('limit') ?? '100')
+    const prefix = query.get('prefix') ?? ''
+    const schema = query.get('schema') ?? ''
+
+    // Content only, as the API's own scan is: a folder's settings and a
+    // component definition are neither of them work an editor finishes.
+    const keys = [
+      ...new Set(
+        rowsInKeyOrder()
+          .filter((row) => !isIndexKey(row.key) && !isSchemaKey(row.key))
+          .map((row) => row.key),
+      ),
+    ]
+      .filter((key) => key.startsWith(prefix))
+      .filter((key) => after === null || (after.locale ? key >= after.key : key > after.key))
+
+    const order = new Map(fx.project.locales.map((one, index) => [one, index]))
+    const matches: WorkQueueItem[] = []
+    for (const key of keys) {
+      const rows = rowsInKeyOrder().filter((row) => row.key === key)
+      const source = rows.find((row) => row.locale === fx.project.defaultLocale)
+      const effectiveSchema = viewOf(source ?? rows[0]).effectiveSchema
+      if (schema !== '' && effectiveSchema !== schema) continue
+      for (const status of translationStatesOf(key) ?? []) {
+        if (locale !== '' && status.locale !== locale) continue
+        if (
+          after?.locale &&
+          key === after.key &&
+          (order.get(status.locale) ?? 0) <= (order.get(after.locale) ?? -1)
+        ) {
+          continue
+        }
+        if (!matchesQueueView(view as WorkQueueView, status)) continue
+        const row = rows.find((one) => one.locale === status.locale)
+        const label = row ?? source ?? rows[0]
+        matches.push({
+          key,
+          locale: status.locale,
+          title: label?.title ?? null,
+          type: label?.type ?? 'json',
+          effectiveSchema,
+          version: status.version,
+          publishedVersion: status.publishedVersion,
+          updatedAt: row?.updatedAt ?? null,
+          state: status.state,
+          fallbacks: status.fallbacks,
+          review: status.review,
+        })
+      }
+    }
+
+    const items = matches.slice(0, limit)
+    const last = items[items.length - 1]
+    const dropped = matches[limit]
+    const page: WorkQueuePage = {
+      view: view as WorkQueueView,
+      items,
+      nextCursor:
+        dropped !== undefined && last !== undefined
+          ? encodeListCursor({
+              key: last.key,
+              locale: dropped.key === last.key ? last.locale : '',
+            })
+          : null,
+      scanned: keys.length,
+    }
+    return HttpResponse.json(page)
   }),
 
   http.get('/api/v1/projects/:project/envs/:env/types', ({ params, request }) => {
