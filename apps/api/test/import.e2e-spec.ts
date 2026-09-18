@@ -374,6 +374,80 @@ describe('importing a project archive', () => {
       expect(staged.body.assets.needed).not.toContain(archived.id)
     })
   })
+
+  describe('uploading bytes', () => {
+    it('takes each file, verifies it and marks it received', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+
+      for (const assetId of staged.body.assets.needed as string[]) {
+        const answer = await target.api
+          .bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer)
+          .expect(200)
+        expect(answer.body.assets.received).toContain(assetId)
+      }
+      const state = await target.api.get(id).expect(200)
+      expect(state.body.assets.missing).toEqual([])
+    })
+
+    it('refuses bytes that do not hash to what the archive recorded', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const assetId = (staged.body.assets.needed as string[])[0]
+
+      const answer = await target.api
+        .bytes(staged.body.id as string, assetId, Buffer.from('not the file'))
+        .expect(422)
+      expect(answer.body.fields.file).toContain('the archive says')
+      const state = await target.api.get(staged.body.id as string).expect(200)
+      expect(state.body.assets.received).toEqual([])
+    })
+
+    it('refuses bytes whose sniffed type is not the one the archive recorded', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      const archived = structuredClone(body.assets) as Record<string, unknown>[]
+      // The same bytes, described as something they are not: the hash agrees
+      // and the sniff does not.
+      archived[0].mime = 'application/pdf'
+      const staged = await target.api.stage({ ...body, assets: archived }).expect(201)
+      const assetId = String(archived[0].id)
+
+      const answer = await target.api
+        .bytes(staged.body.id as string, assetId, source.archive.bytes.get(assetId) as Buffer)
+        .expect(422)
+      expect(answer.body.fields.file).toContain('application/pdf')
+    })
+
+    it('answers 404 for an asset the archive does not carry', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+
+      await target.api
+        .bytes(staged.body.id as string, 'aaaaaaaaaaaaaaaaaaaaaaaaaa', Buffer.from('x'))
+        .expect(404)
+    })
+
+    it('treats a re-sent file as a no-op', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      const assetId = (staged.body.assets.needed as string[])[0]
+      const bytes = source.archive.bytes.get(assetId) as Buffer
+
+      await target.api.bytes(id, assetId, bytes).expect(200)
+      // Nonsense the second time, and still a 200: a received asset is never
+      // read again, which is what makes a resumed upload safe to overlap.
+      const answer = await target.api.bytes(id, assetId, Buffer.from('nonsense')).expect(200)
+      expect(answer.body.assets.received).toContain(assetId)
+    })
+  })
 })
 
 /** One asset row and its bytes, written exactly as the archive describes them. */
