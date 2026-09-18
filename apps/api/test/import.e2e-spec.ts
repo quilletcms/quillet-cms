@@ -4,6 +4,7 @@ import { Types, type Model } from 'mongoose'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { gzipSync } from 'node:zlib'
 import request from 'supertest'
 import { Asset, type AssetDocument } from '../src/assets/schemas/asset.schema'
 import { ASSET_STORE, originalKey, type AssetStore } from '../src/assets/store/asset-store'
@@ -249,6 +250,52 @@ describe('importing a project archive', () => {
         committed: [],
         assets: { received: [], missing: expect.arrayContaining([source.assetIds.logo]) },
       })
+    })
+
+    /**
+     * The shape the CLI actually sends. An archive's metadata is every version
+     * of every document with its body, so `restore` gzips it — and if the
+     * parser were built with `inflate` off, this would arrive as bytes nothing
+     * could read rather than as a refusal anybody would notice.
+     */
+    it('reads a gzipped body', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const packed = gzipSync(Buffer.from(JSON.stringify(stageBody(source.archive))))
+
+      const staged = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${target.project.slug}/import`)
+        .set('Cookie', cookie)
+        .set('Content-Type', 'application/json')
+        .set('Content-Encoding', 'gzip')
+        // Superagent would otherwise run `JSON.stringify` over the Buffer and
+        // send the text of it under a header promising gzip.
+        .serialize((body: unknown) => body as string)
+        .send(packed)
+        .expect(201)
+      expect(staged.body.environments).toEqual(['prod', 'staging'])
+      expect(staged.body.assets.needed).toEqual(
+        expect.arrayContaining([source.assetIds.logo, source.assetIds.secret]),
+      )
+    })
+
+    /**
+     * The other half of the same promise. A 200MB archive that loses its
+     * connection arrives as bytes zlib cannot open, and that is the caller's
+     * bad file rather than an outage — so it has to read as a refusal instead
+     * of a 500 that pages somebody.
+     */
+    it('refuses a body that says gzip and is not', async () => {
+      const target = await makeTarget()
+      const answer = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${target.project.slug}/import`)
+        .set('Cookie', cookie)
+        .set('Content-Type', 'application/json')
+        .set('Content-Encoding', 'gzip')
+        .serialize((body: unknown) => body as string)
+        .send(Buffer.from('{"manifest":{"format":1}}'))
+        .expect(400)
+      expect(answer.body.error).toBe('bad_request')
     })
 
     it('refuses an archive written in a format it cannot read', async () => {
@@ -831,6 +878,68 @@ describe('importing a project archive', () => {
         await narrow.close()
       }
     }, 30_000)
+  })
+})
+
+/**
+ * The one route in the API with a body limit of its own.
+ *
+ * Both numbers are set small so the suite proves the configured pair is what is
+ * in force rather than a default that happens to be generous. What is asserted
+ * about `POST /import` is only that the *parser* let the body through — the
+ * archive is nonsense and staging refuses it — because a 413 and a 422 are
+ * exactly what tells the raised ceiling from the ordinary one.
+ */
+describe('the import route’s own body limit', () => {
+  let harness: TestApp | undefined
+  let app: INestApplication
+  let slug: string
+  let cookie: string[]
+
+  /** A JSON body comfortably over `JSON_BODY_LIMIT` and under `IMPORT_MAX_BYTES`. */
+  const oversized = { manifest: { format: 1 }, padding: 'x'.repeat(128 * 1024) }
+
+  beforeAll(async () => {
+    harness = await withTestApp({
+      env: { JSON_BODY_LIMIT: '32kb', IMPORT_MAX_BYTES: '1mb' },
+    })
+    app = harness.app
+    const owner = await registerAndLogin(app)
+    cookie = owner.cookie
+    slug = (await createProject(app, cookie)).slug
+  })
+
+  afterAll(async () => {
+    await harness?.close()
+  })
+
+  it('takes a staging body the rest of the API would refuse', async () => {
+    const answer = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${slug}/import`)
+      .set('Cookie', cookie)
+      .send(oversized)
+    expect(answer.status).not.toBe(413)
+    expect(answer.status).toBe(422)
+  })
+
+  it('holds every other import route to the ordinary limit', async () => {
+    // The commit route shares the prefix and not the allowance: the middleware
+    // is mounted on `POST /import` alone, so a body this size is a 413 here.
+    const answer = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${slug}/import/${new Types.ObjectId().toString()}/commit`)
+      .set('Cookie', cookie)
+      .send(oversized)
+      .expect(413)
+    expect(answer.body.error).toBe('payload_too_large')
+  })
+
+  it('refuses a staging body over its own ceiling', async () => {
+    const answer = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${slug}/import`)
+      .set('Cookie', cookie)
+      .send({ manifest: { format: 1 }, padding: 'x'.repeat(2 * 1024 * 1024) })
+      .expect(413)
+    expect(answer.body.error).toBe('payload_too_large')
   })
 })
 
