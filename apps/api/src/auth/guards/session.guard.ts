@@ -43,7 +43,7 @@ export class SessionGuard implements CanActivate {
     const secure = secureFor(this.config.get().baseUrl)
     res.cookie(SESSION_COOKIE, token, sessionCookieOptions(secure))
 
-    const actor: Actor = { kind: 'user', userId }
+    const actor: Actor = { kind: 'user', userId, via: 'session' }
     req.actor = actor
     return true
   }
