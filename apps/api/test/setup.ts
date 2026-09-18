@@ -52,6 +52,12 @@ export type TestAppOptions = {
    * limit, the proxy hop count — rather than as a test convenience.
    */
   env?: Record<string, string>
+  /**
+   * Providers to replace in the compiled module, by token. The one door for
+   * a stub: the OAuth providers are the only thing the API talks to over the
+   * network, and a suite must not.
+   */
+  overrides?: { provide: unknown; useValue: unknown }[]
 }
 
 /**
@@ -265,10 +271,14 @@ export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp
       options.env ?? {},
     )
 
-    const moduleRef = await Test.createTestingModule({
+    let builder = Test.createTestingModule({
       imports: [AppModule, ...(options.imports ?? [])],
       controllers: options.controllers ?? [],
-    }).compile()
+    })
+    for (const { provide, useValue } of options.overrides ?? []) {
+      builder = builder.overrideProvider(provide as never).useValue(useValue)
+    }
+    const moduleRef = await builder.compile()
     // `bodyParser: false` for the same reason `main.ts` passes it: the parser
     // this application uses is `JsonBodyMiddleware`, and Nest's built-in one
     // would shadow it with a 100kB limit.
