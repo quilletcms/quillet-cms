@@ -118,6 +118,12 @@ describe('the publish confirmation', () => {
 
     expect(await within(dialog).findByText('and 10 more')).toBeInTheDocument()
     expect(within(dialog).getAllByRole('link')).toHaveLength(50)
+    // The sentence the list answers is announced with it.
+    const announced = within(dialog)
+      .getAllByRole('status')
+      .map((region) => region.textContent ?? '')
+      .join(' ')
+    expect(announced).toContain('It also updates 60 live documents that use this one:')
   })
 
   it('says where the list stops when the API stopped first', async () => {
@@ -228,6 +234,14 @@ describe('the publish confirmation', () => {
     // `pathLedMessage` drops the `content.` every body path is keyed with: on a
     // screen with no form, the body is the only thing a path could be into.
     expect(within(dialog).getByText('hero: Publish "components/hero" first.')).toBeInTheDocument()
+    // And announced rather than merely printed: why the button is unavailable
+    // is the one thing somebody who cannot see it go grey has to be told.
+    const announced = within(dialog)
+      .getAllByRole('status')
+      .map((region) => region.textContent ?? '')
+      .join(' ')
+    expect(announced).toContain('Publishing would be refused:')
+    expect(announced).toContain('hero: Publish "components/hero" first.')
     const confirm = within(dialog).getByRole('button', { name: 'Publish' })
     expect(confirm).toBeDisabled()
     await userEvent.click(confirm)

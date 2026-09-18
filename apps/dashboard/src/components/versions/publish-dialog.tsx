@@ -44,8 +44,12 @@ interface PublishDialogProps {
  * What is about to happen is read from the API while the dialog is open, and
  * nothing is offered until it arrives: a Publish button that could be pressed
  * before the summary loaded would be a confirmation of nothing in particular.
- * The description is a live region (`ConfirmDialog`), so a screen reader hears
- * the answer swap in.
+ *
+ * The whole answer is announced, not only the half that is flat text. The
+ * description is a live region (`ConfirmDialog`), and the lists in `body` are a
+ * second one of their own — so a person who cannot see the Publish button go
+ * grey still hears the count, the list and, above all, "Publishing would be
+ * refused:" and why.
  *
  * A refusal the API already knows about disables the button rather than
  * letting the press fail: the dialog is then the explanation, and the fix is
@@ -70,6 +74,10 @@ export function PublishDialog({
 }: PublishDialogProps) {
   const impact = usePublishImpact(slug, env, document.key, document.locale, { enabled: open })
   const refused = (impact.data?.blockers.length ?? 0) > 0
+  // Nothing to put in `body` at all for a document nothing points at and
+  // nothing is blocking: an empty box under the description is a frame around
+  // no answer.
+  const hasLists = (impact.data?.affects.length ?? 0) > 0 || refused
   // A draft that moved on between the summary and the press. Nothing on screen
   // is wrong, it is simply about a version that is no longer the draft — so the
   // offer is a fresh summary rather than the same press again.
@@ -88,7 +96,7 @@ export function PublishDialog({
           'Checking what this changes…'
         )
       }
-      body={impact.data ? <Lists slug={slug} impact={impact.data} /> : null}
+      body={impact.data && hasLists ? <Lists slug={slug} impact={impact.data} /> : undefined}
       action={
         conflicted ? (
           <Button
@@ -108,7 +116,12 @@ export function PublishDialog({
         ) : undefined
       }
       error={error ?? (impact.isError ? errorMessage(impact.error) : null)}
-      confirmDisabled={impact.data === undefined || impact.isError || conflicted || refused}
+      // `isFetching` with the rest: the summary being fetched again — after a
+      // conflict, above all — is a summary that is not the answer yet, and a
+      // button that came back before it did would be confirming the old one.
+      confirmDisabled={
+        impact.data === undefined || impact.isFetching || impact.isError || conflicted || refused
+      }
       confirmLabel="Publish"
       // The button is unavailable while `impact.data` is undefined, so by the
       // time this can run there is a summary and a version it was about.
@@ -154,6 +167,12 @@ function Summary({ impact }: { impact: PublishImpactView }) {
  * review asks for a way to look at what a publish would change *without*
  * discarding the draft underneath, and a new tab is exactly that — the editor,
  * its unsaved guard and this very dialog are all still there afterwards.
+ *
+ * A live region of its own, because the sentences that introduce these lists
+ * came out here with them. "Publishing would be refused:" is the reason the
+ * Publish button is unavailable, and a reason only sighted people are given is
+ * not a reason. Polite, matching the description's: it is the answer to a
+ * question already being waited for.
  */
 function Lists({ slug, impact }: { slug: string; impact: PublishImpactView }) {
   const listed = impact.affects.slice(0, MAX_LISTED)
@@ -169,7 +188,7 @@ function Lists({ slug, impact }: { slug: string; impact: PublishImpactView }) {
       : null
 
   return (
-    <>
+    <div role="status">
       {count > 0 ? (
         <>
           <p>
@@ -210,7 +229,7 @@ function Lists({ slug, impact }: { slug: string; impact: PublishImpactView }) {
           </ul>
         </>
       ) : null}
-    </>
+    </div>
   )
 }
 

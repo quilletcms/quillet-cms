@@ -1893,9 +1893,10 @@ async function publish(slug: string, request: Request, live: boolean): Promise<R
 
   // The precondition, before anything is written: an entry that named a version
   // the draft has moved past is a 409 for the whole batch, as the API's own
-  // check inside the transaction is.
+  // check inside the transaction is. A publish only — the unpublish body has no
+  // `version` field at all, so one arriving there is dropped rather than obeyed.
   const stale: string[] = []
-  for (const target of targets) {
+  for (const target of live ? targets : []) {
     if (target.version === undefined) continue
     const locale = target.locale ?? fx.project.defaultLocale
     const document = state.documents.get(documentId(target.key, locale)) as DocumentView
