@@ -118,6 +118,8 @@ export const archivedAssetSchema = z.object({
   folderId: z.string().nullable().default(null),
   createdBy: z.string().min(1),
   createdAt: archivedDate,
+  /** When the name, alt, visibility or folder last moved. */
+  updatedAt: archivedDate.optional(),
 })
 
 export type ArchivedAsset = z.infer<typeof archivedAssetSchema>

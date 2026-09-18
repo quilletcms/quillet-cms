@@ -7,6 +7,7 @@ import { DocumentsModule } from '../documents/documents.module'
 import { KeysModule } from '../keys/keys.module'
 import { ProjectsModule } from '../projects/projects.module'
 import { SchemasModule } from '../schemas/schemas.module'
+import { ImportCommitService } from './import-commit.service'
 import { ImportController } from './import.controller'
 import { ImportsService, SWEEP_INTERVAL_MS } from './imports.service'
 import { ImportDocument, ImportDocumentSchema } from './schemas/import-document.schema'
@@ -46,7 +47,7 @@ import {
     ]),
   ],
   controllers: [ImportController],
-  providers: [ImportsService],
+  providers: [ImportsService, ImportCommitService],
 })
 export class ImportModule implements OnApplicationBootstrap, OnModuleDestroy {
   /** The sweeper's timer, kept so a shutdown can stop it. */
