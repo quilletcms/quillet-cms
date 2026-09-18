@@ -21,6 +21,15 @@ import { DASHBOARD_DIST_DEFAULT, resolveAgainstApi } from '../dashboard/dashboar
  */
 export const JSON_BODY_LIMIT_DEFAULT = '10mb'
 
+/**
+ * The default body ceiling for `POST /import`.
+ *
+ * Two hundred and fifty-six megabytes: the metadata half of an archive — every
+ * version of every document, bodies included — with no bytes in it. It applies
+ * to that one route; everything else stays on `JSON_BODY_LIMIT`.
+ */
+export const IMPORT_MAX_BYTES_DEFAULT = '256mb'
+
 /** The default patience of a graceful shutdown, in milliseconds. */
 export const SHUTDOWN_GRACE_MS_DEFAULT = 10_000
 
@@ -166,6 +175,13 @@ const shape = z.object({
   // carries up to 500 documents, and Nest's own 100kB default cannot hold a
   // real content repository's batch.
   JSON_BODY_LIMIT: z.string().min(1).default(JSON_BODY_LIMIT_DEFAULT),
+  // The body ceiling for the import route alone, in the same `bytes`
+  // spellings. An archive's metadata is every version of every document with
+  // its body, which is tens of megabytes for a real project and nothing like
+  // the ten megabytes a push needs — so the limit is raised for one route
+  // rather than for the whole API. The CLI sends it gzipped, which this is
+  // measured after.
+  IMPORT_MAX_BYTES: byteSize(IMPORT_MAX_BYTES_DEFAULT),
   // How long a shutdown waits for the requests already in flight before it
   // stops waiting. Keep it below the orchestrator's own termination grace, or
   // the `SIGKILL` arrives while we are still being polite.
@@ -329,6 +345,8 @@ export type AppConfig = {
   deliveryRateLimit: number
   deliveryRateLimitWindowMs: number
   jsonBodyLimit: string
+  /** The import route's own ceiling, in bytes. Every other route uses `jsonBodyLimit`. */
+  importMaxBytes: number
   shutdownGraceMs: number
   /** Absolute, whatever was written in the environment. */
   dashboardDist: string
@@ -445,6 +463,7 @@ export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
     deliveryRateLimit: v.DELIVERY_RATE_LIMIT,
     deliveryRateLimitWindowMs: v.DELIVERY_RATE_LIMIT_WINDOW_MS,
     jsonBodyLimit: v.JSON_BODY_LIMIT,
+    importMaxBytes: v.IMPORT_MAX_BYTES,
     shutdownGraceMs: v.SHUTDOWN_GRACE_MS,
     dashboardDist: resolveAgainstApi(v.DASHBOARD_DIST),
     auth: {
