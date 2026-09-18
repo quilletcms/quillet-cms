@@ -711,6 +711,36 @@ describe('importing a project archive', () => {
       await target.files.get(String(archived.id)).expect(200)
     })
 
+    it('leaves the bytes of a row a half-finished commit already wrote', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      for (const assetId of staged.body.assets.needed as string[]) {
+        await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      }
+      // `prod` is made impossible to write, so the commit is a 207: `staging`
+      // goes in — and with it the asset rows, which are written by whichever
+      // environment gets there first — while `prod` rolls back and the import
+      // stays staged.
+      await seedDocument(app, {
+        projectId: target.project.id,
+        envId: envIdOf(await environmentsOf(target.project.slug), 'prod'),
+        key: 'landing/spring',
+        content: { headline: 'in the way' },
+      })
+      await target.api.commit(id).expect(207)
+
+      // Giving up on the environment that failed must not take the one that
+      // worked with it: those bytes now belong to asset rows, and the pages
+      // `staging` is serving point at them.
+      await target.api.abort(id).expect(204)
+      for (const assetId of source.archive.bytes.keys()) {
+        expect(await stored(target.project.id, assetId)).toBe(true)
+        await target.files.get(assetId).expect(200)
+      }
+    })
+
     it('sweeps an import that has run out of time, bytes and all', async () => {
       const source = await makeSource()
       const target = await makeTarget()
