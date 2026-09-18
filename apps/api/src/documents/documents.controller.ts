@@ -32,7 +32,14 @@ import { EnvironmentParamGuard } from './environment-param'
 import { DOCUMENT_TYPES } from './folder-settings'
 import { COULD_NOT_SAVE, documentBodySchema, joinKey } from './inputs'
 import { COULD_NOT_REVIEW, TranslationsService } from './translations.service'
-import type { DocumentView, ReferencesView, TranslationsView } from './views'
+import type { DocumentView, ReferencesView, TranslationsView, WorkQueuePage } from './views'
+import { WORK_QUEUE_VIEWS } from './views'
+import {
+  COULD_NOT_LIST_WORK,
+  QUEUE_DEFAULT_LIMIT,
+  QUEUE_MAX_LIMIT,
+  WorkQueueService,
+} from './work-queue.service'
 
 const MAX_LIMIT = 500
 const DEFAULT_LIMIT = 100
@@ -86,6 +93,49 @@ const versionsQuerySchema = z.object({
     .enum(['0', '1'])
     .optional()
     .meta({ description: '`1` includes each version’s body. Omitted by default.' }),
+})
+
+/**
+ * What the work queue was asked for.
+ *
+ * `view` is required and has no default: the four views are four different
+ * questions, and guessing one would be answering something nobody asked. The
+ * three filters are all optional and all in the URL, so a page of unfinished
+ * work is a link somebody can send.
+ */
+const workQueueQuerySchema = z.object({
+  view: z
+    .enum(WORK_QUEUE_VIEWS, `Choose one of: ${WORK_QUEUE_VIEWS.join(', ')}.`)
+    .meta({ description: 'Which kind of unfinished work to list.' }),
+  prefix: z
+    .string()
+    .optional()
+    .meta({ description: 'A folder path ending in a slash, such as `docs/guides/`.' }),
+  locale: z
+    .string()
+    .optional()
+    .meta({ description: 'One of the project’s locales. Left out, every locale is listed.' }),
+  schema: z.string().optional().meta({
+    description:
+      'The component in force for the key — the content type. Left out, every type is listed.',
+  }),
+  limit: z
+    .string()
+    .optional()
+    .transform((value) =>
+      value === undefined || value === '' ? QUEUE_DEFAULT_LIMIT : Number(value),
+    )
+    .refine(
+      (value) => Number.isInteger(value) && value >= 1 && value <= QUEUE_MAX_LIMIT,
+      `Ask for between 1 and ${QUEUE_MAX_LIMIT} rows.`,
+    )
+    .meta({
+      description: `How many rows to return: 1 to ${QUEUE_MAX_LIMIT}. Defaults to ${QUEUE_DEFAULT_LIMIT}.`,
+    }),
+  cursor: z
+    .string()
+    .optional()
+    .meta({ description: 'The `nextCursor` of the previous page. Opaque.' }),
 })
 
 /**
@@ -145,6 +195,7 @@ export class DocumentsController {
     private readonly documents: DocumentsService,
     private readonly queries: DocumentsQueryService,
     private readonly translationsService: TranslationsService,
+    private readonly workQueue: WorkQueueService,
   ) {}
 
   @Get('documents')
@@ -545,6 +596,40 @@ export class DocumentsController {
       throw new FieldValidationException(zodToFields(parsed.error), COULD_NOT_REVIEW)
     }
     return this.translationsService.review(contextOf(req), joinKey(key), locale, parsed.data)
+  }
+
+  @Get('work-queue')
+  @RequireRole('viewer')
+  @RequireScope('content:read')
+  @ApiRoute({
+    id: 'documents.workQueue',
+    summary: 'Find unfinished work across an environment',
+    description:
+      'One view at a time — rows with unpublished changes, locales with no translation, ' +
+      'partial translations, and translations whose source has moved on since they were ' +
+      'reviewed — filtered on the server rather than on a page a client already has. ' +
+      'Keys are scanned in order in bounded batches: a request looks at a limited number ' +
+      'of distinct keys, says how many in `scanned`, and hands back where the *scan* ' +
+      'stopped, so a view that matches almost nothing still ends. Keep following ' +
+      '`nextCursor` until it is null; a page with no items and a cursor is normal. ' +
+      'Every row carries completeness, review and publication as separate facts. ' +
+      'Measured on drafts, like the translations view it is computed with. Folder ' +
+      '`_index` documents and `_schemas/` components never appear: neither is content an ' +
+      'editor finishes.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'env'],
+    query: workQueueQuerySchema,
+    status: 200,
+    response: view('WorkQueuePage'),
+    responseDescription: 'One page of unfinished work.',
+    errors: ['forbidden', 'notFound', 'validation'],
+  })
+  async workQueuePage(@Req() req: Request, @Query() query: unknown): Promise<WorkQueuePage> {
+    const parsed = workQueueQuerySchema.safeParse(query)
+    if (!parsed.success) {
+      throw new FieldValidationException(zodToFields(parsed.error), COULD_NOT_LIST_WORK)
+    }
+    return this.workQueue.page(contextOf(req), parsed.data)
   }
 
   @Get('versions/*key')

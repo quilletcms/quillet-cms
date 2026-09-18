@@ -34,6 +34,8 @@ import {
   translationStatusSchema,
   translationsViewSchema,
   versionPageSchema,
+  workQueueItemSchema,
+  workQueuePageSchema,
 } from '../documents/views.schema'
 import {
   environmentDeletionSchema,
@@ -122,6 +124,8 @@ export const RESPONSE_VIEWS = {
   ValidateResult: validateResultSchema,
   VersionPage: versionPageSchema,
   VersionView: documentVersionViewSchema,
+  WorkQueueItem: workQueueItemSchema,
+  WorkQueuePage: workQueuePageSchema,
 } as const satisfies Record<string, ZodType>
 
 export type ViewName = keyof typeof RESPONSE_VIEWS
