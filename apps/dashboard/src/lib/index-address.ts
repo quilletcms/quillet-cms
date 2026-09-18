@@ -103,7 +103,12 @@ function clean(search: Record<string, unknown>): IndexAddress {
   for (const [field, value] of Object.entries(parsed)) {
     if (typeof value === 'string' && value !== '') address[field] = value
   }
+  // A folder on its own is not a list somebody chose: it is where the tree
+  // already is, and the tree is on screen beside the editor. So the prefix is
+  // remembered as part of a list and never as the whole of one.
   const prefix = search.prefix
-  if (typeof prefix === 'string' && prefix !== '') address.prefix = prefix
+  if (Object.keys(address).length > 0 && typeof prefix === 'string' && prefix !== '') {
+    address.prefix = prefix
+  }
   return address as IndexAddress
 }

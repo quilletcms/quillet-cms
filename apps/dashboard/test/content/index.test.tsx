@@ -285,6 +285,15 @@ describe('the content index', () => {
       expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
     })
 
+    it('narrows a view to a folder rather than falling back to its summary', async () => {
+      await renderRoute(`${path}?view=missing&prefix=docs/`)
+      await screen.findByRole('table', { name: 'Unfinished work' })
+
+      const rows = within(queue()).getAllByRole('row').slice(1)
+      expect(rows.length).toBeGreaterThan(0)
+      for (const row of rows) expect(row).toHaveTextContent('docs/')
+    })
+
     it('says the views are measured on drafts', async () => {
       await renderRoute(`${path}?view=unpublished`)
       await screen.findByRole('table', { name: 'Unfinished work' })
