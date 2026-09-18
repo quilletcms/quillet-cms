@@ -1,0 +1,59 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose'
+import { SchemaTypes, Types, type HydratedDocument } from 'mongoose'
+import { IMPORT_TTL_GRACE_SECONDS } from './import.schema'
+
+/**
+ * One archived document of one environment, staged for its commit.
+ *
+ * A row per `(importId, env, key, locale)` rather than an array on the import,
+ * for the reason the import's own docblock gives: a project's metadata is
+ * bodies, every version of them, and sixteen megabytes is a small project. The
+ * commit reads them one environment at a time, which is also the unit it writes
+ * in — so the shape the storage needs and the shape the transaction needs are
+ * the same shape.
+ *
+ * `document` and `versions` are `Mixed` and kept exactly as the archive wrote
+ * them. Validation happened at staging and produced a refusal or nothing; what
+ * is stored here is the archive, not an interpretation of it, so a commit an
+ * hour later writes what the backup said rather than what a parser made of it.
+ */
+@Schema({ collection: 'import_documents', timestamps: false, minimize: false })
+export class ImportDocument {
+  @Prop({ type: SchemaTypes.ObjectId, required: true })
+  importId!: Types.ObjectId
+
+  /** The environment key as the archive names it. */
+  @Prop({ required: true })
+  env!: string
+
+  @Prop({ required: true })
+  key!: string
+
+  @Prop({ required: true })
+  locale!: string
+
+  /** The archived `DocumentView`. */
+  @Prop({ type: SchemaTypes.Mixed, required: true })
+  document!: unknown
+
+  /** The version number that was live, or `null`. */
+  @Prop({ type: Number, default: null })
+  published!: number | null
+
+  /** The archived versions, **oldest first** — staging reverses the archive's order. */
+  @Prop({ type: [SchemaTypes.Mixed], default: [] })
+  versions!: unknown[]
+
+  /** Copied from the import so the TTL and the sweeper cover both collections. */
+  @Prop({ type: Date, required: true })
+  expiresAt!: Date
+}
+
+export type ImportDocumentDocument = HydratedDocument<ImportDocument>
+export const ImportDocumentSchema = SchemaFactory.createForClass(ImportDocument)
+
+// What the commit reads: one environment of one import, in key order — schema
+// documents are written before everything else and that is decided on the key.
+ImportDocumentSchema.index({ importId: 1, env: 1, key: 1, locale: 1 })
+// The backstop, an hour behind the sweeper — see `IMPORT_TTL_GRACE_SECONDS`.
+ImportDocumentSchema.index({ expiresAt: 1 }, { expireAfterSeconds: IMPORT_TTL_GRACE_SECONDS })
