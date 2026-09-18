@@ -115,7 +115,7 @@ export interface paths {
         put?: never;
         /**
          * Sign out
-         * @description Destroys the session server-side and expires the cookie.
+         * @description Destroys the session server-side and expires the cookie. A caller holding a personal access token or an API key has no session to end: it answers 204 and does nothing, because a credential that outlives this call is the honest answer and revoking one is a different route.
          */
         post: operations["auth.logout"];
         delete?: never;
@@ -133,7 +133,7 @@ export interface paths {
         };
         /**
          * The signed-in person
-         * @description Who the session cookie belongs to. Also refreshes the session’s idle timer.
+         * @description Who the credential belongs to, and which credential it is: `session` for the dashboard’s cookie — which this also refreshes the idle timer of — or `token` for a personal access token.
          */
         get: operations["auth.me"];
         put?: never;
@@ -179,6 +179,50 @@ export interface paths {
          */
         post: operations["auth.register"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List your personal access tokens
+         * @description Your own tokens, newest first, revoked ones included — a revoked token is the evidence of what a leaked credential could have touched. Session only: a token cannot manage tokens.
+         */
+        get: operations["auth.tokens"];
+        put?: never;
+        /**
+         * Mint a personal access token
+         * @description Session only, and the only response that ever carries the secret. The token authenticates as you, over HTTP basic as `tokenId:secret`, with every right you have in every project — for as long as it lives, which is why an expiry is worth choosing. It cannot mint further tokens.
+         */
+        post: operations["auth.createToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/tokens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke a personal access token
+         * @description Session only, and idempotent: revoking an already-revoked token succeeds. The row stays, so the token remains in the list with a `revokedAt`. Somebody else’s token is a 404, exactly as an id that never existed is.
+         */
+        delete: operations["auth.revokeToken"];
         options?: never;
         head?: never;
         patch?: never;
@@ -819,7 +863,7 @@ export interface paths {
         };
         /**
          * Read a file’s bytes
-         * @description Public and immutable for a `public` file: an `<img>` sends no key, and the id is the only thing between the bytes and a reader who does not know it. A `private` file additionally requires the `exp` and `sig` this API mints; without them, or with them tampered or expired, the answer is the same 404 an unknown id gets. `?w=` and `?f=` ask for a scaled, re-encoded copy of a raster image; both are ignored on an SVG, an animated GIF or a non-image. `HEAD` answers the same headers.
+         * @description Public and immutable for a `public` file: an `<img>` sends no key, and the id is the only thing between the bytes and a reader who does not know it. A `private` file additionally requires the `exp` and `sig` this API mints; without them, or with them tampered or expired, the answer is the same 404 an unknown id gets. A `delivery` key of the project holding `assets:private`, sent as HTTP basic auth, opens a private file as a token does; the answer is `private, max-age=300`. `?w=` and `?f=` ask for a scaled, re-encoded copy of a raster image; both are ignored on an SVG, an animated GIF or a non-image. `HEAD` answers the same headers.
          */
         get: operations["delivery.asset"];
         put?: never;
@@ -1267,6 +1311,14 @@ export interface components {
             /** @enum {string} */
             direction: "ltr" | "rtl";
         };
+        /** @description The signed-in person, and which credential they arrived with. */
+        MeView: {
+            id: string;
+            email: string;
+            name: string;
+            /** @enum {string} */
+            via: "session" | "token";
+        };
         /** @description One member of a project, and the role they hold in it. */
         MemberView: {
             userId: string;
@@ -1307,11 +1359,64 @@ export interface components {
             revokedAt: string | null;
             secret: string;
         };
+        /** @description A freshly minted personal access token. The `secret` appears in this response and nowhere else, ever — store it now or mint another token. */
+        MintedPersonalTokenView: {
+            id: string;
+            tokenId: string;
+            name: string;
+            /**
+             * Format: date-time
+             * @example 2026-01-31T12:00:00.000Z
+             */
+            expiresAt: string | null;
+            /**
+             * Format: date-time
+             * @example 2026-01-31T12:00:00.000Z
+             */
+            lastUsedAt: string | null;
+            /**
+             * Format: date-time
+             * @example 2026-01-31T12:00:00.000Z
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @example 2026-01-31T12:00:00.000Z
+             */
+            revokedAt: string | null;
+            secret: string;
+        };
         /** @description The request body is bigger than `JSON_BODY_LIMIT`, or `ASSET_MAX_BYTES` on an upload. Mechanically actionable, which is why it has an envelope of its own: a client that reads this splits its batch and pushes again. */
         PayloadTooLarge: {
             /** @enum {string} */
             error: "payload_too_large";
             message: string;
+        };
+        /** @description A personal access token, without its secret. */
+        PersonalTokenView: {
+            id: string;
+            tokenId: string;
+            name: string;
+            /**
+             * Format: date-time
+             * @example 2026-01-31T12:00:00.000Z
+             */
+            expiresAt: string | null;
+            /**
+             * Format: date-time
+             * @example 2026-01-31T12:00:00.000Z
+             */
+            lastUsedAt: string | null;
+            /**
+             * Format: date-time
+             * @example 2026-01-31T12:00:00.000Z
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @example 2026-01-31T12:00:00.000Z
+             */
+            revokedAt: string | null;
         };
         /** @description The configured caps a client should check before it sends: today the largest single upload, in bytes. */
         ProjectLimits: {
@@ -1983,17 +2088,26 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The person the session belongs to. */
+            /** @description The person the credential belongs to. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserView"];
+                    "application/json": components["schemas"]["MeView"];
                 };
             };
             /** @description No credential was sent, or the one that was is not recognised. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2111,6 +2225,174 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ServiceUnavailable"];
+                };
+            };
+        };
+    };
+    "auth.tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every token you have minted, without secrets. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalTokenView"][];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "auth.createToken": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    /** @enum {string|null} */
+                    expiresIn?: "30d" | "90d" | "365d" | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The new token, with its secret. Store it now — it is never shown again. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MintedPersonalTokenView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "auth.revokeToken": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The token’s id, as `GET /auth/tokens` reports it — never its `tokenId`. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The token no longer authenticates anything. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
                 };
             };
         };
@@ -5320,7 +5602,7 @@ export interface operations {
                 headers: {
                     /** @description Strong: the sha256 of the bytes served, with a `-w{width}-{format}` suffix on a variant. */
                     ETag?: string;
-                    /** @description `public, max-age=31536000, immutable` on a public asset: the bytes at this URL never change. `private, max-age=<seconds left on the token>` on a private one: the URL itself expires, so a shared cache must not hold it. */
+                    /** @description `public, max-age=31536000, immutable` on a public asset: the bytes at this URL never change. On a private one, `private, max-age=<seconds left on the token>`, or `private, max-age=300` when a key opened it — either way a shared cache must not hold it. */
                     "Cache-Control"?: string;
                     /** @description `inline` for images, PDFs, video and audio; `attachment` for everything else. Carries the asset’s name. */
                     "Content-Disposition"?: string;
@@ -5339,7 +5621,7 @@ export interface operations {
                 headers: {
                     /** @description Strong: the sha256 of the bytes served, with a `-w{width}-{format}` suffix on a variant. */
                     ETag?: string;
-                    /** @description `public, max-age=31536000, immutable` on a public asset: the bytes at this URL never change. `private, max-age=<seconds left on the token>` on a private one: the URL itself expires, so a shared cache must not hold it. */
+                    /** @description `public, max-age=31536000, immutable` on a public asset: the bytes at this URL never change. On a private one, `private, max-age=<seconds left on the token>`, or `private, max-age=300` when a key opened it — either way a shared cache must not hold it. */
                     "Cache-Control"?: string;
                     /** @description `inline` for images, PDFs, video and audio; `attachment` for everything else. Carries the asset’s name. */
                     "Content-Disposition"?: string;
@@ -5360,7 +5642,7 @@ export interface operations {
                 headers: {
                     /** @description Strong: the sha256 of the bytes served, with a `-w{width}-{format}` suffix on a variant. */
                     ETag?: string;
-                    /** @description `public, max-age=31536000, immutable` on a public asset: the bytes at this URL never change. `private, max-age=<seconds left on the token>` on a private one: the URL itself expires, so a shared cache must not hold it. */
+                    /** @description `public, max-age=31536000, immutable` on a public asset: the bytes at this URL never change. On a private one, `private, max-age=<seconds left on the token>`, or `private, max-age=300` when a key opened it — either way a shared cache must not hold it. */
                     "Cache-Control"?: string;
                     /** @description `inline` for images, PDFs, video and audio; `attachment` for everything else. Carries the asset’s name. */
                     "Content-Disposition"?: string;
