@@ -43,6 +43,7 @@ const ROUTES = [
   '/api/v1/projects/{project}/envs/{env}/types',
   '/api/v1/projects/{project}/envs/{env}/unpublish',
   '/api/v1/projects/{project}/envs/{env}/versions/{key}',
+  '/api/v1/projects/{project}/envs/{env}/work-queue',
   '/api/v1/projects/{project}/folders',
   '/api/v1/projects/{project}/folders/{folderId}',
   '/api/v1/projects/{project}/keys',
