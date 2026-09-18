@@ -5,6 +5,11 @@ import { createReadStream } from 'node:fs'
 import { actorRef, type Actor } from '../auth/actor'
 import { isAssetId } from '../assets/asset-id'
 import { collectAssetReferences } from '../assets/asset-references'
+import {
+  folderNameProblem,
+  MAX_FOLDER_DEPTH,
+  normaliseFolderName,
+} from '../assets/folders/folder-name'
 import { Asset, type AssetDocument } from '../assets/schemas/asset.schema'
 import { sniffMime } from '../assets/sniff'
 import { scanSvg, UNSAFE_SVG } from '../assets/svg-scanner'
@@ -35,13 +40,18 @@ import {
   COULD_NOT_RECEIVE,
   COULD_NOT_STAGE,
   danglingAsset,
+  danglingFolder,
   danglingRef,
+  DUPLICATE_FOLDER,
+  FOLDER_CYCLE,
+  folderTooDeep,
   hashMismatch,
   NO_SUCH_ARCHIVED_ASSET,
   NO_SUCH_IMPORT,
   NO_SUCH_PUBLISHED_VERSION,
   type ArchivedAsset,
   type ArchivedDocument,
+  type ArchivedFolder,
   type StageImportInput,
 } from './inputs'
 import { ImportDocument, type ImportDocumentDocument } from './schemas/import-document.schema'
@@ -167,6 +177,7 @@ export class ImportsService {
     const resolved = await this.resolveEnvironments(ctx, envKeys, fields)
     this.checkDocuments(ctx, input, fields)
     this.checkAssetIds(input.assets, fields)
+    this.checkFolders(input.folders, fields)
     if (Object.keys(fields).length > 0) throw new FieldValidationException(fields, COULD_NOT_STAGE)
 
     await this.assertEmpty(ctx, resolved)
@@ -351,6 +362,65 @@ export class ImportsService {
       !versions.some((version) => version.number === entry.published)
     ) {
       fields[`${at}.published`] ??= NO_SUCH_PUBLISHED_VERSION
+    }
+  }
+
+  /**
+   * `folders.json`: a real tree, with names this project would accept.
+   *
+   * Checked here because the commit walks it. `restoreFolders` resolves a
+   * folder's parents before itself, so a folder that is its own ancestor is a
+   * walk with no end — and the commit runs on a shared process, so an archive
+   * with a loop in it is not one bad restore but a request that never returns.
+   * The walk is bounded here instead, and `restoreFolders` is made cycle-safe
+   * as well: this is the check, that is the seatbelt.
+   *
+   * The name rules are `AssetFoldersService`'s own, reached through the same
+   * functions, because the commit creates through that service: a name it
+   * would refuse has to fail here, where the answer is a field error naming the
+   * folder, rather than half way through a transaction.
+   */
+  private checkFolders(folders: ArchivedFolder[], fields: FieldErrors): void {
+    if (folders.length === 0) return
+    const byId = new Map<string, ArchivedFolder>()
+    for (const folder of folders) {
+      if (byId.has(folder.id)) {
+        fields[`folders.${folder.id}`] ??= DUPLICATE_FOLDER
+        continue
+      }
+      byId.set(folder.id, folder)
+    }
+
+    for (const folder of folders) {
+      const at = `folders.${folder.id}`
+      const problem = normaliseFolderName(folder.name) === null
+      if (problem) fields[`${at}.name`] ??= folderNameProblem(folder.name)
+
+      // Each folder walked to the root on its own, with a visited set of its
+      // own: a loop anywhere above a folder is a loop that folder is in, and
+      // the depth is counted on the way so both answers come out of one walk.
+      const seen = new Set<string>([folder.id])
+      let at_ = folder
+      let depth = 1
+      for (;;) {
+        if (at_.parentId === null) break
+        const parent = byId.get(at_.parentId)
+        if (!parent) {
+          fields[`${at}.parentId`] ??= danglingFolder(at_.parentId)
+          break
+        }
+        if (seen.has(parent.id)) {
+          fields[`${at}.parentId`] ??= FOLDER_CYCLE
+          break
+        }
+        seen.add(parent.id)
+        depth += 1
+        if (depth > MAX_FOLDER_DEPTH) {
+          fields[`${at}.parentId`] ??= folderTooDeep(MAX_FOLDER_DEPTH)
+          break
+        }
+        at_ = parent
+      }
     }
   }
 
@@ -769,6 +839,7 @@ export class ImportsService {
   async setState(record: ProjectImportDocument, state: ProjectImport['state']): Promise<void> {
     await this.imports.updateOne({ _id: record._id }, { $set: { state } }).exec()
   }
+
 
   /** Everything a finished import leaves behind: nothing. */
   async finish(record: ProjectImportDocument): Promise<void> {

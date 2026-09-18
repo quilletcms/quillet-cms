@@ -3,11 +3,14 @@ import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
 import { assetIdsOf, collectAssetReferences } from '../assets/asset-references'
+import { AssetFoldersService } from '../assets/folders/asset-folders.service'
+import { normaliseFolderName } from '../assets/folders/folder-name'
 import {
   AssetFolder,
   type AssetFolderDocument,
 } from '../assets/folders/schemas/asset-folder.schema'
 import { Asset, type AssetDocument } from '../assets/schemas/asset.schema'
+import type { AssetContext } from '../assets/assets.service'
 import { originalKey } from '../assets/store/asset-store'
 import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
 import { WriteConflictException } from '../common/errors/write-conflict'
@@ -63,6 +66,7 @@ const COMMIT_RACE_LOST = 'Another writer reached this environment first; try the
 /** The sentence a commit naming an environment the import did not stage gets. */
 const NOT_STAGED = 'This import does not carry that environment.'
 
+
 /**
  * The transaction that puts an environment back.
  *
@@ -96,6 +100,7 @@ export class ImportCommitService {
     @InjectModel(AssetFolder.name) private readonly folders: Model<AssetFolderDocument>,
     @InjectModel(Project.name) private readonly projects: Model<ProjectDocument>,
     private readonly imports: ImportsService,
+    private readonly assetFolders: AssetFoldersService,
     private readonly environments: EnvironmentsService,
     private readonly contentFolders: FoldersService,
     private readonly schemas: SchemasService,
@@ -193,8 +198,21 @@ export class ImportCommitService {
    * convenience that nothing points at by id except the asset rows this same
    * commit writes, so matching by the path a person reads — `Brand/Logos` —
    * restores the tree somebody built without inventing a second identity for
-   * it. An existing folder of the same name under the same parent is used as it
-   * stands; anything missing is created.
+   * it. An existing folder of the same *normalised* name under the same parent
+   * is used as it stands; anything missing is created.
+   *
+   * Created through `AssetFoldersService` rather than by inserting a row, so
+   * the name rules, the normalisation and the depth cap live in one place and a
+   * restored folder is indistinguishable from one somebody made by hand. The
+   * match has to use the normalised name for the same reason: the service
+   * stores `" Brand "` as `Brand`, so comparing the raw archived string would
+   * miss the folder it just created and try to create it again.
+   *
+   * Resolved parents-first and **iteratively**. Staging refuses an archive
+   * whose folder tree has a loop in it, so the walk below has an end — but this
+   * runs on a shared process, and a recursion that trusted that would be one
+   * bad row away from a request that never returns. The explicit stack is the
+   * seatbelt: a folder already on it is a cycle, and it stops.
    */
   private async restoreFolders(
     ctx: ImportContext,
@@ -204,33 +222,71 @@ export class ImportCommitService {
     const mapped = new Map<string, Types.ObjectId | null>()
     if (archived.length === 0) return mapped
     const byId = new Map(archived.map((folder) => [folder.id, folder]))
+    const assetCtx: AssetContext = { project: ctx.project, actor: ctx.actor }
 
-    /** One archived folder, and every ancestor of it, resolved parent first. */
-    const resolve = async (id: string): Promise<Types.ObjectId | null> => {
-      if (mapped.has(id)) return mapped.get(id) ?? null
-      const folder = byId.get(id)
-      // A folder the archive names as a parent and does not carry: the asset
-      // lands at the project root rather than the commit failing over a tree
-      // nobody can see.
-      if (!folder) return null
-      const parentId = folder.parentId === null ? null : await resolve(folder.parentId)
-      const existing = await this.folders
-        .findOne({ projectId: ctx.project._id, parentId, name: folder.name })
-        .exec()
-      const row =
-        existing ??
-        (await this.folders.create({
-          projectId: ctx.project._id,
-          parentId,
-          name: folder.name,
-          createdBy: record.actor,
-        }))
-      mapped.set(id, row._id)
-      return row._id
+    for (const start of archived) {
+      if (mapped.has(start.id)) continue
+      // The chain from this folder up to the first ancestor already mapped, a
+      // root, or something the archive does not carry — then unwound, so every
+      // parent is created before the child that names it.
+      const chain: { id: string; name: string; parentId: string | null }[] = []
+      const onStack = new Set<string>()
+      let at: { id: string; name: string; parentId: string | null } | undefined = start
+      while (at !== undefined && !mapped.has(at.id) && !onStack.has(at.id)) {
+        chain.push(at)
+        onStack.add(at.id)
+        at = at.parentId === null ? undefined : byId.get(at.parentId)
+      }
+
+      for (const folder of chain.reverse()) {
+        // A folder the archive names as a parent and does not carry, or one
+        // whose chain closed on itself: the asset lands at the project root
+        // rather than the commit failing over a tree nobody can see.
+        const parentId = folder.parentId === null ? null : (mapped.get(folder.parentId) ?? null)
+        mapped.set(folder.id, await this.folderFor(assetCtx, parentId, folder.name))
+      }
     }
-
-    for (const folder of archived) await resolve(folder.id)
     return mapped
+  }
+
+  /**
+   * One folder of this project under `parentId`, reused or created.
+   *
+   * The read is by the normalised name because that is what is stored; the
+   * create is the service's, so a name this project would refuse is refused the
+   * same way here as on the folders route. A `DUPLICATE_NAME` out of the create
+   * means another writer took the pair between the read and the write, so the
+   * answer is to read again rather than to fail the restore.
+   */
+  private async folderFor(
+    ctx: AssetContext,
+    parentId: Types.ObjectId | null,
+    rawName: string,
+  ): Promise<Types.ObjectId | null> {
+    const name = normaliseFolderName(rawName)
+    if (name === null) {
+      // Staging refuses these, so reaching here means an archive staged by an
+      // older build. The asset lands at the root rather than the restore dying.
+      this.logger.warn(`Import skipped a folder this project would not name: ${rawName}`)
+      return null
+    }
+    const find = () =>
+      this.folders.findOne({ projectId: ctx.project._id, parentId, name }).select({ _id: 1 }).exec()
+
+    const existing = await find()
+    if (existing) return existing._id
+    try {
+      const created = await this.assetFolders.create(ctx, {
+        name,
+        parentId: parentId === null ? null : parentId.toString(),
+      })
+      return new Types.ObjectId(created.id)
+    } catch (err) {
+      if (!(err instanceof FieldValidationException)) throw err
+      const raced = await find()
+      if (raced) return raced._id
+      throw err
+    }
   }
 
   /** One environment, in one transaction, retried on a lost race as a push is. */
@@ -631,6 +687,7 @@ export class ImportCommitService {
     }
     return warnings
   }
+
 
   /**
    * What a committed environment tells the rest of the process.

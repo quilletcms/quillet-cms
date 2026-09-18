@@ -183,3 +183,17 @@ export const danglingAsset = (id: string): string =>
 /** The sentence a body pointing at a key the same environment does not hold gets. */
 export const danglingRef = (key: string): string =>
   `No document at "${key}" in this environment’s archive.`
+
+/** The sentence a folder whose `parentId` names nothing in `folders.json` gets. */
+export const danglingFolder = (parentId: string): string =>
+  `No folder "${parentId}" in this archive’s folders.`
+
+/** The sentence a folder that is its own ancestor gets. */
+export const FOLDER_CYCLE = 'This folder is inside itself; the archive’s folder tree has a loop.'
+
+/** The sentence a folder nested past `MAX_FOLDER_DEPTH` gets. */
+export const folderTooDeep = (max: number): string =>
+  `Folders nest at most ${max} deep; this one is deeper.`
+
+/** The sentence a folder id that appears twice in `folders.json` gets. */
+export const DUPLICATE_FOLDER = 'This folder id appears twice in the archive.'

@@ -435,6 +435,62 @@ describe('importing a project archive', () => {
       ).toBe(true)
     })
 
+    it('refuses a folder tree with a loop in it', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      // Two folders, each the other's parent. `restoreFolders` resolves parents
+      // before children, so a loop is a walk with no end — and this runs on a
+      // shared process, so it has to be refused before anything is written.
+      body.folders = [
+        { id: 'f1', name: 'One', parentId: 'f2' },
+        { id: 'f2', name: 'Two', parentId: 'f1' },
+      ]
+      const answer = await target.api.stage(body).expect(422)
+      expect(answer.body.fields['folders.f1.parentId']).toMatch(/loop/i)
+    })
+
+    it('refuses a folder that is its own parent', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      body.folders = [{ id: 'f1', name: 'One', parentId: 'f1' }]
+      const answer = await target.api.stage(body).expect(422)
+      expect(answer.body.fields['folders.f1.parentId']).toMatch(/loop/i)
+    })
+
+    it('refuses a folder tree deeper than the cap', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      // Six deep, one past `MAX_FOLDER_DEPTH`.
+      body.folders = Array.from({ length: 6 }, (_, at) => ({
+        id: `f${at}`,
+        name: `Level ${at}`,
+        parentId: at === 0 ? null : `f${at - 1}`,
+      }))
+      const answer = await target.api.stage(body).expect(422)
+      expect(answer.body.fields['folders.f5.parentId']).toMatch(/deep/i)
+    })
+
+    it('refuses a folder named something this project would not accept', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      body.folders = [{ id: 'f1', name: 'Brand/Logos', parentId: null }]
+      const answer = await target.api.stage(body).expect(422)
+      expect(answer.body.fields['folders.f1.name']).toMatch(/slash/i)
+    })
+
+    it('refuses a folder whose parent the archive does not carry', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      body.folders = [{ id: 'f1', name: 'One', parentId: 'nobody' }]
+      const answer = await target.api.stage(body).expect(422)
+      expect(answer.body.fields['folders.f1.parentId']).toMatch(/no folder/i)
+    })
+
     it('refuses an asset id the project already holds with different bytes', async () => {
       const source = await makeSource()
       const target = await makeTarget()
@@ -616,6 +672,44 @@ describe('importing a project archive', () => {
         .expect(200)
       expect((read.body.content as { headline: string }).headline).toBe('Spring sale')
       expect((read.body._meta as { version: number }).version).toBe(1)
+    })
+
+    it('reuses a folder whose name only differs by the spacing around it', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      // Made by hand first, exactly as somebody preparing the target would.
+      await request(app.getHttpServer())
+        .post(`/api/v1/projects/${target.project.slug}/folders`)
+        .set('Cookie', cookie)
+        .send({ name: 'Brand' })
+        .expect(201)
+
+      const body = stageBody(source.archive) as Record<string, unknown>
+      const folders = body.folders as Record<string, unknown>[]
+      const brand = folders.find((one) => one.name === 'Brand')
+      if (!brand) throw new Error('no Brand folder in the archive')
+      // The service normalises this to `Brand` on the way in, so matching the
+      // raw string would miss the folder that is already there.
+      brand.name = '  Brand  '
+
+      const staged = await target.api.stage(body).expect(201)
+      const id = staged.body.id as string
+      for (const assetId of staged.body.assets.needed as string[]) {
+        await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      }
+      await target.api.commit(id).expect(200)
+
+      const listed = await request(app.getHttpServer())
+        .get(`/api/v1/projects/${target.project.slug}/folders`)
+        .set('Cookie', cookie)
+        .expect(200)
+      const named = (listed.body.items as { id: string; name: string }[]).filter(
+        (one) => one.name === 'Brand',
+      )
+      expect(named).toHaveLength(1)
+      // And the restored file went into it rather than to the root.
+      const file = await target.files.get(source.assetIds.logo).expect(200)
+      expect(file.body.folderId).toBe(named[0].id)
     })
 
     it('refuses to commit while an asset’s bytes are missing', async () => {
