@@ -3,7 +3,7 @@ import { content, isoDateTime, nullableIsoDateTime } from '../openapi/wire'
 import { DOCUMENT_TYPES } from './folder-settings'
 import { PUBLISH_STATUSES } from './publishing.service'
 import { TRANSLATION_STATES } from './translations.service'
-import { SCHEMA_SOURCES, SEARCHABLE_SOURCES } from './views'
+import { REVIEW_REASONS, SCHEMA_SOURCES, SEARCHABLE_SOURCES, WORK_QUEUE_VIEWS } from './views'
 
 /**
  * `DocumentView`, as it arrives on the wire.
@@ -203,6 +203,32 @@ export const publishImpactViewSchema = z
       'the same list with the document each refusal is about.',
   })
 
+/** `ReviewStatus`: whether a translation still reflects the source it was reviewed against. */
+export const reviewStatusSchema = z
+  .strictObject({
+    needed: z.boolean(),
+    /** Null exactly when `needed` is false. */
+    reason: z.enum(REVIEW_REASONS).nullable(),
+    reviewedSourceVersion: z.number().nullable(),
+    reviewedVersion: z.number().nullable(),
+    reviewedBy: z.string().nullable(),
+    reviewedAt: nullableIsoDateTime,
+    /** The source's current version, so a screen can say “v3 → v5”. */
+    sourceVersion: z.number().nullable(),
+  })
+  .meta({
+    description:
+      'Whether this translation still reflects the source it was reviewed against, ' +
+      'measured on *drafts* like the completeness beside it. A review names two version ' +
+      'numbers — the source’s and the translation’s — and either moving on needs another ' +
+      'look: `never` (nobody has looked), `source-changed`, `translation-changed`, ' +
+      '`source-removed`, `source-locale-changed`. Version numbers rather than content ' +
+      'hashes, so a metadata-only save cannot flag a review and a screen can say ' +
+      '“reviewed against v3; the source is v5 now”. Any source content change flags, ' +
+      'including a restore of an earlier version: that is conservative on purpose, and ' +
+      'the reason is reported so it can be dismissed in one action.',
+  })
+
 /** `TranslationStatus`: how complete one locale of a key is. */
 export const translationStatusSchema = z
   .strictObject({
@@ -212,8 +238,16 @@ export const translationStatusSchema = z
     fallbacks: z.array(z.string()),
     version: z.number().nullable(),
     publishedVersion: z.number().nullable(),
+    /** Null for the default locale and for a locale with no row: neither is reviewed. */
+    review: reviewStatusSchema.nullable(),
   })
-  .meta({ description: 'One locale of a key: whether it exists, and what it still inherits.' })
+  .meta({
+    description:
+      'One locale of a key: whether it exists, what it still inherits, and whether it ' +
+      'still reflects the source it was reviewed against. Completeness and review are ' +
+      'separate facts — a `translated` entry can need review, and a `partial` one can ' +
+      'have been reviewed.',
+  })
 
 /** `TranslationsView`: every project locale of one key. */
 export const translationsViewSchema = z
@@ -253,3 +287,49 @@ export const publishResultSchema = z
 export const publishResponseSchema = z
   .strictObject({ results: z.array(publishResultSchema) })
   .meta({ description: 'The state of every document in the batch after the call.' })
+
+/** `WorkQueueItem`: one locale of one key that needs doing something about. */
+export const workQueueItemSchema = z
+  .strictObject({
+    key: z.string(),
+    /** The row’s locale — for `missing`, the locale that has no row. */
+    locale: z.string(),
+    title: z.string().nullable(),
+    type: z.enum(DOCUMENT_TYPES),
+    /** The component in force for the *key*: what the `schema` filter matches. */
+    effectiveSchema: z.string().nullable(),
+    version: z.number().nullable(),
+    publishedVersion: z.number().nullable(),
+    /** Null for `missing`: there is no row to have been touched. */
+    updatedAt: nullableIsoDateTime,
+    state: z.enum(TRANSLATION_STATES),
+    fallbacks: z.array(z.string()),
+    review: reviewStatusSchema.nullable(),
+  })
+  .meta({
+    description:
+      'One locale of one key with something outstanding. Completeness (`state`, ' +
+      '`fallbacks`), review (`review`) and publication (`version` against ' +
+      '`publishedVersion`) travel together because they are separate facts: a ' +
+      '`translated` row can need review and still hold unpublished edits. For the ' +
+      '`missing` view the row does not exist, so `title` and `type` come from the key’s ' +
+      'default-locale row and the versions and `updatedAt` are null.',
+  })
+
+/** `WorkQueuePage`: one page of the queue, and where the scan stopped. */
+export const workQueuePageSchema = z
+  .strictObject({
+    view: z.enum(WORK_QUEUE_VIEWS),
+    items: z.array(workQueueItemSchema),
+    /** Opaque. Null when nothing is left to scan. */
+    nextCursor: z.string().nullable(),
+    scanned: z.number(),
+  })
+  .meta({
+    description:
+      'One page of unfinished work. The cursor is where the *scan* stopped rather than ' +
+      'where the matches stopped — a request looks at a bounded number of keys and says ' +
+      'how many in `scanned` — so a view that matches almost nothing still terminates ' +
+      'instead of paging for ever. Keep following `nextCursor` until it is null; a page ' +
+      'with no items and a cursor is a normal answer, not the end.',
+  })

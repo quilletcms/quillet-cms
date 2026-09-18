@@ -474,6 +474,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project}/envs/{env}/translations/{key}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record that a translation was reviewed against its source
+         * @description Completeness says what a translation still inherits; it says nothing about whether the source moved on since somebody last looked. This records which source version, and which version of the translation itself, an editor actually read — verified inside the write’s own transaction, so a save landing in between refuses the review with a 409 rather than recording a state nobody looked at. The source locale is not reviewable: it *is* what translations are reviewed against. Nothing is published and no version is appended; the whole translations view comes back so the caller need not read it again. Measured on drafts, like the completeness beside it.
+         */
+        post: operations["documents.review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project}/envs/{env}/types": {
         parameters: {
             query?: never;
@@ -526,6 +546,26 @@ export interface paths {
          * @description Under `versions/` rather than `documents/{key}/versions`, because a suffix would be ambiguous with the perfectly legal key `docs/versions`. Newest first, paged with `cursor` — opaque, and keyed on the version number — and without bodies unless `bodies=1`: a document edited daily for a year would otherwise answer a year of bodies to draw a list of dates. A deleted document still has a history; the versions are what a restore would be made of.
          */
         get: operations["documents.versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project}/envs/{env}/work-queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find unfinished work across an environment
+         * @description One view at a time — rows with unpublished changes, locales with no translation, partial translations, and translations whose source has moved on since they were reviewed — filtered on the server rather than on a page a client already has. Keys are scanned in order in bounded batches: a request looks at a limited number of distinct keys, says how many in `scanned`, and hands back where the *scan* stopped, so a view that matches almost nothing still ends. Keep following `nextCursor` until it is null; a page with no items and a cursor is normal. Every row carries completeness, review and publication as separate facts. Measured on drafts, like the translations view it is computed with. Folder `_index` documents and `_schemas/` components never appear: neither is content an editor finishes.
+         */
+        get: operations["documents.workQueue"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1312,6 +1352,21 @@ export interface components {
             /** @enum {boolean} */
             missing?: true;
         };
+        /** @description Whether this translation still reflects the source it was reviewed against, measured on *drafts* like the completeness beside it. A review names two version numbers — the source’s and the translation’s — and either moving on needs another look: `never` (nobody has looked), `source-changed`, `translation-changed`, `source-removed`, `source-locale-changed`. Version numbers rather than content hashes, so a metadata-only save cannot flag a review and a screen can say “reviewed against v3; the source is v5 now”. Any source content change flags, including a restore of an earlier version: that is conservative on purpose, and the reason is reported so it can be dismissed in one action. */
+        ReviewStatus: {
+            needed: boolean;
+            /** @enum {string|null} */
+            reason: "never" | "source-changed" | "translation-changed" | "source-removed" | "source-locale-changed" | null;
+            reviewedSourceVersion: number | null;
+            reviewedVersion: number | null;
+            reviewedBy: string | null;
+            /**
+             * Format: date-time
+             * @example 2026-01-31T12:00:00.000Z
+             */
+            reviewedAt: string | null;
+            sourceVersion: number | null;
+        };
         /** @description One schema, its draft and published versions, and its usage. */
         SchemaSummary: {
             name: string;
@@ -1340,7 +1395,7 @@ export interface components {
             error: "unavailable";
             message: string;
         };
-        /** @description One locale of a key: whether it exists, and what it still inherits. */
+        /** @description One locale of a key: whether it exists, what it still inherits, and whether it still reflects the source it was reviewed against. Completeness and review are separate facts — a `translated` entry can need review, and a `partial` one can have been reviewed. */
         TranslationStatus: {
             locale: string;
             /** @enum {string} */
@@ -1348,6 +1403,7 @@ export interface components {
             fallbacks: string[];
             version: number | null;
             publishedVersion: number | null;
+            review: components["schemas"]["ReviewStatus"] | null;
         };
         /** @description Every locale the project has, in its order, and how complete each is for this key — measured on the *current* versions, which is what the dashboard edits, with the same merge a save and a publish use. `source` is the default locale; `missing` is a locale with no row; `partial` inherits at least one translatable field; `translated` inherits none. Fields the component shares across locales (`translatable: false`) are never counted as missing. Markdown and text documents are `missing` or `translated`, never `partial`. */
         TranslationsView: {
@@ -1421,6 +1477,34 @@ export interface components {
             /** @enum {string} */
             requestedVisibility: "public" | "private";
             asset: components["schemas"]["AssetView"];
+        };
+        /** @description One locale of one key with something outstanding. Completeness (`state`, `fallbacks`), review (`review`) and publication (`version` against `publishedVersion`) travel together because they are separate facts: a `translated` row can need review and still hold unpublished edits. For the `missing` view the row does not exist, so `title` and `type` come from the key’s default-locale row and the versions and `updatedAt` are null. */
+        WorkQueueItem: {
+            key: string;
+            locale: string;
+            title: string | null;
+            /** @enum {string} */
+            type: "json" | "md" | "text";
+            effectiveSchema: string | null;
+            version: number | null;
+            publishedVersion: number | null;
+            /**
+             * Format: date-time
+             * @example 2026-01-31T12:00:00.000Z
+             */
+            updatedAt: string | null;
+            /** @enum {string} */
+            state: "source" | "missing" | "partial" | "translated";
+            fallbacks: string[];
+            review: components["schemas"]["ReviewStatus"] | null;
+        };
+        /** @description One page of unfinished work. The cursor is where the *scan* stopped rather than where the matches stopped — a request looks at a bounded number of keys and says how many in `scanned` — so a view that matches almost nothing still terminates instead of paging for ever. Keep following `nextCursor` until it is null; a page with no items and a cursor is a normal answer, not the end. */
+        WorkQueuePage: {
+            /** @enum {string} */
+            view: "unpublished" | "missing" | "partial" | "needs-review";
+            items: components["schemas"]["WorkQueueItem"][];
+            nextCursor: string | null;
+            scanned: number;
         };
     };
     responses: never;
@@ -3702,6 +3786,99 @@ export interface operations {
             };
         };
     };
+    "documents.review": {
+        parameters: {
+            query?: {
+                /** @description One of the project’s locales. Defaults to the project’s default. */
+                locale?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
+                /** @description The document key: a slash-separated path, substituted into the URL as written. Lowercase letters, digits, hyphens and underscores per segment. */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The source’s current version number, as the translations view gave it. */
+                    sourceVersion: number;
+                    /** @description This translation’s current version number. */
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Every project locale, with the review recorded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranslationsView"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Another writer changed the same document first. Read again and retry. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conflict"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
     "schemas.types": {
         parameters: {
             query?: {
@@ -3913,6 +4090,89 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VersionPage"];
+                };
+            };
+            /** @description No credential was sent, or the one that was is not recognised. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The credential is real but is not allowed to do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request was understood and refused, field by field. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationError"];
+                };
+            };
+            /** @description Something went wrong on our side. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Internal"];
+                };
+            };
+        };
+    };
+    "documents.workQueue": {
+        parameters: {
+            query: {
+                /** @description Which kind of unfinished work to list. */
+                view: "unpublished" | "missing" | "partial" | "needs-review";
+                /** @description A folder path ending in a slash, such as `docs/guides/`. */
+                prefix?: string;
+                /** @description One of the project’s locales. Left out, every locale is listed. */
+                locale?: string;
+                /** @description The component in force for the key — the content type. Left out, every type is listed. */
+                schema?: string;
+                /** @description How many rows to return: 1 to 200. Defaults to 100. */
+                limit?: string;
+                /** @description The `nextCursor` of the previous page. Opaque. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The project’s slug, as it was created — never its id. */
+                project: string;
+                /** @description The environment’s key within the project. */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of unfinished work. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkQueuePage"];
                 };
             };
             /** @description No credential was sent, or the one that was is not recognised. */

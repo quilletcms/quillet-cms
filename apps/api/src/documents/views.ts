@@ -428,6 +428,48 @@ export type PublishImpactView = {
   blockers: PublishBlocker[]
 }
 
+/**
+ * Why a translation needs looking at again, most fundamental first.
+ *
+ * Five answers rather than a boolean, because they are five different things
+ * to do about it: `never` — nobody has looked; `source-changed` — the source
+ * has a new version since; `translation-changed` — this translation was edited
+ * after it was reviewed, so the review was of something else; `source-removed`
+ * — there is no source to be measured against any more; `source-locale-changed`
+ * — the project's default locale moved, so the record names a source that is
+ * no longer the source.
+ */
+export const REVIEW_REASONS = [
+  'never',
+  'source-changed',
+  'translation-changed',
+  'source-removed',
+  'source-locale-changed',
+] as const
+
+export type ReviewReason = (typeof REVIEW_REASONS)[number]
+
+/**
+ * `ReviewStatus`: whether a translation still reflects the source it was
+ * reviewed against.
+ *
+ * A second fact beside completeness, not a refinement of it: a `translated`
+ * entry can need review, and a `partial` one can have been reviewed. Both
+ * halves are measured on drafts, which is what the editor edits.
+ */
+export type ReviewStatus = {
+  needed: boolean
+  /** `null` exactly when `needed` is false. */
+  reason: ReviewReason | null
+  /** What the review named, or null when there has never been one. */
+  reviewedSourceVersion: number | null
+  reviewedVersion: number | null
+  reviewedBy: string | null
+  reviewedAt: Date | null
+  /** The source's current version, so a screen can say "v3 → v5". */
+  sourceVersion: number | null
+}
+
 /** `TranslationStatus`: how complete one locale of a key is, measured on the draft. */
 export type TranslationStatus = {
   locale: string
@@ -437,6 +479,60 @@ export type TranslationStatus = {
   fallbacks: string[]
   version: number | null
   publishedVersion: number | null
+  /** `null` for the default locale and for a locale with no row: neither is reviewed. */
+  review: ReviewStatus | null
+}
+
+/**
+ * The four kinds of unfinished work the queue answers about.
+ *
+ * Four views rather than one list with flags: an editor sits down to do one of
+ * these at a time — publish what is ready, start the translations nobody has,
+ * finish the half-done ones, re-read what the source has overtaken — and a
+ * single list ordered by nothing in particular is the thing the content index
+ * already was.
+ */
+export const WORK_QUEUE_VIEWS = ['unpublished', 'missing', 'partial', 'needs-review'] as const
+
+export type WorkQueueView = (typeof WORK_QUEUE_VIEWS)[number]
+
+/**
+ * `WorkQueueItem`: one locale of one key that needs doing something about.
+ *
+ * Completeness, review and publication travel together on every row because
+ * they are separate facts about it: a translated entry can need review and
+ * still have unpublished edits, and a list that collapsed them into one word
+ * would send an editor to the wrong screen.
+ */
+export type WorkQueueItem = {
+  key: string
+  /** The row's locale — for `missing`, the locale that has no row. */
+  locale: string
+  /** From the row; for `missing`, from the key's default-locale row. */
+  title: string | null
+  type: string
+  /** The component in force for the key: the queue's "content type" filter. */
+  effectiveSchema: string | null
+  version: number | null
+  publishedVersion: number | null
+  /** `null` for `missing`: there is no row to have been touched. */
+  updatedAt: Date | null
+  state: TranslationStatus['state']
+  fallbacks: string[]
+  review: ReviewStatus | null
+}
+
+/** `WorkQueuePage`: one page of the queue, and where the scan stopped. */
+export type WorkQueuePage = {
+  view: WorkQueueView
+  items: WorkQueueItem[]
+  /**
+   * Where the *scan* stopped, not where the matches did — `null` when nothing
+   * is left. A view that matches almost nothing still ends.
+   */
+  nextCursor: string | null
+  /** How many distinct keys this request looked at. */
+  scanned: number
 }
 
 /** `TranslationsView`: every project locale of one key, in the project's order. */

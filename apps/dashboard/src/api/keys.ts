@@ -42,6 +42,19 @@ export const qk = {
   /** Every locale of a key at once; not per locale, because the answer is about all of them. */
   translations: (slug: string, env: string, key: string) =>
     ['translations', slug, env, key] as const,
+  /**
+   * A page of unfinished work, by the view and filters that produced it.
+   *
+   * The filters are part of the key because they are part of the *answer*: the
+   * server decides what matches, so a page fetched for one locale is not a
+   * subset of the page for all of them. Every invalidation is the
+   * `['work-queue', slug, env]` prefix, which reaches all of them at once.
+   */
+  workQueue: (
+    slug: string,
+    env: string,
+    params: { view: string; prefix?: string; locale?: string; schema?: string },
+  ) => ['work-queue', slug, env, params] as const,
   /** What a publish of one document would change; per locale because the reach is. */
   publishImpact: (slug: string, env: string, key: string, locale: string) =>
     ['publish-impact', slug, env, key, locale] as const,
