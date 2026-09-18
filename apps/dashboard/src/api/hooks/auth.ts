@@ -32,6 +32,21 @@ export const meQuery = () =>
 
 export const useMe = () => useQuery(meQuery())
 
+export type AuthOptionsView = components['schemas']['AuthOptionsView']
+
+/**
+ * What the sign-in page may offer. Decided by the environment at boot, so it
+ * never goes stale within a page's life — and never *required*: a page that
+ * cannot fetch it draws the password form alone.
+ */
+export const authOptionsQuery = () =>
+  queryOptions({
+    queryKey: qk.authOptions(),
+    queryFn: async (): Promise<AuthOptionsView> => (await api.GET('/api/v1/auth/options')).data!,
+    staleTime: Infinity,
+    retry: false,
+  })
+
 /**
  * Signing in starts a session for whoever just authenticated and keeps nothing
  * from whoever was in this tab before — see `beginSession`, which is also what

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
 import { renderRoute } from '../render'
+import { server } from '../msw/server'
 import { state } from '../msw/state'
 
 describe('/login', () => {
@@ -44,5 +46,77 @@ describe('/login', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     expect(await screen.findByText('Enter your email address.')).toBeInTheDocument()
     expect(screen.getByText('Enter your password.')).toBeInTheDocument()
+  })
+
+  it('offers only the password form by default', async () => {
+    state.me = null
+    await renderRoute('/login')
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Continue with GitHub' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Continue with Google' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Create one' })).toBeInTheDocument()
+  })
+
+  it('adds a GitHub link carrying the redirect when the API says GitHub is on', async () => {
+    state.me = null
+    state.authOptions = { registration: 'open', github: true, google: false }
+    await renderRoute('/login?redirect=%2Fp%2Facme%2Fcontent')
+    const link = await screen.findByRole('link', { name: 'Continue with GitHub' })
+    expect(link).toHaveAttribute('href', '/api/v1/auth/github?redirect=%2Fp%2Facme%2Fcontent')
+    expect(screen.queryByRole('link', { name: 'Continue with Google' })).toBeNull()
+  })
+
+  it('adds both links, GitHub first, and no redirect when there is none', async () => {
+    state.me = null
+    state.authOptions = { registration: 'open', github: true, google: true }
+    await renderRoute('/login')
+    const links = await screen.findAllByRole('link', { name: /^Continue with/ })
+    expect(links.map((l) => l.textContent)).toEqual([
+      'Continue with GitHub',
+      'Continue with Google',
+    ])
+    expect(links[1]).toHaveAttribute('href', '/api/v1/auth/google')
+  })
+
+  it('hides the sign-up link when registration is closed', async () => {
+    state.me = null
+    state.authOptions = { registration: 'closed', github: false, google: false }
+    await renderRoute('/login')
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Create one' })).toBeNull())
+  })
+
+  it('still shows the password form when the options call fails', async () => {
+    state.me = null
+    server.use(http.get('/api/v1/auth/options', () => HttpResponse.error()))
+    await renderRoute('/login')
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it.each([
+    ['oauth_denied', 'github', 'GitHub sign-in was cancelled.'],
+    ['oauth_state', 'google', 'That sign-in link has expired. Try again.'],
+    [
+      'oauth_no_email',
+      'google',
+      'Your Google account has no verified email address, so it cannot be used here.',
+    ],
+    [
+      'oauth_not_member',
+      'github',
+      'Your GitHub account is not in an organisation that is allowed to sign in here.',
+    ],
+    [
+      'oauth_not_member',
+      'google',
+      'Your Google account is not in a domain that is allowed to sign in here.',
+    ],
+    ['oauth_failed', 'github', 'GitHub sign-in did not complete. Try again in a moment.'],
+    ['something_else', undefined, 'Sign-in did not complete. Try again in a moment.'],
+  ])('explains ?error=%s from %s', async (code, provider, sentence) => {
+    state.me = null
+    await renderRoute(`/login?error=${code}${provider ? `&provider=${provider}` : ''}`)
+    expect(await screen.findByRole('alert')).toHaveTextContent(sentence)
   })
 })
