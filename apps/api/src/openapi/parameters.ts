@@ -58,6 +58,12 @@ export const PATH_PARAMETERS = {
       example: 'b7k2m9x4q1w8e5r3t6y2u1i8o4',
     },
   },
+  importId: {
+    name: 'importId',
+    required: true,
+    description: 'The staged import’s id, as `POST …/import` answered it.',
+    schema: { type: 'string', example: '66f1c0b8a1b2c3d4e5f60718' },
+  },
   userId: {
     name: 'userId',
     required: true,

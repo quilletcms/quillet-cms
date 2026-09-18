@@ -5,7 +5,7 @@ import { ShutdownService } from './app/lifecycle'
 import { AssetsModule } from './assets/assets.module'
 import { AuthModule } from './auth/auth.module'
 import { FieldErrorFilter } from './common/errors/field-error.filter'
-import { JsonBodyMiddleware } from './common/http/json-body.middleware'
+import { ImportBodyMiddleware, JsonBodyMiddleware } from './common/http/json-body.middleware'
 import { RequestIdMiddleware } from './common/logging/request-id.middleware'
 import { ConfigModule } from './config/config.module'
 import { DashboardModule } from './dashboard/dashboard.module'
@@ -14,6 +14,7 @@ import { MongoModule } from './db/mongo.module'
 import { RedisModule } from './db/redis.module'
 import { DocumentsModule } from './documents/documents.module'
 import { HealthController } from './health/health.controller'
+import { ImportModule } from './import/import.module'
 import { KeysModule } from './keys/keys.module'
 import { LocalesModule } from './locales/locales.module'
 import { ProjectsModule } from './projects/projects.module'
@@ -38,6 +39,7 @@ import { SyncModule } from './sync/sync.module'
     AssetsModule,
     DeliveryModule,
     SyncModule,
+    ImportModule,
     // Last, so every API route is registered before the dashboard's catch-all
     // fallback is. Nest adds `ServeStaticModule`'s middleware in its module
     // init hook, after routing, so this is belt and braces — but the order in
@@ -67,8 +69,17 @@ export class AppModule implements NestModule {
     // In this order: the request id has to exist before anything can log under
     // it, and a body the parser refuses is logged and answered under the id of
     // the request that sent it.
-    consumer
-      .apply(RequestIdMiddleware, JsonBodyMiddleware)
-      .forRoutes({ path: '*path', method: RequestMethod.ALL })
+    consumer.apply(RequestIdMiddleware).forRoutes({ path: '*path', method: RequestMethod.ALL })
+    // Before the general parser and on one route only: `body-parser` marks a
+    // request it has read and every later parser skips a marked one, so this
+    // is what gives `POST /import` its own `IMPORT_MAX_BYTES` ceiling while
+    // every other route keeps `JSON_BODY_LIMIT`. A limit raised for the whole
+    // API so that one endpoint could work would be a denial-of-service control
+    // given away for nothing.
+    consumer.apply(ImportBodyMiddleware).forRoutes({
+      path: 'api/v1/projects/:project/import',
+      method: RequestMethod.POST,
+    })
+    consumer.apply(JsonBodyMiddleware).forRoutes({ path: '*path', method: RequestMethod.ALL })
   }
 }

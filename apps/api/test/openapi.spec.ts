@@ -51,6 +51,8 @@ const ROUTES = [
   '/api/v1/projects/{project}/envs/{env}/work-queue',
   '/api/v1/projects/{project}/folders',
   '/api/v1/projects/{project}/folders/{folderId}',
+  '/api/v1/projects/{project}/import',
+  '/api/v1/projects/{project}/import/{importId}',
   '/api/v1/projects/{project}/keys',
   '/api/v1/projects/{project}/keys/{keyId}',
   '/api/v1/projects/{project}/members',

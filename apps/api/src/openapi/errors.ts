@@ -168,6 +168,47 @@ export const ERROR_SCHEMAS = {
       'The asset store was reachable at boot and is not now, so the bytes were neither ' +
       'written nor removed. Nothing was half-applied. Transient.',
   }),
+  NotEmpty: z
+    .object({
+      error: z.literal('not_empty'),
+      message: z.string(),
+      environments: z.array(z.object({ env: z.string(), documents: z.number() })),
+    })
+    .meta({
+      description:
+        'An import names a target environment that already holds documents — deleted ' +
+        'ones included, because a deleted row still owns its key. Nothing was staged. ' +
+        'A restore reproduces a state; merging one into live content is what promotion ' +
+        'is for. Create a fresh environment and import into that.',
+    }),
+  AssetConflict: z
+    .object({
+      error: z.literal('asset_conflict'),
+      message: z.string(),
+      assets: z.array(z.object({ id: z.string(), reason: z.string() })),
+    })
+    .meta({
+      description:
+        'The project cannot take some of the archive’s assets under the ids the archive ' +
+        'gives them: it already holds that id with different bytes — every pointer in ' +
+        'the archive would then resolve to the wrong file — or it already holds those ' +
+        'bytes under a different id, which the dedup index would refuse mid-commit, or ' +
+        'another project on this instance holds that id, because an asset id is the ' +
+        'primary key of the whole collection. Nothing was staged; the reason is given ' +
+        'per id.',
+    }),
+  AssetsMissing: z
+    .object({
+      error: z.literal('assets_missing'),
+      message: z.string(),
+      assets: z.array(z.string()),
+    })
+    .meta({
+      description:
+        'A commit was asked for while some of the import’s asset bytes had not arrived. ' +
+        'Nothing was written. `assets` names the ids still to upload, exactly as ' +
+        '`GET …/import/{importId}` does.',
+    }),
   PayloadTooLarge: z.object({ error: z.literal('payload_too_large'), message: z.string() }).meta({
     description:
       'The request body is bigger than `JSON_BODY_LIMIT`, or `ASSET_MAX_BYTES` on an upload. ' +
@@ -311,6 +352,25 @@ export const ERROR_RESPONSES = {
       '(`visibility_mismatch` — `asset` is that file). Nothing was stored either way; the body ' +
       'says which. One key rather than two, because a route documents one body per status.',
     schema: { oneOf: [errorRef('QuotaExceeded'), errorRef('VisibilityMismatch')] },
+  },
+  importConflict: {
+    status: 409,
+    description:
+      'A target environment already holds documents (`not_empty`), the project cannot ' +
+      'take an archived asset under its archived id (`asset_conflict`), or the archive ' +
+      'does not fit the project’s quota (`quota_exceeded`); the body says which. ' +
+      'Nothing was staged either way.',
+    schema: {
+      oneOf: [errorRef('NotEmpty'), errorRef('AssetConflict'), errorRef('QuotaExceeded')],
+    },
+  },
+  importNotReady: {
+    status: 409,
+    description:
+      'The commit cannot run yet: some asset bytes have not arrived (`assets_missing`), ' +
+      'or another commit of this import is still in flight (`conflict`). Nothing was ' +
+      'written.',
+    schema: { oneOf: [errorRef('AssetsMissing'), errorRef('Conflict')] },
   },
   validation: {
     status: 422,
