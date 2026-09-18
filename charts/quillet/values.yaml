@@ -99,6 +99,9 @@ config:
   # Sign-in and registration attempts per address per window.
   authRateLimit: 10
   authRateLimitWindowMs: 60000
+  # Whether the password sign-up form is open: open or closed. Closed turns the
+  # route off for everyone; a provider below still creates accounts for members.
+  authRegistration: open
   # Delivery reads per key per window.
   deliveryRateLimit: 600
   deliveryRateLimitWindowMs: 60000
@@ -121,6 +124,26 @@ config:
   # Uploads per actor per window.
   assetUploadRateLimit: 60
   assetUploadRateLimitWindowMs: 60000
+
+# Sign in with a provider. Each is off unless enabled, and then needs its client
+# id and its allow-list here and its client secret in `secret` or in
+# `existingSecret`. Register the client with the callback URL
+# `<config.baseUrl>/api/v1/auth/<github|google>/callback`.
+auth:
+  github:
+    enabled: false
+    # The OAuth App's client id. Required when enabled.
+    clientId: ''
+    # Comma-separated organisation logins whose members may sign in. Required
+    # when enabled; checked on every sign-in with the member's own token.
+    allowedOrgs: ''
+  google:
+    enabled: false
+    # The OAuth client id. Required when enabled.
+    clientId: ''
+    # Comma-separated Google Workspace domains whose accounts may sign in,
+    # matched against the hosted-domain claim. Required when enabled.
+    allowedDomains: ''
 
 # Where an asset's bytes live. Files have no environments: one storage for the
 # whole deployment.
@@ -152,8 +175,9 @@ assets:
 
 # An existing Secret holding MONGO_URI, REDIS_URL and SESSION_SECRET — plus
 # ASSET_S3_ACCESS_KEY_ID and ASSET_S3_SECRET_ACCESS_KEY when `assets.backend`
-# is s3. Wins over `secret` below, and is what external secret management
-# should use.
+# is s3 — plus AUTH_GITHUB_CLIENT_SECRET and AUTH_GOOGLE_CLIENT_SECRET for
+# the providers that are enabled. Wins over `secret` below, and is what
+# external secret management should use.
 existingSecret: ''
 
 # Rendered into a Secret when `existingSecret` is empty. `mongoUri` and
@@ -175,6 +199,11 @@ secret:
   # `existingSecret` that carries an ASSET_SIGNING_SECRET key of its own still
   # needs this set to any non-empty value, to opt that key into the env.
   assetSigningSecret: ''
+  # Required when the matching `auth.*.enabled` is true and `existingSecret` is
+  # empty. An `existingSecret` must then carry AUTH_GITHUB_CLIENT_SECRET or
+  # AUTH_GOOGLE_CLIENT_SECRET itself.
+  githubClientSecret: ''
+  googleClientSecret: ''
 
 # The index migration, run as a pre-install/pre-upgrade hook so the indexes
 # exist before new pods take traffic. Idempotent (`syncIndexes`).

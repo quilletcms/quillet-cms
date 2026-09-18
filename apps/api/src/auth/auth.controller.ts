@@ -1,9 +1,12 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
+  NotFoundException,
   Post,
+  Query,
   Req,
   Res,
   UnauthorizedException,
@@ -18,6 +21,14 @@ import { SESSION_AUTH } from '../openapi/security'
 import { AuthService } from './auth.service'
 import { RateLimitGuard } from './guards/rate-limit.guard'
 import { NOT_SIGNED_IN, SessionGuard } from './guards/session.guard'
+import { OAuthSignInService } from './oauth/oauth-sign-in.service'
+import {
+  OAUTH_COOKIE,
+  expiredOAuthCookieOptions,
+  oauthCookieOptions,
+  parseOAuthCookie,
+} from './oauth/oauth.cookie'
+import type { ProviderName } from './oauth/provider'
 import { SESSION_COOKIE, expiredSessionCookieOptions, sessionCookieOptions } from './session.cookie'
 
 // `z.email()` is the zod 4 spelling. Twelve characters rather than a character
@@ -38,8 +49,23 @@ const loginSchema = z.object({
   password: z.string('Enter your password.'),
 })
 
+// Shape only, and lenient: a provider that sent something odd should reach the
+// pipeline and be refused with a code the page can explain, not a 422 nobody sees.
+// Bounded because the value travels on into a signed cookie, and a browser
+// refuses one much past 4kB — `safeParse` then degrades an over-long redirect
+// to no redirect at all, which lands on `/`.
+const startSchema = z.object({ redirect: z.string().max(512).optional() })
+const callbackSchema = z.object({
+  code: z.string().optional(),
+  state: z.string().optional(),
+  error: z.string().optional(),
+})
+
 /** One answer for a wrong password and for an address with no account. */
 const BAD_CREDENTIALS = 'That email and password do not match.'
+
+/** What `AUTH_REGISTRATION=closed` answers, before anything is read. */
+const REGISTRATION_CLOSED = 'Registration is closed.'
 
 /** What the session cookie header says, for a client that has to store it. */
 const SET_COOKIE = {
@@ -52,25 +78,39 @@ const SET_COOKIE = {
   },
 }
 
+/** What a redirect route says about its answer. */
+const REDIRECT = {
+  Location: { description: 'Where the browser is sent next.', schema: { type: 'string' } },
+}
+
+const PROVIDER_OFF = 'That way of signing in is not enabled here.'
+
 @Controller('api/v1/auth')
 @ApiResource('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly oauth: OAuthSignInService,
+  ) {}
 
   @Post('register')
   @UseGuards(RateLimitGuard)
   @ApiRoute({
     id: 'auth.register',
     summary: 'Create an account',
-    description: 'Rate limited per address. Registering does not sign you in: call `login` next.',
+    description:
+      'Rate limited per address. Registering does not sign you in: call `login` next. ' +
+      'Answers 403 while `AUTH_REGISTRATION=closed`.',
     auth: [],
     body: registerSchema,
     status: 201,
     response: view('UserView'),
     responseDescription: 'The account that was created.',
-    errors: ['validation', 'rateLimited', 'unavailable'],
+    errors: ['forbidden', 'validation', 'rateLimited', 'unavailable'],
   })
   async register(@Body() body: unknown) {
+    // Before the body is looked at: nothing about a closed door is negotiable.
+    if (this.auth.registrationClosed) throw new ForbiddenException(REGISTRATION_CLOSED)
     const parsed = registerSchema.safeParse(body)
     if (!parsed.success) {
       throw new FieldValidationException(zodToFields(parsed.error), 'Could not create the account.')
@@ -129,6 +169,106 @@ export class AuthController {
     res.clearCookie(SESSION_COOKIE, expiredSessionCookieOptions(this.auth.secureCookies))
   }
 
+  @Get('options')
+  @ApiRoute({
+    id: 'auth.options',
+    summary: 'The ways in',
+    description:
+      'Whether the password sign-up form is open and which providers are configured. ' +
+      'Public and cheap: it is what the sign-in page draws itself from.',
+    auth: [],
+    status: 200,
+    response: view('AuthOptionsView'),
+    responseDescription: 'What the sign-in page may offer.',
+  })
+  options() {
+    return this.auth.options()
+  }
+
+  @Get('github')
+  @UseGuards(RateLimitGuard)
+  @ApiRoute({
+    id: 'auth.github',
+    summary: 'Start signing in with GitHub',
+    description:
+      'Sets a short-lived state cookie and redirects the browser to GitHub. `redirect` is the ' +
+      'dashboard path to land on afterwards; anything that is not a same-site path becomes `/`. ' +
+      '404 while `AUTH_GITHUB=off`.',
+    auth: [],
+    query: startSchema,
+    status: 302,
+    responseDescription: 'Off to GitHub.',
+    responseHeaders: REDIRECT,
+    errors: ['notFound', 'rateLimited', 'unavailable'],
+  })
+  startGithub(@Query() query: unknown, @Res() res: Response) {
+    this.start('github', query, res)
+  }
+
+  @Get('github/callback')
+  @UseGuards(RateLimitGuard)
+  @ApiRoute({
+    id: 'auth.githubCallback',
+    summary: 'Finish signing in with GitHub',
+    description:
+      'Where GitHub sends the browser back. Checks the state, exchanges the code, reads the ' +
+      'verified email and the organisation memberships, and either sets the session cookie and ' +
+      'redirects to the requested path, or redirects to `/login?error=<code>&provider=github`. ' +
+      'The codes are `oauth_state`, `oauth_denied`, `oauth_no_email`, `oauth_not_member` and ' +
+      '`oauth_failed`.',
+    auth: [],
+    query: callbackSchema,
+    status: 302,
+    responseDescription: 'Signed in, or turned away — the `Location` says which.',
+    responseHeaders: { ...REDIRECT, ...SET_COOKIE },
+    errors: ['notFound', 'rateLimited', 'unavailable'],
+  })
+  async githubCallback(@Query() query: unknown, @Req() req: Request, @Res() res: Response) {
+    await this.callback('github', query, req, res)
+  }
+
+  @Get('google')
+  @UseGuards(RateLimitGuard)
+  @ApiRoute({
+    id: 'auth.google',
+    summary: 'Start signing in with Google',
+    description:
+      'Sets a short-lived state cookie and redirects the browser to Google. `redirect` is the ' +
+      'dashboard path to land on afterwards; anything that is not a same-site path becomes `/`. ' +
+      '404 while `AUTH_GOOGLE=off`.',
+    auth: [],
+    query: startSchema,
+    status: 302,
+    responseDescription: 'Off to Google.',
+    responseHeaders: REDIRECT,
+    errors: ['notFound', 'rateLimited', 'unavailable'],
+  })
+  startGoogle(@Query() query: unknown, @Res() res: Response) {
+    this.start('google', query, res)
+  }
+
+  @Get('google/callback')
+  @UseGuards(RateLimitGuard)
+  @ApiRoute({
+    id: 'auth.googleCallback',
+    summary: 'Finish signing in with Google',
+    description:
+      'Where Google sends the browser back. Checks the state, exchanges the code, reads the ' +
+      'verified email and the Workspace domain, and either sets the session cookie and ' +
+      'redirects to the requested path, or redirects to `/login?error=<code>&provider=google`. ' +
+      'The codes are `oauth_state`, `oauth_denied`, `oauth_no_email`, `oauth_not_member` and ' +
+      '`oauth_failed`.',
+    auth: [],
+    query: callbackSchema,
+    status: 302,
+    responseDescription: 'Signed in, or turned away — the `Location` says which.',
+    responseHeaders: { ...REDIRECT, ...SET_COOKIE },
+    errors: ['notFound', 'rateLimited', 'unavailable'],
+  })
+  async googleCallback(@Query() query: unknown, @Req() req: Request, @Res() res: Response) {
+    await this.callback('google', query, req, res)
+  }
+
   @Get('me')
   @UseGuards(SessionGuard)
   @ApiRoute({
@@ -148,5 +288,33 @@ export class AuthController {
     const profile = await this.auth.profile(actor.userId)
     if (!profile) throw new UnauthorizedException(NOT_SIGNED_IN)
     return profile
+  }
+
+  private start(name: ProviderName, query: unknown, res: Response) {
+    if (!this.oauth.provider(name)) throw new NotFoundException(PROVIDER_OFF)
+    // `safeParse`, and a miss is simply "no redirect": `?redirect=a&redirect=b`
+    // arrives as an array, and a 422 on a navigation is a page nobody drew.
+    const parsed = startSchema.safeParse(query)
+    const redirect = parsed.success ? parsed.data.redirect : undefined
+    const { cookie, location } = this.oauth.begin(name, redirect)
+    res.cookie(OAUTH_COOKIE, JSON.stringify(cookie), oauthCookieOptions(this.auth.secureCookies))
+    res.redirect(302, location)
+  }
+
+  private async callback(name: ProviderName, query: unknown, req: Request, res: Response) {
+    if (!this.oauth.provider(name)) throw new NotFoundException(PROVIDER_OFF)
+    const cookie = parseOAuthCookie(req.signedCookies?.[OAUTH_COOKIE])
+    // Spent either way: a second try starts over.
+    res.clearCookie(OAUTH_COOKIE, expiredOAuthCookieOptions(this.auth.secureCookies))
+    // The same leniency: anything odd from the provider reaches the pipeline
+    // and comes back as `oauth_state` or `oauth_failed`, which the page explains.
+    const parsed = callbackSchema.safeParse(query)
+    const result = await this.oauth.complete(name, parsed.success ? parsed.data : {}, cookie)
+    if (!result.ok) {
+      res.redirect(302, `/login?error=${result.code}&provider=${name}`)
+      return
+    }
+    res.cookie(SESSION_COOKIE, result.token, sessionCookieOptions(this.auth.secureCookies))
+    res.redirect(302, result.redirect)
   }
 }

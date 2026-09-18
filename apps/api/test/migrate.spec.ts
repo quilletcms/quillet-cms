@@ -55,6 +55,7 @@ const EXPECTED: Record<string, Record<string, number>[]> = {
     { projectId: 1, folderId: 1, createdAt: 1, _id: 1 },
   ],
   asset_folders: [{ projectId: 1, parentId: 1, name: 1 }],
+  users: [{ email: 1 }, { 'github.id': 1 }, { 'google.id': 1 }],
 }
 
 /** The unique ones among them, by the key they are built on. */
@@ -65,6 +66,11 @@ const UNIQUE = [
   { projectId: 1, sha256: 1 },
   // Two folders may not share a name in one place.
   { projectId: 1, parentId: 1, name: 1 },
+  // One account per address.
+  { email: 1 },
+  // One account per provider identity; sparse, because most rows have none.
+  { 'github.id': 1 },
+  { 'google.id': 1 },
 ]
 
 function isUnique(key: Record<string, number>): boolean {
@@ -150,6 +156,10 @@ describe('the index migration', () => {
     // `{projectId}` one. So a declared second index here would be the same
     // unpaid write the paragraph above refuses on `assets`.
     expect(sortedKeys(await indexesOf('asset_folders'))).toEqual(sortedKeys(EXPECTED.asset_folders))
+    // And exactly these three on `users`: the address one account is found by,
+    // and the two provider identities a sign-in is matched on. A fourth would
+    // be an index every sign-in and every profile edit pays for.
+    expect(sortedKeys(await indexesOf('users'))).toEqual(sortedKeys(EXPECTED.users))
     // Every model the connection knows, not only the two asserted on above:
     // the migration is the whole schema's, and a model added later must be
     // covered by it without anybody remembering to add it here.
