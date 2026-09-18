@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   Param,
+  Post,
   Put,
   Query,
   Req,
@@ -30,8 +31,15 @@ import { DocumentsService } from './documents.service'
 import { EnvironmentParamGuard } from './environment-param'
 import { DOCUMENT_TYPES } from './folder-settings'
 import { COULD_NOT_SAVE, documentBodySchema, joinKey } from './inputs'
-import { TranslationsService } from './translations.service'
-import type { DocumentView, ReferencesView, TranslationsView } from './views'
+import { COULD_NOT_REVIEW, TranslationsService } from './translations.service'
+import type { DocumentView, ReferencesView, TranslationsView, WorkQueuePage } from './views'
+import { WORK_QUEUE_VIEWS } from './views'
+import {
+  COULD_NOT_LIST_WORK,
+  QUEUE_DEFAULT_LIMIT,
+  QUEUE_MAX_LIMIT,
+  WorkQueueService,
+} from './work-queue.service'
 
 const MAX_LIMIT = 500
 const DEFAULT_LIMIT = 100
@@ -88,6 +96,71 @@ const versionsQuerySchema = z.object({
 })
 
 /**
+ * What the work queue was asked for.
+ *
+ * `view` is required and has no default: the four views are four different
+ * questions, and guessing one would be answering something nobody asked. The
+ * three filters are all optional and all in the URL, so a page of unfinished
+ * work is a link somebody can send.
+ */
+const workQueueQuerySchema = z.object({
+  view: z
+    .enum(WORK_QUEUE_VIEWS, `Choose one of: ${WORK_QUEUE_VIEWS.join(', ')}.`)
+    .meta({ description: 'Which kind of unfinished work to list.' }),
+  prefix: z
+    .string()
+    .optional()
+    .meta({ description: 'A folder path ending in a slash, such as `docs/guides/`.' }),
+  locale: z
+    .string()
+    .optional()
+    .meta({ description: 'One of the project’s locales. Left out, every locale is listed.' }),
+  schema: z.string().optional().meta({
+    description:
+      'The component in force for the key — the content type. Left out, every type is listed.',
+  }),
+  limit: z
+    .string()
+    .optional()
+    .transform((value) =>
+      value === undefined || value === '' ? QUEUE_DEFAULT_LIMIT : Number(value),
+    )
+    .refine(
+      (value) => Number.isInteger(value) && value >= 1 && value <= QUEUE_MAX_LIMIT,
+      `Ask for between 1 and ${QUEUE_MAX_LIMIT} rows.`,
+    )
+    .meta({
+      description: `How many rows to return: 1 to ${QUEUE_MAX_LIMIT}. Defaults to ${QUEUE_DEFAULT_LIMIT}.`,
+    }),
+  cursor: z
+    .string()
+    .optional()
+    .meta({ description: 'The `nextCursor` of the previous page. Opaque.' }),
+})
+
+/**
+ * What a review claims it was taken against.
+ *
+ * Both numbers are required, and `strictObject` so a client that sent a hash
+ * or a timestamp instead is told rather than silently reviewing against
+ * whatever is current — which is the one thing this route exists to prevent.
+ */
+const reviewBodySchema = z.strictObject({
+  sourceVersion: z
+    .number('Send the source version you reviewed against.')
+    .int('Send the source version you reviewed against.')
+    .positive('Send the source version you reviewed against.')
+    .meta({
+      description: 'The source’s current version number, as the translations view gave it.',
+    }),
+  version: z
+    .number('Send the translation version you reviewed.')
+    .int('Send the translation version you reviewed.')
+    .positive('Send the translation version you reviewed.')
+    .meta({ description: 'This translation’s current version number.' }),
+})
+
+/**
  * The one parameter every single-document route takes.
  *
  * Its value is settled by `resolveLocale` against the project rather than by a
@@ -122,6 +195,7 @@ export class DocumentsController {
     private readonly documents: DocumentsService,
     private readonly queries: DocumentsQueryService,
     private readonly translationsService: TranslationsService,
+    private readonly workQueue: WorkQueueService,
   ) {}
 
   @Get('documents')
@@ -483,6 +557,79 @@ export class DocumentsController {
   })
   async translations(@Req() req: Request, @Param('key') key: unknown): Promise<TranslationsView> {
     return this.translationsService.translations(contextOf(req), joinKey(key))
+  }
+
+  @Post('translations/*key/review')
+  @HttpCode(200)
+  @RequireRole('editor')
+  @RequireScope('content:write')
+  @ApiRoute({
+    id: 'documents.review',
+    summary: 'Record that a translation was reviewed against its source',
+    description:
+      'Completeness says what a translation still inherits; it says nothing about ' +
+      'whether the source moved on since somebody last looked. This records which ' +
+      'source version, and which version of the translation itself, an editor actually ' +
+      'read — verified inside the write’s own transaction, so a save landing in between ' +
+      'refuses the review with a 409 rather than recording a state nobody looked at. ' +
+      'The source locale is not reviewable: it *is* what translations are reviewed ' +
+      'against. Nothing is published and no version is appended; the whole translations ' +
+      'view comes back so the caller need not read it again. Measured on drafts, like ' +
+      'the completeness beside it.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'env', 'key'],
+    query: localeQuerySchema,
+    body: reviewBodySchema,
+    status: 200,
+    response: view('TranslationsView'),
+    responseDescription: 'Every project locale, with the review recorded.',
+    errors: ['forbidden', 'notFound', 'conflict', 'validation'],
+  })
+  async review(
+    @Req() req: Request,
+    @Param('key') key: unknown,
+    @Query('locale') locale: string | undefined,
+    @Body() body: unknown,
+  ): Promise<TranslationsView> {
+    const parsed = reviewBodySchema.safeParse(body)
+    if (!parsed.success) {
+      throw new FieldValidationException(zodToFields(parsed.error), COULD_NOT_REVIEW)
+    }
+    return this.translationsService.review(contextOf(req), joinKey(key), locale, parsed.data)
+  }
+
+  @Get('work-queue')
+  @RequireRole('viewer')
+  @RequireScope('content:read')
+  @ApiRoute({
+    id: 'documents.workQueue',
+    summary: 'Find unfinished work across an environment',
+    description:
+      'One view at a time — rows with unpublished changes, locales with no translation, ' +
+      'partial translations, and translations whose source has moved on since they were ' +
+      'reviewed — filtered on the server rather than on a page a client already has. ' +
+      'Keys are scanned in order in bounded batches: a request looks at a limited number ' +
+      'of distinct keys, says how many in `scanned`, and hands back where the *scan* ' +
+      'stopped, so a view that matches almost nothing still ends. Keep following ' +
+      '`nextCursor` until it is null; a page with no items and a cursor is normal. ' +
+      'Every row carries completeness, review and publication as separate facts. ' +
+      'Measured on drafts, like the translations view it is computed with. Folder ' +
+      '`_index` documents and `_schemas/` components never appear: neither is content an ' +
+      'editor finishes.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'env'],
+    query: workQueueQuerySchema,
+    status: 200,
+    response: view('WorkQueuePage'),
+    responseDescription: 'One page of unfinished work.',
+    errors: ['forbidden', 'notFound', 'validation'],
+  })
+  async workQueuePage(@Req() req: Request, @Query() query: unknown): Promise<WorkQueuePage> {
+    const parsed = workQueueQuerySchema.safeParse(query)
+    if (!parsed.success) {
+      throw new FieldValidationException(zodToFields(parsed.error), COULD_NOT_LIST_WORK)
+    }
+    return this.workQueue.page(contextOf(req), parsed.data)
   }
 
   @Get('versions/*key')

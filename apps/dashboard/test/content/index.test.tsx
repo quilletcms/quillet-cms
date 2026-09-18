@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
 import { fx } from '../msw/fixtures'
+import { server } from '../msw/server'
 import { documentId, state } from '../msw/state'
 import { renderRoute } from '../render'
 
 const path = `/p/${fx.project.slug}/content`
 const table = () => screen.getByRole('table', { name: 'Content' })
 const rowFor = (key: string) => within(table()).getByRole('row', { name: new RegExp(key) })
+
+const QUEUE = '/api/v1/projects/:project/envs/:env/work-queue'
+const queue = () => screen.getByRole('table', { name: 'Unfinished work' })
+const queueRow = (pattern: RegExp) => within(queue()).getByRole('row', { name: pattern })
 
 /**
  * The one component the seed flags `x-quillet.page`, and its one instance —
@@ -177,5 +183,145 @@ describe('the content index', () => {
     await userEvent.click(screen.getByRole('button', { name: 'New' }))
     expect(screen.getByRole('menuitem', { name: 'Document' })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Component instance' })).toBeInTheDocument()
+  })
+
+  describe('the views over unfinished work', () => {
+    it('offers the views and writes the choice to the address', async () => {
+      const { router } = await renderRoute(path)
+      await screen.findByRole('table', { name: 'Content' })
+
+      await userEvent.selectOptions(
+        screen.getByRole('combobox', { name: 'View' }),
+        'Unpublished changes',
+      )
+      await waitFor(() =>
+        expect(router.state.location.search).toEqual(
+          expect.objectContaining({ view: 'unpublished' }),
+        ),
+      )
+      // And back again: All content is the absence of the parameter, not a
+      // value of it, so a shared link to the plain index stays plain.
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'View' }), 'All content')
+      await waitFor(() => expect(router.state.location.search).not.toHaveProperty('view'))
+    })
+
+    it('lists unpublished changes with version and live version', async () => {
+      await renderRoute(`${path}?view=unpublished`)
+      await screen.findByRole('table', { name: 'Unfinished work' })
+
+      const row = queueRow(/docs\/intro.*en-US/)
+      expect(row).toHaveTextContent('v2')
+      expect(row).toHaveTextContent('Live v1')
+    })
+
+    it('lists missing translations one locale per row, opening straight to that locale', async () => {
+      await renderRoute(`${path}?view=missing`)
+      await screen.findByRole('table', { name: 'Unfinished work' })
+
+      const row = queueRow(/docs\/intro.*de-DE/)
+      expect(within(row).getByRole('link')).toHaveAttribute(
+        'href',
+        expect.stringContaining('locale=de-DE'),
+      )
+    })
+
+    it('narrows a view by locale and content type from the address', async () => {
+      // English only, in the folder whose `_index` hands out `hero`.
+      const solo = fx.documentView({ key: 'landing/solo', title: 'Solo' })
+      state.documents.set(documentId(solo.key, solo.locale), solo)
+
+      await renderRoute(`${path}?view=missing&locale=de-DE&schema=hero`)
+      await screen.findByRole('table', { name: 'Unfinished work' })
+
+      const rows = within(queue()).getAllByRole('row').slice(1)
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toHaveTextContent('landing/solo')
+      // The address is reflected in the controls rather than refused by them.
+      expect(screen.getByRole('combobox', { name: 'Locale' })).toHaveValue('de-DE')
+      expect(screen.getByRole('combobox', { name: 'Content type' })).toHaveValue('hero')
+    })
+
+    it('shows completeness, review and publication as separate facts', async () => {
+      // Live at v1 and edited since, so publication has something of its own
+      // to say beside completeness and review.
+      const hero = state.documents.get(documentId('landing/hero', 'de-DE'))!
+      hero.version = 2
+      hero.publishedVersion = 1
+
+      await renderRoute(`${path}?view=needs-review`)
+      await screen.findByRole('table', { name: 'Unfinished work' })
+
+      const row = queueRow(/landing\/hero.*de-DE/)
+      expect(within(row).getByText('Translated')).toBeInTheDocument()
+      expect(within(row).getByText('Needs review')).toBeInTheDocument()
+      expect(row).toHaveTextContent('Unpublished changes')
+    })
+
+    it('pages with Show more rather than draining', async () => {
+      let calls = 0
+      server.use(
+        http.get(QUEUE, ({ request }) => {
+          calls += 1
+          const cursor = new URL(request.url).searchParams.get('cursor')
+          return HttpResponse.json({
+            view: 'unpublished',
+            items: [
+              fx.workQueueItem({ key: cursor === null ? 'bulk/one' : 'bulk/two', locale: 'en-US' }),
+            ],
+            nextCursor: cursor === null ? 'next-page' : null,
+            scanned: 1,
+          })
+        }),
+      )
+      await renderRoute(`${path}?view=unpublished`)
+      await screen.findByRole('table', { name: 'Unfinished work' })
+      // One request, not a drain: the next page is asked for when somebody
+      // asks for it.
+      await waitFor(() => expect(within(queue()).getAllByRole('row')).toHaveLength(2))
+      expect(calls).toBe(1)
+
+      await userEvent.click(screen.getByRole('button', { name: 'Show more' }))
+      await waitFor(() => expect(within(queue()).getAllByRole('row')).toHaveLength(3))
+      expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
+    })
+
+    it('narrows a view to a folder rather than falling back to its summary', async () => {
+      await renderRoute(`${path}?view=missing&prefix=docs/`)
+      await screen.findByRole('table', { name: 'Unfinished work' })
+
+      const rows = within(queue()).getAllByRole('row').slice(1)
+      expect(rows.length).toBeGreaterThan(0)
+      for (const row of rows) expect(row).toHaveTextContent('docs/')
+    })
+
+    it('says the views are measured on drafts', async () => {
+      await renderRoute(`${path}?view=unpublished`)
+      await screen.findByRole('table', { name: 'Unfinished work' })
+      expect(screen.getByText(/measured on drafts/i)).toBeInTheDocument()
+    })
+
+    it('keeps the search box and Type for All content only', async () => {
+      await renderRoute(path)
+      await screen.findByRole('table', { name: 'Content' })
+      expect(screen.getByLabelText('Search')).toBeInTheDocument()
+      expect(screen.getByLabelText('Type')).toBeInTheDocument()
+
+      // The screen is replaced, not stacked beside itself: this test is about
+      // what each of the two variants offers, one at a time.
+      cleanup()
+      await renderRoute(`${path}?view=missing`)
+      await screen.findByRole('table', { name: 'Unfinished work' })
+      // A search over a server-filtered view would narrow the page in hand and
+      // say nothing about the rest, which is the thing this view exists to fix.
+      expect(screen.queryByLabelText('Search')).toBeNull()
+      expect(screen.queryByLabelText('Type')).toBeNull()
+      expect(screen.getByRole('combobox', { name: 'Locale' })).toBeInTheDocument()
+    })
+
+    it('says nothing needs doing, naming the filters that decided it', async () => {
+      await renderRoute(`${path}?view=partial&locale=de-DE`)
+      expect(await screen.findByText(/Nothing needs doing here/)).toBeInTheDocument()
+      expect(screen.getByText(/the locale de-DE/)).toBeInTheDocument()
+    })
   })
 })

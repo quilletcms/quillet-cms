@@ -249,17 +249,20 @@ export class ResolverService {
     const resolvedIds = new Set(distinct.slice(0, MAX_INLINED_ASSETS))
     const rows = await this.assets.byIds(ctx.projectId, [...resolvedIds])
     const widths = this.config.get().assets.imageWidths
-    const byId = new Map(
-      rows.map((row) => [row._id, toInlinedAsset(row, this.urlFor(ctx, row), widths)]),
-    )
+    // The row and its URL, not the inlined payload: what delivery writes into
+    // the body depends on the *pointer* as well as on the file — two uses of
+    // one photo carry two descriptions — so the payload is built per reference
+    // while the signing, which is the expensive half, is done once per file.
+    const byId = new Map(rows.map((row) => [row._id, { row, url: this.urlFor(ctx, row) }]))
 
     let content = structuredClone(resolved.content)
     const assets: ResolvedAssetReference[] = []
-    for (const { path, segments, id } of references) {
+    for (const { path, segments, id, use } of references) {
       // Past the cap: the pointer stays exactly as the author wrote it, goes
       // unreported, and the root says so.
       if (!resolvedIds.has(id)) continue
-      const inlined = byId.get(id) ?? null
+      const held = byId.get(id)
+      const inlined = held ? toInlinedAsset(held.row, held.url, widths, use) : null
       assets.push(inlined ? { path, id } : { path, id, missing: true })
       content = replaceAt(content, segments, inlined)
     }

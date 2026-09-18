@@ -1,7 +1,7 @@
 import { http, HttpResponse, type RequestHandler } from 'msw'
 import { decodeKey } from '@/api/encode'
 import { formatBytes } from '@/lib/format-bytes'
-import { INDEX_SEGMENT } from '@/lib/key'
+import { INDEX_SEGMENT, isIndexKey, isSchemaKey } from '@/lib/key'
 import {
   fx,
   hash,
@@ -36,6 +36,8 @@ import {
   type ValidateResult,
   type VersionPage,
   type VersionView,
+  type WorkQueueItem,
+  type WorkQueuePage,
   withoutBodies,
 } from './fixtures'
 import { attributeInherited, deepMergeWithFallbacks } from '@/lib/merge'
@@ -138,6 +140,8 @@ const BAD_MIME = 'Use a type like image/png, or a family like image/*.'
  * own. A double that lies is one the next reader will believe.
  */
 const RATE_LIMITED = 'Too many attempts. Try again in a minute.'
+/** A visibility as the API's own refusal spells it, mid-sentence: capitalised. */
+const label = (visibility: 'public' | 'private') => (visibility === 'public' ? 'Public' : 'Private')
 /** §5.2's default allow-list, verbatim. */
 const ALLOWLIST = new Set([
   'image/jpeg',
@@ -190,6 +194,32 @@ function kindOf(value: unknown): string {
   if (Array.isArray(value)) return 'array'
   return typeof value
 }
+
+/** The work-queue route's own words, and the four views it answers about. */
+const COULD_NOT_LIST_WORK = 'Could not list the unfinished work.'
+const WORK_QUEUE_VIEWS = ['unpublished', 'missing', 'partial', 'needs-review'] as const
+type WorkQueueView = (typeof WORK_QUEUE_VIEWS)[number]
+
+/** Whether one locale of one key belongs in the view asked for; the API's rule. */
+function matchesQueueView(view: WorkQueueView, status: TranslationStatus): boolean {
+  switch (view) {
+    case 'unpublished':
+      return status.version !== null && status.version !== status.publishedVersion
+    case 'missing':
+      return status.state === 'missing'
+    case 'partial':
+      return status.state === 'partial'
+    case 'needs-review':
+      return status.review?.needed === true
+  }
+}
+
+/** The review route's own words, the API's verbatim. */
+const COULD_NOT_REVIEW = 'Could not record the review.'
+const SOURCE_NOT_REVIEWED = 'The source locale is not reviewed; translations are.'
+const SOURCE_MOVED = 'The source changed while you were reviewing. Refresh and look again.'
+const TRANSLATION_MOVED =
+  'This translation changed while you were reviewing. Refresh and look again.'
 
 function envelope(status: number, error: string, message: string) {
   return HttpResponse.json({ error, message }, { status })
@@ -607,7 +637,110 @@ function measure(
   return Object.fromEntries(attributed.map(({ path, message }) => [path, message]))
 }
 
-type Target = { key: string; locale?: string }
+type Target = { key: string; locale?: string; version?: number }
+
+/**
+ * Whether a translation still reflects the source it was reviewed against —
+ * the API's `reviewVerdict`, in the shape the handlers can answer it.
+ *
+ * Duplicated here rather than imported because the dashboard has no access to
+ * the API's source; the rule is short and the reasons are pinned by the API's
+ * own unit tests. Precedence runs most fundamental first, as it does there.
+ */
+function verdict(
+  row: DocumentView,
+  source: DocumentView | undefined,
+): NonNullable<TranslationStatus['review']> {
+  const review = state.reviews.get(documentId(row.key, row.locale)) ?? null
+  const reviewed = {
+    reviewedSourceVersion: review?.sourceVersion ?? null,
+    reviewedVersion: review?.version ?? null,
+    reviewedBy: review?.reviewedBy ?? null,
+    reviewedAt: review?.reviewedAt ?? null,
+    sourceVersion: source?.version ?? null,
+  }
+  const needs = (reason: NonNullable<TranslationStatus['review']>['reason']) => ({
+    ...reviewed,
+    needed: true,
+    reason,
+  })
+  if (review === null) return needs('never')
+  if (source === undefined) return needs('source-removed')
+  if (review.sourceLocale !== fx.project.defaultLocale) return needs('source-locale-changed')
+  if (review.sourceVersion !== source.version) return needs('source-changed')
+  if (review.version !== row.version) return needs('translation-changed')
+  return { ...reviewed, needed: false, reason: null }
+}
+
+/**
+ * Every project locale of one key, exactly as the API composes it: completeness
+ * from the same merge, review from the same verdict rules. Shared by the read
+ * route and by the review route, which answers with the whole view.
+ */
+function translationsViewOf(key: string) {
+  const locales = translationStatesOf(key)
+  // A key no locale holds is the route addressing nothing, not an empty answer.
+  if (locales === null) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
+  const view: TranslationsView = { key, defaultLocale: fx.project.defaultLocale, locales }
+  return HttpResponse.json(view)
+}
+
+/**
+ * How complete and how fresh each locale of one key is, as the API computes it.
+ *
+ * Its own function because two routes ask it — the translations view and the
+ * work queue — exactly as the API has one `statesFor` behind both. `null` for a
+ * key no locale holds.
+ */
+function translationStatesOf(key: string): TranslationStatus[] | null {
+  const rows = rowsInKeyOrder().filter((row) => row.key === key)
+  if (rows.length === 0) return null
+  const byLocale = new Map(rows.map((row) => [row.locale, row]))
+  const source = byLocale.get(fx.project.defaultLocale)
+  // The shared paths of the schema in force, read the way the editor reads
+  // them: derived off the row rather than trusted from it, since the binding
+  // of a translation lives on another document.
+  const schemaName = viewOf(source ?? rows[0]).effectiveSchema
+  const bodies = schemaClosure()
+  const body = schemaName === null ? undefined : bodies[schemaName]
+  const shared = body === undefined ? new Set<string>() : sharedPathsOf(body, bodies)
+
+  const locales: TranslationStatus[] = fx.project.locales.map((locale) => {
+    const row = byLocale.get(locale)
+    if (!row) {
+      return {
+        locale,
+        state: 'missing',
+        fallbacks: [],
+        version: null,
+        publishedVersion: null,
+        review: null,
+      }
+    }
+    const numbers = { version: row.version, publishedVersion: row.publishedVersion }
+    if (locale === fx.project.defaultLocale) {
+      return { locale, state: 'source', fallbacks: [], ...numbers, review: null }
+    }
+    const review = verdict(row, source)
+    // md and text are merged whole, so a locale that holds one is either
+    // there or not — never half of it.
+    if (row.type !== 'json') {
+      return { locale, state: 'translated', fallbacks: [], ...numbers, review }
+    }
+    const fallbacks =
+      source === undefined
+        ? []
+        : deepMergeWithFallbacks(source.content, row.content, '', shared).fallbacks
+    return {
+      locale,
+      state: fallbacks.length > 0 ? 'partial' : 'translated',
+      fallbacks,
+      ...numbers,
+      review,
+    }
+  })
+  return locales
+}
 
 export const handlers: RequestHandler[] = [
   // ── auth ──────────────────────────────────────────────────────────────────
@@ -1224,45 +1357,133 @@ export const handlers: RequestHandler[] = [
   http.get('/api/v1/projects/:project/envs/:env/translations/*', ({ params, request }) => {
     const denied = refuse(String(params.project), 'viewer')
     if (denied) return denied
-    const key = keyOf(request, 'translations')
-    const rows = rowsInKeyOrder().filter((row) => row.key === key)
-    // A key no locale holds is the route addressing nothing, not an empty answer.
-    if (rows.length === 0) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
-    const byLocale = new Map(rows.map((row) => [row.locale, row]))
-    const source = byLocale.get(fx.project.defaultLocale)
-    // The shared paths of the schema in force, read the way the editor reads
-    // them: derived off the row rather than trusted from it, since the binding
-    // of a translation lives on another document.
-    const schemaName = viewOf(source ?? rows[0]).effectiveSchema
-    const bodies = schemaClosure()
-    const body = schemaName === null ? undefined : bodies[schemaName]
-    const shared = body === undefined ? new Set<string>() : sharedPathsOf(body, bodies)
+    return translationsViewOf(keyOf(request, 'translations'))
+  }),
 
-    const locales: TranslationStatus[] = fx.project.locales.map((locale) => {
-      const row = byLocale.get(locale)
-      if (!row) {
-        return { locale, state: 'missing', fallbacks: [], version: null, publishedVersion: null }
-      }
-      const numbers = { version: row.version, publishedVersion: row.publishedVersion }
-      if (locale === fx.project.defaultLocale) {
-        return { locale, state: 'source', fallbacks: [], ...numbers }
-      }
-      // md and text are merged whole, so a locale that holds one is either
-      // there or not — never half of it.
-      if (row.type !== 'json') return { locale, state: 'translated', fallbacks: [], ...numbers }
-      const fallbacks =
-        source === undefined
-          ? []
-          : deepMergeWithFallbacks(source.content, row.content, '', shared).fallbacks
-      return {
-        locale,
-        state: fallbacks.length > 0 ? 'partial' : 'translated',
-        fallbacks,
-        ...numbers,
-      }
+  http.post('/api/v1/projects/:project/envs/:env/translations/*', async ({ params, request }) => {
+    const denied = refuse(String(params.project), 'editor')
+    if (denied) return denied
+    const path = new URL(request.url).pathname
+    if (!path.endsWith('/review')) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
+    // The splat carries the trailing `/review` with it, so the key is what is
+    // left once that segment is taken off.
+    const key = decodeKey(path.split('/').slice(KEY_SEGMENT, -1).join('/'))
+    const locale = localeOf(request)
+    if (!fx.project.locales.includes(locale)) {
+      return invalid({ locale: `This project does not have a ${locale} locale.` }, COULD_NOT_REVIEW)
+    }
+    if (locale === fx.project.defaultLocale) {
+      return invalid({ locale: SOURCE_NOT_REVIEWED }, COULD_NOT_REVIEW)
+    }
+    const row = state.documents.get(documentId(key, locale))
+    if (!row) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
+    const source = state.documents.get(documentId(key, fx.project.defaultLocale))
+
+    const body = (await request.json()) as { sourceVersion?: number; version?: number }
+    // The same two checks the API makes inside its transaction, in the same
+    // order: the source first, because it is the one to look at first.
+    if (!source || source.version !== body.sourceVersion) {
+      return envelope(409, 'conflict', SOURCE_MOVED)
+    }
+    if (row.version !== body.version) return envelope(409, 'conflict', TRANSLATION_MOVED)
+
+    state.reviews.set(documentId(key, locale), {
+      sourceLocale: fx.project.defaultLocale,
+      sourceVersion: body.sourceVersion!,
+      version: body.version!,
+      reviewedBy: `user:${state.me?.id ?? 'u1'}`,
+      reviewedAt: new Date().toISOString(),
     })
-    const view: TranslationsView = { key, defaultLocale: fx.project.defaultLocale, locales }
-    return HttpResponse.json(view)
+    return translationsViewOf(key)
+  }),
+
+  http.get('/api/v1/projects/:project/envs/:env/work-queue', ({ params, request }) => {
+    const denied = refuse(String(params.project), 'viewer')
+    if (denied) return denied
+    const query = new URL(request.url).searchParams
+    const view = query.get('view') ?? ''
+    if (!WORK_QUEUE_VIEWS.includes(view as WorkQueueView)) {
+      return invalid(
+        { view: `Choose one of: ${WORK_QUEUE_VIEWS.join(', ')}.` },
+        COULD_NOT_LIST_WORK,
+      )
+    }
+    const locale = query.get('locale') ?? ''
+    if (locale !== '' && !fx.project.locales.includes(locale)) {
+      return invalid(
+        { locale: `This project does not have a ${locale} locale.` },
+        COULD_NOT_LIST_WORK,
+      )
+    }
+    const after = decodeListCursor(query.get('cursor'))
+    if (after === undefined) return invalid({ cursor: BAD_CURSOR }, COULD_NOT_LIST_WORK)
+    const limit = Number(query.get('limit') ?? '100')
+    const prefix = query.get('prefix') ?? ''
+    const schema = query.get('schema') ?? ''
+
+    // Content only, as the API's own scan is: a folder's settings and a
+    // component definition are neither of them work an editor finishes.
+    const keys = [
+      ...new Set(
+        rowsInKeyOrder()
+          .filter((row) => !isIndexKey(row.key) && !isSchemaKey(row.key))
+          .map((row) => row.key),
+      ),
+    ]
+      .filter((key) => key.startsWith(prefix))
+      .filter((key) => after === null || (after.locale ? key >= after.key : key > after.key))
+
+    const order = new Map(fx.project.locales.map((one, index) => [one, index]))
+    const matches: WorkQueueItem[] = []
+    for (const key of keys) {
+      const rows = rowsInKeyOrder().filter((row) => row.key === key)
+      const source = rows.find((row) => row.locale === fx.project.defaultLocale)
+      const effectiveSchema = viewOf(source ?? rows[0]).effectiveSchema
+      if (schema !== '' && effectiveSchema !== schema) continue
+      for (const status of translationStatesOf(key) ?? []) {
+        if (locale !== '' && status.locale !== locale) continue
+        if (
+          after?.locale &&
+          key === after.key &&
+          (order.get(status.locale) ?? 0) <= (order.get(after.locale) ?? -1)
+        ) {
+          continue
+        }
+        if (!matchesQueueView(view as WorkQueueView, status)) continue
+        const row = rows.find((one) => one.locale === status.locale)
+        const label = row ?? source ?? rows[0]
+        matches.push({
+          key,
+          locale: status.locale,
+          title: label?.title ?? null,
+          type: label?.type ?? 'json',
+          effectiveSchema,
+          version: status.version,
+          publishedVersion: status.publishedVersion,
+          updatedAt: row?.updatedAt ?? null,
+          state: status.state,
+          fallbacks: status.fallbacks,
+          review: status.review,
+        })
+      }
+    }
+
+    const items = matches.slice(0, limit)
+    const last = items[items.length - 1]
+    const dropped = matches[limit]
+    const page: WorkQueuePage = {
+      view: view as WorkQueueView,
+      items,
+      nextCursor:
+        dropped !== undefined && last !== undefined
+          ? encodeListCursor({
+              key: last.key,
+              locale: dropped.key === last.key ? last.locale : '',
+            })
+          : null,
+      scanned: keys.length,
+    }
+    return HttpResponse.json(page)
   }),
 
   http.get('/api/v1/projects/:project/envs/:env/types', ({ params, request }) => {
@@ -1312,14 +1533,17 @@ export const handlers: RequestHandler[] = [
     }
     const isDefault = locale === fx.project.defaultLocale
 
-    // Live rows whose body points here, in this locale or — for the default
-    // locale — in every locale. One hop: the double has no second one to prove.
+    // Live rows whose *published* body points here, in this locale or — for the
+    // default locale — in every locale. The published body rather than the
+    // draft, as the API reads it: a row whose draft dropped a reference its live
+    // version still holds is affected, and the double must be able to say so.
+    // One hop: the double has no second one to prove.
     const affects = rowsInKeyOrder()
       .filter(
         (row) =>
           row.publishedVersion !== null &&
           (isDefault || row.locale === locale) &&
-          referencesIn(row).some((reference) => reference.key === key),
+          referencesIn(publishedBodyOf(row)).some((reference) => reference.key === key),
       )
       .map((row) => ({ key: row.key, locale: row.locale }))
     const live = new Set(
@@ -1331,12 +1555,16 @@ export const handlers: RequestHandler[] = [
       ? fx.project.locales.filter((other) => other !== locale && !live.has(other))
       : []
     // The one refusal a screen needs shown: a reference to something not live.
+    // Reported both ways the API reports it — the map, and the list that names
+    // the document each refusal is about.
     const problems: Record<string, string> = {}
+    const blockers: PublishImpactView['blockers'] = []
     for (const reference of referencesIn(document)) {
       const target = state.documents.get(documentId(reference.key, fx.project.defaultLocale))
       if (!target || target.publishedVersion === null) {
-        problems[reference.path === '' ? 'content' : `content.${reference.path}`] =
-          `Publish "${reference.key}" first.`
+        const path = reference.path === '' ? 'content' : `content.${reference.path}`
+        problems[path] = `Publish "${reference.key}" first.`
+        blockers.push({ path, message: problems[path], target: reference.key })
       }
     }
     const view: PublishImpactView = {
@@ -1345,8 +1573,12 @@ export const handlers: RequestHandler[] = [
       version: document.version,
       status: document.publishedVersion === document.version ? 'unchanged' : 'published',
       affects,
+      // The API's own bounds, which the dialog labels its limits from.
+      affectsLimit: 200,
+      affectsDepth: 2,
       fallbackLocales,
       problems,
+      blockers,
     }
     return HttpResponse.json(view)
   }),
@@ -1543,6 +1775,23 @@ export const handlers: RequestHandler[] = [
       (asset) => asset.sha256 === sha256 || bytesEqual(asset.bytes, bytes),
     )
     if (existing) {
+      // The same bytes, but this upload named the other visibility. The API
+      // refuses rather than quietly handing back a file that is not what was
+      // asked for; an upload that named nothing expressed no preference and
+      // still gets the 200. Before the hash is filled in, because a refused
+      // upload stores nothing — including nothing about the file it refused
+      // over.
+      if (visibilityPart && visibility !== existing.visibility) {
+        return HttpResponse.json(
+          {
+            error: 'visibility_mismatch',
+            message: `This file already exists as ${label(existing.visibility)}. You requested ${label(visibility)}.`,
+            requestedVisibility: visibility,
+            asset: viewOfAsset(existing),
+          },
+          { status: 409 },
+        )
+      }
       existing.sha256 = sha256
       return HttpResponse.json(viewOfAsset(existing), { status: 200 })
     }
@@ -1860,6 +2109,25 @@ async function publish(slug: string, request: Request, live: boolean): Promise<R
     if (!state.documents.has(id)) missing[target.key] = 'Document not found.'
   }
   if (Object.keys(missing).length > 0) return invalid(missing, message)
+
+  // The precondition, before anything is written: an entry that named a version
+  // the draft has moved past is a 409 for the whole batch, as the API's own
+  // check inside the transaction is. A publish only — the unpublish body has no
+  // `version` field at all, so one arriving there is dropped rather than obeyed.
+  const stale: string[] = []
+  for (const target of live ? targets : []) {
+    if (target.version === undefined) continue
+    const locale = target.locale ?? fx.project.defaultLocale
+    const document = state.documents.get(documentId(target.key, locale)) as DocumentView
+    if (document.version === target.version) continue
+    stale.push(
+      `Version ${target.version} of "${target.key}" (${locale}) is no longer the current draft; ` +
+        `it is ${document.version === null ? 'gone' : `version ${document.version}`} now.`,
+    )
+  }
+  if (stale.length > 0) {
+    return envelope(409, 'conflict', `${stale.join(' ')} Refresh the summary and publish again.`)
+  }
 
   const results: PublishResult[] = targets.map((target) => {
     const locale = target.locale ?? fx.project.defaultLocale
@@ -2594,6 +2862,25 @@ function referencesIn(document: DocumentView): { path: string; key: string }[] {
   return collectReferences(document.content)
 }
 
+/**
+ * The row as its live version holds it, for the questions that are about
+ * readers rather than about the draft.
+ *
+ * A row whose draft *is* what is live answers with itself, which is the same
+ * shortcut the API's own back-fill takes. Where the two have parted the stored
+ * version is read, so a draft that dropped a reference its live version still
+ * holds cannot hide the page that is serving it.
+ */
+function publishedBodyOf(document: DocumentView): DocumentView {
+  if (document.publishedVersion === null || document.publishedVersion === document.version) {
+    return document
+  }
+  const live = state.versions
+    .get(documentId(document.key, document.locale))
+    ?.find((version) => version.number === document.publishedVersion)
+  return live && 'content' in live ? { ...document, content: live.content } : document
+}
+
 /** Every reference in a body, with the dotted path that reached it. */
 function collectReferences(content: unknown): { path: string; key: string }[] {
   const found: { path: string; key: string }[] = []
@@ -2872,6 +3159,9 @@ function viewOfAsset(asset: StoredAsset): AssetView {
 }
 
 /** Every `{ "$asset": id }` in a body with its dotted path — `collectReferences` for files. */
+/** The keys a use of a file may carry beside `$asset` (the API's `USE_KEYS`). */
+const USE_KEYS = new Set(['alt', 'caption', 'decorative'])
+
 function collectAssets(content: unknown): { path: string; id: string }[] {
   const found: { path: string; id: string }[] = []
   const walk = (node: unknown, path: string[]): void => {
@@ -2882,7 +3172,11 @@ function collectAssets(content: unknown): { path: string; id: string }[] {
     if (node === null || typeof node !== 'object') return
     const keys = Object.keys(node)
     const value = (node as { $asset?: unknown }).$asset
-    if (keys.length === 1 && keys[0] === '$asset' && typeof value === 'string') {
+    // `$asset` plus, optionally, what this use says about the file — and
+    // nothing else, which is the API's own rule in `isAssetReference`. A
+    // pointer carrying a description is still a use, so the double's used-by
+    // answers and delete guard see what the real one sees.
+    if (typeof value === 'string' && keys.every((key) => key === '$asset' || USE_KEYS.has(key))) {
       found.push({ path: path.join('.'), id: value })
       return
     }

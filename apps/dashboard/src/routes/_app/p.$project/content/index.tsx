@@ -1,8 +1,8 @@
-import { useDeferredValue, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { createFileRoute, getRouteApi, useNavigate } from '@tanstack/react-router'
-import { z } from 'zod'
 import { useAllDocuments, useFolderMeta } from '@/api/hooks/documents'
 import { useSchemas } from '@/api/hooks/schemas'
+import { useWorkQueue } from '@/api/hooks/work-queue'
 import { NewDocumentDialog } from '@/components/docs/new-document-dialog'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
@@ -19,6 +19,11 @@ import {
 } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
 import { ContentTable } from '@/components/content/content-table'
+import { QueueTable } from '@/components/content/queue-table'
+import { ViewSelect } from '@/components/content/view-select'
+import { indexSearchSchema, rememberIndexAddress } from '@/lib/index-address'
+import { VIEW_LABEL, VIEW_NOTHING, type WorkQueueView } from '@/lib/work-queue-view'
+import { NativeSelect } from '@/components/ui/native-select'
 import {
   contentRows,
   DEFAULT_DIR,
@@ -35,18 +40,13 @@ const docs = getRouteApi('/_app/p/$project/content')
  * What the index is showing, all of it optional and all of it linkable (§5.4).
  *
  * On this route rather than the layout: the sidebar's `?prefix=` belongs to
- * every screen under `/content`, and these four belong to the one screen that
- * has a search box.
+ * every screen under `/content`, and these belong to the one screen that has a
+ * search box and a View. Declared in `lib/index-address.ts` because the editor
+ * recalls the same address to offer a way back to the list, and two spellings
+ * of one contract is how a remembered filter becomes one the route refuses.
  */
-const search = z.object({
-  q: z.string().optional(),
-  type: z.enum(['page', 'document', 'instance', 'schema']).optional(),
-  sort: z.enum(['title', 'key', 'version', 'createdAt', 'updatedAt']).optional(),
-  dir: z.enum(['asc', 'desc']).optional(),
-})
-
 export const Route = createFileRoute('/_app/p/$project/content/')({
-  validateSearch: search,
+  validateSearch: indexSearchSchema,
   component: ContentRoot,
 })
 
@@ -59,7 +59,14 @@ export const Route = createFileRoute('/_app/p/$project/content/')({
  */
 function ContentRoot() {
   const { prefix = '' } = docs.useSearch()
-  return prefix === '' ? <ContentIndex /> : <FolderSummary />
+  const { view } = Route.useSearch()
+  useRememberedAddress()
+  // A View is a question about unfinished work, and standing in a folder
+  // narrows that question rather than replacing it with the folder's summary —
+  // which is what makes the folder one of the queue's three filters rather
+  // than a way out of it.
+  if (view !== undefined) return <QueueIndex view={view} />
+  return prefix === '' ? <AllContent /> : <FolderSummary />
 }
 
 /**
@@ -154,11 +161,64 @@ const PAGE = 200
  * and the narrowing is client-side. Drawing them is the expense, which is what
  * the page cap is for.
  */
-function ContentIndex() {
+/**
+ * Keeps this screen's address where the editor can find it again.
+ *
+ * In an effect on the search values rather than in each control's handler: the
+ * address also changes by a link, by the back button and by somebody editing
+ * the URL, and a memory that only caught the clicks would send them back to a
+ * list they were never on.
+ */
+function useRememberedAddress() {
+  const { project, env } = shell.useLoaderData()
+  const { prefix } = docs.useSearch()
+  const { q, type, sort, dir, view, locale, schema } = Route.useSearch()
+  useEffect(() => {
+    rememberIndexAddress(project.slug, env.key, {
+      q,
+      type,
+      sort,
+      dir,
+      view,
+      locale,
+      schema,
+      prefix,
+    })
+  }, [project.slug, env.key, q, type, sort, dir, view, locale, schema, prefix])
+}
+
+/** Writes one search parameter, leaving `?prefix=` and `?env=` alone. */
+function useSetSearch() {
+  const navigate = useNavigate()
+  return (next: Record<string, unknown>) =>
+    void navigate({ to: '.', search: (was) => ({ ...was, ...next }), replace: true })
+}
+
+/**
+ * The View control, on every variant of this screen.
+ *
+ * Above the branch rather than inside each half, because it is how somebody
+ * gets from one to the other: a control that only existed on the screen you
+ * are already on would be a door with no handle on the other side.
+ */
+function ViewRow({ view }: { view: WorkQueueView | undefined }) {
+  const set = useSetSearch()
+  return (
+    <ViewSelect
+      value={view}
+      onChange={(next) =>
+        // The filters belong to the view that was chosen, so they go with it.
+        set({ view: next, locale: undefined, schema: undefined })
+      }
+    />
+  )
+}
+
+function AllContent() {
   const { project, env } = shell.useLoaderData()
   const { env: urlEnv } = docs.useSearch()
   const { q = '', type, sort = DEFAULT_SORT, dir = DEFAULT_DIR } = Route.useSearch()
-  const navigate = useNavigate()
+  const set = useSetSearch()
   const documents = useAllDocuments(project.slug, env.key, '')
   const schemas = useSchemas(project.slug, env.key)
   const [shown, setShown] = useState(PAGE)
@@ -175,10 +235,6 @@ function ContentIndex() {
   const ordered = useMemo(() => order(matches, sort, dir), [matches, sort, dir])
   const visible = ordered.slice(0, shown)
 
-  /** Writes one search parameter, leaving `?prefix=` and `?env=` alone. */
-  const set = (next: Record<string, unknown>) =>
-    void navigate({ to: '.', search: (was) => ({ ...was, ...next }), replace: true })
-
   return (
     <div className="flex min-h-0 flex-col gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -193,6 +249,7 @@ function ContentIndex() {
       </div>
 
       <div className="flex flex-wrap items-end gap-3">
+        <ViewRow view={undefined} />
         <div className="flex min-w-56 flex-1 flex-col gap-1">
           <label htmlFor="content-search" className="text-xs font-medium text-muted-foreground">
             Search
@@ -273,6 +330,130 @@ function ContentIndex() {
       )}
     </div>
   )
+}
+
+/**
+ * One kind of unfinished work, filtered by the server (spec §3).
+ *
+ * Not the client-side narrowing beside it, and deliberately so: the review
+ * asks that a queue never "silently filter only the current client-side page",
+ * and the four views are exactly the questions whose honest answer spans more
+ * rows than a page holds. So the address carries the view and its two filters,
+ * the API decides what matches, and "Show more" asks for the next page rather
+ * than draining the whole thing to draw the first screen.
+ */
+function QueueIndex({ view }: { view: WorkQueueView }) {
+  const { project, env } = shell.useLoaderData()
+  const { prefix = '', env: urlEnv } = docs.useSearch()
+  const { locale, schema } = Route.useSearch()
+  const set = useSetSearch()
+  const schemas = useSchemas(project.slug, env.key)
+  const queue = useWorkQueue(project.slug, env.key, { view, prefix, locale, schema })
+
+  const items = useMemo(() => (queue.data?.pages ?? []).flatMap((page) => page.items), [queue.data])
+
+  return (
+    <div className="flex min-h-0 flex-col gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h1 className="font-heading text-lg font-medium">{VIEW_LABEL[view]}</h1>
+      </div>
+
+      <div className="flex flex-wrap items-end gap-3">
+        <ViewRow view={view} />
+        <div className="flex flex-col gap-1">
+          <label htmlFor="queue-locale" className="text-xs font-medium text-muted-foreground">
+            Locale
+          </label>
+          <NativeSelect
+            id="queue-locale"
+            className="w-40"
+            value={locale ?? ''}
+            onChange={(event) => set({ locale: event.target.value || undefined })}
+          >
+            <option value="">Any locale</option>
+            {project.locales.map((one) => (
+              <option key={one} value={one}>
+                {one}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
+        <div className="flex flex-col gap-1">
+          <label htmlFor="queue-schema" className="text-xs font-medium text-muted-foreground">
+            Content type
+          </label>
+          <NativeSelect
+            id="queue-schema"
+            className="w-52"
+            value={schema ?? ''}
+            onChange={(event) => set({ schema: event.target.value || undefined })}
+          >
+            <option value="">Any type</option>
+            {(schemas.data?.items ?? []).map((one) => (
+              <option key={one.name} value={one.name}>
+                {one.name}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
+      </div>
+
+      {queue.isPending ? (
+        <LoadingState label="Loading unfinished work" rows={4} />
+      ) : queue.isError ? (
+        <ErrorState error={queue.error} onRetry={() => void queue.refetch()} />
+      ) : items.length === 0 && !queue.hasNextPage ? (
+        <EmptyState
+          title="Nothing needs doing here"
+          description={describeQueue(view, prefix, locale, schema)}
+        />
+      ) : (
+        <>
+          <QueueTable
+            items={items}
+            slug={project.slug}
+            urlEnv={urlEnv}
+            caption={`${items.length} rows of unfinished work, ${VIEW_LABEL[view].toLowerCase()}.`}
+          />
+          <p className="text-xs text-muted-foreground">
+            {`${items.length} shown. Measured on drafts.`}
+          </p>
+          {queue.hasNextPage ? (
+            <div className="flex justify-center">
+              <Button
+                variant="outline"
+                onClick={() => void queue.fetchNextPage()}
+                disabled={queue.isFetchingNextPage}
+              >
+                Show more
+              </Button>
+            </div>
+          ) : null}
+        </>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Why a view is empty, naming the filters in force.
+ *
+ * `describeFilter`'s twin, for the same reason it exists: an empty view with a
+ * locale and a type on it means something different from an empty view with
+ * neither, and nobody should have to guess which control to clear.
+ */
+function describeQueue(
+  view: WorkQueueView,
+  prefix: string,
+  locale: string | undefined,
+  schema: string | undefined,
+): string {
+  const parts: string[] = []
+  if (prefix !== '') parts.push(`the folder ${prefix}`)
+  if (locale !== undefined) parts.push(`the locale ${locale}`)
+  if (schema !== undefined) parts.push(`the content type ${schema}`)
+  const where = parts.length === 0 ? '' : ` under ${parts.join(' and ')}`
+  return `Nothing in this environment${where} is ${VIEW_NOTHING[view]}. Measured on drafts.`
 }
 
 /**

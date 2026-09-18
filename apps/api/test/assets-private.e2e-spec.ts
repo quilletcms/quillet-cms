@@ -62,12 +62,82 @@ describe('private assets', () => {
     expect(back.body.visibility).toBe('public')
   })
 
-  it('keeps the existing asset, and its visibility, when the bytes are already here', async () => {
-    const client = assets(ctx.app, cookie, slug)
-    const first = await client.upload('still.gif').expect(201)
-    const again = await client.upload('still.gif', { visibility: 'private' }).expect(200)
-    expect(again.body.id).toBe(first.body.id)
-    expect(again.body.visibility).toBe('public')
+  describe('the same bytes with the other visibility', () => {
+    // A project per case: dedup is `(projectId, sha256)`, so two cases
+    // uploading the same fixture onto one project would each be answered with
+    // the other's asset instead of storing one of their own.
+    async function fixture() {
+      const project = await createProject(ctx.app, cookie)
+      return { api: assets(ctx.app, cookie, project.slug) }
+    }
+
+    it('refuses a private upload of bytes that already exist as public, naming both', async () => {
+      const { api } = await fixture()
+      const first = await api.upload('pixel.png', { visibility: 'public' }).expect(201)
+      const res = await api.upload('pixel.png', { visibility: 'private' }).expect(409)
+      expect(res.body).toEqual({
+        error: 'visibility_mismatch',
+        message: 'This file already exists as Public. You requested Private.',
+        requestedVisibility: 'private',
+        asset: first.body,
+      })
+      // Nothing moved: the existing file is still public, and still the only row.
+      const again = await api.get(first.body.id).expect(200)
+      expect(again.body.visibility).toBe('public')
+      const list = await api.list().expect(200)
+      expect(list.body.items).toHaveLength(1)
+    })
+
+    it('refuses a public upload of bytes that already exist as private', async () => {
+      const { api } = await fixture()
+      const first = await api.upload('pixel.png', { visibility: 'private' }).expect(201)
+      const res = await api.upload('pixel.png', { visibility: 'public' }).expect(409)
+      expect(res.body.error).toBe('visibility_mismatch')
+      expect(res.body.message).toBe('This file already exists as Private. You requested Public.')
+      expect(res.body.requestedVisibility).toBe('public')
+      expect(res.body.asset.id).toBe(first.body.id)
+      expect(res.body.asset.visibility).toBe('private')
+    })
+
+    it('keeps the existing asset when the upload asks for the visibility it already has', async () => {
+      const { api } = await fixture()
+      const first = await api.upload('pixel.png', { visibility: 'private' }).expect(201)
+      const second = await api.upload('pixel.png', { visibility: 'private' }).expect(200)
+      expect(second.body).toEqual(first.body)
+    })
+
+    it('keeps the existing asset when the upload says nothing about visibility', async () => {
+      // A caller that never mentioned visibility expressed no preference: a
+      // script that uploads the same file every deploy must not start failing
+      // because somebody made it private in between.
+      const { api } = await fixture()
+      const first = await api.upload('pixel.png', { visibility: 'private' }).expect(201)
+      const second = await api.upload('pixel.png').expect(200)
+      expect(second.body).toEqual(first.body)
+    })
+
+    it('refuses the mismatch when the other uploader won the race', async () => {
+      const { api } = await fixture()
+      const first = await api.upload('pixel.png', { visibility: 'public' }).expect(201)
+      const rows = ctx.app.get<Model<AssetDocument>>(getModelToken(Asset.name))
+      // The dedup lookup misses once, so the insert runs and hits the unique
+      // index on `(projectId, sha256)` — the lost race, without two uploads.
+      const findOne = jest.spyOn(rows, 'findOne')
+      findOne.mockImplementationOnce(
+        () => ({ exec: async () => null }) as unknown as ReturnType<typeof rows.findOne>,
+      )
+      try {
+        const res = await api.upload('pixel.png', { visibility: 'private' }).expect(409)
+        expect(res.body.error).toBe('visibility_mismatch')
+        expect(res.body.asset.id).toBe(first.body.id)
+      } finally {
+        findOne.mockRestore()
+      }
+      // The losing upload's bytes and quota reservation were reversed.
+      const list = await api.list().expect(200)
+      expect(list.body.items).toHaveLength(1)
+      expect(list.body.usage.bytes).toBe(first.body.size)
+    })
   })
 
   describe('the listing filter', () => {

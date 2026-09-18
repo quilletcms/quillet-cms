@@ -3,6 +3,39 @@ import { SchemaTypes, Types, type HydratedDocument } from 'mongoose'
 import { DOCUMENT_TYPES } from '../folder-settings'
 
 /**
+ * What a translation was reviewed against, written by the review route only.
+ *
+ * `sourceLocale` is stored alongside the numbers because a version number is
+ * only meaningful next to the locale it was counted in: change the project's
+ * default locale and the record names a source this translation is no longer
+ * measured against, which is a reason to look again rather than a record to
+ * silently reinterpret.
+ */
+@Schema({ _id: false })
+export class TranslationReview {
+  /** The project's default locale at the time of the review. */
+  @Prop({ required: true })
+  sourceLocale!: string
+
+  /** The source's current version number then. */
+  @Prop({ required: true })
+  sourceVersion!: number
+
+  /** This translation's current version number then. */
+  @Prop({ required: true })
+  version!: number
+
+  /** `user:<id>` or `key:<id>`, as `actorRef` writes it everywhere else. */
+  @Prop({ required: true })
+  reviewedBy!: string
+
+  @Prop({ required: true })
+  reviewedAt!: Date
+}
+
+export const TranslationReviewSchema = SchemaFactory.createForClass(TranslationReview)
+
+/**
  * One translation of one piece of content, in one environment.
  *
  * The row holds only the metadata that has to be queryable — the body lives in
@@ -103,6 +136,17 @@ export class Document {
   refs!: string[]
 
   /**
+   * The keys the *published* version points at — `refs` as it stood when that
+   * version went live, copied by the publish and cleared by the unpublish.
+   *
+   * `refs` follows the draft; a reader is served this. The publish-impact
+   * summary and the delivery cache both find referrers through it, so a draft
+   * that dropped a reference stops hiding the page that still serves it.
+   */
+  @Prop({ type: [String], default: [] })
+  publishedRefs!: string[]
+
+  /**
    * The distinct, sorted asset ids the *current* version points at with
    * `{ "$asset": … }`. Derived on every save exactly as `refs` is; never
    * settable; empty for a schema document. The index below carries no `envId`
@@ -110,6 +154,24 @@ export class Document {
    */
   @Prop({ type: [String], default: [] })
   assets!: string[]
+
+  /**
+   * The last time somebody looked at this translation beside its source, and
+   * the two version numbers they looked at.
+   *
+   * Only ever set on a *translation's* row: the default locale is the source,
+   * so there is nothing for it to have been reviewed against, and its `review`
+   * stays null. On the row rather than on the key, so it is per environment —
+   * `staging` and `main` are reviewed separately because they hold different
+   * content.
+   *
+   * Version numbers rather than content hashes. A version is appended only
+   * when the body changes, so a metadata-only save cannot flag a review; and a
+   * number is what reads on screen as "reviewed against v3; the source is v5
+   * now", where a hash would say nothing to anybody.
+   */
+  @Prop({ type: TranslationReviewSchema, default: null })
+  review!: TranslationReview | null
 
   /**
    * The label this document's *current* body gives it, or `null`.
@@ -169,6 +231,9 @@ DocumentSchema.index({ projectId: 1, envId: 1, tags: 1 })
 // Who points at a key: the deletion guard, the references endpoint, and the
 // cache invalidation that has to follow a publish through a reference.
 DocumentSchema.index({ projectId: 1, envId: 1, refs: 1 })
+// Who points at a key *in what is live*: the publish-impact summary and the
+// cache invalidation a publish runs, both of which answer for readers.
+DocumentSchema.index({ projectId: 1, envId: 1, publishedRefs: 1 })
 // Which documents use an asset: the deletion guard and the Used by panel, both
 // of which ask about the project rather than about one environment of it.
 DocumentSchema.index({ projectId: 1, assets: 1 })

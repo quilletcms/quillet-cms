@@ -169,6 +169,18 @@ row, unsearched and unfiltered, in the default order of §5.4. A parameter
 appears in the URL only once it differs from that, so the plain address stays
 plain.
 
+> **Amendment, 2026-09-18** ([work-queue plan](../plans/2026-09-18-quillet-editorial-work-queue.md)).
+> The index also carries a **View** — All content, Unpublished changes, Missing
+> translations, Partial translations, Needs review — in `?view=`, with `?locale=`
+> and `?schema=` beside it. All content is the absence of `?view=` and is the
+> screen described above, unchanged. The four other views are answered by
+> `GET …/work-queue` and filtered on the server, so the search box and Type of
+> this section are drawn for All content only: narrowing a server-filtered page
+> in the browser would say something about the page rather than about the
+> environment. The index also remembers its last address per project and
+> environment in `sessionStorage`, which is what the editor's "Back to list"
+> follows.
+
 ### 5.5 Size
 
 The listing is drained already, so the rows are free; drawing them is not. The
@@ -194,6 +206,11 @@ summary the table replaced there.
 ## 6. What this does not change
 
 - No API change. Every column is already on a listing row.
+  > **Amendment, 2026-09-18** ([work-queue plan](../plans/2026-09-18-quillet-editorial-work-queue.md)).
+  > Superseded for the views of §5.4's amendment only: they are answered by a new
+  > read route, `GET /api/v1/projects/{project}/envs/{env}/work-queue`. All
+  > content still needs no API change, and every column of §5.2 is still read off
+  > a listing row.
 - `?prefix=`, `?locale=` and `?env=` keep their meanings.
 - The document editor, the builder, Media, Settings and the Components library
   are untouched beyond the path they are linked by.

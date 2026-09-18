@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { AssetPicker } from '@/components/media/asset-picker'
-import { fx } from '../msw/fixtures'
+import { assetId, fx } from '../msw/fixtures'
 import { renderWithProviders } from '../render'
 import { server } from '../msw/server'
 import { state } from '../msw/state'
@@ -657,5 +657,57 @@ describe('the asset picker', () => {
     drop(brandTile, [new File([fx.pngBytes2x2], 'dropped.png', { type: 'image/png' })])
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(screen.queryByRole('dialog', { name: 'Upload files' })).toBeNull()
+  })
+})
+
+/**
+ * The same bytes as a file the project already has, uploaded with the other
+ * visibility: the API refuses and the row waits for a decision. The picker is
+ * a dialog inside an editor, so the decision it offers is not a second dialog.
+ */
+describe('a duplicate with the other visibility, inside the picker', () => {
+  /** Upload the seeded dot.png's own bytes as private, and wait for the row. */
+  async function provoke() {
+    const upload = await openUploadDialog(new File([fx.pngBytes], 'dot.png', { type: 'image/png' }))
+    await userEvent.selectOptions(within(upload).getByLabelText('Visibility'), 'private')
+    await userEvent.click(within(upload).getByRole('button', { name: 'Upload 1 file' }))
+    return screen.findByRole('alert')
+  }
+
+  it('offers the review as a link to the Media page in a new tab', async () => {
+    renderPicker()
+    const dialog = await screen.findByRole('dialog', { name: 'Choose a file' })
+    await within(dialog).findByRole('listbox')
+    expect(await provoke()).toHaveTextContent('This file already exists as Public.')
+
+    // A link rather than a button: a sheet on top of this dialog would stack
+    // two dialogs and lose the draft underneath, so the details open
+    // elsewhere — and the address is the media page's own `?asset=`.
+    const review = screen.getByRole('link', { name: 'Review visibility of dot.png' })
+    expect(review).toHaveTextContent('Review file visibility')
+    expect(review).toHaveAttribute('href', `/p/acme/media?asset=${assetId(1)}`)
+    expect(review).toHaveAttribute('target', '_blank')
+    expect(review).toHaveAttribute('rel', 'noopener')
+    // And no button by that name at all: the picker has nowhere to open one.
+    expect(screen.queryByRole('button', { name: 'Review visibility of dot.png' })).toBeNull()
+  })
+
+  it("takes the existing file when told to, and makes it the picker's choice", async () => {
+    const { chosen } = renderPicker()
+    const dialog = await screen.findByRole('dialog', { name: 'Choose a file' })
+    await within(dialog).findByRole('listbox')
+    await provoke()
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Use existing public file for dot.png' }),
+    )
+    await waitFor(() =>
+      expect(within(dialog).getByRole('option', { name: 'dot.png' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      ),
+    )
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Choose' }))
+    expect(chosen.map((asset) => asset.name)).toEqual(['dot.png'])
   })
 })

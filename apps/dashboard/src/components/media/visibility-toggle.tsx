@@ -8,11 +8,16 @@ export type AssetVisibility = 'public' | 'private'
  * The private sentence is careful about what it claims. A signed link is a
  * bearer token for as long as it lives, so "only people you share it with" —
  * the sentence a product would like to write here — would promise a per-reader
- * check this system does not make. What is true is that the link expires.
+ * check this system does not make. What is true is both halves of what a
+ * signed link is: it expires, and until it does anyone holding it can open the
+ * file. Saying only the first half is the screen letting somebody believe
+ * "private" means "checked".
  */
 const HELP: Record<AssetVisibility, string> = {
   public: 'Anyone with the link can open this file.',
-  private: 'This file can only be opened through a link that expires.',
+  private:
+    'Opened through links that expire after a few hours. Anyone holding a link can open the ' +
+    'file until it expires.',
 }
 
 /**

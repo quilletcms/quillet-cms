@@ -364,6 +364,12 @@ function PickerBody({
         summary={queue.summary}
         onDismiss={queue.dismiss}
         onRetry={queue.retry}
+        onUseExisting={queue.useExisting}
+        // A link to Media rather than a handler: this is a dialog inside an
+        // editor, and a sheet opened over it would stack two dialogs and lose
+        // the draft underneath. A new tab for the same reason — the choice
+        // being made here is still waiting.
+        reviewHref={(asset) => `/p/${slug}/media?asset=${encodeURIComponent(asset.id)}`}
       />
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">

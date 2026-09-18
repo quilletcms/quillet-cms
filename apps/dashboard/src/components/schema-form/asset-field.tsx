@@ -8,12 +8,11 @@ import { AssetPicker } from '@/components/media/asset-picker'
 import { AssetThumb } from '@/components/media/asset-tile'
 import { Button } from '@/components/ui/button'
 import { formatBytes } from '@/lib/format-bytes'
+import { ASSET, assetUseOf } from '@/lib/asset-use'
 import { isObject } from '@/lib/json-schema-problems'
 import { WIDGET_FAMILY, WIDGET_NOUN } from '@/lib/mime'
+import { AssetUseFields } from './asset-use-fields'
 import type { LeafSpec } from '@/lib/schema-form/simple-schema'
-
-/** What a file property holds: the id of the asset it points at. */
-const ASSET = '$asset'
 
 interface AssetFieldProps {
   slug: string
@@ -27,11 +26,14 @@ interface AssetFieldProps {
 /**
  * A file, chosen from the project's assets (spec §9.5).
  *
- * The shape written is the contract: `{ "$asset": "<id>" }` with exactly one
- * key, because that is the only object delivery resolves (§6.2) — so, unlike a
- * reference, nothing else the property happened to carry survives a choice.
- * An object with a second key in it was never an asset pointer; keeping the
- * key would keep a value that resolves to nothing.
+ * The shape written is the contract: `{ "$asset": "<id>" }`, optionally with
+ * `alt`, `caption` and `decorative` — what *this* use says about the file —
+ * and no other key, because that is the only object delivery resolves (§6.2).
+ * So the three travel through a "Change", which is the point of them (the file
+ * is what changed, not what this page says about it), and anything else the
+ * property happened to carry does not: an object with a `width` in it was
+ * never an asset pointer, and keeping the key would keep a value that resolves
+ * to nothing.
  *
  * A value that cannot be shown — deleted, or the wrong type for an `image`
  * widget — keeps its place with a sentence under it rather than being cleared:
@@ -41,6 +43,7 @@ interface AssetFieldProps {
 export function AssetField({ slug, spec, value, onChange, error }: AssetFieldProps) {
   const held = isObject(value) ? value : {}
   const id = typeof held[ASSET] === 'string' ? held[ASSET] : ''
+  const use = assetUseOf(held)
   const hintId = useId()
   const [open, setOpen] = useState(false)
   const asset = useAsset(slug, id, { enabled: id !== '' })
@@ -135,6 +138,18 @@ export function AssetField({ slug, spec, value, onChange, error }: AssetFieldPro
               </Button>
             </div>
           )}
+          {/* Only once the file is known: the default description is half of
+              what these controls say, and offering "Use default description"
+              beside a file that may not exist would be offering to inherit
+              from nothing. */}
+          {id !== '' && asset.data !== undefined ? (
+            <AssetUseFields
+              id={wiring.id}
+              use={use}
+              defaultAlt={asset.data.alt}
+              onChange={(next) => onChange({ [ASSET]: id, ...next })}
+            />
+          ) : null}
           {/* A problem under a control reads as a problem (v1 §9.2): the same
               size and colour the API's 422 gets from `FieldError` one level
               out, because it is the same refusal said a moment earlier. Not a
@@ -153,7 +168,9 @@ export function AssetField({ slug, spec, value, onChange, error }: AssetFieldPro
             widget={spec.media}
             accept={spec.accept}
             maxBytes={spec.maxBytes}
-            onChoose={(chosen) => onChange({ [ASSET]: chosen.id })}
+            // The use survives the file: somebody swapping the photo on a page
+            // has not changed what the page says about it.
+            onChoose={(chosen) => onChange({ [ASSET]: chosen.id, ...use })}
           />
         </div>
       )}

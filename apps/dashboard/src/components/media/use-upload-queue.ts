@@ -10,7 +10,7 @@ export type { QueuedUpload } from './upload-dialog'
 /** How many files go up at once (spec §9.2): enough to fill a connection, few enough never to trip the limiter. */
 const CONCURRENCY = 2
 
-export type UploadStatus = 'queued' | 'uploading' | 'done' | 'duplicate' | 'failed'
+export type UploadStatus = 'queued' | 'uploading' | 'done' | 'duplicate' | 'mismatch' | 'failed'
 
 export interface UploadRow {
   id: string
@@ -45,6 +45,12 @@ export interface UploadRow {
    * replays it for free.
    */
   alt?: string
+  /**
+   * The file the project already holds with the other visibility, when the
+   * row is waiting for a decision (`status: 'mismatch'`). Kept on the row so
+   * "use the existing file" needs no second request.
+   */
+  existing?: AssetView
 }
 
 /**
@@ -163,7 +169,24 @@ export function useUploadQueue({ slug, onUploaded }: Options) {
         release(row.id)
         // An abort is this queue's own doing — the row is already gone, or the
         // page is — and never something to report under a file.
-        if (!controller.signal.aborted) patch(row.id, { status: 'failed', ...refusal(error) })
+        if (controller.signal.aborted) {
+          pump()
+          return
+        }
+        // The bytes are already in the project, with the other visibility, and
+        // this upload named the one it wanted. Nothing went wrong, so the row
+        // stops and asks rather than failing: `useExisting` below is the yes.
+        if (isApiError(error) && error.visibilityMismatch !== null) {
+          patch(row.id, {
+            status: 'mismatch',
+            message: error.message,
+            retryable: false,
+            existing: error.visibilityMismatch.asset,
+          })
+          pump()
+          return
+        }
+        patch(row.id, { status: 'failed', ...refusal(error) })
         pump()
       },
     )
@@ -208,9 +231,27 @@ export function useUploadQueue({ slug, onUploaded }: Options) {
     commit(queue.current.filter((row) => row.id !== id))
   }
 
+  /**
+   * The same bytes again, for the one status where that can go differently.
+   *
+   * Guarded like `useExisting` below: a row waiting for a decision is not a
+   * failure and must not be requeued, because sending the same bytes with the
+   * same visibility would only earn the same refusal — and a finished row
+   * would upload a file the project already has.
+   */
   function retry(id: string) {
+    const row = queue.current.find((row) => row.id === id)
+    if (!row || row.status !== 'failed') return
     patch(id, { status: 'queued', progress: 0, message: null, retryable: false })
     pump()
+  }
+
+  /** The person chose the file the project already holds: the row is done, as a dedup is. */
+  function useExisting(id: string) {
+    const row = queue.current.find((row) => row.id === id)
+    if (!row || row.status !== 'mismatch' || !row.existing) return
+    patch(id, { status: 'duplicate', progress: 100, message: null })
+    onUploadedRef.current?.(row.existing, true)
   }
 
   // Whatever is still going up when the page goes away goes with it.
@@ -236,12 +277,18 @@ export function useUploadQueue({ slug, onUploaded }: Options) {
    */
   const finished = rows.filter((row) => row.status === 'done' || row.status === 'duplicate').length
   const failed = rows.filter((row) => row.status === 'failed').length
+  // Counted apart from the failures, because they are the opposite thing: a
+  // failed row is over and a waiting one is not, and somebody who only hears
+  // this line has to know there is something left for them to do.
+  const waiting = rows.filter((row) => row.status === 'mismatch').length
   const summary =
     rows.length === 0
       ? ''
-      : `${finished} of ${rows.length} uploaded${failed === 0 ? '' : `, ${failed} failed`}`
+      : `${finished} of ${rows.length} uploaded${failed === 0 ? '' : `, ${failed} failed`}${
+          waiting === 0 ? '' : `, ${waiting} need${waiting === 1 ? 's' : ''} a decision`
+        }`
 
-  return { rows, add, dismiss, retry, summary }
+  return { rows, add, dismiss, retry, useExisting, summary }
 }
 
 /** The sentence for a failed row, and whether a Retry is worth offering. */

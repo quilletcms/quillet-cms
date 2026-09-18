@@ -83,14 +83,21 @@ export const inlinedAssetSchema = z
     size: z.number(),
     width: z.number().nullable(),
     height: z.number().nullable(),
+    /** This use's own description, the file's default where it gave none, `''` when decorative. */
     alt: z.string().nullable(),
+    /** This use's caption; `null` where it has none. There is no file-level caption to inherit. */
+    caption: z.string().nullable(),
+    decorative: z.boolean(),
     visibility: z.enum(ASSET_VISIBILITIES),
     variants: assetVariantsSchema.nullable(),
   })
   .meta({
     description:
       'An asset as delivery inlines it: everything a page needs to draw an `<img>`, ' +
-      'and nothing that describes the upload. `url` is `null` on a private asset when ' +
+      'and nothing that describes the upload. `alt`, `caption` and `decorative` belong ' +
+      'to *this* use of the file — the pointer’s own values, falling back to the file’s ' +
+      'default description — so the same file reads differently in two documents. ' +
+      '`url` is `null` on a private asset when ' +
       'the key does not hold the `assets:private` scope. A private `url` already carries ' +
       '`?exp=…&sig=…`; add `?w=`/`?f=` with `&`, not a second `?`.',
   })

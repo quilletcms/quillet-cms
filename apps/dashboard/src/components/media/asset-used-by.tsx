@@ -17,7 +17,7 @@ interface Referrer {
 }
 
 /** Grouped by document — env, key and locale — with the paths under each. */
-function group(usedBy: AssetUse[]): { referrers: Referrer[]; more: number } {
+export function group(usedBy: AssetUse[]): { referrers: Referrer[]; more: number } {
   const byDocument = new Map<string, Referrer>()
   let shown = 0
   for (const use of usedBy) {
@@ -89,6 +89,12 @@ export function AssetUsedBy({ slug, asset, defaultEnv }: AssetUsedByProps) {
                   // rather than writing the name the route would have assumed.
                   search={(current) => ({
                     ...current,
+                    // The sheet this link is inside is opened by the Media
+                    // page's `?asset=`, and the file it names has nothing to
+                    // do with the document being opened — so it is dropped on
+                    // the way out rather than trailed into the editor's
+                    // address, where the next link would carry it further.
+                    asset: undefined,
                     env: referrer.env === defaultEnv ? undefined : referrer.env,
                     locale: referrer.locale,
                     prefix: folderOf(referrer.key),

@@ -570,25 +570,42 @@ with a progress bar and, if refused, the reason under it: a file over the
 deployment's cap is refused before a byte is sent, in the same sentence the API
 would use; a file the API will not take — an unrecognised type, an executable
 renamed `.png`, an SVG with a script in it — is refused with the API's sentence
-from `fields.file`; a full project is refused with the quota sentence. A
+from `fields.file`; a full project is refused with the quota sentence. A row
+whose bytes the project already holds with the _other_ visibility is not a
+failure and is not retried: it stops with the API's sentence and three actions
+— **Use existing public file** (which takes the file as it is and finishes the
+row), **Review file visibility**, which opens that file's details on the Media
+page, and **Cancel**. Inside the editor's picker, where a second dialog has
+nowhere to go, Review is a link to the Media page in a new tab. A
 project with no files yet still offers the upload controls, above an empty
 grid. A folder's ⋯ menu in the sidebar offers **Rename**, **Move to…** — which
 opens a tree picker that disables the folder itself, its descendants, and any
 moves that would breach the depth cap — and **Delete**, which is refused if the
 folder holds files or child folders, naming what is inside. **New folder** sits
 at the head of the sidebar, beside the folders it makes. A file tile opens
-a sheet: the preview, the name, alt text and visibility (the three things
-about a file that change), the size and dimensions, the URL with a copy of it
+a sheet: the preview, the name, the description and the visibility (the three
+things about a file that change), the size and dimensions, the URL with a copy of it
 and of `{ "$asset": "<id>" }`, and **Used by** — every document in every
-environment that embeds the file, each a link. Flipping a file from public to
+environment that embeds the file, each a link. The form says what it is editing: name,
+description and visibility belong to the file and are shared by every use of
+it, in every environment. Flipping a file from public to
 private warns that a cached copy elsewhere may go on being readable for up to a
-year, even though the origin stops answering at once. Delete is taken away
+year, even though the origin stops answering at once. Saving a changed
+visibility asks first, over the list of documents that use the file — the same
+answer Used by reads — and says what the direction costs: what a private flip
+cannot recall, and what a public one exposes. Delete is taken away
 while Used by is not empty, with the reason on the button; the API's 409 is
 what refuses, and the dashboard says it early.
 
 In the editor, a schema property marked `x-quillet.widget: "image"` or `"file"`
 is drawn as a field holding the chosen file's thumbnail, name and size, with
-Change and Clear; choosing opens the **asset picker**, a searchable listbox of
+Change and Clear. Under it are the things that belong to _this_ use rather than
+to the file: **Use default description** (ticked, showing what that default is),
+which unticked reveals a description for this use; a **Caption**; and
+**Decorative image**, which suppresses the description here and says that other
+uses of the file keep theirs. All three survive a Change, because swapping the
+picture is not a change to what the page says about it. Choosing opens the
+**asset picker**, a searchable listbox of
 the project's files filtered by the property's `accept` (sent to the API as the
 listing's own `mime` filter) and `maxBytes`, with an Upload button and a drop
 target of its own. The JSON view's toolbar has "Insert file…", which opens the
@@ -655,6 +672,27 @@ Four things the v1 follow-ups changed are visible on these screens:
   "Discard your changes?" first, and afterwards offers the discarded text back
   ("Your previous edits were discarded." — **Restore them**). A restore from
   History sends no `If-Match`, on purpose: it is writing old bytes over new ones.
+  Beside Reload the box offers **Compare and resolve**, which is the way out
+  that keeps both sides: it reads the latest saved version and shows "Their
+  changes" and "Your changes" as two line-by-line lists, each measured against
+  the version this editor loaded, over a **Result** you can edit in the
+  document's own editor. The result starts as yours; **Reset to yours** and
+  **Reset to latest** ask "Discard your result?" once it is neither. **Save
+  resolved version** is an ordinary conditional save made against the version
+  the panel is showing — so somebody saving a third time is refused in turn
+  ("This document moved on again…" — **Refresh comparison**) with the result
+  untouched, a body the schema refuses comes back marked in the result editor,
+  and a latest version nobody may read says so with **Retry** rather than
+  replacing anything. The token covers the **content and nothing else**: a
+  title, order, tags, searchability or schema binding changed by somebody else
+  is neither detected nor refused by `If-Match`, so the panel shows both sides
+  of every metadata field the two disagree about and takes an answer per field
+  rather than claiming a protection the hash does not provide — and the Details
+  form beside it is unavailable while the panel is open, so there is no second
+  place to type a title that would not be sent. The comparison is state in the
+  open editor, which the route mounts per environment, document and locale and
+  never writes to the browser — so switching environment, document or locale
+  closes it, and so does the end of the session.
 - **A translation is checked on what a reader would get.** A non-default locale
   is validated against its fields merged over the default locale's draft — in
   the browser as it is typed and by the API on save — so a translation started
@@ -674,6 +712,33 @@ body; each document row in the tree has a menu (⋮, or Shift+F10) offering
 **Rename (F2)** and **Delete (Del)**, and the open document's row is marked as
 the current page; the first Tab on any project page is **Skip to content**, and
 following a section link moves focus to what arrived.
+
+**Finding what is left to do.** The content index has a **View** beside the
+search box: _All content_, and four views of unfinished work — _Unpublished
+changes_, _Missing translations_, _Partial translations_, _Needs review_. All
+content is the list it has always been, narrowed in the browser. The other four
+are answered by the API over the whole environment rather than over the rows a
+page happens to hold, so what they say is true of the environment and not of the
+screen: they carry **Locale** and **Content type** filters of their own (the
+content type is the component a key is bound to), they page with **Show more**
+rather than draining, and every one of them is a link somebody can send — the
+view and both filters live in the address. Each row is one _locale of a key_,
+with completeness, review and publication as separate badges, because a
+translated entry can need review and still hold unpublished edits; a missing
+locale's row opens the screen that offers to start it. Everything here is
+**measured on drafts**, and every screen that shows it says so.
+
+The editor's **Translations** panel says the same thing for the document in
+front of you: a _Needs review_ or _Reviewed_ badge beside each locale's
+completeness, and for the locale on screen the sentence that says why — "Needs
+review: the source changed since this translation was reviewed (reviewed against
+v1; the source is v2 now)." — with **Open the source** in a new tab and **Mark
+reviewed**. Mark reviewed records the two version numbers actually on screen;
+it asks you to save first, and if the source moved while you were reading it the
+review is refused and the banner offers a **Refresh** rather than recording a
+review of something nobody read. Opening an entry from a view and coming back
+puts you where you were: **Back to list** above the editor restores the view and
+its filters, remembered per project and environment for the life of the tab.
 
 **What the dashboard looks like.** The mark is a nib on a rounded tile, and it
 is one shape rather than a folder of them:
@@ -1022,7 +1087,8 @@ export type Ref<T> = { $ref: string } | T
 export type Link =
   { label?: string; href: string; ref?: never } | { label?: string; ref: string; href?: never }
 
-export type Asset = { $asset: string } | ResolvedAsset
+export type Asset =
+  { $asset: string; alt?: string; caption?: string; decorative?: boolean } | ResolvedAsset
 
 export interface Cta {
   _component?: 'cta'
@@ -1151,6 +1217,22 @@ had:
 curl -s -o /dev/null -w '%{http_code}\n' -F file=@hero.png \
   "$API/projects/handbook/assets" -u "$CLI"
 # 200
+```
+
+Unless the upload named the other `visibility`: then it is a **409**
+`visibility_mismatch`, with `requestedVisibility` and the existing `asset` on
+the body and nothing stored — not even a change to that asset. Leave the part
+off to take the file as it is, whatever its visibility; an upload that never
+mentioned it expressed no preference, so a script that pushes the same files
+every deploy does not start failing because somebody made one private.
+
+```bash
+curl -s -F file=@hero.png -F visibility=private \
+  "$API/projects/handbook/assets" -u "$CLI"
+# {"error":"visibility_mismatch",
+#  "message":"This file already exists as Public. You requested Private.",
+#  "requestedVisibility":"private",
+#  "asset":{"id":"dtvjcecnm6oavf6hxet3z5klky","name":"hero.png","visibility":"public", ... }}
 ```
 
 **3. The bytes.** The delivery URL takes no key and no environment: an `<img>`
@@ -1314,6 +1396,28 @@ for a `maxBytes`. A pointer in a slot the schema never marked — or in a docume
 with no schema — is extracted and guarded but not checked, the same permissive
 rule an unmarked `$ref` gets.
 
+A pointer may also say what _this_ use of the file is:
+
+```json
+{ "$asset": "<id>", "alt": "A tree in spring", "caption": "Spring", "decorative": false }
+```
+
+- `alt` absent inherits the file's own description; `alt: ""` is an explicit
+  empty for this use, and is kept as one (never re-read through a truthiness
+  test). `caption` has nothing to inherit — absent is `null` in delivery.
+- `decorative: true` makes the effective description empty whatever `alt`
+  holds, and `alt` is kept in the body so turning it off restores it. It
+  changes nothing for any other use of the same file.
+- Any **other** key means the object is not a pointer at all: it is ordinary
+  content that happens to mention a file, it is not extracted, and it does not
+  keep the file from being deleted. The three keys are refused at their own
+  path when they hold the wrong kind of value — 422
+  `content.hero.alt`: "Enter a description of up to 500 characters."
+
+Locale resolution happens first, because a pointer is ordinary body data: a
+translation's `{ "$asset", "alt" }` inherits the default locale's `caption`, and
+only then does the file's own description fill a still-absent `alt`.
+
 **8. See it on a page.** Publish a document that points at it, then read that
 document through the public delivery API: where the pointer stood, the asset
 itself.
@@ -1328,13 +1432,17 @@ curl -s "http://localhost:3000/d/v1/handbook/prod/content/pages/home" -u "$DELIV
 #  "content":{"hero":{"id":"dtvjcecnm6oavf6hxet3z5klky",
 #                     "url":"http://localhost:3000/d/v1/handbook/assets/dtvjcecnm6oavf6hxet3z5klky",
 #                     "name":"hero.png","mime":"image/png","size":45571,"width":2400,"height":1350,
-#                     "alt":"A workbench at first light","visibility":"public",
+#                     "alt":"A workbench at first light","caption":null,"decorative":false,
+#                     "visibility":"public",
 #                     "variants":{"widths":[320,640,960,1280,1920],
 #                                 "formats":["webp","avif","jpeg","png"]}}},
 #  "_meta":{ ... "refs":[],"assets":[{"path":"hero","id":"dtvjcecnm6oavf6hxet3z5klky"}]}}
 ```
 
-`_meta.assets` names every pointer the answer met, in walk order and re-based
+`alt` is the description _this_ use resolved to — the pointer's own, else the
+file's, and `""` for a decorative use — so one file reads differently in two
+documents without either of them changing it. `caption` and `decorative` are
+this use's too. `_meta.assets` names every pointer the answer met, in walk order and re-based
 onto the root exactly as `_meta.refs` is. An id the project does not hold is
 `null` in the body, with `"missing":true` on its entry. Assets are inlined at
 every depth and **whatever `refs=` says**, `refs=0` included: an asset is a leaf,
@@ -1373,15 +1481,19 @@ curl -I "http://localhost:3000/d/v1/handbook/assets/f3n9x2q7w1e5r8t4y6u2i9o3?exp
 
 The token is bound to the asset and the project, lives six to twelve hours, and
 is re-minted on every read of the asset through the management API or through
-an inlined document — a consumer never mints one itself. Because `url` already
+an inlined document — a consumer never mints one itself. That is the whole of
+what "private" promises: a link that expires, usable by whoever holds it until
+it does. There is no per-reader check, so a signed link forwarded to somebody
+else works for them too, for as long as it lives. Because `url` already
 carries a query, a `?w=` or `?f=` asked for on a private asset must be appended
 with `&`, never a second `?`, or the signature no longer matches what was
 signed.
 
 A delivery key only receives a private asset's `url` when it holds the
-`assets:private` scope; without it, `_meta.assets` still names the pointer but
-the inlined object's `url` is `null`, so a page can draw a placeholder rather
-than a broken image:
+`assets:private` scope — that scope is what makes delivery sign links for the
+key. Without it, `_meta.assets` still names the pointer and the file's details
+still arrive, but the inlined object's `url` is `null`, so a page can draw a
+placeholder rather than a broken image:
 
 ```bash
 curl -s -X POST "$API/projects/handbook/keys" -u "$CLI" \
@@ -1884,7 +1996,9 @@ things that used to be accepted silently.
 - `ProjectView.role` — the caller's own role, `null` for an API key. No more `GET /members`
   to find out what to offer.
 - `PUT …/documents/{key}` accepts `If-Match: W/"<contentHash>"`. Present and stale: 409
-  `conflict`, nothing written. Absent: exactly as before.
+  `conflict`, nothing written. Absent: exactly as before. The hash covers the content only,
+  so a client resolving a conflict re-reads the document to compare the metadata — a title
+  or a schema binding changed by somebody else passes an `If-Match` that matches.
 - `GET /d/v1/{project}/{env}/list` carries `folder` — the listed prefix's own published
   `_index` as `{ title, description, order }`, or `null`. `folders[]` still describes only
   what is _below_ the prefix.
@@ -1951,6 +2065,76 @@ change in behaviour — they were true before and undocumented.
 - `GET /api/v1/projects/{project}/envs/{env}/translations/{key}` answers, for every project
   locale, whether the key exists there and which translatable fields it still inherits,
   measured on drafts. Read-only; needs `content:read`.
+
+### What changed for clients in the shared-media work
+
+- `POST /api/v1/projects/{project}/assets` answers **409** `visibility_mismatch`
+  — `{ error, message, requestedVisibility, asset }`, where `asset` is the existing
+  `AssetView` — when the bytes are already in the project with the other visibility **and**
+  the upload sent a `visibility` part. Nothing is stored and the existing file is unchanged.
+  An upload that sends no `visibility` keeps today's 200 with the existing asset.
+- An asset pointer in a document body may carry `alt`, `caption` and `decorative` beside
+  `$asset`. Absent `alt` inherits the file's own description, `alt: ""` is an explicit empty
+  for that use, and `decorative: true` makes the effective description empty. Any other key
+  still means the object is not a pointer. The three are refused at their own path —
+  `content.<path>.alt` — when they hold the wrong kind of value.
+- `InlinedAsset` gains `caption: string | null` and `decorative: boolean`, and its `alt` is
+  now the description _that use_ resolved to rather than the file's. A body that writes only
+  `{ "$asset": "<id>" }` is unaffected: it still resolves to the file's own description.
+- The generated `Asset` type's stored half is
+  `{ $asset: string; alt?: string; caption?: string; decorative?: boolean }`, and
+  `ResolvedAsset` gains the two new fields.
+
+### What changed for clients in the publishing-polish work
+
+- **The summary follows what is live, not what is being drafted.** Every document row
+  carries `publishedRefs[]` — the keys its published version points at, written by the
+  publish from the row's own `refs[]` and cleared by the unpublish — and both the
+  publish-impact summary and the delivery cache's invalidation read it. A page whose draft
+  dropped a reference its live version still holds is listed, and is purged on publish,
+  where before it was silently missing from both. `apps/api/scripts/migrate.ts` back-fills
+  rows that were already live; the back-fill reads `{ "$ref" }` pointers only, so a row
+  whose live body reaches a document through a _link_ gets that target on its next publish.
+- **`PublishImpactView` says where it stops.** `affectsLimit` (200 documents per level) and
+  `affectsDepth` (two levels) travel on the answer, so a client labels the bound it is
+  actually subject to instead of restating a constant. `blockers[]` carries each refusal as
+  `{ path, message, target }` beside the unchanged `problems` map — `target` is the key the
+  refusal is about, or `null` when it is about the body itself.
+- **`POST …/publish` accepts a `version` per entry.** It is a precondition, not a choice of
+  what to publish: named, and the draft has moved past it, the whole batch is refused with
+  409 `{ error: 'conflict', message }` inside the transaction and before any write, naming
+  every stale entry and both version numbers. A caller that names no version publishes
+  whatever is current, exactly as before. `POST …/unpublish` has no such field.
+
+### What changed for clients in the work-queue work
+
+- `POST /api/v1/projects/{project}/envs/{env}/translations/{key}/review?locale=` records
+  that a translation was read beside its source. The body is
+  `{ sourceVersion, version }` — the two version numbers the reviewer actually looked at —
+  and both are verified inside the write's own transaction, so a save landing in between
+  is a 409 (`The source changed while you were reviewing. Refresh and look again.`, or the
+  translation's equivalent) rather than a reviewed state nobody looked at. The default
+  locale cannot be reviewed: it is what translations are reviewed against, and asking is a
+  422 on `locale`. Nothing is published and no version is appended; the answer is the whole
+  `TranslationsView`. Needs the editor role and `content:write`.
+- `TranslationStatus` gains `review`, a `ReviewStatus` or `null` — null for the default
+  locale and for a locale with no row. It says whether another look is needed and why:
+  `never`, `source-changed`, `translation-changed`, `source-removed`,
+  `source-locale-changed`, most fundamental first. Version numbers rather than content
+  hashes, so a metadata-only save cannot flag a review and a screen can say "reviewed
+  against v3; the source is v5 now". Any source _content_ change flags, a restore of an
+  earlier version included: conservative on purpose, and the reason is reported so it can
+  be dismissed in one action. Measured on drafts, like the completeness beside it.
+- `GET /api/v1/projects/{project}/envs/{env}/work-queue?view=&prefix=&locale=&schema=&limit=&cursor=`
+  finds unfinished work across an environment, one `view` at a time: `unpublished`,
+  `missing`, `partial`, `needs-review`. Every row is one locale of one key and carries
+  completeness, review and publication as separate facts. `schema` filters on the component
+  in force for the key. Folder `_index` documents and `_schemas/` components never appear.
+  The work is bounded rather than stored: one request scans at most 500 distinct keys —
+  `scanned` says how many — and returns at most `limit` matches (1–200, default 100), and
+  `nextCursor` is where the **scan** stopped rather than where the matches stopped. So a
+  page with no items and a cursor is a normal answer: follow `nextCursor` until it is null.
+  Read-only; needs `content:read`.
 
 ## Layout
 

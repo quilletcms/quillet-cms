@@ -12,10 +12,10 @@ type DocumentView = components['schemas']['DocumentView']
 const SAVED_FOR = 3000
 
 /** What the API answers when the head moved out from under this edit. */
-const CONFLICT_CODE = 'conflict'
+export const CONFLICT_CODE = 'conflict'
 
 /** The status a body refused by its schema comes back with. */
-const UNPROCESSABLE = 422
+export const UNPROCESSABLE = 422
 
 /** Nothing refused. A constant, so clearing twice is not two renders. */
 const NO_PROBLEMS: Problem[] = []
@@ -23,8 +23,12 @@ const NO_PROBLEMS: Problem[] = []
 /**
  * Whether a 422 names a place *inside the body* rather than a field of the
  * metadata form: `content` itself, or anything under it.
+ *
+ * Exported for the conflict panel, which has the same two audiences for a
+ * refusal — the editor holding the result, and a banner for everything else —
+ * and would otherwise decide the question its own way.
  */
-function aboutTheBody(field: string): boolean {
+export function aboutTheBody(field: string): boolean {
   return field === CONTENT || field.startsWith(`${CONTENT}.`)
 }
 
@@ -102,6 +106,13 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
   // hash of a version this very editor has already replaced, and be refused
   // for a conflict with itself.
   const [head, setHead] = useState(document.contentHash)
+  // The metadata the refused save was carrying, for as long as the conflict
+  // stands. The `If-Match` token covers the body and nothing else, so a
+  // metadata change that lost a race is not detected and not reported — the
+  // recovery has to show both sides field by field, and this is the side the
+  // person typed. The form itself cannot be asked for it later: it resets to
+  // the document whenever the document changes underneath it.
+  const [conflictMetadata, setConflictMetadata] = useState<DocumentMetadata | null>(null)
   const put = usePutDocument(slug, env)
 
   // What the editor already parsed, so a save never parses the text a second
@@ -188,6 +199,7 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
       setHead(saved.contentHash)
       setSaved(true)
       setServerProblems(NO_PROBLEMS)
+      setConflictMetadata(null)
       // Whatever a reload discarded is now two saves old, and offering to put
       // it back over a document that has moved on twice would be a trap.
       setDiscarded(null)
@@ -199,6 +211,7 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
       // here, and anything else is left for the form to place.
       if (isApiError(error) && error.code === CONFLICT_CODE) {
         setConflict(true)
+        setConflictMetadata(metadata)
         return false
       }
       // A refusal about the body is not a form error either: it names a path
@@ -243,7 +256,32 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
       setHead(data.contentHash)
     }
     setConflict(false)
+    setConflictMetadata(null)
     setDiscarded(replaced)
+  }
+
+  /**
+   * The other way out of a conflict: the version the recovery panel just saved,
+   * adopted whole.
+   *
+   * Everything the conflict left behind goes with it — the banner, the metadata
+   * it was carrying, the refusals it collected — and the head becomes the hash
+   * of what was written, so the *next* ordinary save is conditioned on the
+   * resolved version rather than on the one this editor originally loaded.
+   * Nothing is offered to restore: the result was built out of both sides on
+   * purpose, and there is no discarded edit hiding behind it.
+   */
+  function resolved(saved: DocumentView) {
+    const text = serialise(saved)
+    setDraft(text)
+    setBaseline(text)
+    setContent(saved.content)
+    setHead(saved.contentHash)
+    setConflict(false)
+    setConflictMetadata(null)
+    setDiscarded(null)
+    setServerProblems(NO_PROBLEMS)
+    setSaved(true)
   }
 
   /** The discarded edit, back in the editor and unsaved again. */
@@ -298,6 +336,8 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
   return {
     draft,
     setDraft,
+    /** The text the local edit started from — one side of the comparison. */
+    baseline,
     /** What the API refused this body for, if it has. */
     fieldErrors: serverProblems,
     applyJson,
@@ -307,10 +347,13 @@ export function useDocumentDraft({ slug, env, document, refetch }: Options) {
     dirty,
     saving: put.isPending,
     conflict,
+    /** What the refused save carried, while a conflict stands. */
+    conflictMetadata,
     saved,
     discarded,
     save,
     reload,
+    resolved,
     restore,
   }
 }

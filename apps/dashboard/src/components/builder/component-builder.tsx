@@ -195,9 +195,11 @@ export function ComponentBuilder({
               dirty={draft.dirty}
               defaultLocale={project.defaultLocale}
               // Awaited, both of them: the confirmation stays open until the
-              // call lands and closes only if it worked.
-              onPublish={async () => {
-                await publish.mutateAsync(targets)
+              // call lands and closes only if it worked. The publish carries
+              // the version the confirmation summarised, so a schema saved by
+              // somebody else meanwhile is refused rather than made live.
+              onPublish={async (version) => {
+                await publish.mutateAsync([{ key: doc.key, locale: doc.locale, version }])
               }}
               onUnpublish={async () => {
                 await unpublish.mutateAsync(targets)
@@ -206,6 +208,7 @@ export function ComponentBuilder({
               // overlay rather than behind it — a banner under a modal is a
               // message nobody can read.
               publishError={publish.error === null ? null : readMessage(publish.error)}
+              publishErrorCode={isApiError(publish.error) ? publish.error.code : null}
               onPublishClosed={publish.reset}
               unpublishError={unpublish.error === null ? null : readMessage(unpublish.error)}
               onUnpublishClosed={unpublish.reset}

@@ -1003,6 +1003,8 @@ describe('assets in content', () => {
       width: 2400,
       height: 1350,
       alt: 'A wide blue field',
+      caption: null,
+      decorative: false,
       visibility: 'public',
       variants: png.variants,
     }
@@ -1171,5 +1173,93 @@ describe('assets in content', () => {
     // Past the cap the pointer is left exactly as the author wrote it.
     expect(res.body.content.items[500]).toEqual({ $asset: ids[500] })
     expect(res.body.content.items[0]).toBeNull()
+  })
+
+  describe('what a use says about the file', () => {
+    /**
+     * A file nothing else in this suite has uploaded, described as `alt`.
+     *
+     * Its own bytes every time: dedup is project-wide, so uploading a shared
+     * fixture here would answer with a file another test has already described
+     * — and the whole question below is which description wins.
+     */
+    let made = 0
+    async function ownFile(alt: string): Promise<{ id: string }> {
+      made += 1
+      const bytes = await sharp({
+        create: { width: 4, height: made, channels: 3, background: '#123456' },
+      })
+        .png()
+        .toBuffer()
+      return (await media.upload([bytes, `use-${made}.png`], { alt }).expect(201)).body as {
+        id: string
+      }
+    }
+
+    it('serves the use’s own description over the file’s default, and the caption', async () => {
+      const png = await ownFile('Default')
+      await live('pages/uses', 'en-US', {
+        hero: { $asset: png.id, alt: 'A tree', caption: 'Spring' },
+      })
+      const res = await read('pages/uses').expect(200)
+      expect(res.body.content.hero).toMatchObject({
+        id: png.id,
+        alt: 'A tree',
+        caption: 'Spring',
+        decorative: false,
+      })
+    })
+
+    it('inherits the file’s default when the use says nothing', async () => {
+      const png = await ownFile('A wide blue field')
+      await live('pages/inherits', 'en-US', { hero: { $asset: png.id } })
+      const res = await read('pages/inherits').expect(200)
+      expect(res.body.content.hero).toMatchObject({
+        alt: 'A wide blue field',
+        caption: null,
+        decorative: false,
+      })
+    })
+
+    it('keeps an explicit empty description empty', async () => {
+      const png = await ownFile('Default')
+      await live('pages/empty-alt', 'en-US', { hero: { $asset: png.id, alt: '' } })
+      const res = await read('pages/empty-alt').expect(200)
+      expect(res.body.content.hero.alt).toBe('')
+    })
+
+    it('serves no description for a decorative use, whatever else it holds', async () => {
+      const png = await ownFile('Default')
+      await live('pages/decorative', 'en-US', {
+        hero: { $asset: png.id, alt: 'A tree', decorative: true },
+      })
+      const res = await read('pages/decorative').expect(200)
+      expect(res.body.content.hero).toMatchObject({ alt: '', decorative: true })
+    })
+
+    it('lets a translation inherit the default locale’s caption and override its description', async () => {
+      const png = await ownFile('Default')
+      await live('pages/translated', 'en-US', {
+        hero: { $asset: png.id, alt: 'A tree', caption: 'Spring' },
+      })
+      await live('pages/translated', 'de-DE', { hero: { $asset: png.id, alt: 'Ein Baum' } })
+      const res = await read('pages/translated', { locale: 'de-DE' }).expect(200)
+      // The pointer is body data, merged before anything is inlined: the
+      // translation's own description wins and the caption it left out comes
+      // from the default locale.
+      expect(res.body.content.hero).toMatchObject({ alt: 'Ein Baum', caption: 'Spring' })
+      expect(res.body._meta.fallbacks).toEqual(['hero.caption'])
+    })
+
+    it('moves the ETag when a use’s description changes', async () => {
+      const png = await ownFile('Default')
+      await live('pages/etag', 'en-US', { hero: { $asset: png.id, alt: 'Before' } })
+      const before = await read('pages/etag').expect(200)
+      await tick()
+      await live('pages/etag', 'en-US', { hero: { $asset: png.id, alt: 'After' } })
+      const after = await read('pages/etag').expect(200)
+      expect(after.body.content.hero.alt).toBe('After')
+      expect(after.headers.etag).not.toBe(before.headers.etag)
+    })
   })
 })

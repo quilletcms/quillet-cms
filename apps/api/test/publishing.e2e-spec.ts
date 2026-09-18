@@ -728,4 +728,123 @@ describe('publishing', () => {
       expect(await fx.liveAt('repo/page', null)).toMatchObject({ content: '# hi' })
     })
   })
+
+  describe('publishing the version that was reviewed', () => {
+    let fx: Fixture
+
+    beforeAll(async () => {
+      fx = await fixture()
+    })
+
+    it('publishes when the named version is still the current draft', async () => {
+      await fx.api.put('review/one', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
+      const res = await fx.api.publish([{ key: 'review/one', version: 1 }]).expect(200)
+      expect(res.body.results[0]).toMatchObject({ version: 1, status: 'published' })
+    })
+
+    it('refuses when the draft moved on, naming both versions, and writes nothing', async () => {
+      await fx.api.put('review/moved', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.api.put('review/moved', 'en-US', { type: 'json', content: { v: 2 } }).expect(200)
+
+      const res = await fx.api.publish([{ key: 'review/moved', version: 1 }]).expect(409)
+      expect(res.body).toEqual({
+        error: 'conflict',
+        message:
+          'Version 1 of "review/moved" (en-US) is no longer the current draft; it is version 2 ' +
+          'now. Refresh the summary and publish again.',
+      })
+
+      const doc = await fx.api.get('review/moved', 'en-US').expect(200)
+      expect(doc.body.publishedVersion).toBeNull()
+    })
+
+    it('refuses a batch whole when one entry is stale', async () => {
+      await fx.api.put('review/fresh', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.api.put('review/stale', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.api.put('review/stale', 'en-US', { type: 'json', content: { v: 2 } }).expect(200)
+
+      const res = await fx.api
+        .publish([
+          { key: 'review/fresh', version: 1 },
+          { key: 'review/stale', version: 1 },
+        ])
+        .expect(409)
+      expect(res.body.message).toContain('"review/stale"')
+      expect(res.body.message).not.toContain('"review/fresh"')
+
+      // One transaction: the entry that was fine is not live either.
+      expect(
+        (await fx.api.get('review/fresh', 'en-US').expect(200)).body.publishedVersion,
+      ).toBeNull()
+      expect(
+        (await fx.api.get('review/stale', 'en-US').expect(200)).body.publishedVersion,
+      ).toBeNull()
+    })
+
+    it('publishes whatever is current when no version is named, as before', async () => {
+      await fx.api.put('review/quiet', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.api.put('review/quiet', 'en-US', { type: 'json', content: { v: 2 } }).expect(200)
+      const res = await fx.api.publish([{ key: 'review/quiet' }]).expect(200)
+      expect(res.body.results[0]).toMatchObject({ version: 2, status: 'published' })
+    })
+
+    it('refuses a version that is not a positive integer', async () => {
+      const res = await fx.api.publish([{ key: 'review/quiet', version: 0 }]).expect(422)
+      expect(res.body.fields).toEqual({
+        'documents.0.version': 'Name a version this API gave you.',
+      })
+    })
+
+    it('takes no version on the way down: unpublish has no such field', async () => {
+      await fx.api.put('review/down', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.api.publish([{ key: 'review/down' }]).expect(200)
+      await fx.api.put('review/down', 'en-US', { type: 'json', content: { v: 2 } }).expect(200)
+
+      // A stale version alongside the key changes nothing: unpublishing is not
+      // about a version, so there is no precondition to lose.
+      await fx.api.unpublish([{ key: 'review/down', version: 1 }]).expect(200)
+      expect(
+        (await fx.api.get('review/down', 'en-US').expect(200)).body.publishedVersion,
+      ).toBeNull()
+    })
+  })
+
+  describe('what a publish records about references', () => {
+    let fx: Fixture
+
+    beforeAll(async () => {
+      fx = await fixture()
+    })
+
+    /** The stored row, which is where `publishedRefs` lives — no route serves it. */
+    async function rowOf(key: string, locale: string): Promise<DocumentDocument> {
+      const documents = app.get<Model<DocumentDocument>>(getModelToken(DocumentSchemaClass.name))
+      const row = await documents.findOne({ envId: new Types.ObjectId(fx.envId), key, locale })
+      if (!row) throw new Error(`no row for ${key}@${locale}`)
+      return row
+    }
+
+    it('copies the row’s refs into publishedRefs when the version goes live, and clears them on unpublish', async () => {
+      await fx.api.put('components/hero', 'en-US', { type: 'json', content: { v: 1 } }).expect(200)
+      await fx.api
+        .put('pages/home', 'en-US', {
+          type: 'json',
+          content: { title: 'Home', hero: { $ref: 'components/hero' } },
+        })
+        .expect(200)
+      await fx.api.publish([{ key: 'pages/home' }]).expect(200)
+      expect((await rowOf('pages/home', 'en-US')).publishedRefs).toEqual(['components/hero'])
+
+      // The draft moves on; what is live has not.
+      await fx.api
+        .put('pages/home', 'en-US', { type: 'json', content: { title: 'Home' } })
+        .expect(200)
+      const moved = await rowOf('pages/home', 'en-US')
+      expect(moved.refs).toEqual([])
+      expect(moved.publishedRefs).toEqual(['components/hero'])
+
+      await fx.api.unpublish([{ key: 'pages/home' }]).expect(200)
+      expect((await rowOf('pages/home', 'en-US')).publishedRefs).toEqual([])
+    })
+  })
 })

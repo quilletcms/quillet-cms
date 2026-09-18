@@ -1,6 +1,8 @@
 import type { ReferenceObject, SchemaObject } from '@nestjs/swagger'
 import { z } from 'zod'
-import { responseSchema } from './zod-to-openapi'
+import { ASSET_VISIBILITIES } from '../assets/visibility'
+import { RESPONSE_VIEWS } from './components'
+import { namedComponents } from './zod-to-openapi'
 
 /** One human-readable message per input, keyed by the input's path. */
 const fields = z.record(z.string(), z.string())
@@ -146,6 +148,21 @@ export const ERROR_SCHEMAS = {
         'The two numbers are on the body as well as in the sentence, so a dashboard can draw ' +
         'the bar without parsing prose. Delete something and try again.',
     }),
+  VisibilityMismatch: z
+    .object({
+      error: z.literal('visibility_mismatch'),
+      message: z.string(),
+      requestedVisibility: z.enum(ASSET_VISIBILITIES),
+      asset: RESPONSE_VIEWS.AssetView,
+    })
+    .meta({
+      description:
+        'The same bytes are already in the project with the other visibility, and the upload ' +
+        'named the one it wanted. Nothing was stored and the existing file is unchanged — not ' +
+        'even its visibility; `asset` is that file, so a client can offer it as it stands ' +
+        'without a second request. An upload that sent no `visibility` part expressed no ' +
+        'preference and is answered 200 with the existing asset instead.',
+    }),
   StorageUnavailable: z.object({ error: z.literal('unavailable'), message: z.string() }).meta({
     description:
       'The asset store was reachable at boot and is not now, so the bytes were neither ' +
@@ -187,11 +204,18 @@ export const ERROR_SCHEMAS = {
 
 export type ErrorComponent = keyof typeof ERROR_SCHEMAS
 
+/**
+ * The views an envelope embeds, converted with the envelopes rather than after
+ * them, so the embedded shape comes out as a `$ref` to the component
+ * `components.ts` already publishes instead of a second copy of it. Only the
+ * envelopes are kept; the view's own component comes from `viewComponents`.
+ */
+const EMBEDDED_VIEWS = { AssetView: RESPONSE_VIEWS.AssetView } as const
+
 /** The `components.schemas` entry for every envelope above. */
 export function errorComponents(): Record<string, SchemaObject> {
-  return Object.fromEntries(
-    Object.entries(ERROR_SCHEMAS).map(([name, schema]) => [name, responseSchema(schema)]),
-  )
+  const converted = namedComponents({ ...EMBEDDED_VIEWS, ...ERROR_SCHEMAS })
+  return Object.fromEntries(Object.keys(ERROR_SCHEMAS).map((name) => [name, converted[name]]))
 }
 
 /** A reference to one of them, for a route's `responses`. */
@@ -279,10 +303,14 @@ export const ERROR_RESPONSES = {
       'nothing was deleted.',
     schema: errorRef('AssetInUse'),
   },
-  quotaExceeded: {
+  uploadConflict: {
     status: 409,
-    description: 'The project has no room left for this file; nothing was stored.',
-    schema: errorRef('QuotaExceeded'),
+    description:
+      'Either the project has no room left for this file (`quota_exceeded`), or the same bytes ' +
+      'are already in it with the other visibility and the upload named the one it wanted ' +
+      '(`visibility_mismatch` — `asset` is that file). Nothing was stored either way; the body ' +
+      'says which. One key rather than two, because a route documents one body per status.',
+    schema: { oneOf: [errorRef('QuotaExceeded'), errorRef('VisibilityMismatch')] },
   },
   validation: {
     status: 422,

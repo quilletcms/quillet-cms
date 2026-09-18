@@ -257,6 +257,11 @@ describe('assets:private', () => {
 
     const optIn = screen.getByRole('checkbox', { name: /assets:private/ })
     expect(optIn).not.toBeChecked()
+    // What the scope does, on the box itself: a delivery key without it still
+    // reads a private file's details, and gets no link to its bytes.
+    expect(optIn).toHaveAccessibleDescription(
+      /Delivery signs links to private files for this key, valid for a few hours\. Without it, private files come back with their details and no link\./,
+    )
 
     await userEvent.type(within(dialog).getByLabelText('Name'), 'Gated site')
     await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
