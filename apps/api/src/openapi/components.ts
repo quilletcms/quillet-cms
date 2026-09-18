@@ -10,7 +10,7 @@ import {
   inlinedAssetSchema,
 } from '../assets/views.schema'
 import { folderListSchema, folderViewSchema } from '../assets/folders/views.schema'
-import { userViewSchema } from '../auth/views.schema'
+import { authOptionsViewSchema, userViewSchema } from '../auth/views.schema'
 import {
   deliveryFolderMetaSchema,
   deliveryFolderSchema,
@@ -81,6 +81,7 @@ export const RESPONSE_VIEWS = {
   AssetUsage: assetUsageSchema,
   AssetVariants: assetVariantsSchema,
   AssetView: assetViewSchema,
+  AuthOptionsView: authOptionsViewSchema,
   BulkResponse: bulkResponseSchema,
   BulkResult: bulkResultSchema,
   DeliveryFolder: deliveryFolderSchema,

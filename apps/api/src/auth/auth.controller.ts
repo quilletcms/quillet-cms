@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
   Post,
@@ -41,6 +42,9 @@ const loginSchema = z.object({
 /** One answer for a wrong password and for an address with no account. */
 const BAD_CREDENTIALS = 'That email and password do not match.'
 
+/** What `AUTH_REGISTRATION=closed` answers, before anything is read. */
+const REGISTRATION_CLOSED = 'Registration is closed.'
+
 /** What the session cookie header says, for a client that has to store it. */
 const SET_COOKIE = {
   'Set-Cookie': {
@@ -62,15 +66,19 @@ export class AuthController {
   @ApiRoute({
     id: 'auth.register',
     summary: 'Create an account',
-    description: 'Rate limited per address. Registering does not sign you in: call `login` next.',
+    description:
+      'Rate limited per address. Registering does not sign you in: call `login` next. ' +
+      'Answers 403 while `AUTH_REGISTRATION=closed`.',
     auth: [],
     body: registerSchema,
     status: 201,
     response: view('UserView'),
     responseDescription: 'The account that was created.',
-    errors: ['validation', 'rateLimited', 'unavailable'],
+    errors: ['forbidden', 'validation', 'rateLimited', 'unavailable'],
   })
   async register(@Body() body: unknown) {
+    // Before the body is looked at: nothing about a closed door is negotiable.
+    if (this.auth.registrationClosed) throw new ForbiddenException(REGISTRATION_CLOSED)
     const parsed = registerSchema.safeParse(body)
     if (!parsed.success) {
       throw new FieldValidationException(zodToFields(parsed.error), 'Could not create the account.')
@@ -127,6 +135,22 @@ export class AuthController {
     res.removeHeader('Set-Cookie')
     // Same attributes as when it was set, or the browser keeps the old cookie.
     res.clearCookie(SESSION_COOKIE, expiredSessionCookieOptions(this.auth.secureCookies))
+  }
+
+  @Get('options')
+  @ApiRoute({
+    id: 'auth.options',
+    summary: 'The ways in',
+    description:
+      'Whether the password sign-up form is open and which providers are configured. ' +
+      'Public and cheap: it is what the sign-in page draws itself from.',
+    auth: [],
+    status: 200,
+    response: view('AuthOptionsView'),
+    responseDescription: 'What the sign-in page may offer.',
+  })
+  options() {
+    return this.auth.options()
   }
 
   @Get('me')
