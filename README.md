@@ -1952,6 +1952,27 @@ change in behaviour — they were true before and undocumented.
   locale, whether the key exists there and which translatable fields it still inherits,
   measured on drafts. Read-only; needs `content:read`.
 
+### What changed for clients in the publishing-polish work
+
+- **The summary follows what is live, not what is being drafted.** Every document row
+  carries `publishedRefs[]` — the keys its published version points at, written by the
+  publish from the row's own `refs[]` and cleared by the unpublish — and both the
+  publish-impact summary and the delivery cache's invalidation read it. A page whose draft
+  dropped a reference its live version still holds is listed, and is purged on publish,
+  where before it was silently missing from both. `apps/api/scripts/migrate.ts` back-fills
+  rows that were already live; the back-fill reads `{ "$ref" }` pointers only, so a row
+  whose live body reaches a document through a _link_ gets that target on its next publish.
+- **`PublishImpactView` says where it stops.** `affectsLimit` (200 documents per level) and
+  `affectsDepth` (two levels) travel on the answer, so a client labels the bound it is
+  actually subject to instead of restating a constant. `blockers[]` carries each refusal as
+  `{ path, message, target }` beside the unchanged `problems` map — `target` is the key the
+  refusal is about, or `null` when it is about the body itself.
+- **`POST …/publish` accepts a `version` per entry.** It is a precondition, not a choice of
+  what to publish: named, and the draft has moved past it, the whole batch is refused with
+  409 `{ error: 'conflict', message }` inside the transaction and before any write, naming
+  every stale entry and both version numbers. A caller that names no version publishes
+  whatever is current, exactly as before. `POST …/unpublish` has no such field.
+
 ## Layout
 
 ```
