@@ -113,6 +113,18 @@ describe('/login', () => {
       'Your Google account is not in a domain that is allowed to sign in here.',
     ],
     ['oauth_failed', 'github', 'GitHub sign-in did not complete. Try again in a moment.'],
+    // A known code with nobody named: the sentence loses the name rather than
+    // gaining the word "provider", which is not a word this dashboard says.
+    [
+      'oauth_no_email',
+      undefined,
+      'Your account has no verified email address, so it cannot be used here.',
+    ],
+    [
+      'oauth_not_member',
+      undefined,
+      'Your account is not in an organisation that is allowed to sign in here.',
+    ],
     ['something_else', undefined, 'Sign-in did not complete. Try again in a moment.'],
   ])('explains ?error=%s from %s', async (code, provider, sentence) => {
     state.me = null
