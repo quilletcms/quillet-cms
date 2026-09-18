@@ -9,8 +9,9 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
+import { SecretReveal } from '@/components/secret-reveal'
+import { copy } from '@/lib/copy'
 import { NewKeyForm } from './new-key-form'
-import { SecretReveal } from './secret-reveal'
 import type { components } from '@/api/schema'
 
 type EnvironmentView = components['schemas']['EnvironmentView']
@@ -65,7 +66,9 @@ export function NewKeyDialog({ slug, environments }: NewKeyDialogProps) {
 
         {minted ? (
           <SecretReveal
-            minted={minted}
+            secret={minted.secret}
+            notice={copy.secretShownOnce}
+            caption={`${minted.name} · ${minted.keyId}`}
             onAcknowledge={() => {
               setMinted(null)
               setOpen(false)

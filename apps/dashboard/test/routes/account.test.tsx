@@ -1,0 +1,164 @@
+import { describe, expect, it, vi } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { renderRoute } from '../render'
+import { server } from '../msw/server'
+import { fx, NOW } from '../msw/fixtures'
+import { state } from '../msw/state'
+import { copy } from '@/lib/copy'
+
+/**
+ * jsdom has no clipboard at all — `navigator.clipboard` is simply absent — so
+ * the Copy button would throw rather than copy. This stands in for the browser
+ * API, and is also how the test sees what was put on the clipboard.
+ */
+function stubClipboard() {
+  const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  return writeText
+}
+
+describe('/account', () => {
+  it('lists the tokens, and says what one can do before any is minted', async () => {
+    await renderRoute('/account')
+
+    const row = await screen.findByRole('row', { name: /laptop/ })
+    expect(within(row).getByText(fx.tokenView.tokenId)).toBeInTheDocument()
+    // Never used and never expiring, which is what the seeded token is.
+    expect(within(row).getAllByText('Never')).toHaveLength(2)
+    // The warning is above the list rather than inside the form: a token is
+    // everything its owner may do, and that has to be read before minting.
+    expect(screen.getByRole('heading', { name: 'Personal access tokens' })).toBeInTheDocument()
+    expect(screen.getByText(/every right you hold in every project/)).toBeInTheDocument()
+  })
+
+  it('shows the empty state when there are none', async () => {
+    state.tokens = []
+    await renderRoute('/account')
+    expect(await screen.findByRole('heading', { name: 'No tokens yet' })).toBeInTheDocument()
+  })
+
+  it('mints a token and shows the secret once, with the sentence and a copy button', async () => {
+    const writeText = stubClipboard()
+    await renderRoute('/account')
+    await userEvent.click(await screen.findByRole('button', { name: 'New token' }))
+
+    const dialog = screen.getByRole('dialog')
+    await userEvent.type(within(dialog).getByLabelText('Name'), 'CI for docs-site')
+    // Ninety days by default: a token that is forgotten should stop mattering.
+    expect(within(dialog).getByLabelText('Expires')).toHaveDisplayValue('90 days')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create token' }))
+
+    expect(await screen.findByDisplayValue('qs_token_once')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(copy.tokenShownOnce)
+    await userEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    expect(writeText).toHaveBeenCalledWith('qs_token_once')
+
+    expect(state.tokens[0]).toMatchObject({ name: 'CI for docs-site' })
+    expect(state.tokens[0].expiresAt).toEqual(expect.any(String))
+  })
+
+  it('will not let the secret go until it has been acknowledged', async () => {
+    await renderRoute('/account')
+    await userEvent.click(await screen.findByRole('button', { name: 'New token' }))
+    await userEvent.type(screen.getByLabelText('Name'), 'laptop')
+    await userEvent.click(screen.getByRole('button', { name: 'Create token' }))
+    await screen.findByDisplayValue('qs_token_once')
+
+    // No X, and Escape is ignored: the secret exists nowhere else, and a stray
+    // keystroke must not be the reason somebody loses it.
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).queryByRole('button', { name: 'Close' })).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.getByDisplayValue('qs_token_once')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'I have copied the secret' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    // And it is gone for good: opening the dialog again starts from an empty
+    // form, not from the secret it showed last time.
+    await userEvent.click(screen.getByRole('button', { name: 'New token' }))
+    expect(await screen.findByLabelText('Name')).toHaveValue('')
+    expect(screen.queryByDisplayValue('qs_token_once')).toBeNull()
+  })
+
+  it('will not mint a nameless token, without asking the server', async () => {
+    await renderRoute('/account')
+    await userEvent.click(await screen.findByRole('button', { name: 'New token' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Create token' }))
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Name')).toHaveAccessibleDescription(/Name the token/),
+    )
+    expect(state.tokens).toHaveLength(1)
+  })
+
+  it('revokes a token after confirming which one, and keeps the row', async () => {
+    await renderRoute('/account')
+    await userEvent.click(await screen.findByRole('button', { name: 'Revoke laptop' }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent('laptop')
+    expect(dialog).toHaveTextContent(fx.tokenView.tokenId)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Revoke token' }))
+    // The row stays, badged: "this existed and stopped working then" is what
+    // somebody auditing a leak came here to read.
+    await waitFor(() => expect(screen.getByText('Revoked')).toBeInTheDocument())
+    expect(state.tokens[0].revokedAt).toBe(NOW)
+    expect(screen.queryByRole('button', { name: 'Revoke laptop' })).toBeNull()
+  })
+
+  it('keeps a failed revocation in the dialog that asked for it', async () => {
+    server.use(
+      http.delete('/api/v1/auth/tokens/:id', () =>
+        HttpResponse.json(
+          { error: 'internal', message: 'The token store is unreachable.' },
+          { status: 500 },
+        ),
+      ),
+    )
+    await renderRoute('/account')
+    await userEvent.click(await screen.findByRole('button', { name: 'Revoke laptop' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Revoke token' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The token store is unreachable.')
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('says what went wrong when the list cannot be loaded', async () => {
+    server.use(
+      http.get('/api/v1/auth/tokens', () =>
+        HttpResponse.json(
+          { error: 'internal', message: 'The token store is unreachable.' },
+          { status: 500 },
+        ),
+      ),
+    )
+    await renderRoute('/account')
+    expect(await screen.findByRole('alert')).toHaveTextContent('The token store is unreachable.')
+    expect(screen.getByRole('button', { name: copy.tryAgain })).toBeInTheDocument()
+  })
+})
+
+describe('finding the Account page', () => {
+  it('is linked beside Sign out on the projects page', async () => {
+    await renderRoute('/')
+    const link = await screen.findByRole('link', { name: copy.account })
+    expect(link).toHaveAttribute('href', '/account')
+    expect(screen.getByRole('button', { name: copy.signOut })).toBeInTheDocument()
+  })
+
+  it('is linked beside Sign out in the project sidebar', async () => {
+    await renderRoute('/p/acme/content')
+    const sidebar = await screen.findByRole('complementary', { name: 'Project' })
+    expect(within(sidebar).getByRole('link', { name: copy.account })).toHaveAttribute(
+      'href',
+      '/account',
+    )
+  })
+
+  it('is what the Keys page points a person at', async () => {
+    await renderRoute('/p/acme/settings/keys')
+    expect(await screen.findByText(copy.tokensAreForPeople)).toBeInTheDocument()
+  })
+})

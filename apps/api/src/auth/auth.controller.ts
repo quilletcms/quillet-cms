@@ -17,10 +17,11 @@ import { z } from 'zod'
 import { FieldValidationException, zodToFields } from '../common/errors/field-error'
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
 import { view } from '../openapi/components'
-import { SESSION_AUTH } from '../openapi/security'
+import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { AuthService } from './auth.service'
+import { ActorGuard } from './guards/actor.guard'
 import { RateLimitGuard } from './guards/rate-limit.guard'
-import { NOT_SIGNED_IN, SessionGuard } from './guards/session.guard'
+import { NOT_SIGNED_IN } from './guards/session.guard'
 import { OAuthSignInService } from './oauth/oauth-sign-in.service'
 import {
   OAUTH_COOKIE,
@@ -84,6 +85,15 @@ const REDIRECT = {
 }
 
 const PROVIDER_OFF = 'That way of signing in is not enabled here.'
+
+/**
+ * What an API key is told by a route about the person behind the request.
+ *
+ * A key belongs to a project, not to anybody: there is no profile to answer
+ * with, and no session to end. 403 rather than 401 because the credential is
+ * real and was understood — it is simply the wrong kind for this question.
+ */
+const KEY_IS_NOT_A_PERSON = 'An API key is not a person.'
 
 @Controller('api/v1/auth')
 @ApiResource('auth')
@@ -149,17 +159,26 @@ export class AuthController {
 
   @Post('logout')
   @HttpCode(204)
-  @UseGuards(SessionGuard)
+  @UseGuards(ActorGuard)
   @ApiRoute({
     id: 'auth.logout',
     summary: 'Sign out',
-    description: 'Destroys the session server-side and expires the cookie.',
-    auth: [SESSION_AUTH],
+    description:
+      'Destroys the session server-side and expires the cookie. A caller holding a ' +
+      'personal access token or an API key has no session to end: it answers 204 and ' +
+      'does nothing, because a credential that outlives this call is the honest answer ' +
+      'and revoking one is a different route.',
+    auth: [SESSION_AUTH, KEY_AUTH],
     status: 204,
     responseDescription: 'Signed out.',
     responseHeaders: SET_COOKIE,
   })
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    // Only a session has anything to end. A token authenticates as the person
+    // without any session behind it, so there is no cookie to clear and no
+    // store entry to destroy — and clearing a cookie the caller never sent
+    // would be an instruction about somebody else's browser (design §4.3).
+    if (req.actor?.kind !== 'user' || req.actor.via !== 'session') return
     await this.auth.logout(req.signedCookies?.[SESSION_COOKIE])
     // `SessionGuard` has already re-issued the cookie on the way in, and
     // `clearCookie` appends rather than replaces. Dropping the header first
@@ -270,24 +289,29 @@ export class AuthController {
   }
 
   @Get('me')
-  @UseGuards(SessionGuard)
+  @UseGuards(ActorGuard)
   @ApiRoute({
     id: 'auth.me',
     summary: 'The signed-in person',
-    description: 'Who the session cookie belongs to. Also refreshes the session’s idle timer.',
-    auth: [SESSION_AUTH],
+    description:
+      'Who the credential belongs to, and which credential it is: `session` for the ' +
+      'dashboard’s cookie — which this also refreshes the idle timer of — or `token` ' +
+      'for a personal access token.',
+    auth: [SESSION_AUTH, KEY_AUTH],
     status: 200,
-    response: view('UserView'),
-    responseDescription: 'The person the session belongs to.',
+    response: view('MeView'),
+    responseDescription: 'The person the credential belongs to.',
+    errors: ['forbidden'],
   })
   async me(@Req() req: Request) {
     const actor = req.actor
-    // The guard above always leaves a user actor behind; this narrows the type
-    // and turns a route accidentally mounted without it into a 401, not a crash.
-    if (actor?.kind !== 'user') throw new UnauthorizedException(NOT_SIGNED_IN)
+    // A project's API key is not a person and has no profile to answer with.
+    // The guard above also leaves an actor behind for one, so this is the check
+    // that says so — and it narrows the type for `via` below.
+    if (actor?.kind !== 'user') throw new ForbiddenException(KEY_IS_NOT_A_PERSON)
     const profile = await this.auth.profile(actor.userId)
     if (!profile) throw new UnauthorizedException(NOT_SIGNED_IN)
-    return profile
+    return { ...profile, via: actor.via }
   }
 
   private start(name: ProviderName, query: unknown, res: Response) {

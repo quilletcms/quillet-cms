@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useMe } from '@/api/hooks/auth'
 import { useProjects } from '@/api/hooks/projects'
+import { AccountLink } from '@/components/account-link'
 import { QuilletLogo } from '@/components/brand/logo'
 import { SignOutButton } from '@/components/sign-out-button'
 import { ThemeToggle } from '@/components/theme-toggle'
@@ -37,6 +38,7 @@ function ProjectsPage() {
         <QuilletLogo />
         <div className="flex items-center gap-2">
           <span className="truncate text-sm text-muted-foreground">{me.data?.email}</span>
+          <AccountLink />
           <ThemeToggle />
           <SignOutButton />
         </div>

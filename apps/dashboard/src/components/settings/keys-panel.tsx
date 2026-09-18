@@ -8,6 +8,7 @@ import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { copy } from '@/lib/copy'
 import { relativeTime } from '@/lib/relative-time'
 import { NewKeyDialog } from './new-key-dialog'
 import type { components } from '@/api/schema'
@@ -63,7 +64,12 @@ function KeysTable({ slug, environments }: Omit<KeysPanelProps, 'role'>) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        {/* A key can never be an owner, so the CLI refuses to create an
+            environment or mint a key with one. Somebody who has just met that
+            refusal comes here, which makes this the place to say what would
+            have worked. */}
+        <p className="max-w-xl text-sm text-muted-foreground">{copy.tokensAreForPeople}</p>
         <NewKeyDialog slug={slug} environments={environments} />
       </div>
 
