@@ -5507,6 +5507,11 @@
                           "type": "string",
                           "format": "date-time",
                           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
                         }
                       },
                       "required": [
@@ -5876,6 +5881,90 @@
         "tags": [
           "import"
         ]
+      },
+      "delete": {
+        "description": "Deletes the staged rows and every byte this import put in the store. A file the project was already holding is never touched — those bytes belong to a row that exists and that this import did not write. An import nobody aborts is swept within the hour, which does the same thing.",
+        "operationId": "import.abort",
+        "parameters": [
+          {
+            "name": "importId",
+            "required": true,
+            "in": "path",
+            "description": "The staged import’s id, as `POST …/import` answered it.",
+            "schema": {
+              "type": "string",
+              "example": "66f1c0b8a1b2c3d4e5f60718"
+            }
+          },
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug, as it was created — never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The staged import and its bytes are gone."
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "basic": []
+          }
+        ],
+        "summary": "Abort a staged import",
+        "tags": [
+          "import"
+        ]
       }
     },
     "/api/v1/projects/{project}/import/{importId}/assets/{id}": {
@@ -6019,6 +6108,154 @@
           }
         ],
         "summary": "Upload one archived file’s bytes",
+        "tags": [
+          "import"
+        ]
+      }
+    },
+    "/api/v1/projects/{project}/import/{importId}/commit": {
+      "post": {
+        "description": "One transaction per environment, in the `sync/bulk` shape: the asset rows (with the ids, the folders and the timestamps the archive gave them), then the `_schemas/` documents, then every other document with every version, every message, every author and every timestamp the archive carried — and the publish pointer at whichever version was live, which is the whole reason this route exists. `environments` narrows it; absent, every staged environment not yet written is committed. Bodies are **not** re-validated against the schemas: a restore puts back what was valid when it was written. What the schemas now in force refuse is reported under `warnings`, worded exactly as the validate action words it. Refused with 409 `assets_missing` while any needed byte has not arrived. If one environment’s transaction fails the others still commit: the answer is 207, `failed` names it, and the import stays staged so that environment alone can be retried. A commit that leaves nothing staged deletes the import.",
+        "operationId": "import.commit",
+        "parameters": [
+          {
+            "name": "importId",
+            "required": true,
+            "in": "path",
+            "description": "The staged import’s id, as `POST …/import` answered it.",
+            "schema": {
+              "type": "string",
+              "example": "66f1c0b8a1b2c3d4e5f60718"
+            }
+          },
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug, as it was created — never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "environments": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What was written, and what the schemas now in force make of it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportCommitView"
+                }
+              }
+            }
+          },
+          "207": {
+            "description": "Some environments committed and at least one did not; `failed` names each with its reason, and the import is still there to retry with.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportCommitView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The commit cannot run yet: some asset bytes have not arrived (`assets_missing`), or another commit of this import is still in flight (`conflict`). Nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AssetsMissing"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Conflict"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "basic": []
+          }
+        ],
+        "summary": "Write a staged archive into the project",
         "tags": [
           "import"
         ]

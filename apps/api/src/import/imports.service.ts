@@ -452,6 +452,7 @@ export class ImportsService {
         folderId: asset.folderId,
         createdBy: asset.createdBy,
         createdAt: new Date(asset.createdAt),
+        updatedAt: asset.updatedAt === undefined ? null : new Date(asset.updatedAt),
         reused: held !== undefined,
         // A reused asset's bytes are already in the store under this very key,
         // so there is nothing to ask for and nothing to remove on an abort.

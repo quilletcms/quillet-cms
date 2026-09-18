@@ -98,6 +98,10 @@ export class ImportAsset {
   @Prop({ type: Date, required: true })
   createdAt!: Date
 
+  /** When the file's mutable half last moved; absent in an older archive. */
+  @Prop({ type: Date, default: null })
+  updatedAt!: Date | null
+
   /** This project already holds the id with these bytes; nothing is uploaded. */
   @Prop({ default: false })
   reused!: boolean

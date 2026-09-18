@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
@@ -8,10 +9,11 @@ import {
   Post,
   Put,
   Req,
+  Res,
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common'
-import type { Request } from 'express'
+import type { Request, Response } from 'express'
 import { rm } from 'node:fs/promises'
 import type { ZodType } from 'zod'
 import { NOT_SIGNED_IN } from '../auth/guards/session.guard'
@@ -25,7 +27,14 @@ import { KEY_AUTH, SESSION_AUTH } from '../openapi/security'
 import { projectOf, ProjectRoleGuard } from '../projects/guards/project-role.guard'
 import { RequireRole } from '../projects/guards/require-role.decorator'
 import { RequireScope } from '../projects/guards/require-scope.decorator'
-import { COULD_NOT_RECEIVE, COULD_NOT_STAGE, stageImportSchema } from './inputs'
+import { ImportCommitService, type ImportCommitView } from './import-commit.service'
+import {
+  commitImportSchema,
+  COULD_NOT_COMMIT,
+  COULD_NOT_RECEIVE,
+  COULD_NOT_STAGE,
+  stageImportSchema,
+} from './inputs'
 import { readRawBody } from './raw-body'
 import {
   ImportsService,
@@ -59,6 +68,7 @@ function contextOf(req: Request): ImportContext {
 export class ImportController {
   constructor(
     private readonly imports: ImportsService,
+    private readonly commits: ImportCommitService,
     private readonly config: ConfigService,
   ) {}
 
@@ -160,6 +170,57 @@ export class ImportController {
     }
   }
 
+  @Post(':importId/commit')
+  @HttpCode(200)
+  @RequireRole('editor')
+  @RequireScope('content:write', 'content:publish')
+  @ApiRoute({
+    id: 'import.commit',
+    summary: 'Write a staged archive into the project',
+    description:
+      'One transaction per environment, in the `sync/bulk` shape: the asset rows (with ' +
+      'the ids, the folders and the timestamps the archive gave them), then the ' +
+      '`_schemas/` documents, then every other document with every version, every ' +
+      'message, every author and every timestamp the archive carried — and the publish ' +
+      'pointer at whichever version was live, which is the whole reason this route ' +
+      'exists. `environments` narrows it; absent, every staged environment not yet ' +
+      'written is committed. ' +
+      'Bodies are **not** re-validated against the schemas: a restore puts back what ' +
+      'was valid when it was written. What the schemas now in force refuse is reported ' +
+      'under `warnings`, worded exactly as the validate action words it. ' +
+      'Refused with 409 `assets_missing` while any needed byte has not arrived. If one ' +
+      'environment’s transaction fails the others still commit: the answer is 207, ' +
+      '`failed` names it, and the import stays staged so that environment alone can be ' +
+      'retried. A commit that leaves nothing staged deletes the import.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'importId'],
+    body: commitImportSchema,
+    status: 200,
+    response: view('ImportCommitView'),
+    responseDescription: 'What was written, and what the schemas now in force make of it.',
+    extraResponses: [
+      {
+        status: 207,
+        description:
+          'Some environments committed and at least one did not; `failed` names each ' +
+          'with its reason, and the import is still there to retry with.',
+        response: view('ImportCommitView'),
+      },
+    ],
+    errors: ['forbidden', 'notFound', 'importNotReady', 'validation'],
+  })
+  async commit(
+    @Req() req: Request,
+    @Param('importId') id: string,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<ImportCommitView> {
+    const input = parse(commitImportSchema, body, COULD_NOT_COMMIT)
+    const { status, view: answer } = await this.commits.commit(contextOf(req), id, input)
+    res.status(status)
+    return answer
+  }
+
   @Get(':importId')
   @RequireRole('editor')
   @RequireScope('content:write', 'content:publish')
@@ -180,6 +241,28 @@ export class ImportController {
   })
   async get(@Req() req: Request, @Param('importId') id: string): Promise<ImportStateView> {
     return this.imports.state(contextOf(req), id)
+  }
+
+  @Delete(':importId')
+  @HttpCode(204)
+  @RequireRole('editor')
+  @RequireScope('content:write', 'content:publish')
+  @ApiRoute({
+    id: 'import.abort',
+    summary: 'Abort a staged import',
+    description:
+      'Deletes the staged rows and every byte this import put in the store. A file the ' +
+      'project was already holding is never touched — those bytes belong to a row that ' +
+      'exists and that this import did not write. An import nobody aborts is swept ' +
+      'within the hour, which does the same thing.',
+    auth: [SESSION_AUTH, KEY_AUTH],
+    params: ['project', 'importId'],
+    status: 204,
+    responseDescription: 'The staged import and its bytes are gone.',
+    errors: ['forbidden', 'notFound'],
+  })
+  async abort(@Req() req: Request, @Param('importId') id: string): Promise<void> {
+    await this.imports.abort(contextOf(req), id)
   }
 }
 

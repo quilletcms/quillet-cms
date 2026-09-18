@@ -7,14 +7,24 @@ import { join } from 'node:path'
 import request from 'supertest'
 import { Asset, type AssetDocument } from '../src/assets/schemas/asset.schema'
 import { ASSET_STORE, originalKey, type AssetStore } from '../src/assets/store/asset-store'
+import { ImportsService } from '../src/import/imports.service'
+import {
+  ImportDocument,
+  type ImportDocumentDocument,
+} from '../src/import/schemas/import-document.schema'
+import { ProjectImport, type ProjectImportDocument } from '../src/import/schemas/import.schema'
 import { contentHash } from '../src/documents/content-hash'
-import { backup, stageBody, type Archive } from './helpers/archive'
+import { backup, documentPath, stageBody, type Archive } from './helpers/archive'
 import {
   assets,
+  basicAuth,
+  createKey,
   createProject,
+  delivery,
   docs,
   imports,
   registerAndLogin,
+  seedDocument,
   type AssetsClient,
   type DocumentsClient,
   type ImportClient,
@@ -184,6 +194,38 @@ describe('importing a project archive', () => {
       files: assets(app, cookie, project.slug),
     }
   }
+
+  /** The target project's environments, as the API reports them. */
+  async function environmentsOf(slug: string): Promise<{ id: string; key: string }[]> {
+    const answer = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${slug}/environments`)
+      .set('Cookie', cookie)
+      .expect(200)
+    return answer.body as { id: string; key: string }[]
+  }
+
+  function envIdOf(environments: { id: string; key: string }[], key: string): string {
+    const found = environments.find((one) => one.key === key)
+    if (!found) throw new Error(`no environment ${key}`)
+    return found.id
+  }
+
+  describe('the archive this suite builds', () => {
+    it('names every document the way format 1 does', async () => {
+      const source = await makeSource()
+      // The CLI writes `envs/<env>/documents/<key>.<locale>.json`, and this
+      // suite's fixture builder has to agree with that or it is proving the
+      // round trip of a format nothing else writes.
+      const paths = source.archive.documents.prod.map((entry) =>
+        documentPath('prod', String(entry.document.key), String(entry.document.locale)),
+      )
+      expect(paths).toContain('envs/prod/documents/landing/spring.en-US.json')
+      expect(paths).toContain('envs/prod/documents/landing/spring.de-DE.json')
+      expect(paths).toContain('envs/prod/documents/_schemas/hero.en-US.json')
+      // The `_index` the listing hides is in the archive all the same.
+      expect(paths).toContain('envs/prod/documents/landing/_index.en-US.json')
+    })
+  })
 
   describe('staging', () => {
     it('accepts a whole archive and says which bytes it still needs', async () => {
@@ -448,7 +490,344 @@ describe('importing a project archive', () => {
       expect(answer.body.assets.received).toContain(assetId)
     })
   })
+
+  describe('committing', () => {
+    /** Stages, uploads every needed byte, and commits — the whole restore. */
+    async function restore(source: Source, target: Target) {
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      for (const assetId of staged.body.assets.needed as string[]) {
+        await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      }
+      return { id, committed: await target.api.commit(id) }
+    }
+
+    it('puts the project back field for field', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const { id, committed } = await restore(source, target)
+      expect(JSON.stringify(committed.body.failed ?? [])).toBe('[]')
+      expect(committed.status).toBe(200)
+      expect(committed.body.committed).toEqual(['prod', 'staging'])
+      expect(committed.body.counts.published).toBe(2)
+
+      const restored = await backup(app, cookie, {
+        slug: target.project.slug,
+        projectId: target.project.id,
+        locales: LOCALES,
+        environments: ['prod', 'staging'],
+      })
+
+      // Every archived document, field for field: keys, locales, titles, tags,
+      // the schema binding, the publish pointer, and every version's number,
+      // hash, message, author and timestamps.
+      for (const env of ['prod', 'staging']) {
+        const before = source.archive.documents[env]
+        const after = restored.documents[env]
+        expect(after.map((one) => one.document.key)).toEqual(before.map((one) => one.document.key))
+        for (const [at, entry] of before.entries()) {
+          expect({ env, at, ...entry.document }).toEqual({ env, at, ...after[at].document })
+          expect(after[at].published).toBe(entry.published)
+          expect(after[at].versions).toEqual(entry.versions)
+        }
+      }
+
+      // The assets: the same ids, the same bytes, the same words around them —
+      // and the same folder, by the name path a person reads. Folder *ids* are
+      // deliberately not preserved (design §5.1): a folder is matched to an
+      // existing one of the same name or created, so comparing the raw id would
+      // be asserting the one thing the design says does not travel.
+      expect(byFolderPath(restored)).toEqual(byFolderPath(source.archive))
+      for (const [assetId, bytes] of source.archive.bytes) {
+        expect(restored.bytes.get(assetId)).toEqual(bytes)
+      }
+      expect(restored.folders.map((one) => one.name)).toEqual(
+        source.archive.folders.map((one) => one.name),
+      )
+
+      // The import is gone once nothing staged is left to write.
+      await target.api.get(id).expect(404)
+    })
+
+    it('serves the published version delivery served before, not the head', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      await restore(source, target)
+
+      const key = await createKey(app, cookie, target.project.slug, {
+        kind: 'delivery',
+        scopes: ['content:read'],
+        env: 'prod',
+      })
+      const read = await delivery(
+        app,
+        target.project.slug,
+        'prod',
+        basicAuth(key.keyId, key.secret),
+      )
+        .content('landing/spring')
+        .expect(200)
+      expect((read.body.content as { headline: string }).headline).toBe('Spring sale')
+      expect((read.body._meta as { version: number }).version).toBe(1)
+    })
+
+    it('refuses to commit while an asset’s bytes are missing', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+
+      const answer = await target.api.commit(staged.body.id as string).expect(409)
+      expect(answer.body).toMatchObject({
+        error: 'assets_missing',
+        assets: expect.arrayContaining([source.assetIds.logo]),
+      })
+      // Nothing was written.
+      const listed = await target.documents('prod').list().expect(200)
+      expect(listed.body.items).toEqual([])
+    })
+
+    it('commits one environment at a time when asked', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      for (const assetId of staged.body.assets.needed as string[]) {
+        await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      }
+
+      const first = await target.api.commit(id, { environments: ['staging'] }).expect(200)
+      expect(first.body.committed).toEqual(['staging'])
+      const state = await target.api.get(id).expect(200)
+      expect(state.body.committed).toEqual(['staging'])
+      expect((await target.documents('prod').list().expect(200)).body.items).toEqual([])
+
+      const second = await target.api.commit(id).expect(200)
+      expect(second.body.committed).toEqual(['prod'])
+      await target.api.get(id).expect(404)
+    })
+
+    it('commits the other environment when one of them fails', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      for (const assetId of staged.body.assets.needed as string[]) {
+        await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      }
+      // `prod` is made impossible to write between the staging and the commit:
+      // the unique (project, env, key, locale) index refuses the archive's own
+      // `landing/spring`, which aborts that transaction and nothing else.
+      await seedDocument(app, {
+        projectId: target.project.id,
+        envId: envIdOf(await environmentsOf(target.project.slug), 'prod'),
+        key: 'landing/spring',
+        content: { headline: 'in the way' },
+      })
+
+      const answer = await target.api.commit(id).expect(207)
+      expect(answer.body.committed).toEqual(['staging'])
+      expect(answer.body.failed).toHaveLength(1)
+      expect(answer.body.failed[0].env).toBe('prod')
+      // The import survives, so the failed environment can be retried on its own.
+      const state = await target.api.get(id).expect(200)
+      expect(state.body.committed).toEqual(['staging'])
+      expect(state.body.state).toBe('staging')
+    })
+
+    it('reports what the schemas now in force refuse, without refusing the restore', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      const documents = structuredClone(body.documents) as Record<string, unknown[]>
+      // The component gains a required field the archived bodies do not carry:
+      // exactly what happens to a backup taken before a schema moved on.
+      const schema = documents.prod.find(
+        (one) => (one as { document: { key: string } }).document.key === '_schemas/hero',
+      ) as { versions: { body: Record<string, unknown>; contentHash: string }[] }
+      schema.versions[0].body = {
+        ...schema.versions[0].body,
+        required: ['headline', 'subtitle'],
+        properties: {
+          ...(schema.versions[0].body.properties as object),
+          subtitle: { type: 'string' },
+        },
+      }
+      schema.versions[0].contentHash = contentHash(schema.versions[0].body)
+
+      const staged = await target.api.stage({ ...body, documents }).expect(201)
+      const id = staged.body.id as string
+      for (const assetId of staged.body.assets.needed as string[]) {
+        await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      }
+      const answer = await target.api.commit(id).expect(200)
+      expect(answer.body.warnings.length).toBeGreaterThan(0)
+      expect(answer.body.warnings).toContainEqual(
+        expect.objectContaining({ env: 'prod', key: 'landing/spring' }),
+      )
+      // And the document is there all the same: a restore is not refused over
+      // a rule that arrived after it was written.
+      await target.documents('prod').get('landing/spring').expect(200)
+    })
+  })
+
+  describe('aborting and expiry', () => {
+    /** Whether the store holds the bytes an asset id would be served from. */
+    async function stored(projectId: string, assetId: string): Promise<boolean> {
+      const store = app.get<AssetStore>(ASSET_STORE)
+      return (await store.head(originalKey(projectId, assetId))) !== null
+    }
+
+    it('deletes the staged rows and the bytes it received', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      const assetId = (staged.body.assets.needed as string[])[0]
+      await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      expect(await stored(target.project.id, assetId)).toBe(true)
+
+      await target.api.abort(id).expect(204)
+      await target.api.get(id).expect(404)
+      expect(await stored(target.project.id, assetId)).toBe(false)
+      expect(
+        await app
+          .get<Model<ImportDocumentDocument>>(getModelToken(ImportDocument.name))
+          .countDocuments({ importId: new Types.ObjectId(id) })
+          .exec(),
+      ).toBe(0)
+    })
+
+    it('leaves a reused file’s bytes alone', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      const archived = (body.assets as Record<string, unknown>[])[0]
+      await seedAsset(app, target.project.id, archived, source.archive.bytes)
+      const staged = await target.api.stage(body).expect(201)
+
+      await target.api.abort(staged.body.id as string).expect(204)
+      // The row that owns those bytes is still there, and so are they.
+      expect(await stored(target.project.id, String(archived.id))).toBe(true)
+      await target.files.get(String(archived.id)).expect(200)
+    })
+
+    it('sweeps an import that has run out of time, bytes and all', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      const assetId = (staged.body.assets.needed as string[])[0]
+      await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+
+      // Expired by hand rather than by waiting an hour: what the sweeper reads
+      // is `expiresAt`, and the interval it runs on is the module's.
+      await app
+        .get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
+        .updateOne({ _id: new Types.ObjectId(id) }, { $set: { expiresAt: new Date(0) } })
+        .exec()
+      expect(await app.get(ImportsService).sweep()).toBeGreaterThanOrEqual(1)
+
+      await target.api.get(id).expect(404)
+      expect(await stored(target.project.id, assetId)).toBe(false)
+    })
+  })
+
+  describe('who may import', () => {
+    /** A CLI key of the target project, as the `Authorization` header value. */
+    async function keyFor(target: Target, scopes: string[], env?: string): Promise<string> {
+      const key = await createKey(app, cookie, target.project.slug, {
+        kind: 'cli',
+        scopes,
+        ...(env ? { env } : {}),
+      })
+      return basicAuth(key.keyId, key.secret)
+    }
+
+    it('lets a key holding both write and publish stage and commit', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const auth = await keyFor(target, ['content:read', 'content:write', 'content:publish'])
+      const api = imports(app, auth, target.project.slug)
+
+      const staged = await api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      for (const assetId of staged.body.assets.needed as string[]) {
+        await api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      }
+      await api.commit(id).expect(200)
+    })
+
+    it('refuses a key that may write but not publish', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const auth = await keyFor(target, ['content:read', 'content:write'])
+
+      await imports(app, auth, target.project.slug).stage(stageBody(source.archive)).expect(403)
+    })
+
+    it('refuses a key bound to another environment', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      // Bound to `staging`, and the archive names `prod` as well.
+      const auth = await keyFor(
+        target,
+        ['content:read', 'content:write', 'content:publish'],
+        'staging',
+      )
+
+      await imports(app, auth, target.project.slug).stage(stageBody(source.archive)).expect(403)
+    })
+
+    it('refuses an archive that would not fit the project’s quota', async () => {
+      const source = await makeSource()
+      const narrow = await withTestApp({ env: { ASSET_PROJECT_QUOTA_BYTES: '1' } })
+      try {
+        const owner = await registerAndLogin(narrow.app)
+        const project = await createProject(narrow.app, owner.cookie, {
+          defaultLocale: 'en-US',
+          locales: LOCALES,
+        })
+        await request(narrow.app.getHttpServer())
+          .post(`/api/v1/projects/${project.slug}/environments`)
+          .set('Cookie', owner.cookie)
+          .send({ key: 'staging', name: 'Staging' })
+          .expect(201)
+
+        const answer = await imports(narrow.app, owner.cookie, project.slug)
+          .stage(stageBody(source.archive))
+          .expect(409)
+        expect(answer.body.error).toBe('quota_exceeded')
+      } finally {
+        await narrow.close()
+      }
+    }, 30_000)
+  })
 })
+
+/**
+ * An archive's assets with each `folderId` replaced by the folder's name path.
+ *
+ * What a round trip can actually promise about a folder: the tree is matched by
+ * name, so `Brand/Logos` comes back as `Brand/Logos` under a different id.
+ */
+function byFolderPath(archive: Archive): Record<string, unknown>[] {
+  const byId = new Map(archive.folders.map((folder) => [String(folder.id), folder]))
+  const pathOf = (id: string | null): string | null => {
+    const parts: string[] = []
+    let at = id
+    while (at !== null) {
+      const folder = byId.get(at)
+      if (!folder) break
+      parts.unshift(String(folder.name))
+      at = folder.parentId === null ? null : String(folder.parentId)
+    }
+    return parts.length > 0 ? parts.join('/') : null
+  }
+  return archive.assets.map((asset) => ({
+    ...asset,
+    folderId: pathOf(asset.folderId === null ? null : String(asset.folderId)),
+  }))
+}
 
 /** One asset row and its bytes, written exactly as the archive describes them. */
 async function seedAsset(

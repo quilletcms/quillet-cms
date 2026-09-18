@@ -83,6 +83,10 @@ import { WorkQueueService } from './work-queue.service'
     DocumentsQueryService,
     PublishingService,
     ResolverService,
+    // Exported for the import commit, which reports — rather than enforces —
+    // what the schemas now in force make of a restored environment. The same
+    // reader the validate action uses, so the two can never disagree.
+    SchemaValidationService,
     MongooseModule,
   ],
 })
