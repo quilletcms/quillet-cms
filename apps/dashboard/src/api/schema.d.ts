@@ -132,8 +132,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The signed-in person
-         * @description Who the credential belongs to, and which credential it is: `session` for the dashboard’s cookie — which this also refreshes the idle timer of — or `token` for a personal access token.
+         * Who this credential is
+         * @description Answers for whichever credential was sent, and `kind` says which. A person — the dashboard’s session cookie (`via: "session"`, whose idle timer this also refreshes) or a personal access token (`via: "token"`) — or a `cli` API key, named with the project and environment it may reach. A `delivery` key is refused, as it is everywhere on the management API.
          */
         get: operations["auth.me"];
         put?: never;
@@ -1253,6 +1253,16 @@ export interface components {
             error: "internal";
             message: string;
         };
+        /** @description An API key, as the credential holding it sees itself. */
+        KeyMeView: {
+            /** @enum {string} */
+            kind: "key";
+            keyId: string;
+            name: string;
+            project: string;
+            env: string | null;
+            scopes: ("content:read" | "content:write" | "content:publish" | "assets:private")[];
+        };
         /** @description An API key, without its secret. */
         KeyView: {
             id: string;
@@ -1311,14 +1321,8 @@ export interface components {
             /** @enum {string} */
             direction: "ltr" | "rtl";
         };
-        /** @description The signed-in person, and which credential they arrived with. */
-        MeView: {
-            id: string;
-            email: string;
-            name: string;
-            /** @enum {string} */
-            via: "session" | "token";
-        };
+        /** @description Whoever the credential belongs to: a person (`kind: "user"`), with how they signed in, or a `cli` API key (`kind: "key"`), with what it may reach. */
+        MeView: components["schemas"]["PersonMeView"] | components["schemas"]["KeyMeView"];
         /** @description One member of a project, and the role they hold in it. */
         MemberView: {
             userId: string;
@@ -1391,6 +1395,16 @@ export interface components {
             /** @enum {string} */
             error: "payload_too_large";
             message: string;
+        };
+        /** @description A signed-in person, and which credential they arrived with. */
+        PersonMeView: {
+            id: string;
+            email: string;
+            name: string;
+            /** @enum {string} */
+            kind: "user";
+            /** @enum {string} */
+            via: "session" | "token";
         };
         /** @description A personal access token, without its secret. */
         PersonalTokenView: {
@@ -2088,7 +2102,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The person the credential belongs to. */
+            /** @description The person or the key the credential belongs to. */
             200: {
                 headers: {
                     [name: string]: unknown;

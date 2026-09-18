@@ -11,11 +11,19 @@ describe('api', () => {
   it('resolves to the typed body on a 2xx', async () => {
     server.use(
       http.get('*/api/v1/auth/me', () =>
-        HttpResponse.json({ id: 'u1', email: 'igor@example.com', name: 'Igor' }),
+        HttpResponse.json({
+          kind: 'user',
+          id: 'u1',
+          email: 'igor@example.com',
+          name: 'Igor',
+          via: 'session',
+        }),
       ),
     )
     const { data } = await api.GET('/api/v1/auth/me')
-    expect(data?.email).toBe('igor@example.com')
+    // `auth/me` answers for a person or for a key, so the body is a union and
+    // reading an email off it means saying which half arrived first.
+    expect(data?.kind === 'user' && data.email).toBe('igor@example.com')
   })
 
   it('throws an ApiError carrying the envelope on a non-2xx', async () => {

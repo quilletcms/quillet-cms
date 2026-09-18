@@ -153,6 +153,7 @@ describe('sign in with a provider', () => {
       const me = await http().get('/api/v1/auth/me').set('Cookie', cookieHeader(res)).expect(200)
       const expected = name === 'github' ? OCTOCAT : ADA
       expect(me.body).toEqual({
+        kind: 'user',
         id: expect.any(String),
         email: expected.email,
         name: expected.name,
@@ -274,6 +275,7 @@ describe('sign in with a provider', () => {
     const second = await finish('github', await start('github'))
     const me = await http().get('/api/v1/auth/me').set('Cookie', cookieHeader(second)).expect(200)
     expect(me.body).toEqual({
+      kind: 'user',
       id,
       email: 'renamed@example.test',
       name: 'Octo Cat',

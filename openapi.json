@@ -496,12 +496,12 @@
     },
     "/api/v1/auth/me": {
       "get": {
-        "description": "Who the credential belongs to, and which credential it is: `session` for the dashboard’s cookie — which this also refreshes the idle timer of — or `token` for a personal access token.",
+        "description": "Answers for whichever credential was sent, and `kind` says which. A person — the dashboard’s session cookie (`via: \"session\"`, whose idle timer this also refreshes) or a personal access token (`via: \"token\"`) — or a `cli` API key, named with the project and environment it may reach. A `delivery` key is refused, as it is everywhere on the management API.",
         "operationId": "auth.me",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "The person the credential belongs to.",
+            "description": "The person or the key the credential belongs to.",
             "content": {
               "application/json": {
                 "schema": {
@@ -549,7 +549,7 @@
             "basic": []
           }
         ],
-        "summary": "The signed-in person",
+        "summary": "Who this credential is",
         "tags": [
           "auth"
         ]
@@ -9356,6 +9356,52 @@
         "additionalProperties": false,
         "description": "Something failed for a reason that is not the caller’s."
       },
+      "KeyMeView": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "key"
+            ]
+          },
+          "keyId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "env": {
+            "nullable": true,
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "content:read",
+                "content:write",
+                "content:publish",
+                "assets:private"
+              ]
+            }
+          }
+        },
+        "required": [
+          "kind",
+          "keyId",
+          "name",
+          "project",
+          "env",
+          "scopes"
+        ],
+        "additionalProperties": false,
+        "description": "An API key, as the credential holding it sees itself."
+      },
       "KeyView": {
         "type": "object",
         "properties": {
@@ -9540,33 +9586,15 @@
         "description": "One locale a project may be authored in."
       },
       "MeView": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/PersonMeView"
           },
-          "email": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "via": {
-            "type": "string",
-            "enum": [
-              "session",
-              "token"
-            ]
+          {
+            "$ref": "#/components/schemas/KeyMeView"
           }
-        },
-        "required": [
-          "id",
-          "email",
-          "name",
-          "via"
         ],
-        "additionalProperties": false,
-        "description": "The signed-in person, and which credential they arrived with."
+        "description": "Whoever the credential belongs to: a person (`kind: \"user\"`), with how they signed in, or a `cli` API key (`kind: \"key\"`), with what it may reach."
       },
       "MemberView": {
         "type": "object",
@@ -9799,6 +9827,42 @@
         ],
         "additionalProperties": false,
         "description": "The request body is bigger than `JSON_BODY_LIMIT`, or `ASSET_MAX_BYTES` on an upload. Mechanically actionable, which is why it has an envelope of its own: a client that reads this splits its batch and pushes again."
+      },
+      "PersonMeView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "user"
+            ]
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "session",
+              "token"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "name",
+          "kind",
+          "via"
+        ],
+        "additionalProperties": false,
+        "description": "A signed-in person, and which credential they arrived with."
       },
       "PersonalTokenView": {
         "type": "object",

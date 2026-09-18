@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { useAsset, type AssetView } from '@/api/hooks/assets'
-import { useMe } from '@/api/hooks/auth'
+import { usePerson } from '@/api/hooks/auth'
 import { Button } from '@/components/ui/button'
 import {
   Sheet,
@@ -81,7 +81,7 @@ function AssetSheetBody({
   // is what the preview reads.
   const query = useAsset(slug, initial.id, { placeholderData: initial })
   const asset = query.data ?? initial
-  const me = useMe()
+  const me = usePerson()
   const referrers = useAssetReferrers(slug, asset.id)
   const detailsId = useId()
   const [copied, setCopied] = useState<Copied>(null)
@@ -152,7 +152,7 @@ function AssetSheetBody({
               <time dateTime={asset.createdAt} title={asset.createdAt}>
                 {relativeTime(asset.createdAt)}
               </time>{' '}
-              by {author(asset.createdBy, me.data?.id)}
+              by {author(asset.createdBy, me?.id)}
             </dd>
           </dl>
 
