@@ -17,7 +17,7 @@ interface Referrer {
 }
 
 /** Grouped by document — env, key and locale — with the paths under each. */
-function group(usedBy: AssetUse[]): { referrers: Referrer[]; more: number } {
+export function group(usedBy: AssetUse[]): { referrers: Referrer[]; more: number } {
   const byDocument = new Map<string, Referrer>()
   let shown = 0
   for (const use of usedBy) {

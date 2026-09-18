@@ -1,3 +1,4 @@
+import { useState, type FormEvent } from 'react'
 import { Controller } from 'react-hook-form'
 import { z } from 'zod'
 import { useUpdateAsset, type AssetView } from '@/api/hooks/assets'
@@ -10,13 +11,18 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { FolderSelect } from './folder-select'
-import { VisibilityToggle } from './visibility-toggle'
+import { VisibilityConfirm } from './visibility-confirm'
+import { VisibilityToggle, type AssetVisibility } from './visibility-toggle'
 
 /**
- * What the alt text is for, said where it is written (spec §9.3).
+ * What the description is for, said where it is written (spec §9.3).
  *
- * Alt text is an accessibility feature, and a field labelled "Alt text" with
- * nothing under it is a field most people fill in with the filename. The
+ * It is the alt text on the wire, and an accessibility feature — but "Alt
+ * text" is a word from the markup rather than from the job, and a field
+ * labelled that with nothing under it is a field most people fill in with the
+ * filename. "Description" is what the rest of these screens now call it, and
+ * the sentence below is what says which description this is: the file's own,
+ * which every use of it inherits unless that use says otherwise. The
  * second sentence is the half that is usually missing: leaving it empty is a
  * decision a decorative image is entitled to, not a box left unticked.
  *
@@ -48,6 +54,19 @@ const RETRACTION_WARNING =
   'The link stops working straight away, but cached copies — in a CDN, or in ' +
   'someone’s browser — may stay readable for up to a year. Upload a file as ' +
   'private from the start if that matters.'
+
+/**
+ * That none of this belongs to one use of the file (spec §1).
+ *
+ * The sheet is opened from a tile, and a tile looks like a picture in a
+ * library — so the form under it reads as the place to describe *this*
+ * picture. It is not: the name, the description and the visibility are the
+ * file's own, shared by every document in every environment that shows it. The
+ * per-use description lives in the content field, and this sentence is what
+ * tells somebody which of the two they are editing.
+ */
+const SHARED_HELP =
+  'Name, description and visibility are shared by every use of this file, in every environment.'
 
 /** The API's own bounds, refused here first so the sentence arrives without a round trip. */
 const schema = z.object({
@@ -98,6 +117,11 @@ export function AssetDetailsForm({ slug, asset }: { slug: string; asset: AssetVi
   const update = useUpdateAsset(slug)
   const folders = useFolders(slug)
   const allFolders = folders.data?.items ?? []
+  // The visibility this save is waiting to be confirmed for, and `null` when
+  // nothing is waiting. Holding the *target* rather than the form values keeps
+  // the form the one place the values live: the confirmed save re-submits it,
+  // so a 422 still lands under the input it is about.
+  const [confirming, setConfirming] = useState<AssetVisibility | null>(null)
   const { form, submit, banner, pending } = useApiForm({
     schema,
     defaultValues: {
@@ -126,12 +150,31 @@ export function AssetDetailsForm({ slug, asset }: { slug: string; asset: AssetVi
     },
   })
 
+  /**
+   * A visibility change is asked about before it is made; everything else
+   * saves as it always did.
+   *
+   * Validated first: a confirmation over a form the API is about to refuse
+   * asks a question whose answer changes nothing, so an invalid form goes
+   * straight to the submit that puts the messages under the inputs.
+   */
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const next = form.getValues('visibility')
+    if (next === asset.visibility || !(await form.trigger())) {
+      await submit()
+      return
+    }
+    setConfirming(next)
+  }
+
   return (
-    <ApiForm form={form} onSubmit={submit} banner={banner}>
+    <ApiForm form={form} onSubmit={handleSubmit} banner={banner}>
+      <p className="text-xs text-muted-foreground">{SHARED_HELP}</p>
       <Field control={form.control} name="name" label="Name">
         {(field) => <Input {...field} aria-required="true" />}
       </Field>
-      <Field control={form.control} name="alt" label="Alt text" help={altHelp(asset.mime)}>
+      <Field control={form.control} name="alt" label="Description" help={altHelp(asset.mime)}>
         {(field) => <Textarea {...field} rows={3} />}
       </Field>
       {/* Only once the project has a folder, the same condition the Media
@@ -178,6 +221,22 @@ export function AssetDetailsForm({ slug, asset }: { slug: string; asset: AssetVi
           Save
         </Button>
       </div>
+      {/* Mounted only while it is being asked, so the usage query it runs is
+          made when somebody is waiting for the answer and not on every sheet
+          that is merely open. Cancelling unmounts it and leaves the form
+          exactly as it was — still dirty, still showing the new choice. */}
+      {confirming ? (
+        <VisibilityConfirm
+          slug={slug}
+          asset={asset}
+          to={confirming}
+          open
+          onOpenChange={(open) => {
+            if (!open) setConfirming(null)
+          }}
+          onConfirm={submit}
+        />
+      ) : null}
     </ApiForm>
   )
 }

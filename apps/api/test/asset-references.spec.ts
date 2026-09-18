@@ -1,6 +1,7 @@
 import {
   accepts,
   assetIdsOf,
+  assetUseProblem,
   assetPropertiesOf,
   assetPropertyAt,
   assetRefusal,
@@ -18,7 +19,8 @@ describe('asset references in a body', () => {
   it.each([
     [{ $asset: ID_A }, true],
     [{ $asset: 'anything' }, true],
-    [{ $asset: ID_A, alt: 'x' }, false],
+    [{ $asset: ID_A, alt: 'x' }, true],
+    [{ $asset: ID_A, width: 3 }, false],
     [{ $asset: 5 }, false],
     [{ $ref: 'landing/hero' }, false],
     [[{ $asset: ID_A }], false],
@@ -34,12 +36,26 @@ describe('asset references in a body', () => {
       link: { $ref: 'pages/other' },
     }
     expect(collectAssetReferences(body)).toEqual([
-      { path: 'hero.image', segments: ['hero', 'image'], id: ID_A },
-      { path: 'gallery.0', segments: ['gallery', '0'], id: ID_B },
-      { path: 'gallery.1.image', segments: ['gallery', '1', 'image'], id: ID_A },
+      {
+        path: 'hero.image',
+        segments: ['hero', 'image'],
+        id: ID_A,
+        use: {},
+        raw: { $asset: ID_A },
+      },
+      { path: 'gallery.0', segments: ['gallery', '0'], id: ID_B, use: {}, raw: { $asset: ID_B } },
+      {
+        path: 'gallery.1.image',
+        segments: ['gallery', '1', 'image'],
+        id: ID_A,
+        use: {},
+        raw: { $asset: ID_A },
+      },
     ])
     expect(assetIdsOf(collectAssetReferences(body))).toEqual([ID_B, ID_A].sort())
-    expect(collectAssetReferences({ $asset: ID_A })).toEqual([{ path: '', segments: [], id: ID_A }])
+    expect(collectAssetReferences({ $asset: ID_A })).toEqual([
+      { path: '', segments: [], id: ID_A, use: {}, raw: { $asset: ID_A } },
+    ])
     expect(collectAssetReferences('text')).toEqual([])
   })
 
@@ -48,8 +64,68 @@ describe('asset references in a body', () => {
     // ambiguous by construction; `segments` is what the delivery route writes
     // the resolved asset back by, and it cannot be.
     expect(collectAssetReferences({ 'a.b': { $asset: ID_A } })).toEqual([
-      { path: 'a.b', segments: ['a.b'], id: ID_A },
+      { path: 'a.b', segments: ['a.b'], id: ID_A, use: {}, raw: { $asset: ID_A } },
     ])
+  })
+})
+
+describe('a use with its own description', () => {
+  it('recognises alt, caption and decorative beside $asset', () => {
+    expect(
+      isAssetReference({ $asset: ID_A, alt: 'A tree', caption: 'Spring', decorative: false }),
+    ).toBe(true)
+    expect(isAssetReference({ $asset: ID_A, alt: '' })).toBe(true)
+    expect(isAssetReference({ $asset: ID_A, decorative: true })).toBe(true)
+  })
+
+  it('still refuses any other key', () => {
+    expect(isAssetReference({ $asset: ID_A, width: 3 })).toBe(false)
+    expect(isAssetReference({ $asset: ID_A, url: 'x' })).toBe(false)
+  })
+
+  it('collects the use with the reference', () => {
+    const [found] = collectAssetReferences({
+      hero: { $asset: ID_A, alt: 'A tree', decorative: false },
+    })
+    expect(found).toMatchObject({
+      path: 'hero',
+      segments: ['hero'],
+      id: ID_A,
+      use: { alt: 'A tree', decorative: false },
+    })
+  })
+
+  it('records an absent key as absent, not undefined', () => {
+    const [found] = collectAssetReferences({ hero: { $asset: ID_A } })
+    expect(found.use).toEqual({})
+    expect('alt' in found.use).toBe(false)
+  })
+
+  it('leaves a key of the wrong kind out of the use, whatever the body holds', () => {
+    // The save refuses one; delivery still reads bodies stored before this
+    // shape existed, where such an object was ordinary content nobody refused.
+    const [found] = collectAssetReferences({ hero: { $asset: ID_A, alt: 3, decorative: 'yes' } })
+    expect(found.use).toEqual({})
+  })
+
+  it('names the first key holding the wrong kind of value', () => {
+    expect(assetUseProblem({ $asset: ID_A, alt: 3 })).toEqual({
+      key: 'alt',
+      message: 'Enter a description of up to 500 characters.',
+    })
+    expect(assetUseProblem({ $asset: ID_A, alt: 'x'.repeat(501) })).toEqual({
+      key: 'alt',
+      message: 'Enter a description of up to 500 characters.',
+    })
+    expect(assetUseProblem({ $asset: ID_A, caption: null })).toEqual({
+      key: 'caption',
+      message: 'Enter a caption of up to 500 characters.',
+    })
+    expect(assetUseProblem({ $asset: ID_A, decorative: 'yes' })).toEqual({
+      key: 'decorative',
+      message: 'Decorative is either true or false.',
+    })
+    expect(assetUseProblem({ $asset: ID_A, alt: '', caption: 'c', decorative: true })).toBeNull()
   })
 })
 

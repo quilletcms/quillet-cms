@@ -2891,6 +2891,9 @@ function viewOfAsset(asset: StoredAsset): AssetView {
 }
 
 /** Every `{ "$asset": id }` in a body with its dotted path — `collectReferences` for files. */
+/** The keys a use of a file may carry beside `$asset` (the API's `USE_KEYS`). */
+const USE_KEYS = new Set(['alt', 'caption', 'decorative'])
+
 function collectAssets(content: unknown): { path: string; id: string }[] {
   const found: { path: string; id: string }[] = []
   const walk = (node: unknown, path: string[]): void => {
@@ -2901,7 +2904,11 @@ function collectAssets(content: unknown): { path: string; id: string }[] {
     if (node === null || typeof node !== 'object') return
     const keys = Object.keys(node)
     const value = (node as { $asset?: unknown }).$asset
-    if (keys.length === 1 && keys[0] === '$asset' && typeof value === 'string') {
+    // `$asset` plus, optionally, what this use says about the file — and
+    // nothing else, which is the API's own rule in `isAssetReference`. A
+    // pointer carrying a description is still a use, so the double's used-by
+    // answers and delete guard see what the real one sees.
+    if (typeof value === 'string' && keys.every((key) => key === '$asset' || USE_KEYS.has(key))) {
       found.push({ path: path.join('.'), id: value })
       return
     }

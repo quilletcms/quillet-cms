@@ -15,10 +15,14 @@ export interface ResolvedAsset {
   width: number | null
   height: number | null
   alt: string | null
+  caption: string | null
+  decorative: boolean
   variants: { widths: number[]; formats: string[] } | null
 }
 
-export type Asset = { $asset: string } | ResolvedAsset
+export type Asset =
+  | { $asset: string; alt?: string; caption?: string; decorative?: boolean }
+  | ResolvedAsset
 
 export interface Cta {
   _component?: 'cta'
