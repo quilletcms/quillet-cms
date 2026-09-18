@@ -379,13 +379,14 @@ function withoutContent(document: DocumentView): DocumentView {
   return row
 }
 
-/** The row a minted key leaves behind: everything about it but the secret. */
+/** The row a minted token leaves behind: everything about it but the secret. */
 function withoutTokenSecret(minted: MintedPersonalTokenView): PersonalTokenView {
   const row: Omit<MintedPersonalTokenView, 'secret'> & { secret?: string } = { ...minted }
   delete row.secret
   return row
 }
 
+/** The row a minted key leaves behind: everything about it but the secret. */
 function withoutSecret(minted: MintedKeyView): KeyView {
   const row: Omit<MintedKeyView, 'secret'> & { secret?: string } = { ...minted }
   delete row.secret
