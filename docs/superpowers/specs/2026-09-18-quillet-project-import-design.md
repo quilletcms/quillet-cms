@@ -54,7 +54,7 @@ Validation, all before a row is written, every failure a 422 by field or a 409:
 - Every target environment named in `documents` exists in the project (the import does not create environments) and holds **no documents** (deleted rows included): `409 not_empty` naming the environment. An import into a fresh environment is the intended shape; `envs create` first.
 - Every `(key, locale)` is a legal key and one of the project's locales; the project's locales must include every locale the archive uses (`422` on `locales`, listing the missing ones — add them to the project first).
 - Every archived version has `number ≥ 1`, numbers strictly increasing oldest to newest with no gaps, `contentHash === contentHash(body)` recomputed with the CMS's own function (`422` naming the document and version), and `published` is either null or one of the version numbers.
-- `assets`: every id matches `ASSET_ID_PATTERN`; an existing asset with the same id and different `sha256` is a `409 asset_conflict`; the sum of `size` of the assets to receive is checked against the project quota (`413 quota_exceeded`, the existing envelope).
+- `assets`: every id matches `ASSET_ID_PATTERN`; an existing asset with the same id and different `sha256` is a `409 asset_conflict`; the sum of `size` of the assets to receive is checked against the project quota (`409 quota_exceeded`, the envelope every quota refusal in this API already uses).
 - Every `{ "$asset": id }` pointer in every body names an id in `assets` or an asset the project already holds; otherwise `422` on the document. Every `{ "$ref": key }` names a key in the same environment's archive; otherwise `422` — a restore must not produce dangling references that `sync/bulk` would have refused.
 - Folders: names and parent paths from `folders.json`; ids are not preserved. Each archived folder is matched to an existing folder by name path or created at commit; the mapping old id → new id is recorded and applied to `folderId` on the asset rows at commit.
 
@@ -80,7 +80,7 @@ Answer: `200 { committed: [<env key>], counts: { documents, versions, assets, pu
 
 ### 5.4 `DELETE /import/:id` and expiry
 
-Abort deletes the staging rows and every received byte that belongs to an asset row that does not exist yet (a reused asset's bytes are never touched). Expiry does the same through a sweeper that runs on the TTL's schedule (`ImportsService.sweep`, on the interval the delivery cache's maintenance uses).
+Abort deletes the staging rows and every received byte that belongs to an asset row that does not exist yet (a reused asset's bytes are never touched). Expiry does the same through a sweeper (`ImportsService.sweep`) that runs on its own interval, because the TTL index removes the rows but cannot remove the bytes.
 
 ## 6. What the CLI does with it
 
