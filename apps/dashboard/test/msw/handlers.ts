@@ -193,6 +193,13 @@ function kindOf(value: unknown): string {
   return typeof value
 }
 
+/** The review route's own words, the API's verbatim. */
+const COULD_NOT_REVIEW = 'Could not record the review.'
+const SOURCE_NOT_REVIEWED = 'The source locale is not reviewed; translations are.'
+const SOURCE_MOVED = 'The source changed while you were reviewing. Refresh and look again.'
+const TRANSLATION_MOVED =
+  'This translation changed while you were reviewing. Refresh and look again.'
+
 function envelope(status: number, error: string, message: string) {
   return HttpResponse.json({ error, message }, { status })
 }
@@ -642,6 +649,63 @@ function verdict(
   if (review.sourceVersion !== source.version) return needs('source-changed')
   if (review.version !== row.version) return needs('translation-changed')
   return { ...reviewed, needed: false, reason: null }
+}
+
+/**
+ * Every project locale of one key, exactly as the API composes it: completeness
+ * from the same merge, review from the same verdict rules. Shared by the read
+ * route and by the review route, which answers with the whole view.
+ */
+function translationsViewOf(key: string) {
+  const rows = rowsInKeyOrder().filter((row) => row.key === key)
+  // A key no locale holds is the route addressing nothing, not an empty answer.
+  if (rows.length === 0) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
+  const byLocale = new Map(rows.map((row) => [row.locale, row]))
+  const source = byLocale.get(fx.project.defaultLocale)
+  // The shared paths of the schema in force, read the way the editor reads
+  // them: derived off the row rather than trusted from it, since the binding
+  // of a translation lives on another document.
+  const schemaName = viewOf(source ?? rows[0]).effectiveSchema
+  const bodies = schemaClosure()
+  const body = schemaName === null ? undefined : bodies[schemaName]
+  const shared = body === undefined ? new Set<string>() : sharedPathsOf(body, bodies)
+
+  const locales: TranslationStatus[] = fx.project.locales.map((locale) => {
+    const row = byLocale.get(locale)
+    if (!row) {
+      return {
+        locale,
+        state: 'missing',
+        fallbacks: [],
+        version: null,
+        publishedVersion: null,
+        review: null,
+      }
+    }
+    const numbers = { version: row.version, publishedVersion: row.publishedVersion }
+    if (locale === fx.project.defaultLocale) {
+      return { locale, state: 'source', fallbacks: [], ...numbers, review: null }
+    }
+    const review = verdict(row, source)
+    // md and text are merged whole, so a locale that holds one is either
+    // there or not — never half of it.
+    if (row.type !== 'json') {
+      return { locale, state: 'translated', fallbacks: [], ...numbers, review }
+    }
+    const fallbacks =
+      source === undefined
+        ? []
+        : deepMergeWithFallbacks(source.content, row.content, '', shared).fallbacks
+    return {
+      locale,
+      state: fallbacks.length > 0 ? 'partial' : 'translated',
+      fallbacks,
+      ...numbers,
+      review,
+    }
+  })
+  const view: TranslationsView = { key, defaultLocale: fx.project.defaultLocale, locales }
+  return HttpResponse.json(view)
 }
 
 export const handlers: RequestHandler[] = [
@@ -1259,56 +1323,44 @@ export const handlers: RequestHandler[] = [
   http.get('/api/v1/projects/:project/envs/:env/translations/*', ({ params, request }) => {
     const denied = refuse(String(params.project), 'viewer')
     if (denied) return denied
-    const key = keyOf(request, 'translations')
-    const rows = rowsInKeyOrder().filter((row) => row.key === key)
-    // A key no locale holds is the route addressing nothing, not an empty answer.
-    if (rows.length === 0) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
-    const byLocale = new Map(rows.map((row) => [row.locale, row]))
-    const source = byLocale.get(fx.project.defaultLocale)
-    // The shared paths of the schema in force, read the way the editor reads
-    // them: derived off the row rather than trusted from it, since the binding
-    // of a translation lives on another document.
-    const schemaName = viewOf(source ?? rows[0]).effectiveSchema
-    const bodies = schemaClosure()
-    const body = schemaName === null ? undefined : bodies[schemaName]
-    const shared = body === undefined ? new Set<string>() : sharedPathsOf(body, bodies)
+    return translationsViewOf(keyOf(request, 'translations'))
+  }),
 
-    const locales: TranslationStatus[] = fx.project.locales.map((locale) => {
-      const row = byLocale.get(locale)
-      if (!row) {
-        return {
-          locale,
-          state: 'missing',
-          fallbacks: [],
-          version: null,
-          publishedVersion: null,
-          review: null,
-        }
-      }
-      const numbers = { version: row.version, publishedVersion: row.publishedVersion }
-      if (locale === fx.project.defaultLocale) {
-        return { locale, state: 'source', fallbacks: [], ...numbers, review: null }
-      }
-      const review = verdict(row, source)
-      // md and text are merged whole, so a locale that holds one is either
-      // there or not — never half of it.
-      if (row.type !== 'json') {
-        return { locale, state: 'translated', fallbacks: [], ...numbers, review }
-      }
-      const fallbacks =
-        source === undefined
-          ? []
-          : deepMergeWithFallbacks(source.content, row.content, '', shared).fallbacks
-      return {
-        locale,
-        state: fallbacks.length > 0 ? 'partial' : 'translated',
-        fallbacks,
-        ...numbers,
-        review,
-      }
+  http.post('/api/v1/projects/:project/envs/:env/translations/*', async ({ params, request }) => {
+    const denied = refuse(String(params.project), 'editor')
+    if (denied) return denied
+    const path = new URL(request.url).pathname
+    if (!path.endsWith('/review')) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
+    // The splat carries the trailing `/review` with it, so the key is what is
+    // left once that segment is taken off.
+    const key = decodeKey(path.split('/').slice(KEY_SEGMENT, -1).join('/'))
+    const locale = localeOf(request)
+    if (!fx.project.locales.includes(locale)) {
+      return invalid({ locale: `This project does not have a ${locale} locale.` }, COULD_NOT_REVIEW)
+    }
+    if (locale === fx.project.defaultLocale) {
+      return invalid({ locale: SOURCE_NOT_REVIEWED }, COULD_NOT_REVIEW)
+    }
+    const row = state.documents.get(documentId(key, locale))
+    if (!row) return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
+    const source = state.documents.get(documentId(key, fx.project.defaultLocale))
+
+    const body = (await request.json()) as { sourceVersion?: number; version?: number }
+    // The same two checks the API makes inside its transaction, in the same
+    // order: the source first, because it is the one to look at first.
+    if (!source || source.version !== body.sourceVersion) {
+      return envelope(409, 'conflict', SOURCE_MOVED)
+    }
+    if (row.version !== body.version) return envelope(409, 'conflict', TRANSLATION_MOVED)
+
+    state.reviews.set(documentId(key, locale), {
+      sourceLocale: fx.project.defaultLocale,
+      sourceVersion: body.sourceVersion!,
+      version: body.version!,
+      reviewedBy: `user:${state.me?.id ?? 'u1'}`,
+      reviewedAt: new Date().toISOString(),
     })
-    const view: TranslationsView = { key, defaultLocale: fx.project.defaultLocale, locales }
-    return HttpResponse.json(view)
+    return translationsViewOf(key)
   }),
 
   http.get('/api/v1/projects/:project/envs/:env/types', ({ params, request }) => {
