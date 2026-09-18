@@ -2908,10 +2908,7 @@ function collectAssets(content: unknown): { path: string; id: string }[] {
     // nothing else, which is the API's own rule in `isAssetReference`. A
     // pointer carrying a description is still a use, so the double's used-by
     // answers and delete guard see what the real one sees.
-    if (
-      typeof value === 'string' &&
-      keys.every((key) => key === '$asset' || USE_KEYS.has(key))
-    ) {
+    if (typeof value === 'string' && keys.every((key) => key === '$asset' || USE_KEYS.has(key))) {
       found.push({ path: path.join('.'), id: value })
       return
     }

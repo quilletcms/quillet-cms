@@ -54,6 +54,17 @@ export function VisibilityConfirm({
   const grouped = references.data ? group(references.data.usedBy) : null
   const environments = grouped ? new Set(grouped.referrers.map((row) => row.env)).size : 0
   const documents = grouped ? grouped.referrers.length : 0
+  // `group()` stops after fifty *places*, so past that both numbers are floors:
+  // the places it did not read may be in documents and environments this list
+  // never names. "At least" is the honest word for a count that is one.
+  const capped = grouped !== null && grouped.more > 0
+
+  function used(): string {
+    if (documents === 0) return 'Not used by any document.'
+    const docs = `${documents} document${documents === 1 ? '' : 's'}`
+    const envs = `${environments} environment${environments === 1 ? '' : 's'}`
+    return `Used by ${capped ? 'at least ' : ''}${docs}, in ${capped ? 'at least ' : ''}${envs}:`
+  }
 
   return (
     <ConfirmDialog
@@ -75,9 +86,7 @@ export function VisibilityConfirm({
               ? 'Checking where this file is used…'
               : references.isError
                 ? 'Could not check where this file is used.'
-                : documents === 0
-                  ? 'Not used by any document.'
-                  : `Used by ${documents} document${documents === 1 ? '' : 's'}, in ${environments} environment${environments === 1 ? '' : 's'}:`}
+                : used()}
           </span>
           {grouped && grouped.referrers.length > 0 ? (
             <span role="list" className="mt-1 block">
@@ -91,9 +100,12 @@ export function VisibilityConfirm({
                 </span>
               ))}
               {/* Places, because that is what was counted — the same sentence
-                  the Used by panel shows for the same cap. */}
-              {grouped.more > 0 ? (
-                <span className="block text-muted-foreground">{`and ${grouped.more} more`}</span>
+                  the Used by panel shows for the same cap, and the reason the
+                  sentence above says "at least". */}
+              {capped ? (
+                <span className="block text-muted-foreground">
+                  {`and ${grouped.more} more place${grouped.more === 1 ? '' : 's'}`}
+                </span>
               ) : null}
             </span>
           ) : null}
