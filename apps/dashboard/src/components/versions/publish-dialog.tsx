@@ -26,7 +26,16 @@ interface PublishDialogProps {
   onOpenChange: (open: boolean) => void
   /** Why the last publish failed, if it did; the caller owns the mutation. */
   error: string | null
-  onConfirm: () => void | Promise<void>
+  /**
+   * The error's machine code, so a conflict can be answered rather than
+   * retried: a publish refused because the draft moved on is a summary that has
+   * gone out of date, and the only useful next step is a fresh one.
+   */
+  errorCode: string | null
+  /** Called when that failure is answered, so the caller can clear the mutation. */
+  onErrorCleared: () => void
+  /** Given the version the summary showed — what the person actually reviewed. */
+  onConfirm: (version: number) => void | Promise<void>
 }
 
 /**
@@ -55,10 +64,16 @@ export function PublishDialog({
   open,
   onOpenChange,
   error,
+  errorCode,
+  onErrorCleared,
   onConfirm,
 }: PublishDialogProps) {
   const impact = usePublishImpact(slug, env, document.key, document.locale, { enabled: open })
   const refused = (impact.data?.blockers.length ?? 0) > 0
+  // A draft that moved on between the summary and the press. Nothing on screen
+  // is wrong, it is simply about a version that is no longer the draft — so the
+  // offer is a fresh summary rather than the same press again.
+  const conflicted = errorCode === 'conflict'
 
   return (
     <ConfirmDialog
@@ -75,16 +90,29 @@ export function PublishDialog({
       }
       body={impact.data ? <Lists slug={slug} impact={impact.data} /> : null}
       action={
-        impact.isError ? (
+        conflicted ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              onErrorCleared()
+              void impact.refetch()
+            }}
+          >
+            Refresh summary
+          </Button>
+        ) : impact.isError ? (
           <Button variant="outline" size="sm" onClick={() => void impact.refetch()}>
             Try again
           </Button>
         ) : undefined
       }
       error={error ?? (impact.isError ? errorMessage(impact.error) : null)}
-      confirmDisabled={impact.data === undefined || impact.isError || refused}
+      confirmDisabled={impact.data === undefined || impact.isError || conflicted || refused}
       confirmLabel="Publish"
-      onConfirm={onConfirm}
+      // The button is unavailable while `impact.data` is undefined, so by the
+      // time this can run there is a summary and a version it was about.
+      onConfirm={() => onConfirm(impact.data!.version)}
     />
   )
 }

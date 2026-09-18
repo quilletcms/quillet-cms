@@ -609,7 +609,7 @@ function measure(
   return Object.fromEntries(attributed.map(({ path, message }) => [path, message]))
 }
 
-type Target = { key: string; locale?: string }
+type Target = { key: string; locale?: string; version?: number }
 
 export const handlers: RequestHandler[] = [
   // ── auth ──────────────────────────────────────────────────────────────────
@@ -1890,6 +1890,24 @@ async function publish(slug: string, request: Request, live: boolean): Promise<R
     if (!state.documents.has(id)) missing[target.key] = 'Document not found.'
   }
   if (Object.keys(missing).length > 0) return invalid(missing, message)
+
+  // The precondition, before anything is written: an entry that named a version
+  // the draft has moved past is a 409 for the whole batch, as the API's own
+  // check inside the transaction is.
+  const stale: string[] = []
+  for (const target of targets) {
+    if (target.version === undefined) continue
+    const locale = target.locale ?? fx.project.defaultLocale
+    const document = state.documents.get(documentId(target.key, locale)) as DocumentView
+    if (document.version === target.version) continue
+    stale.push(
+      `Version ${target.version} of "${target.key}" (${locale}) is no longer the current draft; ` +
+        `it is ${document.version === null ? 'gone' : `version ${document.version}`} now.`,
+    )
+  }
+  if (stale.length > 0) {
+    return envelope(409, 'conflict', `${stale.join(' ')} Refresh the summary and publish again.`)
+  }
 
   const results: PublishResult[] = targets.map((target) => {
     const locale = target.locale ?? fx.project.defaultLocale

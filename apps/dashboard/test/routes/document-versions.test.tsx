@@ -140,7 +140,11 @@ describe('publishing from the top bar', () => {
     await publish()
 
     expect(await within(topBar()).findByText('Published v1')).toBeInTheDocument()
-    expect(recorded.body).toEqual({ documents: [{ key: 'landing/hero', locale: 'en-US' }] })
+    // The version the summary showed, sent with it: confirming publishes what
+    // was reviewed rather than whatever is current when the button is pressed.
+    expect(recorded.body).toEqual({
+      documents: [{ key: 'landing/hero', locale: 'en-US', version: 1 }],
+    })
     // The German document is a different document with its own history, and
     // publishing this one says nothing about it.
     expect(state.documents.get(documentId('landing/hero', 'de-DE'))?.publishedVersion).toBeNull()
@@ -151,6 +155,34 @@ describe('publishing from the top bar', () => {
     await userEvent.click(within(topBar()).getByRole('button', { name: 'History' }))
     const sheet = await screen.findByRole('dialog')
     expect(within(within(sheet).getByRole('listitem')).getByText('Published')).toBeInTheDocument()
+  })
+
+  it('asks for a fresh summary when the draft moved on between the summary and the confirm', async () => {
+    await renderRoute(HERO)
+    await screen.findByRole('textbox', { name: 'Document content' })
+    await userEvent.click(within(topBar()).getByRole('button', { name: 'Publish' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Publish this document?' })
+    const confirm = within(dialog).getByRole('button', { name: 'Publish' })
+    await waitFor(() => expect(confirm).toBeEnabled())
+
+    // Somebody else saves v2 while the dialog is open.
+    const id = documentId('landing/hero', 'en-US')
+    const row = state.documents.get(id)!
+    state.documents.set(id, { ...row, version: 2, contentHash: 'v2' })
+
+    await userEvent.click(confirm)
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'is no longer the current draft',
+    )
+    expect(confirm).toBeDisabled()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Refresh summary' }))
+    await waitFor(() => expect(dialog).toHaveTextContent('Version 2 goes live'))
+    await waitFor(() => expect(confirm).toBeEnabled())
+
+    await userEvent.click(confirm)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(state.documents.get(id)?.publishedVersion).toBe(2)
   })
 
   it('flags the draft as ahead of what readers are getting, once it is saved', async () => {
