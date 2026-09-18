@@ -13,6 +13,7 @@ import { GitHubProvider } from './oauth/github.provider'
 import { GoogleProvider } from './oauth/google.provider'
 import { OAuthSignInService } from './oauth/oauth-sign-in.service'
 import { GITHUB_PROVIDER, GOOGLE_PROVIDER } from './oauth/provider'
+import { PersonalTokensController } from './personal-tokens/personal-tokens.controller'
 import { PersonalTokensService } from './personal-tokens/personal-tokens.service'
 import {
   PersonalToken,
@@ -36,7 +37,7 @@ import { SessionStore } from './session.store'
     // a key's parameters and under a key's concurrency bound.
     KeysModule,
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, PersonalTokensController],
   providers: [
     AuthService,
     SessionStore,

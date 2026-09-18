@@ -156,6 +156,8 @@ describe('sign in with a provider', () => {
         id: expect.any(String),
         email: expected.email,
         name: expected.name,
+        // A provider sign-in ends in the same session cookie a password does.
+        via: 'session',
       })
       const row = await users.findOne({ email: expected.email }).lean()
       expect(row?.passwordHash).toBeUndefined()
@@ -271,7 +273,12 @@ describe('sign in with a provider', () => {
     github.next = { ...OCTOCAT, email: 'other@example.test' }
     const second = await finish('github', await start('github'))
     const me = await http().get('/api/v1/auth/me').set('Cookie', cookieHeader(second)).expect(200)
-    expect(me.body).toEqual({ id, email: 'renamed@example.test', name: 'Octo Cat' })
+    expect(me.body).toEqual({
+      id,
+      email: 'renamed@example.test',
+      name: 'Octo Cat',
+      via: 'session',
+    })
     expect(await users.countDocuments()).toBe(1)
   })
 

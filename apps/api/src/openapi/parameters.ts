@@ -72,6 +72,21 @@ export const PATH_PARAMETERS = {
       'store and to name in a URL, not the database `id`.',
     schema: { type: 'string', pattern: '^qk_', example: 'qk_9f2cA1b3D4e5F6g7' },
   },
+  /**
+   * A personal access token's database id, as `GET /auth/tokens` reports it —
+   * not its public `tokenId`.
+   *
+   * Keyed `tokenDbId` here and named `id` on the wire because `id` is already
+   * taken by the asset id, whose pattern is nothing like this one. Revoking
+   * takes the row's id rather than the credential's, because the credential is
+   * the half somebody may have pasted into a terminal's history.
+   */
+  tokenDbId: {
+    name: 'id',
+    required: true,
+    description: 'The token’s id, as `GET /auth/tokens` reports it — never its `tokenId`.',
+    schema: { type: 'string', example: '66f1c0b8a1b2c3d4e5f60718' },
+  },
   folderId: {
     name: 'folderId',
     required: true,
