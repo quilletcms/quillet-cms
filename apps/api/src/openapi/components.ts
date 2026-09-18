@@ -10,7 +10,11 @@ import {
   inlinedAssetSchema,
 } from '../assets/views.schema'
 import { folderListSchema, folderViewSchema } from '../assets/folders/views.schema'
-import { authOptionsViewSchema, userViewSchema } from '../auth/views.schema'
+import { authOptionsViewSchema, meViewSchema, userViewSchema } from '../auth/views.schema'
+import {
+  mintedPersonalTokenViewSchema,
+  personalTokenViewSchema,
+} from '../auth/personal-tokens/views.schema'
 import {
   deliveryFolderMetaSchema,
   deliveryFolderSchema,
@@ -102,8 +106,11 @@ export const RESPONSE_VIEWS = {
   Liveness: livenessSchema,
   LocaleCatalogue: localeCatalogueSchema,
   LocaleView: localeViewSchema,
+  MeView: meViewSchema,
   MemberView: memberViewSchema,
   MintedKeyView: mintedKeyViewSchema,
+  MintedPersonalTokenView: mintedPersonalTokenViewSchema,
+  PersonalTokenView: personalTokenViewSchema,
   ProjectLimits: projectLimitsSchema,
   ProjectView: projectViewSchema,
   PublishBlocker: publishBlockerSchema,

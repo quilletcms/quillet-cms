@@ -22,6 +22,8 @@ import {
   type KeyView,
   type MemberView,
   type MintedKeyView,
+  type MintedPersonalTokenView,
+  type PersonalTokenView,
   type ProjectView,
   type PublishImpactView,
   type PublishResponse,
@@ -56,6 +58,10 @@ const BAD_CREDENTIALS = 'That email and password do not match.'
 const NO_SUCH_PROJECT = 'No such project.'
 const NO_SUCH_DOCUMENT = 'No such document.'
 const NO_SUCH_KEY = 'No such API key.'
+const NO_SUCH_TOKEN = 'No such token.'
+const COULD_NOT_CREATE_TOKEN = 'Could not create the token.'
+/** Far enough ahead to read as a live token, and fixed so a test can name it. */
+const EXPIRES = '2026-12-09T00:00:00.000Z'
 const NO_SUCH_ENVIRONMENT = 'No such environment.'
 const COULD_NOT_DELETE_ENVIRONMENT = 'Could not delete the environment.'
 const DEFAULT_CANNOT_BE_DELETED = 'The default environment cannot be deleted.'
@@ -370,6 +376,13 @@ function projectView(project: ProjectView): ProjectView {
 function withoutContent(document: DocumentView): DocumentView {
   const row = viewOf(document)
   delete row.content
+  return row
+}
+
+/** The row a minted token leaves behind: everything about it but the secret. */
+function withoutTokenSecret(minted: MintedPersonalTokenView): PersonalTokenView {
+  const row: Omit<MintedPersonalTokenView, 'secret'> & { secret?: string } = { ...minted }
+  delete row.secret
   return row
 }
 
@@ -746,7 +759,9 @@ export const handlers: RequestHandler[] = [
   // ── auth ──────────────────────────────────────────────────────────────────
   http.get('/api/v1/auth/me', () => {
     const me = session()
-    return isResponse(me) ? me : HttpResponse.json(me)
+    // Always a session: the dashboard has no way to hold a personal access
+    // token, which is exactly why the token routes refuse one.
+    return isResponse(me) ? me : HttpResponse.json({ ...me, via: 'session' })
   }),
 
   http.get('/api/v1/auth/options', () => HttpResponse.json(state.authOptions)),
@@ -792,6 +807,44 @@ export const handlers: RequestHandler[] = [
     state.accounts.push(account)
     state.me = account
     return HttpResponse.json(account, { status: 201 })
+  }),
+
+  // ── personal access tokens ────────────────────────────────────────────────
+  http.get('/api/v1/auth/tokens', () => {
+    const me = session()
+    return isResponse(me) ? me : HttpResponse.json(state.tokens)
+  }),
+
+  http.post('/api/v1/auth/tokens', async ({ request }) => {
+    const me = session()
+    if (isResponse(me)) return me
+    const body = (await request.json()) as { name?: string; expiresIn?: string | null }
+    if (!body.name?.trim()) return invalid({ name: 'Enter a name.' }, COULD_NOT_CREATE_TOKEN)
+
+    const minted: MintedPersonalTokenView = {
+      ...fx.mintedToken,
+      id: `t${state.tokens.length + 1}`,
+      name: body.name,
+      // The API computes the instant from the choice; the double only has to
+      // answer something that is a date when one was asked for, so that the
+      // Expires column has both cases to draw.
+      expiresAt: body.expiresIn ? EXPIRES : null,
+    }
+    // Newest first, as the API sorts them.
+    state.tokens.unshift(withoutTokenSecret(minted))
+    return HttpResponse.json(minted, { status: 201 })
+  }),
+
+  http.delete('/api/v1/auth/tokens/:id', ({ params }) => {
+    const me = session()
+    if (isResponse(me)) return me
+    const token = state.tokens.find((row) => row.id === String(params.id))
+    // Somebody else's id and one that never existed are the same answer here,
+    // as they are in the API.
+    if (!token) return envelope(404, 'not_found', NO_SUCH_TOKEN)
+    // Idempotent: revoking twice keeps the moment it first stopped working.
+    token.revokedAt ??= NOW
+    return new HttpResponse(null, { status: 204 })
   }),
 
   // ── locales ───────────────────────────────────────────────────────────────

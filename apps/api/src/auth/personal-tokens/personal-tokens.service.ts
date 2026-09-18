@@ -1,0 +1,171 @@
+import { Injectable } from '@nestjs/common'
+import { InjectModel } from '@nestjs/mongoose'
+import { Types, type Model } from 'mongoose'
+import { randomBytes } from 'node:crypto'
+import { SecretHasher, newSecret } from '../../common/secret-hasher'
+import { User, type UserDocument } from '../schemas/user.schema'
+import { PersonalToken, type PersonalTokenDocument } from './schemas/personal-token.schema'
+
+/**
+ * The `qt_` prefix is how a Basic header is routed to this collection rather
+ * than to `api_keys`, before any lookup (design §4.2). 16 bytes because the id
+ * is a public identifier rather than a secret, and a person may hold several.
+ */
+const TOKEN_ID_BYTES = 16
+
+/**
+ * How long a token may live, in the words the form offers.
+ *
+ * The choices are a closed set rather than a date the caller picks, because
+ * this is a field on a two-input form and "90 days" is a decision somebody can
+ * make in a second — where a date picker is a decision they postpone by
+ * choosing no expiry at all. `null` is that choice made deliberately.
+ */
+export const TOKEN_LIFETIMES = {
+  '30d': 30,
+  '90d': 90,
+  '365d': 365,
+} as const
+
+export type TokenLifetime = keyof typeof TOKEN_LIFETIMES
+
+/**
+ * The same choices as a list, for the request schema and for the document.
+ * Spelled out rather than taken from `Object.keys`, which types as `string[]`
+ * and would leave the contract describing a free-text field.
+ */
+export const TOKEN_LIFETIME_CHOICES = ['30d', '90d', '365d'] as const satisfies readonly [
+  TokenLifetime,
+  ...TokenLifetime[],
+]
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/**
+ * How stale `lastUsedAt` is allowed to get before it is written again — the
+ * same minute `KeysService` uses, and for the same reason: the field answers
+ * "is this credential still in use?" and nothing finer, so a burst of requests
+ * should cost one write rather than one write each.
+ */
+const LAST_USED_RESOLUTION_MS = 60_000
+
+@Injectable()
+export class PersonalTokensService {
+  /** When this process last wrote `lastUsedAt` for a token. See `recordUse`. */
+  private readonly noted = new Map<string, number>()
+
+  constructor(
+    @InjectModel(PersonalToken.name) private readonly tokens: Model<PersonalTokenDocument>,
+    @InjectModel(User.name) private readonly users: Model<UserDocument>,
+    private readonly secrets: SecretHasher,
+  ) {}
+
+  /**
+   * Mints a token for `userId` and returns its one and only secret alongside
+   * the row.
+   *
+   * `expiresIn` is turned into an instant here rather than in the controller
+   * because when a token stops working is what a token *is*, not how a request
+   * happened to spell it — anything that mints one gets the same arithmetic.
+   */
+  async mint(
+    userId: string,
+    name: string,
+    expiresIn: TokenLifetime | null,
+  ): Promise<{ token: PersonalTokenDocument; secret: string }> {
+    const secret = newSecret()
+    const token = await this.tokens.create({
+      userId: new Types.ObjectId(userId),
+      name,
+      tokenId: 'qt_' + randomBytes(TOKEN_ID_BYTES).toString('base64url'),
+      secretHash: await this.secrets.hash(secret),
+      expiresAt: expiresIn ? new Date(Date.now() + TOKEN_LIFETIMES[expiresIn] * DAY_MS) : null,
+    })
+    return { token, secret }
+  }
+
+  /** Every token this person ever minted, revoked ones included, newest first. */
+  async list(userId: string): Promise<PersonalTokenDocument[]> {
+    return this.tokens
+      .find({ userId: new Types.ObjectId(userId) })
+      .sort({ createdAt: -1 })
+      .exec()
+  }
+
+  /**
+   * Revokes one of `userId`'s own tokens. `false` means they have no such
+   * token — which is also the answer for somebody else's, so a stranger's id
+   * cannot be told apart from an id that never existed.
+   *
+   * Idempotent: revoking twice succeeds and leaves the original moment intact,
+   * because the interesting fact is when the token stopped working, not when
+   * somebody last pressed the button.
+   */
+  async revoke(userId: string, id: string): Promise<boolean> {
+    // A malformed id is a token nobody has, not a 500: the value comes
+    // straight off the URL, where anything at all can be typed.
+    if (!Types.ObjectId.isValid(id)) return false
+    const token = await this.tokens
+      .findOne({ _id: new Types.ObjectId(id), userId: new Types.ObjectId(userId) })
+      .exec()
+    if (!token) return false
+    if (!token.revokedAt) {
+      await this.tokens
+        .updateOne({ _id: token._id, revokedAt: null }, { $set: { revokedAt: new Date() } })
+        .exec()
+    }
+    return true
+  }
+
+  /**
+   * The token behind a set of Basic credentials, or `null` for every way that
+   * can fail — unknown, revoked, expired, wrong secret, or a person whose
+   * account is gone. One answer, because the caller has no business telling a
+   * stranger which of those it was.
+   *
+   * The user is loaded rather than assumed: deleting an account has to take its
+   * tokens with it immediately, and a row that only *refers* to a user would
+   * otherwise keep authenticating as somebody who no longer exists.
+   */
+  async verify(tokenId: string, secret: string): Promise<PersonalTokenDocument | null> {
+    const token = await this.tokens.findOne({ tokenId, revokedAt: null }).exec()
+    if (!token || (token.expiresAt && token.expiresAt.getTime() <= Date.now())) {
+      // Through the same decoy a missing key goes through, so that a token id
+      // nobody ever minted costs exactly what a wrong secret costs.
+      await this.secrets.verifyDecoy(secret)
+      return null
+    }
+    if (!(await this.secrets.verify(token.secretHash, secret))) return null
+
+    const user = await this.users.exists({ _id: token.userId }).exec()
+    if (!user) return null
+
+    this.recordUse(token)
+    return token
+  }
+
+  /**
+   * Notes that `token` was used, at a minute's resolution.
+   *
+   * Deliberately not awaited and deliberately swallowed, for the reasons
+   * `KeysService.recordUse` sets out at length: `lastUsedAt` is telemetry, and
+   * telemetry must never add latency to an authenticated request, never turn
+   * one into a 500, and never take the process down with an unhandled
+   * rejection. "Recent enough" is the later of what the row says and what this
+   * process has already sent, because the write is not awaited and the next
+   * request's `findOne` can easily overtake it.
+   */
+  private recordUse(token: PersonalTokenDocument): void {
+    const now = Date.now()
+    const last = Math.max(token.lastUsedAt?.getTime() ?? 0, this.noted.get(token.tokenId) ?? 0)
+    if (now - last < LAST_USED_RESOLUTION_MS) return
+
+    const stamp = new Date(now)
+    this.noted.set(token.tokenId, now)
+    token.lastUsedAt = stamp
+    void this.tokens
+      .updateOne({ _id: token._id }, { $set: { lastUsedAt: stamp } })
+      .exec()
+      .catch(() => {})
+  }
+}

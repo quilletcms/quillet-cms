@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { ChevronLeft } from 'lucide-react'
 import { useMe } from '@/api/hooks/auth'
+import { AccountLink } from '@/components/account-link'
 import { QuilletLogo } from '@/components/brand/logo'
 import { SignOutButton } from '@/components/sign-out-button'
 import { ThemeToggle } from '@/components/theme-toggle'
@@ -72,6 +73,7 @@ export function Sidebar({ project, environments, env }: SidebarProps) {
           <p className="truncate text-sm">{me.data?.name}</p>
           <p className="truncate text-xs text-muted-foreground">{me.data?.email}</p>
         </div>
+        <AccountLink />
         <ThemeToggle />
         <SignOutButton />
       </div>

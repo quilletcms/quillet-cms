@@ -13,6 +13,7 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
+import { Route as AppAccountRouteImport } from './routes/_app/account'
 import { Route as AppPProjectRouteImport } from './routes/_app/p.$project'
 import { Route as AppProjectsNewRouteImport } from './routes/_app/projects.new'
 import { Route as AppPProjectIndexRouteImport } from './routes/_app/p.$project/index'
@@ -48,6 +49,11 @@ const RegisterRoute = RegisterRouteImport.update({
 const AppIndexRoute = AppIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppAccountRoute = AppAccountRouteImport.update({
+  id: '/account',
+  path: '/account',
   getParentRoute: () => AppRoute,
 } as any)
 const AppPProjectRoute = AppPProjectRouteImport.update({
@@ -146,6 +152,7 @@ export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
+  '/account': typeof AppAccountRoute
   '/p/$project': typeof AppPProjectRouteWithChildren
   '/projects/new': typeof AppProjectsNewRoute
   '/p/$project/components': typeof AppPProjectComponentsRouteWithChildren
@@ -167,6 +174,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
+  '/account': typeof AppAccountRoute
   '/': typeof AppIndexRoute
   '/projects/new': typeof AppProjectsNewRoute
   '/p/$project/media': typeof AppPProjectMediaRoute
@@ -187,6 +195,7 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
+  '/_app/account': typeof AppAccountRoute
   '/_app/': typeof AppIndexRoute
   '/_app/p/$project': typeof AppPProjectRouteWithChildren
   '/_app/projects/new': typeof AppProjectsNewRoute
@@ -212,6 +221,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/register'
+    | '/account'
     | '/p/$project'
     | '/projects/new'
     | '/p/$project/components'
@@ -233,6 +243,7 @@ export interface FileRouteTypes {
   to:
     | '/login'
     | '/register'
+    | '/account'
     | '/'
     | '/projects/new'
     | '/p/$project/media'
@@ -252,6 +263,7 @@ export interface FileRouteTypes {
     | '/_app'
     | '/login'
     | '/register'
+    | '/_app/account'
     | '/_app/'
     | '/_app/p/$project'
     | '/_app/projects/new'
@@ -306,6 +318,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof AppIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/account': {
+      id: '/_app/account'
+      path: '/account'
+      fullPath: '/account'
+      preLoaderRoute: typeof AppAccountRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/p/$project': {
@@ -500,12 +519,14 @@ const AppPProjectRouteWithChildren = AppPProjectRoute._addFileChildren(
 )
 
 interface AppRouteChildren {
+  AppAccountRoute: typeof AppAccountRoute
   AppIndexRoute: typeof AppIndexRoute
   AppPProjectRoute: typeof AppPProjectRouteWithChildren
   AppProjectsNewRoute: typeof AppProjectsNewRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppAccountRoute: AppAccountRoute,
   AppIndexRoute: AppIndexRoute,
   AppPProjectRoute: AppPProjectRouteWithChildren,
   AppProjectsNewRoute: AppProjectsNewRoute,

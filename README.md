@@ -1695,6 +1695,44 @@ password, and a password attempt against it gets the same 401 as any wrong
 password. Each of the four provider routes carries its own per-address budget,
 like `login` and `register`.
 
+## Personal access tokens
+
+An API key belongs to a project and can never be an owner — so creating a
+project or an environment, editing settings, adding members and minting keys
+are all refused to one, on purpose. A **personal access token** is the other
+credential: a person mints one for themselves on the dashboard's **Account**
+page, and it authenticates as them, with their memberships and their roles, in
+every project. It is presented exactly as a key is, over HTTP basic with the
+token id as the user name and the secret as the password, so the CLI and
+anything else that can send a key can send a token with no change:
+
+```bash
+curl -s -u "$QUILLET_TOKEN_ID:$QUILLET_TOKEN_SECRET" \
+  -X POST localhost:3000/api/v1/projects/handbook/environments \
+  -H 'content-type: application/json' -d '{"key":"qa","name":"QA"}'
+```
+
+The secret is shown once, at creation, and stored only as an argon2 hash. A
+token carries no scopes and no project binding — it is the whole of what its
+owner may do — so an expiry is offered and 90 days is the default. It cannot
+mint or revoke tokens, including its own successor: that is a session-only act,
+so the credential itself cannot be quietly replaced by whoever holds it.
+`GET /api/v1/auth/me` reports `via: "session" | "token"`, which is how a client
+can say which it is holding. Each token also spends its own rate-limit budget,
+keyed by its token id exactly as a key's is, rather than its owner's.
+
+**What revoking reaches, and what it does not.** Revoking a token — or deleting
+the person's account — stops _that token_ working immediately: the next request
+it makes is a 401. It reaches nothing the token did while it was live. A token
+is the person, so it could mint `cli` and `delivery` keys, add members, create
+environments and publish; none of that is undone by revoking it, and a key
+minted through a token outlives the token by design. So treat a leaked token as
+a leaked session: revoke it, then go and look at what appeared while it was
+live. The project's Keys page is where to start — `createdAt` says what was
+minted and `lastUsedAt` says which of them has been used since — and the members
+list is where to check that nobody was added. Revoke or remove anything you did
+not do yourself.
+
 ## Configuration
 
 Every variable is read and validated once at boot by
@@ -2212,6 +2250,24 @@ change in behaviour — they were true before and undocumented.
   `/login?error=<code>&provider=<name>`; the codes are `oauth_state`,
   `oauth_denied`, `oauth_no_email`, `oauth_not_member` and `oauth_failed`.
 - `UserView` is unchanged.
+
+### What changed for clients in the personal-token work
+
+- `GET`, `POST /api/v1/auth/tokens` and `DELETE /api/v1/auth/tokens/{id}`
+  (`auth.tokens`, `auth.createToken`, `auth.revokeToken`) are new and session
+  only: a request carrying a token or an API key is refused with `403`, because
+  a credential that could mint its own successor could outlive being revoked.
+  `POST` takes `{ name, expiresIn?: "30d" | "90d" | "365d" | null }` and answers
+  `MintedPersonalTokenView` — the only response that ever carries the `secret`.
+- The `basic` security scheme now also accepts `tokenId:secret`. A token
+  authenticates against the management API as the person who minted it; `/d/v1`
+  is unchanged and takes delivery keys only.
+- `GET /api/v1/auth/me` answers `MeView` — `UserView` plus
+  `via: "session" | "token"` — rather than `UserView`. `login` and `register`
+  still answer `UserView`: `via` describes the credential a request arrived
+  with, and `register` signs nobody in.
+- `POST /api/v1/auth/logout` accepts a token or a key and answers `204` without
+  doing anything: there is no session behind either to end.
 
 ## Layout
 
