@@ -276,6 +276,25 @@ function seed(): HandlerState {
 export const state: HandlerState = seed()
 
 /** Puts the world back. Called from `test/setup.ts`'s `afterEach`. */
+/**
+ * Rewrites a seeded row's body — the draft's and the live version's alike.
+ *
+ * The publish summary asks what the *published* body points at, so a test that
+ * only rewrote the row would be seeding a document whose live version still
+ * says what the seed said. Two writes rather than one, for the same reason the
+ * API keeps `publishedRefs` beside `refs`.
+ */
+export function setBodies(key: string, locale: string, content: unknown): void {
+  const id = documentId(key, locale)
+  const row = state.documents.get(id)
+  if (!row) throw new Error(`setBodies: no seeded row for ${key}@${locale}`)
+  state.documents.set(id, { ...row, type: 'json', content })
+  state.versions.set(
+    id,
+    (state.versions.get(id) ?? []).map((version) => ({ ...version, content })),
+  )
+}
+
 export function resetFixtures(): void {
   Object.assign(state, seed())
 }

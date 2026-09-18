@@ -51,6 +51,16 @@ interface ConfirmDialogProps {
    * something that can be pressed.
    */
   action?: ReactNode
+  /**
+   * Part of the answer that is not flat text — a list of links, above all.
+   *
+   * Rendered after the description and *outside* it, for the reason `action`
+   * is: `DialogDescription` is what Radix wires as `aria-describedby`, and a
+   * screen reader reads that target as one sentence — so an anchor in there is
+   * announced as part of the prose rather than as something that can be
+   * followed.
+   */
+  body?: ReactNode
   confirmLabel: string
   /** The exact thing being destroyed, shown verbatim (spec §9.2). */
   target: string
@@ -100,6 +110,7 @@ export function ConfirmDialog({
   title,
   description,
   action,
+  body,
   confirmLabel,
   target,
   error = null,
@@ -164,6 +175,8 @@ export function ConfirmDialog({
             ) : null}
           </DialogDescription>
         </DialogHeader>
+
+        {body ? <div className="-mt-2 text-sm">{body}</div> : null}
 
         {action ? <div className="-mt-2 text-sm">{action}</div> : null}
 

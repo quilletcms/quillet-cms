@@ -1,7 +1,10 @@
+import { Link } from '@tanstack/react-router'
 import { errorMessage, pathLedMessage } from '@/api/errors'
 import { usePublishImpact } from '@/api/hooks/publishing'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Button } from '@/components/ui/button'
+import { folderOf } from '@/lib/key'
+import { documentPath } from '@/lib/tree'
 import type { components } from '@/api/schema'
 
 type DocumentView = components['schemas']['DocumentView']
@@ -9,6 +12,11 @@ type PublishImpactView = components['schemas']['PublishImpactView']
 
 /** Rows listed before the summary starts counting; the API caps at 200 per hop. */
 const MAX_LISTED = 50
+
+/** A small count as a person says it; the numeral wherever there is no word for it. */
+function inWords(count: number): string {
+  return ['zero', 'one', 'two', 'three', 'four', 'five'][count] ?? String(count)
+}
 
 interface PublishDialogProps {
   slug: string
@@ -33,6 +41,12 @@ interface PublishDialogProps {
  * A refusal the API already knows about disables the button rather than
  * letting the press fail: the dialog is then the explanation, and the fix is
  * elsewhere — usually "publish the thing this points at first".
+ *
+ * A summary that failed to *re*fresh disables it too. The old answer is still
+ * on screen, because throwing it away would leave the person staring at an
+ * empty dialog; but it is an answer about a moment that has passed, and
+ * confirming over it would be exactly the blind confirmation the retry exists
+ * to prevent.
  */
 export function PublishDialog({
   slug,
@@ -44,8 +58,7 @@ export function PublishDialog({
   onConfirm,
 }: PublishDialogProps) {
   const impact = usePublishImpact(slug, env, document.key, document.locale, { enabled: open })
-  const problems = impact.data ? Object.entries(impact.data.problems) : []
-  const refused = problems.length > 0
+  const refused = (impact.data?.blockers.length ?? 0) > 0
 
   return (
     <ConfirmDialog
@@ -55,11 +68,12 @@ export function PublishDialog({
       target={`${document.key} (${document.locale})`}
       description={
         impact.data ? (
-          <Summary impact={impact.data} problems={problems} />
+          <Summary impact={impact.data} />
         ) : impact.isError ? null : (
           'Checking what this changes…'
         )
       }
+      body={impact.data ? <Lists slug={slug} impact={impact.data} /> : null}
       action={
         impact.isError ? (
           <Button variant="outline" size="sm" onClick={() => void impact.refetch()}>
@@ -68,7 +82,7 @@ export function PublishDialog({
         ) : undefined
       }
       error={error ?? (impact.isError ? errorMessage(impact.error) : null)}
-      confirmDisabled={impact.data === undefined || refused}
+      confirmDisabled={impact.data === undefined || impact.isError || refused}
       confirmLabel="Publish"
       onConfirm={onConfirm}
     />
@@ -76,26 +90,16 @@ export function PublishDialog({
 }
 
 /**
- * What publishing would change, in the order it matters.
+ * What publishing would change, as flat text.
  *
- * Spans all the way down, lists included. This is rendered inside
- * `ConfirmDialog`'s description, which Radix wires as the dialog's
- * `aria-describedby` and renders as a `<p>` — so a `<ul>` or a `<div>` in here
- * is a block inside a paragraph, which is invalid HTML React warns about and
- * which browsers repair by closing the paragraph early. `role="list"` and
- * `role="listitem"` carry the semantics a screen reader needs, and
- * `display: list-item` carries the markers, without any of the nesting.
+ * Spans all the way down. This is rendered inside `ConfirmDialog`'s
+ * description, which Radix wires as the dialog's `aria-describedby` and renders
+ * as a `<p>` — so a `<ul>` or a `<div>` in here is a block inside a paragraph,
+ * which is invalid HTML React warns about and which browsers repair by closing
+ * the paragraph early. The lists live in `body` for that reason, and because
+ * the links in them have to be reachable rather than read out as prose.
  */
-function Summary({
-  impact,
-  problems,
-}: {
-  impact: PublishImpactView
-  problems: [string, string][]
-}) {
-  const listed = impact.affects.slice(0, MAX_LISTED)
-  const more = impact.affects.length - listed.length
-  const count = impact.affects.length
+function Summary({ impact }: { impact: PublishImpactView }) {
   return (
     <>
       <span className="block">
@@ -103,27 +107,6 @@ function Summary({
           ? `Version ${impact.version} is already live. Publishing again changes nothing.`
           : `Version ${impact.version} goes live for readers.`}
       </span>
-      {count > 0 ? (
-        <>
-          <span className="mt-2 block">
-            {`It also updates ${count} live document${count === 1 ? '' : 's'} that use${count === 1 ? 's' : ''} this one:`}
-          </span>
-          <span role="list" className="mt-1 block list-disc pl-5 font-mono text-xs">
-            {listed.map((row) => (
-              <span
-                role="listitem"
-                className="list-item"
-                key={`${row.key}@${row.locale}`}
-              >{`${row.key} (${row.locale})`}</span>
-            ))}
-          </span>
-          {more > 0 || impact.affectsTruncated ? (
-            <span className="block text-muted-foreground">
-              {more > 0 ? `and ${more} more` : 'and more'}
-            </span>
-          ) : null}
-        </>
-      ) : null}
       {impact.fallbackLocales.length > 0 ? (
         <span className="mt-2 block">
           {impact.fallbackLocales.length === 1
@@ -131,18 +114,90 @@ function Summary({
             : `Readers in ${impact.fallbackLocales.join(', ')} get this version too: those locales have no published translation of their own.`}
         </span>
       ) : null}
-      {problems.length > 0 ? (
+    </>
+  )
+}
+
+/**
+ * The two lists, each under the sentence that introduces it.
+ *
+ * Outside the description, so an affected document is a link somebody can
+ * follow rather than a key they have to retype. Each opens in a new tab: the
+ * review asks for a way to look at what a publish would change *without*
+ * discarding the draft underneath, and a new tab is exactly that — the editor,
+ * its unsaved guard and this very dialog are all still there afterwards.
+ */
+function Lists({ slug, impact }: { slug: string; impact: PublishImpactView }) {
+  const listed = impact.affects.slice(0, MAX_LISTED)
+  const more = impact.affects.length - listed.length
+  const count = impact.affects.length
+  // Every number read off the answer rather than restated here: a dialog that
+  // owned its own copy of the API's caps would go on claiming them after the
+  // API changed its mind.
+  const limits = impact.affectsTruncated
+    ? `Showing the first ${listed.length}. The list stops at ${impact.affectsLimit} documents per level, ${inWords(impact.affectsDepth)} levels deep, so there may be more.`
+    : more > 0
+      ? `and ${more} more`
+      : null
+
+  return (
+    <>
+      {count > 0 ? (
         <>
-          <span className="mt-2 block text-destructive">Publishing would be refused:</span>
-          <span role="list" className="mt-1 block list-disc pl-5 text-xs">
-            {problems.map(([path, message]) => (
-              <span role="listitem" className="list-item" key={path}>
-                {pathLedMessage(path, message)}
-              </span>
+          <p>
+            {`It also updates ${count} live document${count === 1 ? '' : 's'} that use${count === 1 ? 's' : ''} this one:`}
+          </p>
+          <ul className="mt-1 list-disc pl-5 font-mono text-xs">
+            {listed.map((row) => (
+              <li key={`${row.key}@${row.locale}`}>
+                <Link
+                  to={documentPath(slug, row.key)}
+                  search={(current) => ({
+                    ...current,
+                    locale: row.locale,
+                    prefix: folderOf(row.key),
+                  })}
+                  target="_blank"
+                  rel="noopener"
+                  className="underline-offset-4 hover:underline"
+                >{`${row.key} (${row.locale})`}</Link>
+              </li>
             ))}
-          </span>
+          </ul>
+          {limits ? <p className="text-muted-foreground">{limits}</p> : null}
         </>
       ) : null}
+      {impact.blockers.length > 0 ? (
+        <>
+          <p className="mt-2 text-destructive">Publishing would be refused:</p>
+          <ul className="mt-1 list-disc pl-5 text-xs">
+            {impact.blockers.map((blocker) => (
+              <li key={blocker.path}>
+                {pathLedMessage(blocker.path, blocker.message)}
+                {blocker.target === null ? null : (
+                  <OpenTarget slug={slug} target={blocker.target} />
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+    </>
+  )
+}
+
+/** The link a blocker about another document carries: that document, in a new tab. */
+function OpenTarget({ slug, target }: { slug: string; target: string }) {
+  return (
+    <>
+      {' '}
+      <Link
+        to={documentPath(slug, target)}
+        search={(current) => ({ ...current, prefix: folderOf(target) })}
+        target="_blank"
+        rel="noopener"
+        className="underline underline-offset-4"
+      >{`Open ${target}`}</Link>
     </>
   )
 }
