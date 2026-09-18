@@ -50,12 +50,12 @@ export async function endSession(queryClient: QueryClient): Promise<void> {
  * user the `GET` would return, and a refetch here would race the navigation
  * that follows.
  *
- * `via: 'session'` is the one thing the sign-in response does not carry and
- * `GET /auth/me` does — and it is true by construction here, because what just
- * happened is a session being started. The dashboard never holds a personal
- * access token, so this seed can never be wrong.
+ * `kind` and `via` are what the sign-in response does not carry and
+ * `GET /auth/me` does — and both are true by construction here, because what
+ * just happened is a *person* starting a *session*. The dashboard holds no
+ * other kind of credential, so this seed can never be wrong.
  */
 export function beginSession(queryClient: QueryClient, user: UserView): void {
   queryClient.clear()
-  queryClient.setQueryData(qk.me(), { ...user, via: 'session' } satisfies MeView)
+  queryClient.setQueryData(qk.me(), { kind: 'user', ...user, via: 'session' } satisfies MeView)
 }

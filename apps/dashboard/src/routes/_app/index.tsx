@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { useMe } from '@/api/hooks/auth'
+import { usePerson } from '@/api/hooks/auth'
 import { useProjects } from '@/api/hooks/projects'
 import { AccountLink } from '@/components/account-link'
 import { QuilletLogo } from '@/components/brand/logo'
@@ -28,7 +28,7 @@ export const Route = createFileRoute('/_app/')({
  */
 function ProjectsPage() {
   const projects = useProjects()
-  const me = useMe()
+  const me = usePerson()
   const hasProjects = projects.data && projects.data.length > 0
   useDocumentTitle('Projects')
 
@@ -37,7 +37,7 @@ function ProjectsPage() {
       <header className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
         <QuilletLogo />
         <div className="flex items-center gap-2">
-          <span className="truncate text-sm text-muted-foreground">{me.data?.email}</span>
+          <span className="truncate text-sm text-muted-foreground">{me?.email}</span>
           <AccountLink />
           <ThemeToggle />
           <SignOutButton />

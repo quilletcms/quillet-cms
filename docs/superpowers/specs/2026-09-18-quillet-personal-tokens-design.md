@@ -77,6 +77,8 @@ DELETE /auth/tokens/:id            → 204   revoke (own token only; another use
 
 `GET /auth/me` gains `via: 'session' | 'token'` so a client can tell how it is signed in; `UserView` is otherwise unchanged.
 
+**Amended after running the CLI (2026-09-19).** Two things were wrong with that sentence in practice. `UserView` is also what `register` answers — to somebody with no credential at all — so `via` could only have been optional there; and the route was session-only, so the `cli` key the CLI usually holds was refused by the one route that exists to answer "who am I?". `auth/me` therefore answers its own view, `MeView`, a union discriminated on `kind`: `{ kind: 'user', id, email, name, via }` for a session or a token, and `{ kind: 'key', keyId, name, project, env, scopes }` for a `cli` key, with `project` the slug and `env` the environment's key or `null`. A `delivery` key is refused with the same `DELIVERY_KEY_ON_MANAGEMENT_API` 403 it gets everywhere else on `/api/v1`. `login` and `register` still answer `UserView`.
+
 ## 6. Dashboard
 
 An **Account** page at `/account`, reachable from the user menu in the header beside "Sign out". One card, "Personal access tokens": the list (name, created, last used, expires, a *Revoke* button with the same confirmation pattern the Keys page uses), and a *New token* form (name, expiry choice defaulting to 90 days) whose result shows the secret once with a copy button and the sentence *"Copy it now — it is not shown again."*, as the Keys page does. Revoked tokens are listed struck through for the session and hidden after a reload, as revoked keys are.

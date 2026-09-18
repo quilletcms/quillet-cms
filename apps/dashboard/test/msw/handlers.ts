@@ -759,9 +759,10 @@ export const handlers: RequestHandler[] = [
   // ── auth ──────────────────────────────────────────────────────────────────
   http.get('/api/v1/auth/me', () => {
     const me = session()
-    // Always a session: the dashboard has no way to hold a personal access
-    // token, which is exactly why the token routes refuse one.
-    return isResponse(me) ? me : HttpResponse.json({ ...me, via: 'session' })
+    // Always a person on a session: the route answers for an API key too, but
+    // there is nowhere in this application to type one — which is also why the
+    // token routes can refuse everything that is not a session.
+    return isResponse(me) ? me : HttpResponse.json({ kind: 'user', ...me, via: 'session' })
   }),
 
   http.get('/api/v1/auth/options', () => HttpResponse.json(state.authOptions)),
