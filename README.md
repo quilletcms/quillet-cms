@@ -1649,6 +1649,52 @@ run produced for somebody to look at, not a baseline anything is compared
 against. `test-results/` holds a trace for anything that failed —
 `npx playwright show-trace apps/dashboard/test-results/<…>/trace.zip`.
 
+## Sign in with GitHub or Google, and closing registration
+
+Both work the way Grafana's do. You register an OAuth client with the provider,
+put its id and secret in the environment, and name who may sign in — GitHub
+organisations, or Google Workspace domains. There is no organisation-level
+credential: at sign-in the person authorises the client, the provider hands
+back a token that is _theirs_, and Quillet reads their memberships with it. A
+member gets an account on first sign-in, whether or not registration is closed,
+because the list is the allow-list. Anyone not on it is refused, even with an
+existing account. Membership is checked on every sign-in, so leaving the
+organisation ends it.
+
+**GitHub.** Settings → Developer settings → OAuth Apps → New. Callback URL
+`<BASE_URL>/api/v1/auth/github/callback`. Set `AUTH_GITHUB=on`,
+`AUTH_GITHUB_CLIENT_ID`, `AUTH_GITHUB_CLIENT_SECRET` and
+`AUTH_GITHUB_ALLOWED_ORGS=your-org`. If the organisation restricts third-party
+application access (the default for newer organisations), an owner has to
+approve the app once under the organisation's OAuth policy, or every member is
+refused as "not in an organisation that is allowed".
+
+**Google.** Google Cloud Console → APIs & Services → Credentials → OAuth client
+ID (web application). Authorised redirect URI
+`<BASE_URL>/api/v1/auth/google/callback`; Google accepts `http://` only for
+`localhost`. Set `AUTH_GOOGLE=on`, the id and secret, and
+`AUTH_GOOGLE_ALLOWED_DOMAINS=example.com`. The consent screen may be internal or
+external: the domain check is Quillet's own, against the account's hosted
+domain, so a personal Gmail account is refused whatever its address.
+
+**Closing registration.** `AUTH_REGISTRATION=closed` makes
+`POST /api/v1/auth/register` answer 403 and hides the form. Everyone who
+already has an account keeps it, password included. With a provider on and a
+real list, that is the configuration for a team: strangers cannot register, and
+only members can get in.
+
+**Locally, through Vite.** `npm run dev` serves the dashboard on 5173 and the
+provider sends the browser back to `BASE_URL`, so set
+`BASE_URL=http://localhost:5173` and register that callback; Vite proxies
+`/api` to the API.
+
+**Linking.** A person who already has a password account and signs in with a
+provider whose verified email matches is signed in as that account, which is
+then linked; the password keeps working. An account made by a provider has no
+password, and a password attempt against it gets the same 401 as any wrong
+password. Each of the four provider routes carries its own per-address budget,
+like `login` and `register`.
+
 ## Configuration
 
 Every variable is read and validated once at boot by
@@ -1667,7 +1713,7 @@ the two in step.
 | `BASE_URL`                              | —       | Where this deployment is reachable.                                                                                                                      |
 | `LOG_LEVEL`                             | `info`  | `debug`, `info`, `warn` or `error`. One JSON object per line on stdout.                                                                                  |
 | `TRUST_PROXY`                           | `0`     | How many proxies sit in front. A hop count, never `true`.                                                                                                |
-| `AUTH_RATE_LIMIT`                       | `10`    | Sign-in and registration attempts per address per window.                                                                                                |
+| `AUTH_RATE_LIMIT`                       | `10`    | Sign-in, registration and provider sign-in attempts per address per window.                                                                              |
 | `AUTH_RATE_LIMIT_WINDOW_MS`             | `60000` | Length of that window.                                                                                                                                   |
 | `DELIVERY_RATE_LIMIT`                   | `600`   | Delivery reads per key per window.                                                                                                                       |
 | `DELIVERY_RATE_LIMIT_WINDOW_MS`         | `60000` | Length of that window.                                                                                                                                   |
@@ -1676,6 +1722,22 @@ the two in step.
 | `KEY_VERIFY_CONCURRENCY`                | `4`     | How many API key verifications may hash at once in one process.                                                                                          |
 | `JSON_BODY_LIMIT`                       | `10mb`  | Largest request body read. Over it is a 413.                                                                                                             |
 | `SHUTDOWN_GRACE_MS`                     | `10000` | How long a shutdown waits for in-flight requests. It also caps how long a reader waits for a variant somebody else is making — see the deployment notes. |
+
+Signing in has a group of its own. Each provider sits behind a switch, and its
+three variables are read only while the switch is `on` — so
+[`.env.example`](.env.example) ships them filled with placeholders beside `off`.
+
+| Variable                      | Default | What it does                                                                                                                                                     |
+| ----------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AUTH_REGISTRATION`           | `open`  | `closed` turns the password sign-up form off for everyone; existing accounts keep working, and a provider below still creates one for a member.                  |
+| `AUTH_GITHUB`                 | `off`   | Sign in with GitHub, `on` or `off`.                                                                                                                              |
+| `AUTH_GITHUB_CLIENT_ID`       | —       | The OAuth App's client id. Read only under `on`.                                                                                                                 |
+| `AUTH_GITHUB_CLIENT_SECRET`   | —       | Secret. Read only under `on`.                                                                                                                                    |
+| `AUTH_GITHUB_ALLOWED_ORGS`    | —       | Comma-separated organisation logins whose members may sign in. Checked on every sign-in. Read only under `on`.                                                   |
+| `AUTH_GOOGLE`                 | `off`   | Sign in with Google, `on` or `off`.                                                                                                                              |
+| `AUTH_GOOGLE_CLIENT_ID`       | —       | The OAuth client id. Read only under `on`.                                                                                                                       |
+| `AUTH_GOOGLE_CLIENT_SECRET`   | —       | Secret. Read only under `on`.                                                                                                                                    |
+| `AUTH_GOOGLE_ALLOWED_DOMAINS` | —       | Comma-separated Google Workspace domains whose accounts may sign in, matched against the hosted-domain claim; a personal account has none. Read only under `on`. |
 
 Assets have a group of their own. The five `ASSET_S3_*` variables are read
 **only** when `ASSET_BACKEND=s3`, and are then required together — under `disk`
@@ -2135,6 +2197,21 @@ change in behaviour — they were true before and undocumented.
   `nextCursor` is where the **scan** stopped rather than where the matches stopped. So a
   page with no items and a cursor is a normal answer: follow `nextCursor` until it is null.
   Read-only; needs `content:read`.
+
+### What changed for clients in the sign-in work
+
+- `GET /api/v1/auth/options` (`auth.options`) is new, public and cheap:
+  `{ registration: "open" | "closed", github: boolean, google: boolean }`. The
+  dashboard draws the sign-in page from it.
+- `POST /api/v1/auth/register` answers `403 forbidden` with
+  `Registration is closed.` while `AUTH_REGISTRATION=closed`, before reading
+  the body.
+- `GET /api/v1/auth/github`, `/github/callback`, `/google` and
+  `/google/callback` are new browser-navigation routes: each answers `302`,
+  never JSON, and `404` while its provider is off. A refused callback lands on
+  `/login?error=<code>&provider=<name>`; the codes are `oauth_state`,
+  `oauth_denied`, `oauth_no_email`, `oauth_not_member` and `oauth_failed`.
+- `UserView` is unchanged.
 
 ## Layout
 

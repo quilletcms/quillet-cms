@@ -1,4 +1,8 @@
+import { getModelToken } from '@nestjs/mongoose'
+import * as argon2 from 'argon2'
+import type { Model } from 'mongoose'
 import request from 'supertest'
+import { User, type UserDocument } from '../src/auth/schemas/user.schema'
 import { JsonLogger } from '../src/common/logging/logger'
 import { registerAndLogin } from './helpers/factory'
 import { withTestApp } from './setup'
@@ -217,5 +221,46 @@ describe('auth', () => {
     expect(await ctx.redis.get(`session:${token}`)).toContain('userId')
     await http().post('/api/v1/auth/logout').set('Cookie', cookie).expect(204)
     expect(await ctx.redis.get(`session:${token}`)).toBeNull()
+  })
+
+  it('says registration is open and no provider is on, by default', async () => {
+    const res = await http().get('/api/v1/auth/options').expect(200)
+    expect(res.body).toEqual({ registration: 'open', github: false, google: false })
+  })
+})
+
+describe('auth with registration closed', () => {
+  let ctx: Awaited<ReturnType<typeof withTestApp>>
+  const http = () => request(ctx.app.getHttpServer())
+
+  beforeAll(async () => {
+    ctx = await withTestApp({ env: { AUTH_REGISTRATION: 'closed' } })
+  })
+  afterAll(async () => {
+    await ctx?.close()
+  })
+
+  it('answers 403 before it looks at the body', async () => {
+    const res = await http().post('/api/v1/auth/register').send({ nonsense: true }).expect(403)
+    expect(res.body).toEqual({ error: 'forbidden', message: 'Registration is closed.' })
+  })
+
+  it('reports it on options', async () => {
+    const res = await http().get('/api/v1/auth/options').expect(200)
+    expect(res.body.registration).toBe('closed')
+  })
+
+  it('still signs an existing account in', async () => {
+    // `registerAndLogin` cannot be used here: it registers. Write the row.
+    const users = ctx.app.get<Model<UserDocument>>(getModelToken(User.name))
+    await users.create({
+      email: 'kept@example.test',
+      name: 'Kept',
+      passwordHash: await argon2.hash('correct horse battery', { type: argon2.argon2id }),
+    })
+    await http()
+      .post('/api/v1/auth/login')
+      .send({ email: 'kept@example.test', password: 'correct horse battery' })
+      .expect(200)
   })
 })

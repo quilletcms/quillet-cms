@@ -71,6 +71,18 @@ const byteSize = (fallback: string) =>
       return bytes ?? 0
     })
 
+/**
+ * A comma-separated allow-list — GitHub organisation logins, Google Workspace
+ * domains — lower-cased and de-duplicated once here, so every membership check
+ * is a plain `includes` against what the provider reports.
+ */
+const allowList = z
+  .string()
+  .default('')
+  .transform((text) =>
+    [...new Set(text.split(',').map((t) => t.trim().toLowerCase()))].filter(Boolean),
+  )
+
 // `z.url()` is the zod 4 spelling of the URL format check. It parses with the
 // WHATWG URL parser, so it accepts any scheme — `mongodb://`, `mongodb+srv://`
 // and `redis://` included — and rejects strings that are not URLs at all.
@@ -104,6 +116,26 @@ const shape = z.object({
     .int()
     .positive()
     .default(AUTH_RATE_LIMIT_WINDOW_MS_DEFAULT),
+  // Whether the password sign-up form is open. `closed` turns the route off for
+  // everyone; accounts made through a provider below are unaffected, because
+  // organisation membership is the allow-list there.
+  AUTH_REGISTRATION: z.enum(['open', 'closed']).default('open'),
+  // `trim` on the two credentials of each: a value that is only whitespace is
+  // a variable somebody meant to fill, and trimming is what lets the emptiness
+  // check below catch it rather than handing " " to the provider as a secret.
+  //
+  // Each provider has a switch and three variables read only under `on`, the
+  // way `ASSET_S3_*` is read only under `s3`: `.env.example` ships them filled
+  // with placeholders beside `off`, and a copied file boots without a button
+  // that could only fail.
+  AUTH_GITHUB: z.enum(['on', 'off']).default('off'),
+  AUTH_GITHUB_CLIENT_ID: z.string().trim().default(''),
+  AUTH_GITHUB_CLIENT_SECRET: z.string().trim().default(''),
+  AUTH_GITHUB_ALLOWED_ORGS: allowList,
+  AUTH_GOOGLE: z.enum(['on', 'off']).default('off'),
+  AUTH_GOOGLE_CLIENT_ID: z.string().trim().default(''),
+  AUTH_GOOGLE_CLIENT_SECRET: z.string().trim().default(''),
+  AUTH_GOOGLE_ALLOWED_DOMAINS: allowList,
   // Counted per delivery key rather than per address — see `rate-limit.ts`.
   // Counted per address, and reached before the credential is verified — see
   // `DELIVERY_PREAUTH_RATE_LIMIT_DEFAULT`.
@@ -229,6 +261,21 @@ const S3_REQUIRED = [
 ] as const
 
 /**
+ * What a provider cannot be turned on without.
+ *
+ * Read the way the S3 group is: ignored under `off`, one issue per missing
+ * variable under `on`, so a half-configured provider is fixed in one pass.
+ */
+const PROVIDER_REQUIRED = {
+  AUTH_GITHUB: ['AUTH_GITHUB_CLIENT_ID', 'AUTH_GITHUB_CLIENT_SECRET', 'AUTH_GITHUB_ALLOWED_ORGS'],
+  AUTH_GOOGLE: [
+    'AUTH_GOOGLE_CLIENT_ID',
+    'AUTH_GOOGLE_CLIENT_SECRET',
+    'AUTH_GOOGLE_ALLOWED_DOMAINS',
+  ],
+} as const
+
+/**
  * The S3 group is required together under `s3` and *ignored* under `disk`
  * rather than refused.
  *
@@ -239,6 +286,14 @@ const S3_REQUIRED = [
  * missing variable, so a misconfiguration is fixed in one pass.
  */
 const schema = shape.superRefine((v, ctx) => {
+  for (const [toggle, names] of Object.entries(PROVIDER_REQUIRED)) {
+    if (v[toggle as keyof typeof PROVIDER_REQUIRED] !== 'on') continue
+    for (const name of names) {
+      const value = v[name]
+      if (value === '' || (Array.isArray(value) && value.length === 0))
+        ctx.addIssue({ code: 'custom', path: [name], message: `required when ${toggle}=on` })
+    }
+  }
   if (v.ASSET_BACKEND !== 's3') return
   for (const name of S3_REQUIRED) {
     if (!v[name])
@@ -277,7 +332,30 @@ export type AppConfig = {
   shutdownGraceMs: number
   /** Absolute, whatever was written in the environment. */
   dashboardDist: string
+  auth: AuthConfig
   assets: AssetConfig
+}
+
+/**
+ * One provider's credentials and allow-list.
+ *
+ * One shape for both providers, so the code that talks to them differs only in
+ * what `allowed` is compared against: organisation logins for GitHub, hosted
+ * domains for Google.
+ */
+export type OAuthProviderConfig = {
+  clientId: string
+  clientSecret: string
+  /** Lower-cased and de-duplicated at parse time. Never empty. */
+  allowed: string[]
+}
+
+export type AuthConfig = {
+  registration: 'open' | 'closed'
+  /** `null` under `AUTH_GITHUB=off`. `allowed` is the org logins. */
+  github: OAuthProviderConfig | null
+  /** `null` under `AUTH_GOOGLE=off`. `allowed` is the Workspace domains. */
+  google: OAuthProviderConfig | null
 }
 
 export type S3Config = {
@@ -369,6 +447,27 @@ export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
     jsonBodyLimit: v.JSON_BODY_LIMIT,
     shutdownGraceMs: v.SHUTDOWN_GRACE_MS,
     dashboardDist: resolveAgainstApi(v.DASHBOARD_DIST),
+    auth: {
+      registration: v.AUTH_REGISTRATION,
+      // Built only under `on`, the way `assets.s3` is under `s3`: the
+      // `superRefine` above has already established that every part is there.
+      github:
+        v.AUTH_GITHUB === 'on'
+          ? {
+              clientId: v.AUTH_GITHUB_CLIENT_ID,
+              clientSecret: v.AUTH_GITHUB_CLIENT_SECRET,
+              allowed: v.AUTH_GITHUB_ALLOWED_ORGS,
+            }
+          : null,
+      google:
+        v.AUTH_GOOGLE === 'on'
+          ? {
+              clientId: v.AUTH_GOOGLE_CLIENT_ID,
+              clientSecret: v.AUTH_GOOGLE_CLIENT_SECRET,
+              allowed: v.AUTH_GOOGLE_ALLOWED_DOMAINS,
+            }
+          : null,
+    },
     assets: {
       backend: v.ASSET_BACKEND,
       diskRoot: resolveAgainstApi(v.ASSET_DISK_ROOT),

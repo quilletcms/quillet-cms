@@ -9,6 +9,7 @@ import { ConfigService } from '../config/config.module'
 import { User, type UserDocument } from './schemas/user.schema'
 import { secureFor } from './session.cookie'
 import { SessionStore } from './session.store'
+import type { AuthOptionsView } from './views.schema'
 
 const HASH_OPTIONS: argon2.HashOptions = { type: argon2.argon2id }
 
@@ -39,6 +40,16 @@ export class AuthService {
     return secureFor(this.config.get().baseUrl)
   }
 
+  get registrationClosed(): boolean {
+    return this.config.get().auth.registration === 'closed'
+  }
+
+  /** What the sign-in page draws itself from: the switches, and nothing secret. */
+  options(): AuthOptionsView {
+    const { registration, github, google } = this.config.get().auth
+    return { registration, github: github !== null, google: google !== null }
+  }
+
   async register(email: string, password: string, name: string): Promise<UserDocument> {
     const passwordHash = await argon2.hash(password, HASH_OPTIONS)
     try {
@@ -67,7 +78,9 @@ export class AuthService {
     password: string,
   ): Promise<{ token: string; user: UserProfile } | null> {
     const user = await this.users.findOne({ email: email.trim().toLowerCase() }).exec()
-    if (!user) {
+    // No row, or a row made by a provider that never set a password: both cost
+    // one decoy verification, so the response time says nothing about which.
+    if (!user?.passwordHash) {
       await argon2.verify(await this.decoyHash(), password).catch(() => false)
       return null
     }

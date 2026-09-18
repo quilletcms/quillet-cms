@@ -239,4 +239,84 @@ describe('parseConfig', () => {
     expect(() => parseConfig({ ...valid, TRUST_PROXY: 'true' })).toThrow(/TRUST_PROXY/)
     expect(() => parseConfig({ ...valid, TRUST_PROXY: '-1' })).toThrow(/TRUST_PROXY/)
   })
+
+  it('leaves registration open and both providers off unless told otherwise', () => {
+    const { auth } = parseConfig(valid)
+    expect(auth).toEqual({ registration: 'open', github: null, google: null })
+  })
+
+  it('closes registration on the word, and refuses any other word', () => {
+    expect(parseConfig({ ...valid, AUTH_REGISTRATION: 'closed' }).auth.registration).toBe('closed')
+    expect(() => parseConfig({ ...valid, AUTH_REGISTRATION: 'no' })).toThrow(/AUTH_REGISTRATION/)
+  })
+
+  it('turns GitHub on with its three variables, lower-casing and de-duplicating the orgs', () => {
+    const { auth } = parseConfig({
+      ...valid,
+      AUTH_GITHUB: 'on',
+      AUTH_GITHUB_CLIENT_ID: 'id',
+      AUTH_GITHUB_CLIENT_SECRET: 'secret',
+      AUTH_GITHUB_ALLOWED_ORGS: ' Acme, acme ,Globex',
+    })
+    expect(auth.github).toEqual({
+      clientId: 'id',
+      clientSecret: 'secret',
+      allowed: ['acme', 'globex'],
+    })
+    expect(auth.google).toBeNull()
+  })
+
+  it('names every GitHub variable that is missing while the switch is on', () => {
+    expect(() => parseConfig({ ...valid, AUTH_GITHUB: 'on' })).toThrow(
+      /AUTH_GITHUB_CLIENT_ID[\s\S]*AUTH_GITHUB_CLIENT_SECRET[\s\S]*AUTH_GITHUB_ALLOWED_ORGS/,
+    )
+  })
+
+  it('ignores GitHub variables while the switch is off', () => {
+    expect(
+      parseConfig({ ...valid, AUTH_GITHUB: 'off', AUTH_GITHUB_CLIENT_ID: 'id' }).auth.github,
+    ).toBeNull()
+  })
+
+  it('turns Google on the same way, against domains', () => {
+    const { auth } = parseConfig({
+      ...valid,
+      AUTH_GOOGLE: 'on',
+      AUTH_GOOGLE_CLIENT_ID: 'gid',
+      AUTH_GOOGLE_CLIENT_SECRET: 'gsecret',
+      AUTH_GOOGLE_ALLOWED_DOMAINS: 'Example.com,example.com',
+    })
+    expect(auth.google).toEqual({
+      clientId: 'gid',
+      clientSecret: 'gsecret',
+      allowed: ['example.com'],
+    })
+    expect(() => parseConfig({ ...valid, AUTH_GOOGLE: 'on' })).toThrow(
+      /AUTH_GOOGLE_CLIENT_ID[\s\S]*AUTH_GOOGLE_CLIENT_SECRET[\s\S]*AUTH_GOOGLE_ALLOWED_DOMAINS/,
+    )
+  })
+
+  it('refuses a client id or secret that is only whitespace', () => {
+    expect(() =>
+      parseConfig({
+        ...valid,
+        AUTH_GOOGLE: 'on',
+        AUTH_GOOGLE_CLIENT_ID: '  ',
+        AUTH_GOOGLE_CLIENT_SECRET: ' \t ',
+        AUTH_GOOGLE_ALLOWED_DOMAINS: 'example.com',
+      }),
+    ).toThrow(/AUTH_GOOGLE_CLIENT_ID[\s\S]*AUTH_GOOGLE_CLIENT_SECRET/)
+  })
+
+  it('refuses an empty allow-list while the switch is on', () => {
+    expect(() =>
+      parseConfig({
+        ...valid,
+        AUTH_GITHUB: 'on',
+        AUTH_GITHUB_CLIENT_ID: 'id',
+        AUTH_GITHUB_CLIENT_SECRET: 'secret',
+        AUTH_GITHUB_ALLOWED_ORGS: ' , ',
+      }),
+    ).toThrow(/AUTH_GITHUB_ALLOWED_ORGS/)
+  })
 })
