@@ -1,6 +1,8 @@
 import { getModelToken } from '@nestjs/mongoose'
 import type { Model } from 'mongoose'
 import request from 'supertest'
+import { GitHubProvider } from '../src/auth/oauth/github.provider'
+import { GoogleProvider } from '../src/auth/oauth/google.provider'
 import {
   GITHUB_PROVIDER,
   GOOGLE_PROVIDER,
@@ -169,6 +171,11 @@ describe('sign in with a provider', () => {
     expect((await finish('github', protocolRelative)).headers.location).toBe('/')
   })
 
+  it('lands on / when the redirect is too long to travel in a cookie', async () => {
+    const started = await start('github', '/p/' + 'a'.repeat(600))
+    expect((await finish('github', started)).headers.location).toBe('/')
+  })
+
   it('refuses a callback with no cookie, a stale state, or the other provider’s cookie', async () => {
     const started = await start('github')
     const noCookie = await http()
@@ -244,6 +251,18 @@ describe('sign in with a provider', () => {
     expect(rows[0].google).toEqual({ id: 'g-1' })
   })
 
+  it('refuses a second GitHub account claiming a row that is already linked', async () => {
+    await finish('github', await start('github')) // octo, github.id 42
+    github.next = { ...OCTOCAT, id: '99', display: 'impostor' } // same verified email
+    const res = await finish('github', await start('github'))
+    expect(res.headers.location).toBe('/login?error=oauth_failed&provider=github')
+    expect(cookieHeader(res).find((c) => c.startsWith('quillet_session='))).toBeUndefined()
+    expect((await users.findOne({ email: 'octo@example.test' }).lean())?.github).toEqual({
+      id: 42,
+      login: 'octocat',
+    })
+  })
+
   it('matches by provider id on the next sign-in, even after the email changed', async () => {
     const first = await finish('github', await start('github'))
     const id = (await http().get('/api/v1/auth/me').set('Cookie', cookieHeader(first)).expect(200))
@@ -266,7 +285,26 @@ describe('sign in with a provider', () => {
   })
 })
 
-describe('provider routes share the auth rate-limit budget', () => {
+describe('the real providers are what the module builds', () => {
+  let ctx: TestApp
+
+  beforeAll(async () => {
+    ctx = await withTestApp({ env: PROVIDER_ENV })
+  })
+  afterAll(async () => {
+    await ctx?.close()
+  })
+
+  // The one test that runs the factories in `auth.module.ts`; every other boot
+  // replaces both by token. Nothing is called on them, so nothing leaves the
+  // machine — what is asserted is that the configuration reaches a real provider.
+  it('resolves each token to its provider class while the switch is on', () => {
+    expect(ctx.app.get(GITHUB_PROVIDER)).toBeInstanceOf(GitHubProvider)
+    expect(ctx.app.get(GOOGLE_PROVIDER)).toBeInstanceOf(GoogleProvider)
+  })
+})
+
+describe('provider routes carry their own rate-limit budget', () => {
   let ctx: TestApp
   const http = () => request(ctx.app.getHttpServer())
 

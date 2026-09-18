@@ -120,17 +120,21 @@ const shape = z.object({
   // everyone; accounts made through a provider below are unaffected, because
   // organisation membership is the allow-list there.
   AUTH_REGISTRATION: z.enum(['open', 'closed']).default('open'),
+  // `trim` on the two credentials of each: a value that is only whitespace is
+  // a variable somebody meant to fill, and trimming is what lets the emptiness
+  // check below catch it rather than handing " " to the provider as a secret.
+  //
   // Each provider has a switch and three variables read only under `on`, the
   // way `ASSET_S3_*` is read only under `s3`: `.env.example` ships them filled
   // with placeholders beside `off`, and a copied file boots without a button
   // that could only fail.
   AUTH_GITHUB: z.enum(['on', 'off']).default('off'),
-  AUTH_GITHUB_CLIENT_ID: z.string().default(''),
-  AUTH_GITHUB_CLIENT_SECRET: z.string().default(''),
+  AUTH_GITHUB_CLIENT_ID: z.string().trim().default(''),
+  AUTH_GITHUB_CLIENT_SECRET: z.string().trim().default(''),
   AUTH_GITHUB_ALLOWED_ORGS: allowList,
   AUTH_GOOGLE: z.enum(['on', 'off']).default('off'),
-  AUTH_GOOGLE_CLIENT_ID: z.string().default(''),
-  AUTH_GOOGLE_CLIENT_SECRET: z.string().default(''),
+  AUTH_GOOGLE_CLIENT_ID: z.string().trim().default(''),
+  AUTH_GOOGLE_CLIENT_SECRET: z.string().trim().default(''),
   AUTH_GOOGLE_ALLOWED_DOMAINS: allowList,
   // Counted per delivery key rather than per address — see `rate-limit.ts`.
   // Counted per address, and reached before the credential is verified — see

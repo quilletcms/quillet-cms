@@ -51,7 +51,10 @@ const loginSchema = z.object({
 
 // Shape only, and lenient: a provider that sent something odd should reach the
 // pipeline and be refused with a code the page can explain, not a 422 nobody sees.
-const startSchema = z.object({ redirect: z.string().optional() })
+// Bounded because the value travels on into a signed cookie, and a browser
+// refuses one much past 4kB — `safeParse` then degrades an over-long redirect
+// to no redirect at all, which lands on `/`.
+const startSchema = z.object({ redirect: z.string().max(512).optional() })
 const callbackSchema = z.object({
   code: z.string().optional(),
   state: z.string().optional(),

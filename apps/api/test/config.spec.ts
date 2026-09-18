@@ -296,6 +296,18 @@ describe('parseConfig', () => {
     )
   })
 
+  it('refuses a client id or secret that is only whitespace', () => {
+    expect(() =>
+      parseConfig({
+        ...valid,
+        AUTH_GOOGLE: 'on',
+        AUTH_GOOGLE_CLIENT_ID: '  ',
+        AUTH_GOOGLE_CLIENT_SECRET: ' \t ',
+        AUTH_GOOGLE_ALLOWED_DOMAINS: 'example.com',
+      }),
+    ).toThrow(/AUTH_GOOGLE_CLIENT_ID[\s\S]*AUTH_GOOGLE_CLIENT_SECRET/)
+  })
+
   it('refuses an empty allow-list while the switch is on', () => {
     expect(() =>
       parseConfig({
