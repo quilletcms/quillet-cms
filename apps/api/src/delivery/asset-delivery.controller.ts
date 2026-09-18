@@ -57,8 +57,8 @@ const BYTES_HEADERS = {
   'Cache-Control': {
     description:
       '`public, max-age=31536000, immutable` on a public asset: the bytes at this URL ' +
-      'never change. `private, max-age=<seconds left on the token>` on a private one: the ' +
-      'URL itself expires, so a shared cache must not hold it.',
+      'never change. On a private one, `private, max-age=<seconds left on the token>`, or ' +
+      '`private, max-age=300` when a key opened it — either way a shared cache must not hold it.',
     schema: { type: 'string' },
   },
   'Content-Disposition': {
@@ -156,6 +156,10 @@ function isClientGone(err: unknown): boolean {
  * of its window, and it is the whole of what revoking the key has to wait for —
  * nothing that is already in a browser or a proxy's cache can be reached, so
  * the number is a promise about how long a revocation takes to be felt.
+ *
+ * Exactly this many seconds reach the wire because `serve()` reads the clock
+ * once and both the expiry and the header it is measured against are derived
+ * from that one reading.
  */
 const KEY_WINDOW = 300
 
@@ -279,6 +283,13 @@ export class AssetDeliveryController {
       res.setHeader('Cache-Control', 'no-store')
       throw new NotFoundException(NOT_FOUND)
     }
+    // One reading of the clock decides all three of "is the token still live",
+    // "how long does a key open this for", and "how much of that is left when
+    // the header is written". Reading it again per question is what made a
+    // window of exactly `KEY_WINDOW` seconds go out a second short: the
+    // header's own `new Date()` landed after the expiry had been computed, and
+    // `privateCacheControl` floors what is left.
+    const now = new Date()
     // Before a single serving header is set, and before the variant query is
     // even read: a refusal is about to be a JSON envelope, and it must not
     // inherit this asset's ETag, its filename or a year of immutable caching.
@@ -292,12 +303,18 @@ export class AssetDeliveryController {
     // name yet.
     let expiry: number | null = null
     if (asset.visibility !== 'public') {
-      expiry = this.signer.verify(String(asset.projectId), asset._id, req.query.exp, req.query.sig)
+      expiry = this.signer.verify(
+        String(asset.projectId),
+        asset._id,
+        req.query.exp,
+        req.query.sig,
+        now,
+      )
       // A key where the token was. A server proxying these bytes to its own
       // readers — so the browser never learns this host — has a key and no way
       // to mint a token, and a proxy URL that carried one would go dead hours
       // after the page that embedded it was rendered.
-      if (expiry === null) expiry = await this.keyOpens(req, asset)
+      if (expiry === null) expiry = await this.keyOpens(req, asset, now)
       if (expiry === null) {
         res.setHeader('Cache-Control', 'no-store')
         throw new NotFoundException(NOT_FOUND)
@@ -325,7 +342,7 @@ export class AssetDeliveryController {
     res.setHeader('ETag', etag)
     res.setHeader(
       'Cache-Control',
-      expiry === null ? ASSET_CACHE_CONTROL : privateCacheControl(expiry),
+      expiry === null ? ASSET_CACHE_CONTROL : privateCacheControl(expiry, now),
     )
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Content-Type', variant ? mime : contentTypeOf(asset.mime))
@@ -392,8 +409,11 @@ export class AssetDeliveryController {
    * The key's environment is deliberately not checked. An asset belongs to the
    * project, this route names no environment, and the scope is the thing that
    * says a key may see private files at all.
+   *
+   * `now` is the caller's, not this method's: the expiry it answers is measured
+   * against the same instant the header will be, so the window is exact.
    */
-  private async keyOpens(req: Request, asset: AssetDocument): Promise<number | null> {
+  private async keyOpens(req: Request, asset: AssetDocument, now: Date): Promise<number | null> {
     // No header at all is the ordinary case — an `<img>` — and it must cost
     // nothing: `verify` hashes with argon2 even when it is going to fail.
     const credentials = basicCredentials(req.headers.authorization)
@@ -402,12 +422,7 @@ export class AssetDeliveryController {
     if (!key || key.kind !== 'delivery') return null
     if (!key.projectId.equals(asset.projectId)) return null
     if (!key.scopes.includes('assets:private')) return null
-    // Half a second of slack, spent entirely on the rounding:
-    // `privateCacheControl` floors what is left of the expiry when it reads the
-    // clock again a moment after this line, so `now + 300` exactly goes out as
-    // `max-age=299` — and `now + 301` as `max-age=301` whenever the two reads
-    // land in the same millisecond. What the caller is promised is the window.
-    return Date.now() / 1000 + KEY_WINDOW + 0.5
+    return now.getTime() / 1000 + KEY_WINDOW
   }
 
   /**
