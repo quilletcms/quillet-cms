@@ -8,7 +8,8 @@ import {
   type PersonalTokenDocument,
 } from '../src/auth/personal-tokens/schemas/personal-token.schema'
 import { TOKEN_CANNOT_MANAGE_TOKENS } from '../src/auth/personal-tokens/personal-tokens.controller'
-import { basicAuth, createKey, createProject, registerAndLogin } from './helpers/factory'
+import { PersonalTokensService } from '../src/auth/personal-tokens/personal-tokens.service'
+import { assets, basicAuth, createKey, createProject, registerAndLogin } from './helpers/factory'
 import { withTestApp } from './setup'
 
 type MintedToken = {
@@ -35,8 +36,21 @@ describe('personal access tokens', () => {
   const asToken = (minted: { tokenId: string; secret: string }) =>
     basicAuth(minted.tokenId, minted.secret)
 
-  /** The rows themselves, for the two states no route can put a token into. */
+  /** The rows themselves, for the states no route can put a token into. */
   const tokens = () => ctx.app.get<Model<PersonalTokenDocument>>(getModelToken(PersonalToken.name))
+
+  /**
+   * Ages what *this process* last noted for `tokenId`, alongside the row.
+   *
+   * `recordUse` takes the later of the row's value and its own map, precisely
+   * so that an unawaited write cannot be overtaken and written twice — so a
+   * test that aged only the row would be asking the service to ignore what it
+   * remembers, which is not a thing that happens in production either.
+   */
+  const ageNote = (tokenId: string, at: Date) => {
+    const service = ctx.app.get(PersonalTokensService) as unknown as { noted: Map<string, number> }
+    service.noted.set(tokenId, at.getTime())
+  }
 
   async function mint(as: string[], name: string, expiresIn?: string): Promise<MintedToken> {
     const res = await http()
@@ -175,6 +189,45 @@ describe('personal access tokens', () => {
       })
       expect(used).toBeInstanceOf(Date)
     })
+
+    it('moves that note forward once it is stale, rather than only setting it once', async () => {
+      const minted = await mint(cookie, 'used again')
+      await http()
+        .get('/api/v1/projects/quillet/environments')
+        .set('Authorization', asToken(minted))
+        .expect(200)
+      const first = await poll(async () => {
+        const row = await tokens().findById(minted.id).exec()
+        return row?.lastUsedAt ?? null
+      })
+      expect(first).toBeInstanceOf(Date)
+
+      // A second use inside the resolution window writes nothing at all — that
+      // is the whole point of the window — so the row is aged past it by hand,
+      // which is the only way to ask this question without waiting a minute.
+      // The process's own note has to move with it, because "recent enough" is
+      // the later of the two (see `recordUse`).
+      const aged = new Date(Date.now() - 5 * 60_000)
+      await tokens()
+        .updateOne({ _id: minted.id }, { $set: { lastUsedAt: aged } })
+        .exec()
+      ageNote(minted.tokenId, aged)
+
+      await http()
+        .get('/api/v1/projects/quillet/environments')
+        .set('Authorization', asToken(minted))
+        .expect(200)
+
+      const second = await poll(async () => {
+        const row = await tokens().findById(minted.id).exec()
+        const at = row?.lastUsedAt ?? null
+        return at && at.getTime() > aged.getTime() ? at : null
+      })
+      expect(second).not.toBeNull()
+      expect(second!.getTime()).toBeGreaterThan(aged.getTime())
+      // And it really did advance past where it was the first time round.
+      expect(second!.getTime()).toBeGreaterThanOrEqual(first!.getTime())
+    })
   })
 
   describe('a token may not manage tokens', () => {
@@ -298,6 +351,32 @@ describe('personal access tokens', () => {
       // says exactly what it says to anybody else holding a credential it does
       // not know — the token is not a key, and the surface never learns of it.
       expect(refused.body).toEqual(stranger.body)
+    })
+
+    it('cannot open a private file’s bytes, and is told nothing about it', async () => {
+      const closed = (
+        await assets(ctx.app, cookie, 'quillet')
+          .upload('wide.png', { visibility: 'private' })
+          .expect(201)
+      ).body as { id: string }
+
+      const refused = await http()
+        .get(`/d/v1/quillet/assets/${closed.id}`)
+        .set('Authorization', asToken(token))
+        .expect(404)
+      const unknown = await http()
+        .get('/d/v1/quillet/assets/zzzzzzzzzzzzzzzzzzzzzzzzzz')
+        .set('Authorization', asToken(token))
+        .expect(404)
+
+      // The bytes route falls back to a *delivery key* when the signed token in
+      // the URL is missing; a personal token is not one, so the file it may
+      // open through the management API is a file it cannot name here. Byte for
+      // byte what an id that never existed gets, `no-store` included, so a miss
+      // is never the copy a CDN keeps and never says which ids are real.
+      expect(refused.body).toEqual(unknown.body)
+      expect(refused.headers['cache-control']).toBe('no-store')
+      expect(unknown.headers['cache-control']).toBe('no-store')
     })
 
     it('refuses the token routes to a caller with no credential at all', async () => {

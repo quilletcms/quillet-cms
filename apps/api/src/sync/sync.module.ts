@@ -19,7 +19,8 @@ import { SyncService } from './sync.service'
  *
  * `AuthModule` and `KeysModule` are here because Nest resolves a guard's
  * dependencies in the module that declares the controller, and `ActorGuard` is
- * built from both halves. `EnvironmentParamGuard` is a provider rather than an
+ * built from all three of `SessionGuard`, `ApiKeyGuard` and
+ * `PersonalTokenGuard`. `EnvironmentParamGuard` is a provider rather than an
  * import because `DocumentsModule` keeps it to itself.
  */
 @Module({
