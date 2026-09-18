@@ -692,8 +692,16 @@ export class ImportsService {
   /** The shared half of an abort and a sweep. */
   private async discard(record: ProjectImportDocument): Promise<void> {
     const projectId = record.projectId.toString()
+    // Which of these ids a row already names, asked now rather than assumed
+    // from `reused`. A commit that answered 207 wrote the asset rows — they go
+    // in with whichever environment reaches them first — and left the import
+    // staged so the environment that failed could be retried. Giving up on it
+    // instead must not take the bytes of the environment that worked: those
+    // keys are what its pages are serving. `reused` only knows what was true at
+    // staging time, which is why it is not the question.
+    const written = await this.existingAssets(record)
     for (const asset of record.assets) {
-      if (asset.reused || !asset.received) continue
+      if (asset.reused || !asset.received || written.has(asset.id)) continue
       try {
         await this.store.deletePrefix(assetPrefix(projectId, asset.id))
       } catch (err) {
@@ -710,6 +718,27 @@ export class ImportsService {
     }
     await this.staged.deleteMany({ importId: record._id }).exec()
     await this.imports.deleteOne({ _id: record._id }).exec()
+  }
+
+  /**
+   * Which of this import's assets the collection already holds a row for.
+   *
+   * By `_id` alone, without `projectId`: an asset id is the primary key of the
+   * whole collection, so a row under that id is a row naming those bytes
+   * whoever owns it — and staging has already refused every id another project
+   * was holding, so anything found here is one this import's own commit wrote.
+   */
+  private async existingAssets(record: ProjectImportDocument): Promise<ReadonlySet<string>> {
+    const candidates = record.assets
+      .filter((asset) => !asset.reused && asset.received)
+      .map((asset) => asset.id)
+    if (candidates.length === 0) return new Set()
+    const rows = await this.assets
+      .find({ _id: { $in: candidates } })
+      .select({ _id: 1 })
+      .lean<{ _id: string }[]>()
+      .exec()
+    return new Set(rows.map((row) => row._id))
   }
 
   /**
