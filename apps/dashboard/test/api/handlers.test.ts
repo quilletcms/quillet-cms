@@ -73,7 +73,8 @@ describe('resetFixtures', () => {
 
   it('starts again from the seed', async () => {
     const { data } = await api.GET('/api/v1/auth/me')
-    expect(data).toEqual(fx.user)
+    // The seeded person, and how the dashboard is always signed in.
+    expect(data).toEqual({ kind: 'user', ...fx.user, via: 'session' })
     const { data: projects } = await api.GET('/api/v1/projects')
     expect(projects?.map((project) => project.slug)).toEqual(['acme'])
   })

@@ -26,6 +26,10 @@ export const TAGS = [
   { name: 'folders', description: 'The tree a project organises its media library into.' },
   { name: 'publishing', description: 'Deciding what the delivery API serves.' },
   { name: 'sync', description: 'Comparing and pushing a working copy — the routes the CLI calls.' },
+  {
+    name: 'import',
+    description: 'Restoring a project archive: stage the metadata, upload the bytes, commit.',
+  },
   { name: 'delivery', description: 'The public read API: published content, one environment.' },
   { name: 'health', description: 'Liveness and readiness probes.' },
 ] as const

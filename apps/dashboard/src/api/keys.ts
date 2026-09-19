@@ -77,5 +77,7 @@ export const qk = {
    */
   folders: (slug: string) => ['folders', slug] as const,
   keys: (slug: string) => ['keys', slug] as const,
+  /** The signed-in person's own tokens: not a project's, so nothing scopes it. */
+  tokens: () => ['tokens'] as const,
   members: (slug: string) => ['members', slug] as const,
 }

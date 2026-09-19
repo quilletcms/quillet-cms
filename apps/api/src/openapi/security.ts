@@ -40,7 +40,9 @@ export function addSecuritySchemes(builder: DocumentBuilder): DocumentBuilder {
           'An API key, as `keyId:secret`. A `cli` key authenticates against the ' +
           'management API, carries the scopes it was minted with, and may be bound ' +
           'to one environment or work across all of them; a `delivery` key ' +
-          'authenticates against `/d/v1` and is always bound to one environment.',
+          'authenticates against `/d/v1` and is always bound to one environment. ' +
+          'A personal access token, as `tokenId:secret`, authenticates as the person ' +
+          'who minted it, with every right they hold.',
       },
       KEY_AUTH,
     )

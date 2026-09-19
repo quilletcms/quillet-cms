@@ -3,6 +3,7 @@ import { qk } from './keys'
 import type { components } from './schema'
 
 type UserView = components['schemas']['UserView']
+type MeView = components['schemas']['MeView']
 
 /**
  * The two moments a signed-in identity changes, in one place.
@@ -48,8 +49,13 @@ export async function endSession(queryClient: QueryClient): Promise<void> {
  * `setQueryData` rather than an invalidation: the `POST` answered with the very
  * user the `GET` would return, and a refetch here would race the navigation
  * that follows.
+ *
+ * `kind` and `via` are what the sign-in response does not carry and
+ * `GET /auth/me` does — and both are true by construction here, because what
+ * just happened is a *person* starting a *session*. The dashboard holds no
+ * other kind of credential, so this seed can never be wrong.
  */
 export function beginSession(queryClient: QueryClient, user: UserView): void {
   queryClient.clear()
-  queryClient.setQueryData(qk.me(), user)
+  queryClient.setQueryData(qk.me(), { kind: 'user', ...user, via: 'session' } satisfies MeView)
 }
