@@ -5,25 +5,27 @@ import {
   type ExecutionContext,
 } from '@nestjs/common'
 import type { Request } from 'express'
-import { ApiKeyGuard, hasBasicCredentials } from '../../keys/guards/api-key.guard'
+import { ApiKeyGuard, basicCredentials, hasBasicCredentials } from '../../keys/guards/api-key.guard'
 import { SESSION_COOKIE } from '../session.cookie'
+import { PersonalTokenGuard, TOKEN_PREFIX } from './personal-token.guard'
 import { NOT_SIGNED_IN, SessionGuard } from './session.guard'
 
 /**
- * Accepts a request authenticated *either* way: a dashboard session cookie or
- * an API key.
+ * Accepts a request authenticated any of the three ways: a dashboard session
+ * cookie, an API key, or a personal access token.
  *
  * Every project-scoped route sits behind this rather than behind `SessionGuard`,
  * because the same endpoints serve the dashboard and the CLI. It delegates to
- * the two real guards instead of reading the cookie or the header itself — one
- * implementation of each, so a change to session handling or key verification
- * cannot apply to only half the callers.
+ * the real guards instead of reading the cookie or the header itself — one
+ * implementation of each, so a change to session handling or credential
+ * verification cannot apply to only half the callers.
  */
 @Injectable()
 export class ActorGuard implements CanActivate {
   constructor(
     private readonly session: SessionGuard,
     private readonly apiKey: ApiKeyGuard,
+    private readonly personalToken: PersonalTokenGuard,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -48,6 +50,14 @@ export class ActorGuard implements CanActivate {
         if (!hasKey) throw err
       }
     }
-    return this.apiKey.canActivate(context)
+    // A key and a token are both Basic credentials, and the user name says
+    // which: `qt_` is a token, anything else is a key. Deciding on the prefix
+    // rather than trying both keeps a wrong secret to one Argon2 verification.
+    return this.credentialGuard(req).canActivate(context)
+  }
+
+  private credentialGuard(req: Request): ApiKeyGuard | PersonalTokenGuard {
+    const credentials = basicCredentials(req.headers.authorization)
+    return credentials?.keyId.startsWith(TOKEN_PREFIX) ? this.personalToken : this.apiKey
   }
 }

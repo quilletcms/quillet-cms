@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { useMe } from '@/api/hooks/auth'
+import { usePerson } from '@/api/hooks/auth'
 import { useVersions } from '@/api/hooks/publishing'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
@@ -67,7 +67,7 @@ export function HistorySheet({
 }: HistorySheetProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const navigate = useNavigate()
-  const me = useMe()
+  const me = usePerson()
   const open = controlledOpen ?? uncontrolledOpen
   const versions = useVersions(slug, env, documentKey, locale, { enabled: open })
 
@@ -102,7 +102,7 @@ export function HistorySheet({
         ) : (
           <VersionList
             versions={versions.items}
-            me={me.data?.id}
+            me={me?.id}
             viewing={viewing}
             onView={(number) => {
               // Closed first: the sheet is a view of the document, and leaving

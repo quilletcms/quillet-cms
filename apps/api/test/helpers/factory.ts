@@ -570,3 +570,40 @@ export function assets(app: INestApplication, auth: TestAuth, projectSlug: strin
     references: (id) => send('get', `${base}/${id}/references`),
   }
 }
+
+/** The four import routes of one project, bound to one set of credentials. */
+export type ImportClient = {
+  stage: (body: unknown) => request.Test
+  get: (id: string) => request.Test
+  /** One asset's bytes, raw, as the CLI sends them. */
+  bytes: (id: string, assetId: string, body: Buffer, type?: string) => request.Test
+  commit: (id: string, body?: unknown) => request.Test
+  abort: (id: string) => request.Test
+}
+
+/**
+ * A client for one project's import routes, as one actor.
+ *
+ * Separate from `assets()` and `docs()` for the reason `sync()` is separate
+ * from both: these are the routes only `quillet restore` calls, and a suite
+ * proving that a key without `content:publish` may not commit wants to build
+ * the client per actor.
+ */
+export function imports(app: INestApplication, auth: TestAuth, projectSlug: string): ImportClient {
+  const base = `/api/v1/projects/${projectSlug}/import`
+  const send = (method: 'get' | 'delete', path: string) =>
+    authorize(request(app.getHttpServer())[method](path), auth)
+  return {
+    stage: (body) => authorize(request(app.getHttpServer()).post(base), auth).send(body as object),
+    get: (id) => send('get', `${base}/${id}`),
+    bytes: (id, assetId, body, type = 'application/octet-stream') =>
+      authorize(request(app.getHttpServer()).put(`${base}/${id}/assets/${assetId}`), auth)
+        .set('Content-Type', type)
+        .send(body),
+    commit: (id, body = {}) =>
+      authorize(request(app.getHttpServer()).post(`${base}/${id}/commit`), auth).send(
+        body as object,
+      ),
+    abort: (id) => send('delete', `${base}/${id}`),
+  }
+}

@@ -30,10 +30,10 @@ import { TypesController } from './types.controller'
  */
 @Module({
   imports: [
-    // `ActorGuard` is built from `SessionGuard` and `ApiKeyGuard`, and Nest
-    // resolves a guard's dependencies in the module that declares the
-    // controller — so both halves, and the guards that run after them, have to
-    // be reachable from here.
+    // `ActorGuard` is built from `SessionGuard`, `ApiKeyGuard` and
+    // `PersonalTokenGuard`, and Nest resolves a guard's dependencies in the
+    // module that declares the controller — so all three, and the guards that
+    // run after them, have to be reachable from here.
     AuthModule,
     KeysModule,
     ProjectsModule,

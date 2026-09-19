@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { bodyErrorMessage } from '@/api/errors'
-import { useMe } from '@/api/hooks/auth'
+import { usePerson } from '@/api/hooks/auth'
 import { usePutDocument } from '@/api/hooks/documents'
 import { useVersions } from '@/api/hooks/publishing'
 import { EmptyState } from '@/components/states/empty-state'
@@ -78,7 +78,7 @@ export function ComponentVersions({
   onRestored,
 }: ComponentVersionsProps) {
   const navigate = useNavigate()
-  const me = useMe()
+  const me = usePerson()
   const versions = useVersions(slug, env, doc.key, doc.locale, { enabled: open, bodies: true })
   const put = usePutDocument(slug, env)
   // Which version the last refusal was about, so it is shown in that row and
@@ -180,7 +180,7 @@ export function ComponentVersions({
                   version={version}
                   // Newest first, so the one before it is the next row down.
                   previous={items[at + 1]}
-                  me={me.data?.id}
+                  me={me?.id}
                   head={doc.version}
                   blocked={dirty ? unsavedId : null}
                   restoring={restoring === version.number}

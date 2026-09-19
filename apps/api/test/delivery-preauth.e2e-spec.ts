@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common'
 import request from 'supertest'
+import { SecretHasher } from '../src/common/secret-hasher'
 import { KeysService } from '../src/keys/keys.service'
 import { createKey, createProject, registerAndLogin } from './helpers/factory'
 import { withTestApp, type TestApp } from './setup'
@@ -78,7 +79,11 @@ describe('key verification concurrency', () => {
     const keys = ctx.app.get(KeysService)
     // The gate itself, the way `variants.spec` reads the transform queue's
     // slots: what matters is the number in flight, and that is its own state.
-    const gate = (keys as unknown as { hashing: { active: number; waiting: number } }).hashing
+    // It lives in `SecretHasher`, which is the one place every credential —
+    // an API key or a personal access token — is hashed and counted.
+    const gate = (
+      ctx.app.get(SecretHasher) as unknown as { hashing: { active: number; waiting: number } }
+    ).hashing
 
     let peak = 0
     let queued = 0

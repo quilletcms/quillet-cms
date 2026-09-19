@@ -13,6 +13,7 @@ export function providerName(provider: string | undefined): 'GitHub' | 'Google' 
 export const copy = {
   signIn: 'Sign in',
   signOut: 'Sign out',
+  account: 'Account',
   createAccount: 'Create account',
   accountCreated: 'Account created — sign in to continue.',
   continueWith: (provider: 'GitHub' | 'Google') => `Continue with ${provider}`,
@@ -46,4 +47,14 @@ export const copy = {
   unpublishedChanges: 'Unpublished changes',
   secretShownOnce:
     'Copy this secret now. It is shown once and cannot be retrieved again — revoke the key and mint a new one if you lose it.',
+  /** The token's own sentence: shorter, because the form above it said the rest. */
+  tokenShownOnce: 'Copy it now — it is not shown again.',
+  /**
+   * What a token is for, on the one page that mints keys and cannot mint these
+   * — because "the CLI refuses to create an environment" is discovered at a
+   * terminal, and this is where somebody comes looking for the credential that
+   * would have worked.
+   */
+  tokensAreForPeople:
+    'To use the command line as yourself — for environments, members and keys — create a personal token on your Account page.',
 } as const

@@ -10,7 +10,17 @@ import {
   inlinedAssetSchema,
 } from '../assets/views.schema'
 import { folderListSchema, folderViewSchema } from '../assets/folders/views.schema'
-import { authOptionsViewSchema, userViewSchema } from '../auth/views.schema'
+import {
+  authOptionsViewSchema,
+  keyMeViewSchema,
+  meViewSchema,
+  personMeViewSchema,
+  userViewSchema,
+} from '../auth/views.schema'
+import {
+  mintedPersonalTokenViewSchema,
+  personalTokenViewSchema,
+} from '../auth/personal-tokens/views.schema'
 import {
   deliveryFolderMetaSchema,
   deliveryFolderSchema,
@@ -44,6 +54,13 @@ import {
   environmentViewSchema,
 } from '../environments/views.schema'
 import { livenessSchema, readinessSchema } from '../health/views.schema'
+import {
+  importCommitViewSchema,
+  importFailureSchema,
+  importStagedViewSchema,
+  importStateViewSchema,
+  importWarningSchema,
+} from '../import/views.schema'
 import { keyViewSchema, mintedKeyViewSchema } from '../keys/views.schema'
 import { localeCatalogueSchema, localeViewSchema } from '../locales/views.schema'
 import { memberViewSchema, projectLimitsSchema, projectViewSchema } from '../projects/views.schema'
@@ -97,13 +114,23 @@ export const RESPONSE_VIEWS = {
   EnvironmentView: environmentViewSchema,
   FolderList: folderListSchema,
   FolderView: folderViewSchema,
+  ImportCommitView: importCommitViewSchema,
+  ImportFailure: importFailureSchema,
+  ImportStagedView: importStagedViewSchema,
+  ImportStateView: importStateViewSchema,
+  ImportWarning: importWarningSchema,
   InlinedAsset: inlinedAssetSchema,
+  KeyMeView: keyMeViewSchema,
   KeyView: keyViewSchema,
   Liveness: livenessSchema,
   LocaleCatalogue: localeCatalogueSchema,
   LocaleView: localeViewSchema,
+  MeView: meViewSchema,
   MemberView: memberViewSchema,
   MintedKeyView: mintedKeyViewSchema,
+  MintedPersonalTokenView: mintedPersonalTokenViewSchema,
+  PersonMeView: personMeViewSchema,
+  PersonalTokenView: personalTokenViewSchema,
   ProjectLimits: projectLimitsSchema,
   ProjectView: projectViewSchema,
   PublishBlocker: publishBlockerSchema,

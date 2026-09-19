@@ -12,6 +12,8 @@ export type VersionView = Schemas['VersionView']
 export type VersionPage = Schemas['VersionPage']
 export type KeyView = Schemas['KeyView']
 export type MintedKeyView = Schemas['MintedKeyView']
+export type PersonalTokenView = Schemas['PersonalTokenView']
+export type MintedPersonalTokenView = Schemas['MintedPersonalTokenView']
 export type MemberView = Schemas['MemberView']
 export type PublishResponse = Schemas['PublishResponse']
 export type PublishResult = Schemas['PublishResult']
@@ -485,6 +487,28 @@ export const fx = {
     revokedAt: null,
     secret: 'qs_once',
   } satisfies MintedKeyView,
+
+  tokenView: {
+    id: 't1',
+    tokenId: 'qt_laptop',
+    name: 'laptop',
+    expiresAt: null,
+    lastUsedAt: null,
+    createdAt: NOW,
+    revokedAt: null,
+  } satisfies PersonalTokenView,
+
+  /** What minting a token answers with — a secret the reveal tests can look for. */
+  mintedToken: {
+    id: 't2',
+    tokenId: 'qt_freshly',
+    name: 'CI',
+    expiresAt: null,
+    lastUsedAt: null,
+    createdAt: NOW,
+    revokedAt: null,
+    secret: 'qs_token_once',
+  } satisfies MintedPersonalTokenView,
 
   member: {
     userId: 'u1',

@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { ChevronLeft } from 'lucide-react'
-import { useMe } from '@/api/hooks/auth'
+import { usePerson } from '@/api/hooks/auth'
+import { AccountLink } from '@/components/account-link'
 import { QuilletLogo } from '@/components/brand/logo'
 import { SignOutButton } from '@/components/sign-out-button'
 import { ThemeToggle } from '@/components/theme-toggle'
@@ -36,7 +37,7 @@ interface SidebarProps {
  */
 export function Sidebar({ project, environments, env }: SidebarProps) {
   const { setSidebar } = useShellChrome()
-  const me = useMe()
+  const me = usePerson()
 
   return (
     <aside aria-label="Project" className="flex min-h-0 flex-col overflow-hidden border-r">
@@ -69,9 +70,10 @@ export function Sidebar({ project, environments, env }: SidebarProps) {
 
       <div className="mt-auto flex flex-wrap items-center gap-2 border-t p-3">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm">{me.data?.name}</p>
-          <p className="truncate text-xs text-muted-foreground">{me.data?.email}</p>
+          <p className="truncate text-sm">{me?.name}</p>
+          <p className="truncate text-xs text-muted-foreground">{me?.email}</p>
         </div>
+        <AccountLink />
         <ThemeToggle />
         <SignOutButton />
       </div>
