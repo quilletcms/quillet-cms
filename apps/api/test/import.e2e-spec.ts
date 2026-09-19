@@ -1258,6 +1258,8 @@ describe('importing a project archive', () => {
         .exec()
       const answer = await target.api.abort(first.id).expect(409)
       expect(answer.body.message).toContain('Another import of this project')
+      // And what to do about it, which is the only thing an operator can act on.
+      expect(answer.body.message).toContain('abort that import if it has died')
       expect(await stored(target.project.id, first.assetId)).toBe(true)
 
       await first.model
