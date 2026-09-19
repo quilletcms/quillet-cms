@@ -39,6 +39,8 @@ export type ListQuery = {
   /** Already bounded by the controller: 1 to `MAX_LIMIT`. */
   limit: number
   cursor?: string
+  /** Folder `_index` rows too. Off by default: they are settings, not content. */
+  includeIndex?: boolean
 }
 
 /** One page of a listing, and where the next one starts. */
@@ -349,7 +351,7 @@ export class DocumentsQueryService {
         // checkout both read `_index` through the folder settings rather than
         // as a row of their own. Task 11's delivery `list` uses them for the
         // folder titles it draws.
-        key: { $not: INDEX_KEY },
+        ...(query.includeIndex ? {} : { key: { $not: INDEX_KEY } }),
       },
     ]
     if (prefix !== '') {
