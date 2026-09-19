@@ -831,9 +831,13 @@ export class ImportsService {
   /**
    * Puts an abandoned claim back to `staging` before it is dealt with.
    *
-   * `discard` removes the row a moment later, so this changes nothing anybody
-   * reads — it is here so that every path into `discard` arrives with the same
-   * invariant, that the import it is deleting is not one a commit holds.
+   * Here so that every path into `discard` arrives with the same invariant,
+   * that the import it is deleting is not one a commit holds. Usually `discard`
+   * removes the row a moment later and this changes nothing anybody reads — but
+   * an abort can be refused between the two, by a commit of the project that
+   * has the lock, and then the row stays at `staging`. Which is the right place
+   * for it: the claim it was carrying was dead, and the abort can be tried
+   * again without waiting out its grace a second time.
    */
   private async reclaim(record: ProjectImportDocument): Promise<void> {
     if (record.state !== 'committing') return
@@ -911,11 +915,14 @@ export class ImportsService {
   }
 
   /**
-   * Whether another staged import of this project has promoted the same id.
+   * Whether any other import of this project has promoted the same id.
    *
    * Its move landed after ours, or its retry will meet whatever is there:
    * either way the final key is that import's to keep or to answer for, and
-   * this one removing it would hand that commit rows naming nothing.
+   * this one removing it would hand that commit rows naming nothing. A sibling
+   * that is committing right now counts as much as a staged one — more, since
+   * its rows are being written as this runs — so the query asks about every
+   * import of the project but this one, whatever state it is in.
    */
   private async promotedElsewhere(
     record: ProjectImportDocument,
@@ -957,6 +964,10 @@ export class ImportsService {
    * import up, and the index is given an hour's grace behind it for exactly
    * that reason: the row is the only record of which bytes belong to this
    * import, so a TTL that deleted it first would orphan every one of them.
+   *
+   * Answers how many were discarded, not how many had expired: a pass that
+   * finds a commit of the project in flight leaves that import for the next
+   * one, and a caller counting work done must not count those.
    */
   async sweep(now: Date = new Date()): Promise<number> {
     // Never one that is committing. A long restore can outlive its own hour —
@@ -1139,6 +1150,11 @@ export class ImportsService {
 /** How many staged rows go into one `insertMany`. */
 const INSERT_BATCH = 500
 
+/** Whether this import has moved any bytes to a final key. */
+function hasPromoted(record: ProjectImportDocument): boolean {
+  return record.assets.some((asset) => asset.promoted && !asset.reused)
+}
+
 /**
  * Whether this row's `committing` claim is one no process is behind any more.
  *
@@ -1148,11 +1164,6 @@ const INSERT_BATCH = 500
  * written by a path that forgot to stamp it. Erring the other way would leave
  * exactly the rows that cannot be fixed by waiting.
  */
-/** Whether this import has moved any bytes to a final key. */
-function hasPromoted(record: ProjectImportDocument): boolean {
-  return record.assets.some((asset) => asset.promoted && !asset.reused)
-}
-
 function isAbandoned(record: ProjectImportDocument, now: Date): boolean {
   const since = record.committingSince
   if (!since) return true
