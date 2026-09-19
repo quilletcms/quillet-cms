@@ -1226,6 +1226,126 @@ describe('importing a project archive', () => {
       }
     })
 
+    /** An import with every needed file received and one of them moved to its final key. */
+    async function promoted(target: Target, source: Source) {
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      for (const assetId of staged.body.assets.needed as string[]) {
+        await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      }
+      const assetId = (staged.body.assets.needed as string[])[0]
+      const model = app.get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
+      const record = await model.findById(new Types.ObjectId(id)).exec()
+      await app.get(ImportsService).markPromoted(record as ProjectImportDocument, assetId)
+      await app
+        .get<AssetStore>(ASSET_STORE)
+        .move(importKey(target.project.id, id, assetId), originalKey(target.project.id, assetId))
+      return { id, assetId, model }
+    }
+
+    /** Puts a sibling back the way a finished commit does, claim field and all. */
+    async function release(model: Model<ProjectImportDocument>, importId: string) {
+      const record = await model.findById(new Types.ObjectId(importId)).exec()
+      await app.get(ImportsService).setState(record as ProjectImportDocument, 'staging')
+    }
+
+    it('refuses to abort an import that promoted while a sibling of the project is committing', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const first = await promoted(target, source)
+      const second = await target.api.stage(stageBody(source.archive)).expect(201)
+      // The sibling is mid-commit: it may be moving onto, or writing rows for,
+      // the very key the abort would delete.
+      await first.model
+        .updateOne(
+          { _id: new Types.ObjectId(second.body.id as string) },
+          { $set: { state: 'committing', committingSince: new Date() } },
+        )
+        .exec()
+      const answer = await target.api.abort(first.id).expect(409)
+      expect(answer.body.message).toContain('Another import of this project')
+      // And what to do about it, which is the only thing an operator can act on.
+      expect(answer.body.message).toContain('abort that import if it has died')
+      expect(await stored(target.project.id, first.assetId)).toBe(true)
+
+      await release(first.model, second.body.id as string)
+      await target.api.abort(first.id).expect(204)
+      expect(await stored(target.project.id, first.assetId)).toBe(false)
+    })
+
+    it('aborts an import whose sibling holds a claim nothing is behind', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const first = await promoted(target, source)
+      const second = await target.api.stage(stageBody(source.archive)).expect(201)
+      // The sibling holds the project's commit lock with a claim older than the
+      // grace period, which is what a process that died mid-commit leaves. The
+      // abort must not be told to come back for the rest of that hour.
+      await first.model
+        .updateOne(
+          { _id: new Types.ObjectId(second.body.id as string) },
+          {
+            $set: {
+              state: 'committing',
+              committingSince: new Date(Date.now() - IMPORT_COMMIT_GRACE_MS - 1),
+            },
+          },
+        )
+        .exec()
+
+      await target.api.abort(first.id).expect(204)
+      expect(await stored(target.project.id, first.assetId)).toBe(false)
+      // And the claim it took over was put back, not left for the next sweep.
+      const sibling = await first.model
+        .findById(new Types.ObjectId(second.body.id as string))
+        .lean<{ state: string; committingSince: Date | null } | null>()
+        .exec()
+      expect(sibling?.state).toBe('staging')
+      expect(sibling?.committingSince ?? null).toBeNull()
+    })
+
+    it('leaves a final key that a staged sibling has promoted too', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const first = await promoted(target, source)
+      const second = await promoted(target, source)
+      expect(second.assetId).toBe(first.assetId)
+      // The sibling's move landed after ours, so the key is its to keep.
+      await target.api.abort(first.id).expect(204)
+      expect(await stored(target.project.id, first.assetId)).toBe(true)
+      await target.api.commit(second.id).expect(200)
+      await target.files.get(second.assetId).expect(200)
+    })
+
+    it('sweeps an expired import that promoted only once no sibling is committing', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const first = await promoted(target, source)
+      const second = await target.api.stage(stageBody(source.archive)).expect(201)
+      const past = new Date(Date.now() - 1)
+      await first.model
+        .updateOne({ _id: new Types.ObjectId(first.id) }, { $set: { expiresAt: past } })
+        .exec()
+      await first.model
+        .updateOne(
+          { _id: new Types.ObjectId(second.body.id as string) },
+          { $set: { state: 'committing', committingSince: new Date() } },
+        )
+        .exec()
+      // What the pass did to *this* import, not what it counted: `sweep` is not
+      // project-scoped, so a count is a fact about the whole database and the
+      // other sweep tests in this file ask it the same way.
+      const service = app.get(ImportsService)
+      await service.sweep(new Date())
+      await target.api.get(first.id).expect(200)
+      expect(await stored(target.project.id, first.assetId)).toBe(true)
+
+      await release(first.model, second.body.id as string)
+      expect(await service.sweep(new Date())).toBeGreaterThanOrEqual(1)
+      await target.api.get(first.id).expect(404)
+      expect(await stored(target.project.id, first.assetId)).toBe(false)
+    })
+
     it('finishes a commit that had already moved a file when it died', async () => {
       const source = await makeSource()
       const target = await makeTarget()
@@ -1267,6 +1387,61 @@ describe('importing a project archive', () => {
       // And the import is gone, staging area and all.
       expect(await staging(target.project.id, id, assetId)).toBe(false)
       await target.api.get(id).expect(404)
+    })
+
+    it('refuses a retry whose final object another import replaced with bytes of the same length', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      const first = await target.api.stage(body).expect(201)
+      const assetId = (first.body.assets.needed as string[])[0]
+      const original = source.archive.bytes.get(assetId) as Buffer
+      // The same length, one byte different at the very end: sniffs the same,
+      // measures the same, hashes differently — the one shape a length check
+      // cannot tell apart.
+      const altered = Buffer.from(original)
+      altered[altered.length - 1] ^= 0xff
+      const archived = structuredClone(body.assets) as Record<string, unknown>[]
+      const entry = archived.find((one) => one.id === assetId) as Record<string, unknown>
+      entry.sha256 = createHash('sha256').update(altered).digest('hex')
+      const second = await target.api.stage({ ...body, assets: archived }).expect(201)
+      const bytesOf = (id: string) =>
+        id === assetId ? altered : (source.archive.bytes.get(id) as Buffer)
+      for (const id of first.body.assets.needed as string[]) {
+        await target.api
+          .bytes(first.body.id as string, id, source.archive.bytes.get(id) as Buffer)
+          .expect(200)
+        await target.api.bytes(second.body.id as string, id, bytesOf(id)).expect(200)
+      }
+
+      // Both promoted, both then lost every environment: the first moved its
+      // bytes to the final key, the second moved its own over them. Made here
+      // through the services, because no request sequence pauses a commit
+      // between its move and its rows.
+      const service = app.get(ImportsService)
+      const store = app.get<AssetStore>(ASSET_STORE)
+      const model = app.get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
+      for (const importId of [first.body.id as string, second.body.id as string]) {
+        const record = await model.findById(new Types.ObjectId(importId)).exec()
+        await service.markPromoted(record as ProjectImportDocument, assetId)
+        await store.move(
+          importKey(target.project.id, importId, assetId),
+          originalKey(target.project.id, assetId),
+        )
+      }
+
+      // The first import's retry finds its flag set and an object of the right
+      // length — and it is not its file.
+      const refused = await target.api.commit(first.body.id as string).expect(409)
+      expect(refused.body.error).toBe('asset_conflict')
+      // The second import's retry is looking at its own bytes.
+      await target.api.commit(second.body.id as string).expect(200)
+      const row = await app
+        .get<Model<AssetDocument>>(getModelToken(Asset.name))
+        .findById(assetId)
+        .lean<{ sha256: string }>()
+        .exec()
+      expect(row?.sha256).toBe(entry.sha256)
     })
 
     it('refuses to abort an import that is being committed', async () => {

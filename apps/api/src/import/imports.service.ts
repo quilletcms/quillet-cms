@@ -107,6 +107,11 @@ const NO_SUCH_ENVIRONMENT = 'No such environment in this project.'
 export const BUSY_COMMITTING =
   'This import is being committed; wait for it to finish before aborting it.'
 
+/** What an abort is told while a sibling import of the same project is being committed. */
+export const BUSY_PROJECT =
+  'Another import of this project is being committed; retry once it has finished, or ' +
+  'abort that import if it has died.'
+
 /** The sentence an archive written by a format this route cannot read gets. */
 const badFormat = (format: unknown): string =>
   `This route reads archive format ${ARCHIVE_FORMAT}; this one says ${JSON.stringify(format)}.`
@@ -808,15 +813,31 @@ export class ImportsService {
       throw new WriteConflictException(BUSY_COMMITTING)
     }
     await this.reclaim(record)
+    // What this import promoted sits under final keys a sibling's commit may be
+    // moving onto or writing rows for at this very moment. The same lock a
+    // commit takes, taken for the same reason, and released with the row that
+    // `discard` deletes; an import that promoted nothing has no final key to
+    // protect and needs none. A throw out of `discard` leaves the row
+    // `committing` until the grace period makes it reclaimable — the state a
+    // process that died mid-commit leaves, cleared by the same paths.
+    if (hasPromoted(record) && (await this.claim(record, now)) === null) {
+      throw new WriteConflictException(
+        (await this.lostClaimTo(record)) === 'self' ? BUSY_COMMITTING : BUSY_PROJECT,
+      )
+    }
     await this.discard(record)
   }
 
   /**
    * Puts an abandoned claim back to `staging` before it is dealt with.
    *
-   * `discard` removes the row a moment later, so this changes nothing anybody
-   * reads — it is here so that every path into `discard` arrives with the same
-   * invariant, that the import it is deleting is not one a commit holds.
+   * Here so that every path into `discard` arrives with the same invariant,
+   * that the import it is deleting is not one a commit holds. Usually `discard`
+   * removes the row a moment later and this changes nothing anybody reads — but
+   * an abort can be refused between the two, by a commit of the project that
+   * has the lock, and then the row stays at `staging`. Which is the right place
+   * for it: the claim it was carrying was dead, and the abort can be tried
+   * again without waiting out its grace a second time.
    */
   private async reclaim(record: ProjectImportDocument): Promise<void> {
     if (record.state !== 'committing') return
@@ -841,7 +862,10 @@ export class ImportsService {
     for (const asset of record.assets) {
       // Only what this import itself moved into place and no row has claimed: a
       // final key another import committed is theirs, whatever this one staged.
+      // A sibling that promoted the same id owns the key now, see
+      // `promotedElsewhere`.
       if (asset.reused || !asset.promoted || written.has(asset.id)) continue
+      if (await this.promotedElsewhere(record, asset.id)) continue
       try {
         await this.store.deletePrefix(assetPrefix(projectId, asset.id))
       } catch (err) {
@@ -891,12 +915,59 @@ export class ImportsService {
   }
 
   /**
+   * Whether any other import of this project has promoted the same id.
+   *
+   * Its move landed after ours, or its retry will meet whatever is there:
+   * either way the final key is that import's to keep or to answer for, and
+   * this one removing it would hand that commit rows naming nothing. A sibling
+   * that is committing right now counts as much as a staged one — more, since
+   * its rows are being written as this runs — so the query asks about every
+   * import of the project but this one, whatever state it is in.
+   */
+  private async promotedElsewhere(
+    record: ProjectImportDocument,
+    assetId: string,
+  ): Promise<boolean> {
+    const other = await this.imports
+      .exists({
+        projectId: record.projectId,
+        _id: { $ne: record._id },
+        assets: { $elemMatch: { id: assetId, promoted: true, reused: false } },
+      })
+      .exec()
+    return other !== null
+  }
+
+  /**
+   * Which of the two things a `null` from `claim` meant.
+   *
+   * The index refusing the write is one of them: a sibling of the project holds
+   * the commit lock. The other is this import's own commit taking the lock
+   * between the read this caller started from and the claim, which the
+   * conditional write answers by matching nothing rather than by throwing. The
+   * row says which, and the two deserve different words — waiting for your own
+   * commit and waiting for somebody else's are different problems.
+   */
+  private async lostClaimTo(record: ProjectImportDocument): Promise<'self' | 'sibling'> {
+    const again = await this.imports
+      .findById(record._id)
+      .select({ state: 1 })
+      .lean<{ state: string } | null>()
+      .exec()
+    return again?.state === 'committing' ? 'self' : 'sibling'
+  }
+
+  /**
    * Every import that has run out of time, removed with its bytes.
    *
    * The sweeper rather than the TTL index is what actually cleans an expired
    * import up, and the index is given an hour's grace behind it for exactly
    * that reason: the row is the only record of which bytes belong to this
    * import, so a TTL that deleted it first would orphan every one of them.
+   *
+   * Answers how many were discarded, not how many had expired: a pass that
+   * finds a commit of the project in flight leaves that import for the next
+   * one, and a caller counting work done must not count those.
    */
   async sweep(now: Date = new Date()): Promise<number> {
     // Never one that is committing. A long restore can outlive its own hour —
@@ -915,11 +986,23 @@ export class ImportsService {
         $or: [{ state: { $ne: 'committing' } }, abandonedClaim(now)],
       })
       .exec()
+    let swept = 0
     for (const record of expired) {
       await this.reclaim(record)
+      // The same lock an abort takes, for the same reason; a pass that cannot
+      // have it leaves the import for the next one.
+      if (hasPromoted(record) && (await this.claim(record, now)) === null) {
+        const holder =
+          (await this.lostClaimTo(record)) === 'self'
+            ? 'it is being committed'
+            : 'a sibling is committing'
+        this.logger.warn(`Import ${record._id.toString()} has expired but ${holder}; next pass.`)
+        continue
+      }
       await this.discard(record)
+      swept += 1
     }
-    return expired.length
+    return swept
   }
 
   /** The staged documents of one environment, in key then locale order. */
@@ -979,33 +1062,64 @@ export class ImportsService {
    * key and one would leave its rows naming the other's bytes. Serialised
    * instead: the second is told to wait, exactly as a second commit of one
    * import is.
+   *
+   * Waiting for a sibling that is going to finish, though, and not for one
+   * whose process died. The index knows only that the project is taken, so a
+   * refusal is followed by a look at who is holding it: a claim past its grace
+   * is put back the way `reclaim` puts this import's own back, and the write is
+   * tried once more. Without that, an abort of an import the dead sibling has
+   * nothing to do with would be refused for the rest of that sibling's hour —
+   * and the abort is the one call an operator has.
    */
   async claim(
     record: ProjectImportDocument,
     now: Date = new Date(),
   ): Promise<ProjectImportDocument | null> {
     try {
-      return await this.imports
-        .findOneAndUpdate(
-          // A claim nobody released is a claim going spare: the condition takes
-          // `staging` or a `committing` that has run out of grace, so the process
-          // that died does not hold the import for the rest of its hour.
-          {
-            _id: record._id,
-            $or: [{ state: 'staging' }, abandonedClaim(now)],
-          },
-          { $set: { state: 'committing', committingSince: now } },
-          { new: true },
-        )
-        .exec()
+      return await this.takeClaim(record, now)
     } catch (err) {
       // Another import of this project is committing. The index is the answer
       // rather than a read of the project's rows, for the reason every other
       // claim here is a conditional write: a read that found nothing is a read
       // two requests can both pass.
+      if (!isDuplicateKeyOn(err, 'projectId')) throw err
+    }
+    // The index allows one `committing` row per project, so the one it just
+    // refused this write for is the one this finds — or nothing, meaning a live
+    // commit holds the project and the caller is told to wait.
+    const stale = await this.imports
+      .findOne({ projectId: record.projectId, _id: { $ne: record._id }, ...abandonedClaim(now) })
+      .exec()
+    if (stale === null) return null
+    await this.reclaim(stale)
+    try {
+      // Once. A second refusal is a live commit that arrived in between, which
+      // is the ordinary answer rather than something to keep chasing.
+      return await this.takeClaim(record, now)
+    } catch (err) {
       if (isDuplicateKeyOn(err, 'projectId')) return null
       throw err
     }
+  }
+
+  /** The conditional write itself, which the index may refuse by throwing. */
+  private async takeClaim(
+    record: ProjectImportDocument,
+    now: Date,
+  ): Promise<ProjectImportDocument | null> {
+    return await this.imports
+      .findOneAndUpdate(
+        // A claim nobody released is a claim going spare: the condition takes
+        // `staging` or a `committing` that has run out of grace, so the process
+        // that died does not hold the import for the rest of its hour.
+        {
+          _id: record._id,
+          $or: [{ state: 'staging' }, abandonedClaim(now)],
+        },
+        { $set: { state: 'committing', committingSince: now } },
+        { new: true },
+      )
+      .exec()
   }
 
   /** Everything a finished import leaves behind: nothing. */
@@ -1035,6 +1149,11 @@ export class ImportsService {
 
 /** How many staged rows go into one `insertMany`. */
 const INSERT_BATCH = 500
+
+/** Whether this import has moved any bytes to a final key. */
+function hasPromoted(record: ProjectImportDocument): boolean {
+  return record.assets.some((asset) => asset.promoted && !asset.reused)
+}
 
 /**
  * Whether this row's `committing` claim is one no process is behind any more.

@@ -394,6 +394,32 @@ describe('publish impact', () => {
     expect(res.body.problems).toEqual({ 'content.hero': 'Publish "components/hero" first.' })
   })
 
+  it('names the schema a blocker asks to publish first', async () => {
+    const it = await fixture()
+    // A name the fixture does not publish: `page` is already live there.
+    await it.api
+      .put('_schemas/article', 'en-US', {
+        type: 'json',
+        content: { type: 'object', properties: { title: { type: 'string' } } },
+      })
+      .expect(200)
+    await it.api
+      .put('pages/about', 'en-US', {
+        type: 'json',
+        content: { title: 'About' },
+        schema: 'article',
+      })
+      .expect(200)
+    const res = await impact(it, 'pages/about').expect(200)
+    expect(res.body.blockers).toEqual([
+      {
+        path: 'schema',
+        message: 'Publish the schema "article" first.',
+        target: '_schemas/article',
+      },
+    ])
+  })
+
   it('leaves target empty for a blocker about the body itself', async () => {
     const it = await fixture()
     // The schema gains a required field after the body was written, which is

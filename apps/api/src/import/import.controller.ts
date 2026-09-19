@@ -257,13 +257,15 @@ export class ImportController {
     description:
       'Deletes the staged rows and every byte this import put in the store. A file the ' +
       'project was already holding is never touched — those bytes belong to a row that ' +
-      'exists and that this import did not write. An import nobody aborts is swept ' +
-      'within the hour, which does the same thing.',
+      'exists and that this import did not write. Refused with 409 while a commit of ' +
+      'this project is in flight, because the objects this would delete are the ones ' +
+      'that commit is moving into place; retry when it has finished. An import nobody ' +
+      'aborts is swept once no commit of the project is running, usually within the hour.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'importId'],
     status: 204,
     responseDescription: 'The staged import and its bytes are gone.',
-    errors: ['forbidden', 'notFound'],
+    errors: ['forbidden', 'notFound', 'importBusy'],
   })
   async abort(@Req() req: Request, @Param('importId') id: string): Promise<void> {
     await this.imports.abort(contextOf(req), id)
