@@ -1269,6 +1269,61 @@ describe('importing a project archive', () => {
       await target.api.get(id).expect(404)
     })
 
+    it('refuses a retry whose final object another import replaced with bytes of the same length', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      const first = await target.api.stage(body).expect(201)
+      const assetId = (first.body.assets.needed as string[])[0]
+      const original = source.archive.bytes.get(assetId) as Buffer
+      // The same length, one byte different at the very end: sniffs the same,
+      // measures the same, hashes differently — the one shape a length check
+      // cannot tell apart.
+      const altered = Buffer.from(original)
+      altered[altered.length - 1] ^= 0xff
+      const archived = structuredClone(body.assets) as Record<string, unknown>[]
+      const entry = archived.find((one) => one.id === assetId) as Record<string, unknown>
+      entry.sha256 = createHash('sha256').update(altered).digest('hex')
+      const second = await target.api.stage({ ...body, assets: archived }).expect(201)
+      const bytesOf = (id: string) =>
+        id === assetId ? altered : (source.archive.bytes.get(id) as Buffer)
+      for (const id of first.body.assets.needed as string[]) {
+        await target.api
+          .bytes(first.body.id as string, id, source.archive.bytes.get(id) as Buffer)
+          .expect(200)
+        await target.api.bytes(second.body.id as string, id, bytesOf(id)).expect(200)
+      }
+
+      // Both promoted, both then lost every environment: the first moved its
+      // bytes to the final key, the second moved its own over them. Made here
+      // through the services, because no request sequence pauses a commit
+      // between its move and its rows.
+      const service = app.get(ImportsService)
+      const store = app.get<AssetStore>(ASSET_STORE)
+      const model = app.get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
+      for (const importId of [first.body.id as string, second.body.id as string]) {
+        const record = await model.findById(new Types.ObjectId(importId)).exec()
+        await service.markPromoted(record as ProjectImportDocument, assetId)
+        await store.move(
+          importKey(target.project.id, importId, assetId),
+          originalKey(target.project.id, assetId),
+        )
+      }
+
+      // The first import's retry finds its flag set and an object of the right
+      // length — and it is not its file.
+      const refused = await target.api.commit(first.body.id as string).expect(409)
+      expect(refused.body.error).toBe('asset_conflict')
+      // The second import's retry is looking at its own bytes.
+      await target.api.commit(second.body.id as string).expect(200)
+      const row = await app
+        .get<Model<AssetDocument>>(getModelToken(Asset.name))
+        .findById(assetId)
+        .lean<{ sha256: string }>()
+        .exec()
+      expect(row?.sha256).toBe(entry.sha256)
+    })
+
     it('refuses to abort an import that is being committed', async () => {
       const source = await makeSource()
       const target = await makeTarget()
