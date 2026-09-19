@@ -1270,6 +1270,37 @@ describe('importing a project archive', () => {
       expect(await stored(target.project.id, first.assetId)).toBe(false)
     })
 
+    it('aborts an import whose sibling holds a claim nothing is behind', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const first = await promoted(target, source)
+      const second = await target.api.stage(stageBody(source.archive)).expect(201)
+      // The sibling holds the project's commit lock with a claim older than the
+      // grace period, which is what a process that died mid-commit leaves. The
+      // abort must not be told to come back for the rest of that hour.
+      await first.model
+        .updateOne(
+          { _id: new Types.ObjectId(second.body.id as string) },
+          {
+            $set: {
+              state: 'committing',
+              committingSince: new Date(Date.now() - IMPORT_COMMIT_GRACE_MS - 1),
+            },
+          },
+        )
+        .exec()
+
+      await target.api.abort(first.id).expect(204)
+      expect(await stored(target.project.id, first.assetId)).toBe(false)
+      // And the claim it took over was put back, not left for the next sweep.
+      const sibling = await first.model
+        .findById(new Types.ObjectId(second.body.id as string))
+        .lean<{ state: string; committingSince: Date | null } | null>()
+        .exec()
+      expect(sibling?.state).toBe('staging')
+      expect(sibling?.committingSince ?? null).toBeNull()
+    })
+
     it('leaves a final key that a staged sibling has promoted too', async () => {
       const source = await makeSource()
       const target = await makeTarget()
