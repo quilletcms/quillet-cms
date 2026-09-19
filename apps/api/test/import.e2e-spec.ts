@@ -1263,6 +1263,50 @@ describe('importing a project archive', () => {
       await imports(app, auth, target.project.slug).stage(stageBody(source.archive)).expect(403)
     })
 
+    it('refuses a bound key every later step of an import staged for another environment', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      // Staged by the owner's session, naming both environments.
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      const assetId = (staged.body.assets.needed as string[])[0]
+      const auth = await keyFor(
+        target,
+        ['content:read', 'content:write', 'content:publish'],
+        'staging',
+      )
+      const bound = imports(app, auth, target.project.slug)
+
+      await bound.get(id).expect(403)
+      await bound.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(403)
+      await bound.commit(id, { environments: ['staging'] }).expect(403)
+      await bound.abort(id).expect(403)
+      // And nothing happened to it.
+      const state = await target.api.get(id).expect(200)
+      expect(state.body.assets.received).toEqual([])
+    })
+
+    it('lets a bound key finish an import that names only its environment', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      const documents = body.documents as Record<string, unknown>
+      const staged = await target.api
+        .stage({ ...body, documents: { staging: documents.staging } })
+        .expect(201)
+      const id = staged.body.id as string
+      const auth = await keyFor(
+        target,
+        ['content:read', 'content:write', 'content:publish'],
+        'staging',
+      )
+      const bound = imports(app, auth, target.project.slug)
+      for (const assetId of staged.body.assets.needed as string[]) {
+        await bound.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      }
+      await bound.commit(id).expect(200)
+    })
+
     it('refuses an archive that would not fit the project’s quota', async () => {
       const source = await makeSource()
       const narrow = await withTestApp({ env: { ASSET_PROJECT_QUOTA_BYTES: '1' } })
