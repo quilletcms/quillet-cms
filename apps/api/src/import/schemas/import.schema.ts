@@ -127,9 +127,17 @@ export class ImportAsset {
   @Prop({ default: false })
   reused!: boolean
 
-  /** The bytes have arrived and are stored under the final key. */
+  /** The bytes have arrived and are stored under this import's own key. */
   @Prop({ default: false })
   received!: boolean
+
+  /**
+   * Whether this import moved the bytes to their final key. Set *before* the
+   * move, so a crash between the two leaves an abort that removes the final
+   * prefix (finding nothing) rather than one that leaves bytes nobody names.
+   */
+  @Prop({ default: false })
+  promoted!: boolean
 }
 
 export const ImportAssetSchema = SchemaFactory.createForClass(ImportAsset)
