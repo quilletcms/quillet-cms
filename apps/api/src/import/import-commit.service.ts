@@ -195,15 +195,15 @@ export class ImportCommitService {
     const warnings: ImportWarning[] = []
     const failed: ImportFailure[] = []
     try {
+      // Before any environment: the rows each environment writes name the final
+      // keys, so the objects have to be there first. A refusal here leaves the
+      // import staged, as the `finally` below arranges.
+      await this.promoteAssets(ctx, record)
       // Outside every transaction, and once: a media folder is a project-level
       // row that two environments of one import both point at, so creating it
       // inside the first environment's transaction would roll it back with that
       // environment and leave the second one's assets homeless. Idempotent by
       // name path, so a retry finds what the last attempt made.
-      // Before any environment: the rows each environment writes name the final
-      // keys, so the objects have to be there first. A refusal here leaves the
-      // import staged, as the `finally` below arranges.
-      await this.promoteAssets(ctx, record)
       const folders = await this.restoreFolders(ctx, record)
 
       for (const env of targets) {
