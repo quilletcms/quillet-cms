@@ -813,14 +813,15 @@ export class ImportsService {
       throw new WriteConflictException(BUSY_COMMITTING)
     }
     await this.reclaim(record)
-    // What this import promoted sits under final keys a sibling's commit may be
-    // moving onto or writing rows for at this very moment. The same lock a
-    // commit takes, taken for the same reason, and released with the row that
-    // `discard` deletes; an import that promoted nothing has no final key to
-    // protect and needs none. A throw out of `discard` leaves the row
-    // `committing` until the grace period makes it reclaimable — the state a
-    // process that died mid-commit leaves, cleared by the same paths.
-    if (hasPromoted(record) && (await this.claim(record, now)) === null) {
+    // The same lock a commit takes, taken for the same reason and released with
+    // the row that `discard` deletes. Every abort, not only one that promoted:
+    // `discard` removes the staged rows and the import itself, which a commit
+    // that claimed this import a moment after the read above is now working
+    // from — and the conditional write inside `claim` is what notices that
+    // claim. A throw out of `discard` leaves the row `committing` until the
+    // grace period makes it reclaimable, the state a process that died
+    // mid-commit leaves, cleared by the same paths.
+    if ((await this.claim(record, now)) === null) {
       throw new WriteConflictException(
         (await this.lostClaimTo(record)) === 'self' ? BUSY_COMMITTING : BUSY_PROJECT,
       )
@@ -989,9 +990,9 @@ export class ImportsService {
     let swept = 0
     for (const record of expired) {
       await this.reclaim(record)
-      // The same lock an abort takes, for the same reason; a pass that cannot
-      // have it leaves the import for the next one.
-      if (hasPromoted(record) && (await this.claim(record, now)) === null) {
+      // The same lock an abort takes, for every import, for the same reason; a
+      // pass that cannot have it leaves the import for the next one.
+      if ((await this.claim(record, now)) === null) {
         const holder =
           (await this.lostClaimTo(record)) === 'self'
             ? 'it is being committed'
@@ -1149,11 +1150,6 @@ export class ImportsService {
 
 /** How many staged rows go into one `insertMany`. */
 const INSERT_BATCH = 500
-
-/** Whether this import has moved any bytes to a final key. */
-function hasPromoted(record: ProjectImportDocument): boolean {
-  return record.assets.some((asset) => asset.promoted && !asset.reused)
-}
 
 /**
  * Whether this row's `committing` claim is one no process is behind any more.

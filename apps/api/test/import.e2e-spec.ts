@@ -16,7 +16,7 @@ import {
   originalKey,
   type AssetStore,
 } from '../src/assets/store/asset-store'
-import { ImportsService } from '../src/import/imports.service'
+import { BUSY_COMMITTING, ImportsService } from '../src/import/imports.service'
 import { SchemasService } from '../src/schemas/schemas.service'
 import {
   ImportDocument,
@@ -1463,6 +1463,81 @@ describe('importing a project archive', () => {
       // lock to wait on: refused now, and it works a moment later.
       await target.api.abort(id).expect(409)
       expect(await staging(target.project.id, id, assetId)).toBe(true)
+    })
+
+    it('refuses an abort whose snapshot predates a commit that has since claimed the import', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      for (const assetId of staged.body.assets.needed as string[]) {
+        await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      }
+      const assetId = (staged.body.assets.needed as string[])[0]
+      const model = app.get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
+      const service = app.get(ImportsService)
+      // The abort reads the import at `staging` …
+      const snapshot = (await model
+        .findById(new Types.ObjectId(id))
+        .exec()) as ProjectImportDocument
+      // … and a commit claims it before the abort gets any further. Nothing has
+      // promoted, so until now the abort took no claim of its own and went on
+      // to delete the rows and bytes that commit was reading.
+      await model
+        .updateOne(
+          { _id: new Types.ObjectId(id) },
+          { $set: { state: 'committing', committingSince: new Date() } },
+        )
+        .exec()
+      const stale = jest.spyOn(service, 'rowOf').mockResolvedValueOnce(snapshot)
+      try {
+        const answer = await target.api.abort(id).expect(409)
+        expect(answer.body.message).toBe(BUSY_COMMITTING)
+      } finally {
+        stale.mockRestore()
+      }
+      // Nothing was removed: the staged rows, the staging bytes, the import.
+      const rows = app.get<Model<ImportDocumentDocument>>(getModelToken(ImportDocument.name))
+      expect(
+        await rows.countDocuments({ importId: new Types.ObjectId(id) }).exec(),
+      ).toBeGreaterThan(0)
+      expect(await staging(target.project.id, id, assetId)).toBe(true)
+      await release(model, id)
+      await target.api.get(id).expect(200)
+    })
+
+    it('leaves an expired import that promoted nothing while a sibling is committing', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      const assetId = (staged.body.assets.needed as string[])[0]
+      await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      const second = await target.api.stage(stageBody(source.archive)).expect(201)
+      const model = app.get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
+      await model
+        .updateOne(
+          { _id: new Types.ObjectId(id) },
+          { $set: { expiresAt: new Date(Date.now() - 1) } },
+        )
+        .exec()
+      await model
+        .updateOne(
+          { _id: new Types.ObjectId(second.body.id as string) },
+          { $set: { state: 'committing', committingSince: new Date() } },
+        )
+        .exec()
+      const service = app.get(ImportsService)
+      // The sibling's commit reads staged rows of its own, not this import's —
+      // but the lock is the project's, and a sweep that cannot have it waits.
+      await service.sweep(new Date())
+      await target.api.get(id).expect(200)
+      expect(await staging(target.project.id, id, assetId)).toBe(true)
+
+      await release(model, second.body.id as string)
+      expect(await service.sweep(new Date())).toBeGreaterThanOrEqual(1)
+      await target.api.get(id).expect(404)
+      expect(await staging(target.project.id, id, assetId)).toBe(false)
     })
 
     it('reclaims a commit whose process died, bytes and all', async () => {

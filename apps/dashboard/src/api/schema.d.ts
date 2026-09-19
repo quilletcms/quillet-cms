@@ -802,7 +802,7 @@ export interface paths {
         post?: never;
         /**
          * Abort a staged import
-         * @description Deletes the staged rows and every byte this import put in the store. A file the project was already holding is never touched — those bytes belong to a row that exists and that this import did not write. Refused with 409 while a commit of this project is in flight, because the objects this would delete are the ones that commit is moving into place; retry when it has finished. An import nobody aborts is swept once no commit of the project is running, usually within the hour.
+         * @description Deletes the staged rows and every byte this import put in the store. A file the project was already holding is never touched — those bytes belong to a row that exists and that this import did not write. Refused with 409 while a commit of this project is in flight, because the rows and objects this would delete are the ones that commit is working from; retry when it has finished. An import nobody aborts is swept once no commit of the project is running, usually within the hour.
          */
         delete: operations["import.abort"];
         options?: never;
@@ -5648,7 +5648,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description A commit of this project is in flight — this import’s own, or a sibling’s — and the objects an abort would delete are the ones that commit is moving into place. Nothing was deleted. Retry once it has finished; if the process behind it died, abort that import instead and this one will go through. */
+            /** @description A commit of this project is in flight — this import’s own, or a sibling’s — and the rows and objects an abort would delete are the ones that commit is working from. Nothing was deleted. Retry once it has finished; if the process behind it died, abort that import instead and this one will go through. */
             409: {
                 headers: {
                     [name: string]: unknown;
