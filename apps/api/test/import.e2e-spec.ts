@@ -906,6 +906,37 @@ describe('importing a project archive', () => {
       expect(answer.body.error).toBe('conflict')
     })
 
+    it('lets one import of a project commit at a time, not one per import', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive)
+      const first = await target.api.stage(body).expect(201)
+      const second = await target.api.stage(body).expect(201)
+      for (const staged of [first, second]) {
+        for (const assetId of staged.body.assets.needed as string[]) {
+          await target.api
+            .bytes(staged.body.id as string, assetId, source.archive.bytes.get(assetId) as Buffer)
+            .expect(200)
+        }
+      }
+      const model = app.get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
+      const holding = { state: 'committing', committingSince: new Date() }
+      await model.updateOne({ _id: new Types.ObjectId(first.body.id as string) }, { $set: holding })
+
+      // The two archives name the same asset ids, and the commit that is
+      // running is moving those very objects into place: the second waits.
+      const refused = await target.api.commit(second.body.id as string).expect(409)
+      expect(refused.body.error).toBe('conflict')
+
+      await model
+        .updateOne(
+          { _id: new Types.ObjectId(first.body.id as string) },
+          { $set: { state: 'staging', committingSince: null } },
+        )
+        .exec()
+      await target.api.commit(second.body.id as string).expect(200)
+    })
+
     it('refuses to commit while an asset’s bytes are missing', async () => {
       const source = await makeSource()
       const target = await makeTarget()

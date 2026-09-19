@@ -185,6 +185,8 @@ export class ImportCommitService {
     const targets = this.targetsOf(found, input)
     this.imports.assertReceived(found)
 
+    // One import of this project at a time, not one commit of this import: the
+    // promotion below moves objects to keys another staged import may name too.
     const record = await this.imports.claim(found)
     if (!record) throw new WriteConflictException(ALREADY_COMMITTING)
 
@@ -442,7 +444,29 @@ export class ImportCommitService {
       const from = importKey(projectId, record._id.toString(), asset.id)
       const to = originalKey(projectId, asset.id)
       if ((await this.store.head(from)) === null) {
-        if ((await this.store.head(to)) === null) lost.push(asset.id)
+        const there = await this.store.head(to)
+        // Neither key holds them: the bytes are on the client and nowhere else.
+        if (there === null) {
+          lost.push(asset.id)
+          continue
+        }
+        // The final key holds them and this import's does not, which is this
+        // import's own earlier attempt: `received` outliving the staging prefix
+        // has no other cause, because an abort takes the row away with it.
+        // `promoted` is the record of that move, and the length is the archive's
+        // own — verified on the way in, so an object of another length under
+        // this id is not what this attempt put there. One import of a project
+        // commits at a time (see `claim`), so the only writer that could have
+        // reached this key in between is an import that has since been rolled
+        // back, and its bytes are not the ones these rows would describe.
+        if (!asset.promoted || there.size !== asset.size) {
+          throw new AssetConflictException([
+            {
+              id: asset.id,
+              reason: 'Another import left different bytes under that id.',
+            },
+          ])
+        }
         continue
       }
       await this.imports.markPromoted(record, asset.id)
