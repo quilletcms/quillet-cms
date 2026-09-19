@@ -109,7 +109,8 @@ export const BUSY_COMMITTING =
 
 /** What an abort is told while a sibling import of the same project is being committed. */
 export const BUSY_PROJECT =
-  'Another import of this project is being committed; abort this one when it has finished.'
+  'Another import of this project is being committed; retry once it has finished, or ' +
+  'abort that import if it has died.'
 
 /** The sentence an archive written by a format this route cannot read gets. */
 const badFormat = (format: unknown): string =>
@@ -820,7 +821,9 @@ export class ImportsService {
     // `committing` until the grace period makes it reclaimable — the state a
     // process that died mid-commit leaves, cleared by the same paths.
     if (hasPromoted(record) && (await this.claim(record, now)) === null) {
-      throw new WriteConflictException(BUSY_PROJECT)
+      throw new WriteConflictException(
+        (await this.lostClaimTo(record)) === 'self' ? BUSY_COMMITTING : BUSY_PROJECT,
+      )
     }
     await this.discard(record)
   }
@@ -929,6 +932,25 @@ export class ImportsService {
   }
 
   /**
+   * Which of the two things a `null` from `claim` meant.
+   *
+   * The index refusing the write is one of them: a sibling of the project holds
+   * the commit lock. The other is this import's own commit taking the lock
+   * between the read this caller started from and the claim, which the
+   * conditional write answers by matching nothing rather than by throwing. The
+   * row says which, and the two deserve different words — waiting for your own
+   * commit and waiting for somebody else's are different problems.
+   */
+  private async lostClaimTo(record: ProjectImportDocument): Promise<'self' | 'sibling'> {
+    const again = await this.imports
+      .findById(record._id)
+      .select({ state: 1 })
+      .lean<{ state: string } | null>()
+      .exec()
+    return again?.state === 'committing' ? 'self' : 'sibling'
+  }
+
+  /**
    * Every import that has run out of time, removed with its bytes.
    *
    * The sweeper rather than the TTL index is what actually cleans an expired
@@ -959,9 +981,11 @@ export class ImportsService {
       // The same lock an abort takes, for the same reason; a pass that cannot
       // have it leaves the import for the next one.
       if (hasPromoted(record) && (await this.claim(record, now)) === null) {
-        this.logger.warn(
-          `Import ${record._id.toString()} has expired but a sibling is committing; next pass.`,
-        )
+        const holder =
+          (await this.lostClaimTo(record)) === 'self'
+            ? 'it is being committed'
+            : 'a sibling is committing'
+        this.logger.warn(`Import ${record._id.toString()} has expired but ${holder}; next pass.`)
         continue
       }
       await this.discard(record)
