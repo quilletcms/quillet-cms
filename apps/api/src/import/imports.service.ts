@@ -25,6 +25,7 @@ import { QuotaExceededException } from '../common/errors/quota-exceeded'
 import { StorageUnavailableException } from '../common/errors/storage-unavailable'
 import { WriteConflictException } from '../common/errors/write-conflict'
 import { ConfigService } from '../config/config.module'
+import { isDuplicateKeyOn } from '../db/duplicate-key'
 import { contentHash } from '../documents/content-hash'
 import { KEY_BOUND_TO_OTHER_ENV } from '../documents/environment-param'
 import { InvalidKeyError, parseKey } from '../documents/key.util'
@@ -969,24 +970,42 @@ export class ImportsService {
    * `staging`, both would set `committing`, and both would run the transactions
    * — against a unique index that lets exactly one of them win, half way
    * through. The condition is the claim, and the loser is told to wait.
+   *
+   * And one import per **project**, not per import id, which the partial unique
+   * index on the schema is what enforces. Two imports of one project can name
+   * the same asset id for different bytes — they are checked against committed
+   * rows at staging, and neither of them is committed yet — so two commits
+   * running side by side would each promote their own object to the same final
+   * key and one would leave its rows naming the other's bytes. Serialised
+   * instead: the second is told to wait, exactly as a second commit of one
+   * import is.
    */
   async claim(
     record: ProjectImportDocument,
     now: Date = new Date(),
   ): Promise<ProjectImportDocument | null> {
-    return this.imports
-      .findOneAndUpdate(
-        // A claim nobody released is a claim going spare: the condition takes
-        // `staging` or a `committing` that has run out of grace, so the process
-        // that died does not hold the import for the rest of its hour.
-        {
-          _id: record._id,
-          $or: [{ state: 'staging' }, abandonedClaim(now)],
-        },
-        { $set: { state: 'committing', committingSince: now } },
-        { new: true },
-      )
-      .exec()
+    try {
+      return await this.imports
+        .findOneAndUpdate(
+          // A claim nobody released is a claim going spare: the condition takes
+          // `staging` or a `committing` that has run out of grace, so the process
+          // that died does not hold the import for the rest of its hour.
+          {
+            _id: record._id,
+            $or: [{ state: 'staging' }, abandonedClaim(now)],
+          },
+          { $set: { state: 'committing', committingSince: now } },
+          { new: true },
+        )
+        .exec()
+    } catch (err) {
+      // Another import of this project is committing. The index is the answer
+      // rather than a read of the project's rows, for the reason every other
+      // claim here is a conditional write: a read that found nothing is a read
+      // two requests can both pass.
+      if (isDuplicateKeyOn(err, 'projectId')) return null
+      throw err
+    }
   }
 
   /** Everything a finished import leaves behind: nothing. */
