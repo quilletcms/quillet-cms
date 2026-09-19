@@ -716,12 +716,25 @@ export class ImportsService {
     return this.stateOf(await this.rowOf(ctx, id))
   }
 
-  /** One import of this project, or the 404 that says nothing about others. */
+  /**
+   * One import of this project, or the 404 that says nothing about others.
+   *
+   * The binding `stage` checked, checked again on every later step: an import a
+   * session staged for `prod` is not one a key bound to `staging` may feed,
+   * commit or abort, and the import id alone must not be the credential.
+   */
   async rowOf(ctx: ImportContext, id: string): Promise<ProjectImportDocument> {
     const found = Types.ObjectId.isValid(id)
       ? await this.imports.findOne({ _id: id, projectId: ctx.project._id }).exec()
       : null
     if (!found) throw new NotFoundException(NO_SUCH_IMPORT)
+    const bound = ctx.actor.kind === 'key' ? ctx.actor.envId : null
+    if (
+      bound !== null &&
+      found.environments.some((environment) => environment.envId.toString() !== bound)
+    ) {
+      throw new ForbiddenException(KEY_BOUND_TO_OTHER_ENV)
+    }
     return found
   }
 
