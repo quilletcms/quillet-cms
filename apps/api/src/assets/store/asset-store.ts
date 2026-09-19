@@ -16,6 +16,11 @@ export type StoredObject = {
 export interface AssetStore {
   /** Writes a whole file from a local path. Overwriting is allowed and idempotent. */
   put(key: string, file: { path: string; size: number; mime: string }): Promise<void>
+  /**
+   * Moves one object. `to` is replaced if something is there; a missing `from`
+   * is an error, because a caller that moves what it never wrote has a bug.
+   */
+  move(from: string, to: string): Promise<void>
   /** A readable stream of a key, or `null` when there is nothing at it. `range` is inclusive bytes. */
   get(key: string, range?: { start: number; end: number }): Promise<StoredObject | null>
   head(key: string): Promise<{ size: number } | null>
@@ -108,3 +113,15 @@ export const variantKey = (
   width: number,
   format: string,
 ): string => `${assetPrefix(projectId, assetId)}w${width}.${format}`
+
+/**
+ * `{projectId}/imports/{importId}/` — where an import's bytes wait until its
+ * commit. Under the project, so a project's own prefix still holds everything
+ * of its; `imports` can never be mistaken for an asset id, which is 26 base32
+ * characters (§4.2).
+ */
+export const importPrefix = (projectId: string, importId: string): string =>
+  `${projectId}/imports/${importId}/`
+
+export const importKey = (projectId: string, importId: string, assetId: string): string =>
+  `${importPrefix(projectId, importId)}${assetId}`

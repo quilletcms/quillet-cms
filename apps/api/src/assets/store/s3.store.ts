@@ -1,4 +1,6 @@
 import {
+  CopyObjectCommand,
+  DeleteObjectCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
   HeadBucketCommand,
@@ -142,6 +144,21 @@ export class S3AssetStore implements AssetStore {
         ContentLength: file.size,
         ContentType: file.mime,
       }),
+    )
+  }
+
+  async move(from: string, to: string): Promise<void> {
+    // A server-side copy and a delete: S3 has no rename, and the bytes never
+    // travel through this process. `CopySource` is bucket/key, URL-encoded.
+    await this.client.send(
+      new CopyObjectCommand({
+        Bucket: this.config.bucket,
+        CopySource: encodeURI(`${this.config.bucket}/${this.keyOf(from)}`),
+        Key: this.keyOf(to),
+      }),
+    )
+    await this.client.send(
+      new DeleteObjectCommand({ Bucket: this.config.bucket, Key: this.keyOf(from) }),
     )
   }
 
