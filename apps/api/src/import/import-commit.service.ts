@@ -486,9 +486,9 @@ export class ImportCommitService {
    * environment commits first, and an environment that failed and is being
    * retried must find them already there rather than write them twice.
    *
-   * `storageKey` is the key the bytes were streamed to when they arrived, so
-   * nothing is copied here — the row simply starts naming an object that is
-   * already in the store. `timestamps: false` because `createdAt` is the
+   * `storageKey` is the key `promoteAssets` moved the bytes to before the first
+   * environment, so nothing is copied here — the row starts naming an object
+   * that is already in the store, under the key it will always have. `timestamps: false` because `createdAt` is the
    * archive's: an import restores a timeline, and stamping every file with the
    * moment of the restore is exactly the loss backup exists to prevent.
    */
