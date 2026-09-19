@@ -258,8 +258,8 @@ export class ImportController {
       'Deletes the staged rows and every byte this import put in the store. A file the ' +
       'project was already holding is never touched — those bytes belong to a row that ' +
       'exists and that this import did not write. Refused with 409 while a commit of ' +
-      'this project is in flight, because the objects this would delete are the ones ' +
-      'that commit is moving into place; retry when it has finished. An import nobody ' +
+      'this project is in flight, because the rows and objects this would delete are ' +
+      'the ones that commit is working from; retry when it has finished. An import nobody ' +
       'aborts is swept once no commit of the project is running, usually within the hour.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'importId'],
