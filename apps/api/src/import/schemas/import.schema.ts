@@ -127,9 +127,17 @@ export class ImportAsset {
   @Prop({ default: false })
   reused!: boolean
 
-  /** The bytes have arrived and are stored under the final key. */
+  /** The bytes have arrived and are stored under this import's own key. */
   @Prop({ default: false })
   received!: boolean
+
+  /**
+   * Whether this import moved the bytes to their final key. Set *before* the
+   * move, so a crash between the two leaves an abort that removes the final
+   * prefix (finding nothing) rather than one that leaves bytes nobody names.
+   */
+  @Prop({ default: false })
+  promoted!: boolean
 }
 
 export const ImportAssetSchema = SchemaFactory.createForClass(ImportAsset)
@@ -213,3 +221,15 @@ export const ProjectImportSchema = SchemaFactory.createForClass(ProjectImport)
 // serves; this one is the sweeper's, and Mongo's own TTL monitor rides on it.
 // See `IMPORT_TTL_GRACE_SECONDS` for why the two expiries differ.
 ProjectImportSchema.index({ expiresAt: 1 }, { expireAfterSeconds: IMPORT_TTL_GRACE_SECONDS })
+
+// One import of a project commits at a time. The claim is per import, and two
+// imports of one project may name the same asset id for different bytes: both
+// would pass the commit's `held`/`sha256` check, both would move an object to
+// the same final key, and one import's rows would end up naming the other's
+// bytes. Partial, so only a `committing` row is in the index at all — a project
+// may stage as many imports as it likes, and the index costs nothing until one
+// of them is being written.
+ProjectImportSchema.index(
+  { projectId: 1 },
+  { unique: true, partialFilterExpression: { state: 'committing' } },
+)

@@ -368,9 +368,13 @@ export const ERROR_RESPONSES = {
     status: 409,
     description:
       'The commit cannot run yet: some asset bytes have not arrived (`assets_missing`), ' +
-      'or another commit of this import is still in flight (`conflict`). Nothing was ' +
-      'written.',
-    schema: { oneOf: [errorRef('AssetsMissing'), errorRef('Conflict')] },
+      'or a commit of this project is already in flight (`conflict`). An id a row now ' +
+      'holds with different bytes is `asset_conflict`, which waiting does not clear: it ' +
+      'is what staging would have said had the row existed then. Nothing was written. ' +
+      'One key rather than three, because a route documents one body per status.',
+    schema: {
+      oneOf: [errorRef('AssetsMissing'), errorRef('Conflict'), errorRef('AssetConflict')],
+    },
   },
   validation: {
     status: 422,

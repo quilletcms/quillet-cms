@@ -67,6 +67,15 @@ const listQuerySchema = z.object({
       `Ask for between 1 and ${MAX_LIMIT} documents.`,
     ),
   cursor: z.string().optional(),
+  includeIndex: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((value) => value === 'true')
+    .meta({
+      description:
+        'When `true`, folder `_index` documents are listed as rows of their own. A backup ' +
+        'needs this to find a folder that holds nothing else; a tree does not.',
+    }),
 })
 
 const versionsQuerySchema = z.object({
@@ -208,7 +217,7 @@ export class DocumentsController {
       'Drafts included, bodies excluded: a page of a hundred documents would ' +
       'otherwise carry a hundred bodies to draw a tree. Page with `cursor`, which is ' +
       'opaque and encodes both the key and the locale it stopped at. Folder ' +
-      '`_index` documents are not content and never appear here. ' +
+      '`_index` documents are not content and appear only under `includeIndex=true`. ' +
       '`preview` is the value of the component’s `x-quillet.preview` field in this ' +
       'document’s current body, trimmed and cut to 120 characters, or `null`. It is ' +
       'derived on every save from the schema version the save was measured against: ' +

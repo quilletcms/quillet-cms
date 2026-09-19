@@ -807,6 +807,18 @@ describe('documents', () => {
       expect(res.body.nextCursor).toBeNull()
     })
 
+    it('lists a folder’s `_index` only when asked, so a backup can find an empty folder', async () => {
+      await fx.api
+        .put('empty/_index', undefined, { type: 'json', content: { title: 'Empty' } })
+        .expect(200)
+      const hidden = await fx.api.list({ prefix: 'empty/' }).expect(200)
+      expect(hidden.body.items).toEqual([])
+      const shown = await fx.api.list({ prefix: 'empty/', includeIndex: 'true' }).expect(200)
+      expect(shown.body.items.map((item: { key: string }) => item.key)).toEqual(['empty/_index'])
+      const off = await fx.api.list({ prefix: 'empty/', includeIndex: 'false' }).expect(200)
+      expect(off.body.items).toEqual([])
+    })
+
     it('carries the same view the single read does, minus the content', async () => {
       const res = await fx.api.list({ prefix: 'docs/' }).expect(200)
       expect(Object.keys(res.body.items[0]).sort()).toEqual([

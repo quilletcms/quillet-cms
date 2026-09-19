@@ -363,6 +363,7 @@ export type ListDocumentsQuery = {
   type?: string
   limit?: number
   cursor?: string
+  includeIndex?: 'true' | 'false'
 }
 
 /** The parameters `GET /versions/{key}` understands, beyond the locale. */
