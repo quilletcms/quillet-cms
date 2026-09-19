@@ -13,7 +13,13 @@ import {
 import { Asset, type AssetDocument } from '../assets/schemas/asset.schema'
 import { sniffMime } from '../assets/sniff'
 import { scanSvg, UNSAFE_SVG } from '../assets/svg-scanner'
-import { ASSET_STORE, assetPrefix, originalKey, type AssetStore } from '../assets/store/asset-store'
+import {
+  ASSET_STORE,
+  assetPrefix,
+  importKey,
+  importPrefix,
+  type AssetStore,
+} from '../assets/store/asset-store'
 import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
 import { QuotaExceededException } from '../common/errors/quota-exceeded'
 import { StorageUnavailableException } from '../common/errors/storage-unavailable'
@@ -530,9 +536,10 @@ export class ImportsService {
         createdAt: new Date(asset.createdAt),
         updatedAt: asset.updatedAt === undefined ? null : new Date(asset.updatedAt),
         reused: held !== undefined,
-        // A reused asset's bytes are already in the store under this very key,
-        // so there is nothing to ask for and nothing to remove on an abort.
+        // A reused asset's bytes are already in the store under the key the row
+        // names, so there is nothing to ask for and nothing to move at commit.
         received: held !== undefined,
+        promoted: false,
       })
     }
     if (conflicts.length > 0) throw new AssetConflictException(conflicts)
@@ -626,12 +633,13 @@ export class ImportsService {
    * One archived asset's bytes: verified, sniffed, and stored under the key the
    * row will carry.
    *
-   * Under the **final** key rather than a staging one, which is the decision
-   * worth stating: a gigabyte moved twice is a gigabyte moved twice, and the
-   * row that names the object does not exist until the commit. What makes that
-   * safe is that nothing can reach the object without a row — the delivery
-   * route looks the asset up first — so an import that is abandoned leaves
-   * bytes that are unreadable and that the sweeper removes.
+   * Under a key of this **import's** own, not the final one. Two imports may be
+   * staged at once naming the same asset id — the same backup restored twice, or
+   * a crafted archive — and only committed rows are checked at staging, so
+   * writing straight to the final key let the second overwrite what the first
+   * had just made live. The commit moves each object once, server-side on S3
+   * and a rename on disk, and an abort removes the import's prefix and never
+   * anything a row names.
    *
    * The hash is the contract. The archive says what these bytes are and this
    * recomputes it, so a file truncated in transit is refused here rather than
@@ -696,7 +704,7 @@ export class ImportsService {
       throw new FieldValidationException({ file: UNSAFE_SVG }, COULD_NOT_RECEIVE)
     }
 
-    const key = originalKey(record.projectId.toString(), asset.id)
+    const key = importKey(record.projectId.toString(), record._id.toString(), asset.id)
     try {
       await this.store.put(key, { path: file.path, size: file.size, mime })
     } catch (err) {
@@ -777,10 +785,11 @@ export class ImportsService {
    * Abort: the staged rows and every byte this import put in the store.
    *
    * A reused asset's bytes are never touched — they belong to a row that
-   * already exists and that this import never wrote. Everything else was
-   * written under the key the asset *would* have had, so removing the prefix is
-   * exactly the cleanup, and doing it before the row goes means a failure here
-   * leaves an import somebody can abort again rather than bytes nothing names.
+   * already exists and that this import never wrote. Everything else waits
+   * under this import's own prefix, which goes whole; a final key goes only
+   * where this import promoted it and no row names it. Doing it before the row
+   * goes means a failure here leaves an import somebody can abort again rather
+   * than bytes nothing names.
    */
   async abort(ctx: ImportContext, id: string): Promise<void> {
     const record = await this.rowOf(ctx, id)
@@ -829,7 +838,9 @@ export class ImportsService {
     // staging time, which is why it is not the question.
     const written = await this.existingAssets(record)
     for (const asset of record.assets) {
-      if (asset.reused || !asset.received || written.has(asset.id)) continue
+      // Only what this import itself moved into place and no row has claimed: a
+      // final key another import committed is theirs, whatever this one staged.
+      if (asset.reused || !asset.promoted || written.has(asset.id)) continue
       try {
         await this.store.deletePrefix(assetPrefix(projectId, asset.id))
       } catch (err) {
@@ -843,6 +854,15 @@ export class ImportsService {
           }`,
         )
       }
+    }
+    try {
+      await this.store.deletePrefix(importPrefix(projectId, record._id.toString()))
+    } catch (err) {
+      this.logger.error(
+        `Could not remove the staging area of import ${record._id.toString()}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      )
     }
     await this.staged.deleteMany({ importId: record._id }).exec()
     await this.imports.deleteOne({ _id: record._id }).exec()
@@ -858,7 +878,7 @@ export class ImportsService {
    */
   private async existingAssets(record: ProjectImportDocument): Promise<ReadonlySet<string>> {
     const candidates = record.assets
-      .filter((asset) => !asset.reused && asset.received)
+      .filter((asset) => !asset.reused && asset.promoted)
       .map((asset) => asset.id)
     if (candidates.length === 0) return new Set()
     const rows = await this.assets
@@ -911,6 +931,23 @@ export class ImportsService {
     await this.imports.updateOne({ _id: record._id }, { $addToSet: { committed: env } }).exec()
   }
 
+  /** Recorded before the move, for the reason the field's comment gives. */
+  async markPromoted(record: ProjectImportDocument, assetId: string): Promise<void> {
+    await this.imports
+      .updateOne({ _id: record._id, 'assets.id': assetId }, { $set: { 'assets.$.promoted': true } })
+      .exec()
+  }
+
+  /** Back to `needed`: the bytes are gone and only the client has them. */
+  async markMissing(record: ProjectImportDocument, assetId: string): Promise<void> {
+    await this.imports
+      .updateOne(
+        { _id: record._id, 'assets.id': assetId },
+        { $set: { 'assets.$.received': false, 'assets.$.promoted': false } },
+      )
+      .exec()
+  }
+
   /**
    * Moves the import's state, and releases the claim on the way out.
    *
@@ -954,6 +991,10 @@ export class ImportsService {
 
   /** Everything a finished import leaves behind: nothing. */
   async finish(record: ProjectImportDocument): Promise<void> {
+    // The staging area is surplus once every environment is written: whatever
+    // was promoted now sits under its final key, and a reused asset never came
+    // through here at all.
+    await this.store.deletePrefix(importPrefix(record.projectId.toString(), record._id.toString()))
     await this.staged.deleteMany({ importId: record._id }).exec()
     await this.imports.deleteOne({ _id: record._id }).exec()
   }
