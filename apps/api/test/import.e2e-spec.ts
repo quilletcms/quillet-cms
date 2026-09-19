@@ -1226,6 +1226,94 @@ describe('importing a project archive', () => {
       }
     })
 
+    /** An import with every needed file received and one of them moved to its final key. */
+    async function promoted(target: Target, source: Source) {
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      for (const assetId of staged.body.assets.needed as string[]) {
+        await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      }
+      const assetId = (staged.body.assets.needed as string[])[0]
+      const model = app.get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
+      const record = await model.findById(new Types.ObjectId(id)).exec()
+      await app.get(ImportsService).markPromoted(record as ProjectImportDocument, assetId)
+      await app
+        .get<AssetStore>(ASSET_STORE)
+        .move(importKey(target.project.id, id, assetId), originalKey(target.project.id, assetId))
+      return { id, assetId, model }
+    }
+
+    it('refuses to abort an import that promoted while a sibling of the project is committing', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const first = await promoted(target, source)
+      const second = await target.api.stage(stageBody(source.archive)).expect(201)
+      // The sibling is mid-commit: it may be moving onto, or writing rows for,
+      // the very key the abort would delete.
+      await first.model
+        .updateOne(
+          { _id: new Types.ObjectId(second.body.id as string) },
+          { $set: { state: 'committing', committingSince: new Date() } },
+        )
+        .exec()
+      const answer = await target.api.abort(first.id).expect(409)
+      expect(answer.body.message).toContain('Another import of this project')
+      expect(await stored(target.project.id, first.assetId)).toBe(true)
+
+      await first.model
+        .updateOne(
+          { _id: new Types.ObjectId(second.body.id as string) },
+          { $set: { state: 'staging' } },
+        )
+        .exec()
+      await target.api.abort(first.id).expect(204)
+      expect(await stored(target.project.id, first.assetId)).toBe(false)
+    })
+
+    it('leaves a final key that a staged sibling has promoted too', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const first = await promoted(target, source)
+      const second = await promoted(target, source)
+      expect(second.assetId).toBe(first.assetId)
+      // The sibling's move landed after ours, so the key is its to keep.
+      await target.api.abort(first.id).expect(204)
+      expect(await stored(target.project.id, first.assetId)).toBe(true)
+      await target.api.commit(second.id).expect(200)
+      await target.files.get(second.assetId).expect(200)
+    })
+
+    it('sweeps an expired import that promoted only once no sibling is committing', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const first = await promoted(target, source)
+      const second = await target.api.stage(stageBody(source.archive)).expect(201)
+      const past = new Date(Date.now() - 1)
+      await first.model
+        .updateOne({ _id: new Types.ObjectId(first.id) }, { $set: { expiresAt: past } })
+        .exec()
+      await first.model
+        .updateOne(
+          { _id: new Types.ObjectId(second.body.id as string) },
+          { $set: { state: 'committing', committingSince: new Date() } },
+        )
+        .exec()
+      const service = app.get(ImportsService)
+      expect(await service.sweep(new Date())).toBe(0)
+      await target.api.get(first.id).expect(200)
+      expect(await stored(target.project.id, first.assetId)).toBe(true)
+
+      await first.model
+        .updateOne(
+          { _id: new Types.ObjectId(second.body.id as string) },
+          { $set: { state: 'staging' } },
+        )
+        .exec()
+      expect(await service.sweep(new Date())).toBe(1)
+      await target.api.get(first.id).expect(404)
+      expect(await stored(target.project.id, first.assetId)).toBe(false)
+    })
+
     it('finishes a commit that had already moved a file when it died', async () => {
       const source = await makeSource()
       const target = await makeTarget()

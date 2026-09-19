@@ -107,6 +107,10 @@ const NO_SUCH_ENVIRONMENT = 'No such environment in this project.'
 export const BUSY_COMMITTING =
   'This import is being committed; wait for it to finish before aborting it.'
 
+/** What an abort is told while a sibling import of the same project is being committed. */
+export const BUSY_PROJECT =
+  'Another import of this project is being committed; abort this one when it has finished.'
+
 /** The sentence an archive written by a format this route cannot read gets. */
 const badFormat = (format: unknown): string =>
   `This route reads archive format ${ARCHIVE_FORMAT}; this one says ${JSON.stringify(format)}.`
@@ -808,6 +812,16 @@ export class ImportsService {
       throw new WriteConflictException(BUSY_COMMITTING)
     }
     await this.reclaim(record)
+    // What this import promoted sits under final keys a sibling's commit may be
+    // moving onto or writing rows for at this very moment. The same lock a
+    // commit takes, taken for the same reason, and released with the row that
+    // `discard` deletes; an import that promoted nothing has no final key to
+    // protect and needs none. A throw out of `discard` leaves the row
+    // `committing` until the grace period makes it reclaimable — the state a
+    // process that died mid-commit leaves, cleared by the same paths.
+    if (hasPromoted(record) && (await this.claim(record, now)) === null) {
+      throw new WriteConflictException(BUSY_PROJECT)
+    }
     await this.discard(record)
   }
 
@@ -841,7 +855,10 @@ export class ImportsService {
     for (const asset of record.assets) {
       // Only what this import itself moved into place and no row has claimed: a
       // final key another import committed is theirs, whatever this one staged.
+      // A sibling that promoted the same id owns the key now, see
+      // `promotedElsewhere`.
       if (asset.reused || !asset.promoted || written.has(asset.id)) continue
+      if (await this.promotedElsewhere(record, asset.id)) continue
       try {
         await this.store.deletePrefix(assetPrefix(projectId, asset.id))
       } catch (err) {
@@ -891,6 +908,27 @@ export class ImportsService {
   }
 
   /**
+   * Whether another staged import of this project has promoted the same id.
+   *
+   * Its move landed after ours, or its retry will meet whatever is there:
+   * either way the final key is that import's to keep or to answer for, and
+   * this one removing it would hand that commit rows naming nothing.
+   */
+  private async promotedElsewhere(
+    record: ProjectImportDocument,
+    assetId: string,
+  ): Promise<boolean> {
+    const other = await this.imports
+      .exists({
+        projectId: record.projectId,
+        _id: { $ne: record._id },
+        assets: { $elemMatch: { id: assetId, promoted: true, reused: false } },
+      })
+      .exec()
+    return other !== null
+  }
+
+  /**
    * Every import that has run out of time, removed with its bytes.
    *
    * The sweeper rather than the TTL index is what actually cleans an expired
@@ -915,11 +953,21 @@ export class ImportsService {
         $or: [{ state: { $ne: 'committing' } }, abandonedClaim(now)],
       })
       .exec()
+    let swept = 0
     for (const record of expired) {
       await this.reclaim(record)
+      // The same lock an abort takes, for the same reason; a pass that cannot
+      // have it leaves the import for the next one.
+      if (hasPromoted(record) && (await this.claim(record, now)) === null) {
+        this.logger.warn(
+          `Import ${record._id.toString()} has expired but a sibling is committing; next pass.`,
+        )
+        continue
+      }
       await this.discard(record)
+      swept += 1
     }
-    return expired.length
+    return swept
   }
 
   /** The staged documents of one environment, in key then locale order. */
@@ -1045,6 +1093,11 @@ const INSERT_BATCH = 500
  * written by a path that forgot to stamp it. Erring the other way would leave
  * exactly the rows that cannot be fixed by waiting.
  */
+/** Whether this import has moved any bytes to a final key. */
+function hasPromoted(record: ProjectImportDocument): boolean {
+  return record.assets.some((asset) => asset.promoted && !asset.reused)
+}
+
 function isAbandoned(record: ProjectImportDocument, now: Date): boolean {
   const since = record.committingSince
   if (!since) return true
