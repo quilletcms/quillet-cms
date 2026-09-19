@@ -480,7 +480,9 @@ export class ImportCommitService {
         // leaves behind, and two such failures in a row are an ordinary
         // afternoon, not tampering. So the object is read and hashed — on this
         // branch only, which is a retry after a crash, so the cost is paid
-        // rarely and never by a commit that went right the first time.
+        // rarely and never by a commit that went right the first time. What it
+        // costs then is one pass over each asset that retry finds already
+        // promoted, not over the archive.
         const foreign = () =>
           new AssetConflictException([
             { id: asset.id, reason: 'Another import left different bytes under that id.' },

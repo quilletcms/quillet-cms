@@ -1009,7 +1009,13 @@ export class PublishingService {
   }
 }
 
-/** Where `assertTargetsLive` writes the key each refusal it raises is about. */
+/**
+ * Where a check writes the key each refusal it raises is about.
+ *
+ * `assertTargetsLive` fills it for a reference to something not live, and
+ * `assertPublishable` for a schema that has to go first — the schema is a
+ * document, and a batch that carries it has satisfied the blocker.
+ */
 type BlockerTargets = { targets: Map<string, string> }
 
 /** One reference a batch has to find a live target for, and where to say so. */
