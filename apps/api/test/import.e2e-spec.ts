@@ -1191,6 +1191,41 @@ describe('importing a project archive', () => {
       }
     })
 
+    it('takes back a file it promoted before the rows that would have named it', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      for (const assetId of staged.body.assets.needed as string[]) {
+        await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      }
+      // A commit that died between the move and the transaction that writes the
+      // rows: the flag says the bytes are at the final key, and no row names
+      // them. Nothing else can put an import in that state, so it is made here.
+      const assetId = (staged.body.assets.needed as string[])[0]
+      const service = app.get(ImportsService)
+      const record = await app
+        .get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
+        .findById(new Types.ObjectId(id))
+        .exec()
+      await service.markPromoted(record as ProjectImportDocument, assetId)
+      const store = app.get<AssetStore>(ASSET_STORE)
+      await store.move(
+        importKey(target.project.id, id, assetId),
+        originalKey(target.project.id, assetId),
+      )
+      expect(await stored(target.project.id, assetId)).toBe(true)
+
+      // Its own, and nobody else's: the abort takes the final key back because
+      // this import put the bytes there and no row ever named them.
+      await target.api.abort(id).expect(204)
+      expect(await stored(target.project.id, assetId)).toBe(false)
+      expect(await staging(target.project.id, id, assetId)).toBe(false)
+      for (const other of staged.body.assets.needed as string[]) {
+        expect(await staging(target.project.id, id, other)).toBe(false)
+      }
+    })
+
     it('refuses to abort an import that is being committed', async () => {
       const source = await makeSource()
       const target = await makeTarget()
