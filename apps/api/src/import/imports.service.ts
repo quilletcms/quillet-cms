@@ -1027,33 +1027,64 @@ export class ImportsService {
    * key and one would leave its rows naming the other's bytes. Serialised
    * instead: the second is told to wait, exactly as a second commit of one
    * import is.
+   *
+   * Waiting for a sibling that is going to finish, though, and not for one
+   * whose process died. The index knows only that the project is taken, so a
+   * refusal is followed by a look at who is holding it: a claim past its grace
+   * is put back the way `reclaim` puts this import's own back, and the write is
+   * tried once more. Without that, an abort of an import the dead sibling has
+   * nothing to do with would be refused for the rest of that sibling's hour —
+   * and the abort is the one call an operator has.
    */
   async claim(
     record: ProjectImportDocument,
     now: Date = new Date(),
   ): Promise<ProjectImportDocument | null> {
     try {
-      return await this.imports
-        .findOneAndUpdate(
-          // A claim nobody released is a claim going spare: the condition takes
-          // `staging` or a `committing` that has run out of grace, so the process
-          // that died does not hold the import for the rest of its hour.
-          {
-            _id: record._id,
-            $or: [{ state: 'staging' }, abandonedClaim(now)],
-          },
-          { $set: { state: 'committing', committingSince: now } },
-          { new: true },
-        )
-        .exec()
+      return await this.takeClaim(record, now)
     } catch (err) {
       // Another import of this project is committing. The index is the answer
       // rather than a read of the project's rows, for the reason every other
       // claim here is a conditional write: a read that found nothing is a read
       // two requests can both pass.
+      if (!isDuplicateKeyOn(err, 'projectId')) throw err
+    }
+    // The index allows one `committing` row per project, so the one it just
+    // refused this write for is the one this finds — or nothing, meaning a live
+    // commit holds the project and the caller is told to wait.
+    const stale = await this.imports
+      .findOne({ projectId: record.projectId, _id: { $ne: record._id }, ...abandonedClaim(now) })
+      .exec()
+    if (stale === null) return null
+    await this.reclaim(stale)
+    try {
+      // Once. A second refusal is a live commit that arrived in between, which
+      // is the ordinary answer rather than something to keep chasing.
+      return await this.takeClaim(record, now)
+    } catch (err) {
       if (isDuplicateKeyOn(err, 'projectId')) return null
       throw err
     }
+  }
+
+  /** The conditional write itself, which the index may refuse by throwing. */
+  private async takeClaim(
+    record: ProjectImportDocument,
+    now: Date,
+  ): Promise<ProjectImportDocument | null> {
+    return await this.imports
+      .findOneAndUpdate(
+        // A claim nobody released is a claim going spare: the condition takes
+        // `staging` or a `committing` that has run out of grace, so the process
+        // that died does not hold the import for the rest of its hour.
+        {
+          _id: record._id,
+          $or: [{ state: 'staging' }, abandonedClaim(now)],
+        },
+        { $set: { state: 'committing', committingSince: now } },
+        { new: true },
+      )
+      .exec()
   }
 
   /** Everything a finished import leaves behind: nothing. */
