@@ -149,11 +149,19 @@ export class S3AssetStore implements AssetStore {
 
   async move(from: string, to: string): Promise<void> {
     // A server-side copy and a delete: S3 has no rename, and the bytes never
-    // travel through this process. `CopySource` is bucket/key, URL-encoded.
+    // travel through this process. `CopySource` is `bucket/key` with each
+    // segment escaped and the slashes between them left alone —
+    // `encodeURIComponent` per segment rather than `encodeURI` over the lot,
+    // which leaves `?`, `#` and `+` as they are and would address a different
+    // object than the one named.
+    const source = `${this.config.bucket}/${this.keyOf(from)}`
+      .split('/')
+      .map((segment) => encodeURIComponent(segment))
+      .join('/')
     await this.client.send(
       new CopyObjectCommand({
         Bucket: this.config.bucket,
-        CopySource: encodeURI(`${this.config.bucket}/${this.keyOf(from)}`),
+        CopySource: source,
         Key: this.keyOf(to),
       }),
     )
