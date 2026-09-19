@@ -122,7 +122,8 @@ export class ImportController {
     description:
       'The raw bytes of `assets/<id>`, with a `Content-Length` — no multipart envelope, ' +
       'because the archive’s index already says what this file is. The bytes are hashed ' +
-      'as they stream and refused unless they match the archive’s `sha256`; the type is ' +
+      'as they stream and refused unless they match the archive’s `sha256`; their length ' +
+      'must be the archive’s `size`; the type is ' +
       'sniffed and must be on the allow-list and be the type the archive recorded. ' +
       'Over `ASSET_MAX_BYTES` is 413, and no `Content-Length` is 422 — a chunked body is ' +
       'the one shape this route cannot bound before reading it. ' +

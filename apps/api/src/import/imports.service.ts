@@ -666,6 +666,15 @@ export class ImportsService {
         COULD_NOT_RECEIVE,
       )
     }
+    // The length as well as the hash: the quota was checked and the row will be
+    // written from what the archive declared, and a declared 0 over a real
+    // megabyte is storage the project is never charged for.
+    if (file.size !== asset.size) {
+      throw new FieldValidationException(
+        { file: `These bytes are ${file.size} bytes long; the archive says ${asset.size}.` },
+        COULD_NOT_RECEIVE,
+      )
+    }
     const mime = await sniffMime(file.path)
     if (mime === null) {
       throw new FieldValidationException({ file: NOT_RECOGNISED }, COULD_NOT_RECEIVE)
