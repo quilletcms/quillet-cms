@@ -1226,6 +1226,49 @@ describe('importing a project archive', () => {
       }
     })
 
+    it('finishes a commit that had already moved a file when it died', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      for (const assetId of staged.body.assets.needed as string[]) {
+        await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      }
+      // The same half-done state the abort above reclaims, retried instead of
+      // given up on: the bytes are at the final key and no row names them yet.
+      const assetId = (staged.body.assets.needed as string[])[0]
+      const record = await app
+        .get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
+        .findById(new Types.ObjectId(id))
+        .exec()
+      await app.get(ImportsService).markPromoted(record as ProjectImportDocument, assetId)
+      const store = app.get<AssetStore>(ASSET_STORE)
+      await store.move(
+        importKey(target.project.id, id, assetId),
+        originalKey(target.project.id, assetId),
+      )
+
+      await target.api.commit(id).expect(200)
+
+      // The row describes the archive's file, and it names the object the dead
+      // attempt moved rather than one this attempt had to send again.
+      const archived = source.archive.assets.find((one) => one.id === assetId) as Record<
+        string,
+        unknown
+      >
+      const row = await app
+        .get<Model<AssetDocument>>(getModelToken(Asset.name))
+        .findById(assetId)
+        .lean<{ sha256: string; size: number } | null>()
+        .exec()
+      expect(row).toMatchObject({ sha256: archived.sha256, size: archived.size })
+      expect((await store.head(originalKey(target.project.id, assetId)))?.size).toBe(archived.size)
+      await target.files.get(assetId).expect(200)
+      // And the import is gone, staging area and all.
+      expect(await staging(target.project.id, id, assetId)).toBe(false)
+      await target.api.get(id).expect(404)
+    })
+
     it('refuses to abort an import that is being committed', async () => {
       const source = await makeSource()
       const target = await makeTarget()
