@@ -17,7 +17,12 @@ import {
   referenceField,
   referenceNameAt,
 } from '../schemas/references'
-import { brokenSchema, publishSchemaFirst, schemaNameOf } from '../schemas/schema-key'
+import {
+  brokenSchema,
+  publishSchemaFirst,
+  schemaNameOf,
+  SCHEMAS_PREFIX,
+} from '../schemas/schema-key'
 import { bareRefsIn } from '../schemas/schema-walk'
 import { SCHEMA_CHANGED, type SchemaChangedEvent } from '../schemas/schemas.events'
 import { sanitiseAt } from '../schemas/sanitise'
@@ -675,7 +680,10 @@ export class PublishingService {
             )
           }
           if (live.get(ref.name)) continue
-          fields[`${at}.content.${ref.path.join('.')}`] ??= publishSchemaFirst(ref.name)
+          const path = `${at}.content.${ref.path.join('.')}`
+          fields[path] ??= publishSchemaFirst(ref.name)
+          // The schema is a document too, and a batch may carry it.
+          report?.targets.set(path, `${SCHEMAS_PREFIX}${ref.name}`)
         }
         continue
       }
@@ -795,6 +803,8 @@ export class PublishingService {
           break
         case 'missing':
           fields[`${at}.schema`] = publishSchemaFirst(effectiveSchema)
+          // The schema is a document too, and a batch may carry it.
+          report?.targets.set(`${at}.schema`, `${SCHEMAS_PREFIX}${effectiveSchema}`)
           break
         case 'broken':
           fields[`${at}.schema`] = brokenSchema(effectiveSchema)
