@@ -192,7 +192,10 @@ export class ImportController {
       'Refused with 409 `assets_missing` while any needed byte has not arrived. If one ' +
       'environment’s transaction fails the others still commit: the answer is 207, ' +
       '`failed` names it, and the import stays staged so that environment alone can be ' +
-      'retried. A commit that leaves nothing staged deletes the import.',
+      'retried. A commit that leaves nothing staged deletes the import. ' +
+      'An id a row now holds with different bytes is 409 `asset_conflict`, as staging ' +
+      'would have said had the row existed then: the archive’s pointers would resolve to ' +
+      'a file that is not the one they meant.',
     auth: [SESSION_AUTH, KEY_AUTH],
     params: ['project', 'importId'],
     body: commitImportSchema,
