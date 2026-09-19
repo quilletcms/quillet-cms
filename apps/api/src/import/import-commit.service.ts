@@ -1,4 +1,6 @@
 import { HttpException, Inject, Injectable, Logger } from '@nestjs/common'
+import { createHash } from 'node:crypto'
+import type { Readable } from 'node:stream'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
@@ -117,6 +119,13 @@ function collisionOf(err: unknown): string | null {
   if (key === null) return null
   const locale = typeof keyValue?.locale === 'string' ? ` (${keyValue.locale})` : ''
   return `This environment already holds "${key}"${locale}; an import writes into an empty one.`
+}
+
+/** The whole object through sha256, on the one path that has to read it. */
+async function sha256Of(stream: Readable): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const chunk of stream) hash.update(chunk as Buffer)
+  return hash.digest('hex')
 }
 
 /**
@@ -466,17 +475,21 @@ export class ImportCommitService {
         // record of that move — and a staging object removed by something
         // outside this API. The length is the archive's own, verified on the
         // way in, so an object of another length under this id is not what
-        // this attempt put there. Equal length and different bytes is the one
-        // thing this cannot tell apart without reading the object, which is a
-        // cost every commit would pay for a case no code path produces.
-        if (!asset.promoted || there.size !== asset.size) {
-          throw new AssetConflictException([
-            {
-              id: asset.id,
-              reason: 'Another import left different bytes under that id.',
-            },
+        // this attempt put there. Equal length and different bytes is what a
+        // sibling that promoted the same id and then lost every environment
+        // leaves behind, and two such failures in a row are an ordinary
+        // afternoon, not tampering. So the object is read and hashed — on this
+        // branch only, which is a retry after a crash, so the cost is paid
+        // rarely and never by a commit that went right the first time. What it
+        // costs then is one pass over each asset that retry finds already
+        // promoted, not over the archive.
+        const foreign = () =>
+          new AssetConflictException([
+            { id: asset.id, reason: 'Another import left different bytes under that id.' },
           ])
-        }
+        if (!asset.promoted || there.size !== asset.size) throw foreign()
+        const object = await this.store.get(to)
+        if (object === null || (await sha256Of(object.stream)) !== asset.sha256) throw foreign()
         continue
       }
       await this.imports.markPromoted(record, asset.id)
