@@ -265,7 +265,7 @@ export class ImportController {
     params: ['project', 'importId'],
     status: 204,
     responseDescription: 'The staged import and its bytes are gone.',
-    errors: ['forbidden', 'notFound', 'conflict'],
+    errors: ['forbidden', 'notFound', 'importBusy'],
   })
   async abort(@Req() req: Request, @Param('importId') id: string): Promise<void> {
     await this.imports.abort(contextOf(req), id)

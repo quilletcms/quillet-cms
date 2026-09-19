@@ -364,6 +364,15 @@ export const ERROR_RESPONSES = {
       oneOf: [errorRef('NotEmpty'), errorRef('AssetConflict'), errorRef('QuotaExceeded')],
     },
   },
+  importBusy: {
+    status: 409,
+    description:
+      'A commit of this project is in flight — this import’s own, or a sibling’s — and ' +
+      'the objects an abort would delete are the ones that commit is moving into place. ' +
+      'Nothing was deleted. Retry once it has finished; if the process behind it died, ' +
+      'abort that import instead and this one will go through.',
+    schema: errorRef('Conflict'),
+  },
   importNotReady: {
     status: 409,
     description:
