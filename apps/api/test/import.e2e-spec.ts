@@ -612,6 +612,25 @@ describe('importing a project archive', () => {
       expect(state.body.assets.received).toEqual([])
     })
 
+    it('refuses bytes whose length is not the length the archive recorded', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      const archived = structuredClone(body.assets) as Record<string, unknown>[]
+      // The right hash and the right type, described as empty: staging charges the
+      // quota nothing for it, and the row would say 0 for a file that takes real space.
+      archived[0].size = 0
+      const staged = await target.api.stage({ ...body, assets: archived }).expect(201)
+      const assetId = String(archived[0].id)
+
+      const answer = await target.api
+        .bytes(staged.body.id as string, assetId, source.archive.bytes.get(assetId) as Buffer)
+        .expect(422)
+      expect(answer.body.fields.file).toContain('the archive says 0')
+      const state = await target.api.get(staged.body.id as string).expect(200)
+      expect(state.body.assets.received).toEqual([])
+    })
+
     it('refuses bytes whose sniffed type is not the one the archive recorded', async () => {
       const source = await makeSource()
       const target = await makeTarget()
