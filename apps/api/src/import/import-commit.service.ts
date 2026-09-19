@@ -450,15 +450,25 @@ export class ImportCommitService {
           lost.push(asset.id)
           continue
         }
-        // The final key holds them and this import's does not, which is this
-        // import's own earlier attempt: `received` outliving the staging prefix
-        // has no other cause, because an abort takes the row away with it.
-        // `promoted` is the record of that move, and the length is the archive's
-        // own — verified on the way in, so an object of another length under
-        // this id is not what this attempt put there. One import of a project
-        // commits at a time (see `claim`), so the only writer that could have
-        // reached this key in between is an import that has since been rolled
-        // back, and its bytes are not the ones these rows would describe.
+        // Something at the final key and nothing at ours, which is a much
+        // narrower case than it looks. An import that has not promoted still
+        // holds its own object at `from` and so never arrives here: it takes
+        // the move below, and that move overwrites whatever an orphaned
+        // promotion left at the final key — a sibling import that moved its
+        // bytes there and then lost every environment. That is the consistent
+        // outcome, not a lost write: this commit's own rows, written a moment
+        // later, describe the bytes that actually landed, and when the sibling
+        // retries it meets that row in the `held` check above and is refused
+        // for the id it can no longer have.
+        //
+        // So the only ways to be standing here are this import's own retry
+        // after a crash between the move and the rows — `promoted` is the
+        // record of that move — and a staging object removed by something
+        // outside this API. The length is the archive's own, verified on the
+        // way in, so an object of another length under this id is not what
+        // this attempt put there. Equal length and different bytes is the one
+        // thing this cannot tell apart without reading the object, which is a
+        // cost every commit would pay for a case no code path produces.
         if (!asset.promoted || there.size !== asset.size) {
           throw new AssetConflictException([
             {
