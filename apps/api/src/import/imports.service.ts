@@ -1012,8 +1012,22 @@ export class ImportsService {
   async finish(record: ProjectImportDocument): Promise<void> {
     // The staging area is surplus once every environment is written: whatever
     // was promoted now sits under its final key, and a reused asset never came
-    // through here at all.
-    await this.store.deletePrefix(importPrefix(record.projectId.toString(), record._id.toString()))
+    // through here at all. Logged rather than thrown, as `discard` does it: the
+    // restore has succeeded, and a storage blip on the way to tidying up must
+    // not answer a written project with a 500. What is left behind is a copy of
+    // bytes that are now under their final key too — unreachable, since nothing
+    // serves an import prefix, and reported here so an operator can see it.
+    try {
+      await this.store.deletePrefix(
+        importPrefix(record.projectId.toString(), record._id.toString()),
+      )
+    } catch (err) {
+      this.logger.error(
+        `Could not remove the staging area of import ${record._id.toString()}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      )
+    }
     await this.staged.deleteMany({ importId: record._id }).exec()
     await this.imports.deleteOne({ _id: record._id }).exec()
   }
