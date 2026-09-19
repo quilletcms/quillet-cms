@@ -1243,6 +1243,12 @@ describe('importing a project archive', () => {
       return { id, assetId, model }
     }
 
+    /** Puts a sibling back the way a finished commit does, claim field and all. */
+    async function release(model: Model<ProjectImportDocument>, importId: string) {
+      const record = await model.findById(new Types.ObjectId(importId)).exec()
+      await app.get(ImportsService).setState(record as ProjectImportDocument, 'staging')
+    }
+
     it('refuses to abort an import that promoted while a sibling of the project is committing', async () => {
       const source = await makeSource()
       const target = await makeTarget()
@@ -1262,12 +1268,7 @@ describe('importing a project archive', () => {
       expect(answer.body.message).toContain('abort that import if it has died')
       expect(await stored(target.project.id, first.assetId)).toBe(true)
 
-      await first.model
-        .updateOne(
-          { _id: new Types.ObjectId(second.body.id as string) },
-          { $set: { state: 'staging' } },
-        )
-        .exec()
+      await release(first.model, second.body.id as string)
       await target.api.abort(first.id).expect(204)
       expect(await stored(target.project.id, first.assetId)).toBe(false)
     })
@@ -1331,18 +1332,16 @@ describe('importing a project archive', () => {
           { $set: { state: 'committing', committingSince: new Date() } },
         )
         .exec()
+      // What the pass did to *this* import, not what it counted: `sweep` is not
+      // project-scoped, so a count is a fact about the whole database and the
+      // other sweep tests in this file ask it the same way.
       const service = app.get(ImportsService)
-      expect(await service.sweep(new Date())).toBe(0)
+      await service.sweep(new Date())
       await target.api.get(first.id).expect(200)
       expect(await stored(target.project.id, first.assetId)).toBe(true)
 
-      await first.model
-        .updateOne(
-          { _id: new Types.ObjectId(second.body.id as string) },
-          { $set: { state: 'staging' } },
-        )
-        .exec()
-      expect(await service.sweep(new Date())).toBe(1)
+      await release(first.model, second.body.id as string)
+      expect(await service.sweep(new Date())).toBeGreaterThanOrEqual(1)
       await target.api.get(first.id).expect(404)
       expect(await stored(target.project.id, first.assetId)).toBe(false)
     })
