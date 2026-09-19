@@ -419,7 +419,7 @@ export interface paths {
         };
         /**
          * List documents
-         * @description Drafts included, bodies excluded: a page of a hundred documents would otherwise carry a hundred bodies to draw a tree. Page with `cursor`, which is opaque and encodes both the key and the locale it stopped at. Folder `_index` documents are not content and never appear here. `preview` is the value of the component’s `x-quillet.preview` field in this document’s current body, trimmed and cut to 120 characters, or `null`. It is derived on every save from the schema version the save was measured against: changing a component’s preview field relabels an instance on its next save, not on the change. The dashboard labels an instance `preview ?? title ?? key`. `_singletons/<name>` holds the one instance of a singleton component — a component whose body carries `x-quillet.singleton: true`. Its `effectiveSchema` is that component whatever the row or the folder says — and whether or not the component still carries the flag, because the key is the binding and the flag decides how many instances there may be rather than what one is bound to — and `schemaSource` is `singleton`; a `schema` on it is refused, and creating the component’s instance anywhere else is too. Unlike `_schemas/`, the folder is served and listed by delivery.
+         * @description Drafts included, bodies excluded: a page of a hundred documents would otherwise carry a hundred bodies to draw a tree. Page with `cursor`, which is opaque and encodes both the key and the locale it stopped at. Folder `_index` documents are not content and appear only under `includeIndex=true`. `preview` is the value of the component’s `x-quillet.preview` field in this document’s current body, trimmed and cut to 120 characters, or `null`. It is derived on every save from the schema version the save was measured against: changing a component’s preview field relabels an instance on its next save, not on the change. The dashboard labels an instance `preview ?? title ?? key`. `_singletons/<name>` holds the one instance of a singleton component — a component whose body carries `x-quillet.singleton: true`. Its `effectiveSchema` is that component whatever the row or the folder says — and whether or not the component still carries the flag, because the key is the binding and the flag decides how many instances there may be rather than what one is bound to — and `schemaSource` is `singleton`; a `schema` on it is refused, and creating the component’s instance anywhere else is too. Unlike `_schemas/`, the folder is served and listed by delivery.
          */
         get: operations["documents.list"];
         put?: never;
@@ -3652,6 +3652,8 @@ export interface operations {
                 type?: "json" | "md" | "text";
                 limit?: string;
                 cursor?: string;
+                /** @description When `true`, folder `_index` documents are listed as rows of their own. A backup needs this to find a folder that holds nothing else; a tree does not. */
+                includeIndex?: "true" | "false";
             };
             header?: never;
             path: {
