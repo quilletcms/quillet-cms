@@ -105,6 +105,17 @@ export class DiskAssetStore implements AssetStore {
     }
   }
 
+  async move(from: string, to: string): Promise<void> {
+    const source = this.pathOf(from)
+    const target = this.pathOf(to)
+    await this.assertWithinRoot(dirname(source))
+    await this.assertWithinRoot(dirname(target))
+    await mkdir(dirname(target), { recursive: true })
+    // One `rename`, which is the same atomic step `put` ends with: a reader sees
+    // the old object or the new one, never a half-copied one.
+    await rename(source, target)
+  }
+
   async get(key: string, range?: { start: number; end: number }): Promise<StoredObject | null> {
     const found = await this.head(key)
     if (!found) return null

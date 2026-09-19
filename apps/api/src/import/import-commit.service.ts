@@ -1,4 +1,4 @@
-import { HttpException, Injectable, Logger } from '@nestjs/common'
+import { HttpException, Inject, Injectable, Logger } from '@nestjs/common'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
 import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
@@ -11,7 +11,7 @@ import {
 } from '../assets/folders/schemas/asset-folder.schema'
 import { Asset, type AssetDocument } from '../assets/schemas/asset.schema'
 import type { AssetContext } from '../assets/assets.service'
-import { originalKey } from '../assets/store/asset-store'
+import { ASSET_STORE, importKey, originalKey, type AssetStore } from '../assets/store/asset-store'
 import { FieldValidationException, type FieldErrors } from '../common/errors/field-error'
 import { WriteConflictException } from '../common/errors/write-conflict'
 import { isDuplicateKeyOn } from '../db/duplicate-key'
@@ -40,6 +40,7 @@ import {
   type ArchivedVersion,
   type CommitImportInput,
 } from './inputs'
+import { AssetConflictException, AssetsMissingException } from './errors'
 import { ImportsService, type ImportContext } from './imports.service'
 import type { ImportDocumentDocument } from './schemas/import-document.schema'
 import type { ImportAsset, ProjectImportDocument } from './schemas/import.schema'
@@ -150,6 +151,7 @@ export class ImportCommitService {
     @InjectModel(Asset.name) private readonly assets: Model<AssetDocument>,
     @InjectModel(AssetFolder.name) private readonly folders: Model<AssetFolderDocument>,
     @InjectModel(Project.name) private readonly projects: Model<ProjectDocument>,
+    @Inject(ASSET_STORE) private readonly store: AssetStore,
     private readonly imports: ImportsService,
     private readonly assetFolders: AssetFoldersService,
     private readonly environments: EnvironmentsService,
@@ -183,6 +185,8 @@ export class ImportCommitService {
     const targets = this.targetsOf(found, input)
     this.imports.assertReceived(found)
 
+    // One import of this project at a time, not one commit of this import: the
+    // promotion below moves objects to keys another staged import may name too.
     const record = await this.imports.claim(found)
     if (!record) throw new WriteConflictException(ALREADY_COMMITTING)
 
@@ -191,6 +195,10 @@ export class ImportCommitService {
     const warnings: ImportWarning[] = []
     const failed: ImportFailure[] = []
     try {
+      // Before any environment: the rows each environment writes name the final
+      // keys, so the objects have to be there first. A refusal here leaves the
+      // import staged, as the `finally` below arranges.
+      await this.promoteAssets(ctx, record)
       // Outside every transaction, and once: a media folder is a project-level
       // row that two environments of one import both point at, so creating it
       // inside the first environment's transaction would roll it back with that
@@ -401,6 +409,86 @@ export class ImportCommitService {
   }
 
   /**
+   * Every received object moved from the import's own key to the one its row
+   * will name — once, before the first environment, and inside the claim so
+   * two commits cannot both move.
+   *
+   * A row already under an archived id is another import's, or a retry of this
+   * one: the same bytes mean nothing to do, different bytes mean the archive
+   * cannot be committed at all, which is the 409 staging would have given had
+   * the row existed then. An object missing from both keys is one this
+   * process lost between the flag and the move; the asset goes back to
+   * `needed` so the client can send it again.
+   */
+  private async promoteAssets(ctx: ImportContext, record: ProjectImportDocument): Promise<void> {
+    const projectId = ctx.project._id.toString()
+    const pending = record.assets.filter((asset) => !asset.reused && asset.received)
+    if (pending.length === 0) return
+    const rows = await this.assets
+      .find({ _id: { $in: pending.map((asset) => asset.id) } })
+      .select({ _id: 1, sha256: 1 })
+      .lean<{ _id: string; sha256: string }[]>()
+      .exec()
+    const held = new Map(rows.map((row) => [row._id, row.sha256]))
+    const conflicts = pending
+      .filter((asset) => held.has(asset.id) && held.get(asset.id) !== asset.sha256)
+      .map((asset) => ({
+        id: asset.id,
+        reason: 'This project already holds a different file under that id.',
+      }))
+    if (conflicts.length > 0) throw new AssetConflictException(conflicts)
+
+    const lost: string[] = []
+    for (const asset of pending) {
+      if (held.has(asset.id)) continue
+      const from = importKey(projectId, record._id.toString(), asset.id)
+      const to = originalKey(projectId, asset.id)
+      if ((await this.store.head(from)) === null) {
+        const there = await this.store.head(to)
+        // Neither key holds them: the bytes are on the client and nowhere else.
+        if (there === null) {
+          lost.push(asset.id)
+          continue
+        }
+        // Something at the final key and nothing at ours, which is a much
+        // narrower case than it looks. An import that has not promoted still
+        // holds its own object at `from` and so never arrives here: it takes
+        // the move below, and that move overwrites whatever an orphaned
+        // promotion left at the final key — a sibling import that moved its
+        // bytes there and then lost every environment. That is the consistent
+        // outcome, not a lost write: this commit's own rows, written a moment
+        // later, describe the bytes that actually landed, and when the sibling
+        // retries it meets that row in the `held` check above and is refused
+        // for the id it can no longer have.
+        //
+        // So the only ways to be standing here are this import's own retry
+        // after a crash between the move and the rows — `promoted` is the
+        // record of that move — and a staging object removed by something
+        // outside this API. The length is the archive's own, verified on the
+        // way in, so an object of another length under this id is not what
+        // this attempt put there. Equal length and different bytes is the one
+        // thing this cannot tell apart without reading the object, which is a
+        // cost every commit would pay for a case no code path produces.
+        if (!asset.promoted || there.size !== asset.size) {
+          throw new AssetConflictException([
+            {
+              id: asset.id,
+              reason: 'Another import left different bytes under that id.',
+            },
+          ])
+        }
+        continue
+      }
+      await this.imports.markPromoted(record, asset.id)
+      await this.store.move(from, to)
+    }
+    if (lost.length > 0) {
+      for (const id of lost) await this.imports.markMissing(record, id)
+      throw new AssetsMissingException(lost)
+    }
+  }
+
+  /**
    * The asset rows the archive needs, with the id it gave them.
    *
    * Idempotent, and read inside the transaction each time, for the reason the
@@ -408,9 +496,9 @@ export class ImportCommitService {
    * environment commits first, and an environment that failed and is being
    * retried must find them already there rather than write them twice.
    *
-   * `storageKey` is the key the bytes were streamed to when they arrived, so
-   * nothing is copied here — the row simply starts naming an object that is
-   * already in the store. `timestamps: false` because `createdAt` is the
+   * `storageKey` is the key `promoteAssets` moved the bytes to before the first
+   * environment, so nothing is copied here — the row starts naming an object
+   * that is already in the store, under the key it will always have. `timestamps: false` because `createdAt` is the
    * archive's: an import restores a timeline, and stamping every file with the
    * moment of the restore is exactly the loss backup exists to prevent.
    */

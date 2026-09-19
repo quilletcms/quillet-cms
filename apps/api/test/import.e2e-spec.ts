@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common'
 import { getModelToken } from '@nestjs/mongoose'
+import { createHash } from 'node:crypto'
 import { Types, type Model } from 'mongoose'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -9,7 +10,12 @@ import { EventEmitter2 } from '@nestjs/event-emitter'
 import { DOCUMENTS_IMPORTED } from '../src/import/import.events'
 import request from 'supertest'
 import { Asset, type AssetDocument } from '../src/assets/schemas/asset.schema'
-import { ASSET_STORE, originalKey, type AssetStore } from '../src/assets/store/asset-store'
+import {
+  ASSET_STORE,
+  importKey,
+  originalKey,
+  type AssetStore,
+} from '../src/assets/store/asset-store'
 import { ImportsService } from '../src/import/imports.service'
 import { SchemasService } from '../src/schemas/schemas.service'
 import {
@@ -612,6 +618,25 @@ describe('importing a project archive', () => {
       expect(state.body.assets.received).toEqual([])
     })
 
+    it('refuses bytes whose length is not the length the archive recorded', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      const archived = structuredClone(body.assets) as Record<string, unknown>[]
+      // The right hash and the right type, described as empty: staging charges the
+      // quota nothing for it, and the row would say 0 for a file that takes real space.
+      archived[0].size = 0
+      const staged = await target.api.stage({ ...body, assets: archived }).expect(201)
+      const assetId = String(archived[0].id)
+
+      const answer = await target.api
+        .bytes(staged.body.id as string, assetId, source.archive.bytes.get(assetId) as Buffer)
+        .expect(422)
+      expect(answer.body.fields.file).toContain('the archive says 0')
+      const state = await target.api.get(staged.body.id as string).expect(200)
+      expect(state.body.assets.received).toEqual([])
+    })
+
     it('refuses bytes whose sniffed type is not the one the archive recorded', async () => {
       const source = await makeSource()
       const target = await makeTarget()
@@ -881,6 +906,37 @@ describe('importing a project archive', () => {
       expect(answer.body.error).toBe('conflict')
     })
 
+    it('lets one import of a project commit at a time, not one per import', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive)
+      const first = await target.api.stage(body).expect(201)
+      const second = await target.api.stage(body).expect(201)
+      for (const staged of [first, second]) {
+        for (const assetId of staged.body.assets.needed as string[]) {
+          await target.api
+            .bytes(staged.body.id as string, assetId, source.archive.bytes.get(assetId) as Buffer)
+            .expect(200)
+        }
+      }
+      const model = app.get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
+      const holding = { state: 'committing', committingSince: new Date() }
+      await model.updateOne({ _id: new Types.ObjectId(first.body.id as string) }, { $set: holding })
+
+      // The two archives name the same asset ids, and the commit that is
+      // running is moving those very objects into place: the second waits.
+      const refused = await target.api.commit(second.body.id as string).expect(409)
+      expect(refused.body.error).toBe('conflict')
+
+      await model
+        .updateOne(
+          { _id: new Types.ObjectId(first.body.id as string) },
+          { $set: { state: 'staging', committingSince: null } },
+        )
+        .exec()
+      await target.api.commit(second.body.id as string).expect(200)
+    })
+
     it('refuses to commit while an asset’s bytes are missing', async () => {
       const source = await makeSource()
       const target = await makeTarget()
@@ -894,6 +950,83 @@ describe('importing a project archive', () => {
       // Nothing was written.
       const listed = await target.documents('prod').list().expect(200)
       expect(listed.body.items).toEqual([])
+    })
+
+    it('refuses a second import that names a committed id for different bytes, and leaves those bytes alone', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      const first = await target.api.stage(body).expect(201)
+      const assetId = (first.body.assets.needed as string[])[0]
+      const original = source.archive.bytes.get(assetId) as Buffer
+      // The same file with a byte appended: it still sniffs as the type the
+      // archive records, and hashes to something else.
+      const altered = Buffer.concat([original, Buffer.from([0])])
+      const archived = structuredClone(body.assets) as Record<string, unknown>[]
+      const entry = archived.find((one) => one.id === assetId) as Record<string, unknown>
+      entry.sha256 = createHash('sha256').update(altered).digest('hex')
+      entry.size = altered.length
+      // Both staged before either commits: neither can see the other's id.
+      const second = await target.api.stage({ ...body, assets: archived }).expect(201)
+      expect(second.body.assets.needed).toContain(assetId)
+
+      for (const id of first.body.assets.needed as string[]) {
+        await target.api
+          .bytes(first.body.id as string, id, source.archive.bytes.get(id) as Buffer)
+          .expect(200)
+      }
+      await target.api.commit(first.body.id as string).expect(200)
+
+      // The second import's bytes land in its own area, not on the live object …
+      // Every needed id, or the commit is refused for the ones still on the
+      // client rather than for the one it cannot have.
+      await target.api.bytes(second.body.id as string, assetId, altered).expect(200)
+      for (const id of second.body.assets.needed as string[]) {
+        if (id === assetId) continue
+        await target.api
+          .bytes(second.body.id as string, id, source.archive.bytes.get(id) as Buffer)
+          .expect(200)
+      }
+      const store = app.get<AssetStore>(ASSET_STORE)
+      expect((await store.head(originalKey(target.project.id, assetId)))?.size).toBe(
+        original.length,
+      )
+      // … and its commit is refused for the id it cannot have.
+      const answer = await target.api.commit(second.body.id as string).expect(409)
+      expect(answer.body.error).toBe('asset_conflict')
+      expect((await store.head(originalKey(target.project.id, assetId)))?.size).toBe(
+        original.length,
+      )
+      // Aborting it removes its own area and nothing else.
+      await target.api.abort(second.body.id as string).expect(204)
+      expect((await store.head(originalKey(target.project.id, assetId)))?.size).toBe(
+        original.length,
+      )
+      expect(
+        await store.head(importKey(target.project.id, second.body.id as string, assetId)),
+      ).toBeNull()
+    })
+
+    it('lets two imports of the same archive race without one removing the other’s bytes', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive)
+      const first = await target.api.stage(body).expect(201)
+      const second = await target.api.stage(body).expect(201)
+      const upload = async (importId: string) => {
+        for (const id of first.body.assets.needed as string[]) {
+          await target.api.bytes(importId, id, source.archive.bytes.get(id) as Buffer).expect(200)
+        }
+      }
+      await upload(first.body.id as string)
+      await upload(second.body.id as string)
+      await target.api.commit(first.body.id as string).expect(200)
+      await target.api.abort(second.body.id as string).expect(204)
+
+      const store = app.get<AssetStore>(ASSET_STORE)
+      for (const id of first.body.assets.needed as string[]) {
+        expect(await store.head(originalKey(target.project.id, id))).not.toBeNull()
+      }
     })
 
     it('commits one environment at a time when asked', async () => {
@@ -987,6 +1120,12 @@ describe('importing a project archive', () => {
       return (await store.head(originalKey(projectId, assetId))) !== null
     }
 
+    /** Whether the store still holds what an import received, before its commit. */
+    async function staging(projectId: string, importId: string, assetId: string): Promise<boolean> {
+      const store = app.get<AssetStore>(ASSET_STORE)
+      return (await store.head(importKey(projectId, importId, assetId))) !== null
+    }
+
     it('deletes the staged rows and the bytes it received', async () => {
       const source = await makeSource()
       const target = await makeTarget()
@@ -994,10 +1133,11 @@ describe('importing a project archive', () => {
       const id = staged.body.id as string
       const assetId = (staged.body.assets.needed as string[])[0]
       await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
-      expect(await stored(target.project.id, assetId)).toBe(true)
+      expect(await staging(target.project.id, id, assetId)).toBe(true)
 
       await target.api.abort(id).expect(204)
       await target.api.get(id).expect(404)
+      expect(await staging(target.project.id, id, assetId)).toBe(false)
       expect(await stored(target.project.id, assetId)).toBe(false)
       expect(
         await app
@@ -1051,6 +1191,84 @@ describe('importing a project archive', () => {
       }
     })
 
+    it('takes back a file it promoted before the rows that would have named it', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      for (const assetId of staged.body.assets.needed as string[]) {
+        await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      }
+      // A commit that died between the move and the transaction that writes the
+      // rows: the flag says the bytes are at the final key, and no row names
+      // them. Nothing else can put an import in that state, so it is made here.
+      const assetId = (staged.body.assets.needed as string[])[0]
+      const service = app.get(ImportsService)
+      const record = await app
+        .get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
+        .findById(new Types.ObjectId(id))
+        .exec()
+      await service.markPromoted(record as ProjectImportDocument, assetId)
+      const store = app.get<AssetStore>(ASSET_STORE)
+      await store.move(
+        importKey(target.project.id, id, assetId),
+        originalKey(target.project.id, assetId),
+      )
+      expect(await stored(target.project.id, assetId)).toBe(true)
+
+      // Its own, and nobody else's: the abort takes the final key back because
+      // this import put the bytes there and no row ever named them.
+      await target.api.abort(id).expect(204)
+      expect(await stored(target.project.id, assetId)).toBe(false)
+      expect(await staging(target.project.id, id, assetId)).toBe(false)
+      for (const other of staged.body.assets.needed as string[]) {
+        expect(await staging(target.project.id, id, other)).toBe(false)
+      }
+    })
+
+    it('finishes a commit that had already moved a file when it died', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      for (const assetId of staged.body.assets.needed as string[]) {
+        await target.api.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      }
+      // The same half-done state the abort above reclaims, retried instead of
+      // given up on: the bytes are at the final key and no row names them yet.
+      const assetId = (staged.body.assets.needed as string[])[0]
+      const record = await app
+        .get<Model<ProjectImportDocument>>(getModelToken(ProjectImport.name))
+        .findById(new Types.ObjectId(id))
+        .exec()
+      await app.get(ImportsService).markPromoted(record as ProjectImportDocument, assetId)
+      const store = app.get<AssetStore>(ASSET_STORE)
+      await store.move(
+        importKey(target.project.id, id, assetId),
+        originalKey(target.project.id, assetId),
+      )
+
+      await target.api.commit(id).expect(200)
+
+      // The row describes the archive's file, and it names the object the dead
+      // attempt moved rather than one this attempt had to send again.
+      const archived = source.archive.assets.find((one) => one.id === assetId) as Record<
+        string,
+        unknown
+      >
+      const row = await app
+        .get<Model<AssetDocument>>(getModelToken(Asset.name))
+        .findById(assetId)
+        .lean<{ sha256: string; size: number } | null>()
+        .exec()
+      expect(row).toMatchObject({ sha256: archived.sha256, size: archived.size })
+      expect((await store.head(originalKey(target.project.id, assetId)))?.size).toBe(archived.size)
+      await target.files.get(assetId).expect(200)
+      // And the import is gone, staging area and all.
+      expect(await staging(target.project.id, id, assetId)).toBe(false)
+      await target.api.get(id).expect(404)
+    })
+
     it('refuses to abort an import that is being committed', async () => {
       const source = await makeSource()
       const target = await makeTarget()
@@ -1069,7 +1287,7 @@ describe('importing a project archive', () => {
       // The commit is writing the rows these bytes belong to, and there is no
       // lock to wait on: refused now, and it works a moment later.
       await target.api.abort(id).expect(409)
-      expect(await stored(target.project.id, assetId)).toBe(true)
+      expect(await staging(target.project.id, id, assetId)).toBe(true)
     })
 
     it('reclaims a commit whose process died, bytes and all', async () => {
@@ -1099,6 +1317,7 @@ describe('importing a project archive', () => {
       await target.api.get(id).expect(404)
       // The whole point: without this the TTL index would remove the row and
       // orphan these bytes with it.
+      expect(await staging(target.project.id, id, assetId)).toBe(false)
       expect(await stored(target.project.id, assetId)).toBe(false)
     })
 
@@ -1125,6 +1344,7 @@ describe('importing a project archive', () => {
       // Still inside its hour, so the sweeper will not reach it: an operator
       // who knows the restore is dead must be able to clear it now.
       await target.api.abort(id).expect(204)
+      expect(await staging(target.project.id, id, assetId)).toBe(false)
       expect(await stored(target.project.id, assetId)).toBe(false)
     })
 
@@ -1174,7 +1394,7 @@ describe('importing a project archive', () => {
       // bytes out from under a transaction still using them.
       await app.get(ImportsService).sweep()
       await target.api.get(id).expect(200)
-      expect(await stored(target.project.id, assetId)).toBe(true)
+      expect(await staging(target.project.id, id, assetId)).toBe(true)
     })
 
     it('sweeps an import that has run out of time, bytes and all', async () => {
@@ -1194,6 +1414,7 @@ describe('importing a project archive', () => {
       expect(await app.get(ImportsService).sweep()).toBeGreaterThanOrEqual(1)
 
       await target.api.get(id).expect(404)
+      expect(await staging(target.project.id, id, assetId)).toBe(false)
       expect(await stored(target.project.id, assetId)).toBe(false)
     })
   })
@@ -1242,6 +1463,50 @@ describe('importing a project archive', () => {
       )
 
       await imports(app, auth, target.project.slug).stage(stageBody(source.archive)).expect(403)
+    })
+
+    it('refuses a bound key every later step of an import staged for another environment', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      // Staged by the owner's session, naming both environments.
+      const staged = await target.api.stage(stageBody(source.archive)).expect(201)
+      const id = staged.body.id as string
+      const assetId = (staged.body.assets.needed as string[])[0]
+      const auth = await keyFor(
+        target,
+        ['content:read', 'content:write', 'content:publish'],
+        'staging',
+      )
+      const bound = imports(app, auth, target.project.slug)
+
+      await bound.get(id).expect(403)
+      await bound.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(403)
+      await bound.commit(id, { environments: ['staging'] }).expect(403)
+      await bound.abort(id).expect(403)
+      // And nothing happened to it.
+      const state = await target.api.get(id).expect(200)
+      expect(state.body.assets.received).toEqual([])
+    })
+
+    it('lets a bound key finish an import that names only its environment', async () => {
+      const source = await makeSource()
+      const target = await makeTarget()
+      const body = stageBody(source.archive) as Record<string, unknown>
+      const documents = body.documents as Record<string, unknown>
+      const staged = await target.api
+        .stage({ ...body, documents: { staging: documents.staging } })
+        .expect(201)
+      const id = staged.body.id as string
+      const auth = await keyFor(
+        target,
+        ['content:read', 'content:write', 'content:publish'],
+        'staging',
+      )
+      const bound = imports(app, auth, target.project.slug)
+      for (const assetId of staged.body.assets.needed as string[]) {
+        await bound.bytes(id, assetId, source.archive.bytes.get(assetId) as Buffer).expect(200)
+      }
+      await bound.commit(id).expect(200)
     })
 
     it('refuses an archive that would not fit the project’s quota', async () => {

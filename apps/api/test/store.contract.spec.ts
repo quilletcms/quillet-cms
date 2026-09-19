@@ -111,6 +111,23 @@ describe.each(ADAPTERS)('the $name store honours the contract', ({ make }) => {
     expect((await drain((await store.get('p/a2/original'))!.stream)).toString()).toBe('second')
   })
 
+  it('moves an object, replacing what was at the destination', async () => {
+    await store.put('p/m1/staged', await file('m1-staged', Buffer.from('moved')))
+    await store.put('p/m1/original', await file('m1-old', Buffer.from('old')))
+    await store.move('p/m1/staged', 'p/m1/original')
+    expect(await store.head('p/m1/staged')).toBeNull()
+    expect((await drain((await store.get('p/m1/original'))!.stream)).toString()).toBe('moved')
+    // Into a directory that does not exist yet, as an import's first promotion is.
+    await store.put('p/m2/staged', await file('m2-staged', Buffer.from('fresh')))
+    await store.move('p/m2/staged', 'p/m2-final/original')
+    expect((await drain((await store.get('p/m2-final/original'))!.stream)).toString()).toBe('fresh')
+  })
+
+  it('refuses to move what is not there', async () => {
+    await expect(store.move('p/missing/staged', 'p/missing/original')).rejects.toThrow()
+    expect(await store.head('p/missing/original')).toBeNull()
+  })
+
   it('round-trips a multi-megabyte binary body byte for byte', async () => {
     // Short ASCII round-trips through a store that reframes or transcodes the
     // body; three megabytes of random bytes across many chunks does not.
