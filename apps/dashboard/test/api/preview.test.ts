@@ -49,6 +49,17 @@ describe('the preview-token hook', () => {
     ).rejects.toMatchObject({ message: 'Too many attempts. Try again in a minute.' })
   })
 
+  // The limiter is a guard on the real route, not a line in its handler: it
+  // fires before anything the body says, so `main` — which has no preview URL
+  // at all — is still a 429 rather than the `_form` 422 it would otherwise be.
+  it('is rate-limited before it is told the environment has no URL', async () => {
+    state.previewMintsLeft = 0
+    const { result } = renderHookWithProviders(() => useMintPreviewToken('acme', 'main'))
+    await expect(
+      result.current.mutateAsync({ key: 'landing/hero', locale: 'en-US' }),
+    ).rejects.toMatchObject({ status: 429 })
+  })
+
   it('is a 404 for a key the environment does not have', async () => {
     const { result } = renderHookWithProviders(() => useMintPreviewToken('acme', 'staging'))
     await expect(

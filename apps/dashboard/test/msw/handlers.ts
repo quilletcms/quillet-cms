@@ -215,6 +215,8 @@ const DELIVERY_PAGE = 2
 const COULD_NOT_SAVE_ENVIRONMENT = 'Could not save the environment.'
 const COULD_NOT_OPEN_PREVIEW = 'Could not open the preview.'
 const NO_PREVIEW_URL = 'Set a website preview URL for this environment first.'
+/** `environmentName` in `apps/api/src/environments/environment-key.ts`. */
+const MAX_ENVIRONMENT_NAME = 200
 // The mint's fourth sentence — `This needs a person: sign in or use a personal
 // token.` — is deliberately not a constant here: this double has no API-key
 // actor to say it to, because every request it serves is the seeded session.
@@ -1073,10 +1075,15 @@ export const handlers: RequestHandler[] = [
     const body = (await request.json()) as { name?: string; previewUrl?: string | null }
 
     if (body.name !== undefined) {
-      if (body.name.trim() === '') {
-        return invalid({ name: 'Enter a name.' }, COULD_NOT_SAVE_ENVIRONMENT)
+      const name = body.name.trim()
+      if (name === '') return invalid({ name: 'Enter a name.' }, COULD_NOT_SAVE_ENVIRONMENT)
+      if (name.length > MAX_ENVIRONMENT_NAME) {
+        return invalid(
+          { name: `Use at most ${MAX_ENVIRONMENT_NAME} characters.` },
+          COULD_NOT_SAVE_ENVIRONMENT,
+        )
       }
-      environment.name = body.name.trim()
+      environment.name = name
     }
     if (body.previewUrl !== undefined) {
       // The API's own rule, as much of it as a double can hold: the scheme, the
@@ -1099,8 +1106,20 @@ export const handlers: RequestHandler[] = [
     if (denied) return denied
     const environment = state.environments.find((env) => env.key === String(params.env))
     if (!environment) return envelope(404, 'not_found', NO_SUCH_ENVIRONMENT)
-    // The API's own order: the missing preview URL is named before a locale the
-    // project does not have, and both before a key that does not exist.
+    // Before anything the body says, because `PreviewMintRateLimitGuard` is a
+    // guard: the API's order is actor → role → environment → limiter → handler,
+    // so a caller past the minute's thirty is told so even when the request it
+    // was about to make would have been refused for a reason of its own.
+    if (state.previewMintsLeft <= 0) {
+      return HttpResponse.json(
+        { error: 'rate_limited', message: RATE_LIMITED },
+        { status: 429, headers: { 'retry-after': '60' } },
+      )
+    }
+    state.previewMintsLeft -= 1
+    // Then the handler's own order: the missing preview URL is named before a
+    // locale the project does not have, and both before a key that does not
+    // exist.
     if (environment.previewUrl === null) {
       return invalid({ [FORM_FIELD]: NO_PREVIEW_URL }, COULD_NOT_OPEN_PREVIEW)
     }
@@ -1116,14 +1135,6 @@ export const handlers: RequestHandler[] = [
     if (!state.documents.has(documentId(key, locale))) {
       return envelope(404, 'not_found', NO_SUCH_DOCUMENT)
     }
-    if (state.previewMintsLeft <= 0) {
-      return HttpResponse.json(
-        { error: 'rate_limited', message: RATE_LIMITED },
-        { status: 429, headers: { 'retry-after': '60' } },
-      )
-    }
-    state.previewMintsLeft -= 1
-
     // A token shaped like the real one — `qp_` and two base64url halves — so a
     // test asserting on the opened URL asserts on the shape the API answers.
     const token = `qp_${btoa(`${key}.${locale}`).replace(/[+/=]/g, '')}.c2lnbmF0dXJl`
