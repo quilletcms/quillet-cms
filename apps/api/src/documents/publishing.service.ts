@@ -35,6 +35,8 @@ import {
   type ResolvedBody,
 } from './bases'
 import { previewOf } from '../schemas/preview'
+import type { ContentItem, SubscribableEvent } from '../webhooks/events'
+import { WebhooksOutbox } from '../webhooks/outbox'
 import { contentHash } from './content-hash'
 import { scopeOf, type ContentContext } from './context'
 import { FoldersService } from './folders.service'
@@ -164,6 +166,7 @@ export class PublishingService {
     private readonly folders: FoldersService,
     private readonly schemas: SchemasService,
     private readonly events: EventEmitter2,
+    private readonly outbox: WebhooksOutbox,
   ) {}
 
   /**
@@ -179,6 +182,7 @@ export class PublishingService {
       ctx,
       targets,
       COULD_NOT_PUBLISH,
+      'content.published',
       (state) => {
         const { document, now, session } = state
         const current = document.currentVersionId
@@ -204,6 +208,7 @@ export class PublishingService {
         return {
           result: this.stateOf(document, version.number, now, 'published'),
           changed: true,
+          item: { key: document.key, locale: document.locale, version: version.number },
           write: async () => {
             if (document.publishedVersionId) {
               await this.versions
@@ -259,16 +264,26 @@ export class PublishingService {
    * content down — so the route description says so instead.
    */
   async unpublish(ctx: ContentContext, targets: PublishTarget[]): Promise<PublishResult[]> {
-    return this.apply(ctx, targets, COULD_NOT_UNPUBLISH, (state) => {
+    return this.apply(ctx, targets, COULD_NOT_UNPUBLISH, 'content.unpublished', (state) => {
       const { document, now, session } = state
       const published = document.publishedVersionId
       if (!published) {
-        return { result: this.stateOf(document, null, null, 'unchanged'), changed: false }
+        return {
+          result: this.stateOf(document, null, null, 'unchanged'),
+          changed: false,
+        }
       }
 
       return {
         result: this.stateOf(document, null, null, 'unpublished'),
         changed: true,
+        // The number that *was* served (§4.2). `null` only for a pointer at a
+        // version that had gone, which the unpublish still clears.
+        item: {
+          key: document.key,
+          locale: document.locale,
+          version: state.versionOf(published)?.number ?? null,
+        },
         write: async () => {
           await this.versions
             .updateOne({ _id: published }, { unpublishedAt: now }, { session })
@@ -467,6 +482,7 @@ export class PublishingService {
     ctx: ContentContext,
     targets: PublishTarget[],
     message: string,
+    type: Extract<SubscribableEvent, 'content.published' | 'content.unpublished'>,
     decide: (state: TransitionState) => Transition,
     check?: (
       documents: DocumentDocument[],
@@ -487,15 +503,21 @@ export class PublishingService {
     let results: PublishResult[] = []
     let changed: PublishChangedEvent[] = []
     let schemas: SchemaChangedEvent[] = []
+    let items: ContentItem[] = []
+    let schemaItems: { name: string; version: number | null }[] = []
+    let enqueued = 0
 
     try {
       await session.withTransaction(async () => {
         // Reset rather than appended to: `withTransaction` runs the callback
         // again on a transient error, and a second run must not report the
-        // first one's results twice.
+        // first one's results twice — nor write its rows twice.
         results = []
         changed = []
         schemas = []
+        items = []
+        schemaItems = []
+        enqueued = 0
 
         const { documents, versionOf } = await this.load(ctx, resolved, message, session)
         // Inside the transaction and before the first write: every document is
@@ -515,6 +537,7 @@ export class PublishingService {
               key: document.key,
               locale: document.locale,
             })
+            items.push(transition.item)
             const name = schemaNameOf(document.key)
             if (name !== null) {
               schemas.push({
@@ -522,14 +545,45 @@ export class PublishingService {
                 envId: ctx.environment._id.toString(),
                 name,
               })
+              // A schema in a publish batch went live at `version`; in an
+              // unpublish batch it stopped being served, which is `null`.
+              schemaItems.push({
+                name,
+                version: type === 'content.published' ? transition.item.version : null,
+              })
             }
           }
+        }
+
+        // After the last write of the transaction (§5): one row per matching
+        // subscription for the batch, and one more for its schemas. Inside the
+        // callback, so a retry re-runs the insert with the rest.
+        if (items.length > 0) {
+          enqueued += await this.outbox.enqueue(session, {
+            projectId: ctx.project._id,
+            envId: ctx.environment._id,
+            type,
+            occurredAt: now,
+            data: { items },
+          })
+        }
+        if (schemaItems.length > 0) {
+          enqueued += await this.outbox.enqueue(session, {
+            projectId: ctx.project._id,
+            envId: ctx.environment._id,
+            type: 'schema.published',
+            occurredAt: now,
+            data: { items: schemaItems },
+          })
         }
       })
     } finally {
       await session.endSession()
     }
 
+    // The nudge, after the commit and beside the events: the rows are there
+    // whether or not the worker hears this, so nothing waits on it.
+    if (enqueued > 0) this.outbox.wake()
     // Awaited, one document at a time: the response is the caller's evidence
     // that the change is live, and `emit` would let it beat the cache
     // invalidation to the wire — a window in which a reader who saw the 200
@@ -991,11 +1045,18 @@ export class PublishingService {
     }
     if (Object.keys(missing).length > 0) throw new FieldValidationException(missing, message)
 
-    // The current version of each: publishing reports the number it made live,
-    // and an already-live document reports when it went live.
-    const ids = documents
-      .map((document) => document.currentVersionId)
-      .filter((id): id is Types.ObjectId => id !== null && id !== undefined)
+    // The current version of each, and the published one where it differs:
+    // publishing reports the number it made live, an already-live document
+    // reports when it went live, and an unpublish names the number that was
+    // being served.
+    const ids = [
+      ...new Set(
+        documents
+          .flatMap((document) => [document.currentVersionId, document.publishedVersionId])
+          .filter((id): id is Types.ObjectId => id !== null && id !== undefined)
+          .map(String),
+      ),
+    ].map((id) => new Types.ObjectId(id))
     const versions = ids.length
       ? await this.versions
           .find({ _id: { $in: ids } })
@@ -1040,13 +1101,29 @@ type TransitionState = {
   message: string
 }
 
-/** What to report for a document, and the writes — if any — that earn it. */
-type Transition = {
-  result: PublishResult
-  /** Whether this document's `publish.changed` event should go out. */
-  changed: boolean
-  write?: () => Promise<void>
-}
+/**
+ * What to report for a document, and the writes — if any — that earn it.
+ *
+ * A union on `changed` rather than one shape with an optional `item`: only a
+ * document whose live pointer moved goes into the batch a `content.published`
+ * or `content.unpublished` row carries (§4.2), so only that branch has an item
+ * to give, and the narrowing is what says so at the call site.
+ */
+type Transition =
+  | {
+      result: PublishResult
+      /** This document's live pointer did not move: no event, no webhook item. */
+      changed: false
+      write?: () => Promise<void>
+    }
+  | {
+      result: PublishResult
+      /** This document's `publish.changed` event goes out. */
+      changed: true
+      /** What the webhook row says about it: the number now served, or the one that was. */
+      item: ContentItem
+      write?: () => Promise<void>
+    }
 
 /**
  * Every entry that named a version the draft has moved past, refused together,

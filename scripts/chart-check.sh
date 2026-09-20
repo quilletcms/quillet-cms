@@ -23,15 +23,22 @@ has 'helm.sh/hook: pre-install,pre-upgrade' "$OUT"; has 'activeDeadlineSeconds: 
 has 'migrate.js' "$OUT"; has 'proxy-body-size: 25m' "$OUT"; has 'cert-manager.io/cluster-issuer: letsencrypt' "$OUT"
 has 'kind: Ingress' "$OUT"; lacks 'kind: HorizontalPodAutoscaler' "$OUT"
 lacks 'SESSION_SECRET: ' "$OUT"                                            # never in a ConfigMap
+has 'WEBHOOK_WORKER: "1"' "$OUT"; has 'WEBHOOK_ALLOW_HTTP: "0"' "$OUT"; has 'WEBHOOK_ALLOW_PRIVATE_NETWORKS: "0"' "$OUT"
+has 'WEBHOOK_TIMEOUT_MS: "10000"' "$OUT"; has 'WEBHOOK_RATE_LIMIT: "60"' "$OUT"
+has 'key: WEBHOOK_SECRET_KEY' "$OUT"; lacks 'WEBHOOK_SECRET_KEY: ' "$OUT"  # mounted from the Secret, never in a ConfigMap
 
 # Inline secrets, HPA on, migrate off. Autoscaling means more than one pod, so
 # this one runs on the bucket: `quillet.assertAssets` refuses disk on a
 # ReadWriteOnce claim above one replica.
-OUT=$(render --set secret.mongoUri=mongodb://m/db --set secret.redisUrl=redis://r --set secret.sessionSecret=0123456789abcdef0123456789abcdef --set autoscaling.enabled=true --set migrate.enabled=false --set assets.backend=s3 --set assets.s3.endpoint=https://fra1.digitaloceanspaces.com --set assets.s3.bucket=b --set secret.s3AccessKeyId=k --set secret.s3SecretAccessKey=v)
+OUT=$(render --set secret.mongoUri=mongodb://m/db --set secret.redisUrl=redis://r --set secret.sessionSecret=0123456789abcdef0123456789abcdef --set secret.webhookSecretKey=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= --set autoscaling.enabled=true --set migrate.enabled=false --set assets.backend=s3 --set assets.s3.endpoint=https://fra1.digitaloceanspaces.com --set assets.s3.bucket=b --set secret.s3AccessKeyId=k --set secret.s3SecretAccessKey=v)
 has 'kind: Secret' "$OUT"; has 'kind: HorizontalPodAutoscaler' "$OUT"; lacks 'kind: Job' "$OUT"; lacks '^  replicas:' "$OUT"
+has 'WEBHOOK_SECRET_KEY: ' "$OUT"
 
 # Missing secrets fail loudly.
 if render >/dev/null 2>&1; then echo "rendered without any secret"; exit 1; fi
+# Three secrets are no longer enough: the webhook key is required too.
+OUT=$(mustfail --set secret.mongoUri=mongodb://m/db --set secret.redisUrl=redis://r --set secret.sessionSecret=0123456789abcdef0123456789abcdef)
+has 'secret.webhookSecretKey' "$OUT"
 
 # The grace-period arithmetic is enforced, not merely documented: a drain of
 # preStop + SHUTDOWN_GRACE_MS must fit inside the termination grace period.
@@ -41,7 +48,7 @@ OUT=$(render --set existingSecret=s)                                       # 5 +
 has 'terminationGracePeriodSeconds: 30' "$OUT"
 
 # Evaluation install derives the URIs from the subcharts.
-OUT=$(render --set mongodb.enabled=true --set mongodb.auth.rootPassword=r --set mongodb.auth.password=p --set redis.enabled=true --set redis.auth.password=q --set secret.sessionSecret=0123456789abcdef0123456789abcdef)
+OUT=$(render --set mongodb.enabled=true --set mongodb.auth.rootPassword=r --set mongodb.auth.password=p --set redis.enabled=true --set redis.auth.password=q --set secret.sessionSecret=0123456789abcdef0123456789abcdef --set secret.webhookSecretKey=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=)
 has 'quillet-mongodb-headless' "$OUT"; has 'quillet-redis-master' "$OUT"; has 'replicaSet=rs0' "$OUT"
 lacks 'mongodb-arbiter' "$OUT"                                             # one data node needs no arbiter
 
@@ -74,8 +81,11 @@ has 'AUTH_REGISTRATION: "closed"' "$OUT"; has 'AUTH_GITHUB: "on"' "$OUT"; has 'A
 has 'AUTH_GOOGLE: "on"' "$OUT"; has 'AUTH_GOOGLE_CLIENT_ID: "g"' "$OUT"; has 'AUTH_GOOGLE_ALLOWED_DOMAINS: "example.com"' "$OUT"
 has 'key: AUTH_GITHUB_CLIENT_SECRET' "$OUT"; has 'key: AUTH_GOOGLE_CLIENT_SECRET' "$OUT"
 lacks 'AUTH_GITHUB_CLIENT_SECRET: ' "$OUT"; lacks 'AUTH_GOOGLE_CLIENT_SECRET: ' "$OUT"
-OUT=$(render --set secret.mongoUri=mongodb://m/db --set secret.redisUrl=redis://r --set secret.sessionSecret=0123456789abcdef0123456789abcdef --set auth.github.enabled=true --set auth.github.clientId=c --set auth.github.allowedOrgs=acme --set secret.githubClientSecret=shh)
+OUT=$(render --set secret.mongoUri=mongodb://m/db --set secret.redisUrl=redis://r --set secret.sessionSecret=0123456789abcdef0123456789abcdef --set secret.webhookSecretKey=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= --set auth.github.enabled=true --set auth.github.clientId=c --set auth.github.allowedOrgs=acme --set secret.githubClientSecret=shh)
 has 'AUTH_GITHUB_CLIENT_SECRET: "shh"' "$OUT"
 mustfail --set existingSecret=s --set auth.github.enabled=true >/dev/null                       # clientId and allowedOrgs are required
-mustfail --set secret.mongoUri=mongodb://m/db --set secret.redisUrl=redis://r --set secret.sessionSecret=0123456789abcdef0123456789abcdef --set auth.google.enabled=true --set auth.google.clientId=g --set auth.google.allowedDomains=d >/dev/null   # the inline secret is required
+mustfail --set secret.mongoUri=mongodb://m/db --set secret.redisUrl=redis://r --set secret.sessionSecret=0123456789abcdef0123456789abcdef --set secret.webhookSecretKey=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= --set auth.google.enabled=true --set auth.google.clientId=g --set auth.google.allowedDomains=d >/dev/null   # the inline secret is required
+# Webhook booleans reach the ConfigMap as the "1"/"0" the app reads.
+OUT=$(render --set existingSecret=s --set config.webhookWorker=false --set config.webhookAllowPrivateNetworks=true)
+has 'WEBHOOK_WORKER: "0"' "$OUT"; has 'WEBHOOK_ALLOW_PRIVATE_NETWORKS: "1"' "$OUT"
 echo "chart check: ok"

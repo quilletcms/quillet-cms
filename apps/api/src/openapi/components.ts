@@ -76,6 +76,17 @@ import {
   diffResponseSchema,
   diffResultSchema,
 } from '../sync/views.schema'
+import {
+  createdWebhookViewSchema,
+  deliveryAttemptSchema,
+  deliveryDetailViewSchema,
+  deliveryPageSchema,
+  deliveryPayloadSchema,
+  deliveryViewSchema,
+  webhookLastDeliverySchema,
+  webhookPauseSchema,
+  webhookViewSchema,
+} from '../webhooks/views.schema'
 import { namedComponents } from './zod-to-openapi'
 
 /**
@@ -101,10 +112,16 @@ export const RESPONSE_VIEWS = {
   AuthOptionsView: authOptionsViewSchema,
   BulkResponse: bulkResponseSchema,
   BulkResult: bulkResultSchema,
+  CreatedWebhookView: createdWebhookViewSchema,
+  DeliveryAttempt: deliveryAttemptSchema,
+  DeliveryDetailView: deliveryDetailViewSchema,
   DeliveryFolder: deliveryFolderSchema,
   DeliveryFolderMeta: deliveryFolderMetaSchema,
   DeliveryItem: deliveryItemSchema,
   DeliveryListing: deliveryListViewSchema,
+  DeliveryPage: deliveryPageSchema,
+  DeliveryPayload: deliveryPayloadSchema,
+  DeliveryView: deliveryViewSchema,
   DiffResponse: diffResponseSchema,
   DiffResult: diffResultSchema,
   DocumentPage: documentPageSchema,
@@ -154,6 +171,9 @@ export const RESPONSE_VIEWS = {
   ValidateResult: validateResultSchema,
   VersionPage: versionPageSchema,
   VersionView: documentVersionViewSchema,
+  WebhookLastDelivery: webhookLastDeliverySchema,
+  WebhookPause: webhookPauseSchema,
+  WebhookView: webhookViewSchema,
   WorkQueueItem: workQueueItemSchema,
   WorkQueuePage: workQueuePageSchema,
 } as const satisfies Record<string, ZodType>

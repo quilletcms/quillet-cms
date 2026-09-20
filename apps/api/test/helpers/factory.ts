@@ -1,9 +1,10 @@
 import type { INestApplication } from '@nestjs/common'
 import { getModelToken } from '@nestjs/mongoose'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { Types, type Model } from 'mongoose'
 import request from 'supertest'
+import { newUlid } from '../../src/common/ulid'
 import { INDEX_SEGMENT } from '../../src/documents/key.util'
 import {
   DocumentVersion as DocumentVersionSchemaClass,
@@ -13,6 +14,15 @@ import {
   Document as DocumentSchemaClass,
   type DocumentDocument,
 } from '../../src/documents/schemas/document.schema'
+import {
+  WebhookDelivery as WebhookDeliverySchemaClass,
+  type WebhookDeliveryDocument,
+} from '../../src/webhooks/schemas/webhook-delivery.schema'
+import {
+  WebhookSubscription as WebhookSubscriptionSchemaClass,
+  type WebhookSubscriptionDocument,
+} from '../../src/webhooks/schemas/webhook-subscription.schema'
+import { SecretBox } from '../../src/webhooks/secret-box'
 
 export type TestUser = { id: string; email: string; name: string }
 
@@ -606,5 +616,167 @@ export function imports(app: INestApplication, auth: TestAuth, projectSlug: stri
         body as object,
       ),
     abort: (id) => send('delete', `${base}/${id}`),
+  }
+}
+
+export type SeedWebhookOptions = {
+  projectId: string | Types.ObjectId
+  events: string[]
+  /** `null` for every environment. */
+  envIds?: (string | Types.ObjectId)[] | null
+  url?: string
+  name?: string
+  active?: boolean
+}
+
+export type TestWebhook = { id: string; secret: string; url: string }
+
+/**
+ * Writes a subscription straight through the model, sealed under the app's
+ * own `SecretBox` so the worker can open it.
+ *
+ * Past the API on purpose: the outbox and the worker are built before the
+ * routes are, and a delivery suite should not depend on the management API it
+ * is not testing. Everything a real owner could do goes through HTTP.
+ */
+export async function seedWebhook(
+  app: INestApplication,
+  options: SeedWebhookOptions,
+): Promise<TestWebhook> {
+  const subscriptions = app.get<Model<WebhookSubscriptionDocument>>(
+    getModelToken(WebhookSubscriptionSchemaClass.name),
+  )
+  const box = app.get(SecretBox)
+  const id = new Types.ObjectId()
+  const secret = 'whsec_' + randomBytes(32).toString('base64url')
+  const url = options.url ?? 'http://127.0.0.1:9/never-reached'
+  await subscriptions.create({
+    _id: id,
+    projectId: new Types.ObjectId(options.projectId),
+    name: options.name ?? 'Seeded',
+    url,
+    events: options.events,
+    envIds:
+      options.envIds === undefined || options.envIds === null
+        ? null
+        : options.envIds.map((e) => new Types.ObjectId(e)),
+    active: options.active ?? true,
+    secretEnc: box.seal(secret, id.toString()),
+    createdBy: 'user:000000000000000000000000',
+  })
+  return { id: id.toString(), secret, url }
+}
+
+export type SeedDeliveryOptions = {
+  subscriptionId: string
+  projectId: string | Types.ObjectId
+  envId?: string | Types.ObjectId | null
+  event?: string
+  data?: unknown
+  /** Defaults to now — due at once. */
+  nextAttemptAt?: Date
+  maxAttempts?: number
+}
+
+/**
+ * A pending row, straight through the model, for a suite that wants to drive
+ * the worker without publishing anything first.
+ */
+export async function seedDelivery(
+  app: INestApplication,
+  options: SeedDeliveryOptions,
+): Promise<string> {
+  const deliveries = app.get<Model<WebhookDeliveryDocument>>(
+    getModelToken(WebhookDeliverySchemaClass.name),
+  )
+  const now = options.nextAttemptAt ?? new Date()
+  const id = newUlid(now.getTime())
+  await deliveries.create({
+    _id: id,
+    projectId: new Types.ObjectId(options.projectId),
+    subscriptionId: new Types.ObjectId(options.subscriptionId),
+    event: options.event ?? 'content.published',
+    envId: options.envId ? new Types.ObjectId(options.envId) : null,
+    payload: {
+      occurredAt: now,
+      data: options.data ?? { items: [{ key: 'landing/hero', locale: 'en', version: 1 }] },
+    },
+    status: 'pending',
+    attempts: 0,
+    maxAttempts: options.maxAttempts ?? (options.event === 'ping' ? 1 : 6),
+    nextAttemptAt: now,
+    createdAt: now,
+    log: [],
+  })
+  return id
+}
+
+/** The parameters the deliveries listing understands, as a client may send them. */
+export type DeliveriesParams = { status?: string; limit?: number | string; cursor?: string }
+
+/**
+ * A webhook as the management API answers it — `secret` only on a create or a
+ * rotate. Named so a suite reading `created.body` has something to hold it by.
+ */
+export type TestWebhookView = {
+  id: string
+  name: string
+  url: string
+  events: string[]
+  envs: string[] | null
+  active: boolean
+  paused: { at: string; reason: string } | null
+  lastDelivery: { at: string; status: string; code: number | null } | null
+  consecutiveFailures: number
+  verifySnippet: string
+  createdBy: string
+  createdAt: string
+  updatedAt: string
+  /** Present on `POST` and `rotate-secret` only. */
+  secret?: string
+}
+
+/** Every webhook route of one project, as one owner. */
+export type WebhooksClient = {
+  list: () => request.Test
+  create: (body: unknown) => request.Test
+  get: (id: string) => request.Test
+  patch: (id: string, body: unknown) => request.Test
+  del: (id: string) => request.Test
+  rotate: (id: string) => request.Test
+  test: (id: string) => request.Test
+  deliveries: (id: string, params?: DeliveriesParams) => request.Test
+  delivery: (id: string, deliveryId: string) => request.Test
+  redeliver: (id: string, deliveryId: string) => request.Test
+}
+
+/**
+ * A client for one project's webhook routes, as one actor.
+ *
+ * Ten routes over four path shapes: assembled here rather than in each suite,
+ * for the reason `docs()` is — a typo in one suite's template string would
+ * look exactly like a bug in the API.
+ */
+export function webhooks(
+  app: INestApplication,
+  auth: TestAuth,
+  projectSlug: string,
+): WebhooksClient {
+  const base = `/api/v1/projects/${projectSlug}/webhooks`
+  const send = (method: 'get' | 'delete' | 'post' | 'patch', path: string, body?: unknown) => {
+    const req = authorize(request(app.getHttpServer())[method](path), auth)
+    return body === undefined ? req : req.send(body as object)
+  }
+  return {
+    list: () => send('get', base),
+    create: (body) => send('post', base, body),
+    get: (id) => send('get', `${base}/${id}`),
+    patch: (id, body) => send('patch', `${base}/${id}`, body),
+    del: (id) => send('delete', `${base}/${id}`),
+    rotate: (id) => send('post', `${base}/${id}/rotate-secret`),
+    test: (id) => send('post', `${base}/${id}/test`),
+    deliveries: (id, params = {}) => send('get', `${base}/${id}/deliveries${query({ ...params })}`),
+    delivery: (id, deliveryId) => send('get', `${base}/${id}/deliveries/${deliveryId}`),
+    redeliver: (id, deliveryId) => send('post', `${base}/${id}/deliveries/${deliveryId}/redeliver`),
   }
 }

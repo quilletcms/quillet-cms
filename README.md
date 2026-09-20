@@ -612,6 +612,24 @@ target of its own. The JSON view's toolbar has "Insert file…", which opens the
 same picker and writes the pointer at the cursor — on any json document except
 a `_schemas/` one, where a `$asset` is not something the API will store.
 
+The **Webhooks** tab (`/p/<project>/settings/webhooks`) is owner-only and is
+where a project says what to tell the outside world. Each row is one
+subscription: its URL, the events it wants as chips, the environments it is
+filtered to or "All", whether it is on, off or paused, and the last attempt as
+"Delivered · 204 · 3 minutes ago". A webhook the delivery worker paused after
+twenty consecutive failures carries the reason in full and a Resume beside it.
+Creating one shows the secret exactly once, with the verification snippet the
+API serves on the view — the same string its own test suite signs against — and
+a Copy for each; rotating shows the next one the same way, after a confirmation
+that says the old secret keeps working for twenty-four hours. "Send test event"
+posts a `ping` while the request is open and answers with what the endpoint
+said, in milliseconds. The webhook's name opens its **deliveries**: thirty days
+of them, newest first, filtered by status, paged with Load more, each row
+opening onto the payload, every attempt with its code and duration, and the
+four kilobytes the endpoint replied with — shown as text, never rendered.
+Redeliver sends the same payload again as a new row, because the one that
+failed is the record of what happened.
+
 **Project settings** (`/p/<project>/settings`) is where a project's locales are
 chosen — from a list, not typed. The _Locales_ box searches the API's catalogue
 (`GET /api/v1/locales`: every ISO 639-1 language with a written form, in each
@@ -1559,6 +1577,299 @@ concept, for finding a file in the dashboard — not a delivery one.
 - **Tags and video transcoding.** A file is organised by folder (above), not
   by label, and a video is stored and served as it arrived.
 
+## Webhooks
+
+A **webhook** is a project-scoped subscription: a name, an HTTPS URL, the events
+it wants, optionally the environments it wants them for, and a secret. When
+something it cares about happens — a publish batch commits, a document is
+deleted, a schema goes live, an asset changes, an environment is created or
+deleted — one delivery is written in the same transaction as the change, and a
+worker POSTs a small signed JSON envelope to the URL. The envelope names _what_
+changed — `project`, `env`, `key`, `locale`, `version` — and never carries
+content: a consumer reacts by forgetting what it cached and reading it again
+through delivery, which is what the second half of this section is about.
+
+This section continues the transcript above, in the same `handbook` project and
+against the same `$API`. Webhooks are owners only and session only, so these
+calls carry the owner's cookie rather than `$CLI` — an API key is refused
+whatever its scopes, because ownership belongs to a person.
+
+**1. Create one.** The events come from the catalogue below; `envs` is a list of
+environment keys, or absent for every environment.
+
+```bash
+curl -s -X POST "$API/projects/handbook/webhooks" -b cookies.txt \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Marketing site","url":"https://www.example.com/api/quillet",
+       "events":["content.published","content.unpublished","content.deleted"],
+       "envs":["prod"]}'
+# HTTP/1.1 201 Created
+#
+# {"id":"66f1c0b8a1b2c3d4e5f60718","name":"Marketing site",
+#  "url":"https://www.example.com/api/quillet",
+#  "events":["content.published","content.unpublished","content.deleted"],
+#  "envs":["prod"],"active":true,"paused":null,"lastDelivery":null,
+#  "consecutiveFailures":0,
+#  "verifySnippet":"import { createHmac, timingSafeEqual } from 'node:crypto'\n…",
+#  "createdBy":"user:6aa1ffdd3469a49719765199","createdAt":"...","updatedAt":"...",
+#  "secret":"whsec_r4Ld0mVYkQ0v8ItCnUqk1s5m6Ep2xWb7Aq3Zt9Fh1cE"}
+```
+
+The `secret` is shown here and never again; rotate for a new one. It is
+encrypted at rest under `WEBHOOK_SECRET_KEY` because the server has to sign
+with it — which is why losing that variable means rotating every webhook, and
+why the response carries the secret exactly twice in a webhook's life: here,
+and on a rotate.
+
+The URL is checked at the form as well as at the socket: `https://` only unless
+`WEBHOOK_ALLOW_HTTP=1`, no username or password in it, at most 2048 characters,
+and never an address in a private, loopback or link-local range — a literal or
+a hostname that resolves to one — unless `WEBHOOK_ALLOW_PRIVATE_NETWORKS=1`.
+A project may hold at most twenty webhooks.
+
+```bash
+curl -s -X POST "$API/projects/handbook/webhooks" -b cookies.txt \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Internal","url":"https://10.0.0.1/hook","events":["content.published"]}'
+# {"error":"validation_failed","message":"Could not save the webhook.",
+#  "fields":{"url":"This host resolves to a private address, which webhooks cannot reach."}}
+```
+
+**2. Send a test event.** It goes out synchronously through the same attempt
+code a real delivery uses — guard, sign, time out, keep an excerpt — and the
+finished row comes back, so the answer to "does this work?" is the answer and
+not "queued, check the log".
+
+```bash
+WEBHOOK=66f1c0b8a1b2c3d4e5f60718
+
+curl -s -X POST "$API/projects/handbook/webhooks/$WEBHOOK/test" -b cookies.txt
+# {"id":"01J7QZ3M8T5V9X2K4N6P8R0S2T","event":"ping","env":null,
+#  "status":"delivered","attempts":1,"maxAttempts":1,"lastCode":204,
+#  "lastError":null,"lastAttemptAt":"...","nextAttemptAt":null,
+#  "redeliveredFrom":null,"createdAt":"...","completedAt":"..."}
+```
+
+A `ping` gets one attempt and no retry schedule, never counts toward the pause
+below — it is the owner testing, not the world failing — but does update the
+webhook's `lastDelivery`, because it is the truth about the endpoint. Ten a
+minute per webhook, then `429 rate_limited`.
+
+**3. Publish something, and read the log.** A publish batch is one delivery, not
+one per document: a release publishing forty pages is one event to a consumer
+and one `revalidateTag` loop, and `occurredAt` is honest about the batch going
+live at one instant.
+
+```bash
+curl -s -X POST "$API/projects/handbook/envs/prod/publish" -u "$CLI" \
+  -H 'Content-Type: application/json' \
+  -d '{"documents":[{"key":"guides/intro","locale":"en-US"}]}'
+
+curl -s "$API/projects/handbook/webhooks/$WEBHOOK/deliveries" -b cookies.txt
+# {"items":[{"id":"01J7QZ42R0F8M7C1B9D3E5G7H9","event":"content.published",
+#            "env":"prod","status":"delivered","attempts":1,"maxAttempts":6,
+#            "lastCode":204,"lastError":null,"lastAttemptAt":"...",
+#            "nextAttemptAt":null,"redeliveredFrom":null,
+#            "createdAt":"...","completedAt":"..."},
+#           {"id":"01J7QZ3M8T5V9X2K4N6P8R0S2T","event":"ping", ... }],
+#  "nextCursor":null}
+```
+
+Newest first, keyset on the delivery id — a ULID sorts by time — with
+`?limit=` (1–100, default 50), `?cursor=` the last id seen, and `?status=` one
+of `pending`, `delivering`, `delivered`, `failed`. One delivery on its own
+carries what was sent and every attempt it took:
+
+```bash
+curl -s "$API/projects/handbook/webhooks/$WEBHOOK/deliveries/01J7QZ42R0F8M7C1B9D3E5G7H9" \
+  -b cookies.txt
+# {"id":"01J7QZ42R0F8M7C1B9D3E5G7H9","event":"content.published","env":"prod",
+#  "status":"delivered","attempts":1,"maxAttempts":6,"lastCode":204, ... ,
+#  "payload":{"occurredAt":"...",
+#             "data":{"items":[{"key":"guides/intro","locale":"en-US","version":2}]}},
+#  "log":[{"at":"...","code":204,"error":null,"durationMs":41}],
+#  "response":null}
+```
+
+`POST …/deliveries/<deliveryId>/redeliver` sends it again as a **new** row with
+a new id and `redeliveredFrom` pointing at this one — new rather than reset,
+because the row that failed is the record of what happened and "attempt 7 of 6"
+is not a sentence.
+
+**4. What the endpoint receives.** Five headers:
+
+```
+Content-Type: application/json; charset=utf-8
+User-Agent: quillet/<version>
+Quillet-Event: content.published
+Quillet-Delivery: 01J7QZ3M8T5V9X2K4N6P8R0S2T
+Quillet-Signature: t=1757668445,v1=5257a869e7ecebeda32affa62cdca0fa51cad7e1f6f4e7a0c9b7f3b2d1e0a9f8
+```
+
+and one JSON object:
+
+```json
+{
+  "id": "01J7QZ3M8T5V9X2K4N6P8R0S2T",
+  "type": "content.published",
+  "project": "acme",
+  "env": "main",
+  "occurredAt": "2026-09-12T09:14:05.000Z",
+  "attempt": 1,
+  "data": { "items": [{ "key": "landing/hero", "locale": "en", "version": 7 }] }
+}
+```
+
+`id` is the delivery id, the same across every attempt of one delivery, so a
+consumer deduplicates on it; a redelivery is a new id, because it is a new
+request to send again. `attempt` is 1-based and is the only field that differs
+between attempts. `env` is the environment's key, or `null` for a project-wide
+event (the `asset.*` ones). `data` is per event type: `{ items: [{ key, locale,
+version }] }` for `content.published` and `content.unpublished`,
+`{ items: [{ key, locale, wasPublished }] }` for `content.deleted`,
+`{ items: [{ name, version }] }` for `schema.published`,
+`{ asset: { id, mime, size } }` for `asset.created`,
+`{ asset: { id }, changed: ["alt"] }` — which of `name`, `alt`, `visibility`
+moved — for `asset.updated`, `{ asset: { id } }` for `asset.deleted`, and
+`{ environment: { key, name } }` / `{ environment: { key } }` for
+`environment.created` and `environment.deleted`. Identifiers only: never a
+body, a title, a tag or a setting.
+
+`t` is the unix time in seconds at which the request was signed — the attempt's
+time, not `occurredAt` — and `v1` is `HMAC-SHA256(secret, "<t>." + rawBody)` in
+lower-case hex, over exactly the bytes on the wire.
+
+**5. Verify every request before acting on it**, and refuse a `t` more than five
+minutes from your own clock — the replay window. In Node this is the whole of
+it:
+
+<!-- Quoted byte for byte from apps/api/src/webhooks/verify-snippet.ts, and held
+     to it by a test, so Prettier must not reflow it. -->
+<!-- prettier-ignore -->
+```ts
+import { createHmac, timingSafeEqual } from 'node:crypto'
+
+export function verifyQuilletSignature(rawBody: string, header: string, secret: string): boolean {
+  const parts = Object.fromEntries(header.split(',').map((p) => p.split('=', 2) as [string, string]))
+  const t = Number(parts.t)
+  if (!Number.isFinite(t) || Math.abs(Date.now() / 1000 - t) > 300) return false
+  const expected = createHmac('sha256', secret).update(`${t}.${rawBody}`).digest()
+  return header
+    .split(',')
+    .filter((p) => p.startsWith('v1='))
+    .some((p) => {
+      const given = Buffer.from(p.slice(3), 'hex')
+      return given.length === expected.length && timingSafeEqual(given, expected)
+    })
+}
+```
+
+That text lives in one place in this repository, is served on every webhook view
+as `verifySnippet`, is what the dashboard shows beside a new secret, and is run
+by a unit test against what the server's own signer produces — so the copy above
+cannot drift from the bytes you will be sent.
+
+**6. Rotate the secret** when it leaks, or on a schedule:
+
+```bash
+curl -s -X POST "$API/projects/handbook/webhooks/$WEBHOOK/rotate-secret" -b cookies.txt
+# { ... ,"secret":"whsec_9xQ2p…"}
+```
+
+The old secret signs alongside the new for 24 hours as a second `v1`, so a
+consumer that has not deployed the new one yet keeps verifying and one that has
+ignores the second entry; rotating again within that day replaces the old one at
+once.
+
+**7. What is retried, and when.** Six attempts, at 1 m, 5 m, 30 m, 2 h and 12 h
+after each failure — fourteen hours and thirty-six minutes end to end — and then
+the delivery is `failed` with a sentence an owner can act on. A 3xx is a failure
+that names where it pointed and is never followed. Twenty consecutive failed
+attempts pause the webhook, with the reason on its view and every waiting
+delivery cancelled; `PATCH { "active": true }` resumes it, clearing the pause and
+the counter — redeliver what it missed from the log, which keeps thirty days.
+
+### Consumer cache invalidation
+
+The reason the slice exists: a Next.js (App Router) site that fetches through
+delivery under tags and revalidates them when Quillet says so. Both halves are
+plain `fetch` and `node:crypto`.
+
+Fetching, tagged by what the envelope will name:
+
+```ts
+// lib/quillet.ts — QUILLET_DELIVERY_KEY holds the delivery key as `keyId:secret`,
+// the two halves the dashboard showed when it was minted.
+export async function getContent(key: string, locale = 'en') {
+  const res = await fetch(
+    `${process.env.QUILLET_URL}/d/v1/acme/main/content/${key}?locale=${locale}`,
+    {
+      headers: {
+        Authorization: `Basic ${Buffer.from(process.env.QUILLET_DELIVERY_KEY!).toString('base64')}`,
+      },
+      next: { tags: [`quillet:acme:main:${key}`, 'quillet:acme:main'] },
+    },
+  )
+  if (!res.ok) throw new Error(`Quillet answered ${res.status}`)
+  return res.json()
+}
+```
+
+Receiving, verifying, revalidating:
+
+```ts
+// app/api/quillet/route.ts
+import { revalidateTag } from 'next/cache'
+import { verifyQuilletSignature } from '@/lib/verify-quillet' // the function above
+
+export async function POST(req: Request) {
+  const raw = await req.text()
+  const header = req.headers.get('quillet-signature') ?? ''
+  if (!verifyQuilletSignature(raw, header, process.env.QUILLET_WEBHOOK_SECRET!)) {
+    return new Response('Invalid signature.', { status: 401 })
+  }
+  const event = JSON.parse(raw)
+  switch (event.type) {
+    case 'content.published':
+    case 'content.unpublished':
+    case 'content.deleted':
+      for (const item of event.data.items)
+        revalidateTag(`quillet:${event.project}:${event.env}:${item.key}`)
+      break
+    case 'schema.published':
+    case 'asset.updated':
+    case 'asset.deleted':
+      revalidateTag(`quillet:${event.project}:${event.env ?? 'main'}`)
+      break
+  }
+  return new Response(null, { status: 204 })
+}
+```
+
+Revalidate the _key's_ tag for content events, because every locale of it may
+have changed and the tag carries no locale. Revalidate the environment-wide tag
+for a schema or asset change, because a page that inlines a changed component or
+a re-captioned image is cached under the page's key, not the component's — the
+same reason the server's own cache follows referrers. A 401 on a bad signature
+and a 204 on success; anything else and Quillet retries, which is what a
+consumer wants when its own deploy was mid-flight. A site reading through
+`@quillet/sdk` revalidates the SDK's own tags instead — `quillet:<key>`,
+`quillet:list:<prefix>` and `quillet:<project>/<env>` — built from the same
+fields of the envelope.
+
+### Not in this slice
+
+- **Inbound webhooks.** Quillet sends; it does not receive.
+- **Per-event payload templating.** The envelope is the envelope; a consumer
+  that wants the content reads it through delivery, which is cached and
+  authorised.
+- **Delivery to anything but HTTP(S)** — no queues, no email.
+- **An SDK helper for verification.** `@quillet/sdk` has no verification helper
+  yet; the snippet above is plain `fetch` and `node:crypto`, and the SDK will
+  wrap exactly it.
+- **The CLI's `quillet push --webhooks`.** Deferred with the rest of the CLI;
+  `PATCH` already accepts the whole shape, so nothing here forecloses it.
+
 ## Backing up and restoring a project
 
 `quillet backup` reads a whole project out through the management API — every
@@ -1668,21 +1979,22 @@ slug, name)` from `e2e/seeders.ts` on a project of its own: it writes
 `landing/` is. That is the only seeder; a spec that wants a component built
 through the form builds it through the form.
 
-The suite is eleven files:
+The suite is twelve files:
 
-| File                       | What it proves                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `flow.spec.ts`             | One person registers, creates a project, writes and publishes a document, translates one field of it, mints a delivery key — and a `GET /d/v1/…?locale=de-DE` with that key reports `fallbacks: ["cta"]`.                                                                                                                                                                                                                                                                                    |
-| `states.spec.ts`           | Every screen of §9.1 in its loading, empty, error and populated state. At 1024 px each populated screen must also fit without a horizontal scrollbar.                                                                                                                                                                                                                                                                                                                                        |
-| `a11y.spec.ts`             | Zero `wcag2a`/`wcag2aa` violations on every screen, plus the keyboard path through the document tree to Save.                                                                                                                                                                                                                                                                                                                                                                                |
-| `components.spec.ts`       | The Components library's own gestures: the old `/schemas` address redirecting, a component's instances listed in a sheet and linked into the editor, the types file handed to the browser as a download and a failed one reported on the page, a name the API would refuse said before the request, an instance seeded from the component and opened as a form, a duplicate made as a draft of its own, a delete refused while an instance exists and taken after the confirmation names it. |
-| `editor-schema.spec.ts`    | A document that breaks its schema is told so while it is typed and again when the API refuses the save, in one list that points at the field.                                                                                                                                                                                                                                                                                                                                                |
-| `form-view.spec.ts`        | One draft behind both views, a 422 landing under the field it is about, and the one sentence a schema no form can be drawn from gets instead.                                                                                                                                                                                                                                                                                                                                                |
-| `references.spec.ts`       | A reference picked in the form is inlined by delivery, listed under Used by, and refuses to be renamed or deleted while it is.                                                                                                                                                                                                                                                                                                                                                               |
-| `media.spec.ts`            | A real JPEG through the chooser and a PNG by drop, the same bytes recognised as one file, an executable and an oversize file refused under their rows, alt text saved, the URL copied and fetched as a WebP variant, the image placed in a page from the form, named under Used by, refused a delete until the page lets go, then deleted with its URL gone.                                                                                                                                 |
-| `component-states.spec.ts` | Every screen the schemas and references work added — the Components library, both editor views, the New component screen, the picker, Used by, the refusal — and the Media page, the detail sheet, the asset picker and the image field, in each state each has, at both widths, fitting 1024 px and axe-clean in every state but the wait.                                                                                                                                                  |
-| `followup-states.spec.ts`  | The states the v1 follow-ups added — the role refusals on Keys and Members, a save refused above the editor, the conflict's reload and the edit it offers back, a translation's inherited problem, the unknown-locale state, a schema closure cut off at its bound, a history of more than one page — photographed at both widths and axe-clean.                                                                                                                                             |
-| `project-settings.spec.ts` | The locale picker searched from the keyboard on both project forms, a locale the API will not let go refused under its field, an environment deleted with its counts named first and a count that failed retried inside the dialog — each photographed in its states at both widths and audited. It does not open Keys afterwards, so the **Revoked** badge is a state no spec in this suite renders.                                                                                        |
+| File                       | What it proves                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `flow.spec.ts`             | One person registers, creates a project, writes and publishes a document, translates one field of it, mints a delivery key — and a `GET /d/v1/…?locale=de-DE` with that key reports `fallbacks: ["cta"]`.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `states.spec.ts`           | Every screen of §9.1 in its loading, empty, error and populated state. At 1024 px each populated screen must also fit without a horizontal scrollbar.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `a11y.spec.ts`             | Zero `wcag2a`/`wcag2aa` violations on every screen — the Webhooks tab included, in both themes — plus the keyboard path through the document tree to Save, and exactly one settings section marked as the current page across five links.                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `components.spec.ts`       | The Components library's own gestures: the old `/schemas` address redirecting, a component's instances listed in a sheet and linked into the editor, the types file handed to the browser as a download and a failed one reported on the page, a name the API would refuse said before the request, an instance seeded from the component and opened as a form, a duplicate made as a draft of its own, a delete refused while an instance exists and taken after the confirmation names it.                                                                                                                                                           |
+| `editor-schema.spec.ts`    | A document that breaks its schema is told so while it is typed and again when the API refuses the save, in one list that points at the field.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `form-view.spec.ts`        | One draft behind both views, a 422 landing under the field it is about, and the one sentence a schema no form can be drawn from gets instead.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `references.spec.ts`       | A reference picked in the form is inlined by delivery, listed under Used by, and refuses to be renamed or deleted while it is.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `media.spec.ts`            | A real JPEG through the chooser and a PNG by drop, the same bytes recognised as one file, an executable and an oversize file refused under their rows, alt text saved, the URL copied and fetched as a WebP variant, the image placed in a page from the form, named under Used by, refused a delete until the page lets go, then deleted with its URL gone.                                                                                                                                                                                                                                                                                           |
+| `component-states.spec.ts` | Every screen the schemas and references work added — the Components library, both editor views, the New component screen, the picker, Used by, the refusal — and the Media page, the detail sheet, the asset picker and the image field, and the Webhooks tab, the create dialog, the secret reveal and the deliveries sheet, in each state each has, at both widths, fitting 1024 px and axe-clean in every state but the wait.                                                                                                                                                                                                                       |
+| `followup-states.spec.ts`  | The states the v1 follow-ups added — the role refusals on Keys and Members, a save refused above the editor, the conflict's reload and the edit it offers back, a translation's inherited problem, the unknown-locale state, a schema closure cut off at its bound, a history of more than one page — photographed at both widths and axe-clean.                                                                                                                                                                                                                                                                                                       |
+| `project-settings.spec.ts` | The locale picker searched from the keyboard on both project forms, a locale the API will not let go refused under its field, an environment deleted with its counts named first and a count that failed retried inside the dialog — each photographed in its states at both widths and audited. It does not open Keys afterwards, so the **Revoked** badge is a state no spec in this suite renders.                                                                                                                                                                                                                                                  |
+| `webhooks.spec.ts`         | An owner creates a webhook pointing at an HTTP receiver in the test process, copies the secret, sends a test event and sees "Delivered — … 204"; a publish arrives at the receiver named by its event and delivery headers, carrying `attempt: 1`, with a signature that verifies under the snippet the dashboard showed; the endpoint then answers 503, a redelivery fails, and the sheet says "Failed · 503" with the API's sentence. A second walk rotates the secret, turns the webhook off over a delivery that was still waiting and finds it cancelled in the log, then deletes it. An editor is not offered the tab and is refused by address. |
 
 Every populated screen is also measured: at 1024 px it must not scroll
 sideways, inside the project shell it must not scroll as a whole (only the
@@ -1874,6 +2186,18 @@ filled in for a local MinIO beside `ASSET_BACKEND=disk`.
 | `ASSET_UPLOAD_RATE_LIMIT_WINDOW_MS` | `60000`            | Length of that window.                                                                                                                                                                                                             |
 | `ASSET_TRANSFORM_CONCURRENCY`       | `4`                | How many images this process scales and re-encodes at once. A memory ceiling: past it a variant request is 503 with `Retry-After`, rather than the process running out of memory. Raise it only with the container's memory limit. |
 
+Webhooks have a group of their own. `WEBHOOK_SECRET_KEY` is the only one with
+no default, and the only one whose absence stops the process.
+
+| Variable                         | Default | What it does                                                                                                                                   |
+| -------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WEBHOOK_SECRET_KEY`             | —       | **Required.** 32 bytes, base64 (`openssl rand -base64 32`). Encrypts webhook secrets at rest. Losing it means every webhook has to be rotated. |
+| `WEBHOOK_ALLOW_HTTP`             | `0`     | `1` accepts `http://` webhook URLs. Local development and the test suites; never in production.                                                |
+| `WEBHOOK_ALLOW_PRIVATE_NETWORKS` | `0`     | `1` lets a webhook reach private, loopback and link-local addresses — a consumer in the same cluster, and the suites.                          |
+| `WEBHOOK_TIMEOUT_MS`             | `10000` | How long one delivery attempt waits for the whole response.                                                                                    |
+| `WEBHOOK_RATE_LIMIT`             | `60`    | Deliveries per minute per webhook; the rest wait for the next minute.                                                                          |
+| `WEBHOOK_WORKER`                 | `1`     | `0` keeps this process from running the delivery loop.                                                                                         |
+
 Turbo runs tasks in strict environment mode, so anything the API reads also has
 to appear in `globalPassThroughEnv` in `turbo.json` to survive `npm run dev` at
 the root. A test enforces that too.
@@ -2049,6 +2373,27 @@ customer's domain use a delivery key. The management API deliberately sends no
 CORS headers at all: it authenticates with a cookie the browser attaches by
 itself.
 
+**Webhooks.** `WEBHOOK_SECRET_KEY` is new and **required**: an upgrade has to
+add it — `openssl rand -base64 32` into the Secret — or the pod fails at boot
+with the variable named, which is how every missing variable fails. Losing the
+key later leaves every webhook unable to sign; the fix is a rotate per webhook.
+The API pods now open outbound connections to whatever owners configure: a
+cluster with a default-deny egress policy needs to allow TCP 443 from the API
+pods, and the chart adds no `NetworkPolicy` because it never has. Every replica
+runs the delivery loop and a Redis lease makes one of them the poller — one key,
+`wh:leader` under `REDIS_KEY_PREFIX`, as every other key this process writes;
+held for 30 s and renewed every 10 s. A rollout hands
+it over at once because the shutdown hook releases it, and within 30 s if a
+leader dies. Eight deliveries are in flight per process, each reading at most
+1 MB, so nothing moves the chart's memory limit; a dead endpoint costs one slot
+for ten seconds per attempt, six times across the 14 h 36 m the schedule spans,
+and is paused after twenty consecutive failed attempts. `npm run migrate` builds the four indexes of
+`webhook_deliveries` — the 30-day TTL included — and the one of
+`webhook_subscriptions` before new pods take traffic; nothing is backfilled.
+Consumers refuse a signature timestamp more than five minutes off, so the pods
+need NTP-correct time, which every cluster has — said here so nobody debugs a
+401 for an hour.
+
 ### The Docker image
 
 `docker build -t quillet:local .` produces one image carrying all three
@@ -2077,19 +2422,22 @@ the spelling that works on this machine.
 Only `NODE_ENV=production`, `PORT=3000` and
 `DASHBOARD_DIST=/app/apps/dashboard/dist` are baked in; everything else under
 Configuration above is read from the environment at run time, so one image runs
-in every environment. `MONGO_URI`, `REDIS_URL`, `SESSION_SECRET` and `BASE_URL`
-have no defaults and the process refuses to start without them.
+in every environment. `MONGO_URI`, `REDIS_URL`, `SESSION_SECRET`,
+`BASE_URL` and `WEBHOOK_SECRET_KEY` have no defaults and the process refuses to
+start without them.
 
 `./scripts/image-smoke.sh` is the proof that it works: it builds the image, runs
 it against the compose services, and exercises every surface — both probes, the
 dashboard and its SPA fallback, the migration, and a register, publish and
 delivery read round trip, which is also what proves argon2's musl build loads
 under this libc — and `sharp`'s, because the smoke uploads a PNG and asks for a
-WebP variant of it. Local only, and deliberately not part of `npm test`: it wants
-Docker and the compose services rather than a test harness.
+WebP variant of it. It also posts a webhook URL at a private address and asserts
+the 422, so the egress guard is proved in the image and not only in the suites.
+Local only, and deliberately not part of `npm test`: it wants Docker and the
+compose services rather than a test harness.
 
 It **counts its own assertions** and refuses to report success unless all
-eleven ran. `set -e` catches a check that fails; nothing caught the script
+twelve ran. `set -e` catches a check that fails; nothing caught the script
 reaching its final line having skipped them, which is how it stayed silently
 broken for weeks after a locale rule change stopped project creation and every
 step below it. A count is the one guard a script cannot satisfy by asserting
@@ -2115,7 +2463,7 @@ image: { repository: registry.example.com/quillet, tag: '1.0.0' }
 ingress: { enabled: true, host: cms.example.com }
 config:
   baseUrl: https://cms.example.com
-existingSecret: quillet-secrets # MONGO_URI, REDIS_URL, SESSION_SECRET
+existingSecret: quillet-secrets # MONGO_URI, REDIS_URL, SESSION_SECRET, WEBHOOK_SECRET_KEY
 ```
 
 ```bash
@@ -2354,6 +2702,20 @@ change in behaviour — they were true before and undocumented.
   in.
 - `POST /api/v1/auth/logout` accepts a token or a key and answers `204` without
   doing anything: there is no session behind either to end.
+
+### What changed for clients in the webhooks work
+
+**Additive, and safe to ignore until you want them.**
+
+- `/projects/{project}/webhooks` — owner-only subscriptions with a signed outbound
+  delivery on publish, unpublish, delete, schema publish, environment creation and
+  asset changes; `WebhookView`, `CreatedWebhookView`, `DeliveryView`,
+  `DeliveryDetailView`, `DeliveryPage` in the contract.
+
+**Refused, or answered differently, where it used to pass.**
+
+- `DELETE …/documents/{key}` now runs in a transaction (its webhook row commits with
+  it); the answer is unchanged.
 
 ## Layout
 

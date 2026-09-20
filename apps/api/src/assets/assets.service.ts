@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectConnection, InjectModel } from '@nestjs/mongoose'
-import { Types, type Connection, type Model } from 'mongoose'
+import { Types, type ClientSession, type Connection, type Model } from 'mongoose'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { rm, stat } from 'node:fs/promises'
@@ -22,6 +22,7 @@ import { Document, type DocumentDocument } from '../documents/schemas/document.s
 import { Environment, type EnvironmentDocument } from '../environments/schemas/environment.schema'
 import { Project, type ProjectDocument } from '../projects/schemas/project.schema'
 import { isAssetId, newAssetId } from './asset-id'
+import { WebhooksOutbox } from '../webhooks/outbox'
 import { MAX_ALT_LENGTH, normaliseAssetName, normalisedNameOrNull } from './asset-name'
 import { collectAssetReferences } from './asset-references'
 import { AssetUrls } from './asset-urls'
@@ -89,6 +90,7 @@ export class AssetsService {
     // One-directional: `AssetFoldersService` never imports this service, so
     // there is no cycle.
     private readonly folders: AssetFoldersService,
+    private readonly outbox: WebhooksOutbox,
   ) {}
 
   /**
@@ -258,26 +260,44 @@ export class AssetsService {
       try {
         await this.put(key, { path: stored.path, size: stored.size, mime })
         const name = normaliseAssetName(file.filename, mime)
-        const created = await this.assets.create({
-          _id: id,
-          projectId,
-          name,
-          // The same string, kept apart from the moment it is written: `name`
-          // is editable and this is not, and it is this one that delivery puts
-          // in `Content-Disposition` (§6.1).
-          filename: name,
-          mime,
-          size: stored.size,
-          sha256: stored.sha256,
-          width,
-          height,
-          animated,
-          alt: alt ?? null,
-          visibility: chosen,
-          folderId,
-          storageKey: key,
-          createdBy: actorRef(ctx.actor),
+        const created = await this.inSession(async (session) => {
+          const [row] = await this.assets.create(
+            [
+              {
+                _id: id,
+                projectId,
+                name,
+                // The same string, kept apart from the moment it is written:
+                // `name` is editable and this is not, and it is this one that
+                // delivery puts in `Content-Disposition` (§6.1).
+                filename: name,
+                mime,
+                size: stored.size,
+                sha256: stored.sha256,
+                width,
+                height,
+                animated,
+                alt: alt ?? null,
+                visibility: chosen,
+                folderId,
+                storageKey: key,
+                createdBy: actorRef(ctx.actor),
+              },
+            ],
+            { session },
+          )
+          // A dedup hit above answered before this point, so this is only ever
+          // a new record (§4.2).
+          await this.outbox.enqueue(session, {
+            projectId,
+            envId: null,
+            type: 'asset.created',
+            occurredAt: row.createdAt,
+            data: { asset: { id: row._id, mime: row.mime, size: row.size } },
+          })
+          return row
         })
+        this.outbox.wake()
         return { view: this.view(ctx, created), created: true }
       } catch (err) {
         await this.projects
@@ -458,6 +478,8 @@ export class AssetsService {
 
   async patch(ctx: AssetContext, id: string, input: PatchAssetInput): Promise<AssetView> {
     const asset = await this.rowOf(ctx, id)
+    /** Which of the three fields §4.2 names actually moved. */
+    const changed: ('name' | 'alt' | 'visibility')[] = []
     if (input.name !== undefined) {
       // Normalised *first*, then refused when nothing is left: `upload.png` is
       // a fallback for a filename the client never sent, not for a form
@@ -468,17 +490,44 @@ export class AssetsService {
       if (name === null) {
         throw new FieldValidationException({ name: 'Enter a name.' }, COULD_NOT_SAVE)
       }
+      if (name !== asset.name) changed.push('name')
       asset.name = name
     }
-    if (input.alt !== undefined) asset.alt = input.alt
-    if (input.visibility !== undefined) asset.visibility = input.visibility
+    if (input.alt !== undefined) {
+      if (input.alt !== asset.alt) changed.push('alt')
+      asset.alt = input.alt
+    }
+    if (input.visibility !== undefined) {
+      if (input.visibility !== asset.visibility) changed.push('visibility')
+      asset.visibility = input.visibility
+    }
     if (input.folderId !== undefined) {
       asset.folderId =
         input.folderId === null
           ? null
           : await this.resolvedFolderId(ctx, input.folderId, 'folderId', COULD_NOT_SAVE)
     }
-    await asset.save()
+    // What this PATCH is about to write, captured before the first attempt:
+    // `withTransaction` may run the callback again, and a `save()` whose
+    // transaction aborted has already cleared the document's modified paths —
+    // so a second attempt would write nothing and still insert the row.
+    const touched = asset.modifiedPaths()
+    await this.inSession(async (session) => {
+      for (const path of touched) asset.markModified(path)
+      await asset.save({ session })
+      // Only when something moved: a PATCH that re-sent the same alt is not a
+      // change anybody has to react to.
+      if (changed.length > 0) {
+        await this.outbox.enqueue(session, {
+          projectId: ctx.project._id,
+          envId: null,
+          type: 'asset.updated',
+          occurredAt: new Date(),
+          data: { asset: { id: asset._id }, changed },
+        })
+      }
+    })
+    if (changed.length > 0) this.outbox.wake()
     // Only for a field a reader can see. What delivery inlines carries the
     // name, the visibility, and this file's `alt` wherever a use of it did not
     // give one of its own — and deliberately not `folderId` (§5: folders are an
@@ -537,11 +586,38 @@ export class AssetsService {
           .updateOne({ _id: ctx.project._id }, { $inc: { assetBytes: -asset.size } })
           .session(session)
           .exec()
+        // After the last write of the transaction (§5).
+        await this.outbox.enqueue(session, {
+          projectId: ctx.project._id,
+          envId: null,
+          type: 'asset.deleted',
+          occurredAt: new Date(),
+          data: { asset: { id: asset._id } },
+        })
       })
     } finally {
       await session.endSession()
     }
+    this.outbox.wake()
     await this.announce(ctx, asset._id)
+  }
+
+  /**
+   * One transaction around a metadata write and its webhook row (§4.2). The
+   * design ran these one statement at a time; the outbox is why they gain a
+   * session, and `withTransaction` retries what a replica set raises.
+   */
+  private async inSession<T>(work: (session: ClientSession) => Promise<T>): Promise<T> {
+    const session = await this.connection.startSession()
+    try {
+      let result: T | undefined
+      await session.withTransaction(async () => {
+        result = await work(session)
+      })
+      return result as T
+    } finally {
+      await session.endSession()
+    }
   }
 
   /** Every live document in every environment whose current version names the asset, at most 50, by env then key. */

@@ -4,6 +4,7 @@ import { DocumentsModule } from '../documents/documents.module'
 import { EnvironmentParamGuard } from '../documents/environment-param'
 import { KeysModule } from '../keys/keys.module'
 import { ProjectsModule } from '../projects/projects.module'
+import { WebhooksCoreModule } from '../webhooks/webhooks-core.module'
 import { SyncController } from './sync.controller'
 import { SyncQueryService } from './sync-query.service'
 import { SyncService } from './sync.service'
@@ -24,7 +25,9 @@ import { SyncService } from './sync.service'
  * import because `DocumentsModule` keeps it to itself.
  */
 @Module({
-  imports: [AuthModule, KeysModule, ProjectsModule, DocumentsModule],
+  // `WebhooksCoreModule` for the outbox: a push's deletions are one
+  // `content.deleted` row, written in the push's own transaction.
+  imports: [AuthModule, KeysModule, ProjectsModule, DocumentsModule, WebhooksCoreModule],
   controllers: [SyncController],
   providers: [SyncService, SyncQueryService, EnvironmentParamGuard],
 })

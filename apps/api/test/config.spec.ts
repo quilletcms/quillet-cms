@@ -8,6 +8,7 @@ const valid = {
   REDIS_URL: 'redis://localhost:6379',
   SESSION_SECRET: 'x'.repeat(32),
   BASE_URL: 'http://localhost:3000',
+  WEBHOOK_SECRET_KEY: Buffer.alloc(32, 1).toString('base64'),
 }
 
 describe('parseConfig', () => {
@@ -318,5 +319,55 @@ describe('parseConfig', () => {
         AUTH_GITHUB_ALLOWED_ORGS: ' , ',
       }),
     ).toThrow(/AUTH_GITHUB_ALLOWED_ORGS/)
+  })
+
+  it('requires the webhook secret key, and takes only 32 base64 bytes', () => {
+    const without: Record<string, string> = { ...valid }
+    delete without.WEBHOOK_SECRET_KEY
+    expect(() => parseConfig(without)).toThrow(/WEBHOOK_SECRET_KEY/)
+    expect(() => parseConfig({ ...valid, WEBHOOK_SECRET_KEY: 'short' })).toThrow(
+      /WEBHOOK_SECRET_KEY/,
+    )
+    expect(() =>
+      parseConfig({ ...valid, WEBHOOK_SECRET_KEY: Buffer.alloc(31, 1).toString('base64') }),
+    ).toThrow(/32 bytes/)
+    // base64url spells 0xfb as `-_`, which standard base64 never does.
+    expect(() =>
+      parseConfig({ ...valid, WEBHOOK_SECRET_KEY: Buffer.alloc(32, 0xfb).toString('base64url') }),
+    ).toThrow(/base64/)
+    expect(parseConfig(valid).webhooks.secretKey).toEqual(Buffer.alloc(32, 1))
+  })
+
+  it('ships the webhook defaults: https only, no private networks, 10 s, 60 a minute, the loop on', () => {
+    const { webhooks } = parseConfig(valid)
+    expect(webhooks).toMatchObject({
+      allowHttp: false,
+      allowPrivateNetworks: false,
+      timeoutMs: 10_000,
+      rateLimit: 60,
+      worker: true,
+    })
+  })
+
+  it('reads the webhook switches as 0 or 1 and nothing else', () => {
+    const on = parseConfig({
+      ...valid,
+      WEBHOOK_ALLOW_HTTP: '1',
+      WEBHOOK_ALLOW_PRIVATE_NETWORKS: '1',
+      WEBHOOK_WORKER: '0',
+      WEBHOOK_TIMEOUT_MS: '1000',
+      WEBHOOK_RATE_LIMIT: '2',
+    })
+    expect(on.webhooks).toMatchObject({
+      allowHttp: true,
+      allowPrivateNetworks: true,
+      worker: false,
+      timeoutMs: 1000,
+      rateLimit: 2,
+    })
+    expect(() => parseConfig({ ...valid, WEBHOOK_ALLOW_HTTP: 'true' })).toThrow(
+      /WEBHOOK_ALLOW_HTTP/,
+    )
+    expect(() => parseConfig({ ...valid, WEBHOOK_TIMEOUT_MS: '0' })).toThrow(/WEBHOOK_TIMEOUT_MS/)
   })
 })

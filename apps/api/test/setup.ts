@@ -1,7 +1,7 @@
 import type { INestApplication, LoggerService, ModuleMetadata, Type } from '@nestjs/common'
 import { getConnectionToken } from '@nestjs/mongoose'
 import { Test } from '@nestjs/testing'
-import type Redis from 'ioredis'
+import Redis from 'ioredis'
 import type { Connection } from 'mongoose'
 import { randomBytes } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -176,6 +176,13 @@ export function testMongoUri(): string {
   return url.toString()
 }
 
+/**
+ * The key every suite encrypts webhook secrets under. Fixed and committed on
+ * purpose: nothing sealed under it outlives a test database, and a random one
+ * would make a row seeded by one boot unreadable to the next.
+ */
+export const TEST_WEBHOOK_SECRET_KEY = Buffer.alloc(32, 7).toString('base64')
+
 /** Every variable the harness owns, and therefore resets on each boot. */
 const HARNESS_ENV = [
   'MONGO_URI',
@@ -216,6 +223,12 @@ const HARNESS_ENV = [
   'ASSET_IMAGE_WIDTHS',
   'ASSET_UPLOAD_RATE_LIMIT',
   'ASSET_UPLOAD_RATE_LIMIT_WINDOW_MS',
+  'WEBHOOK_SECRET_KEY',
+  'WEBHOOK_ALLOW_HTTP',
+  'WEBHOOK_ALLOW_PRIVATE_NETWORKS',
+  'WEBHOOK_TIMEOUT_MS',
+  'WEBHOOK_RATE_LIMIT',
+  'WEBHOOK_WORKER',
 ]
 
 /**
@@ -267,9 +280,35 @@ export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp
         // uploading its fixtures must not spend the upload budget. The suite
         // that tests the limit asks for a real one.
         ASSET_UPLOAD_RATE_LIMIT: '1000',
+        WEBHOOK_SECRET_KEY: TEST_WEBHOOK_SECRET_KEY,
+        // The receiver every suite talks to is `http://127.0.0.1:<port>`, which
+        // production refuses twice over. Only the egress and https suites boot
+        // without these, and they say so.
+        WEBHOOK_ALLOW_HTTP: '1',
+        WEBHOOK_ALLOW_PRIVATE_NETWORKS: '1',
+        // The loop stays off: a suite that wants a delivery calls `runOnce()`.
+        WEBHOOK_WORKER: '0',
       },
       options.env ?? {},
     )
+
+    // Cleared *before* the application boots, on a client of its own, rather
+    // than after `init()` on the app's.
+    //
+    // A component that writes to Redis while it starts — the webhook worker
+    // taking its leader lease — would otherwise have what it wrote deleted
+    // from under it a moment later, and would not write it again until its
+    // next renewal. The purge exists to clear what a previous run left, and a
+    // previous run is over by now, so nothing wants it any later than this.
+    const cleaner = new Redis(testRedisUrl(), {
+      keyPrefix: testKeyPrefix(),
+      maxRetriesPerRequest: 1,
+    })
+    try {
+      await purgeNamespace(cleaner)
+    } finally {
+      cleaner.disconnect()
+    }
 
     let builder = Test.createTestingModule({
       imports: [AppModule, ...(options.imports ?? [])],
@@ -314,10 +353,6 @@ export async function withTestApp(options: TestAppOptions = {}): Promise<TestApp
     const booted = app
     const root = assetRoot
     const redis = booted.get<Redis>(REDIS)
-    // Clearing this run's own namespace gives every suite a clean cache — and,
-    // unlike the `flushdb()` this replaces, leaves every other run on the
-    // server untouched.
-    await purgeNamespace(redis)
 
     return {
       app: booted,

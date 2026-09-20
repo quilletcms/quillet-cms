@@ -38,11 +38,12 @@ const TAB =
  * sections and Enter follows one, rather than the arrow keys walking a list
  * that navigates out from under somebody who was only looking.
  *
- * Keys is owner-only and simply absent for anybody else. A disabled link is a
- * promise that pressing it would do something, and there is nothing on the
- * other side of this one for an editor — the API refuses the listing outright.
- * It goes only when the role is *known* not to be an owner: if working the role
- * out failed, the link stays and the API answers for itself.
+ * Keys and Webhooks are owner-only and simply absent for anybody else. A
+ * disabled link is a promise that pressing it would do something, and there is
+ * nothing on the other side of this one for an editor — the API refuses the
+ * listing outright. It goes only when the role is *known* not to be an owner:
+ * if working the role out failed, the link stays and the API answers for
+ * itself.
  */
 function SettingsLayout() {
   const { project } = shell.useLoaderData()
@@ -94,6 +95,19 @@ function SettingsLayout() {
                 className={TAB}
               >
                 Keys
+              </Link>
+            </li>
+          ) : null}
+          {canManage ? (
+            <li>
+              <Link
+                to="/p/$project/settings/webhooks"
+                params={params}
+                search={search}
+                activeOptions={HERE}
+                className={TAB}
+              >
+                Webhooks
               </Link>
             </li>
           ) : null}

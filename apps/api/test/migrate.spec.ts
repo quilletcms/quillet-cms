@@ -22,7 +22,13 @@ import {
 } from '../src/documents/schemas/document.schema'
 import { EnvironmentsService } from '../src/environments/environments.service'
 import { createProject, docs, registerAndLogin } from './helpers/factory'
-import { testMongoUri, testRedisUrl, withTestApp, type TestApp } from './setup'
+import {
+  TEST_WEBHOOK_SECRET_KEY,
+  testMongoUri,
+  testRedisUrl,
+  withTestApp,
+  type TestApp,
+} from './setup'
 
 /**
  * The indexes the two content collections must hold once the migration has
@@ -211,6 +217,39 @@ describe('the index migration', () => {
     // Nothing left to drop the second time round: the first run is what
     // reconciled the collections with the schemas.
     expect(second.every((entry) => entry.dropped.length === 0)).toBe(true)
+  })
+
+  /**
+   * The one index with a clock in it. `syncIndexes` builds it like any other,
+   * and the number is asserted because a TTL that drifted — to a day, to a
+   * year — would be a retention policy nobody decided.
+   */
+  it('expires webhook deliveries after thirty days, and holds the worker and listing keysets', async () => {
+    await syncEveryIndex(connection)
+    const found = (await connection.collection('webhook_deliveries').indexes()) as {
+      key: Record<string, number>
+      expireAfterSeconds?: number
+    }[]
+    const ttl = found.find(
+      (index) => JSON.stringify(index.key) === JSON.stringify({ createdAt: 1 }),
+    )
+    expect(ttl?.expireAfterSeconds).toBe(2_592_000)
+    expect(
+      sortedKeys(
+        found
+          .filter((index) => index.key._id !== 1 || Object.keys(index.key).length > 1)
+          .map((index) => index.key),
+      ),
+    ).toEqual(
+      sortedKeys([
+        { createdAt: 1 },
+        { status: 1, nextAttemptAt: 1 },
+        { subscriptionId: 1, _id: 1 },
+        { subscriptionId: 1, status: 1, _id: 1 },
+      ]),
+    )
+    const subscriptions = await indexesOf('webhook_subscriptions')
+    expect(sortedKeys(subscriptions)).toEqual(sortedKeys([{ projectId: 1, createdAt: 1 }]))
   })
 })
 
@@ -437,7 +476,14 @@ describe('the publishedRefs back-fill', () => {
 
 describe('the migration job boot', () => {
   /** What the harness owns and this suite sets for itself. */
-  const ENV = ['MONGO_URI', 'REDIS_URL', 'SESSION_SECRET', 'BASE_URL', 'DASHBOARD_DIST']
+  const ENV = [
+    'MONGO_URI',
+    'REDIS_URL',
+    'SESSION_SECRET',
+    'BASE_URL',
+    'DASHBOARD_DIST',
+    'WEBHOOK_SECRET_KEY',
+  ]
   const saved = new Map<string, string | undefined>()
 
   beforeAll(() => {
@@ -463,6 +509,7 @@ describe('the migration job boot', () => {
       SESSION_SECRET: 'x'.repeat(32),
       BASE_URL: 'http://localhost:3000',
       DASHBOARD_DIST: dist,
+      WEBHOOK_SECRET_KEY: TEST_WEBHOOK_SECRET_KEY,
     })
 
     const app = await NestFactory.createApplicationContext(AppModule, { logger: false })

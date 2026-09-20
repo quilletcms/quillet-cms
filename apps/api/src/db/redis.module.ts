@@ -1,4 +1,4 @@
-import { Global, Inject, Module, type OnModuleDestroy } from '@nestjs/common'
+import { Global, Inject, Module, type OnApplicationShutdown } from '@nestjs/common'
 import Redis from 'ioredis'
 import { ConfigService } from '../config/config.module'
 
@@ -80,10 +80,15 @@ export type RedisWithScripts = Redis & {
   ],
   exports: [REDIS],
 })
-export class RedisModule implements OnModuleDestroy {
+export class RedisModule implements OnApplicationShutdown {
   constructor(@Inject(REDIS) private readonly redis: Redis) {}
 
-  async onModuleDestroy() {
+  async onApplicationShutdown() {
+    // In `onApplicationShutdown`, where Mongoose closes too: `onModuleDestroy`
+    // is the first hook `app.close()` runs, and the webhook worker uses it to
+    // release its lease and finish its in-flight attempts — which needs Redis
+    // and Mongo still open.
+    //
     // `quit()` is a command, so it only lands on a live connection — on a
     // client that is still retrying it would queue and never settle. Waiting
     // for it when we can, and always following with `disconnect()`, releases

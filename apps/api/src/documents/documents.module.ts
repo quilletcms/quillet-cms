@@ -8,6 +8,7 @@ import { ProjectsModule } from '../projects/projects.module'
 import { SchemaValidationService } from '../schemas/schema-validation.service'
 import { SchemasController } from '../schemas/schemas.controller'
 import { SchemasModule } from '../schemas/schemas.module'
+import { WebhooksCoreModule } from '../webhooks/webhooks-core.module'
 import { DocumentsController } from './documents.controller'
 import { DocumentsQueryService } from './documents-query.service'
 import { DocumentsService } from './documents.service'
@@ -55,6 +56,9 @@ import { WorkQueueService } from './work-queue.service'
     // the `Document` model itself for its own delete guard rather than importing
     // this module — so there is no cycle and no `forwardRef`.
     AssetsModule,
+    // The outbox: every publish, delete and revive writes its webhook rows in
+    // its own transaction.
+    WebhooksCoreModule,
     MongooseModule.forFeature([
       { name: Document.name, schema: DocumentSchema },
       { name: DocumentVersion.name, schema: DocumentVersionSchema },
