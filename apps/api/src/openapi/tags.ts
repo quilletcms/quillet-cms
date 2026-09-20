@@ -14,7 +14,12 @@ export const TAGS = [
   { name: 'projects', description: 'Projects: their slug, their locales and their settings.' },
   { name: 'locales', description: 'The locales a project may be authored in.' },
   { name: 'members', description: 'Who works on a project, and at which role.' },
-  { name: 'environments', description: 'The parallel copies of a project’s content.' },
+  {
+    name: 'environments',
+    description:
+      'The parallel copies of a project’s content, and the short-lived tokens that open ' +
+      'a draft of one on the customer’s own site.',
+  },
   { name: 'keys', description: 'Minting, listing and revoking a project’s API keys.' },
   { name: 'documents', description: 'Reading and writing content, and its version history.' },
   { name: 'schemas', description: 'The JSON Schemas content is written against.' },

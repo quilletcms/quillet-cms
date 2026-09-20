@@ -181,6 +181,17 @@ describe('the documented response shapes', () => {
       .set('Cookie', owner.cookie)
       .send({ key: 'scratch', name: 'Scratch' })
       .expect(201)
+
+    // A literal address, which `resolveForSave` classifies without a lookup:
+    // what this suite checks is the shape of the answer, not DNS. The harness
+    // allows http and private networks, as `setup.ts` says.
+    const patched = await request(app.getHttpServer())
+      .patch(`/api/v1/projects/${project.slug}/environments/scratch`)
+      .set('Cookie', owner.cookie)
+      .send({ previewUrl: 'http://127.0.0.1:4321/api/preview' })
+      .expect(200)
+    expectMatches(environmentViewSchema, patched.body)
+
     const removed = await request(app.getHttpServer())
       .delete(`/api/v1/projects/${project.slug}/environments/scratch`)
       .set('Cookie', owner.cookie)

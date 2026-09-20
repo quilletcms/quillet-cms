@@ -2472,6 +2472,127 @@
           "environments"
         ]
       },
+      "patch": {
+        "description": "Owners only. The name, the website preview URL, or both; a field left out is left as it is, and `previewUrl: null` clears it. The key and `isDefault` cannot be changed — the key is what published content is addressed by. `previewUrl` is held to the same address rule as a webhook URL, with the same sentences: `https://` unless the installation sets `WEBHOOK_ALLOW_HTTP`, no username or password, at most 2048 characters, and a host that resolves to a private address is refused unless the installation sets `WEBHOOK_ALLOW_PRIVATE_NETWORKS`. Quillet never requests the URL itself — the editor’s browser does — so the check is defence in depth rather than egress control.",
+        "operationId": "environments.update",
+        "parameters": [
+          {
+            "name": "project",
+            "required": true,
+            "in": "path",
+            "description": "The project’s slug, as it was created — never its id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "marketing-site"
+            }
+          },
+          {
+            "name": "env",
+            "required": true,
+            "in": "path",
+            "description": "The environment’s key within the project.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "example": "prod"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "previewUrl": {
+                    "nullable": true,
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The environment as it now stands.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential was sent, or the one that was is not recognised.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is real but is not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such resource, or none this credential is allowed to know about. On the public bytes route there is no credential at all, so it is also the answer to an id that is not one, to an asset in another project and to a project that does not exist — one answer, because telling them apart would tell a stranger which ids are worth guessing. It carries `Cache-Control: no-store`, so a miss is never the copy a CDN keeps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was understood and refused, field by field.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Something went wrong on our side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Internal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Update an environment",
+        "tags": [
+          "environments"
+        ]
+      },
       "delete": {
         "description": "Owners only. Removes the environment and, in the same transaction, every document and version in it, and revokes every key bound to it — a revoked key stays in the key list with a `revokedAt` and, its environment being gone, `env: null` and `envDeleted: true` — which is what tells it apart from a key that was never bound to an environment. After the commit every cached delivery answer for the environment is retired. The project’s default environment cannot be deleted: 422 on `env`. The counts say what went: `documents` is every row removed — deleted-but-recoverable ones and folder `_index` metadata included — so it may exceed what `GET …/environments/{env}` counted.",
         "operationId": "environments.delete",
@@ -9049,7 +9170,7 @@
     },
     {
       "name": "environments",
-      "description": "The parallel copies of a project’s content."
+      "description": "The parallel copies of a project’s content, and the short-lived tokens that open a draft of one on the customer’s own site."
     },
     {
       "name": "keys",
@@ -10365,6 +10486,10 @@
           "isDefault": {
             "type": "boolean"
           },
+          "previewUrl": {
+            "nullable": true,
+            "type": "string"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -10387,6 +10512,7 @@
           "key",
           "name",
           "isDefault",
+          "previewUrl",
           "createdAt",
           "documents",
           "keys"
@@ -10409,6 +10535,10 @@
           "isDefault": {
             "type": "boolean"
           },
+          "previewUrl": {
+            "nullable": true,
+            "type": "string"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -10421,6 +10551,7 @@
           "key",
           "name",
           "isDefault",
+          "previewUrl",
           "createdAt"
         ],
         "additionalProperties": false,

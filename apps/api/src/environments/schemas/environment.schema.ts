@@ -35,6 +35,18 @@ export class Environment {
   @Prop({ default: false })
   isDefault!: boolean
 
+  /**
+   * Where the customer's own site turns a preview token into a page (§3).
+   *
+   * On the environment rather than on the project because a preview is a read
+   * of *one* environment's drafts: a staging site and a production site are
+   * two deployments, and one address for both would open a draft of `staging`
+   * on the machine serving `prod`. `null` is the state every environment
+   * starts in, and the state the mint route refuses.
+   */
+  @Prop({ type: String, default: null })
+  previewUrl!: string | null
+
   /** Added by `timestamps: true`; declared so callers can see it exists. */
   createdAt!: Date
 }
