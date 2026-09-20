@@ -1,6 +1,6 @@
 import type { INestApplication } from '@nestjs/common'
 import { getModelToken } from '@nestjs/mongoose'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { Types, type Model } from 'mongoose'
 import request from 'supertest'
@@ -13,6 +13,11 @@ import {
   Document as DocumentSchemaClass,
   type DocumentDocument,
 } from '../../src/documents/schemas/document.schema'
+import {
+  WebhookSubscription as WebhookSubscriptionSchemaClass,
+  type WebhookSubscriptionDocument,
+} from '../../src/webhooks/schemas/webhook-subscription.schema'
+import { SecretBox } from '../../src/webhooks/secret-box'
 
 export type TestUser = { id: string; email: string; name: string }
 
@@ -607,4 +612,52 @@ export function imports(app: INestApplication, auth: TestAuth, projectSlug: stri
       ),
     abort: (id) => send('delete', `${base}/${id}`),
   }
+}
+
+export type SeedWebhookOptions = {
+  projectId: string | Types.ObjectId
+  events: string[]
+  /** `null` for every environment. */
+  envIds?: (string | Types.ObjectId)[] | null
+  url?: string
+  name?: string
+  active?: boolean
+}
+
+export type TestWebhook = { id: string; secret: string; url: string }
+
+/**
+ * Writes a subscription straight through the model, sealed under the app's
+ * own `SecretBox` so the worker can open it.
+ *
+ * Past the API on purpose: the outbox and the worker are built before the
+ * routes are, and a delivery suite should not depend on the management API it
+ * is not testing. Everything a real owner could do goes through HTTP.
+ */
+export async function seedWebhook(
+  app: INestApplication,
+  options: SeedWebhookOptions,
+): Promise<TestWebhook> {
+  const subscriptions = app.get<Model<WebhookSubscriptionDocument>>(
+    getModelToken(WebhookSubscriptionSchemaClass.name),
+  )
+  const box = app.get(SecretBox)
+  const id = new Types.ObjectId()
+  const secret = 'whsec_' + randomBytes(32).toString('base64url')
+  const url = options.url ?? 'http://127.0.0.1:9/never-reached'
+  await subscriptions.create({
+    _id: id,
+    projectId: new Types.ObjectId(options.projectId),
+    name: options.name ?? 'Seeded',
+    url,
+    events: options.events,
+    envIds:
+      options.envIds === undefined || options.envIds === null
+        ? null
+        : options.envIds.map((e) => new Types.ObjectId(e)),
+    active: options.active ?? true,
+    secretEnc: box.seal(secret, id.toString()),
+    createdBy: 'user:000000000000000000000000',
+  })
+  return { id: id.toString(), secret, url }
 }
