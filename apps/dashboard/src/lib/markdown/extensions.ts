@@ -1,0 +1,52 @@
+import { getSchema, type Extensions } from '@tiptap/core'
+import StarterKit from '@tiptap/starter-kit'
+import Image from '@tiptap/extension-image'
+import Link from '@tiptap/extension-link'
+import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
+import TaskItem from '@tiptap/extension-task-item'
+import TaskList from '@tiptap/extension-task-list'
+
+/**
+ * Exactly the dialect of §2, as ProseMirror nodes and marks.
+ *
+ * One list, read twice: the editor mounts it and the round trip derives its
+ * schema from it. Two lists would eventually describe two different documents
+ * — a node the editor can make and the serialiser cannot write is a body that
+ * saves as something else — so there is one, and it lives beside the parser
+ * rather than beside the React component.
+ *
+ * `trailingNode: false` for the reason `tiptap-surface.tsx` gives: it appends
+ * an empty paragraph nobody typed, which would dirty the draft on open and add
+ * a blank line to every body on save.
+ *
+ * `Image` is `inline: true` because a Markdown image *is* inline — `![a](b)`
+ * can sit mid-sentence, and a block image would be a node the paragraph it was
+ * parsed inside cannot hold, so every image in the document would be dropped on
+ * the way in.
+ *
+ * `codeBlock` keeps its `language` attribute because a fence carries one;
+ * `underline` is off because Markdown has no underline and StarterKit's would
+ * be a mark with nothing to serialise it to. `Link` is `openOnClick: false`:
+ * this is an editor, and following a link out of a half-written document is
+ * never what a click in one meant.
+ */
+export const MARKDOWN_EXTENSIONS: Extensions = [
+  StarterKit.configure({
+    heading: { levels: [1, 2, 3, 4, 5, 6] },
+    codeBlock: { languageClassPrefix: 'language-' },
+    link: false,
+    underline: false,
+    trailingNode: false,
+  }),
+  Link.configure({ openOnClick: false, protocols: ['http', 'https', 'mailto', 'tel'] }),
+  Image.configure({ inline: true, allowBase64: false }),
+  Table.configure({ resizable: false }),
+  TableRow,
+  TableHeader,
+  TableCell,
+  TaskList,
+  TaskItem.configure({ nested: true }),
+]
+
+/** The same list as a ProseMirror schema, for the parser and the serialiser. */
+export const markdownSchema = getSchema(MARKDOWN_EXTENSIONS)
