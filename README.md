@@ -2361,8 +2361,8 @@ The API pods now open outbound connections to whatever owners configure: a
 cluster with a default-deny egress policy needs to allow TCP 443 from the API
 pods, and the chart adds no `NetworkPolicy` because it never has. Every replica
 runs the delivery loop and a Redis lease makes one of them the poller — one key,
-spelled `q:wh:leader` and written under `REDIS_KEY_PREFIX`, so `q:q:wh:leader`
-with the default prefix; held for 30 s and renewed every 10 s. A rollout hands
+`wh:leader` under `REDIS_KEY_PREFIX`, as every other key this process writes;
+held for 30 s and renewed every 10 s. A rollout hands
 it over at once because the shutdown hook releases it, and within 30 s if a
 leader dies. Eight deliveries are in flight per process, each reading at most
 1 MB, so nothing moves the chart's memory limit; a dead endpoint costs one slot

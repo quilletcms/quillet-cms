@@ -100,25 +100,41 @@ function isBlockedIPv4([a, b, c]: number[]): boolean {
 }
 
 /**
- * Whether an address is one a webhook may not reach (§7.2). An IPv4-mapped or
- * NAT64 address is checked as the IPv4 it embeds. Anything that is not an
- * address at all is refused: what cannot be classified cannot be allowed.
+ * Whether an address is one a webhook may not reach (§7.2). Every form that
+ * carries an IPv4 address inside a v6 one is classified by the IPv4 it embeds
+ * — mapped, NAT64, IPv4-compatible, IPv4-translated and 6to4 — because each of
+ * them is a way of writing `127.0.0.1` that a check on the v6 prefix alone
+ * would wave through. Anything that is not an address at all is refused: what
+ * cannot be classified cannot be allowed.
  */
 export function isBlockedAddress(address: string): boolean {
   const v4 = parseIPv4(address)
   if (v4) return isBlockedIPv4(v4)
   const g = parseIPv6(address)
   if (!g) return true
-  const embedded = (): number[] => [g[6] >> 8, g[6] & 0xff, g[7] >> 8, g[7] & 0xff]
+  /** The two groups at `i` read as a dotted quad. */
+  const embeddedAt = (i: number): number[] => [
+    g[i] >> 8,
+    g[i] & 0xff,
+    g[i + 1] >> 8,
+    g[i + 1] & 0xff,
+  ]
+  const zeros = (from: number, to: number): boolean =>
+    g.slice(from, to).every((group) => group === 0)
   if (g.every((group) => group === 0)) return true // ::
-  if (g.slice(0, 7).every((group) => group === 0) && g[7] === 1) return true // ::1
+  if (zeros(0, 7) && g[7] === 1) return true // ::1
   if ((g[0] & 0xfe00) === 0xfc00) return true // fc00::/7
   if ((g[0] & 0xffc0) === 0xfe80) return true // fe80::/10
-  if (g.slice(0, 5).every((group) => group === 0) && g[5] === 0xffff)
-    return isBlockedIPv4(embedded())
-  if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((group) => group === 0)) {
-    return isBlockedIPv4(embedded())
-  }
+  if (zeros(0, 5) && g[5] === 0xffff) return isBlockedIPv4(embeddedAt(6)) // ::ffff:a.b.c.d
+  if (zeros(0, 4) && g[4] === 0xffff && g[5] === 0) return isBlockedIPv4(embeddedAt(6)) // ::ffff:0:a.b.c.d
+  if (g[0] === 0x64 && g[1] === 0xff9b && zeros(2, 6)) return isBlockedIPv4(embeddedAt(6)) // 64:ff9b::/96
+  // `::a.b.c.d`, the deprecated IPv4-compatible form. `::` and `::1` are
+  // already answered above, and everything else here is `0.x.x.x` at worst,
+  // which `isBlockedIPv4` refuses as `a === 0`.
+  if (zeros(0, 6)) return isBlockedIPv4(embeddedAt(6))
+  // 6to4: the 32 bits after the `2002:` prefix are the v4 address the tunnel
+  // speaks for, so `2002:7f00:1::` is a way of writing `127.0.0.1`.
+  if (g[0] === 0x2002) return isBlockedIPv4(embeddedAt(1))
   return false
 }
 

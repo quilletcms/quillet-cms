@@ -3,7 +3,9 @@ import type Redis from 'ioredis'
 import { randomBytes } from 'node:crypto'
 import { REDIS } from '../db/redis.module'
 
-export const LEASE_KEY = 'q:wh:leader'
+// No namespace of its own: the client's `keyPrefix` puts every key under the
+// installation's, exactly as `runner.ts` leaves `ratelimit:webhook:…` bare.
+export const LEASE_KEY = 'wh:leader'
 export const LEASE_TTL_MS = 30_000
 export const LEASE_RENEW_MS = 10_000
 
