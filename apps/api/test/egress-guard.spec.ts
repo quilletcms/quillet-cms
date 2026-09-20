@@ -44,6 +44,14 @@ describe('isBlockedAddress', () => {
     '64:ff9b::10.0.0.1',
     '64:ff9b::a00:1',
     'fe80::1%eth0',
+    // IPv4-compatible: `::a.b.c.d`, which is `::7f00:1` written the other way.
+    '::7f00:1',
+    '::127.0.0.1',
+    // IPv4-translated: `::ffff:0:a.b.c.d`.
+    '::ffff:0:169.254.169.254',
+    // 6to4: the 32 bits after `2002:` are the address the tunnel speaks for.
+    '2002:7f00:1::',
+    '2002:a00:1::1',
   ]
   const allowed = [
     '1.1.1.1',
@@ -65,6 +73,11 @@ describe('isBlockedAddress', () => {
     '64:ff9b::5db8:d822',
     'fbff::1',
     'fec0::1',
+    // A 6to4 address for a public embed is a public address.
+    '2002:5db8:d822::1',
+    // Neighbours of the 6to4 prefix, which is exactly 2002::/16.
+    '2001:db8:7f00:1::',
+    '2003:7f00:1::',
   ]
 
   it.each(blocked)('refuses %s', (address) => {
