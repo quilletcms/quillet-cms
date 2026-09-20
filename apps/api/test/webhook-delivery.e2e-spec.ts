@@ -378,6 +378,39 @@ describe('webhook delivery', () => {
     expect(await row(id)).toMatchObject({ status: 'delivered', attempts: 2 })
     expect(JSON.parse(receiver.requests[0].body).attempt).toBe(2)
   })
+
+  it('retires a row a crashed worker left on its last attempt, rather than sending a seventh', async () => {
+    const hook = await seedWebhook(app, {
+      projectId: project.id,
+      events: ['content.published'],
+      url: receiver.url,
+    })
+    const id = await seedDelivery(app, {
+      subscriptionId: hook.id,
+      projectId: project.id,
+      nextAttemptAt: now,
+    })
+    await deliveries.updateOne(
+      { _id: id },
+      {
+        $set: {
+          status: 'delivering',
+          attempts: 6,
+          lockedUntil: new Date(now.getTime() - 1),
+          lastAttemptAt: now,
+        },
+      },
+    )
+    expect(await worker.runOnce()).toBe(1)
+    expect(await row(id)).toMatchObject({
+      status: 'failed',
+      attempts: 6,
+      nextAttemptAt: null,
+      lockedUntil: null,
+    })
+    expect((await row(id))?.completedAt).toEqual(now)
+    expect(receiver.requests).toHaveLength(0)
+  })
 })
 
 describe('the per-subscription cap', () => {

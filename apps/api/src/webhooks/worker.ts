@@ -96,13 +96,14 @@ export class WebhookWorker implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /**
-   * One leader-free pass: claim and deliver until nothing is due, at most
-   * eight in flight, and answer how many rows finished — delivered, failed
-   * or cancelled; a deferral is not finishing. The suites call this directly.
+   * One leader-free pass: resolve what a crash left behind, then claim and
+   * deliver until nothing is due, at most eight in flight, and answer how
+   * many rows finished — delivered, failed, cancelled or abandoned past its
+   * last attempt; a deferral is not finishing. The suites call this directly.
    */
   async runOnce(): Promise<number> {
     const inFlight = new Set<Promise<void>>()
-    let finished = 0
+    let finished = await this.retire()
     for (;;) {
       if (inFlight.size >= CONCURRENCY) {
         await Promise.race(inFlight)
@@ -125,11 +126,36 @@ export class WebhookWorker implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /**
+   * A row a crashed worker left on its *last* attempt, resolved rather than
+   * re-claimed.
+   *
+   * Its attempt was counted at claim time, so re-claiming it would send a
+   * seventh of six — the one place the schedule could be exceeded, and a
+   * consumer counts attempts. Six were spent; what is unknown is whether the
+   * sixth ever reached the endpoint, which is the same thing `failed` says.
+   * No log entry: nothing was observed to write one about.
+   */
+  private async retire(): Promise<number> {
+    const now = this.clock.now()
+    const retired = await this.deliveries
+      .updateMany(
+        {
+          status: 'delivering',
+          lockedUntil: { $lt: now },
+          $expr: { $gte: ['$attempts', '$maxAttempts'] },
+        },
+        { $set: { status: 'failed', nextAttemptAt: null, lockedUntil: null, completedAt: now } },
+      )
+      .exec()
+    return retired.modifiedCount
+  }
+
+  /**
    * The Mongo claim (§6.2), which is the correctness: one atomic update per
    * row, so even two leaders cannot both send the same attempt. A
    * `delivering` row past its lock is a crashed worker's and is claimed like
    * a pending one; its attempt was counted at claim time, so a crash spends
-   * one of six.
+   * one of six — and a row with none left is `retire()`'s, not this one's.
    */
   private async claim(): Promise<WebhookDeliveryDocument | null> {
     const now = this.clock.now()
@@ -138,7 +164,11 @@ export class WebhookWorker implements OnApplicationBootstrap, OnModuleDestroy {
         {
           $or: [
             { status: 'pending', nextAttemptAt: { $lte: now } },
-            { status: 'delivering', lockedUntil: { $lt: now } },
+            {
+              status: 'delivering',
+              lockedUntil: { $lt: now },
+              $expr: { $lt: ['$attempts', '$maxAttempts'] },
+            },
           ],
         },
         {
