@@ -3,6 +3,7 @@ import { decodeKey } from '@/api/encode'
 import { formatBytes } from '@/lib/format-bytes'
 import { INDEX_SEGMENT, isIndexKey, isSchemaKey } from '@/lib/key'
 import {
+  deliveryId,
   fx,
   hash,
   INDEX_KEY,
@@ -11,9 +12,12 @@ import {
   SCHEMAS_PREFIX,
   singletonNameOf,
   SINGLETONS_PREFIX,
+  webhookId,
   type AssetPage,
   type AssetReferences,
   type AssetView,
+  type DeliveryDetailView,
+  type DeliveryView,
   type DocumentPage,
   type DocumentView,
   type EnvironmentView,
@@ -38,6 +42,7 @@ import {
   type ValidateResult,
   type VersionPage,
   type VersionView,
+  type WebhookView,
   type WorkQueueItem,
   type WorkQueuePage,
   withoutBodies,
@@ -45,6 +50,7 @@ import {
 import { attributeInherited, deepMergeWithFallbacks } from '@/lib/merge'
 import { bareRefNames } from '@/lib/schema-refs'
 import { sharedPathsOf } from '@/lib/shared-paths'
+import { SUBSCRIBABLE_EVENTS, type SubscribableEvent } from '@/lib/webhook-events'
 import { documentId, state, type DocumentId, type Role } from './state'
 
 /** The one password `POST /auth/login` accepts. */
@@ -175,6 +181,33 @@ const BAD_IF_MATCH =
  * name any request has, so it can never collide with one.
  */
 const FORM_FIELD = '_form'
+
+/** The webhook routes' own sentences (`apps/api/src/webhooks/inputs.ts`), verbatim. */
+const NO_SUCH_WEBHOOK = 'No such webhook.'
+const NO_SUCH_DELIVERY = 'No such delivery.'
+const COULD_NOT_SAVE_WEBHOOK = 'Could not save the webhook.'
+const COULD_NOT_LIST_DELIVERIES = 'Could not list the deliveries.'
+const COULD_NOT_SEND_TEST = 'Could not send the test event.'
+const COULD_NOT_REDELIVER = 'Could not redeliver.'
+const MAX_WEBHOOKS = 20
+const TOO_MANY_WEBHOOKS = `A project may have at most ${MAX_WEBHOOKS} webhooks.`
+const TURN_ON_TO_TEST = 'Turn the webhook on to send a test event.'
+const TURN_ON_TO_REDELIVER = 'Turn the webhook on to redeliver.'
+/**
+ * The webhook form's refusal of an environment key, which is not the
+ * environment *route's* `No such environment.` above: one is about a key
+ * written into a body, the other about an address that names nothing.
+ */
+const ENVIRONMENT_NOT_IN_PROJECT = 'This project has no environment with that key.'
+const BAD_WEBHOOK_CURSOR = 'This cursor is not one the API issued.'
+const PRIVATE_ADDRESS = 'This host resolves to a private address, which webhooks cannot reach.'
+const CHOOSE_AN_ENVIRONMENT =
+  'Choose at least one environment, or leave the list out for all of them.'
+const DELIVERY_STATUSES = ['pending', 'delivering', 'delivered', 'failed'] as const
+const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/
+const MAX_WEBHOOK_URL = 2048
+/** What the double pages by; the API defaults to 50 and caps at 100. */
+const DELIVERY_PAGE = 2
 
 /**
  * The content hash inside an `If-Match`, or `null` for a header this API could
@@ -1674,6 +1707,231 @@ export const handlers: RequestHandler[] = [
     key.revokedAt ??= NOW
     return new HttpResponse(null, { status: 204 })
   }),
+
+  // ── webhooks ──────────────────────────────────────────────────────────────
+  http.get('/api/v1/projects/:project/webhooks', ({ params }) => {
+    const denied = refuse(String(params.project), 'owner')
+    return denied ?? HttpResponse.json(state.webhooks)
+  }),
+
+  http.post('/api/v1/projects/:project/webhooks', async ({ params, request }) => {
+    const denied = refuse(String(params.project), 'owner')
+    if (denied) return denied
+    const body = (await request.json()) as Record<string, unknown>
+    if (state.webhooks.length >= MAX_WEBHOOKS) {
+      return invalid({ [FORM_FIELD]: TOO_MANY_WEBHOOKS }, COULD_NOT_SAVE_WEBHOOK)
+    }
+    const fields = webhookProblems(body, false)
+    if (Object.keys(fields).length > 0) return invalid(fields, COULD_NOT_SAVE_WEBHOOK)
+    const created: WebhookView = {
+      ...structuredClone(fx.webhookView),
+      id: webhookId(),
+      name: String(body.name).trim(),
+      url: String(body.url).trim(),
+      events: body.events as WebhookView['events'],
+      envs: (body.envs ?? null) as string[] | null,
+      active: body.active === undefined ? true : Boolean(body.active),
+      paused: null,
+      lastDelivery: null,
+      consecutiveFailures: 0,
+      createdAt: NOW,
+      updatedAt: NOW,
+    }
+    state.webhooks.push(created)
+    state.deliveries.set(created.id, [])
+    return HttpResponse.json({ ...created, secret: mintWebhookSecret() }, { status: 201 })
+  }),
+
+  http.get('/api/v1/projects/:project/webhooks/:id', ({ params }) => {
+    const denied = refuse(String(params.project), 'owner')
+    if (denied) return denied
+    const webhook = webhookOf(String(params.id))
+    return webhook ? HttpResponse.json(webhook) : envelope(404, 'not_found', NO_SUCH_WEBHOOK)
+  }),
+
+  http.patch('/api/v1/projects/:project/webhooks/:id', async ({ params, request }) => {
+    const denied = refuse(String(params.project), 'owner')
+    if (denied) return denied
+    const webhook = webhookOf(String(params.id))
+    if (!webhook) return envelope(404, 'not_found', NO_SUCH_WEBHOOK)
+    const body = (await request.json()) as Record<string, unknown>
+    const fields = webhookProblems(body, true)
+    if (Object.keys(fields).length > 0) return invalid(fields, COULD_NOT_SAVE_WEBHOOK)
+
+    if (body.name !== undefined) webhook.name = String(body.name).trim()
+    if (body.url !== undefined) webhook.url = String(body.url).trim()
+    if (body.events !== undefined) webhook.events = body.events as WebhookView['events']
+    if (body.envs !== undefined) webhook.envs = (body.envs ?? null) as string[] | null
+    if (body.active !== undefined) {
+      webhook.active = Boolean(body.active)
+      // Turning it on clears the worker's pause and the run of failures with
+      // it (§9.2); turning it off cancels what was waiting.
+      if (webhook.active) {
+        webhook.paused = null
+        webhook.consecutiveFailures = 0
+      } else {
+        for (const row of state.deliveries.get(webhook.id) ?? []) {
+          if (row.status === 'pending') {
+            row.status = 'failed'
+            row.lastError = 'Cancelled: the webhook was turned off.'
+            row.nextAttemptAt = null
+            row.completedAt = NOW
+          }
+        }
+      }
+    }
+    webhook.updatedAt = NOW
+    return HttpResponse.json(webhook)
+  }),
+
+  http.delete('/api/v1/projects/:project/webhooks/:id', ({ params }) => {
+    const denied = refuse(String(params.project), 'owner')
+    if (denied) return denied
+    const id = String(params.id)
+    if (!webhookOf(id)) return envelope(404, 'not_found', NO_SUCH_WEBHOOK)
+    // Hard, and cascading to the log (§3.1): there is nothing to restore a
+    // subscription to, so a second delete is a 404 and not a shrug.
+    state.webhooks = state.webhooks.filter((row) => row.id !== id)
+    state.deliveries.delete(id)
+    return new HttpResponse(null, { status: 204 })
+  }),
+
+  http.post('/api/v1/projects/:project/webhooks/:id/rotate-secret', ({ params }) => {
+    const denied = refuse(String(params.project), 'owner')
+    if (denied) return denied
+    const webhook = webhookOf(String(params.id))
+    if (!webhook) return envelope(404, 'not_found', NO_SUCH_WEBHOOK)
+    webhook.updatedAt = NOW
+    return HttpResponse.json({ ...webhook, secret: mintWebhookSecret() })
+  }),
+
+  http.post('/api/v1/projects/:project/webhooks/:id/test', ({ params }) => {
+    const denied = refuse(String(params.project), 'owner')
+    if (denied) return denied
+    const webhook = webhookOf(String(params.id))
+    if (!webhook) return envelope(404, 'not_found', NO_SUCH_WEBHOOK)
+    if (!webhook.active) return invalid({ [FORM_FIELD]: TURN_ON_TO_TEST }, COULD_NOT_SEND_TEST)
+    if (state.testEventsLeft <= 0) {
+      return HttpResponse.json(
+        { error: 'rate_limited', message: RATE_LIMITED },
+        { status: 429, headers: { 'retry-after': '60' } },
+      )
+    }
+    state.testEventsLeft -= 1
+    const delivered = webhook.url.includes('down') ? false : webhook.url.includes('ok')
+    const row: DeliveryDetailView = {
+      ...structuredClone(fx.deliveryDetail),
+      id: deliveryId(),
+      event: 'ping',
+      env: null,
+      maxAttempts: 1,
+      attempts: 1,
+      status: delivered ? 'delivered' : 'failed',
+      lastCode: delivered ? 204 : 503,
+      lastError: delivered ? null : 'The endpoint answered 503.',
+      nextAttemptAt: null,
+      completedAt: NOW,
+      payload: {
+        occurredAt: NOW,
+        data: {
+          subscription: { id: webhook.id, name: webhook.name },
+          message: 'Hello from Quillet.',
+        },
+      },
+      log: [
+        {
+          at: NOW,
+          code: delivered ? 204 : 503,
+          error: delivered ? null : 'The endpoint answered 503.',
+          durationMs: 143,
+        },
+      ],
+      response: delivered ? '' : 'Service Unavailable',
+    }
+    state.deliveries.get(webhook.id)?.unshift(row)
+    // A ping never counts toward the pause, and is still the truth about the
+    // endpoint — so it moves `lastDelivery` and nothing else (§9.5).
+    webhook.lastDelivery = {
+      at: NOW,
+      status: row.status as 'delivered' | 'failed',
+      code: row.lastCode,
+    }
+    return HttpResponse.json(toDeliveryView(row))
+  }),
+
+  http.get('/api/v1/projects/:project/webhooks/:id/deliveries', ({ params, request }) => {
+    const denied = refuse(String(params.project), 'owner')
+    if (denied) return denied
+    const webhook = webhookOf(String(params.id))
+    if (!webhook) return envelope(404, 'not_found', NO_SUCH_WEBHOOK)
+    const query = new URL(request.url).searchParams
+    const status = query.get('status')
+    if (status !== null && !DELIVERY_STATUSES.includes(status as never)) {
+      return invalid(
+        { status: `Use one of: ${DELIVERY_STATUSES.join(', ')}.` },
+        COULD_NOT_LIST_DELIVERIES,
+      )
+    }
+    const cursor = query.get('cursor')
+    if (cursor !== null && !ULID.test(cursor)) {
+      return invalid({ cursor: BAD_WEBHOOK_CURSOR }, COULD_NOT_LIST_DELIVERIES)
+    }
+    let rows = (state.deliveries.get(webhook.id) ?? []).filter(
+      (row) => status === null || row.status === status,
+    )
+    if (cursor) rows = rows.filter((row) => row.id < cursor)
+    const page = rows.slice(0, DELIVERY_PAGE)
+    return HttpResponse.json({
+      items: page.map(toDeliveryView),
+      nextCursor: rows.length > page.length ? page.at(-1)!.id : null,
+    })
+  }),
+
+  http.get('/api/v1/projects/:project/webhooks/:id/deliveries/:deliveryId', ({ params }) => {
+    const denied = refuse(String(params.project), 'owner')
+    if (denied) return denied
+    const webhook = webhookOf(String(params.id))
+    if (!webhook) return envelope(404, 'not_found', NO_SUCH_WEBHOOK)
+    const row = state.deliveries
+      .get(webhook.id)
+      ?.find((delivery) => delivery.id === String(params.deliveryId))
+    return row ? HttpResponse.json(row) : envelope(404, 'not_found', NO_SUCH_DELIVERY)
+  }),
+
+  http.post(
+    '/api/v1/projects/:project/webhooks/:id/deliveries/:deliveryId/redeliver',
+    ({ params }) => {
+      const denied = refuse(String(params.project), 'owner')
+      if (denied) return denied
+      const webhook = webhookOf(String(params.id))
+      if (!webhook) return envelope(404, 'not_found', NO_SUCH_WEBHOOK)
+      const log = state.deliveries.get(webhook.id) ?? []
+      const original = log.find((delivery) => delivery.id === String(params.deliveryId))
+      if (!original) return envelope(404, 'not_found', NO_SUCH_DELIVERY)
+      if (!webhook.active)
+        return invalid({ [FORM_FIELD]: TURN_ON_TO_REDELIVER }, COULD_NOT_REDELIVER)
+      // A new row rather than a reset one: the failed row is the record of
+      // what happened, and "attempt 7 of 6" is not a sentence (§9.6).
+      const fresh: DeliveryDetailView = {
+        ...structuredClone(original),
+        id: deliveryId(),
+        status: 'pending',
+        attempts: 0,
+        maxAttempts: original.event === 'ping' ? 1 : 6,
+        lastCode: null,
+        lastError: null,
+        lastAttemptAt: null,
+        nextAttemptAt: NOW,
+        redeliveredFrom: original.id,
+        createdAt: NOW,
+        completedAt: null,
+        log: [],
+        response: null,
+      }
+      log.unshift(fresh)
+      return HttpResponse.json(toDeliveryView(fresh), { status: 201 })
+    },
+  ),
 
   // ── members ───────────────────────────────────────────────────────────────
   http.get('/api/v1/projects/:project/members', ({ params }) => {
@@ -3337,3 +3595,114 @@ function folderHeightOf(id: string, depth = 1): number {
   if (children.length === 0) return 1
   return 1 + Math.max(...children.map((child) => folderHeightOf(child.id, depth + 1)))
 }
+
+// ── the webhook double ──────────────────────────────────────────────────────
+//
+// The shape of §9, not the implementation. Deliberately smaller than the API,
+// and a test that needs more belongs against it:
+//  - no signing, no worker and no real request: a test event is answered
+//    `delivered` for a URL whose path contains `ok` and `failed` for one
+//    containing `down` (§10.8), and nothing else ever moves a row;
+//  - the egress guard is the address rule only — `https:` (or `http:`, refused
+//    as production refuses it), no userinfo, 2048 characters, and a literal in
+//    10/8, 127/8, 192.168/16 or the name `localhost` as the private class;
+//  - `limit` is ignored and the page is two, so three seeded rows leave a
+//    `nextCursor` without a test having to write fifty-one;
+//  - the rate cap is one counter for the whole double rather than one per
+//    subscription.
+
+const webhookOf = (id: string) => state.webhooks.find((row) => row.id === id)
+
+/**
+ * The listing's view of a delivery: §9.1's `DeliveryView`, and none of the
+ * rest. Built and stripped, the way `withoutSecret` is, rather than
+ * destructured: three names bound only to be discarded are three unused
+ * variables, and the lint rule is right about them.
+ */
+function toDeliveryView(row: DeliveryDetailView): DeliveryView {
+  const view: DeliveryView & Partial<Pick<DeliveryDetailView, 'payload' | 'log' | 'response'>> = {
+    ...row,
+  }
+  delete view.payload
+  delete view.log
+  delete view.response
+  return view
+}
+
+/** §7.2's address rule, as much of it as a string can answer. */
+function badWebhookUrl(raw: string): string | null {
+  const value = raw.trim()
+  if (value === '') return 'Enter a URL.'
+  if (value.length > MAX_WEBHOOK_URL) return `Use at most ${MAX_WEBHOOK_URL} characters.`
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    return 'Use an https:// URL.'
+  }
+  if (url.protocol !== 'https:') return 'Use an https:// URL.'
+  if (url.username !== '' || url.password !== '') {
+    return 'Do not put a username or password in the URL.'
+  }
+  const host = url.hostname.toLowerCase()
+  const isPrivate =
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    /^127\./.test(host) ||
+    /^10\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^169\.254\./.test(host)
+  return isPrivate ? PRIVATE_ADDRESS : null
+}
+
+/**
+ * §9.2's body rules for both `POST` and `PATCH`.
+ *
+ * `partial` is what tells them apart: on a `PATCH` a field that is absent is
+ * not a field that is empty, and only what was sent is judged.
+ */
+function webhookProblems(body: Record<string, unknown>, partial: boolean) {
+  const fields: Record<string, string> = {}
+  const has = (key: string) => Object.prototype.hasOwnProperty.call(body, key)
+  const known = new Set(['name', 'url', 'events', 'envs', 'active'])
+  for (const key of Object.keys(body)) {
+    if (!known.has(key)) fields[key] = UNKNOWN_FIELD
+  }
+
+  if (!partial || has('name')) {
+    const name = typeof body.name === 'string' ? body.name.trim() : ''
+    if (name === '') fields.name = 'Enter a name.'
+    else if (name.length > 64) fields.name = 'Use at most 64 characters.'
+  }
+  if (!partial || has('url')) {
+    const problem = badWebhookUrl(typeof body.url === 'string' ? body.url : '')
+    if (problem) fields.url = problem
+  }
+  if (!partial || has('events')) {
+    const events = Array.isArray(body.events) ? (body.events as string[]) : []
+    const catalogue = SUBSCRIBABLE_EVENTS.map((event) => event.value)
+    if (events.length === 0) fields.events = 'Choose at least one event.'
+    else if (new Set(events).size !== events.length) fields.events = 'List each event only once.'
+    else {
+      const off = events.findIndex((event) => !catalogue.includes(event as SubscribableEvent))
+      if (off !== -1) fields[`events.${off}`] = `Choose from: ${catalogue.join(', ')}.`
+    }
+  }
+  if (has('envs') && body.envs !== null) {
+    const envs = Array.isArray(body.envs) ? (body.envs as string[]) : []
+    if (envs.length === 0) fields.envs = CHOOSE_AN_ENVIRONMENT
+    else if (new Set(envs).size !== envs.length) fields.envs = 'List each environment only once.'
+    else {
+      const off = envs.findIndex(
+        (env) => !state.environments.some((environment) => environment.key === env),
+      )
+      if (off !== -1) fields[`envs.${off}`] = ENVIRONMENT_NOT_IN_PROJECT
+    }
+  }
+  if (has('active') && typeof body.active !== 'boolean') fields.active = 'Use true or false.'
+
+  return fields
+}
+
+let secretCounter = 0
+const mintWebhookSecret = () => `whsec_double${secretCounter++}`
