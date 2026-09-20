@@ -88,11 +88,23 @@ export const qk = {
    *
    * The filter is part of the key because it is part of the *answer* — the
    * server decides what matches, so a page of failures is not a subset of a
-   * page of everything. Every invalidation is the `['deliveries', slug, id]`
-   * prefix, which reaches all of them at once.
+   * page of everything. Every invalidation is the `deliveriesOf` prefix below,
+   * which reaches all of them at once.
    */
   deliveries: (slug: string, id: string, status: string | undefined) =>
     ['deliveries', slug, id, status ?? 'all'] as const,
+  /**
+   * Every delivery listing of one webhook, whatever it was filtered to — the
+   * key a mutation invalidates, because a turn-off or a redelivery changes the
+   * log under all five filters at once.
+   *
+   * Here rather than spelled out at each call site, for the reason the rest of
+   * this file exists: a prefix typed by hand somewhere else is a prefix that
+   * stops matching the moment this one moves.
+   */
+  deliveriesOf: (slug: string, id: string) => ['deliveries', slug, id] as const,
   delivery: (slug: string, id: string, deliveryId: string) =>
     ['delivery', slug, id, deliveryId] as const,
+  /** Every cached delivery detail of one webhook; dropped whole when it is deleted. */
+  deliveryOf: (slug: string, id: string) => ['delivery', slug, id] as const,
 }

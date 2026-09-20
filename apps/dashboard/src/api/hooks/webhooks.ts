@@ -97,7 +97,7 @@ export function useUpdateWebhook(slug: string) {
       queryClient.setQueryData(qk.webhook(slug, webhook.id), webhook)
       void queryClient.invalidateQueries({ queryKey: qk.webhooks(slug) })
       // Turning it off cancels what was waiting, so the log moved too (§6.5).
-      void queryClient.invalidateQueries({ queryKey: ['deliveries', slug, webhook.id] })
+      void queryClient.invalidateQueries({ queryKey: qk.deliveriesOf(slug, webhook.id) })
     },
   })
 }
@@ -112,8 +112,8 @@ export function useDeleteWebhook(slug: string) {
       // The row and its log are gone on the server; holding either would let a
       // sheet reopen on a subscription that no longer exists.
       queryClient.removeQueries({ queryKey: qk.webhook(slug, id) })
-      queryClient.removeQueries({ queryKey: ['deliveries', slug, id] })
-      queryClient.removeQueries({ queryKey: ['delivery', slug, id] })
+      queryClient.removeQueries({ queryKey: qk.deliveriesOf(slug, id) })
+      queryClient.removeQueries({ queryKey: qk.deliveryOf(slug, id) })
       void queryClient.invalidateQueries({ queryKey: qk.webhooks(slug) })
     },
   })
@@ -152,7 +152,7 @@ export function useTestWebhook(slug: string) {
       // A ping moves `lastDelivery` on the subscription and adds a row to its
       // log: both listings are stale the moment this resolves.
       void queryClient.invalidateQueries({ queryKey: qk.webhooks(slug) })
-      void queryClient.invalidateQueries({ queryKey: ['deliveries', slug, id] })
+      void queryClient.invalidateQueries({ queryKey: qk.deliveriesOf(slug, id) })
     },
   })
 }
@@ -221,6 +221,6 @@ export function useRedeliver(slug: string, id: string) {
   return useMutation({
     mutationFn: async (deliveryId: string): Promise<DeliveryView> =>
       (await api.POST(REDELIVER, { params: { path: { project: slug, id, deliveryId } } })).data!,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['deliveries', slug, id] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.deliveriesOf(slug, id) }),
   })
 }

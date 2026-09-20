@@ -33,6 +33,19 @@ interface BannerProps extends Omit<ComponentProps<'div'>, 'title'> {
    * is reached the ordinary way (spec §9.4).
    */
   action?: ReactNode
+  /**
+   * How this one is announced, when the tone is not the right answer.
+   *
+   * `error` is `alert` by default, which is right for a failure the person did
+   * not ask for. It is wrong for one they did: the test event banner (spec
+   * §10.5) reports the button pressed a second ago, at the place the answer
+   * appears, and §10.5 spells it `role="status"` for that reason. A prop
+   * rather than a `role` from the caller, because the role does not always sit
+   * on the element the caller's props reach: with an `action` the live region
+   * is the text inside, and a `role` on the box would leave two nested regions
+   * announcing the same sentence twice.
+   */
+  live?: 'alert' | 'status'
 }
 
 /**
@@ -48,11 +61,13 @@ export function Banner({
   title,
   children,
   action,
+  live: announceAs,
   className,
+  'aria-label': label,
   ...props
 }: BannerProps) {
   const Icon = ICONS[tone]
-  const live = tone === 'error' ? 'alert' : 'status'
+  const live = announceAs ?? (tone === 'error' ? 'alert' : 'status')
   const text = (
     <>
       {title ? <AlertTitle>{title}</AlertTitle> : null}
@@ -63,8 +78,10 @@ export function Banner({
     <Alert
       // The box is the region when it holds nothing but the message; with an
       // action in it the region shrinks to the text, so the box carries no
-      // role and the wrapper below does.
+      // role and the wrapper below does. The name follows the role: a label on
+      // an element that is not the region names nothing.
       role={action ? undefined : live}
+      aria-label={action ? undefined : label}
       variant={tone === 'error' ? 'destructive' : 'default'}
       data-tone={tone}
       className={cn(
@@ -80,7 +97,7 @@ export function Banner({
       <Icon aria-hidden="true" />
       {action ? (
         <>
-          <div role={live} className="flex flex-col gap-0.5">
+          <div role={live} aria-label={label} className="flex flex-col gap-0.5">
             {text}
           </div>
           <AlertAction className="static col-start-2 mt-1.5 flex flex-wrap items-center gap-2">
