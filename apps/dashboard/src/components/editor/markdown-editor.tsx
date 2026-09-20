@@ -3,6 +3,8 @@ import { markdown } from '@codemirror/lang-markdown'
 import { EditorView } from '@codemirror/view'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import rehypeSanitize from 'rehype-sanitize'
+import { cn } from 'cn'
 import { codeTheme } from './code-theme'
 import { contentLabel, readOnlyExtension } from './content-label'
 import { useIsDark } from '@/lib/theme'
@@ -58,15 +60,25 @@ function Source({ value, onChange, readOnly, label, contentAttributes }: Markdow
  * Named and labelled rather than a bare `<div>`: it is a second copy of the
  * same document, and a screen reader moving through the page has to be able to
  * tell which of the two it has landed in.
+ *
+ * Sanitised with the default schema, which is the SDK's `renderMarkdown`
+ * pipeline and not a precaution: without it a `<script>` in a body previews
+ * here and vanishes on the site, so the one screen whose job is to say what
+ * the reader will see would be the one screen that lies about it.
  */
-function Preview({ value }: { value: string }) {
+function Preview({ value, className }: { value: string; className?: string }) {
   return (
     <div
       aria-label="Preview"
       role="region"
-      className="prose prose-sm dark:prose-invert h-full max-w-none overflow-auto rounded-lg border p-4"
+      className={cn(
+        'prose prose-sm prose-quillet dark:prose-invert h-full max-w-none overflow-auto rounded-lg border p-4',
+        className,
+      )}
     >
-      <ReactMarkdown remarkPlugins={[remarkGfm]}>{value}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
+        {value}
+      </ReactMarkdown>
     </div>
   )
 }
