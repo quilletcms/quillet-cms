@@ -780,3 +780,20 @@ export function webhooks(
     redeliver: (id, deliveryId) => send('post', `${base}/${id}/deliveries/${deliveryId}/redeliver`),
   }
 }
+
+export type PreviewTokensClient = {
+  mint: (body: { key?: string; locale?: string }) => request.Test
+}
+
+/** The mint route of one environment, as whoever `auth` names. */
+export function previewTokens(
+  app: INestApplication,
+  auth: TestAuth,
+  projectSlug: string,
+  envKey: string,
+): PreviewTokensClient {
+  const path = `/api/v1/projects/${projectSlug}/envs/${envKey}/preview-tokens`
+  return {
+    mint: (body) => authorize(request(app.getHttpServer()).post(path), auth).send(body),
+  }
+}
