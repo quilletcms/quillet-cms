@@ -1,13 +1,20 @@
 import type { INestApplication } from '@nestjs/common'
 import { getModelToken } from '@nestjs/mongoose'
 import { Types, type Model } from 'mongoose'
+import { randomBytes } from 'node:crypto'
+import request from 'supertest'
 import {
   Environment,
   type EnvironmentDocument,
 } from '../src/environments/schemas/environment.schema'
 import { RETRY_DELAYS_MS } from '../src/webhooks/backoff'
 import { Clock } from '../src/webhooks/clock'
-import { CLAIM_LOCK_MS, DeliveryRunner } from '../src/webhooks/runner'
+import {
+  CANCELLED_ENVIRONMENT,
+  CANCELLED_SECRET,
+  CLAIM_LOCK_MS,
+  DeliveryRunner,
+} from '../src/webhooks/runner'
 import {
   WebhookDelivery,
   type WebhookDeliveryDocument,
@@ -377,6 +384,83 @@ describe('webhook delivery', () => {
     expect(await worker.runOnce()).toBe(1)
     expect(await row(id)).toMatchObject({ status: 'delivered', attempts: 2 })
     expect(JSON.parse(receiver.requests[0].body).attempt).toBe(2)
+  })
+
+  it('cancels a row whose secret will not open, and sends nothing', async () => {
+    const hook = await seedWebhook(app, {
+      projectId: project.id,
+      events: ['content.published'],
+      url: receiver.url,
+    })
+    // Sealed under a key this deployment does not have: a `WEBHOOK_SECRET_KEY`
+    // that was lost or swapped, which is the only way this happens in anger.
+    const stranger = new SecretBox(randomBytes(32))
+    await subscriptions.updateOne(
+      { _id: hook.id },
+      { $set: { secretEnc: stranger.seal('whsec_sealed_elsewhere', hook.id) } },
+    )
+    const id = await seedDelivery(app, {
+      subscriptionId: hook.id,
+      projectId: project.id,
+      nextAttemptAt: now,
+    })
+
+    expect(await worker.runOnce()).toBe(1)
+    const stored = await row(id)
+    expect(stored).toMatchObject({
+      status: 'failed',
+      attempts: 1,
+      lastError: CANCELLED_SECRET,
+      lastCode: null,
+      response: null,
+      nextAttemptAt: null,
+      lockedUntil: null,
+    })
+    expect(stored?.completedAt).toEqual(now)
+    // The one entry the sheet shows, with no code and no duration: nothing was sent.
+    expect(stored?.log).toEqual([{ at: now, code: null, error: CANCELLED_SECRET, durationMs: 0 }])
+    expect(receiver.requests).toHaveLength(0)
+  })
+
+  it('cancels what was waiting on an environment when the environment is deleted', async () => {
+    const hook = await seedWebhook(app, {
+      projectId: project.id,
+      // Not subscribed to `environment.deleted`: the delete writes no row of
+      // its own here, so what is left is only what it cancelled.
+      events: ['content.published'],
+      url: receiver.url,
+    })
+    const doomed = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${project.slug}/environments`)
+      .set('Cookie', cookie)
+      .send({ key: 'doomed', name: 'Doomed' })
+      .expect(201)
+    const id = await seedDelivery(app, {
+      subscriptionId: hook.id,
+      projectId: project.id,
+      envId: doomed.body.id as string,
+      nextAttemptAt: now,
+    })
+
+    await request(app.getHttpServer())
+      .delete(`/api/v1/projects/${project.slug}/environments/doomed`)
+      .set('Cookie', cookie)
+      .expect(200)
+
+    // Cancelled in the delete's own transaction, not hours later when the row
+    // next came due.
+    expect(await row(id)).toMatchObject({
+      status: 'failed',
+      attempts: 0,
+      log: [],
+      lastError: CANCELLED_ENVIRONMENT,
+      nextAttemptAt: null,
+      lockedUntil: null,
+    })
+    expect((await row(id))?.completedAt).not.toBeNull()
+    await worker.runOnce()
+    expect(receiver.requests.some((r) => r.headers['quillet-delivery'] === id)).toBe(false)
+    expect(await row(id)).toMatchObject({ status: 'failed', attempts: 0 })
   })
 
   it('retires a row a crashed worker left on its last attempt, rather than sending a seventh', async () => {
