@@ -26,7 +26,7 @@ import { identityOf, type ParsedKey } from '../documents/key.util'
 import { PUBLISH_CHANGED, type PublishChangedEvent } from '../documents/publishing.events'
 import { checkMayWriteAll } from '../documents/sync-source'
 import { newSchemaBatchCache, type SchemaBatchCache } from '../schemas/schemas.service'
-import type { DeletedItem } from '../webhooks/events'
+import type { ContentItem, DeletedItem } from '../webhooks/events'
 import { WebhooksOutbox } from '../webhooks/outbox'
 import { classify, type DiffStatus, type LocalEntry, type RemoteEntry } from './classify'
 import {
@@ -109,7 +109,12 @@ type FolderSettingsByKey = Map<string, EffectiveFolderSettings>
  * — but it is the difference between a write a reader can see and one they
  * cannot, so `announce` cannot do its job without it.
  */
-type AppliedWrite = { result: BulkResult; revived: boolean }
+type AppliedWrite = {
+  result: BulkResult
+  revived: boolean
+  /** What a `content.published` row says about this revive, or `null` (§4.2). */
+  revivedItem: ContentItem | null
+}
 
 /**
  * A 403 that names every entry it refused.
@@ -253,9 +258,9 @@ export class SyncService {
           settings,
           newSchemaBatchCache(),
         )
-        // After the commit, beside the events: the revives wrote their own rows
-        // through `writeInSession`, so either is reason enough to nudge.
-        if (enqueued > 0 || revived.size > 0) this.outbox.wake()
+        // After the commit, beside the events. Every row this push wrote — the
+        // revives' and the deletions' — is counted in `enqueued`.
+        if (enqueued > 0) this.outbox.wake()
         await this.announce(ctx, results, revived)
         return results
       } catch (err) {
@@ -357,6 +362,7 @@ export class SyncService {
     const session = await this.connection.startSession()
     let results: BulkResult[] = []
     let revived = new Set<string>()
+    let revivedItems: ContentItem[] = []
     let deleted: DeletedItem[] = []
     let enqueued = 0
     try {
@@ -368,6 +374,7 @@ export class SyncService {
         const now = new Date()
         results = []
         revived = new Set()
+        revivedItems = []
         deleted = []
         enqueued = 0
         await this.assertBases(session, ctx, writes, deletions)
@@ -413,12 +420,15 @@ export class SyncService {
         )
 
         // Filled by request index, so applying them out of order does not
-        // reorder what the caller is told.
+        // reorder what the caller is told — nor the items of the push's
+        // `content.published` row, which a consumer reads in request order.
         const written = new Array<BulkResult>(writes.length)
-        /** Records one applied write in both of the places it belongs. */
+        const revivedAt = new Array<ContentItem | null>(writes.length).fill(null)
+        /** Records one applied write in each of the places it belongs. */
         const record = (write: BatchWrite, applied: AppliedWrite): void => {
           written[write.index] = applied.result
           if (applied.revived) revived.add(identityOf(write.parsed.key, write.locale))
+          revivedAt[write.index] = applied.revivedItem
         }
         for (const write of indexes) {
           record(write, await this.applyWrite(session, ctx, write, settings, schemas, bases))
@@ -435,6 +445,7 @@ export class SyncService {
           record(write, await this.applyWrite(session, ctx, write, binding, schemas, bases))
         }
         results.push(...written)
+        revivedItems = revivedAt.filter((item): item is ContentItem => item !== null)
         // Every deletion of the batch, guarded together and before any of them
         // is applied: a push is one decision, so a component still in use
         // refuses the whole thing with every referrer named — the shape a
@@ -452,10 +463,20 @@ export class SyncService {
           results.push(applied.result)
           if (applied.deleted) deleted.push(applied.deleted)
         }
-        // One row for the push, every deletion in it (§4.2): a push removing
-        // five hundred files is one event to a consumer. After the last write.
+        // One row per kind for the whole push (§4.2): a push reviving two
+        // hundred keys is one event to a consumer, and so is one removing five
+        // hundred files. After the last write, and sharing the push's `now`.
+        if (revivedItems.length > 0) {
+          enqueued += await this.outbox.enqueue(session, {
+            projectId: ctx.project._id,
+            envId: ctx.environment._id,
+            type: 'content.published',
+            occurredAt: now,
+            data: { items: revivedItems },
+          })
+        }
         if (deleted.length > 0) {
-          enqueued = await this.outbox.enqueue(session, {
+          enqueued += await this.outbox.enqueue(session, {
             projectId: ctx.project._id,
             envId: ctx.environment._id,
             type: 'content.deleted',
@@ -582,6 +603,7 @@ export class SyncService {
           version: outcome.view.version,
         },
         revived: outcome.revived,
+        revivedItem: outcome.revivedItem,
       }
     } catch (err) {
       // A type conflict is only knowable once the document has been read, so it

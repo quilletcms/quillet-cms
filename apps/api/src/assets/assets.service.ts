@@ -478,8 +478,8 @@ export class AssetsService {
 
   async patch(ctx: AssetContext, id: string, input: PatchAssetInput): Promise<AssetView> {
     const asset = await this.rowOf(ctx, id)
-    /** Which of the two fields §4.2 names actually moved. */
-    const changed: ('name' | 'alt')[] = []
+    /** Which of the three fields §4.2 names actually moved. */
+    const changed: ('name' | 'alt' | 'visibility')[] = []
     if (input.name !== undefined) {
       // Normalised *first*, then refused when nothing is left: `upload.png` is
       // a fallback for a filename the client never sent, not for a form
@@ -497,7 +497,10 @@ export class AssetsService {
       if (input.alt !== asset.alt) changed.push('alt')
       asset.alt = input.alt
     }
-    if (input.visibility !== undefined) asset.visibility = input.visibility
+    if (input.visibility !== undefined) {
+      if (input.visibility !== asset.visibility) changed.push('visibility')
+      asset.visibility = input.visibility
+    }
     if (input.folderId !== undefined) {
       asset.folderId =
         input.folderId === null

@@ -867,6 +867,7 @@ describe('the retry schedule', () => {
     expect(nextAttemptAt(6, MAX_ATTEMPTS, failedAt)).toBeNull()
   })
 
+  // Corrected to 14 h 36 m in spec §6.4 (Task 2).
   it('adds up to fifteen hours and thirty-six minutes end to end', () => {
     expect(RETRY_DELAYS_MS.reduce((sum, delay) => sum + delay, 0)).toBe(15 * 3_600_000 + 36 * 60_000)
   })

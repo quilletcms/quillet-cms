@@ -173,6 +173,28 @@ describe('the webhook outbox', () => {
     })
   })
 
+  it('writes one content.published row for every revive of a sync/bulk push', async () => {
+    const syncing = sync(app, cookie, project.slug, 'prod')
+    const body = (key: string) => ({ key, locale: 'en-US', type: 'md', content: `# ${key}` })
+    await syncing.bulk({ documents: [body('docs/r1'), body('docs/r2')] }).expect(200)
+    await content.publish([{ key: 'docs/r1' }, { key: 'docs/r2' }]).expect(200)
+    await content.del('docs/r1', 'en-US').expect(204)
+    await content.del('docs/r2', 'en-US').expect(204)
+
+    const before = (await rowsFor(onProd, 'content.published')).length
+    // The same bodies: nothing is appended, and both keys are live again.
+    await syncing.bulk({ documents: [body('docs/r1'), body('docs/r2')] }).expect(200)
+    const rows = await rowsFor(onProd, 'content.published')
+    // One delivery for the push, not one per key.
+    expect(rows).toHaveLength(before + 1)
+    expect(rows.at(-1)?.payload.data).toEqual({
+      items: [
+        { key: 'docs/r1', locale: 'en-US', version: 1 },
+        { key: 'docs/r2', locale: 'en-US', version: 1 },
+      ],
+    })
+  })
+
   it('writes one schema.published row for the schemas of a publish batch', async () => {
     await content
       .put('_schemas/hero', 'en-US', { type: 'json', content: { type: 'object' } })

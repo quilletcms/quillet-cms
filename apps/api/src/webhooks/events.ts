@@ -42,7 +42,7 @@ export type WebhookEventData = {
   /** An unpublished schema has `version: null`. */
   'schema.published': { items: { name: string; version: number | null }[] }
   'asset.created': { asset: { id: string; mime: string; size: number } }
-  'asset.updated': { asset: { id: string }; changed: ('name' | 'alt')[] }
+  'asset.updated': { asset: { id: string }; changed: ('name' | 'alt' | 'visibility')[] }
   'asset.deleted': { asset: { id: string } }
   'environment.created': { environment: { key: string; name: string } }
   'environment.deleted': { environment: { key: string } }
