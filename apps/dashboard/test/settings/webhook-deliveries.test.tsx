@@ -39,7 +39,12 @@ describe('sending a test event', () => {
     await pick('Send test event')
     const status = await screen.findByRole('status', { name: 'Test event' })
     await waitFor(() => expect(status).toHaveTextContent('Failed — The endpoint answered 503.'))
-    await userEvent.click(within(status).getByRole('button', { name: 'View deliveries' }))
+    // Beside the live region rather than inside it: a region is announced
+    // whole each time it changes, and a button in one is read out as part of
+    // the news every time (spec §9.4). The banner is its parent.
+    await userEvent.click(
+      within(status.parentElement!).getByRole('button', { name: 'View deliveries' }),
+    )
     const sheet = await screen.findByRole('dialog', { name: 'Deliveries · Marketing site' })
     expect(within(sheet).getAllByText('Test event').length).toBeGreaterThan(0)
   })

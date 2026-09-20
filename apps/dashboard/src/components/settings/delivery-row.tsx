@@ -4,7 +4,22 @@ import { useDelivery, useRedeliver, type DeliveryView } from '@/api/hooks/webhoo
 import { eventLabel } from '@/lib/webhook-events'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { relativeTime } from '@/lib/relative-time'
+import { JUST_NOW, relativeTime } from '@/lib/relative-time'
+
+/**
+ * When the next attempt is due, in words (spec §10.6).
+ *
+ * `relativeTime` is written for the past and says "just now" for anything
+ * inside a minute in either direction — which reads as a lie about an attempt
+ * that has not happened yet, and "just now" is exactly where a waiting row
+ * spends its first minute: the first retry is scheduled a minute out and a
+ * redelivery is scheduled for the instant it is asked for. "Shortly" is the
+ * same fact, forwards.
+ */
+function nextAttemptLine(iso: string): string {
+  const when = relativeTime(iso)
+  return when === JUST_NOW ? 'Next attempt shortly' : `Next attempt ${when}`
+}
 
 /** The four statuses of §3.2, in the words the sheet's filter uses (spec §10.6). */
 export function deliveryStatusLabel(status: DeliveryView['status']): string {
@@ -67,9 +82,7 @@ export function DeliveryRow({ slug, webhookId, delivery, onRedelivered }: Delive
             {relativeTime(when)}
           </time>
           {delivery.status === 'pending' && delivery.nextAttemptAt ? (
-            <span className="text-muted-foreground">
-              Next attempt {relativeTime(delivery.nextAttemptAt)}
-            </span>
+            <span className="text-muted-foreground">{nextAttemptLine(delivery.nextAttemptAt)}</span>
           ) : null}
         </div>
 

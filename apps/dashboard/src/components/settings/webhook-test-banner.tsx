@@ -46,17 +46,20 @@ interface WebhookTestBannerProps {
  * was sent from (spec §10.5).
  *
  * One at a time, and a new send replaces the last — two banners about two
- * endpoints would be two answers to one question. `role="status"` rather than
- * an alert even for a failure: the person pressed the button a second ago and
- * is looking at the place the answer appears; interrupting them with it would
- * be shouting the thing they asked for.
+ * endpoints would be two answers to one question. `status` rather than an
+ * alert even for a failure: the person pressed the button a second ago and is
+ * looking at the place the answer appears; interrupting them with it would be
+ * shouting the thing they asked for. `live` rather than a `role` of our own:
+ * a failed banner carries "View deliveries", and with an action the `Banner`'s
+ * region is the text inside it — a `role` here would have left an outer
+ * `status` wrapped around an inner `alert`, two regions for one sentence.
  */
 export function WebhookTestBanner({ result, onViewDeliveries }: WebhookTestBannerProps) {
   const tone = result.kind === 'delivered' ? 'success' : result.kind === 'failed' ? 'error' : 'info'
   return (
     <Banner
       tone={tone}
-      role="status"
+      live="status"
       aria-label="Test event"
       action={
         result.kind === 'failed' ? (
