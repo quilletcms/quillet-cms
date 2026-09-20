@@ -145,8 +145,11 @@ export type ResolvedMeta = {
   fallbacks: string[]
   /** The version number of `resolvedLocale`'s document, not of the merge. */
   version: number
-  /** When that version went live, as ISO 8601. */
-  publishedAt: string
+  /**
+   * When that version went live, as ISO 8601 — `null` in a preview of a
+   * version that has not, which includes every document that never has.
+   */
+  publishedAt: string | null
   /**
    * The hash of *this* answer — key, locale, type and merged content — which
    * is what the delivery API's ETag is built from.
@@ -169,6 +172,13 @@ export type ResolvedMeta = {
    * found, so a client has one thing to check rather than a count to compare.
    */
   refsTruncated?: true
+  /**
+   * Present, and `true`, exactly when this answer came from a preview token:
+   * the body is the draft, not what a reader is being served. Absent on every
+   * published read, so nothing about a published answer — its shape, its hash
+   * or its ETag — moved when previewing was added.
+   */
+  preview?: true
   /**
    * Every asset pointer in the body, in the order a walk of it meets them, with
    * paths re-based onto the root as `refs` are.

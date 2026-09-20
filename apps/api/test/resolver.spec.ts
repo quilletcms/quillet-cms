@@ -61,9 +61,11 @@ describe('locale fallback resolution', () => {
       api,
       ctx,
       // The depth is explicit because `resolve` has no default: these fixtures
-      // hold no references, so the number only has to be a legal one.
+      // hold no references, so the number only has to be a legal one. The
+      // source is explicit for the same reason, and this suite is about what a
+      // reader gets.
       resolve: (key, locale, at = null) =>
-        resolver.resolve(ctx, key, locale, at, DEFAULT_REF_DEPTH),
+        resolver.resolve(ctx, key, locale, at, DEFAULT_REF_DEPTH, 'published'),
       publishedAt: async (key, locale, version) => {
         const history = await api.versions(key, locale).expect(200)
         const entry = (history.body.items as { number: number; publishedAt: string }[]).find(
