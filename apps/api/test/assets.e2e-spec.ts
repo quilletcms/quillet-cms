@@ -17,12 +17,17 @@ import { ASSET_STORE, type AssetStore } from '../src/assets/store/asset-store'
 import { UNSAFE_SVG } from '../src/assets/svg-scanner'
 import { Project, type ProjectDocument } from '../src/projects/schemas/project.schema'
 import {
+  WebhookDelivery,
+  type WebhookDeliveryDocument,
+} from '../src/webhooks/schemas/webhook-delivery.schema'
+import {
   assets,
   basicAuth,
   createKey,
   createProject,
   FIXTURES,
   registerAndLogin,
+  seedWebhook,
   type AssetsClient,
 } from './helpers/factory'
 import { withTestApp, type TestApp } from './setup'
@@ -205,6 +210,37 @@ describe('the asset management api', () => {
       expect(await rows.countDocuments({ projectId: new Types.ObjectId(projectId) })).toBe(
         await rows.countDocuments({ projectId }),
       )
+    })
+
+    it('writes asset.created, asset.updated and asset.deleted rows, and nothing for a dedup hit', async () => {
+      const { api, projectId } = await fixture()
+      const deliveries = app.get<Model<WebhookDeliveryDocument>>(
+        getModelToken(WebhookDelivery.name),
+      )
+      const hook = await seedWebhook(app, {
+        projectId,
+        events: ['asset.created', 'asset.updated', 'asset.deleted'],
+        envIds: [new Types.ObjectId()],
+      })
+      const uploaded = await api.upload('pixel.png', { alt: 'A pixel' }).expect(201)
+      await api.upload('pixel.png').expect(200) // the same bytes: no row
+      await api.patch(uploaded.body.id, { alt: 'One pixel' }).expect(200)
+      await api.patch(uploaded.body.id, { alt: 'One pixel' }).expect(200) // nothing moved: no row
+      await api.patch(uploaded.body.id, { visibility: 'private' }).expect(200)
+      await api.del(uploaded.body.id).expect(204)
+      const rows = await deliveries.find({ subscriptionId: hook.id }).sort({ _id: 1 }).lean().exec()
+      // The filter names an environment nothing uses; asset events are
+      // project-wide and reach it anyway.
+      expect(rows.map((row) => [row.event, row.envId, row.payload.data])).toEqual([
+        [
+          'asset.created',
+          null,
+          { asset: { id: uploaded.body.id, mime: 'image/png', size: uploaded.body.size } },
+        ],
+        ['asset.updated', null, { asset: { id: uploaded.body.id }, changed: ['alt'] }],
+        ['asset.updated', null, { asset: { id: uploaded.body.id }, changed: ['visibility'] }],
+        ['asset.deleted', null, { asset: { id: uploaded.body.id } }],
+      ])
     })
 
     it('records the orientation a viewer sees and strips EXIF from the stored bytes', async () => {

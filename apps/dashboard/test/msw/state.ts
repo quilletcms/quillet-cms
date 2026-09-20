@@ -2,12 +2,17 @@ import type { AuthOptionsView } from '@/api/hooks/auth'
 import {
   assetId,
   DEFAULT_LOCALE,
+  deliveryId,
   folderDefaults,
   fx,
   keyBindings,
+  NOW,
   pdfBytes,
   resetAssetCounter,
   resetFolderCounter,
+  resetWebhookCounters,
+  webhookId,
+  type DeliveryDetailView,
   type DocumentView,
   type EnvironmentView,
   type FolderView,
@@ -18,6 +23,7 @@ import {
   type StoredAsset,
   type UserView,
   type VersionView,
+  type WebhookView,
 } from './fixtures'
 
 /** The role the signed-in person holds in every project the handlers serve. */
@@ -112,6 +118,19 @@ export type HandlerState = {
   assetMaxBytes: number
   /** Uploads left before the limiter answers 429; `null` never limits. */
   uploadsUntilRateLimited: number | null
+  /** A project's webhook subscriptions, oldest first, at most twenty (§3.1). */
+  webhooks: WebhookView[]
+  /**
+   * The log, by subscription id, newest first — the order the listing serves
+   * and the order a redelivery is prepended in.
+   */
+  deliveries: Map<string, DeliveryDetailView[]>
+  /**
+   * Test events left in this minute for the whole double (§9.5 caps it per
+   * subscription; one counter is enough to reach the 429 from a test, and the
+   * double says so).
+   */
+  testEventsLeft: number
 }
 
 /** The folders that hand their json documents a schema, in the seeded world. */
@@ -257,6 +276,26 @@ function seed(): HandlerState {
     keyBindings.set(document.key, document.schema)
   }
 
+  resetWebhookCounters()
+  const webhook: WebhookView = { ...structuredClone(fx.webhookView), id: webhookId() }
+  // Three deliveries so a page of two leaves a `nextCursor`: two that landed
+  // and one that did not, which is the filter's only honest test.
+  const log: DeliveryDetailView[] = [
+    { ...structuredClone(fx.deliveryDetail), id: deliveryId(2) },
+    {
+      ...structuredClone(fx.deliveryDetail),
+      id: deliveryId(1),
+      status: 'failed',
+      attempts: 6,
+      lastCode: 503,
+      lastError: 'The endpoint answered 503.',
+      completedAt: NOW,
+      response: 'Service Unavailable',
+      log: [{ at: NOW, code: 503, error: 'The endpoint answered 503.', durationMs: 87 }],
+    },
+    { ...structuredClone(fx.deliveryDetail), id: deliveryId(0), event: 'content.deleted' },
+  ]
+
   // Every row is copied out of `fx`, never referenced — and copied *deeply*.
   // The handlers write through the objects they are given — revoking a key
   // sets `revokedAt` on the row it found, a project PATCH replaces `locales` —
@@ -297,6 +336,9 @@ function seed(): HandlerState {
     quotaBytes: 5 * 1024 ** 3,
     assetMaxBytes: 26214400,
     uploadsUntilRateLimited: null,
+    webhooks: [webhook],
+    deliveries: new Map([[webhook.id, log]]),
+    testEventsLeft: 10,
   }
 }
 

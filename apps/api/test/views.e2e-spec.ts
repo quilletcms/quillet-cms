@@ -22,6 +22,13 @@ import { localeCatalogueSchema } from '../src/locales/views.schema'
 import { memberViewSchema, projectViewSchema } from '../src/projects/views.schema'
 import { bulkResponseSchema, diffResponseSchema } from '../src/sync/views.schema'
 import {
+  createdWebhookViewSchema,
+  deliveryDetailViewSchema,
+  deliveryPageSchema,
+  deliveryViewSchema,
+  webhookViewSchema,
+} from '../src/webhooks/views.schema'
+import {
   assets,
   basicAuth,
   createKey,
@@ -30,6 +37,7 @@ import {
   docs,
   registerAndLogin,
   sync,
+  webhooks,
   type AssetsClient,
   type DeliveryClient,
   type DocumentsClient,
@@ -238,6 +246,34 @@ describe('the documented response shapes', () => {
     const unpublish = await content.unpublish([{ key: 'docs/guides/intro', locale: 'en-US' }])
     expect(unpublish.status).toBe(200)
     expectMatches(publishResponseSchema, unpublish.body)
+  })
+
+  it('answers webhook routes as `WebhookView`, `CreatedWebhookView`, `DeliveryView` and `DeliveryDetailView` describe', async () => {
+    const api = webhooks(app, owner.cookie, project.slug)
+    const created = await api.create({
+      name: 'Views',
+      url: 'http://127.0.0.1:9/never',
+      events: ['content.published'],
+      envs: ['prod'],
+    })
+    expect(created.status).toBe(201)
+    expectMatches(createdWebhookViewSchema, created.body)
+    const listed = await api.list()
+    expect(listed.status).toBe(200)
+    expectMatches(z.array(webhookViewSchema), listed.body)
+    // A row the publish above wrote, pending: no receiver is needed for the shapes.
+    const publish = await content.publish([{ key: 'docs/guides/intro', locale: 'en-US' }])
+    expect(publish.status).toBe(200)
+    const page = await api.deliveries(created.body.id)
+    expect(page.status).toBe(200)
+    expectMatches(deliveryPageSchema, page.body)
+    expect(page.body.items.length).toBeGreaterThan(0)
+    const detail = await api.delivery(created.body.id, page.body.items[0].id)
+    expect(detail.status).toBe(200)
+    expectMatches(deliveryDetailViewSchema, detail.body)
+    const again = await api.redeliver(created.body.id, page.body.items[0].id)
+    expect(again.status).toBe(201)
+    expectMatches(deliveryViewSchema, again.body)
   })
 
   it('answers sync routes as `DiffResponse` and `BulkResponse` describe', async () => {

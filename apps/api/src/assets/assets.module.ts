@@ -9,6 +9,7 @@ import {
 import { Document, DocumentSchema } from '../documents/schemas/document.schema'
 import { KeysModule } from '../keys/keys.module'
 import { ProjectsModule } from '../projects/projects.module'
+import { WebhooksCoreModule } from '../webhooks/webhooks-core.module'
 import { AssetSigner } from './asset-signer'
 import { AssetUrls } from './asset-urls'
 import { AssetsController } from './assets.controller'
@@ -42,6 +43,9 @@ import { VariantsService } from './variants.service'
     // the quota counter and the references route read. `ProjectsModule` does
     // not import this one, so there is no cycle.
     ProjectsModule,
+    // The outbox: an upload, a rename and a delete each write their webhook row
+    // in the same session as the metadata write.
+    WebhooksCoreModule,
     MongooseModule.forFeature([
       { name: Asset.name, schema: AssetSchema },
       { name: AssetFolder.name, schema: AssetFolderSchema },

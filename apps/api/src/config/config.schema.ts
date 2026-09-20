@@ -33,6 +33,12 @@ export const IMPORT_MAX_BYTES_DEFAULT = '256mb'
 /** The default patience of a graceful shutdown, in milliseconds. */
 export const SHUTDOWN_GRACE_MS_DEFAULT = 10_000
 
+/** How long one webhook attempt waits for the whole response (§6.3). */
+export const WEBHOOK_TIMEOUT_MS_DEFAULT = 10_000
+
+/** Deliveries per minute per subscription before the rest wait (§7.3). */
+export const WEBHOOK_RATE_LIMIT_DEFAULT = 60
+
 /**
  * What an upload may sniff as, by default (§5.2).
  *
@@ -91,6 +97,23 @@ const allowList = z
   .transform((text) =>
     [...new Set(text.split(',').map((t) => t.trim().toLowerCase()))].filter(Boolean),
   )
+
+/**
+ * A switch spelled `0` or `1` and nothing else: `true`, `yes` and `on` are
+ * refused, because a variable that accepted several spellings of "on" would
+ * one day accept a misspelling of "off".
+ */
+const flag = (fallback: '0' | '1') =>
+  z
+    .enum(['0', '1'], 'must be 0 or 1')
+    .default(fallback)
+    .transform((value) => value === '1')
+
+/** Exactly 32 bytes of standard base64, the shape `openssl rand -base64 32` writes. */
+const base64Key32 = z
+  .string('required: 32 bytes, base64 (openssl rand -base64 32)')
+  .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'must be standard base64 (openssl rand -base64 32)')
+  .refine((value) => Buffer.from(value, 'base64').length === 32, 'must decode to exactly 32 bytes')
 
 // `z.url()` is the zod 4 spelling of the URL format check. It parses with the
 // WHATWG URL parser, so it accepts any scheme — `mongodb://`, `mongodb+srv://`
@@ -266,6 +289,22 @@ const shape = z.object({
   // The variant route's memory ceiling. See `AssetConfig.transformConcurrency`
   // for where the four comes from.
   ASSET_TRANSFORM_CONCURRENCY: z.coerce.number().int().positive().default(4),
+  // Encrypts every subscription's secret at rest (§7.1). Required: a
+  // deployment that could mint subscriptions it cannot sign for is worse than
+  // one that refuses to start. Losing it means a rotate per subscription.
+  WEBHOOK_SECRET_KEY: base64Key32,
+  // `1` accepts `http://` webhook URLs. Local development and the suites; never
+  // production. A separate switch from the private-network one because they
+  // are separate decisions (§7.2).
+  WEBHOOK_ALLOW_HTTP: flag('0'),
+  // `1` lets a webhook reach private, loopback and link-local addresses — a
+  // consumer in the same cluster, and the suites' receiver on 127.0.0.1.
+  WEBHOOK_ALLOW_PRIVATE_NETWORKS: flag('0'),
+  WEBHOOK_TIMEOUT_MS: z.coerce.number().int().positive().default(WEBHOOK_TIMEOUT_MS_DEFAULT),
+  WEBHOOK_RATE_LIMIT: z.coerce.number().int().positive().default(WEBHOOK_RATE_LIMIT_DEFAULT),
+  // `0` keeps this process from running the delivery loop: the e2e suites,
+  // which drive delivery by hand, and a future dedicated worker deployment.
+  WEBHOOK_WORKER: flag('1'),
 })
 
 /** What an `s3` backend cannot be configured without. */
@@ -352,6 +391,18 @@ export type AppConfig = {
   dashboardDist: string
   auth: AuthConfig
   assets: AssetConfig
+  webhooks: WebhookConfig
+}
+
+/** The webhook slice's settings, decoded once (§8). */
+export type WebhookConfig = {
+  /** The 32 raw bytes, not the base64: what `SecretBox` takes. */
+  secretKey: Buffer
+  allowHttp: boolean
+  allowPrivateNetworks: boolean
+  timeoutMs: number
+  rateLimit: number
+  worker: boolean
 }
 
 /**
@@ -513,6 +564,14 @@ export function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
       uploadRateLimit: v.ASSET_UPLOAD_RATE_LIMIT,
       uploadRateLimitWindowMs: v.ASSET_UPLOAD_RATE_LIMIT_WINDOW_MS,
       transformConcurrency: v.ASSET_TRANSFORM_CONCURRENCY,
+    },
+    webhooks: {
+      secretKey: Buffer.from(v.WEBHOOK_SECRET_KEY, 'base64'),
+      allowHttp: v.WEBHOOK_ALLOW_HTTP,
+      allowPrivateNetworks: v.WEBHOOK_ALLOW_PRIVATE_NETWORKS,
+      timeoutMs: v.WEBHOOK_TIMEOUT_MS,
+      rateLimit: v.WEBHOOK_RATE_LIMIT,
+      worker: v.WEBHOOK_WORKER,
     },
   }
 }

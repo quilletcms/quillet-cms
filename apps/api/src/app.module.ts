@@ -19,6 +19,8 @@ import { KeysModule } from './keys/keys.module'
 import { LocalesModule } from './locales/locales.module'
 import { ProjectsModule } from './projects/projects.module'
 import { SyncModule } from './sync/sync.module'
+import { WebhooksCoreModule } from './webhooks/webhooks-core.module'
+import { WebhooksModule } from './webhooks/webhooks.module'
 
 @Module({
   imports: [
@@ -39,6 +41,8 @@ import { SyncModule } from './sync/sync.module'
     AssetsModule,
     DeliveryModule,
     SyncModule,
+    WebhooksCoreModule,
+    WebhooksModule,
     ImportModule,
     // Last, so every API route is registered before the dashboard's catch-all
     // fallback is. Nest adds `ServeStaticModule`'s middleware in its module

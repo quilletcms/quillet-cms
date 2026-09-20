@@ -10,6 +10,7 @@ import {
 } from '../documents/schemas/document-version.schema'
 import { Document, type DocumentDocument } from '../documents/schemas/document.schema'
 import { ApiKey, type ApiKeyDocument } from '../keys/schemas/api-key.schema'
+import { WebhooksOutbox } from '../webhooks/outbox'
 import { ENVIRONMENT_DELETED, type EnvironmentDeletedEvent } from './environments.events'
 import { Environment, type EnvironmentDocument } from './schemas/environment.schema'
 import type { DeletedCounts, EnvironmentCounts } from './views'
@@ -43,6 +44,7 @@ export class EnvironmentDeletionService {
     private readonly versions: Model<DocumentVersionDocument>,
     @InjectModel(ApiKey.name) private readonly keys: Model<ApiKeyDocument>,
     private readonly events: EventEmitter2,
+    private readonly outbox: WebhooksOutbox,
   ) {}
 
   /**
@@ -115,6 +117,23 @@ export class EnvironmentDeletionService {
         // Somebody deleted it between the guard's lookup and this write. The
         // transaction aborts and the caller hears what a second attempt hears.
         if (row.deletedCount === 0) throw new NotFoundException(NO_SUCH_ENVIRONMENT)
+        // Whatever was still queued for this environment can never be
+        // delivered as anything but a cancellation — §6.3 would look the
+        // environment up and find nothing — so it is closed here rather than
+        // hours later when the schedule brings it round.
+        const now = new Date()
+        await this.outbox.cancelForEnvironment(session, environment._id, now)
+        // After the last write of the transaction (§5), and after that
+        // cancellation so it is not caught by it: the environment going and
+        // the row saying so commit together, and the default's refusal above
+        // means a refused delete leaves no row at all.
+        await this.outbox.enqueue(session, {
+          projectId: environment.projectId,
+          envId: environment._id,
+          type: 'environment.deleted',
+          occurredAt: now,
+          data: { environment: { key: environment.key } },
+        })
         deleted = {
           documents: documents.deletedCount,
           versions: versions.deletedCount,
@@ -127,6 +146,7 @@ export class EnvironmentDeletionService {
     // Unreachable: `withTransaction` propagates whatever the callback threw.
     if (!deleted) throw new Error('The environment transaction committed nothing.')
 
+    this.outbox.wake()
     const event: EnvironmentDeletedEvent = {
       projectId: environment.projectId.toString(),
       envId: environment._id.toString(),

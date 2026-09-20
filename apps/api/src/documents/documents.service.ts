@@ -80,6 +80,8 @@ import {
   SchemasService,
   type SchemaBatchCache,
 } from '../schemas/schemas.service'
+import type { ContentItem } from '../webhooks/events'
+import { WebhooksOutbox } from '../webhooks/outbox'
 import {
   defaultLocaleBodies,
   hasLiveBase,
@@ -171,7 +173,23 @@ export type WriteOutcome = {
    * changes what the environment serves.
    */
   revived: boolean
+  /**
+   * What a `content.published` row would say about this revive, or `null` when
+   * the write revived nothing — or revived a document that was serving nothing,
+   * which puts no key back into delivery.
+   *
+   * Returned rather than enqueued here, because whose row it is depends on the
+   * caller: a single `PUT` is one delivery with one item, and a push reviving
+   * two hundred keys is one delivery with two hundred (§4.2). Enqueuing per
+   * document would be the fan-out that rule exists to prevent.
+   */
+  revivedItem: ContentItem | null
 }
+
+/** What a delete did, in the terms the caller's outbox row needs. */
+export type RemoveOutcome = { deleted: boolean; wasPublished: boolean; at: Date }
+
+const NOT_DELETED: RemoveOutcome = { deleted: false, wasPublished: false, at: new Date(0) }
 
 const COULD_NOT_DELETE = 'Could not delete the document.'
 
@@ -299,6 +317,7 @@ export class DocumentsService {
     // through the service that owns them rather than a model of its own.
     private readonly assets: AssetsService,
     private readonly events: EventEmitter2,
+    private readonly outbox: WebhooksOutbox,
   ) {}
 
   /**
@@ -328,8 +347,12 @@ export class DocumentsService {
         // instant this commits. Only a revive — an ordinary draft write
         // changes nothing a reader can see, and raising this for one would
         // retire every listing of the environment on every save.
-        if (outcome.revived)
+        if (outcome.revived) {
+          // `writeInSession` wrote the `content.published` row in the same
+          // transaction; this is only the nudge.
+          this.outbox.wake()
           await this.announceLiveChange(ctx, prepared.parsed.key, prepared.locale)
+        }
         return outcome.view
       } catch (err) {
         if (!isLostRace(err)) throw err
@@ -360,8 +383,10 @@ export class DocumentsService {
     // barred from a `dashboard`-only folder could still learn, key by key,
     // which documents that folder holds.
     const checked = await assertMayWrite(this.folders, ctx, parsed)
-    const deleted = await this.removeOnce(ctx, parsed, wanted, checked)
-    if (!deleted) throw new NotFoundException(NO_SUCH_DOCUMENT)
+    const outcome = await this.removeOnce(ctx, parsed, wanted, checked)
+    if (!outcome.deleted) throw new NotFoundException(NO_SUCH_DOCUMENT)
+
+    this.outbox.wake()
 
     // The same event a publish raises, and for the same reason: a document
     // that was live is not live any more, and a cache that only heard about
@@ -416,6 +441,10 @@ export class DocumentsService {
    * `assertDeletableAll` guards every deletion together so a push is refused
    * once, with every referrer named, rather than at whichever deletion happened
    * to be reached first.
+   *
+   * Answers `wasPublished` — read from the row before anything moves, because
+   * the delete leaves the pointer alone — so the caller's `content.deleted`
+   * row can say whether delivery was serving the key.
    */
   async removeInSession(
     session: ClientSession | null,
@@ -424,12 +453,14 @@ export class DocumentsService {
     locale: string,
     _checked: EffectiveFolderSettings,
     guardReferences = false,
-  ): Promise<boolean> {
+  ): Promise<RemoveOutcome> {
     const document = await this.documents
       .findOne(documentFilter(ctx, parsed.key, locale))
       .session(session)
       .exec()
-    if (!document) return false
+    if (!document) return NOT_DELETED
+
+    const wasPublished = document.publishedVersionId !== null
 
     // After the existence probe on purpose: a key that holds nothing cannot be
     // deleted, and 409 "still in use" about a document that is not there would
@@ -445,13 +476,14 @@ export class DocumentsService {
     // through a row that is no longer there.
     await this.rebindTranslations(session, ctx, parsed.key, locale, document)
 
-    document.deletedAt = new Date()
+    const at = new Date()
+    document.deletedAt = at
     await document.save({ session: session ?? undefined })
     // A deleted schema is a schema that changed — whatever is holding a
     // validator compiled from it, or from something that `$ref`s it, is holding
     // a rule the environment no longer has — but the announcement belongs to
     // whoever owns the transaction, so both callers raise it after they commit.
-    return true
+    return { deleted: true, wasPublished, at }
   }
 
   /**
@@ -901,6 +933,17 @@ export class DocumentsService {
       forgetSchemaBatchCache(batch)
     }
 
+    // What is live: read once here, because the view reports it and — on a
+    // revive — the outbox row names it.
+    const published = await this.publishedVersion(document, latest, session)
+
+    // A revive of a published document puts it back into delivery without
+    // publishing anything, so it is a `content.published` to a consumer, with
+    // the version that is serving again. Handed to the caller, which owns the
+    // transaction and decides whether this is one row or one item of one.
+    const revivedItem: ContentItem | null =
+      revived && published ? { key: parsed.key, locale, version: published.number } : null
+
     return {
       view: withContent(
         toDocumentView(document, {
@@ -908,7 +951,7 @@ export class DocumentsService {
           // A save never publishes, so what is live is whatever was live
           // before it — but the response still has to say so, because it is
           // what tells the editor their change is a draft.
-          published: await this.publishedVersion(document, latest, session),
+          published,
           folderSearchable: effective.searchable,
           folderDefaultSchema: effective.defaultSchema,
           // Off the row this write already read for the merge: the answer the
@@ -920,6 +963,7 @@ export class DocumentsService {
       created,
       appended,
       revived,
+      revivedItem,
     }
   }
 
@@ -2190,14 +2234,26 @@ export class DocumentsService {
     parsed: ParsedKey,
     locale: string,
     checked: EffectiveFolderSettings,
-  ): Promise<boolean> {
+  ): Promise<RemoveOutcome> {
     const session = await this.connection.startSession()
     try {
-      let deleted = false
+      let outcome: RemoveOutcome = NOT_DELETED
       await session.withTransaction(async () => {
-        deleted = await this.removeInSession(session, ctx, parsed, locale, checked, true)
+        outcome = await this.removeInSession(session, ctx, parsed, locale, checked, true)
+        if (!outcome.deleted) return
+        // After the last write of the transaction (§5): the webhook row commits
+        // with the delete or not at all.
+        await this.outbox.enqueue(session, {
+          projectId: ctx.project._id,
+          envId: ctx.environment._id,
+          type: 'content.deleted',
+          occurredAt: outcome.at,
+          data: {
+            items: [{ key: parsed.key, locale, wasPublished: outcome.wasPublished }],
+          },
+        })
       })
-      return deleted
+      return outcome
     } finally {
       await session.endSession()
     }
@@ -2214,6 +2270,18 @@ export class DocumentsService {
       // raise mid-election, which a hand-rolled version silently would not.
       await session.withTransaction(async () => {
         outcome = await this.writeInSession(session, ctx, prepared)
+        // After the last write of the transaction (§5), and only here: this is
+        // the single-document path, so a revive is one delivery with one item.
+        // `sync/bulk` collects the items instead and writes one row per push.
+        if (outcome.revivedItem) {
+          await this.outbox.enqueue(session, {
+            projectId: ctx.project._id,
+            envId: ctx.environment._id,
+            type: 'content.published',
+            occurredAt: new Date(),
+            data: { items: [outcome.revivedItem] },
+          })
+        }
       })
 
       // Unreachable: `withTransaction` propagates whatever the callback threw.

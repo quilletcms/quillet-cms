@@ -31,6 +31,11 @@ export const TAGS = [
     description: 'Restoring a project archive: stage the metadata, upload the bytes, commit.',
   },
   { name: 'delivery', description: 'The public read API: published content, one environment.' },
+  {
+    name: 'webhooks',
+    description:
+      'Telling another system when content changed: subscriptions, their secrets, and what happened to each delivery.',
+  },
   { name: 'health', description: 'Liveness and readiness probes.' },
 ] as const
 
