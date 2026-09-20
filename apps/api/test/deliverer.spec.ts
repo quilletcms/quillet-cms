@@ -1,5 +1,6 @@
 import { WebhookDeliverer } from '../src/webhooks/deliverer'
 import { DnsResolver } from '../src/webhooks/dns-resolver'
+import { WebhookHttpClient } from '../src/webhooks/http-client'
 import { startReceiver, type Receiver } from './helpers/webhook-receiver'
 import { withTestApp, type TestApp } from './setup'
 
@@ -85,6 +86,52 @@ describe('one delivery attempt', () => {
     await closed.close()
     const result = await deliverer.send({ url: closed.url, headers: HEADERS, body: '{}' })
     expect(result).toMatchObject({
+      outcome: 'failed',
+      code: null,
+      error: 'The connection was refused.',
+      failure: 'ECONNREFUSED',
+    })
+  })
+
+  /** Rejections undici raises before a response exists, built by hand — no network. */
+  const rejectWith = (err: unknown) => {
+    jest.spyOn(harness.app.get(WebhookHttpClient), 'send').mockRejectedValue(err)
+    return deliverer.send({ url: receiver.url, headers: HEADERS, body: '{}' })
+  }
+
+  it('calls a connect that ran out of time a timeout, not a bare connection failure', async () => {
+    const cause = Object.assign(new Error('Connect Timeout Error'), {
+      name: 'ConnectTimeoutError',
+      code: 'UND_ERR_CONNECT_TIMEOUT',
+    })
+    expect(await rejectWith(new TypeError('fetch failed', { cause }))).toMatchObject({
+      outcome: 'failed',
+      code: null,
+      error: 'The endpoint did not answer within 10 seconds.',
+      failure: 'UND_ERR_CONNECT_TIMEOUT',
+    })
+  })
+
+  it('calls a kernel ETIMEDOUT a timeout too', async () => {
+    const cause = Object.assign(new Error('connect ETIMEDOUT 93.184.216.34:443'), {
+      code: 'ETIMEDOUT',
+    })
+    expect(await rejectWith(new TypeError('fetch failed', { cause }))).toMatchObject({
+      outcome: 'failed',
+      code: null,
+      error: 'The endpoint did not answer within 10 seconds.',
+      failure: 'ETIMEDOUT',
+    })
+  })
+
+  it('looks inside an AggregateError rather than naming it as the failure', async () => {
+    const refused = Object.assign(new Error('connect ECONNREFUSED 93.184.216.34:443'), {
+      code: 'ECONNREFUSED',
+    })
+    // What Happy Eyeballs raises when every address failed differently: no
+    // `code` of its own, the real reasons in `errors`.
+    const cause = new AggregateError([refused], 'All connection attempts failed')
+    expect(await rejectWith(new TypeError('fetch failed', { cause }))).toMatchObject({
       outcome: 'failed',
       code: null,
       error: 'The connection was refused.',
@@ -182,6 +229,21 @@ describe('one delivery attempt where private networks are refused', () => {
       error: 'The host resolves to a private address, which webhooks cannot reach.',
       failure: 'BlockedAddress',
     })
+    expect(receiver.requests).toHaveLength(0)
+  })
+
+  it('refuses a URL that is a private address already, which Node never looks up', async () => {
+    const lookup = jest.spyOn(harness.app.get(DnsResolver), 'lookup')
+    const result = await harness.app
+      .get(WebhookDeliverer)
+      .send({ url: receiver.url, headers: HEADERS, body: '{}' })
+    expect(result).toMatchObject({
+      outcome: 'failed',
+      code: null,
+      error: 'The host resolves to a private address, which webhooks cannot reach.',
+      failure: 'BlockedAddress',
+    })
+    expect(lookup).not.toHaveBeenCalled()
     expect(receiver.requests).toHaveLength(0)
   })
 
