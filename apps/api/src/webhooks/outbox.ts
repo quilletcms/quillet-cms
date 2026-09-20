@@ -43,7 +43,9 @@ export function matchingSubscriptions<T extends MatchableSubscription>(
     (subscription) =>
       subscription.active &&
       subscription.events.includes(type) &&
-      (subscription.envIds === null ||
+      // `== null`, not `=== null`: a row written before the field existed has
+      // no `envIds` at all, and a producer's transaction must not throw on it.
+      (subscription.envIds == null ||
         envId === null ||
         subscription.envIds.some((id) => id.equals(envId))),
   )

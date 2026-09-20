@@ -111,18 +111,18 @@ The body is serialised once per attempt with `JSON.stringify` (no whitespace), s
 
 | `type` | `env` | `data` | Raised by |
 |---|---|---|---|
-| `content.published` | key | `{ items: [{ key, locale, version }] }` — the batch, in the order the request named it; `version` is the number now served | `PublishingService.publish` — one delivery per batch, not per document; a revive that restores a published pointer (`DocumentsService`, the `outcome.revived` branch) raises one with a single item |
+| `content.published` | key | `{ items: [{ key, locale, version }] }` — the batch, in the order the request named it; `version` is the number now served | `PublishingService.publish` — one delivery per batch, not per document; a revive that restores a published pointer (`DocumentsService`, the `outcome.revived` branch) raises one too — a single-document `PUT` with one item, and a `sync/bulk` push with one item per key it revived, one delivery for the push |
 | `content.unpublished` | key | `{ items: [{ key, locale, version }] }` — `version` is the number that *was* served | `PublishingService.unpublish` — one per batch |
 | `content.deleted` | key | `{ items: [{ key, locale, wasPublished }] }` — `wasPublished` is whether delivery was serving it, so a consumer can skip a draft that was never live | `DocumentsService.remove` (one item) and `sync/bulk` deletions (one delivery per push, every deletion in it) |
 | `schema.published` | key | `{ items: [{ name, version }] }` — schemas published or unpublished in the batch; an unpublished one has `version: null` | The same `PublishingService.apply` pass that raises `SCHEMA_CHANGED` for a publish; a schema *save* raises nothing — drafts are not a consumer's concern |
 | `asset.created` | `null` | `{ asset: { id, mime, size } }` | Slice 3's upload, step 7 (a dedup hit that answers an existing record raises nothing) |
-| `asset.updated` | `null` | `{ asset: { id }, changed: ["alt"] }` — which of `name`, `alt` moved | Slice 3's `PATCH` |
+| `asset.updated` | `null` | `{ asset: { id }, changed: ["alt"] }` — which of `name`, `alt`, `visibility` moved | Slice 3's `PATCH` |
 | `asset.deleted` | `null` | `{ asset: { id } }` | Slice 3's `DELETE` |
 | `environment.created` | key | `{ environment: { key, name } }` | `EnvironmentsService.create` |
 | `environment.deleted` | key | `{ environment: { key } }` | `EnvironmentDeletionService.remove` — inside the transaction that removes the environment, its documents and versions and revokes its keys, so a refused delete (the default environment) leaves no row |
 | `ping` | `null` | `{ subscription: { id, name }, message: "Hello from Quillet." }` | The test route only (§9.5); not subscribable |
 
-The three `asset.*` rows are written where slice 3's write paths make their metadata change: inside the same session as the `insertOne`/`updateOne`/`deleteOne`, which ran one statement at a time and gained a session for this. `asset.updated` names only `name` and `alt`; a patch that moves only `visibility` or `folderId` raises nothing.
+The three `asset.*` rows are written where slice 3's write paths make their metadata change: inside the same session as the `insertOne`/`updateOne`/`deleteOne`, which ran one statement at a time and gained a session for this. `asset.updated` names `name`, `alt` and `visibility`; a patch that moves only `folderId` raises nothing — a folder is an authoring concept and a move re-resolves to a byte-identical payload (§5).
 
 `content.published` is one delivery for the batch on purpose. A release publishing forty pages is one event to a consumer, and one `revalidateTag` loop, rather than forty deliveries racing each other to the same endpoint; and `occurredAt` is honest — the batch went live at one instant. What a subscription's `envs` filter is applied to is the row's `envId`; a `null` env matches every subscription that lists the type.
 
@@ -174,7 +174,7 @@ Where each producer calls it:
 
 - `PublishingService.apply` — at the end of the `withTransaction` callback, once per batch, from the `changed` list it already collects; `publish` and `unpublish` pass their type; the schema names it also collects become one `schema.published` row when non-empty. Inside the callback, so a `withTransaction` retry re-runs the insert with the rest (the callback already resets its own lists for that reason).
 - `DocumentsService.remove` and the `sync/bulk` delete path — where `removeInSession` runs, with the session it runs in; `wasPublished` is read from the row before the pointer is cleared.
-- `DocumentsService` on a revive — in the write's session, when `outcome.revived` and the revived row still has a `publishedVersionId`.
+- `DocumentsService` on a revive — in the write's session, when `outcome.revived` and the revived row still has a `publishedVersionId`. `writeInSession` answers the item rather than writing the row, so the caller decides whose row it is: a single `PUT` writes one delivery with one item, and `sync/bulk` collects every revive of the push into one.
 - `EnvironmentsService.create` — gains a session around its `create` so the environment and its row commit together.
 - The asset writes — the upload's record, the `PATCH` and the `DELETE` — each in the session their metadata write now runs in, as §4.2 says.
 - `EnvironmentDeletionService.remove` — in the transaction that takes the environment and everything addressed to it, after the environment row is gone.

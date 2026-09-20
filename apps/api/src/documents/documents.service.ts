@@ -80,6 +80,7 @@ import {
   SchemasService,
   type SchemaBatchCache,
 } from '../schemas/schemas.service'
+import type { ContentItem } from '../webhooks/events'
 import { WebhooksOutbox } from '../webhooks/outbox'
 import {
   defaultLocaleBodies,
@@ -172,6 +173,17 @@ export type WriteOutcome = {
    * changes what the environment serves.
    */
   revived: boolean
+  /**
+   * What a `content.published` row would say about this revive, or `null` when
+   * the write revived nothing — or revived a document that was serving nothing,
+   * which puts no key back into delivery.
+   *
+   * Returned rather than enqueued here, because whose row it is depends on the
+   * caller: a single `PUT` is one delivery with one item, and a push reviving
+   * two hundred keys is one delivery with two hundred (§4.2). Enqueuing per
+   * document would be the fan-out that rule exists to prevent.
+   */
+  revivedItem: ContentItem | null
 }
 
 /** What a delete did, in the terms the caller's outbox row needs. */
@@ -927,16 +939,10 @@ export class DocumentsService {
 
     // A revive of a published document puts it back into delivery without
     // publishing anything, so it is a `content.published` to a consumer, with
-    // the version that is serving again. In the session, like the write.
-    if (revived && published) {
-      await this.outbox.enqueue(session, {
-        projectId,
-        envId,
-        type: 'content.published',
-        occurredAt: new Date(),
-        data: { items: [{ key: parsed.key, locale, version: published.number }] },
-      })
-    }
+    // the version that is serving again. Handed to the caller, which owns the
+    // transaction and decides whether this is one row or one item of one.
+    const revivedItem: ContentItem | null =
+      revived && published ? { key: parsed.key, locale, version: published.number } : null
 
     return {
       view: withContent(
@@ -957,6 +963,7 @@ export class DocumentsService {
       created,
       appended,
       revived,
+      revivedItem,
     }
   }
 
@@ -2263,6 +2270,18 @@ export class DocumentsService {
       // raise mid-election, which a hand-rolled version silently would not.
       await session.withTransaction(async () => {
         outcome = await this.writeInSession(session, ctx, prepared)
+        // After the last write of the transaction (§5), and only here: this is
+        // the single-document path, so a revive is one delivery with one item.
+        // `sync/bulk` collects the items instead and writes one row per push.
+        if (outcome.revivedItem) {
+          await this.outbox.enqueue(session, {
+            projectId: ctx.project._id,
+            envId: ctx.environment._id,
+            type: 'content.published',
+            occurredAt: new Date(),
+            data: { items: [outcome.revivedItem] },
+          })
+        }
       })
 
       // Unreachable: `withTransaction` propagates whatever the callback threw.
