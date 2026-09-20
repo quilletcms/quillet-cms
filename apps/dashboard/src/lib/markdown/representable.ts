@@ -1,0 +1,100 @@
+import type Token from 'markdown-it/lib/token.mjs'
+import { markdownIt } from './parse'
+import { roundTrip } from './round-trip'
+
+/**
+ * What a construct is called in the notice, in the words §3.1 uses.
+ *
+ * Keyed by the `markdown-it` token the parse produced, so the sentence names
+ * what is actually in the document rather than a guess from a regular
+ * expression over the source.
+ */
+export const UNREPRESENTABLE_NAMES: Record<string, string> = {
+  html_block: 'raw HTML',
+  html_inline: 'raw HTML',
+  footnote_ref: 'a footnote',
+  footnote_block: 'a footnote',
+  footnote_open: 'a footnote',
+  math_inline: 'math',
+  math_block: 'math',
+  dl_open: 'a definition list',
+  dd_open: 'a definition list',
+  dt_open: 'a definition list',
+}
+
+/**
+ * The shapes that survive `html: false` and a plugin-less parse as plain text.
+ *
+ * A construct another renderer treats as markup is a construct this editor must
+ * not silently claim: it would be escaped into literal characters on the way
+ * out — the body quietly *changed* rather than loudly refused, which is the one
+ * outcome this whole check exists to prevent.
+ *
+ * A tag is `<` and a letter or a slash, so `3 < 4` is arithmetic and `<!--` is
+ * left to the comment check below it, which has a better word for it. Footnotes
+ * and math need no plugin to be recognised here — only to be *parsed* — and a
+ * construct another renderer would typeset is one this one must decline.
+ */
+const TAG = /<[A-Za-z/]/
+const COMMENT = /<!--/
+const FOOTNOTE = /\[\^[^\]\s]+\]/
+const MATH = /(?<!\\)\$\$?[^$\n]+\$\$?/
+
+export type Representability =
+  { representable: true; canonical: boolean } | { representable: false; what: string }
+
+/** The notice §3.1 words, with the offending construct named in it. */
+export const unrepresentableNotice = (what: string): string =>
+  `This document uses Markdown the visual editor can't represent (${what}), so it opens in Source to keep it intact.`
+
+/**
+ * Whether this body can be edited visually, and whether doing so would leave
+ * it byte-identical.
+ *
+ * Two answers rather than one because §2 and §3.1 ask two different questions.
+ * §2 asks whether the document *renders* the same after a round trip, which is
+ * what decides whether Visual is offered at all; §3.1 asks whether the round
+ * trip is byte-identical, which is what decides whether the writer is warned
+ * that their `*` bullets will become `-` the first time they type. A document
+ * that is representable but not canonical still opens in Visual and still
+ * changes nothing until it is edited — the no-op guarantee is about `onChange`,
+ * not about the parse.
+ *
+ * Raw HTML is caught by the token scan rather than by the parse throwing:
+ * `html: false` turns it into text, which would round-trip as escaped literal
+ * characters.
+ */
+export function representabilityOf(markdown: string): Representability {
+  const tokens = markdownIt().parse(markdown, {})
+  const offender = firstUnrepresentable(tokens)
+  if (offender !== null) return { representable: false, what: offender }
+  if (COMMENT.test(markdown)) return { representable: false, what: 'an HTML comment' }
+  if (FOOTNOTE.test(markdown)) return { representable: false, what: 'a footnote' }
+  if (MATH.test(markdown)) return { representable: false, what: 'math' }
+  try {
+    return { representable: true, canonical: roundTrip(markdown) === markdown }
+  } catch {
+    // A token with no spec, which is the same answer in different words: the
+    // parser could not hold it, so the editor must not be offered.
+    return { representable: false, what: 'Markdown this editor does not know' }
+  }
+}
+
+/**
+ * The first construct in the tree the dialect has no room for.
+ *
+ * Depth-first through `children`, because an inline token's offenders live
+ * there and the *first* one is the one the notice names.
+ */
+function firstUnrepresentable(tokens: Token[]): string | null {
+  for (const token of tokens) {
+    const named = UNREPRESENTABLE_NAMES[token.type]
+    if (named) return named
+    if (token.type === 'text' && TAG.test(token.content)) return 'raw HTML'
+    if (token.children) {
+      const nested = firstUnrepresentable(token.children)
+      if (nested !== null) return nested
+    }
+  }
+  return null
+}
