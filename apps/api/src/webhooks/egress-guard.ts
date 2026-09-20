@@ -129,8 +129,8 @@ export function isBlockedAddress(address: string): boolean {
   if (zeros(0, 4) && g[4] === 0xffff && g[5] === 0) return isBlockedIPv4(embeddedAt(6)) // ::ffff:0:a.b.c.d
   if (g[0] === 0x64 && g[1] === 0xff9b && zeros(2, 6)) return isBlockedIPv4(embeddedAt(6)) // 64:ff9b::/96
   // `::a.b.c.d`, the deprecated IPv4-compatible form. `::` and `::1` are
-  // already answered above, and everything else here is `0.x.x.x` at worst,
-  // which `isBlockedIPv4` refuses as `a === 0`.
+  // answered above; anything else embeds a full IPv4 address in the last 32
+  // bits, and that address is what decides.
   if (zeros(0, 6)) return isBlockedIPv4(embeddedAt(6))
   // 6to4: the 32 bits after the `2002:` prefix are the v4 address the tunnel
   // speaks for, so `2002:7f00:1::` is a way of writing `127.0.0.1`.
