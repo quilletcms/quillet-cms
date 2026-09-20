@@ -4,6 +4,7 @@ import type { ClientSession, Model, Types } from 'mongoose'
 import { newUlid } from '../common/ulid'
 import { MAX_ATTEMPTS } from './backoff'
 import type { SubscribableEvent } from './events'
+import { CANCELLED_ENVIRONMENT } from './runner'
 import { WebhookDelivery, type WebhookDeliveryDocument } from './schemas/webhook-delivery.schema'
 import {
   WebhookSubscription,
@@ -106,6 +107,42 @@ export class WebhooksOutbox {
       { session },
     )
     return matched.length
+  }
+
+  /**
+   * Every row still waiting on an environment, cancelled in the transaction
+   * that takes the environment away (§4.2, §6.5).
+   *
+   * The attempt would cancel it anyway — §6.3 step 1 looks the environment up
+   * and finds nothing — but only after the row came due, which can be twelve
+   * hours of a retry schedule later, and only after a claim that says
+   * `delivering` in the sheet in the meantime. An environment that is gone can
+   * produce no more events about itself, so there is nothing to wait for:
+   * cancelling here makes "deleted" mean the queue is closed, the same way
+   * turning a subscription off does (§6.5). The `environment.deleted` row is
+   * written after this, so it is not caught by it.
+   */
+  async cancelForEnvironment(
+    session: ClientSession,
+    envId: Types.ObjectId,
+    now: Date,
+  ): Promise<number> {
+    const cancelled = await this.deliveries
+      .updateMany(
+        { envId, status: { $in: ['pending', 'delivering'] } },
+        {
+          $set: {
+            status: 'failed',
+            lastError: CANCELLED_ENVIRONMENT,
+            nextAttemptAt: null,
+            lockedUntil: null,
+            completedAt: now,
+          },
+        },
+        { session },
+      )
+      .exec()
+    return cancelled.modifiedCount
   }
 
   /** After the commit, beside the `emitAsync` calls: poll now rather than at the next tick. */

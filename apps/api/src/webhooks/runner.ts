@@ -22,7 +22,7 @@ import {
   WebhookSubscription,
   type WebhookSubscriptionDocument,
 } from './schemas/webhook-subscription.schema'
-import { SecretBox } from './secret-box'
+import { SecretBox, SecretBoxError } from './secret-box'
 import { signatureHeader, unixSeconds } from './signing'
 
 /** Failed attempts, across deliveries, at which a subscription is paused (§6.5). */
@@ -38,6 +38,7 @@ export const CANCELLED_DELETED = 'Cancelled: the subscription was deleted.'
 export const CANCELLED_OFF = 'Cancelled: the subscription was turned off.'
 export const CANCELLED_PAUSED = 'Cancelled: the subscription was paused.'
 export const CANCELLED_ENVIRONMENT = 'Cancelled: the environment was deleted.'
+export const CANCELLED_SECRET = "Cancelled: the webhook's secret could not be read."
 
 export const pausedReason = (lastError: string): string =>
   `Paused after ${PAUSE_AFTER} consecutive failed deliveries; the last was: ${lastError}`
@@ -137,13 +138,30 @@ export class DeliveryRunner {
       data: row.payload.data,
     })
     const aad = subscription._id.toString()
-    const secrets = [this.box.open(subscription.secretEnc, aad)]
     const previousLive =
       subscription.previousSecretEnc !== null &&
       subscription.previousSecretExpiresAt !== null &&
       subscription.previousSecretExpiresAt.getTime() > now.getTime()
-    if (previousLive && subscription.previousSecretEnc) {
-      secrets.push(this.box.open(subscription.previousSecretEnc, aad))
+    let secrets: string[]
+    try {
+      secrets = [this.box.open(subscription.secretEnc, aad)]
+      if (previousLive && subscription.previousSecretEnc) {
+        secrets.push(this.box.open(subscription.previousSecretEnc, aad))
+      }
+    } catch (err) {
+      // A ciphertext that will not open under this deployment's
+      // `WEBHOOK_SECRET_KEY` — a lost or swapped key, a row copied between
+      // installations. Retrying it six times changes nothing and abandoning it
+      // leaves a row nobody finishes, so it is cancelled with a sentence that
+      // says what the owner has to do: rotate. Nothing is sent, because an
+      // unsigned request is worse than none.
+      if (!(err instanceof SecretBoxError)) throw err
+      // Ids only: §7.5, and a decryption failure is the one place a message
+      // could tempt someone into logging the ciphertext.
+      this.logger.warn(
+        `Delivery ${row._id} cancelled: subscription ${row.subscriptionId}'s secret could not be read`,
+      )
+      return this.cancelWithLog(row, CANCELLED_SECRET, this.clock.now())
     }
     const headers = {
       'content-type': 'application/json; charset=utf-8',
@@ -257,6 +275,35 @@ export class DeliveryRunner {
         },
       )
       .exec()
+  }
+
+  /**
+   * A cancellation the log records, because nobody else will: the §6.3
+   * cancellations are all a race against a state the dashboard already shows,
+   * while this one is a configuration fault, and the sheet is where an owner
+   * reads it. No `code`, no `response`: no request was made.
+   */
+  private async cancelWithLog(
+    row: WebhookDeliveryDocument,
+    sentence: string,
+    now: Date,
+  ): Promise<RunOutcome> {
+    await this.deliveries
+      .updateOne(
+        { _id: row._id, status: 'delivering' },
+        {
+          $set: {
+            status: 'failed',
+            lastError: sentence,
+            nextAttemptAt: null,
+            lockedUntil: null,
+            completedAt: now,
+          },
+          $push: { log: { at: now, code: null, error: sentence, durationMs: 0 } },
+        },
+      )
+      .exec()
+    return 'cancelled'
   }
 
   private async cancel(
