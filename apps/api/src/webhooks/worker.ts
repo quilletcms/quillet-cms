@@ -26,13 +26,18 @@ export const CONCURRENCY = 8
  * Started in `onApplicationBootstrap` and stopped in `onModuleDestroy` — the
  * first hook `app.close()` runs, so the lease is released and the in-flight
  * attempts have finished before Mongo and Redis close in
- * `onApplicationShutdown`. `WEBHOOK_WORKER=0` leaves it unstarted, which is
- * what the suites set so they can drive delivery by hand through `runOnce`.
+ * `onApplicationShutdown`. Nest destroys dependents before their dependencies
+ * (a higher hierarchy level first), so this hook runs before the http client's
+ * `undici.Agent` closes and an attempt in flight still has its socket.
+ * `WEBHOOK_WORKER=0` leaves it unstarted, which is what the suites set so they
+ * can drive delivery by hand through `runOnce`.
  */
 @Injectable()
 export class WebhookWorker implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(WebhookWorker.name)
   private running = false
+  /** Set by `stop()`: the claim loop takes nothing new once it is true. */
+  private stopping = false
   private loop: Promise<void> | null = null
 
   constructor(
@@ -62,12 +67,24 @@ export class WebhookWorker implements OnApplicationBootstrap, OnModuleDestroy {
 
   start(): void {
     if (this.running) return
+    this.stopping = false
     this.running = true
     this.loop = this.run()
   }
 
-  /** Finishes or abandons the pass in progress, then hands the lease over. */
+  /**
+   * Stops claiming, lets the attempts already in flight finish, then hands the
+   * lease over.
+   *
+   * Not "finishes the pass": a pass runs until nothing is due, and a backlog of
+   * a thousand rows would hold a shutdown open for as long as it took to
+   * deliver them. The rows this pass never claimed stay `pending` and are the
+   * next leader's — which is what the claim was built for. The attempts already
+   * sent are awaited rather than abandoned, because a response that arrives
+   * after the process has stopped writing is a delivery nobody recorded.
+   */
   async stop(): Promise<void> {
+    this.stopping = true
     this.running = false
     this.wakeup.wake()
     await this.loop
@@ -100,11 +117,16 @@ export class WebhookWorker implements OnApplicationBootstrap, OnModuleDestroy {
    * deliver until nothing is due, at most eight in flight, and answer how
    * many rows finished — delivered, failed, cancelled or abandoned past its
    * last attempt; a deferral is not finishing. The suites call this directly.
+   *
+   * A pass that `stop()` interrupts claims nothing further and waits out what
+   * is in flight; the pass itself is not conditional on the flag, so a suite
+   * that never stops the worker sees exactly the loop above.
    */
   async runOnce(): Promise<number> {
     const inFlight = new Set<Promise<void>>()
     let finished = await this.retire()
     for (;;) {
+      if (this.stopping) break
       if (inFlight.size >= CONCURRENCY) {
         await Promise.race(inFlight)
         continue
