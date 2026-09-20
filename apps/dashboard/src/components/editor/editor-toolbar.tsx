@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { copy } from '@/lib/copy'
 
 /**
  * The strip above an editor: what you can do to the text on the left, what the
@@ -32,6 +33,11 @@ export function EditorToolbar({
  * that is what a tablist is for. The preview is a second, independent thing
  * to look at beside whichever of those is open, so it is a button with a
  * pressed state, not a third stop on that tablist.
+ *
+ * Named *Content preview* rather than *Preview* since the editor also offers
+ * **Preview on website**: one draws the body from its schema here, the other
+ * opens the real site, and a person choosing between them has to be able to
+ * tell which is which (draft-preview §7).
  */
 export function PreviewToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   return (
@@ -46,7 +52,7 @@ export function PreviewToggle({ open, onToggle }: { open: boolean; onToggle: () 
           : 'text-muted-foreground hover:text-foreground',
       ].join(' ')}
     >
-      Preview
+      {copy.contentPreview}
     </button>
   )
 }

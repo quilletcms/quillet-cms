@@ -61,7 +61,7 @@ async function goToPreviewTab(page: Page): Promise<void> {
   // loading skeleton: right after a `goto` it is reliably zero whichever
   // layout is coming, which is silence, not an answer.
   if (test.info().project.name !== 'narrow') return
-  await page.getByRole('tab', { name: 'Preview' }).click()
+  await page.getByRole('tab', { name: 'Content preview' }).click()
 }
 
 /** The other side of the same pair, to reach a form field the Preview tab hid. */
