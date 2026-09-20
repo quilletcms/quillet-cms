@@ -459,8 +459,15 @@ export const fx = {
   } satisfies ProjectView,
 
   environments: [
-    { id: 'e1', key: 'main', name: 'Main', isDefault: true, createdAt: NOW },
-    { id: 'e2', key: 'staging', name: 'Staging', isDefault: false, createdAt: NOW },
+    { id: 'e1', key: 'main', name: 'Main', isDefault: true, previewUrl: null, createdAt: NOW },
+    {
+      id: 'e2',
+      key: 'staging',
+      name: 'Staging',
+      isDefault: false,
+      previewUrl: 'https://staging.example.com/api/preview',
+      createdAt: NOW,
+    },
   ] satisfies EnvironmentView[],
 
   /**

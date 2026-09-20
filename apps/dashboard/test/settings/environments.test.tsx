@@ -315,3 +315,89 @@ describe('/settings/environments — deleting one', () => {
     expect(state.environments).toHaveLength(2)
   })
 })
+
+describe('/settings/environments — editing one', () => {
+  it('sets a preview URL through the Edit dialog', async () => {
+    await renderRoute('/p/acme/settings/environments')
+    const page = screen.getByRole('main')
+    await userEvent.click(await within(page).findByRole('button', { name: 'Edit Main' }))
+    const dialog = screen.getByRole('dialog')
+
+    expect(within(dialog).getByLabelText('Website preview URL')).toHaveValue('')
+    expect(within(dialog).getByLabelText('Website preview URL')).toHaveAccessibleDescription(
+      /Where the site turns a preview token into a page/,
+    )
+
+    await userEvent.type(
+      within(dialog).getByLabelText('Website preview URL'),
+      'https://www.example.com/api/preview',
+    )
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save environment' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(state.environments.find((env) => env.key === 'main')?.previewUrl).toBe(
+      'https://www.example.com/api/preview',
+    )
+  })
+
+  it('opens on the URL the environment already has, and clears it when emptied', async () => {
+    await renderRoute('/p/acme/settings/environments')
+    const page = screen.getByRole('main')
+    await userEvent.click(await within(page).findByRole('button', { name: 'Edit Staging' }))
+    const dialog = screen.getByRole('dialog')
+    const field = within(dialog).getByLabelText('Website preview URL')
+    expect(field).toHaveValue('https://staging.example.com/api/preview')
+
+    await userEvent.clear(field)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save environment' }))
+
+    await waitFor(() =>
+      expect(state.environments.find((env) => env.key === 'staging')?.previewUrl).toBeNull(),
+    )
+  })
+
+  it('puts the API’s refusal under the URL field', async () => {
+    await renderRoute('/p/acme/settings/environments')
+    const page = screen.getByRole('main')
+    await userEvent.click(await within(page).findByRole('button', { name: 'Edit Main' }))
+    const dialog = screen.getByRole('dialog')
+
+    await userEvent.type(
+      within(dialog).getByLabelText('Website preview URL'),
+      'http://www.example.com/api/preview',
+    )
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save environment' }))
+
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText('Website preview URL')).toHaveAccessibleDescription(
+        /Use an https:\/\/ URL\./,
+      ),
+    )
+    expect(within(dialog).queryByTestId('form-banner')).toBeNull()
+  })
+
+  it('renames an environment without touching the URL it already has', async () => {
+    await renderRoute('/p/acme/settings/environments')
+    const page = screen.getByRole('main')
+    await userEvent.click(await within(page).findByRole('button', { name: 'Edit Staging' }))
+    const dialog = screen.getByRole('dialog')
+
+    await userEvent.clear(within(dialog).getByLabelText('Name'))
+    await userEvent.type(within(dialog).getByLabelText('Name'), 'Staging area')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save environment' }))
+
+    expect(await within(page).findByText('Staging area')).toBeInTheDocument()
+    expect(state.environments.find((env) => env.key === 'staging')?.previewUrl).toBe(
+      'https://staging.example.com/api/preview',
+    )
+  })
+
+  it('offers no Edit to somebody who cannot manage the project', async () => {
+    state.me = { id: 'u2', email: 'dana@example.com', name: 'Dana' }
+    state.role = 'editor'
+    await renderRoute('/p/acme/settings/environments')
+    const page = screen.getByRole('main')
+    await within(page).findByText('Main')
+    expect(within(page).queryByRole('button', { name: 'Edit Main' })).toBeNull()
+  })
+})
