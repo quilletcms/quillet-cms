@@ -7,7 +7,7 @@ import {
 } from '../src/environments/schemas/environment.schema'
 import { RETRY_DELAYS_MS } from '../src/webhooks/backoff'
 import { Clock } from '../src/webhooks/clock'
-import { CLAIM_LOCK_MS } from '../src/webhooks/runner'
+import { CLAIM_LOCK_MS, DeliveryRunner } from '../src/webhooks/runner'
 import {
   WebhookDelivery,
   type WebhookDeliveryDocument,
@@ -18,7 +18,7 @@ import {
 } from '../src/webhooks/schemas/webhook-subscription.schema'
 import { SecretBox } from '../src/webhooks/secret-box'
 import { signBody } from '../src/webhooks/signing'
-import { WebhookWorker } from '../src/webhooks/worker'
+import { CONCURRENCY, WebhookWorker } from '../src/webhooks/worker'
 import {
   createProject,
   docs,
@@ -454,6 +454,66 @@ describe('the per-subscription cap', () => {
       jest.restoreAllMocks()
       await local.close()
       await capped.close()
+    }
+  })
+})
+
+/**
+ * Shutdown, which is not "finish the backlog": a pass that `stop()` interrupts
+ * claims nothing further and the rows it never touched are the next leader's.
+ * Its own app because `stop()` is one-way — a worker that has been stopped
+ * claims nothing again until it is started.
+ */
+describe('stopping the worker mid-pass', () => {
+  it('leaves the rows it had not claimed pending, and finishes the one in flight', async () => {
+    const stopping = await withTestApp()
+    const local = await startReceiver()
+    try {
+      const at = new Date()
+      jest.spyOn(stopping.app.get(Clock), 'now').mockImplementation(() => at)
+      const owner = await registerAndLogin(stopping.app)
+      const projectId = (await createProject(stopping.app, owner.cookie)).id
+      const hook = await seedWebhook(stopping.app, {
+        projectId,
+        events: ['content.published'],
+        url: local.url,
+      })
+      // Held, so the attempt that was claimed is demonstrably still in flight
+      // when the pass decides whether to claim another.
+      local.answer({ status: 204, stallMs: 20 })
+      const ids = await Promise.all(
+        [1, 2, 3].map(() =>
+          seedDelivery(stopping.app, { subscriptionId: hook.id, projectId, nextAttemptAt: at }),
+        ),
+      )
+      const worker = stopping.app.get(WebhookWorker)
+      const runner = stopping.app.get(DeliveryRunner)
+      const attempt = runner.run.bind(runner)
+      // The shutdown lands between the first claim and the second — where the
+      // flag has to bite — rather than at whatever moment a timer would pick.
+      jest.spyOn(runner, 'run').mockImplementation((row) => {
+        void worker.stop()
+        return attempt(row)
+      })
+
+      expect(await worker.runOnce()).toBe(1)
+      const model = stopping.app.get<Model<WebhookDeliveryDocument>>(
+        getModelToken(WebhookDelivery.name),
+      )
+      const rows = await Promise.all(ids.map((id) => model.findById(id).lean().exec()))
+      expect(local.requests.length).toBeLessThanOrEqual(CONCURRENCY)
+      expect(local.requests).toHaveLength(1)
+      // The one it claimed ran to completion; the rest were never touched.
+      expect(rows.filter((r) => r?.status === 'delivered')).toHaveLength(1)
+      const untouched = rows.filter((r) => r?.status === 'pending')
+      expect(untouched).toHaveLength(2)
+      expect(untouched.map((r) => r?.attempts)).toEqual([0, 0])
+      expect(untouched.map((r) => r?.log.length)).toEqual([0, 0])
+      expect(untouched.map((r) => r?.nextAttemptAt)).toEqual([at, at])
+    } finally {
+      jest.restoreAllMocks()
+      await local.close()
+      await stopping.close()
     }
   })
 })
