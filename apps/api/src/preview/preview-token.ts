@@ -145,7 +145,9 @@ function parse(
   const locale = fields[fields.length - 2]
   const key = fields.slice(2, fields.length - 2).join('.')
   if (!OBJECT_ID.test(projectId) || !OBJECT_ID.test(envId)) return null
-  if (key === '' || locale === '' || !WHOLE_NUMBER.test(exp)) return null
+  const LOCALE = /^[a-z]{2,3}-(?:[A-Z]{2}|\d{3})$/
+  if (key === '' || !WHOLE_NUMBER.test(exp)) return null
+  if (!LOCALE.test(locale) || !Number.isSafeInteger(Number(exp))) return null
 
   return {
     payload,

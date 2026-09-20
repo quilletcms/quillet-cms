@@ -146,6 +146,16 @@ describe('PreviewTokenSigner', () => {
         `${SCOPE.projectId}.${SCOPE.envId}.k.${SCOPE.locale}.not-a-number`,
         'utf8',
       ).toString('base64url')}.${signature}`,
+      // A locale that fails the grammar's LOCALE guard.
+      `qp_${Buffer.from(
+        `${SCOPE.projectId}.${SCOPE.envId}.k.en.US.${NOW_SECONDS + 900}`,
+        'utf8',
+      ).toString('base64url')}.${signature}`,
+      // An `exp` that is all digits but not a safe integer.
+      `qp_${Buffer.from(
+        `${SCOPE.projectId}.${SCOPE.envId}.k.${SCOPE.locale}.99999999999999999999`,
+        'utf8',
+      ).toString('base64url')}.${signature}`,
     ]) {
       expect(signer.verify(bad as unknown, NOW)).toBeNull()
     }
@@ -160,8 +170,19 @@ describe('PreviewTokenSigner', () => {
     ).toString('base64url')
     expect(signer.verify(`qp_${payload}.${sig}`, NOW)).toBeNull()
 
+    // And the converse: a preview signature does not verify as an asset one.
+    const { token: preview, exp: previewExp } = signer.mint(SCOPE, NOW)
+    const previewSignature = preview.slice(3).split('.')[1]
+    expect(
+      assets.verify(
+        SCOPE.projectId,
+        'dtvjcecnm6oavf6hxet3z5klky',
+        String(previewExp),
+        previewSignature,
+      ),
+    ).toBeNull()
+
     // And the two keys are genuinely different keys, not merely two uses of one.
-    const preview = signer.mint(SCOPE, NOW).token
     const other = new PreviewTokenSigner(configOf()).mint(SCOPE, NOW).token
     expect(other).toBe(preview) // deterministic under one secret …
     const elsewhere = new PreviewTokenSigner(

@@ -1944,9 +1944,10 @@ read answers with, so the request needs both. `_meta.preview` is `true` on a
 preview answer and absent otherwise, which is what a "You are looking at a
 draft" banner should be drawn from rather than from the cookie — the cookie
 says a token was presented, and `_meta` says the server accepted it — and not
-from `_meta.publishedAt` either, which is the instant _the version you are
-being shown_ went live and is therefore `null` on every draft, including the
-draft of a page that is live today. And a 401 with
+from `_meta.publishedAt` either: it is `null` whenever the version you are
+being shown has not gone live, which includes the draft of a page that is
+live today; a preview of a page with no unpublished changes carries the
+published instant. And a 401 with
 `The preview token is not valid for this request.` is the one answer for
 expired, wrong-document and malformed alike — show "this preview has expired,
 open it again from Quillet" and do not try to tell them apart, because the API
