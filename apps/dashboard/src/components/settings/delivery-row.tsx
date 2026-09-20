@@ -52,29 +52,36 @@ export function DeliveryRow({ slug, webhookId, delivery, onRedelivered }: Delive
       className="rounded-lg border px-3 py-2"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm">
-        <Badge variant="secondary">{eventLabel(delivery.event)}</Badge>
-        <Badge variant="outline">
-          {delivery.lastCode === null ? outcome : `${outcome} · ${delivery.lastCode}`}
-        </Badge>
-        <span className="text-muted-foreground">
-          Attempt {delivery.attempts} of {delivery.maxAttempts}
-        </span>
-        <time className="text-muted-foreground" dateTime={when} title={when}>
-          {relativeTime(when)}
-        </time>
-        {delivery.status === 'pending' && delivery.nextAttemptAt ? (
+      {/* `flex` rather than the default `list-item`, which is what keeps the
+          disclosure triangle off a row that is already a line of badges. */}
+      <summary className="flex cursor-pointer flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <Badge variant="secondary">{eventLabel(delivery.event)}</Badge>
+          <Badge variant="outline">
+            {delivery.lastCode === null ? outcome : `${outcome} · ${delivery.lastCode}`}
+          </Badge>
           <span className="text-muted-foreground">
-            Next attempt {relativeTime(delivery.nextAttemptAt)}
+            Attempt {delivery.attempts} of {delivery.maxAttempts}
           </span>
+          <time className="text-muted-foreground" dateTime={when} title={when}>
+            {relativeTime(when)}
+          </time>
+          {delivery.status === 'pending' && delivery.nextAttemptAt ? (
+            <span className="text-muted-foreground">
+              Next attempt {relativeTime(delivery.nextAttemptAt)}
+            </span>
+          ) : null}
+        </div>
+
+        {/* In full, under the row and *inside* the summary: a truncated failure
+            is a failure nobody can act on, and everything after a `<summary>`
+            is hidden while the row is closed — which is every row somebody is
+            scanning (§10.6). These sentences are one line each by design
+            (§6.4). */}
+        {delivery.lastError ? (
+          <p className="text-xs text-muted-foreground">{delivery.lastError}</p>
         ) : null}
       </summary>
-
-      {/* In full, under the row: a truncated failure is a failure nobody can
-          act on, and these sentences are one line each by design (§6.4). */}
-      {delivery.lastError ? (
-        <p className="mt-1 text-xs text-muted-foreground">{delivery.lastError}</p>
-      ) : null}
 
       <div className="mt-3 flex flex-col gap-3">
         {/* `open` as well as `isPending`: a query that was never enabled is
@@ -95,7 +102,10 @@ export function DeliveryRow({ slug, webhookId, delivery, onRedelivered }: Delive
           <>
             <section className="flex flex-col gap-1">
               <h4 className="text-xs font-medium">Payload</h4>
-              <pre className="max-h-56 overflow-auto rounded-md bg-muted p-2 text-xs">
+              {/* A tab stop, for the reason the snippet's is: a region that
+                  scrolls under a pointer and not under a keyboard is
+                  `scrollable-region-focusable`. */}
+              <pre tabIndex={0} className="max-h-56 overflow-auto rounded-md bg-muted p-2 text-xs">
                 <code>{JSON.stringify(detail.data.payload, null, 2)}</code>
               </pre>
             </section>
@@ -141,7 +151,10 @@ export function DeliveryRow({ slug, webhookId, delivery, onRedelivered }: Delive
               {/* Text in a `<pre>`, never rendered: this is four kilobytes of
                   whatever somebody else's server said (§7.2). */}
               {detail.data.response ? (
-                <pre className="max-h-40 overflow-auto rounded-md bg-muted p-2 text-xs">
+                <pre
+                  tabIndex={0}
+                  className="max-h-40 overflow-auto rounded-md bg-muted p-2 text-xs"
+                >
                   <code>{detail.data.response}</code>
                 </pre>
               ) : (

@@ -31,7 +31,14 @@ interface WebhookRowMenuProps {
  */
 export function WebhookRowMenu({ webhook, testing, onAction }: WebhookRowMenuProps) {
   return (
-    <DropdownMenu>
+    // Not modal: a modal menu hides the rest of the page from assistive
+    // technology while it is open — `aria-hidden` over everything behind it,
+    // focusable controls and all — which for a dialog is the point and for a
+    // six-item menu on one row is the whole screen going quiet. Every other
+    // row menu in this dashboard makes the same trade, and axe measures the
+    // difference: `aria-hidden-focus`, serious, over the skip link and the
+    // whole shell.
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="sm" aria-label={`Actions for ${webhook.name}`}>
           <EllipsisVertical aria-hidden="true" />

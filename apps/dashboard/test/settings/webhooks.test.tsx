@@ -103,6 +103,10 @@ describe('/settings/webhooks', () => {
     const more = within(row).getByText('+2 more')
     expect(more).toHaveAttribute('title', 'Asset created, Environment created')
     expect(within(row).queryByText('Asset created')).toBeNull()
+    // And in the row's accessible description as well as the chip's tooltip
+    // (§10.1): a `title` is a pointer's affordance, and "+2 more" on its own
+    // says only that something was left out.
+    expect(row).toHaveAccessibleDescription('Also sends Asset created, Environment created.')
   })
 
   it('says "All" where a webhook names no environment', async () => {

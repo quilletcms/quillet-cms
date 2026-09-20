@@ -279,13 +279,21 @@ export function WebhookForm({ slug, environments, webhook, onCreated, onSaved }:
         help={editing ? 'Turning this off cancels deliveries that are still waiting.' : undefined}
       >
         {(field) => (
-          <Checkbox
-            id={field.id}
-            checked={field.value as boolean}
-            aria-describedby={field['aria-describedby']}
-            onCheckedChange={(checked) => field.onChange(checked === true)}
-            onBlur={field.onBlur}
-          />
+          // Wrapped, because a vertical `Field` stretches each of its own
+          // children to the full width (`*:w-full` on the `Field` primitive) —
+          // which a text input wants and a checkbox does not: unwrapped, this
+          // one drew as a black bar the width of the dialog. The wrapper takes
+          // the stretch and the box keeps its size, the way the two fieldsets
+          // above already lay their checkboxes out.
+          <div className="flex">
+            <Checkbox
+              id={field.id}
+              checked={field.value as boolean}
+              aria-describedby={field['aria-describedby']}
+              onCheckedChange={(checked) => field.onChange(checked === true)}
+              onBlur={field.onBlur}
+            />
+          </div>
         )}
       </Field>
 

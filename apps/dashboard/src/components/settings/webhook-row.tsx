@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { CircleCheck, CirclePause, CircleSlash, type LucideIcon } from 'lucide-react'
 import { eventLabel, MAX_CHIPS } from '@/lib/webhook-events'
 import { Badge } from '@/components/ui/badge'
@@ -62,10 +63,15 @@ export function WebhookRow({ webhook, testing, onResume, onAction }: WebhookRowP
   const shown = webhook.events.slice(0, MAX_CHIPS)
   const hidden = webhook.events.slice(MAX_CHIPS)
   const hiddenNames = hidden.map(eventLabel).join(', ')
+  const hiddenId = useId()
 
   return (
-    <tr>
-      <td className="px-4 py-2 align-top">
+    // The events a chip could not fit are in the row's accessible description
+    // as well as in the chip's tooltip (§10.1): a `title` is a pointer's
+    // affordance, and "+2 more" on its own tells somebody reading with a
+    // screen reader only that something was left out.
+    <tr aria-describedby={hidden.length > 0 ? hiddenId : undefined}>
+      <td className="px-3 py-2 align-top">
         <Button
           variant="link"
           size="sm"
@@ -75,18 +81,18 @@ export function WebhookRow({ webhook, testing, onResume, onAction }: WebhookRowP
           {webhook.name}
         </Button>
       </td>
-      <td className="px-4 py-2 align-top">
+      <td className="px-3 py-2 align-top">
         {/* The full URL in `title` as well as on screen: it may be long, it
             wraps anywhere, and a path is sometimes the only thing telling two
             of these apart. */}
         <span
-          className="block max-w-[22rem] font-mono text-xs break-words [overflow-wrap:anywhere]"
+          className="block max-w-40 font-mono text-xs break-words [overflow-wrap:anywhere]"
           title={webhook.url}
         >
           {webhook.url}
         </span>
       </td>
-      <td className="px-4 py-2 align-top">
+      <td className="px-3 py-2 align-top">
         <div className="flex flex-wrap items-center gap-1">
           {shown.map((event) => (
             <Badge key={event} variant="secondary">
@@ -94,13 +100,18 @@ export function WebhookRow({ webhook, testing, onResume, onAction }: WebhookRowP
             </Badge>
           ))}
           {hidden.length > 0 ? (
-            <Badge variant="outline" title={hiddenNames}>
-              +{hidden.length} more
-            </Badge>
+            <>
+              <Badge variant="outline" title={hiddenNames}>
+                +{hidden.length} more
+              </Badge>
+              <span id={hiddenId} className="sr-only">
+                Also sends {hiddenNames}.
+              </span>
+            </>
           ) : null}
         </div>
       </td>
-      <td className="px-4 py-2 align-top">
+      <td className="px-3 py-2 align-top">
         {webhook.envs === null ? (
           <span>All</span>
         ) : (
@@ -113,16 +124,18 @@ export function WebhookRow({ webhook, testing, onResume, onAction }: WebhookRowP
           </div>
         )}
       </td>
-      <td className="px-4 py-2 align-top">
+      <td className="px-3 py-2 align-top">
         <Badge variant="outline" className="gap-1">
           <Icon aria-hidden="true" className="size-3.5" />
           {status.label}
         </Badge>
         {webhook.paused ? (
-          <div className="mt-1 flex flex-col items-start gap-1">
-            {/* In full, not truncated: the reason is the one thing that says
-                what to fix before resuming. */}
-            <p className="max-w-60 text-xs text-muted-foreground">{webhook.paused.reason}</p>
+          <div className="mt-1 flex min-w-52 flex-col items-start gap-1">
+            {/* In full, not truncated, and with a floor under it: the reason
+                is the one thing that says what to fix before resuming, and a
+                table will otherwise squeeze this column until the sentence is
+                one word per line. */}
+            <p className="text-xs text-muted-foreground">{webhook.paused.reason}</p>
             <Button
               variant="outline"
               size="sm"
@@ -134,7 +147,7 @@ export function WebhookRow({ webhook, testing, onResume, onAction }: WebhookRowP
           </div>
         ) : null}
       </td>
-      <td className="px-4 py-2 align-top">
+      <td className="px-3 py-2 align-top">
         {webhook.lastDelivery ? (
           <time dateTime={webhook.lastDelivery.at} title={webhook.lastDelivery.at}>
             {lastDeliveryLine(webhook)}
@@ -143,7 +156,7 @@ export function WebhookRow({ webhook, testing, onResume, onAction }: WebhookRowP
           'Never'
         )}
       </td>
-      <td className="px-4 py-2 text-right align-top">
+      <td className="px-3 py-2 text-right align-top">
         <WebhookRowMenu webhook={webhook} testing={testing} onAction={onAction} />
       </td>
     </tr>

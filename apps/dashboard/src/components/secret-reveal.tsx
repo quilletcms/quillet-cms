@@ -76,7 +76,12 @@ export function SecretReveal({
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    // `min-w-0`, because the dialog lays its children out in a grid and a grid
+    // item's automatic minimum is its content: without it the snippet's
+    // longest line set the column's width, the dialog scrolled sideways, and
+    // the secret, the banner and both buttons were laid out at 812 px inside a
+    // 384 px box. The `<pre>` scrolls instead, which is what it is for.
+    <div className="flex min-w-0 flex-col gap-4">
       {/* Announced politely rather than as an alert: nothing has gone wrong,
           and this has to be read before the button underneath it is pressed. */}
       <Banner tone="info">{notice}</Banner>
@@ -111,7 +116,11 @@ export function SecretReveal({
             <p className="text-xs text-muted-foreground">{copy.verifyBeforeActing}</p>
             {/* Text, and never rendered as markup — the rule §7.2 sets for the
                 response excerpt, and this follows it for the same reason. */}
-            <pre className="max-h-64 overflow-auto rounded-md bg-muted p-3 text-xs">
+            {/* A tab stop, because it scrolls: a region a pointer can scroll
+                and a keyboard cannot is `scrollable-region-focusable`, and
+                this one scrolls in both directions — the snippet's lines are
+                longer than the dialog and taller than 16rem. */}
+            <pre tabIndex={0} className="max-h-64 overflow-auto rounded-md bg-muted p-3 text-xs">
               <code>{snippet}</code>
             </pre>
             <div>
