@@ -31,6 +31,7 @@ import { Route as AppPProjectSettingsIndexRouteImport } from './routes/_app/p.$p
 import { Route as AppPProjectSettingsEnvironmentsRouteImport } from './routes/_app/p.$project/settings/environments'
 import { Route as AppPProjectSettingsKeysRouteImport } from './routes/_app/p.$project/settings/keys'
 import { Route as AppPProjectSettingsMembersRouteImport } from './routes/_app/p.$project/settings/members'
+import { Route as AppPProjectSettingsWebhooksRouteImport } from './routes/_app/p.$project/settings/webhooks'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -147,6 +148,12 @@ const AppPProjectSettingsMembersRoute =
     path: '/members',
     getParentRoute: () => AppPProjectSettingsRoute,
   } as any)
+const AppPProjectSettingsWebhooksRoute =
+  AppPProjectSettingsWebhooksRouteImport.update({
+    id: '/webhooks',
+    path: '/webhooks',
+    getParentRoute: () => AppPProjectSettingsRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -167,6 +174,7 @@ export interface FileRoutesByFullPath {
   '/p/$project/settings/environments': typeof AppPProjectSettingsEnvironmentsRoute
   '/p/$project/settings/keys': typeof AppPProjectSettingsKeysRoute
   '/p/$project/settings/members': typeof AppPProjectSettingsMembersRoute
+  '/p/$project/settings/webhooks': typeof AppPProjectSettingsWebhooksRoute
   '/p/$project/components/': typeof AppPProjectComponentsIndexRoute
   '/p/$project/content/': typeof AppPProjectContentIndexRoute
   '/p/$project/settings/': typeof AppPProjectSettingsIndexRoute
@@ -186,6 +194,7 @@ export interface FileRoutesByTo {
   '/p/$project/settings/environments': typeof AppPProjectSettingsEnvironmentsRoute
   '/p/$project/settings/keys': typeof AppPProjectSettingsKeysRoute
   '/p/$project/settings/members': typeof AppPProjectSettingsMembersRoute
+  '/p/$project/settings/webhooks': typeof AppPProjectSettingsWebhooksRoute
   '/p/$project/components': typeof AppPProjectComponentsIndexRoute
   '/p/$project/content': typeof AppPProjectContentIndexRoute
   '/p/$project/settings': typeof AppPProjectSettingsIndexRoute
@@ -211,6 +220,7 @@ export interface FileRoutesById {
   '/_app/p/$project/settings/environments': typeof AppPProjectSettingsEnvironmentsRoute
   '/_app/p/$project/settings/keys': typeof AppPProjectSettingsKeysRoute
   '/_app/p/$project/settings/members': typeof AppPProjectSettingsMembersRoute
+  '/_app/p/$project/settings/webhooks': typeof AppPProjectSettingsWebhooksRoute
   '/_app/p/$project/components/': typeof AppPProjectComponentsIndexRoute
   '/_app/p/$project/content/': typeof AppPProjectContentIndexRoute
   '/_app/p/$project/settings/': typeof AppPProjectSettingsIndexRoute
@@ -236,6 +246,7 @@ export interface FileRouteTypes {
     | '/p/$project/settings/environments'
     | '/p/$project/settings/keys'
     | '/p/$project/settings/members'
+    | '/p/$project/settings/webhooks'
     | '/p/$project/components/'
     | '/p/$project/content/'
     | '/p/$project/settings/'
@@ -255,6 +266,7 @@ export interface FileRouteTypes {
     | '/p/$project/settings/environments'
     | '/p/$project/settings/keys'
     | '/p/$project/settings/members'
+    | '/p/$project/settings/webhooks'
     | '/p/$project/components'
     | '/p/$project/content'
     | '/p/$project/settings'
@@ -279,6 +291,7 @@ export interface FileRouteTypes {
     | '/_app/p/$project/settings/environments'
     | '/_app/p/$project/settings/keys'
     | '/_app/p/$project/settings/members'
+    | '/_app/p/$project/settings/webhooks'
     | '/_app/p/$project/components/'
     | '/_app/p/$project/content/'
     | '/_app/p/$project/settings/'
@@ -446,6 +459,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPProjectSettingsMembersRouteImport
       parentRoute: typeof AppPProjectSettingsRoute
     }
+    '/_app/p/$project/settings/webhooks': {
+      id: '/_app/p/$project/settings/webhooks'
+      path: '/webhooks'
+      fullPath: '/p/$project/settings/webhooks'
+      preLoaderRoute: typeof AppPProjectSettingsWebhooksRouteImport
+      parentRoute: typeof AppPProjectSettingsRoute
+    }
   }
 }
 
@@ -483,6 +503,7 @@ interface AppPProjectSettingsRouteChildren {
   AppPProjectSettingsEnvironmentsRoute: typeof AppPProjectSettingsEnvironmentsRoute
   AppPProjectSettingsKeysRoute: typeof AppPProjectSettingsKeysRoute
   AppPProjectSettingsMembersRoute: typeof AppPProjectSettingsMembersRoute
+  AppPProjectSettingsWebhooksRoute: typeof AppPProjectSettingsWebhooksRoute
   AppPProjectSettingsIndexRoute: typeof AppPProjectSettingsIndexRoute
 }
 
@@ -490,6 +511,7 @@ const AppPProjectSettingsRouteChildren: AppPProjectSettingsRouteChildren = {
   AppPProjectSettingsEnvironmentsRoute: AppPProjectSettingsEnvironmentsRoute,
   AppPProjectSettingsKeysRoute: AppPProjectSettingsKeysRoute,
   AppPProjectSettingsMembersRoute: AppPProjectSettingsMembersRoute,
+  AppPProjectSettingsWebhooksRoute: AppPProjectSettingsWebhooksRoute,
   AppPProjectSettingsIndexRoute: AppPProjectSettingsIndexRoute,
 }
 
