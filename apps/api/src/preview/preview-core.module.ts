@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common'
-import { ConfigModule } from '../config/config.module'
 import { PreviewTokenSigner } from './preview-token'
 
 /**
@@ -13,7 +12,6 @@ import { PreviewTokenSigner } from './preview-token'
  * a paragraph protecting.
  */
 @Module({
-  imports: [ConfigModule],
   providers: [PreviewTokenSigner],
   exports: [PreviewTokenSigner],
 })

@@ -50,6 +50,9 @@ export type CacheMode = 'live' | 'pinned' | 'preview'
  * `Vary: Authorization` is not optional. Two projects' delivery keys address
  * the same URL shape, and a shared cache that ignored the credential would hand
  * one project's content to another's reader.
+ *
+ * On a preview, this also strips the request's `If-None-Match` and
+ * `If-Modified-Since`, because the answer bears no validator for them to match.
  */
 export function withCacheHeaders(
   req: Request,

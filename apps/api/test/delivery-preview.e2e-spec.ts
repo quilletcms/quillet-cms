@@ -22,6 +22,7 @@ describe('previewing drafts through delivery', () => {
   let signer: PreviewTokenSigner
   let scope: Omit<PreviewScope, 'key' | 'locale'>
   let slug: string
+  let stagingEnvId: string
 
   /** A live token for one document and locale of this environment. */
   const tokenFor = (key: string, locale = 'en-US', now?: Date) =>
@@ -55,6 +56,7 @@ describe('previewing drafts through delivery', () => {
       projectId: project.id,
       envId: (await app.get(EnvironmentsService).byKey(project.id, 'prod'))._id.toString(),
     }
+    stagingEnvId = (await app.get(EnvironmentsService).byKey(project.id, 'staging'))._id.toString()
 
     // Published, then edited: the classic "unpublished changes" case.
     await api.put('landing/hero', 'en-US', {
@@ -84,6 +86,12 @@ describe('previewing drafts through delivery', () => {
     // A folder whose `_index` is a draft, holding a draft page.
     await api.put('guides/_index', 'en-US', { type: 'json', content: { title: 'Guides' } })
     await api.put('guides/first', 'en-US', { type: 'json', content: { body: 'first' } })
+
+    // Published, and never touched again: the current version is the
+    // published one, unlike `landing/hero` above. Kept off `landing/` so the
+    // prefix listings below still enumerate exactly what they expect.
+    await api.put('pages/current', 'en-US', { type: 'json', content: { title: 'Current' } })
+    await api.publish([{ key: 'pages/current', locale: 'en-US' }]).expect(200)
   })
 
   afterAll(async () => {
@@ -107,6 +115,15 @@ describe('previewing drafts through delivery', () => {
     expect(live.body.content).toEqual({ title: 'Live', cta: 'Buy' })
     expect(live.body._meta.preview).toBeUndefined()
     expect(live.body._meta.publishedAt).not.toBeNull()
+
+    // Previewing a document whose current version *is* the published one:
+    // `preview` is still `true` — it came in over `?preview=` — but there is
+    // no unpublished edit, so `publishedAt` carries the published instant.
+    const current = await d
+      .content('pages/current', { preview: tokenFor('pages/current') })
+      .expect(200)
+    expect(current.body._meta.preview).toBe(true)
+    expect(current.body._meta.publishedAt).not.toBeNull()
   })
 
   it('serves a document that has never been published, with a null publishedAt', async () => {
@@ -157,7 +174,7 @@ describe('previewing drafts through delivery', () => {
     await refuse(tokenFor('landing/new'))
     await refuse(tokenFor('landing/hero', 'de-DE'))
     await refuse(
-      signer.mint({ ...scope, envId: scope.projectId, key: 'landing/hero', locale: 'en-US' }).token,
+      signer.mint({ ...scope, envId: stagingEnvId, key: 'landing/hero', locale: 'en-US' }).token,
     )
     await refuse(
       signer.mint({ ...scope, projectId: scope.envId, key: 'landing/hero', locale: 'en-US' }).token,
