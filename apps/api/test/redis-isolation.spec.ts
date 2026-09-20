@@ -1,12 +1,13 @@
 import Redis from 'ioredis'
 import { parseConfig } from '../src/config/config.schema'
-import { testKeyPrefix, testRedisUrl, withTestApp } from './setup'
+import { TEST_WEBHOOK_SECRET_KEY, testKeyPrefix, testRedisUrl, withTestApp } from './setup'
 
 const valid = {
   MONGO_URI: 'mongodb://localhost:27017/quillet',
   REDIS_URL: 'redis://localhost:6379',
   SESSION_SECRET: 'x'.repeat(32),
   BASE_URL: 'http://localhost:3000',
+  WEBHOOK_SECRET_KEY: TEST_WEBHOOK_SECRET_KEY,
 }
 
 /**

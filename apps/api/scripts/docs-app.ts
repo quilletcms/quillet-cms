@@ -17,6 +17,7 @@ const DOCS_ENV = {
   REDIS_URL: 'redis://127.0.0.1:6379',
   SESSION_SECRET: 'x'.repeat(32),
   BASE_URL: 'http://localhost:3000',
+  WEBHOOK_SECRET_KEY: Buffer.alloc(32).toString('base64'),
 }
 
 /**
