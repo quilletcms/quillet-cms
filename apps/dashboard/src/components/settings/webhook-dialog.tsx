@@ -67,13 +67,11 @@ export function WebhookDialog({
         </DialogHeader>
 
         {created ? (
-          // `copy.webhookSecretShownOnce` and the verify snippet are Task 4's:
-          // until it lands, the reveal says what every other minted credential
-          // says.
           <SecretReveal
             secret={created.secret}
-            notice={copy.secretShownOnce}
+            notice={copy.webhookSecretShownOnce}
             caption={created.name}
+            snippet={created.verifySnippet}
             onAcknowledge={() => {
               setCreated(null)
               onOpenChange(false)

@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/states/empty-state'
 import { ErrorState } from '@/components/states/error-state'
 import { LoadingState } from '@/components/states/loading-state'
 import { Button } from '@/components/ui/button'
+import { RotateSecretDialog } from './rotate-secret-dialog'
 import { WebhookDialog } from './webhook-dialog'
 import { WebhookRow } from './webhook-row'
 import type { components } from '@/api/schema'
@@ -167,9 +168,9 @@ function WebhooksTable({ slug, environments }: { slug: string; environments: Env
         </div>
       )}
 
-      {/* The gestures themselves. Task 4 renders 'rotate', Task 5 'test' and
-          'deliveries', Task 6 'off' and 'delete'; each adds its own branch
-          here and nothing else to this file. */}
+      {/* The gestures themselves. Task 5 renders 'test' and 'deliveries',
+          Task 6 'off' and 'delete'; each adds its own branch here and nothing
+          else to this file. */}
       {/* Rendered whether or not it is open — a `Dialog` with `open={false}`
           draws nothing — and keyed by what it is about, so a second Edit gets
           a form filled from that row rather than the first one's state. */}
@@ -183,6 +184,17 @@ function WebhooksTable({ slug, environments }: { slug: string; environments: Env
           if (!next) setAction(null)
         }}
       />
+
+      {action?.kind === 'rotate' ? (
+        <RotateSecretDialog
+          slug={slug}
+          webhook={action.webhook}
+          open
+          onOpenChange={(next) => {
+            if (!next) setAction(null)
+          }}
+        />
+      ) : null}
     </div>
   )
 }

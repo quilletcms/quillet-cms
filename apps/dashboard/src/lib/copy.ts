@@ -47,6 +47,16 @@ export const copy = {
   unpublishedChanges: 'Unpublished changes',
   secretShownOnce:
     'Copy this secret now. It is shown once and cannot be retrieved again — revoke the key and mint a new one if you lose it.',
+  /**
+   * The webhook's own sentence: the same shape as a key's, with the way back
+   * that actually exists for a webhook. A key is revoked and replaced; a
+   * webhook is rotated, and the old secret keeps signing for a day.
+   */
+  webhookSecretShownOnce:
+    'Copy this secret now. It is shown once and cannot be retrieved again — rotate the webhook for a new one if you lose it.',
+  /** The one line above the verification snippet (spec §10.3). */
+  verifyBeforeActing:
+    'Verify every request before acting on it, and reject any whose timestamp is more than five minutes old.',
   /** The token's own sentence: shorter, because the form above it said the rest. */
   tokenShownOnce: 'Copy it now — it is not shown again.',
   /**
