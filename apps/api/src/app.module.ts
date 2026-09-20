@@ -17,6 +17,7 @@ import { HealthController } from './health/health.controller'
 import { ImportModule } from './import/import.module'
 import { KeysModule } from './keys/keys.module'
 import { LocalesModule } from './locales/locales.module'
+import { PreviewCoreModule } from './preview/preview-core.module'
 import { ProjectsModule } from './projects/projects.module'
 import { SyncModule } from './sync/sync.module'
 import { WebhooksCoreModule } from './webhooks/webhooks-core.module'
@@ -41,6 +42,7 @@ import { WebhooksModule } from './webhooks/webhooks.module'
     AssetsModule,
     DeliveryModule,
     SyncModule,
+    PreviewCoreModule,
     WebhooksCoreModule,
     WebhooksModule,
     ImportModule,
