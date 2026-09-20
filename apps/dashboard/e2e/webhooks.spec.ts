@@ -78,8 +78,14 @@ test.describe('webhooks', () => {
       const published = receiver.received.find((row) => row.event === 'content.published')
       expect(published).toBeDefined()
       expect(verifyQuilletSignature(published!.body, published!.signature, secret)).toBe(true)
+      // The delivery this request is one attempt at: the header carries the id
+      // of the row the sheet below shows — a ULID — and the envelope says
+      // which attempt it is, which is how a consumer tells a retry from a
+      // first try without keeping a log of its own.
+      expect(published!.delivery).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/)
       expect(JSON.parse(published!.body)).toMatchObject({
         type: 'content.published',
+        attempt: 1,
         project: slug,
         // `prod` is the environment every project here is created with and the
         // one `publishDocuments` defaults to.

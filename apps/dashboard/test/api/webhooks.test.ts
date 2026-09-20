@@ -10,6 +10,7 @@ import {
   useRotateSecret,
   useTestWebhook,
   useUpdateWebhook,
+  useWebhook,
   useWebhooks,
 } from '@/api/hooks/webhooks'
 import { isApiError } from '@/api/errors'
@@ -33,6 +34,15 @@ describe('the webhooks hooks', () => {
     expect(result.current.data).toHaveLength(1)
     expect(result.current.data![0]).toMatchObject({ name: 'Marketing site', active: true })
     expect(result.current.data![0].verifySnippet).toBe(fx.verifySnippet)
+  })
+
+  // `useWebhook` is the one-row read behind the deliveries sheet, which asks
+  // for it again after a rotate: the listing's copy would still carry the old
+  // `updatedAt`.
+  it('reads one webhook on its own', async () => {
+    const { result } = renderHookWithProviders(() => useWebhook('acme', state.webhooks[0].id))
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(result.current.data).toMatchObject({ id: state.webhooks[0].id, name: 'Marketing site' })
   })
 
   it('creates one and answers with the secret, which the listing never carries', async () => {
