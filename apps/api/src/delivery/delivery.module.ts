@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common'
 import { AssetsModule } from '../assets/assets.module'
 import { DocumentsModule } from '../documents/documents.module'
 import { KeysModule } from '../keys/keys.module'
+import { PreviewCoreModule } from '../preview/preview-core.module'
 import { ProjectsModule } from '../projects/projects.module'
 import { SchemasModule } from '../schemas/schemas.module'
 import { DeliveryCacheService } from './delivery-cache.service'
@@ -25,12 +26,24 @@ import { DeliveryRateLimitGuard } from './guards/delivery-rate-limit.guard'
  * direction, and it is an event subscription rather than a dependency — which
  * is what lets publishing stay unaware that a cache exists at all.
  *
+ * `PreviewCoreModule` is the one exception to "consumes nothing but what the
+ * read needs": it is the signer alone, so `?preview=` can be checked without a
+ * database read on a public route (§6). It brings no route and no session with
+ * it.
+ *
  * Note what is *absent*: no `AuthModule`, so there is no `SessionGuard` and no
  * `ActorGuard` reachable from here, and a session cookie is not a credential on
  * this surface at all.
  */
 @Module({
-  imports: [DocumentsModule, ProjectsModule, KeysModule, AssetsModule, SchemasModule],
+  imports: [
+    DocumentsModule,
+    ProjectsModule,
+    KeysModule,
+    AssetsModule,
+    SchemasModule,
+    PreviewCoreModule,
+  ],
   // `AssetDeliveryController` first, and the order is load-bearing: it is
   // mounted at `d/v1/:project/assets/:id` and `DeliveryController` at
   // `d/v1/:project/:env/…`, so Express would hand `/d/v1/acme/assets/b7k2…`

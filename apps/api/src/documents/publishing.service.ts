@@ -452,6 +452,37 @@ export class PublishingService {
     return this.versionAt(document._id, at)
   }
 
+  /**
+   * The document's **current** version — the draft — for a key and locale.
+   *
+   * `versionAtByKey`'s twin, and deliberately not a flag on it: that method's
+   * whole subject is the publish timeline (`at`, `unpublishedAt`, the
+   * inclusive deletion bound), and none of it applies here. A draft has no
+   * interval; there is one current version and it is the one the row points at.
+   *
+   * A soft-deleted document serves nothing, in a preview as in a published
+   * read: the row is kept so the key can come back, not so a token can open it.
+   */
+  async currentVersionByKey(
+    projectId: IdLike,
+    envId: IdLike,
+    key: string,
+    locale: string,
+  ): Promise<DocumentVersionDocument | null> {
+    const document = await this.documents
+      .findOne({
+        projectId: new Types.ObjectId(projectId),
+        envId: new Types.ObjectId(envId),
+        key,
+        locale,
+        deletedAt: null,
+      })
+      .select({ currentVersionId: 1 })
+      .exec()
+    if (!document?.currentVersionId) return null
+    return this.versions.findById(document.currentVersionId).exec()
+  }
+
   /** The version a pointer names, or null for a document serving nothing. */
   private publishedVersion(id: Types.ObjectId | null): Promise<DocumentVersionDocument | null> {
     return id ? this.versions.findById(id).exec() : Promise.resolve(null)

@@ -6,6 +6,7 @@ import {
   Query,
   Req,
   Res,
+  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common'
 import type { Request, Response } from 'express'
@@ -16,6 +17,7 @@ import { ResolverService, type ResolveContext } from '../documents/resolver.serv
 import { ApiResource, ApiRoute } from '../openapi/api-route.decorator'
 import { view } from '../openapi/components'
 import { KEY_AUTH } from '../openapi/security'
+import { PreviewTokenSigner } from '../preview/preview-token'
 import { DeliveryCacheService } from './delivery-cache.service'
 import { DELIVERY_BASE } from './delivery.path'
 import { DeliveryQueryService } from './delivery-query.service'
@@ -33,6 +35,9 @@ import {
 } from './inputs'
 import type { DeliveryListView } from './views'
 
+/** The 401 a preview read gets, whatever is wrong with the token (§6). */
+export const PREVIEW_NOT_VALID = 'The preview token is not valid for this request.'
+
 /** What every delivery answer carries, and what a cache in front may do with it. */
 const CACHE_HEADERS = {
   ETag: {
@@ -42,7 +47,8 @@ const CACHE_HEADERS = {
   'Cache-Control': {
     description:
       'Short in the browser and longer at the edge, because the edge is the copy a ' +
-      'publish can invalidate. `no-store` for a pinned `?at=` read.',
+      'publish can invalidate. `no-store` for a pinned `?at=` read, and for a ' +
+      '`?preview=` read, which also carries no `ETag`.',
     schema: { type: 'string' },
   },
   Vary: {
@@ -82,7 +88,33 @@ export class DeliveryController {
     private readonly resolver: ResolverService,
     private readonly queries: DeliveryQueryService,
     private readonly cache: DeliveryCacheService,
+    private readonly preview: PreviewTokenSigner,
   ) {}
+
+  /**
+   * Checks the scope a `preview=` token opens, or refuses the read.
+   *
+   * One sentence for expired, wrong scope and malformed alike: the caller is
+   * the public web, and telling them *which* of the three it was is telling
+   * them how to get closer. `key` is compared only where there is one — a
+   * listing is not one document, and the token still binds the project and the
+   * environment — and the locale compared is the request's *after* defaulting,
+   * so a token for `en-US` opens `?locale=`-less reads of a project whose
+   * default is `en-US`.
+   */
+  private assertPreviewScope(
+    ctx: DeliveryReadContext,
+    token: string,
+    document: { key: string; locale: string } | null,
+  ): void {
+    const scope = this.preview.verify(token)
+    const matches =
+      scope !== null &&
+      scope.projectId === ctx.projectId &&
+      scope.envId === ctx.envId &&
+      (document === null || (scope.key === document.key && scope.locale === document.locale))
+    if (!matches) throw new UnauthorizedException(PREVIEW_NOT_VALID)
+  }
 
   /**
    * One document, resolved into the locale that was asked for.
@@ -108,7 +140,14 @@ export class DeliveryController {
       'block list the flag is inert, because an array is merged whole. ' +
       'Every `{ "$asset": … }` — at any depth, whatever `refs=` says — becomes the ' +
       'asset’s `InlinedAsset` (`{ id, url, name, mime, size, width, height, alt, ' +
-      'variants }`) or `null`, and `_meta.assets` lists each.',
+      'variants }`) or `null`, and `_meta.assets` lists each. ' +
+      '`preview=<token>` answers the **draft** instead of the published version: the ' +
+      'document’s current version merged with the default locale’s current version by ' +
+      'the same per-field fallback, references inlined from *their* drafts, and ' +
+      '`_meta.preview: true`. A preview is never cached anywhere — `Cache-Control: ' +
+      'no-store`, no `ETag`, no 304 — and is refused with 401 if the token does not ' +
+      'name this project, this environment, this key and this locale. `preview` and ' +
+      '`at` together is a 422.',
     auth: [KEY_AUTH],
     params: ['project', 'env', 'key'],
     query: contentQuerySchema,
@@ -133,7 +172,7 @@ export class DeliveryController {
         headers: CACHE_HEADERS,
       },
     ],
-    errors: ['forbidden', 'notFound', 'validation', 'rateLimited', 'unavailable'],
+    errors: ['unauthorized', 'forbidden', 'notFound', 'validation', 'rateLimited', 'unavailable'],
   })
   async content(
     @Req() req: Request,
@@ -142,12 +181,22 @@ export class DeliveryController {
     @Query() query: unknown,
   ): Promise<ResolvedDocument | undefined> {
     const { project } = deliveryOf(req)
-    const { locale, at, refs } = parseContentQuery(project, query)
+    const { locale, at, refs, preview } = parseContentQuery(project, query)
     const key = parseDeliveryKey(joinKey(raw))
     const ctx = contextOf(req)
+    // After the key, so a `_index` is the 404 it is with or without a token,
+    // and before anything is read: an unopened scope buys no query.
+    if (preview) this.assertPreviewScope(ctx, preview, { key, locale })
 
     const produce = async (): Promise<ResolvedDocument | null> => {
-      const resolved = await this.resolver.resolve(ctx, key, locale, at, refs)
+      const resolved = await this.resolver.resolve(
+        ctx,
+        key,
+        locale,
+        at,
+        refs,
+        preview ? 'draft' : 'published',
+      )
       // The resolver's body aliases the `content` of the Mongoose version
       // documents it read — for a single-locale answer it *is* that value. A
       // clone is what keeps a response, or a JSON serialisation into Redis,
@@ -157,20 +206,37 @@ export class DeliveryController {
 
     // A pinned read bypasses the cache in both directions: what was live at an
     // instant never changes, so nothing would invalidate the entry, and the
-    // instants are one-off, so nothing would ever read it again either.
-    const document = at
-      ? await produce()
-      : await this.cache.remember(
-          ctx.envId,
-          // The depth is part of the key: `refs=0` and `refs=3` are two
-          // different bodies for one document, and sharing an entry would
-          // serve whichever of them was read first.
-          this.cache.contentKey(ctx.projectId, ctx.envId, key, locale, refs, ctx.signPrivateAssets),
-          produce,
-        )
+    // instants are one-off, so nothing would ever read it again either. A
+    // preview takes the same bypass and goes one further: what a draft says is
+    // nobody else's answer, nothing would invalidate it, and an entry keyed
+    // without the token would serve a draft to a reader. No cache key is
+    // computed for either, because it is an argument of the branch not taken.
+    const document =
+      at || preview
+        ? await produce()
+        : await this.cache.remember(
+            ctx.envId,
+            // The depth is part of the key: `refs=0` and `refs=3` are two
+            // different bodies for one document, and sharing an entry would
+            // serve whichever of them was read first.
+            this.cache.contentKey(
+              ctx.projectId,
+              ctx.envId,
+              key,
+              locale,
+              refs,
+              ctx.signPrivateAssets,
+            ),
+            produce,
+          )
     if (!document) throw new NotFoundException(NOT_FOUND)
 
-    const { notModified } = withCacheHeaders(req, res, document._meta.contentHash, at)
+    const { notModified } = withCacheHeaders(
+      req,
+      res,
+      document._meta.contentHash,
+      preview ? 'preview' : at ? 'pinned' : 'live',
+    )
     return notModified ? undefined : document
   }
 
@@ -186,7 +252,13 @@ export class DeliveryController {
       'nothing to say. Bodies are deliberately absent. ' +
       'The reserved folder `_singletons/` is listed like any other — `_singletons/<name>` ' +
       'is the one instance of the component `<name>` and reports it as its `schema`, ' +
-      'which is how a site reads its settings — while `_schemas/` never appears.',
+      'which is how a site reads its settings — while `_schemas/` never appears. ' +
+      '`preview=<token>` answers the **drafts**: every document under the prefix that ' +
+      'has a current version, `publishedAt: null` for those never published, and the ' +
+      'folders drawn from the current `_index` documents. A listing is not one ' +
+      'document, so the token is checked for this project and this environment only. ' +
+      'It is never cached — `Cache-Control: no-store`, no `ETag`, no 304 — and ' +
+      '`preview` and `at` together is a 422.',
     auth: [KEY_AUTH],
     params: ['project', 'env'],
     query: listQuerySchema,
@@ -211,7 +283,7 @@ export class DeliveryController {
         headers: CACHE_HEADERS,
       },
     ],
-    errors: ['forbidden', 'notFound', 'validation', 'rateLimited', 'unavailable'],
+    errors: ['unauthorized', 'forbidden', 'notFound', 'validation', 'rateLimited', 'unavailable'],
   })
   async list(
     @Req() req: Request,
@@ -221,28 +293,39 @@ export class DeliveryController {
     const { project } = deliveryOf(req)
     const parsed = parseListQuery(project, query)
     const ctx = contextOf(req)
+    // No key and no locale to compare against: a listing is not one document,
+    // and the token still binds the project and the environment (§6).
+    if (parsed.preview) this.assertPreviewScope(ctx, parsed.preview, null)
 
-    const produce = () => this.queries.list(ctx, parsed)
-    const listing = parsed.at
-      ? await produce()
-      : await this.cache.remember(
-          ctx.envId,
-          await this.cache.listKey(
-            ctx.projectId,
+    const produce = () => this.queries.list(ctx, parsed, parsed.preview ? 'draft' : 'published')
+    // The content route's bypass, for the same two reasons, and no cache key
+    // is computed for either: it is an argument of the branch not taken.
+    const listing =
+      parsed.at || parsed.preview
+        ? await produce()
+        : await this.cache.remember(
             ctx.envId,
-            parsed.prefix,
-            parsed.depth,
-            parsed.locale,
-            parsed.tags,
-          ),
-          produce,
-        )
+            await this.cache.listKey(
+              ctx.projectId,
+              ctx.envId,
+              parsed.prefix,
+              parsed.depth,
+              parsed.locale,
+              parsed.tags,
+            ),
+            produce,
+          )
 
     // Hashed rather than carried: a listing is assembled here and has no stored
     // hash of its own, and `contentHash` is the same canonicalisation the rest
     // of the system compares content with — so the ETag does not move when two
     // equal listings happen to serialise their keys in a different order.
-    const { notModified } = withCacheHeaders(req, res, contentHash(listing), parsed.at)
+    const { notModified } = withCacheHeaders(
+      req,
+      res,
+      contentHash(listing),
+      parsed.preview ? 'preview' : parsed.at ? 'pinned' : 'live',
+    )
     return notModified ? undefined : listing
   }
 }

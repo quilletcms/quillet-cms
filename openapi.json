@@ -8785,7 +8785,7 @@
     },
     "/d/v1/{project}/{env}/content/{key}": {
       "get": {
-        "description": "The requested locale’s content, with the project default filling any gap, and `_meta` recording the difference. Every `{ \"$ref\": … }` in the body is replaced by the document it names — `refs=` levels deep, each resolved into the same locale in its own right, `null` where the target is not published — and `_meta.refs` lists what was reached. Every answer carries a weak `ETag` taken from the resolved body, references included, so a conditional request costs a 304. A folder’s `_index` is not content and is never served here. A field marked `x-quillet.translatable: false` is shared across locales: every merge takes the default locale’s value there, and it is not listed in `_meta.fallbacks` — it is not untranslated, it is shared. Inside a list or a block list the flag is inert, because an array is merged whole. Every `{ \"$asset\": … }` — at any depth, whatever `refs=` says — becomes the asset’s `InlinedAsset` (`{ id, url, name, mime, size, width, height, alt, variants }`) or `null`, and `_meta.assets` lists each.",
+        "description": "The requested locale’s content, with the project default filling any gap, and `_meta` recording the difference. Every `{ \"$ref\": … }` in the body is replaced by the document it names — `refs=` levels deep, each resolved into the same locale in its own right, `null` where the target is not published — and `_meta.refs` lists what was reached. Every answer carries a weak `ETag` taken from the resolved body, references included, so a conditional request costs a 304. A folder’s `_index` is not content and is never served here. A field marked `x-quillet.translatable: false` is shared across locales: every merge takes the default locale’s value there, and it is not listed in `_meta.fallbacks` — it is not untranslated, it is shared. Inside a list or a block list the flag is inert, because an array is merged whole. Every `{ \"$asset\": … }` — at any depth, whatever `refs=` says — becomes the asset’s `InlinedAsset` (`{ id, url, name, mime, size, width, height, alt, variants }`) or `null`, and `_meta.assets` lists each. `preview=<token>` answers the **draft** instead of the published version: the document’s current version merged with the default locale’s current version by the same per-field fallback, references inlined from *their* drafts, and `_meta.preview: true`. A preview is never cached anywhere — `Cache-Control: no-store`, no `ETag`, no 304 — and is refused with 401 if the token does not name this project, this environment, this key and this locale. `preview` and `at` together is a 422.",
         "operationId": "delivery.content",
         "parameters": [
           {
@@ -8841,6 +8841,15 @@
             }
           },
           {
+            "name": "preview",
+            "required": false,
+            "in": "query",
+            "description": "A preview token from `POST …/envs/{env}/preview-tokens`: answers the draft instead of the published version. Never cached, and not combinable with `at`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "refs",
             "required": false,
             "in": "query",
@@ -8870,7 +8879,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read.",
+                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`.",
                 "schema": {
                   "type": "string"
                 }
@@ -8900,7 +8909,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read.",
+                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`.",
                 "schema": {
                   "type": "string"
                 }
@@ -8997,7 +9006,7 @@
     },
     "/d/v1/{project}/{env}/list": {
       "get": {
-        "description": "The navigation under a prefix: the prefix’s own `_index` as `folder`, the folders below it as their published `_index` describes them, and the items in it. Each of the three is null or empty rather than absent when there is nothing to say. Bodies are deliberately absent. The reserved folder `_singletons/` is listed like any other — `_singletons/<name>` is the one instance of the component `<name>` and reports it as its `schema`, which is how a site reads its settings — while `_schemas/` never appears.",
+        "description": "The navigation under a prefix: the prefix’s own `_index` as `folder`, the folders below it as their published `_index` describes them, and the items in it. Each of the three is null or empty rather than absent when there is nothing to say. Bodies are deliberately absent. The reserved folder `_singletons/` is listed like any other — `_singletons/<name>` is the one instance of the component `<name>` and reports it as its `schema`, which is how a site reads its settings — while `_schemas/` never appears. `preview=<token>` answers the **drafts**: every document under the prefix that has a current version, `publishedAt: null` for those never published, and the folders drawn from the current `_index` documents. A listing is not one document, so the token is checked for this project and this environment only. It is never cached — `Cache-Control: no-store`, no `ETag`, no 304 — and `preview` and `at` together is a 422.",
         "operationId": "delivery.list",
         "parameters": [
           {
@@ -9050,6 +9059,15 @@
             }
           },
           {
+            "name": "preview",
+            "required": false,
+            "in": "query",
+            "description": "A preview token from `POST …/envs/{env}/preview-tokens`: answers the draft instead of the published version. Never cached, and not combinable with `at`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "tags",
             "required": false,
             "in": "query",
@@ -9088,7 +9106,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read.",
+                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`.",
                 "schema": {
                   "type": "string"
                 }
@@ -9118,7 +9136,7 @@
                 }
               },
               "Cache-Control": {
-                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read.",
+                "description": "Short in the browser and longer at the edge, because the edge is the copy a publish can invalidate. `no-store` for a pinned `?at=` read, and for a `?preview=` read, which also carries no `ETag`.",
                 "schema": {
                   "type": "string"
                 }
@@ -10188,6 +10206,7 @@
             "type": "number"
           },
           "publishedAt": {
+            "nullable": true,
             "type": "string",
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
@@ -12174,6 +12193,7 @@
             "type": "number"
           },
           "publishedAt": {
+            "nullable": true,
             "type": "string",
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
@@ -12189,6 +12209,12 @@
             }
           },
           "refsTruncated": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "preview": {
             "type": "boolean",
             "enum": [
               true
